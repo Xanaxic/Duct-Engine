@@ -1,5 +1,5 @@
 // Integration test: Scene Renderer v0 through the full render frame path.
-// Platform -> Window -> RHI Device -> render_runtime MigrationScenePreview -> FrameGraph -> Submit
+// Platform -> Window -> RHI Device -> render_runtime RenderRuntimeInstance -> FrameGraph -> Submit
 // -> Present.
 //
 // Return semantics:
@@ -17,7 +17,8 @@
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
-#include "engine/rendering/render_runtime/migration_scene_preview.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_environment.h"
@@ -37,11 +38,15 @@
 
 #include <cstdio>
 
+#include <memory>
+
 #include <string>
 
 #include <string_view>
 
 #include <utility>
+
+#include <vector>
 
 #ifndef DUCT_SHADER_DIR
 #define DUCT_SHADER_DIR "../../../../shaders"
@@ -53,9 +58,11 @@
 
 namespace {
 
-[[nodiscard]] auto ToSceneRuntimeContext(duct::app::EngineContext& context)
-    -> duct::render_runtime::SceneRuntimeContext {
-    return duct::render_runtime::SceneRuntimeContext{
+constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
+
+[[nodiscard]] auto ToRenderRuntimeContext(duct::app::EngineContext& context)
+    -> duct::render_runtime::RenderRuntimeContext {
+    return duct::render_runtime::RenderRuntimeContext{
         .window = context.window,
         .rhiDevice = context.rhiDevice,
         .gpuBridge = context.gpuBridge,
@@ -92,6 +99,148 @@ auto MountEngineResources(duct::io::VFS& vfs, duct::resource::AssetRegistry& ass
 
 [[nodiscard]] bool IsShaderConfigError(duct::ErrorCode code) {
     return code == duct::ErrorCode::FileNotFound || code == duct::ErrorCode::FileCorrupted;
+}
+
+[[nodiscard]] auto MakeTestOutputSet() -> duct::render::RenderOutputSetDesc {
+    duct::render::RenderOutputSetDesc outputSet;
+    outputSet.outputs.push_back(duct::render::RenderOutputDesc{
+        .outputId = duct::render::RenderOutputId{"test.swapchain"},
+        .surfaceId = duct::render::RenderSurfaceId{"test.surface"},
+        .kind = duct::render::RenderOutputKind::Swapchain,
+        .format = duct::rhi::Format::B8G8R8A8_UNorm,
+        .extent = duct::render::RenderExtent2D{.width = 1280, .height = 720},
+        .extentPolicy = duct::render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+    });
+    return outputSet;
+}
+
+struct TestRuntimeFrame {
+    std::unique_ptr<duct::render::RenderFrameLifecycle> lifecycle;
+    duct::render::FrameToken token;
+    duct::render::RenderFrameSerial serial;
+    duct::render::RenderFrameSnapshot snapshot;
+    duct::render::FrameContext frameContext;
+};
+
+[[nodiscard]] auto BeginTestRuntimeFrame(duct::render::RenderFrameKind kind)
+    -> duct::Result<TestRuntimeFrame> {
+    auto lifecycleResult =
+        duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+            .framesInFlight =
+                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+            .ownerToken = kTestRenderOwner,
+        });
+    if (lifecycleResult.IsErr()) {
+        return duct::Result<TestRuntimeFrame>::Err(lifecycleResult.GetError(),
+                                                   std::string(lifecycleResult.GetMessage()));
+    }
+
+    auto lifecycle =
+        std::make_unique<duct::render::RenderFrameLifecycle>(std::move(lifecycleResult).Unwrap());
+    auto outputSet = MakeTestOutputSet();
+    auto tokenResult = lifecycle->BeginFrame(duct::render::RenderFrameBeginDesc{
+        .kind = kind,
+        .ownerToken = kTestRenderOwner,
+        .outputSet = outputSet,
+    });
+    if (tokenResult.IsErr()) {
+        return duct::Result<TestRuntimeFrame>::Err(tokenResult.GetError(),
+                                                   std::string(tokenResult.GetMessage()));
+    }
+    auto token = std::move(tokenResult).Unwrap();
+    auto serialResult = token.GetFrameSerial();
+    if (serialResult.IsErr()) {
+        return duct::Result<TestRuntimeFrame>::Err(serialResult.GetError(),
+                                                   std::string(serialResult.GetMessage()));
+    }
+    auto snapshotResult =
+        duct::render::CreateRenderFrameSnapshot(kind, serialResult.Unwrap(), outputSet, 0.0, 0.0);
+    if (snapshotResult.IsErr()) {
+        return duct::Result<TestRuntimeFrame>::Err(snapshotResult.GetError(),
+                                                   std::string(snapshotResult.GetMessage()));
+    }
+
+    return duct::Result<TestRuntimeFrame>::Ok(TestRuntimeFrame{
+        .lifecycle = std::move(lifecycle),
+        .token = std::move(token),
+        .serial = serialResult.Unwrap(),
+        .snapshot = std::move(snapshotResult).Unwrap(),
+        .frameContext = duct::render::FrameContext{},
+    });
+}
+
+[[nodiscard]] auto BeginTestRuntimeFrameGraph(TestRuntimeFrame& frame) -> duct::Result<void> {
+    auto acquire = frame.lifecycle->AcquireOutputs(frame.token);
+    if (acquire.IsErr()) {
+        return duct::Result<void>::Err(acquire.GetError(), std::string(acquire.GetMessage()));
+    }
+    auto graphBegin = frame.lifecycle->BeginGraphBuild(frame.token);
+    if (graphBegin.IsErr()) {
+        return duct::Result<void>::Err(graphBegin.GetError(), std::string(graphBegin.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto AbortTestRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
+                                         TestRuntimeFrame& frame) -> duct::Result<void> {
+    auto runtimeEnd = runtime.EndFrame(frame.serial, false);
+    if (runtimeEnd.IsErr()) {
+        return duct::Result<void>::Err(runtimeEnd.GetError(), std::string(runtimeEnd.GetMessage()));
+    }
+
+    auto abort =
+        frame.lifecycle->Abort(frame.token, duct::render::RenderFrameAbortReason::ValidationFailed);
+    if (abort.IsErr()) {
+        return duct::Result<void>::Err(abort.GetError(), std::string(abort.GetMessage()));
+    }
+
+    auto retire = frame.lifecycle->RetireFrame(frame.serial);
+    if (retire.IsErr()) {
+        return duct::Result<void>::Err(retire.GetError(), std::string(retire.GetMessage()));
+    }
+    auto fenceRetired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
+    if (fenceRetired.IsErr()) {
+        return duct::Result<void>::Err(fenceRetired.GetError(),
+                                       std::string(fenceRetired.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto SubmitTestRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
+                                          TestRuntimeFrame& frame) -> duct::Result<void> {
+    auto submit = frame.lifecycle->Submit(frame.token);
+    if (submit.IsErr()) {
+        return duct::Result<void>::Err(submit.GetError(), std::string(submit.GetMessage()));
+    }
+    auto runtimeEnd = runtime.EndFrame(frame.serial, true);
+    if (runtimeEnd.IsErr()) {
+        return duct::Result<void>::Err(runtimeEnd.GetError(), std::string(runtimeEnd.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto PresentAndRetireSubmittedTestRuntimeFrame(TestRuntimeFrame& frame)
+    -> duct::Result<void> {
+    auto present = frame.lifecycle->Present();
+    if (present.IsErr()) {
+        return duct::Result<void>::Err(present.GetError(), std::string(present.GetMessage()));
+    }
+    auto retire = frame.lifecycle->RetireFrame(frame.serial);
+    if (retire.IsErr()) {
+        return duct::Result<void>::Err(retire.GetError(), std::string(retire.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto MarkSubmittedTestRuntimeFrameGpuRetired(TestRuntimeFrame& frame)
+    -> duct::Result<void> {
+    auto retired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
+    if (retired.IsErr()) {
+        return duct::Result<void>::Err(retired.GetError(), std::string(retired.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
 }
 
 auto FindPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_view name)
@@ -252,72 +401,114 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     context.computeWorldTransforms = &computeTransforms;
     context.cameraSystem = nullptr;
 
-    duct::render_runtime::ScenePreviewCreateOptions options;
-    options.output = duct::render_runtime::SceneViewportOutput::Swapchain;
+    duct::render_runtime::RenderRuntimeCreateOptions options;
+    options.output = duct::render_runtime::RuntimeViewportOutput::Swapchain;
     options.bootstrapSampleScene = false;
-    options.cameraSource = duct::render_runtime::ScenePreviewCameraSource::ExternalSceneCameraView;
+    options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
 
-    auto runtimeContext = ToSceneRuntimeContext(context);
-    auto scenePathResult =
-        duct::render_runtime::MigrationScenePreview::Create(runtimeContext, shaderDir, options);
+    auto runtimeContext = ToRenderRuntimeContext(context);
+    auto scenePathResult = duct::render_runtime::RenderRuntimeInstance::Create(
+        duct::render_runtime::RenderRuntimeCreateDesc{
+            .context = runtimeContext,
+            .shaderDir = shaderDir,
+            .options = options,
+        });
     if (scenePathResult.IsErr()) {
-        PrintResultError("MigrationScenePreview::Create external", scenePathResult);
+        PrintResultError("RenderRuntimeInstance::Create external", scenePathResult);
         return IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
     }
     auto scenePath = std::move(scenePathResult).Unwrap();
 
     if (world.GetEntityCount() != 0) {
         std::printf("[FAIL] ExternalSceneCameraView mode must not bootstrap scene entities\n");
-        scenePath->Shutdown(runtimeContext);
+        scenePath->Shutdown();
         return 1;
     }
 
     auto view = MakeExternalCameraView();
     if (view.IsErr()) {
         PrintResultError("MakeExternalCameraView", view);
-        scenePath->Shutdown(runtimeContext);
+        scenePath->Shutdown();
         return 1;
     }
     auto setView = scenePath->SetExternalCameraView(view.Unwrap());
     if (setView.IsErr()) {
-        PrintResultError("MigrationScenePreview::SetExternalCameraView", setView);
-        scenePath->Shutdown(runtimeContext);
+        PrintResultError("RenderRuntimeInstance::SetExternalCameraView", setView);
+        scenePath->Shutdown();
         return 1;
     }
-    auto activeTick = scenePath->Tick(runtimeContext);
+    auto activeFrameResult = BeginTestRuntimeFrame(duct::render::RenderFrameKind::Scene);
+    if (activeFrameResult.IsErr()) {
+        PrintResultError("BeginTestRuntimeFrame external active", activeFrameResult);
+        scenePath->Shutdown();
+        return 1;
+    }
+    auto activeFrame = std::move(activeFrameResult).Unwrap();
+    auto beginFrame = scenePath->BeginFrame(activeFrame.snapshot, activeFrame.token);
+    if (beginFrame.IsErr()) {
+        PrintResultError("RenderRuntimeInstance::BeginFrame external active", beginFrame);
+        scenePath->Shutdown();
+        return 1;
+    }
+    auto activeTick = scenePath->Extract(activeFrame.snapshot, activeFrame.frameContext);
     if (activeTick.IsErr()) {
-        PrintResultError("MigrationScenePreview::Tick external active", activeTick);
-        scenePath->Shutdown(runtimeContext);
+        PrintResultError("RenderRuntimeInstance::Tick external active", activeTick);
+        scenePath->Shutdown();
+        return 1;
+    }
+    auto activeEnd = AbortTestRuntimeFrame(*scenePath, activeFrame);
+    if (activeEnd.IsErr()) {
+        PrintResultError("AbortTestRuntimeFrame external active", activeEnd);
+        scenePath->Shutdown();
         return 1;
     }
     auto activeRenderView = world.GetSingleton<duct::scene_renderer::RenderViewData>();
     if (activeRenderView.IsErr() || !activeRenderView.Unwrap().get().hasActiveCamera) {
         std::printf("[FAIL] External camera view was not propagated to RenderViewData\n");
-        scenePath->Shutdown(runtimeContext);
+        scenePath->Shutdown();
         return 1;
     }
 
-    auto missingTick = scenePath->Tick(runtimeContext);
+    auto missingFrameResult = BeginTestRuntimeFrame(duct::render::RenderFrameKind::Scene);
+    if (missingFrameResult.IsErr()) {
+        PrintResultError("BeginTestRuntimeFrame external missing input", missingFrameResult);
+        scenePath->Shutdown();
+        return 1;
+    }
+    auto missingFrame = std::move(missingFrameResult).Unwrap();
+    beginFrame = scenePath->BeginFrame(missingFrame.snapshot, missingFrame.token);
+    if (beginFrame.IsErr()) {
+        PrintResultError("RenderRuntimeInstance::BeginFrame external missing input", beginFrame);
+        scenePath->Shutdown();
+        return 1;
+    }
+    auto missingTick = scenePath->Extract(missingFrame.snapshot, missingFrame.frameContext);
     if (missingTick.IsErr()) {
-        PrintResultError("MigrationScenePreview::Tick external missing input", missingTick);
-        scenePath->Shutdown(runtimeContext);
+        PrintResultError("RenderRuntimeInstance::Tick external missing input", missingTick);
+        scenePath->Shutdown();
+        return 1;
+    }
+    auto missingEnd = AbortTestRuntimeFrame(*scenePath, missingFrame);
+    if (missingEnd.IsErr()) {
+        PrintResultError("AbortTestRuntimeFrame external missing input", missingEnd);
+        scenePath->Shutdown();
         return 1;
     }
     auto sceneCamera = world.GetSingleton<duct::scene::SceneCameraView>();
     if (sceneCamera.IsErr() || sceneCamera.Unwrap().get().hasActiveCamera) {
         std::printf(
             "[FAIL] Missing external camera input must write an inactive SceneCameraView\n");
-        scenePath->Shutdown(runtimeContext);
+        scenePath->Shutdown();
         return 1;
     }
     auto inactiveRenderView = world.GetSingleton<duct::scene_renderer::RenderViewData>();
     if (inactiveRenderView.IsErr() || inactiveRenderView.Unwrap().get().hasActiveCamera) {
         std::printf("[FAIL] Missing external camera input must render with no active camera\n");
-        scenePath->Shutdown(runtimeContext);
+        scenePath->Shutdown();
         return 1;
     }
 
-    scenePath->Shutdown(runtimeContext);
+    scenePath->Shutdown();
     return 0;
 }
 
@@ -409,11 +600,15 @@ auto RunSceneRendererIntegration() -> int {
         return externalCameraResult;
     }
 
-    auto runtimeContext = ToSceneRuntimeContext(context);
-    auto scenePathResult =
-        duct::render_runtime::MigrationScenePreview::Create(runtimeContext, DUCT_SHADER_DIR);
+    auto runtimeContext = ToRenderRuntimeContext(context);
+    auto scenePathResult = duct::render_runtime::RenderRuntimeInstance::Create(
+        duct::render_runtime::RenderRuntimeCreateDesc{
+            .context = runtimeContext,
+            .shaderDir = DUCT_SHADER_DIR,
+            .options = duct::render_runtime::RenderRuntimeCreateOptions{},
+        });
     if (scenePathResult.IsErr()) {
-        PrintResultError("MigrationScenePreview::Create", scenePathResult);
+        PrintResultError("RenderRuntimeInstance::Create", scenePathResult);
         const int exitCode = IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
         (void)duct::log::Shutdown();
         return exitCode;
@@ -440,6 +635,8 @@ auto RunSceneRendererIntegration() -> int {
     }
     scenePath->ClearViewportRenderSize();
 
+    std::vector<TestRuntimeFrame> submittedFrames;
+    submittedFrames.reserve(2);
     for (int frame = 0; frame < 2; ++frame) {
         (void)platform.PollEvents(); // errors are non-fatal in smoke tests
 
@@ -480,10 +677,27 @@ auto RunSceneRendererIntegration() -> int {
         }
 
         duct::frame_graph::FrameGraph graph;
-        runtimeContext = ToSceneRuntimeContext(context);
-        auto tickResult = scenePath->Tick(runtimeContext);
+        runtimeContext = ToRenderRuntimeContext(context);
+        auto runtimeFrameResult = BeginTestRuntimeFrame(duct::render::RenderFrameKind::Scene);
+        if (runtimeFrameResult.IsErr()) {
+            PrintResultError("BeginTestRuntimeFrame", runtimeFrameResult);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
+        auto pipelineBegin = scenePath->BeginFrame(runtimeFrame.snapshot, runtimeFrame.token);
+        if (pipelineBegin.IsErr()) {
+            PrintResultError("RenderRuntimeInstance::BeginFrame", pipelineBegin);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        auto tickResult = scenePath->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext);
         if (tickResult.IsErr()) {
-            PrintResultError("MigrationScenePreview::Tick", tickResult);
+            PrintResultError("RenderRuntimeInstance::Tick", tickResult);
             device->AbortFrame();
             scenePath.reset();
             (void)duct::log::Shutdown();
@@ -509,14 +723,22 @@ auto RunSceneRendererIntegration() -> int {
             return 1;
         }
 
-        duct::render_runtime::SceneFrameGraphContext frameContext{
-            .runtime = runtimeContext,
+        duct::render_runtime::RenderRuntimeFrameGraphContext frameContext{
             .frameGraph = graph,
             .frameResource = frameContextResult.Unwrap(),
         };
-        auto buildGraphResult = scenePath->BuildFrameGraph(frameContext);
+        auto graphLifecycleBegin = BeginTestRuntimeFrameGraph(runtimeFrame);
+        if (graphLifecycleBegin.IsErr()) {
+            PrintResultError("BeginTestRuntimeFrameGraph", graphLifecycleBegin);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        auto buildGraphResult = scenePath->BuildFrameGraph(runtimeFrame.snapshot,
+                                                           runtimeFrame.frameContext, frameContext);
         if (buildGraphResult.IsErr()) {
-            PrintResultError("MigrationScenePreview::BuildFrameGraph", buildGraphResult);
+            PrintResultError("RenderRuntimeInstance::BuildFrameGraph", buildGraphResult);
             device->AbortFrame();
             scenePath.reset();
             (void)duct::log::Shutdown();
@@ -566,6 +788,15 @@ auto RunSceneRendererIntegration() -> int {
             return 1;
         }
 
+        auto pipelineSubmit = SubmitTestRuntimeFrame(*scenePath, runtimeFrame);
+        if (pipelineSubmit.IsErr()) {
+            PrintResultError("SubmitTestRuntimeFrame", pipelineSubmit);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+
         auto submitResult = device->SubmitAndPresent(*commandList);
         if (submitResult.IsErr()) {
             PrintResultError("RHIDevice::SubmitAndPresent", submitResult);
@@ -573,11 +804,31 @@ auto RunSceneRendererIntegration() -> int {
             (void)duct::log::Shutdown();
             return 1;
         }
+
+        auto lifecyclePresented = PresentAndRetireSubmittedTestRuntimeFrame(runtimeFrame);
+        if (lifecyclePresented.IsErr()) {
+            PrintResultError("PresentAndRetireSubmittedTestRuntimeFrame", lifecyclePresented);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        submittedFrames.push_back(std::move(runtimeFrame));
     }
 
     device->WaitIdle();
-    runtimeContext = ToSceneRuntimeContext(context);
-    scenePath->Shutdown(runtimeContext);
+    for (auto& submittedFrame : submittedFrames) {
+        auto retired = MarkSubmittedTestRuntimeFrameGpuRetired(submittedFrame);
+        if (retired.IsErr()) {
+            PrintResultError("MarkSubmittedTestRuntimeFrameGpuRetired", retired);
+            scenePath.reset();
+            bridge.reset();
+            device.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+    }
+    runtimeContext = ToRenderRuntimeContext(context);
+    scenePath->Shutdown();
     scenePath.reset();
     bridge.reset();
     device.reset();

@@ -30,14 +30,14 @@ fields），不暴露
 RHI buffer、descriptor、pipeline 或 backend draw command。当前实现通过 ECS Query 读取
 `MeshRenderer`、`EnvironmentComponent`、`LocalToWorld`、renderer-owned `RenderVisibility` 和
 resource/material/environment 数据，生成 render items、visibility snapshot、skybox/IBL 绑定数据、
-PBR v0/v1 绑定数据和 frame metrics；现有 indexed `DrawCommand` 只由内部迁移转换层生成，供当前
-scene preview Vulkan-forward path 继续运行。GPU-driven visibility buffer、mesh shader、GPU culling、
+PBR v0/v1 绑定数据和 frame metrics；现有 indexed `DrawCommand` 只由 scene-renderer 内部迁移
+观察层生成，供旧测试和迁移指标读取，不再作为 RF-05 Forward pipeline 的输入。GPU-driven visibility buffer、mesh shader、GPU culling、
 阴影、大气散射等仍是后续渲染路线，不是当前已完成能力。
 
 RF-00 ownership lock：当前 `SceneRenderer` 是后续 `RenderItemBatch` / scene extraction 的迁移源，
 不是最终 render pipeline owner。产品 scene rendering 的目标入口必须是
 `RenderSetup` / `RenderFrameLifecycle`，renderer 内部主抽象必须是
-`IRenderPipeline` / `RenderPipelineInstance`。`render_runtime::MigrationScenePreview`、current draw commands、
+`IRenderPipeline` / `RenderPipelineInstance`。current draw commands、
 GPU material/mesh/texture/environment caches 和 application-owned pass glue 都是迁移对象；不能把
 `SceneRenderer` 包一层薄 wrapper 后声明为工业化 pipeline。
 
@@ -49,7 +49,7 @@ GPU material/mesh/texture/environment caches 和 application-owned pass glue 都
 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成
 `RenderItemBatch` 和内部迁移 draw 数据。`SceneRenderer::GetRenderItemBatch()` /
 `GetVisibilitySet()` 是 RF-05+ 的 public consumption path；`GetMigrationDrawCommands()` 只表示当前
-传统 geometry backend 迁移层输出，不是新 pipeline 入口。旧 `GetDrawCommands()` public API 已从
+scene-renderer migration observation output，不是 Forward pipeline 入口。旧 `GetDrawCommands()` public API 已从
 产品路径移除。
 `SceneRenderer::GetFrameMetrics()` 暴露上一帧只读 metrics，用于量化 matched/visible/culled entity、
 invalid/missing resource skip、generated render items、migration draw commands、conversion errors、
@@ -86,22 +86,25 @@ pipeline 内部结果，GPU residency/cache owner 必须迁到 GPU upload/reside
 `SceneRenderer` 不拥有 descriptor lifetime policy、residency/cache policy 或 RF-10 resource eviction
 决策。
 
-Scene preview 的当前迁移实现由 `engine/rendering/render_runtime/migration_scene_preview.*` 负责，它通过
-`duct_camera::CameraSystem` 写入 `scene::SceneCameraView`，再由
-`scene_renderer::RenderCameraSystem` 转换为 renderer view data。
+当前产品 scene rendering 由 `render_runtime::RenderRuntimeInstance` 组装
+`render_pipeline_forward::ForwardRenderPipelineInstance`。该 forward pipeline 通过
+`SceneRenderer::GetRenderItemBatch()` / `GetVisibilitySet()` 消费 public scene extraction output；
+`render_pipeline_forward::TraditionalGeometryBackend` 只在 pipeline 内部把 `RenderItemBatch` 转为
+Vulkan indexed draw path。editor 外部相机仍通过 `duct_camera::CameraSystem` 写入
+`scene::SceneCameraView`，再由 `scene_renderer::RenderCameraSystem` 转换为 renderer view data。
 
 Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneColor texture
 (`R16G16B16A16_SFloat`) -> `tonemap` graphics pass。tonemap 输出目标由
-`MigrationScenePreview::Create` 的 `SceneViewportOutput` 参数决定：默认 `Swapchain`
+`RenderRuntimeInstance::Create` 的 `RuntimeViewportOutput` 参数决定：默认 `Swapchain`
 模式直出 swapchain（runtime "scene" 模式，行为不变）；`ViewportTexture` 模式则把 tonemap
 写到 path 自有的 LDR `ViewportColor` texture（`R8G8B8A8_UNorm`，`ColorAttachment | Sampled`，
 `finalState = ShaderRead`，随 SceneColor 一起 resize），供 editor render path 在唯一的
 swapchain pass 内采样合成 ImGui。在 `ViewportTexture` 模式下，editor render path 可调用
-`MigrationScenePreview::SetViewportRenderSize(w, h)` 让离屏目标（SceneColor / SceneDepth /
+`RenderRuntimeInstance::SetViewportRenderSize(w, h)` 让离屏目标（SceneColor / SceneDepth /
 ViewportColor）跟随编辑器 Viewport 面板尺寸而非 swapchain extent；`ClearViewportRenderSize()`
 撤销该覆盖。零尺寸被显式拒绝。swapchain pass 不受影响（仍用 swapchain 自身 extent），runtime
 `Swapchain` 模式从不设置该覆盖，行为不变。`scene_color` pass 同时
-绑定一个 `D32_SFloat` SceneDepth texture（由 `MigrationScenePreview` 拥有，与 SceneColor
+绑定一个 `D32_SFloat` SceneDepth texture（由 forward pipeline backend 拥有，与 SceneColor
 同步创建/销毁/重建），启用 depth test + depth write（`CompareOp::Less`，clear depth = 1.0，
 store = DontCare）。当 `RenderEnvironmentData` 表示 active environment 且 GPU environment bind group
 解析成功时，scene pass 先绘制 fullscreen triangle skybox，再绘制 scene draw commands；无 active
@@ -147,7 +150,7 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 |------|------|
 | `RenderItemBatch` | RF-04 public scene extraction output；包含 backend-neutral `RenderItem` 向量、frame serial、diagnostics 和 contributor output slots，不拥有 GPU 资源 |
 | `VisibilitySet` | RF-04 public visibility snapshot；当前由 CPU frustum culling / renderer-owned `RenderVisibility` 生成，不序列化，RF-15 可替换为 GPU visibility producer |
-| GPU Draw Commands | 迁移实现细节；当前 scene preview path 通过内部 conversion layer 从 render item + migration payload 生成，RF-05+ 不得把它作为 public pipeline 输入 |
+| GPU Draw Commands | 迁移实现细节；RF-05 Forward pipeline 在 `TraditionalGeometryBackend` 内部从 `RenderItemBatch` 生成 backend-local draw payload；`GetMigrationDrawCommands()` 仅保留为旧测试/metrics 观察面 |
 | GPU Scene Data | 光源列表、材质参数缓冲区、实例数据缓冲区 |
 | GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
 | Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
@@ -625,8 +628,7 @@ public:
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
     [[nodiscard]] auto GetVisibilitySet() const -> const VisibilitySet&;
 
-    // Migration-only: current scene preview path uses this until RF-05 replaces
-    // the traditional geometry backend. New pipelines must consume render items.
+    // Migration-only observation accessor. Forward pipeline input is RenderItemBatch.
     [[nodiscard]] auto GetMigrationDrawCommands() const -> const std::vector<DrawCommand>&;
 };
 
@@ -688,7 +690,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Resource Bridge（L2b）管理全局纹理表。 |
 | **Renderer-owned culling state** | `SceneRenderer` 对 Scene-owned Transform/MeshRenderer/Light 保持只读；`CullingSystem` 只写 transient `RenderVisibility` / `CullingFrameState`，并通过 generation 让 stale 或缺失数据保守可见，避免把 v0 renderer 剔除状态误当作持久 Scene 状态。 |
 | **RenderItemBatch as public extraction output** | RF-04 将 SceneRenderer public output 收口到 backend-neutral render items 和 visibility snapshot。RHI handles、descriptor lifetime、pipeline state 和 backend draw/dispatch command 不进入 `RenderItem` 合同。 |
-| **Migration draw command layer** | `DrawCommand` 保留为当前 traditional geometry path 的内部/迁移结果；`GetMigrationDrawCommands()` 可服务现有 scene preview，RF-05+ 不得以它作为新 forward pipeline 输入。 |
+| **Migration draw command layer** | `DrawCommand` 保留为 scene-renderer 迁移观察结果和旧测试面；RF-05 Forward pipeline 不读取 `GetMigrationDrawCommands()`，而是在 `TraditionalGeometryBackend` 内部从 `RenderItemBatch` 生成 backend-local draw payload。 |
 | **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 matched、visible、culled、invalid/missing resource skip、generated render items、migration draw commands、conversion errors、fallback material、hard resource/GPU error 和 material bind group pressure；它不写入 Scene、Resource 或序列化合同。 |
 | **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明；FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 的最终 owner，Scene Renderer 只声明需求和执行体。 |
 | **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |

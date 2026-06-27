@@ -278,8 +278,52 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
+add_test(NAME duct_test_gpu_real_model_e2e
+    COMMAND $<TARGET_FILE:duct_test_gpu_real_model_e2e>
+)
+set_tests_properties(duct_test_gpu_real_model_e2e PROPERTIES
+    LABELS "integration;vulkan;gpu;window;importer"
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
 
 target_compile_definitions(duct_test_gpu_real_model_e2e PRIVATE
+    DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
+)
+
+duct_add_gtest(duct_test_forward_real_model_golden
+    SOURCES test_gpu_real_model_e2e.cpp
+    LIBS
+    duct_core
+    duct_platform
+    SDL3::SDL3
+    duct_rhi
+    duct_rhi_dispatch
+    duct_gpu_bridge
+    duct_resource
+    duct_gpu_upload
+    duct_application
+    duct_ecs
+    duct_scene
+    duct_scene_renderer
+    duct_camera
+    duct_asset_importer_core
+    duct_test_shared
+    LABELS "integration;vulkan;gpu;window;importer;golden;forward"
+    PROPERTIES
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+add_test(NAME duct_test_forward_real_model_golden
+    COMMAND $<TARGET_FILE:duct_test_forward_real_model_golden>
+)
+set_tests_properties(duct_test_forward_real_model_golden PROPERTIES
+    LABELS "integration;vulkan;gpu;window;importer;golden;forward"
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+
+target_compile_definitions(duct_test_forward_real_model_golden PRIVATE
+    DUCT_FORWARD_REAL_MODEL_GOLDEN=1
     DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
     DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"

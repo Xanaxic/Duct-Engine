@@ -1,0 +1,44 @@
+add_library(duct_render_pipeline_forward STATIC
+    forward_render_pipeline.cpp
+    forward_render_pipeline.h
+    forward_render_pipeline_internal.h
+    traditional_geometry_backend.cpp
+    traditional_geometry_backend.h
+)
+
+target_include_directories(duct_render_pipeline_forward PUBLIC
+    ${PROJECT_SOURCE_DIR}
+)
+
+target_compile_features(duct_render_pipeline_forward PUBLIC cxx_std_20)
+
+target_link_libraries(duct_render_pipeline_forward PUBLIC
+    duct_core
+    duct_rhi
+    duct_frame_graph
+    duct_render_core
+    duct_scene
+)
+
+target_link_libraries(duct_render_pipeline_forward PRIVATE
+    duct_platform
+    duct_gpu_bridge
+    duct_gpu_upload
+    duct_ecs
+    duct_jobs
+    duct_resource
+    duct_camera
+    duct_scene_renderer
+    duct_postprocess
+)
+
+duct_set_target_warnings(duct_render_pipeline_forward)
+duct_target_precompiled_headers(duct_render_pipeline_forward)
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    forward_render_pipeline.cpp
+    forward_render_pipeline.h
+    forward_render_pipeline_internal.h
+    traditional_geometry_backend.cpp
+    traditional_geometry_backend.h
+)

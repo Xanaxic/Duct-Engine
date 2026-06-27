@@ -36,8 +36,8 @@ class SceneRenderer {
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
     [[nodiscard]] auto GetVisibilitySet() const -> const VisibilitySet&;
 
-    // Migration-only accessor for the current scene preview renderer. Product RF-05+
-    // pipelines must consume GetRenderItemBatch()/GetVisibilitySet() instead.
+    // Migration-only observation accessor for old tests and metrics. Product RF-05+
+    // pipelines consume GetRenderItemBatch()/GetVisibilitySet() instead.
     [[nodiscard]] auto GetMigrationDrawCommands() const -> const std::vector<DrawCommand>&;
 
     [[nodiscard]] auto GetFrameMetrics() const -> const RenderMetrics&;

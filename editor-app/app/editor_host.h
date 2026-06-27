@@ -18,7 +18,7 @@ struct EngineContext;
 } // namespace duct::app
 
 namespace duct::render_runtime {
-class MigrationScenePreview;
+class RenderRuntimeInstance;
 } // namespace duct::render_runtime
 
 namespace duct::platform {
@@ -42,7 +42,7 @@ struct EditorHostDesc {
 };
 
 struct EditorFrameDesc {
-    render_runtime::MigrationScenePreview* scenePreview = nullptr;
+    render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
     ui_runtime::UiIconAtlasDesc iconAtlas{};
     ui_runtime::UiIconManifestDesc iconManifest{};
@@ -58,7 +58,7 @@ struct EditorFrameDesc {
 };
 
 struct EditorDrawContext {
-    render_runtime::MigrationScenePreview* scenePreview = nullptr;
+    render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
     editor_framework::EditorTextureId viewportTexture{};
     bool viewportTextureAvailable = false;
 };

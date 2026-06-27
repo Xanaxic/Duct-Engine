@@ -50,9 +50,9 @@ class ComputeWorldTransforms;
 class SceneWorld;
 } // namespace duct::scene
 
-namespace duct::render_runtime {
+namespace duct::render_pipeline_forward {
 
-struct SceneRuntimeContext {
+struct ForwardSceneRuntimeContext {
     platform::Window* window = nullptr;
     rhi::RHIDevice* rhiDevice = nullptr;
     gpu::GPUResourceBridge* gpuBridge = nullptr;
@@ -66,55 +66,54 @@ struct SceneRuntimeContext {
     jobs::JobSystem* jobSystem = nullptr;
 };
 
-struct SceneFrameGraphContext {
-    SceneRuntimeContext runtime;
+struct ForwardFrameGraphContext {
+    ForwardSceneRuntimeContext runtime;
     frame_graph::FrameGraph& frameGraph;
     std::optional<rhi::FrameResourceContext> frameResource;
 };
 
-/// Where MigrationScenePreview's tonemap pass writes its LDR output.
-enum class SceneViewportOutput : std::uint8_t {
+/// Where TraditionalGeometryBackend's tonemap pass writes its LDR output.
+enum class ForwardViewportOutput : std::uint8_t {
     Swapchain =
         0, ///< Tonemap straight to the swapchain (Present). Default; used by runtime "scene" mode.
     ViewportTexture, ///< Tonemap into an owned LDR ViewportColor texture (ShaderRead) for editor
                      ///< compositing.
 };
 
-enum class ScenePreviewCameraSource : std::uint8_t {
+enum class ForwardCameraSource : std::uint8_t {
     EcsWorldCamera = 0,
     ExternalSceneCameraView,
 };
 
-struct ScenePreviewCreateOptions {
-    SceneViewportOutput output = SceneViewportOutput::Swapchain;
+struct ForwardPipelineCreateOptions {
+    ForwardViewportOutput output = ForwardViewportOutput::Swapchain;
     bool bootstrapSampleScene = true;
-    ScenePreviewCameraSource cameraSource = ScenePreviewCameraSource::EcsWorldCamera;
+    ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
 };
 
-// RF-02 migration-only rendering-layer scene preview owner.
-//
-// Application/editor code may adapt into this class, but shader/pipeline/sky/tonemap/GPU cache
-// ownership lives here until RF-05 replaces the migration implementation with final pipeline
-// runtime ownership.
-class MigrationScenePreview final {
+// Internal RF-05 bridge for the current traditional Vulkan-forward geometry path.
+// ForwardRenderPipeline consumes RenderItemBatch publicly; this backend is the only place where
+// legacy shader paths, manual bind group layouts, fixed vertex layout, and migration draw commands
+// may remain until RF-07/RF-08 replace them.
+class TraditionalGeometryBackend final {
   public:
-    static auto Create(SceneRuntimeContext& context, const std::string& shaderDir,
-                       ScenePreviewCreateOptions options = {})
-        -> Result<std::unique_ptr<MigrationScenePreview>>;
+    static auto Create(ForwardSceneRuntimeContext& context, const std::string& shaderDir,
+                       ForwardPipelineCreateOptions options = {})
+        -> Result<std::unique_ptr<TraditionalGeometryBackend>>;
 
-    ~MigrationScenePreview();
+    ~TraditionalGeometryBackend();
 
-    MigrationScenePreview(const MigrationScenePreview&) = delete;
-    auto operator=(const MigrationScenePreview&) -> MigrationScenePreview& = delete;
-    MigrationScenePreview(MigrationScenePreview&&) noexcept = default;
-    auto operator=(MigrationScenePreview&&) noexcept -> MigrationScenePreview& = default;
+    TraditionalGeometryBackend(const TraditionalGeometryBackend&) = delete;
+    auto operator=(const TraditionalGeometryBackend&) -> TraditionalGeometryBackend& = delete;
+    TraditionalGeometryBackend(TraditionalGeometryBackend&&) noexcept = default;
+    auto operator=(TraditionalGeometryBackend&&) noexcept -> TraditionalGeometryBackend& = default;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view;
-    auto Tick(SceneRuntimeContext& runtime) -> Result<void>;
-    auto BuildFrameGraph(SceneFrameGraphContext& context) -> Result<void>;
-    void OnFramebufferResized(SceneRuntimeContext& runtime, std::uint32_t width,
+    auto Tick(ForwardSceneRuntimeContext& runtime) -> Result<void>;
+    auto BuildFrameGraph(ForwardFrameGraphContext& context) -> Result<void>;
+    void OnFramebufferResized(ForwardSceneRuntimeContext& runtime, std::uint32_t width,
                               std::uint32_t height);
-    void Shutdown(SceneRuntimeContext& runtime);
+    void Shutdown(ForwardSceneRuntimeContext& runtime);
 
     /// The LDR ViewportColor texture the tonemap pass writes when created in
     /// ViewportTexture mode. Returns an invalid handle in Swapchain mode.
@@ -143,14 +142,14 @@ class MigrationScenePreview final {
     /// offscreen targets to follow the swapchain extent.
     void ClearViewportRenderSize() noexcept;
 
-    MigrationScenePreview() noexcept;
+    TraditionalGeometryBackend() noexcept;
 
   private:
     struct Impl;
-    friend auto RegisterPreviewScene(Impl& impl) -> Result<void>;
+    friend auto RegisterForwardTraditionalGeometryScene(Impl& impl) -> Result<void>;
     void DestroyImpl() noexcept;
 
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace duct::render_runtime
+} // namespace duct::render_pipeline_forward

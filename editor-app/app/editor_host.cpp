@@ -14,7 +14,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
-#include "engine/rendering/render_runtime/migration_scene_preview.h"
+#include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
@@ -401,7 +401,7 @@ struct EditorHost::Impl {
         return runtimeResult;
     }
 
-    [[nodiscard]] auto SubmitSceneCameraView(render_runtime::MigrationScenePreview& scenePreview)
+    [[nodiscard]] auto SubmitSceneCameraView(render_runtime::RenderRuntimeInstance& scenePreview)
         -> Result<void> {
         if (!lastValidCameraSize.has_value()) {
             return scenePreview.SetExternalCameraView(scene::SceneCameraView{});
@@ -416,7 +416,7 @@ struct EditorHost::Impl {
     }
 
     [[nodiscard]] auto
-    ApplyObservedViewportSize(render_runtime::MigrationScenePreview& scenePreview) -> Result<void> {
+    ApplyObservedViewportSize(render_runtime::RenderRuntimeInstance& scenePreview) -> Result<void> {
         if (viewportPanel == nullptr) {
             return Result<void>::Ok();
         }

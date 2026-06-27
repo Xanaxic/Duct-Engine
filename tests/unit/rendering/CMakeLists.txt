@@ -145,6 +145,41 @@ duct_add_gtest(duct_test_render_core
     LABELS unit
 )
 
+duct_add_gtest(duct_test_forward_pipeline
+    SOURCES test_forward_pipeline.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_frame_graph
+        duct_render_core
+        duct_render_pipeline_forward
+    LABELS unit
+)
+add_test(NAME duct_test_forward_pipeline
+    COMMAND $<TARGET_FILE:duct_test_forward_pipeline>
+)
+set_tests_properties(duct_test_forward_pipeline PROPERTIES
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_render_runtime
+    SOURCES test_render_runtime.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_frame_graph
+        duct_render_core
+        duct_render_pipeline_forward
+        duct_render_runtime
+    LABELS unit
+)
+add_test(NAME duct_test_render_runtime
+    COMMAND $<TARGET_FILE:duct_test_render_runtime>
+)
+set_tests_properties(duct_test_render_runtime PROPERTIES
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_rhi_shader_pipeline
     SOURCES test_rhi_shader_pipeline.cpp
     LIBS
@@ -300,6 +335,12 @@ duct_add_gtest(duct_test_postprocess
         duct_postprocess
     LABELS unit
 )
+add_test(NAME duct_test_postprocess
+    COMMAND $<TARGET_FILE:duct_test_postprocess>
+)
+set_tests_properties(duct_test_postprocess PROPERTIES
+    LABELS unit
+)
 
 duct_add_gtest(duct_test_scene_renderer_unit
     SOURCES test_scene_renderer.cpp
@@ -312,6 +353,15 @@ duct_add_gtest(duct_test_scene_renderer_unit
         duct_ecs
         duct_scene
         duct_scene_renderer
+    LABELS unit
+)
+add_custom_target(duct_test_scene_renderer
+    DEPENDS duct_test_scene_renderer_unit
+)
+add_test(NAME duct_test_scene_renderer
+    COMMAND $<TARGET_FILE:duct_test_scene_renderer_unit>
+)
+set_tests_properties(duct_test_scene_renderer PROPERTIES
     LABELS unit
 )
 

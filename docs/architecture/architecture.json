@@ -775,6 +775,44 @@
       }
     },
     {
+      "id": "render-pipeline-forward",
+      "layer": 6,
+      "title": "Forward Render Pipeline",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_render_pipeline_forward"
+      ],
+      "doc": "01-core/03k-render-pipeline-forward.md",
+      "depends_on": [
+        "core",
+        "platform",
+        "rendering-rhi",
+        "render-core",
+        "scene-renderer",
+        "post-processing",
+        "scene",
+        "camera",
+        "gpu-resource-bridge",
+        "gpu-upload",
+        "ecs",
+        "job-system",
+        "resource"
+      ],
+      "depends_on_planned": [
+        "gpu-memory",
+        "pipeline-cache",
+        "descriptor-bindless"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "render-runtime",
       "layer": 6,
       "title": "Render Runtime",
@@ -785,20 +823,12 @@
       "doc": "01-core/03j-render-runtime.md",
       "depends_on": [
         "core",
-        "platform",
         "rendering-rhi",
-        "gpu-resource-bridge",
-        "gpu-upload",
-        "ecs",
-        "job-system",
-        "resource",
-        "scene",
-        "camera",
-        "scene-renderer",
-        "post-processing"
+        "render-core",
+        "render-pipeline-forward",
+        "scene"
       ],
       "depends_on_planned": [
-        "render-core",
         "gpu-memory",
         "pipeline-cache",
         "descriptor-bindless"
@@ -2122,13 +2152,88 @@
       "kind": "depends_on"
     },
     {
-      "from": "render-runtime",
+      "from": "render-pipeline-forward",
       "to": "core",
       "kind": "depends_on"
     },
     {
-      "from": "render-runtime",
+      "from": "render-pipeline-forward",
       "to": "platform",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "render-core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "scene-renderer",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "post-processing",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "camera",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "gpu-upload",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "job-system",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "gpu-memory",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "pipeline-cache",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "descriptor-bindless",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "render-runtime",
+      "to": "core",
       "kind": "depends_on"
     },
     {
@@ -2138,53 +2243,18 @@
     },
     {
       "from": "render-runtime",
-      "to": "gpu-resource-bridge",
+      "to": "render-core",
       "kind": "depends_on"
     },
     {
       "from": "render-runtime",
-      "to": "gpu-upload",
-      "kind": "depends_on"
-    },
-    {
-      "from": "render-runtime",
-      "to": "ecs",
-      "kind": "depends_on"
-    },
-    {
-      "from": "render-runtime",
-      "to": "job-system",
-      "kind": "depends_on"
-    },
-    {
-      "from": "render-runtime",
-      "to": "resource",
+      "to": "render-pipeline-forward",
       "kind": "depends_on"
     },
     {
       "from": "render-runtime",
       "to": "scene",
       "kind": "depends_on"
-    },
-    {
-      "from": "render-runtime",
-      "to": "camera",
-      "kind": "depends_on"
-    },
-    {
-      "from": "render-runtime",
-      "to": "scene-renderer",
-      "kind": "depends_on"
-    },
-    {
-      "from": "render-runtime",
-      "to": "post-processing",
-      "kind": "depends_on"
-    },
-    {
-      "from": "render-runtime",
-      "to": "render-core",
-      "kind": "depends_on_planned"
     },
     {
       "from": "render-runtime",
@@ -2934,6 +3004,7 @@
       "animation",
       "camera",
       "physics",
+      "render-pipeline-forward",
       "render-runtime",
       "save"
     ],

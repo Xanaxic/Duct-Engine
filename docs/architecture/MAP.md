@@ -50,6 +50,7 @@ flowchart TB
     m_animation["Animation"]
     m_camera["Camera"]
     m_physics["Physics"]
+    m_render_pipeline_forward["Forward Render Pipeline"]
     m_render_runtime["Render Runtime"]
     m_save["Save System"]
   end
@@ -198,19 +199,27 @@ flowchart TB
   m_physics --> m_core
   m_physics --> m_ecs
   m_physics --> m_scene
+  m_render_pipeline_forward --> m_core
+  m_render_pipeline_forward --> m_platform
+  m_render_pipeline_forward --> m_rendering_rhi
+  m_render_pipeline_forward --> m_render_core
+  m_render_pipeline_forward --> m_scene_renderer
+  m_render_pipeline_forward --> m_post_processing
+  m_render_pipeline_forward --> m_scene
+  m_render_pipeline_forward --> m_camera
+  m_render_pipeline_forward --> m_gpu_resource_bridge
+  m_render_pipeline_forward --> m_gpu_upload
+  m_render_pipeline_forward --> m_ecs
+  m_render_pipeline_forward --> m_job_system
+  m_render_pipeline_forward --> m_resource
+  m_render_pipeline_forward -. planned .-> m_gpu_memory
+  m_render_pipeline_forward -. planned .-> m_pipeline_cache
+  m_render_pipeline_forward -. planned .-> m_descriptor_bindless
   m_render_runtime --> m_core
-  m_render_runtime --> m_platform
   m_render_runtime --> m_rendering_rhi
-  m_render_runtime --> m_gpu_resource_bridge
-  m_render_runtime --> m_gpu_upload
-  m_render_runtime --> m_ecs
-  m_render_runtime --> m_job_system
-  m_render_runtime --> m_resource
+  m_render_runtime --> m_render_core
+  m_render_runtime --> m_render_pipeline_forward
   m_render_runtime --> m_scene
-  m_render_runtime --> m_camera
-  m_render_runtime --> m_scene_renderer
-  m_render_runtime --> m_post_processing
-  m_render_runtime -. planned .-> m_render_core
   m_render_runtime -. planned .-> m_gpu_memory
   m_render_runtime -. planned .-> m_pipeline_cache
   m_render_runtime -. planned .-> m_descriptor_bindless
@@ -421,6 +430,8 @@ flowchart TB
   click m_camera "02-systems/24-camera.md" "Camera"
   class m_physics planned
   click m_physics "02-systems/07-physics.md" "Physics"
+  class m_render_pipeline_forward v0
+  click m_render_pipeline_forward "01-core/03k-render-pipeline-forward.md" "Forward Render Pipeline"
   class m_render_runtime v0
   click m_render_runtime "01-core/03j-render-runtime.md" "Render Runtime"
   class m_save planned
@@ -528,7 +539,8 @@ flowchart TB
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
-| render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, scene, camera, scene-renderer, post-processing |
+| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, scene-renderer, post-processing, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource |
+| render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, render-pipeline-forward, scene |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
 | audio | L7 | Audio | planned |  | [02-systems/09-audio.md](02-systems/09-audio.md) | ecs, resource, scene |

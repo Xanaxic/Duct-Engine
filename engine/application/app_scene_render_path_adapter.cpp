@@ -60,9 +60,9 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
     return Result<render::RenderOutputSetDesc>::Ok(std::move(outputSet));
 }
 
-[[nodiscard]] auto ToSceneRuntimeContext(EngineContext& context)
-    -> render_runtime::SceneRuntimeContext {
-    return render_runtime::SceneRuntimeContext{
+[[nodiscard]] auto ToRenderRuntimeContext(EngineContext& context)
+    -> render_runtime::RenderRuntimeContext {
+    return render_runtime::RenderRuntimeContext{
         .window = context.window,
         .rhiDevice = context.rhiDevice,
         .gpuBridge = context.gpuBridge,
@@ -80,13 +80,15 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
 } // namespace
 
 struct AppSceneRenderPathAdapter::Impl {
-    std::unique_ptr<render_runtime::MigrationScenePreview> migrationScenePreview;
+    std::unique_ptr<render_runtime::RenderRuntimeInstance> renderRuntime;
     render::RenderSetupDesc setupDesc;
     render::RenderSetupValidationReport setupReport;
     RhiFrameRetirementWaiter retirementWaiter;
     std::optional<render::RenderFrameLifecycle> lifecycle;
     std::optional<render::FrameToken> activeToken;
     std::optional<RenderFrameResourceContext> activeFrameResource;
+    std::optional<render::RenderFrameSnapshot> activeSnapshot;
+    render::FrameContext frameContext;
     render::RenderFrameSerial activeSerial{};
 };
 
@@ -98,7 +100,7 @@ auto BuildSceneProductRenderSetupDesc(EngineContext& context) -> Result<render::
     }
 
     render::RenderSetupDesc desc;
-    desc.pipelineId = render::RenderPipelineId{"duct.scene.product.migration"};
+    desc.pipelineId = render_pipeline_forward::kForwardRenderPipelineId;
     desc.outputSet = std::move(outputSetResult).Unwrap();
     desc.capabilityRequest.required = {
         render::RenderCapability::SwapchainOutput,
@@ -115,7 +117,7 @@ auto BuildSceneProductRenderSetupDesc(EngineContext& context) -> Result<render::
         .maxQueuedPresents = 1,
         .ownsInterpolationAlpha = false,
     };
-    desc.setupName = "application_scene_product_migration";
+    desc.setupName = "application_scene_product_forward";
     return Result<render::RenderSetupDesc>::Ok(std::move(desc));
 }
 
@@ -150,12 +152,16 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
                                             std::string(setupValidation.GetMessage()));
     }
 
-    auto runtimeContext = ToSceneRuntimeContext(context);
-    auto sceneResult = render_runtime::MigrationScenePreview::Create(
-        runtimeContext, shaderDir, render_runtime::ScenePreviewCreateOptions{});
+    auto runtimeContext = ToRenderRuntimeContext(context);
+    auto sceneResult =
+        render_runtime::RenderRuntimeInstance::Create(render_runtime::RenderRuntimeCreateDesc{
+            .context = runtimeContext,
+            .shaderDir = shaderDir,
+            .options = render_runtime::RenderRuntimeCreateOptions{},
+        });
     if (sceneResult.IsErr()) {
         return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            sceneResult.GetError(), "Scene product migration preview owner creation failed: " +
+            sceneResult.GetError(), "Scene product forward runtime creation failed: " +
                                         std::string(sceneResult.GetMessage()));
     }
 
@@ -176,7 +182,7 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
     adapter->impl_->setupDesc = std::move(setupDesc);
     adapter->impl_->setupReport = std::move(setupValidation).Unwrap();
     adapter->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
-    adapter->impl_->migrationScenePreview = std::move(sceneResult).Unwrap();
+    adapter->impl_->renderRuntime = std::move(sceneResult).Unwrap();
     DUCT_LOG_INFO(kLogCategory, "Scene product adapter created through RenderSetup");
     return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Ok(std::move(adapter));
 }
@@ -185,13 +191,15 @@ auto AppSceneRenderPathAdapter::Name() const noexcept -> std::string_view {
     return "scene";
 }
 
-auto AppSceneRenderPathAdapter::Tick(EngineContext& engine) -> Result<void> {
-    auto runtimeContext = ToSceneRuntimeContext(engine);
-    return impl_->migrationScenePreview->Tick(runtimeContext);
+auto AppSceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
+    if (!impl_->activeSnapshot.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene product Tick requires an active render frame snapshot");
+    }
+    return impl_->renderRuntime->Extract(*impl_->activeSnapshot, impl_->frameContext);
 }
 
 auto AppSceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
-    auto runtimeContext = ToSceneRuntimeContext(context.engine);
     std::optional<rhi::FrameResourceContext> frameResource;
     if (context.renderFrameResource.has_value()) {
         frameResource = rhi::FrameResourceContext{
@@ -200,22 +208,25 @@ auto AppSceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context)
             .frameSerial = context.renderFrameResource->frameSerial,
         };
     }
-    render_runtime::SceneFrameGraphContext sceneContext{
-        .runtime = runtimeContext,
+    render_runtime::RenderRuntimeFrameGraphContext sceneContext{
         .frameGraph = context.frameGraph,
         .frameResource = frameResource,
     };
-    return impl_->migrationScenePreview->BuildFrameGraph(sceneContext);
+    if (!impl_->activeSnapshot.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene product BuildFrameGraph requires an active snapshot");
+    }
+    return impl_->renderRuntime->BuildFrameGraph(*impl_->activeSnapshot, impl_->frameContext,
+                                                 sceneContext);
 }
 
-void AppSceneRenderPathAdapter::OnFramebufferResized(EngineContext& engine, std::uint32_t width,
+void AppSceneRenderPathAdapter::OnFramebufferResized(EngineContext&, std::uint32_t width,
                                                      std::uint32_t height) {
-    auto runtimeContext = ToSceneRuntimeContext(engine);
-    impl_->migrationScenePreview->OnFramebufferResized(runtimeContext, width, height);
+    impl_->renderRuntime->OnFramebufferResized(width, height);
 }
 
 void AppSceneRenderPathAdapter::Shutdown(EngineContext& engine) {
-    if (impl_ && impl_->migrationScenePreview) {
+    if (impl_ && impl_->renderRuntime) {
         if (impl_->activeToken.has_value()) {
             auto abortResult = AbortRenderFrame(render::RenderFrameAbortReason::Shutdown);
             if (abortResult.IsErr()) {
@@ -223,9 +234,9 @@ void AppSceneRenderPathAdapter::Shutdown(EngineContext& engine) {
                               std::string(abortResult.GetMessage()).c_str());
             }
         }
-        auto runtimeContext = ToSceneRuntimeContext(engine);
-        impl_->migrationScenePreview->Shutdown(runtimeContext);
-        impl_->migrationScenePreview.reset();
+        (void)engine;
+        impl_->renderRuntime->Shutdown();
+        impl_->renderRuntime.reset();
     }
 }
 
@@ -240,6 +251,8 @@ auto AppSceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Resul
     }
     impl_->retirementWaiter.SetDevice(engine.rhiDevice);
     impl_->activeFrameResource.reset();
+    impl_->activeSnapshot.reset();
+    impl_->frameContext = render::FrameContext{};
 
     auto outputSetResult = BuildSceneProductOutputSet(engine);
     if (outputSetResult.IsErr()) {
@@ -270,6 +283,21 @@ auto AppSceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Resul
         return Result<void>::Err(serialResult.GetError(), std::string(serialResult.GetMessage()));
     }
     impl_->activeSerial = serialResult.Unwrap();
+    auto snapshotResult = render::CreateRenderFrameSnapshot(
+        render::RenderFrameKind::Scene, impl_->activeSerial, impl_->setupDesc.outputSet, 0.0, 0.0);
+    if (snapshotResult.IsErr()) {
+        return Result<void>::Err(snapshotResult.GetError(),
+                                 "Scene product frame snapshot creation failed: " +
+                                     std::string(snapshotResult.GetMessage()));
+    }
+    impl_->activeSnapshot = std::move(snapshotResult).Unwrap();
+    auto pipelineBegin =
+        impl_->renderRuntime->BeginFrame(*impl_->activeSnapshot, *impl_->activeToken);
+    if (pipelineBegin.IsErr()) {
+        return Result<void>::Err(pipelineBegin.GetError(),
+                                 "Forward runtime BeginFrame failed: " +
+                                     std::string(pipelineBegin.GetMessage()));
+    }
     return Result<void>::Ok();
 }
 
@@ -310,7 +338,9 @@ auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason 
         return Result<void>::Ok();
     }
     auto abortResult = impl_->lifecycle->Abort(*impl_->activeToken, reason);
+    auto pipelineEndResult = impl_->renderRuntime->EndFrame(impl_->activeSerial, false);
     impl_->activeToken.reset();
+    impl_->activeSnapshot.reset();
     const auto frameResource = impl_->activeFrameResource;
     auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
     auto fenceResult =
@@ -320,6 +350,9 @@ auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason 
     impl_->activeFrameResource.reset();
     if (abortResult.IsErr()) {
         return abortResult;
+    }
+    if (pipelineEndResult.IsErr()) {
+        return pipelineEndResult;
     }
     if (retireResult.IsErr()) {
         return retireResult;
@@ -332,7 +365,11 @@ auto AppSceneRenderPathAdapter::SubmitRenderFrame() -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Scene product Submit without active frame");
     }
-    return impl_->lifecycle->Submit(*impl_->activeToken);
+    auto submit = impl_->lifecycle->Submit(*impl_->activeToken);
+    if (submit.IsErr()) {
+        return submit;
+    }
+    return impl_->renderRuntime->EndFrame(impl_->activeSerial, true);
 }
 
 auto AppSceneRenderPathAdapter::PresentRenderFrame() -> Result<void> {
@@ -348,6 +385,7 @@ auto AppSceneRenderPathAdapter::RetireRenderFrame() -> Result<void> {
     const auto frameResource = *impl_->activeFrameResource;
     auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
     impl_->activeToken.reset();
+    impl_->activeSnapshot.reset();
     impl_->activeFrameResource.reset();
     auto trackResult =
         impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);

@@ -55,7 +55,7 @@ Application
 ├── duct_ecs         -> app-owned World
 ├── duct_scene       -> SceneWorld, ComputeWorldTransforms, SceneCameraView
 ├── duct_camera      -> CameraSystem
-└── duct_render_runtime -> migration scene preview runtime owner
+└── duct_render_runtime -> RF-05 product scene runtime composition
 ```
 
 ### Contract references
@@ -118,7 +118,7 @@ struct ApplicationDesc {
 - `projectPath`: Optional `.ductproj` manifest path. When set, `Application::Create()` loads the project, then loads the project-owned `engine_config` path. Project mode does not silently fall back to default config when the manifest or its engine config is missing.
 - `engineResourceRoot`: Optional explicit physical root for built-in engine resources. When the selected render path requires `/engine`, this takes precedence over `[resources] engine_resource_dir`; missing or non-directory paths return `Err(InvalidPath)` and no alternate path is tried. When the selected render path does not require `/engine`, Application does not mount or validate engine resources.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
-- `renderPathRequiresEngineResources`: requirement declaration for custom `renderPathFactory`. Built-in product mode `"scene"` requires `/engine`. `duct_editor_app` sets this field to true because `EditorRenderPath` embeds the render-runtime scene preview owner.
+- `renderPathRequiresEngineResources`: requirement declaration for custom `renderPathFactory`. Built-in product mode `"scene"` requires `/engine`. `duct_editor_app` sets this field to true because `EditorRenderPath` embeds the render-runtime forward scene owner.
 - `renderPathFactory`: optional injection point for a custom render path. See **RenderPathFactory contract** below.
 
 ### RenderPathFactory Contract
@@ -163,24 +163,24 @@ abstraction or expose long-lived owner state to pass callbacks.
 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
 
-`render_runtime::MigrationScenePreview::Create` is RF-02/RF-04 migration-only. Runtime `"scene"` no
-longer creates an application-owned scene preview path directly; `AppSceneRenderPathAdapter` creates
-the render-runtime owner after RenderSetup validation and delegates current legacy
-shader/pipeline/cache composition to it until RF-05 replaces that owner with the final render
-runtime/pipeline path. `ScenePreviewCreateOptions` still controls editor preview details:
+`render_runtime::RenderRuntimeInstance::Create` is the RF-05 product scene rendering entry. Runtime
+`"scene"` no longer creates or owns renderer technique details directly; `AppSceneRenderPathAdapter`
+creates the render-runtime owner after RenderSetup validation and delegates Forward PBR / sky / IBL /
+tonemap composition through the render-runtime pipeline instance path. `RenderRuntimeCreateOptions`
+still controls editor preview details:
 runtime `"scene"` uses the default `EcsWorldCamera` source and sample bootstrap. Because `"scene"` declares `/engine` as required,
 Application mounts the configured engine resource root at `/engine` and registers the built-in BRDF
 LUT, `kiara_1_dawn.ductenv` default environment, and checked-in preview mesh/texture/material before
 creating render paths. The preview sample bootstrap loads only the sample mesh/material and does not
 create a default `EnvironmentComponent`; it is not the IBL validation scene. When a scene/editor
-world explicitly provides an active `EnvironmentComponent`, `MigrationScenePreview` still resolves
+world explicitly provides an active `EnvironmentComponent`, the forward runtime still resolves
 the referenced environment and BRDF LUT through the normal VFS/AssetRegistry/ResourceRegistry path.
 Missing required `/engine` resources make creation or frame update fail explicitly.
 Real-content IBL validation lives in the DamagedHelmet GPU E2E path.
 Editor preview declares the same requirement through `ApplicationDesc::renderPathRequiresEngineResources`
 and uses `ExternalSceneCameraView` plus
 `bootstrapSampleScene=false`. External camera mode is an explicit per-frame input contract: callers must
-submit `SceneCameraView` via `SetExternalCameraView` before `Tick`; if they do not, the path writes an
+submit `SceneCameraView` via `SetExternalCameraView` before extraction; if they do not, the path writes an
 inactive camera view instead of letting `RenderCameraSystem` synthesize an identity fallback.
 
 ### IRenderPath and EventRouteResult
@@ -417,8 +417,8 @@ while (!shouldQuit) {
   world.GetOrCreateSingleton<SimulationStep>().interpolationAlpha =
     simAccumulator.InterpolationAlpha()
 
-  // Pre-render transform propagation is currently render-runtime owned:
-  // MigrationScenePreview registers ComputeWorldTransforms in its scheduler
+  // Pre-render transform propagation is currently forward runtime owned:
+  // RenderRuntimeInstance drives the forward pipeline extraction after transforms
   // before render extraction so render systems read up-to-date LocalToWorld.
   // Runtime scene mode then runs CameraSystem; editor external-camera mode
   // consumes the SceneCameraView submitted by the editor app instead.

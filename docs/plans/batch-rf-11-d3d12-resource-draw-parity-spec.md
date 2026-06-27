@@ -41,6 +41,10 @@ Hard invariants:
 - Unsupported gates are removed only when equivalent behavior is implemented and tested.
 - Device removed/lost poisons unsafe submitted-frame lifetime and emits diagnostics.
 - No fallback to Vulkan when D3D12 is selected.
+- D3D12 resource/draw parity is built on the RF-10 allocator contract: production GPU resource
+  allocation must be D3D12MA-backed, or use a maintainer-approved same-class allocator only after a
+  concrete license/build/platform blocker is recorded. A hand-written D3D12 heap/suballocation
+  manager is not an RF-complete production allocator.
 
 ## 5. File targets
 
@@ -58,7 +62,8 @@ Hard invariants:
 ## 6. Implementation order
 
 1. Reconfirm RF-08 shader/reflection and RF-10 descriptor/allocator contracts.
-2. Implement D3D12 buffer/texture resource creation.
+2. Wire D3D12 buffer/texture resource creation through the RF-10 D3D12MA-backed backend-private
+   allocator wrapper; do not add a production raw-heap allocation path.
 3. Implement upload/copy/readback including row pitch policy; unsupported padded/depth/compressed paths must remain explicit if not in scope.
 4. Implement command allocator/list recording lifecycle.
 5. Implement bind group/root signature binding through reflected layout.
@@ -89,6 +94,8 @@ No silent Vulkan fallback, no default resource binding.
 Cover:
 
 - D3D12 buffer/texture creation.
+- D3D12 production resource creation uses the RF-10 D3D12MA-backed allocator boundary; any
+  raw-heap/manual suballocation path is isolated to migration tests or rejected.
 - upload/copy/readback for supported formats.
 - command list lifecycle and frame allocator reuse.
 - root signature + bind group + PSO compatibility.
@@ -145,6 +152,9 @@ git diff --check
 ## 10. Acceptance criteria
 
 - D3D12 can render the same forward scene contract as Vulkan for the selected parity slice.
+- D3D12 production buffer/texture allocations go through the RF-10 D3D12MA-backed backend-private
+  allocator wrapper, or a maintainer-approved same-class allocator with a recorded blocker; no
+  hand-written heap/suballocation allocator is accepted as RF-complete.
 - Public resource/draw/readback APIs no longer return broad unsupported for core scene path.
 - D3D12 tests are registered in a single clear location and GPU-gated where needed.
 - Device-removed/failure diagnostics are structured and visible.
@@ -156,5 +166,8 @@ git diff --check
 ## 11. Stop conditions
 
 - If D3D12 parity requires changing upper renderer contracts to D3D12-specific assumptions, stop and repair RHI/FrameGraph/shader abstraction.
+- If D3D12 resource/draw parity is implemented on raw `ID3D12Heap` ownership or a hand-written
+  heap/suballocation manager instead of the RF-10 D3D12MA-backed allocator boundary, stop and fix
+  the allocator foundation first.
 - If selected D3D12 backend silently falls back to Vulkan, RF-11 fails.
 - If D3D12 tests remain split/hidden such that `ctest -L d3d12` misses core coverage, fix test registration first.

@@ -2,7 +2,7 @@
 
 #include "engine/application/render_path.h"
 #include "engine/rendering/render_core/render_setup.h"
-#include "engine/rendering/render_runtime/migration_scene_preview.h"
+#include "engine/rendering/render_runtime/render_runtime_instance.h"
 
 #include <memory>
 #include <string>

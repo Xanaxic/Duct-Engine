@@ -42,7 +42,7 @@ The sequential subset is implemented in `engine/ecs/scheduler.{h,cpp}` (part of
   sync points, propagating playback errors.
 - The four existing systems (`ComputeWorldTransforms`, `CameraSystem`,
   `RenderCameraSystem`, `RenderLightingSystem`) are registered with the scheduler
-  owned by the scene preview render path and run inside its `Tick()`.
+  owned by the RF-05 forward scene runtime and run inside pipeline `Extract()`.
 
 **Not yet implemented (Batch 5):** parallel bucket execution. The scheduler does
 **not** call `JobSystem::ParallelFor` and `duct_ecs` does **not** depend on

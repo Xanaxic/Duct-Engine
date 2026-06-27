@@ -26,10 +26,14 @@
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
+#include "engine/jobs/job_system.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
@@ -60,8 +64,10 @@
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/render_visibility.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
+#include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/scene/transform_dirty_test_helpers.h"
@@ -268,6 +274,183 @@ auto ReadEnvInt(const char* name, int defaultValue, int minValue, int maxValue) 
         return defaultValue;
     }
     return static_cast<int>(parsed);
+}
+
+constexpr duct::render::OwnerThreadToken kForwardGoldenRenderOwner{1};
+
+struct ForwardGoldenRuntimeFrame {
+    std::unique_ptr<duct::render::RenderFrameLifecycle> lifecycle;
+    duct::render::FrameToken token;
+    duct::render::RenderFrameSerial serial;
+    duct::render::RenderFrameSnapshot snapshot;
+    duct::render::FrameContext frameContext;
+};
+
+[[nodiscard]] auto MakeForwardGoldenOutputSet() -> duct::render::RenderOutputSetDesc {
+    duct::render::RenderOutputSetDesc outputSet;
+    outputSet.outputs.push_back(duct::render::RenderOutputDesc{
+        .outputId = duct::render::RenderOutputId{"forward_golden.swapchain"},
+        .surfaceId = duct::render::RenderSurfaceId{"forward_golden.surface"},
+        .kind = duct::render::RenderOutputKind::Swapchain,
+        .format = duct::rhi::Format::B8G8R8A8_UNorm,
+        .extent = duct::render::RenderExtent2D{.width = 800, .height = 600},
+        .extentPolicy = duct::render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+    });
+    return outputSet;
+}
+
+[[nodiscard]] auto BeginForwardGoldenRuntimeFrame() -> duct::Result<ForwardGoldenRuntimeFrame> {
+    auto lifecycleResult =
+        duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+            .framesInFlight =
+                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+            .ownerToken = kForwardGoldenRenderOwner,
+        });
+    if (lifecycleResult.IsErr()) {
+        return duct::Result<ForwardGoldenRuntimeFrame>::Err(
+            lifecycleResult.GetError(), std::string(lifecycleResult.GetMessage()));
+    }
+
+    auto lifecycle =
+        std::make_unique<duct::render::RenderFrameLifecycle>(std::move(lifecycleResult).Unwrap());
+    auto outputSet = MakeForwardGoldenOutputSet();
+    auto tokenResult = lifecycle->BeginFrame(duct::render::RenderFrameBeginDesc{
+        .kind = duct::render::RenderFrameKind::Scene,
+        .ownerToken = kForwardGoldenRenderOwner,
+        .outputSet = outputSet,
+    });
+    if (tokenResult.IsErr()) {
+        return duct::Result<ForwardGoldenRuntimeFrame>::Err(tokenResult.GetError(),
+                                                            std::string(tokenResult.GetMessage()));
+    }
+    auto token = std::move(tokenResult).Unwrap();
+    auto serialResult = token.GetFrameSerial();
+    if (serialResult.IsErr()) {
+        return duct::Result<ForwardGoldenRuntimeFrame>::Err(serialResult.GetError(),
+                                                            std::string(serialResult.GetMessage()));
+    }
+    auto snapshotResult = duct::render::CreateRenderFrameSnapshot(
+        duct::render::RenderFrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
+    if (snapshotResult.IsErr()) {
+        return duct::Result<ForwardGoldenRuntimeFrame>::Err(
+            snapshotResult.GetError(), std::string(snapshotResult.GetMessage()));
+    }
+
+    return duct::Result<ForwardGoldenRuntimeFrame>::Ok(ForwardGoldenRuntimeFrame{
+        .lifecycle = std::move(lifecycle),
+        .token = std::move(token),
+        .serial = serialResult.Unwrap(),
+        .snapshot = std::move(snapshotResult).Unwrap(),
+        .frameContext = duct::render::FrameContext{},
+    });
+}
+
+[[nodiscard]] auto BeginForwardGoldenFrameGraph(ForwardGoldenRuntimeFrame& frame)
+    -> duct::Result<void> {
+    auto acquire = frame.lifecycle->AcquireOutputs(frame.token);
+    if (acquire.IsErr()) {
+        return duct::Result<void>::Err(acquire.GetError(), std::string(acquire.GetMessage()));
+    }
+    auto graphBegin = frame.lifecycle->BeginGraphBuild(frame.token);
+    if (graphBegin.IsErr()) {
+        return duct::Result<void>::Err(graphBegin.GetError(), std::string(graphBegin.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto
+SubmitForwardGoldenRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
+                                ForwardGoldenRuntimeFrame& frame) -> duct::Result<void> {
+    auto submit = frame.lifecycle->Submit(frame.token);
+    if (submit.IsErr()) {
+        return duct::Result<void>::Err(submit.GetError(), std::string(submit.GetMessage()));
+    }
+    auto runtimeEnd = runtime.EndFrame(frame.serial, true);
+    if (runtimeEnd.IsErr()) {
+        return duct::Result<void>::Err(runtimeEnd.GetError(), std::string(runtimeEnd.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto PresentAndRetireForwardGoldenFrame(ForwardGoldenRuntimeFrame& frame)
+    -> duct::Result<void> {
+    auto present = frame.lifecycle->Present();
+    if (present.IsErr()) {
+        return duct::Result<void>::Err(present.GetError(), std::string(present.GetMessage()));
+    }
+    auto retire = frame.lifecycle->RetireFrame(frame.serial);
+    if (retire.IsErr()) {
+        return duct::Result<void>::Err(retire.GetError(), std::string(retire.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto MarkForwardGoldenFrameGpuRetired(ForwardGoldenRuntimeFrame& frame)
+    -> duct::Result<void> {
+    auto retired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
+    if (retired.IsErr()) {
+        return duct::Result<void>::Err(retired.GetError(), std::string(retired.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto CountForwardVisibleRenderableEntities(duct::ecs::World& world) -> std::uint32_t {
+    std::uint32_t visibleCount = 0;
+    world.ForEachEntityWith<duct::scene::MeshRenderer, duct::scene::RenderVisibility>(
+        [&](duct::ecs::EntityHandle, const duct::scene::MeshRenderer& meshRenderer,
+            const duct::scene::RenderVisibility& visibility) {
+            if (meshRenderer.visible && visibility.visibleThisFrame) {
+                ++visibleCount;
+            }
+        });
+    return visibleCount;
+}
+
+auto FindForwardPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_view name)
+    -> const duct::frame_graph::FrameGraphPassRecord* {
+    for (const auto& pass : plan.passes) {
+        if (pass.name == name) {
+            return &pass;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto
+ValidateForwardGoldenCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan)
+    -> duct::Result<void> {
+    const auto* sceneColor = FindForwardPass(plan, "scene_color");
+    if (sceneColor == nullptr) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "forward golden compile plan missing scene_color pass");
+    }
+    const auto* tonemap = FindForwardPass(plan, "tonemap");
+    if (tonemap == nullptr) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "forward golden compile plan missing tonemap pass");
+    }
+    const auto sceneColorAttachments = duct::frame_graph::GetColorAttachments(*sceneColor);
+    const auto sceneDepthAttachments = duct::frame_graph::GetDepthAttachments(*sceneColor);
+    if (sceneColorAttachments.empty() || sceneDepthAttachments.empty()) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "forward golden scene_color pass must declare color and depth attachments");
+    }
+    const auto sceneColorResource = sceneColorAttachments[0].resource;
+    bool tonemapReadsSceneColor = false;
+    for (const auto& read : duct::frame_graph::GetReads(*tonemap)) {
+        tonemapReadsSceneColor =
+            tonemapReadsSceneColor || (read.resource == sceneColorResource &&
+                                       read.state == duct::rhi::ResourceState::ShaderRead);
+    }
+    if (!tonemapReadsSceneColor) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "forward golden tonemap pass must read SceneColor as ShaderRead");
+    }
+    return duct::Result<void>::Ok();
 }
 
 constexpr duct::rhi::Format kRealModelCaptureFormat = duct::rhi::Format::R8G8B8A8_UNorm;
@@ -1760,11 +1943,290 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
     return duct::Result<void>::Ok();
 }
 
+auto RenderForwardRealModelGoldenFrames(
+    duct::platform::Platform& platform, duct::platform::Window& window,
+    duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge, duct::io::VFS& vfs,
+    duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,
+    duct::ecs::World& world, duct::scene::ComputeWorldTransforms& computeWorldTransforms,
+    duct::camera::CameraSystem& cameraSystem, std::uint32_t expectedVisibleEntities)
+    -> duct::Result<void> {
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::jobs::JobSystem jobSystem;
+    auto jobInit = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
+    if (jobInit.IsErr()) {
+        return duct::Result<void>::Err(jobInit.GetError(),
+                                       "Forward golden JobSystem::Initialize failed: " +
+                                           std::string(jobInit.GetMessage()));
+    }
+
+    duct::render_runtime::RenderRuntimeContext runtimeContext{
+        .window = &window,
+        .rhiDevice = &device,
+        .gpuBridge = &bridge,
+        .vfs = &vfs,
+        .assetRegistry = &assetRegistry,
+        .resourceRegistry = &registry,
+        .world = &world,
+        .sceneWorld = &sceneWorld,
+        .computeWorldTransforms = &computeWorldTransforms,
+        .cameraSystem = &cameraSystem,
+        .jobSystem = &jobSystem,
+    };
+    duct::render_runtime::RenderRuntimeCreateOptions options;
+    options.output = duct::render_runtime::RuntimeViewportOutput::Swapchain;
+    options.bootstrapSampleScene = false;
+    options.cameraSource = duct::render_runtime::RuntimeCameraSource::EcsWorldCamera;
+
+    auto runtimeResult = duct::render_runtime::RenderRuntimeInstance::Create(
+        duct::render_runtime::RenderRuntimeCreateDesc{
+            .context = runtimeContext,
+            .shaderDir = DUCT_SHADER_DIR,
+            .options = options,
+        });
+    if (runtimeResult.IsErr()) {
+        auto shutdown = jobSystem.Shutdown();
+        (void)shutdown;
+        return duct::Result<void>::Err(runtimeResult.GetError(),
+                                       "Forward golden RenderRuntimeInstance::Create failed: " +
+                                           std::string(runtimeResult.GetMessage()));
+    }
+    auto runtime = std::move(runtimeResult).Unwrap();
+
+    std::vector<ForwardGoldenRuntimeFrame> submittedFrames;
+    submittedFrames.reserve(2);
+    for (int frame = 0; frame < 2; ++frame) {
+        (void)platform.PollEvents();
+
+        auto beginRhiFrame = device.BeginFrame();
+        if (beginRhiFrame.IsErr()) {
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(beginRhiFrame.GetError(),
+                                           "Forward golden RHIDevice::BeginFrame failed: " +
+                                               std::string(beginRhiFrame.GetMessage()));
+        }
+
+        auto frameResource = device.GetFrameResourceContext();
+        if (frameResource.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                frameResource.GetError(),
+                "Forward golden RHIDevice::GetFrameResourceContext failed: " +
+                    std::string(frameResource.GetMessage()));
+        }
+
+        auto commandListResult = device.BeginCommandList();
+        if (commandListResult.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(commandListResult.GetError(),
+                                           "Forward golden RHIDevice::BeginCommandList failed: " +
+                                               std::string(commandListResult.GetMessage()));
+        }
+        auto* commandList = commandListResult.Unwrap();
+
+        auto recordBegin = commandList->Begin();
+        if (recordBegin.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(recordBegin.GetError(),
+                                           "Forward golden RHICommandList::Begin failed: " +
+                                               std::string(recordBegin.GetMessage()));
+        }
+
+        auto runtimeFrameResult = BeginForwardGoldenRuntimeFrame();
+        if (runtimeFrameResult.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                runtimeFrameResult.GetError(),
+                "Forward golden BeginForwardGoldenRuntimeFrame failed: " +
+                    std::string(runtimeFrameResult.GetMessage()));
+        }
+        auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
+
+        auto pipelineBegin = runtime->BeginFrame(runtimeFrame.snapshot, runtimeFrame.token);
+        if (pipelineBegin.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                pipelineBegin.GetError(),
+                "Forward golden RenderRuntimeInstance::BeginFrame failed: " +
+                    std::string(pipelineBegin.GetMessage()));
+        }
+
+        auto extract = runtime->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext);
+        if (extract.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                extract.GetError(), "Forward golden RenderRuntimeInstance::Extract failed: " +
+                                        std::string(extract.GetMessage()));
+        }
+
+        const auto visibleRenderableCount = CountForwardVisibleRenderableEntities(world);
+        if (visibleRenderableCount != expectedVisibleEntities) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Forward golden expected " + std::to_string(expectedVisibleEntities) +
+                    " visible renderable(s), got " + std::to_string(visibleRenderableCount));
+        }
+
+        duct::frame_graph::FrameGraph graph;
+        auto graphBegin = BeginForwardGoldenFrameGraph(runtimeFrame);
+        if (graphBegin.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(graphBegin.GetError(),
+                                           "Forward golden frame graph lifecycle begin failed: " +
+                                               std::string(graphBegin.GetMessage()));
+        }
+        duct::render_runtime::RenderRuntimeFrameGraphContext graphContext{
+            .frameGraph = graph,
+            .frameResource = frameResource.Unwrap(),
+        };
+        auto buildGraph = runtime->BuildFrameGraph(runtimeFrame.snapshot, runtimeFrame.frameContext,
+                                                   graphContext);
+        if (buildGraph.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                buildGraph.GetError(),
+                "Forward golden RenderRuntimeInstance::BuildFrameGraph failed: " +
+                    std::string(buildGraph.GetMessage()));
+        }
+
+        auto compile = graph.Compile();
+        if (compile.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(compile.GetError(),
+                                           "Forward golden FrameGraph::Compile failed: " +
+                                               std::string(compile.GetMessage()));
+        }
+        auto plan = graph.GetCompilePlan();
+        if (plan.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(plan.GetError(),
+                                           "Forward golden FrameGraph::GetCompilePlan failed: " +
+                                               std::string(plan.GetMessage()));
+        }
+        auto planValidation = ValidateForwardGoldenCompilePlan(plan.Unwrap().get());
+        if (planValidation.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return planValidation;
+        }
+
+        auto execute = graph.Execute(device, *commandList);
+        if (execute.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(execute.GetError(),
+                                           "Forward golden FrameGraph::Execute failed: " +
+                                               std::string(execute.GetMessage()));
+        }
+
+        auto recordEnd = commandList->End();
+        if (recordEnd.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(recordEnd.GetError(),
+                                           "Forward golden RHICommandList::End failed: " +
+                                               std::string(recordEnd.GetMessage()));
+        }
+
+        auto submitLifecycle = SubmitForwardGoldenRuntimeFrame(*runtime, runtimeFrame);
+        if (submitLifecycle.IsErr()) {
+            device.AbortFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return submitLifecycle;
+        }
+
+        auto submitRhi = device.SubmitAndPresent(*commandList);
+        if (submitRhi.IsErr()) {
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(submitRhi.GetError(),
+                                           "Forward golden RHIDevice::SubmitAndPresent failed: " +
+                                               std::string(submitRhi.GetMessage()));
+        }
+
+        auto presented = PresentAndRetireForwardGoldenFrame(runtimeFrame);
+        if (presented.IsErr()) {
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return presented;
+        }
+        submittedFrames.push_back(std::move(runtimeFrame));
+    }
+
+    device.WaitIdle();
+    for (auto& submittedFrame : submittedFrames) {
+        auto retired = MarkForwardGoldenFrameGpuRetired(submittedFrame);
+        if (retired.IsErr()) {
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return retired;
+        }
+    }
+
+    runtime->Shutdown();
+    auto jobShutdown = jobSystem.Shutdown();
+    if (jobShutdown.IsErr()) {
+        return duct::Result<void>::Err(jobShutdown.GetError(),
+                                       "Forward golden JobSystem::Shutdown failed: " +
+                                           std::string(jobShutdown.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
 // ── Test: render a real imported model ─────────────────────────────
 
-void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
-                             duct::gpu::GPUResourceBridge& bridge,
+void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform::Window& window,
+                             duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
                              const std::filesystem::path& modelPath) {
+#if !defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
+    (void)window;
+#endif
     auto tempDirResult = duct::tests::TempDir::Create("gpu_real_model_e2e");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetMessage();
     auto tempDir = std::move(tempDirResult).Unwrap();
@@ -2069,6 +2531,16 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     auto environmentStatusResult = ValidateRealModelEnvironmentData(environmentData);
     ASSERT_TRUE(environmentStatusResult.IsOk()) << environmentStatusResult.GetMessage();
 
+#if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
+    auto forwardRuntimeResult = RenderForwardRealModelGoldenFrames(
+        platform, window, device, bridge, vfs, assetRegistry, registry, world, cwt, camSys, 1);
+    ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetMessage();
+    if (!::testing::Test::HasFailure()) {
+        std::printf("[PASS] Forward runtime rendered imported model (%u indices)\n",
+                    importedIndices);
+    }
+#else
+
     // 4. Build GPU caches and the SceneRenderer; upload happens lazily on update.
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
@@ -2227,6 +2699,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
                     "indices)\n",
                     drawCommands.size(), drawnIndices);
     }
+#endif
 }
 
 } // namespace
@@ -2269,10 +2742,11 @@ auto RunRealModelE2EIntegration() -> int {
     }
 
     auto& platform = *gpuSetup.context.platform;
+    auto& window = *gpuSetup.context.window;
     auto& device = *gpuSetup.context.device;
     auto& bridge = *gpuSetup.context.bridge;
 
-    TestRenderImportedModel(platform, device, bridge, modelPath);
+    TestRenderImportedModel(platform, window, device, bridge, modelPath);
     if (::testing::Test::HasFailure()) {
         std::printf("[FAIL] Real model E2E helper reported a test failure.\n");
         device.WaitIdle();

@@ -34,7 +34,7 @@ standards:
 
 `duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath` 或
 `ProjectLauncherRenderPath`。workspace editor render path
-只保留 RenderPath 边界：render_runtime::MigrationScenePreview(ViewportTexture + ExternalSceneCameraView)、ImGui backend、
+只保留 RenderPath 边界：render_runtime::RenderRuntimeInstance(ViewportTexture + ExternalSceneCameraView)、ImGui backend、
 viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务已收进
 `EditorHost`：`EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
 writeable InspectorPanel、ProjectPanel、`EditorReflectionContext`、`EditContext` 命令栈、

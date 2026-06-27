@@ -1,4 +1,4 @@
-#include "migration_scene_preview.h"
+#include "traditional_geometry_backend.h"
 
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
@@ -29,12 +29,12 @@
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/culling_system.h"
-#include "engine/rendering/scene_renderer/draw_command.h"
 #include "engine/rendering/scene_renderer/gpu_environment_cache.h"
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
 #include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
+#include "engine/rendering/scene_renderer/loaded_resource_policy.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
 #include "engine/rendering/scene_renderer/render_environment.h"
@@ -71,11 +71,30 @@
 #include <utility>
 #include <vector>
 
-namespace duct::render_runtime {
+namespace duct::render_pipeline_forward {
 
-static constexpr log::Category kLogCategory{"MigrationScenePreview"};
+static constexpr log::Category kLogCategory{"TraditionalGeometryBackend"};
 static constexpr rhi::Format kSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
 static constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_UNorm;
+
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324) // frame-local draw payload contains aligned math values
+#endif
+
+struct ForwardDrawCommand {
+    rhi::BufferHandle vertexBuffer{};
+    rhi::BufferHandle indexBuffer{};
+    std::uint32_t firstIndex = 0;
+    std::uint32_t indexCount = 0;
+    std::int32_t vertexOffset = 0;
+    math::float4x4 model = math::float4x4::Identity();
+    rhi::BindGroupHandle materialBindGroup{};
+};
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -119,7 +138,7 @@ static auto ReadShaderBytes(const std::string& shaderDir, const char* subdir, co
     return ReadFile(shaderDir + "/" + subdir + "/" + filename);
 }
 
-struct MigrationScenePreview::Impl {
+struct TraditionalGeometryBackend::Impl {
     rhi::RHIDevice* device = nullptr;
     gpu::GPUResourceBridge* bridge = nullptr;
     ecs::World* world = nullptr;
@@ -156,8 +175,8 @@ struct MigrationScenePreview::Impl {
     std::vector<std::byte> tonemapVertSpirv;
     std::vector<std::byte> tonemapFragSpirv;
 
-    SceneViewportOutput output = SceneViewportOutput::Swapchain;
-    ScenePreviewCameraSource cameraSource = ScenePreviewCameraSource::EcsWorldCamera;
+    ForwardViewportOutput output = ForwardViewportOutput::Swapchain;
+    ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
     std::optional<scene::SceneCameraView> pendingExternalCameraView;
     bool externalCameraMissingLogged = false;
     rhi::TextureHandle viewportColor;
@@ -174,6 +193,7 @@ struct MigrationScenePreview::Impl {
     std::unique_ptr<scene_renderer::GpuTextureCache> textureCache;
     std::unique_ptr<scene_renderer::RenderEnvironmentSystem> renderEnvironmentSystem;
     std::unique_ptr<scene_renderer::RenderLightingSystem> renderLightingSystem;
+    std::vector<ForwardDrawCommand> frameDrawCommands;
     rhi::BindGroupHandle currentEnvironmentBindGroup;
     bool currentFrameHasEnvironment = false;
 
@@ -237,7 +257,7 @@ auto EnsurePreviewSampleResourcesLoaded(auto& impl) -> Result<void> {
     if (impl.sampleMeshHandle.IsNull() ||
         !impl.resourceRegistry->template IsValid<resource::MeshResource>(impl.sampleMeshHandle)) {
         auto loadResult = LoadRegisteredResource<resource::MeshResource>(
-            impl, scene_renderer::kPreviewMeshAssetId, "Scene preview mesh");
+            impl, scene_renderer::kPreviewMeshAssetId, "Forward traditional geometry backend mesh");
         if (loadResult.IsErr()) {
             return Result<void>::Err(loadResult.GetError(), std::string(loadResult.GetMessage()));
         }
@@ -248,7 +268,8 @@ auto EnsurePreviewSampleResourcesLoaded(auto& impl) -> Result<void> {
         !impl.resourceRegistry->template IsValid<resource::TextureResource>(
             impl.sampleTextureHandle)) {
         auto loadResult = LoadRegisteredResource<resource::TextureResource>(
-            impl, scene_renderer::kPreviewTextureAssetId, "Scene preview texture");
+            impl, scene_renderer::kPreviewTextureAssetId,
+            "Forward traditional geometry backend texture");
         if (loadResult.IsErr()) {
             return Result<void>::Err(loadResult.GetError(), std::string(loadResult.GetMessage()));
         }
@@ -259,7 +280,8 @@ auto EnsurePreviewSampleResourcesLoaded(auto& impl) -> Result<void> {
         !impl.resourceRegistry->template IsValid<resource::MaterialResource>(
             impl.sampleMaterialHandle)) {
         auto loadResult = LoadRegisteredResource<resource::MaterialResource>(
-            impl, scene_renderer::kPreviewMaterialAssetId, "Scene preview material");
+            impl, scene_renderer::kPreviewMaterialAssetId,
+            "Forward traditional geometry backend material");
         if (loadResult.IsErr()) {
             return Result<void>::Err(loadResult.GetError(), std::string(loadResult.GetMessage()));
         }
@@ -309,8 +331,9 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
     auto environmentDataResult =
         impl.world->template GetSingleton<scene_renderer::RenderEnvironmentData>();
     if (environmentDataResult.IsErr()) {
-        return Result<void>::Err(environmentDataResult.GetError(),
-                                 "Scene preview missing RenderEnvironmentData");
+        return Result<void>::Err(
+            environmentDataResult.GetError(),
+            "Forward traditional geometry backend missing RenderEnvironmentData");
     }
     const auto& environmentData = environmentDataResult.Unwrap().get();
     impl.currentFrameHasEnvironment = false;
@@ -318,26 +341,28 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
     if (!environmentData.hasEnvironment) {
         if (environmentData.status ==
             scene_renderer::RenderEnvironmentStatus::MultipleActiveEnvironments) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Scene preview has multiple active EnvironmentComponent instances");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Forward traditional geometry backend has multiple active "
+                                     "EnvironmentComponent instances");
         }
         if (environmentData.status == scene_renderer::RenderEnvironmentStatus::NullEnvironmentRef) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Scene preview has an active EnvironmentComponent with a null "
+                                     "Forward traditional geometry backend has an active "
+                                     "EnvironmentComponent with a null "
                                      "environment reference");
         }
         if (environmentData.status != scene_renderer::RenderEnvironmentStatus::NoEnvironment) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Scene preview environment state is inconsistent with the environment status");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Forward traditional geometry backend environment state is "
+                                     "inconsistent with the environment status");
         }
 
         auto inertResult = impl.environmentCache->GetInertEntry();
         if (inertResult.IsErr()) {
-            return Result<void>::Err(inertResult.GetError(),
-                                     "Scene preview inert environment failed: " +
-                                         std::string(inertResult.GetMessage()));
+            return Result<void>::Err(
+                inertResult.GetError(),
+                "Forward traditional geometry backend inert environment failed: " +
+                    std::string(inertResult.GetMessage()));
         }
         impl.currentEnvironmentBindGroup = inertResult.Unwrap().get().bindGroup;
         return Result<void>::Ok();
@@ -347,17 +372,19 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
         scene_renderer::FindLoadedResourceRef<resource::EnvironmentResource>(
             environmentData.environment, *impl.assetRegistry, *impl.resourceRegistry);
     if (environmentHandleResult.IsErr()) {
-        return Result<void>::Err(environmentHandleResult.GetError(),
-                                 "Scene preview environment resolve failed: " +
-                                     std::string(environmentHandleResult.GetMessage()));
+        return Result<void>::Err(
+            environmentHandleResult.GetError(),
+            "Forward traditional geometry backend environment resolve failed: " +
+                std::string(environmentHandleResult.GetMessage()));
     }
     auto environmentHandle = environmentHandleResult.Unwrap();
 
     auto environmentResult = impl.resourceRegistry->Get(environmentHandle);
     if (environmentResult.IsErr()) {
-        return Result<void>::Err(environmentResult.GetError(),
-                                 "Scene preview environment resource lookup failed: " +
-                                     std::string(environmentResult.GetMessage()));
+        return Result<void>::Err(
+            environmentResult.GetError(),
+            "Forward traditional geometry backend environment resource lookup failed: " +
+                std::string(environmentResult.GetMessage()));
     }
 
     auto brdfHandleResult = EnsureBrdfLutLoaded(impl);
@@ -368,27 +395,258 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
     auto brdfResourceResult = impl.resourceRegistry->Get(brdfHandleResult.Unwrap());
     if (brdfResourceResult.IsErr()) {
         return Result<void>::Err(brdfResourceResult.GetError(),
-                                 "Scene preview BRDF LUT lookup failed: " +
+                                 "Forward traditional geometry backend BRDF LUT lookup failed: " +
                                      std::string(brdfResourceResult.GetMessage()));
     }
 
     auto brdfTextureResult =
         impl.textureCache->GetOrUpload(brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap());
     if (brdfTextureResult.IsErr()) {
-        return Result<void>::Err(brdfTextureResult.GetError(),
-                                 "Scene preview BRDF LUT GPU upload failed: " +
-                                     std::string(brdfTextureResult.GetMessage()));
+        return Result<void>::Err(
+            brdfTextureResult.GetError(),
+            "Forward traditional geometry backend BRDF LUT GPU upload failed: " +
+                std::string(brdfTextureResult.GetMessage()));
     }
 
     auto environmentEntryResult = impl.environmentCache->GetOrUpload(
         environmentHandle, environmentResult.Unwrap(), brdfTextureResult.Unwrap());
     if (environmentEntryResult.IsErr()) {
-        return Result<void>::Err(environmentEntryResult.GetError(),
-                                 "Scene preview environment GPU upload failed: " +
-                                     std::string(environmentEntryResult.GetMessage()));
+        return Result<void>::Err(
+            environmentEntryResult.GetError(),
+            "Forward traditional geometry backend environment GPU upload failed: " +
+                std::string(environmentEntryResult.GetMessage()));
     }
     impl.currentEnvironmentBindGroup = environmentEntryResult.Unwrap().get().bindGroup;
     impl.currentFrameHasEnvironment = true;
+    return Result<void>::Ok();
+}
+
+auto ResolveForwardTexture(auto& impl,
+                           const resource::ResourceRef<resource::TextureResource>& textureRef,
+                           const scene_renderer::GpuTextureEntry& fallbackEntry, const char* role)
+    -> Result<const scene_renderer::GpuTextureEntry*> {
+    if (textureRef.IsNull()) {
+        return Result<const scene_renderer::GpuTextureEntry*>::Ok(&fallbackEntry);
+    }
+
+    auto textureHandleResult = scene_renderer::FindLoadedResourceRef<resource::TextureResource>(
+        textureRef, *impl.assetRegistry, *impl.resourceRegistry);
+    if (textureHandleResult.IsErr()) {
+        if (scene_renderer::IsOptionalResourceMissing(textureHandleResult.GetError())) {
+            DUCT_LOG_WARN(kLogCategory,
+                          "Forward traditional geometry backend %s texture resolve "
+                          "failed; using fallback: %s",
+                          role, std::string(textureHandleResult.GetMessage()).c_str());
+            return Result<const scene_renderer::GpuTextureEntry*>::Ok(&fallbackEntry);
+        }
+        return Result<const scene_renderer::GpuTextureEntry*>::Err(
+            textureHandleResult.GetError(),
+            "Forward traditional geometry backend " + std::string(role) +
+                " texture resolve failed: " + std::string(textureHandleResult.GetMessage()));
+    }
+    auto textureHandle = textureHandleResult.Unwrap();
+
+    auto textureResult =
+        impl.resourceRegistry->template Get<resource::TextureResource>(textureHandle);
+    if (textureResult.IsErr()) {
+        if (scene_renderer::IsOptionalResourceMissing(textureResult.GetError())) {
+            DUCT_LOG_WARN(kLogCategory,
+                          "Forward traditional geometry backend %s texture lookup "
+                          "failed; using fallback: %s",
+                          role, std::string(textureResult.GetMessage()).c_str());
+            return Result<const scene_renderer::GpuTextureEntry*>::Ok(&fallbackEntry);
+        }
+        return Result<const scene_renderer::GpuTextureEntry*>::Err(
+            textureResult.GetError(),
+            "Forward traditional geometry backend " + std::string(role) +
+                " texture lookup failed: " + std::string(textureResult.GetMessage()));
+    }
+
+    auto uploadResult = impl.textureCache->GetOrUpload(textureHandle, textureResult.Unwrap().get());
+    if (uploadResult.IsErr()) {
+        return Result<const scene_renderer::GpuTextureEntry*>::Err(
+            uploadResult.GetError(),
+            "Forward traditional geometry backend " + std::string(role) +
+                " texture upload failed: " + std::string(uploadResult.GetMessage()));
+    }
+    return Result<const scene_renderer::GpuTextureEntry*>::Ok(&uploadResult.Unwrap().get());
+}
+
+auto ResolveForwardMaterial(auto& impl, const scene_renderer::RenderItem& item,
+                            const scene_renderer::GpuMaterialEntry& fallbackMaterial,
+                            const scene_renderer::GpuTextureEntry& fallbackAlbedo,
+                            const scene_renderer::GpuTextureEntry& fallbackNormal,
+                            const scene_renderer::GpuTextureEntry& fallbackMetallicRoughness,
+                            const scene_renderer::GpuTextureEntry& fallbackEmissive)
+    -> Result<const scene_renderer::GpuMaterialEntry*> {
+    if (item.resolvedMaterial.IsNull()) {
+        return Result<const scene_renderer::GpuMaterialEntry*>::Ok(&fallbackMaterial);
+    }
+
+    auto materialResult =
+        impl.resourceRegistry->template Get<resource::MaterialResource>(item.resolvedMaterial);
+    if (materialResult.IsErr()) {
+        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+            materialResult.GetError(),
+            "Forward traditional geometry backend material lookup failed for RenderItem: " +
+                std::string(materialResult.GetMessage()));
+    }
+    const auto& material = materialResult.Unwrap().get();
+
+    auto albedo = ResolveForwardTexture(impl, material.GetAlbedoMap(), fallbackAlbedo, "albedo");
+    if (albedo.IsErr()) {
+        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+            albedo.GetError(), std::string(albedo.GetMessage()));
+    }
+    auto normal = ResolveForwardTexture(impl, material.GetNormalMap(), fallbackNormal, "normal");
+    if (normal.IsErr()) {
+        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+            normal.GetError(), std::string(normal.GetMessage()));
+    }
+    auto metallicRoughness = ResolveForwardTexture(impl, material.GetMetallicRoughnessMap(),
+                                                   fallbackMetallicRoughness, "metallic-roughness");
+    if (metallicRoughness.IsErr()) {
+        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+            metallicRoughness.GetError(), std::string(metallicRoughness.GetMessage()));
+    }
+    auto emissive =
+        ResolveForwardTexture(impl, material.GetEmissiveMap(), fallbackEmissive, "emissive");
+    if (emissive.IsErr()) {
+        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+            emissive.GetError(), std::string(emissive.GetMessage()));
+    }
+
+    auto uploadResult = impl.materialCache->GetOrUpload(
+        item.resolvedMaterial, material, *albedo.Unwrap(), *normal.Unwrap(),
+        *metallicRoughness.Unwrap(), *emissive.Unwrap());
+    if (uploadResult.IsErr()) {
+        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+            uploadResult.GetError(),
+            "Forward traditional geometry backend material upload failed: " +
+                std::string(uploadResult.GetMessage()));
+    }
+    return Result<const scene_renderer::GpuMaterialEntry*>::Ok(&uploadResult.Unwrap().get());
+}
+
+auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
+    impl.frameDrawCommands.clear();
+
+    const auto& batch = impl.sceneRenderer->GetRenderItemBatch();
+    const auto items = batch.GetItems();
+    if (items.empty()) {
+        return Result<void>::Ok();
+    }
+
+    auto fallbackAlbedoResult =
+        impl.textureCache->GetFallbackEntry(scene_renderer::MaterialFallbackTexture::Albedo);
+    if (fallbackAlbedoResult.IsErr()) {
+        return Result<void>::Err(
+            fallbackAlbedoResult.GetError(),
+            "Forward traditional geometry backend albedo fallback texture failed: " +
+                std::string(fallbackAlbedoResult.GetMessage()));
+    }
+    const auto& fallbackAlbedo = fallbackAlbedoResult.Unwrap().get();
+
+    auto fallbackNormalResult =
+        impl.textureCache->GetFallbackEntry(scene_renderer::MaterialFallbackTexture::Normal);
+    if (fallbackNormalResult.IsErr()) {
+        return Result<void>::Err(
+            fallbackNormalResult.GetError(),
+            "Forward traditional geometry backend normal fallback texture failed: " +
+                std::string(fallbackNormalResult.GetMessage()));
+    }
+    const auto& fallbackNormal = fallbackNormalResult.Unwrap().get();
+
+    auto fallbackMrResult = impl.textureCache->GetFallbackEntry(
+        scene_renderer::MaterialFallbackTexture::MetallicRoughness);
+    if (fallbackMrResult.IsErr()) {
+        return Result<void>::Err(
+            fallbackMrResult.GetError(),
+            "Forward traditional geometry backend metallic-roughness fallback texture failed: " +
+                std::string(fallbackMrResult.GetMessage()));
+    }
+    const auto& fallbackMetallicRoughness = fallbackMrResult.Unwrap().get();
+
+    auto fallbackEmissiveResult =
+        impl.textureCache->GetFallbackEntry(scene_renderer::MaterialFallbackTexture::Emissive);
+    if (fallbackEmissiveResult.IsErr()) {
+        return Result<void>::Err(
+            fallbackEmissiveResult.GetError(),
+            "Forward traditional geometry backend emissive fallback texture failed: " +
+                std::string(fallbackEmissiveResult.GetMessage()));
+    }
+    const auto& fallbackEmissive = fallbackEmissiveResult.Unwrap().get();
+
+    auto fallbackMaterialResult = impl.materialCache->GetFallbackEntry(
+        fallbackAlbedo, fallbackNormal, fallbackMetallicRoughness, fallbackEmissive);
+    if (fallbackMaterialResult.IsErr()) {
+        return Result<void>::Err(fallbackMaterialResult.GetError(),
+                                 "Forward traditional geometry backend fallback material failed: " +
+                                     std::string(fallbackMaterialResult.GetMessage()));
+    }
+    const auto& fallbackMaterial = fallbackMaterialResult.Unwrap().get();
+
+    impl.frameDrawCommands.reserve(items.size());
+    for (const auto& item : items) {
+        if (item.kind != scene_renderer::RenderItemKind::StaticMesh) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Forward traditional geometry backend only supports static mesh RenderItems");
+        }
+        if (item.visibility != scene_renderer::VisibilityClassification::Visible) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Forward traditional geometry backend received a non-visible RenderItem");
+        }
+        if (item.resolvedMesh.IsNull()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Forward traditional geometry backend RenderItem is missing resolvedMesh");
+        }
+        if (item.indexCount == 0) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Forward traditional geometry backend RenderItem has zero indexCount");
+        }
+
+        auto meshResult =
+            impl.resourceRegistry->template Get<resource::MeshResource>(item.resolvedMesh);
+        if (meshResult.IsErr()) {
+            return Result<void>::Err(
+                meshResult.GetError(),
+                "Forward traditional geometry backend mesh lookup failed for RenderItem: " +
+                    std::string(meshResult.GetMessage()));
+        }
+        auto meshGpuResult =
+            impl.meshCache->GetOrUpload(item.resolvedMesh, meshResult.Unwrap().get());
+        if (meshGpuResult.IsErr()) {
+            return Result<void>::Err(
+                meshGpuResult.GetError(),
+                "Forward traditional geometry backend mesh GPU upload failed for RenderItem: " +
+                    std::string(meshGpuResult.GetMessage()));
+        }
+        const auto& meshGpu = meshGpuResult.Unwrap().get();
+
+        auto materialResult =
+            ResolveForwardMaterial(impl, item, fallbackMaterial, fallbackAlbedo, fallbackNormal,
+                                   fallbackMetallicRoughness, fallbackEmissive);
+        if (materialResult.IsErr()) {
+            return Result<void>::Err(materialResult.GetError(),
+                                     std::string(materialResult.GetMessage()));
+        }
+        const auto* material = materialResult.Unwrap();
+
+        impl.frameDrawCommands.push_back(ForwardDrawCommand{
+            .vertexBuffer = meshGpu.vertexBuffer,
+            .indexBuffer = meshGpu.indexBuffer,
+            .firstIndex = item.firstIndex,
+            .indexCount = item.indexCount,
+            .vertexOffset = 0,
+            .model = item.worldFromLocal,
+            .materialBindGroup = material->bindGroup,
+        });
+    }
+
     return Result<void>::Ok();
 }
 
@@ -406,7 +664,8 @@ void DestroyPreviewSceneEntities(auto& impl) noexcept {
     impl.previewBootstrapped = false;
 }
 
-auto RegisterPreviewScene(MigrationScenePreview::Impl& impl) -> Result<void> {
+auto RegisterForwardTraditionalGeometryScene(TraditionalGeometryBackend::Impl& impl)
+    -> Result<void> {
     if (impl.previewBootstrapped) {
         return Result<void>::Ok();
     }
@@ -418,17 +677,19 @@ auto RegisterPreviewScene(MigrationScenePreview::Impl& impl) -> Result<void> {
 
     auto meshEntityResult = impl.sceneWorld->CreateEntity();
     if (meshEntityResult.IsErr()) {
-        return Result<void>::Err(meshEntityResult.GetError(),
-                                 "Scene preview: failed to create mesh entity: " +
-                                     std::string(meshEntityResult.GetMessage()));
+        return Result<void>::Err(
+            meshEntityResult.GetError(),
+            "Forward traditional geometry backend: failed to create mesh entity: " +
+                std::string(meshEntityResult.GetMessage()));
     }
     auto meshEntity = meshEntityResult.Unwrap();
     impl.previewMeshEntity = meshEntity;
     auto transformResult = impl.world->GetComponent<scene::Transform>(meshEntity);
     if (transformResult.IsErr()) {
-        return Result<void>::Err(transformResult.GetError(),
-                                 "Scene preview mesh entity missing Transform: " +
-                                     std::string(transformResult.GetMessage()));
+        return Result<void>::Err(
+            transformResult.GetError(),
+            "Forward traditional geometry backend mesh entity missing Transform: " +
+                std::string(transformResult.GetMessage()));
     }
     transformResult.Unwrap().get().position = duct::math::float3{0.0F, 0.0F, 0.0F};
 
@@ -439,17 +700,19 @@ auto RegisterPreviewScene(MigrationScenePreview::Impl& impl) -> Result<void> {
 
     auto cameraEntityResult = impl.sceneWorld->CreateEntity();
     if (cameraEntityResult.IsErr()) {
-        return Result<void>::Err(cameraEntityResult.GetError(),
-                                 "Scene preview: failed to create camera entity: " +
-                                     std::string(cameraEntityResult.GetMessage()));
+        return Result<void>::Err(
+            cameraEntityResult.GetError(),
+            "Forward traditional geometry backend: failed to create camera entity: " +
+                std::string(cameraEntityResult.GetMessage()));
     }
     auto cameraEntity = cameraEntityResult.Unwrap();
     impl.previewCameraEntity = cameraEntity;
     auto cameraTransformResult = impl.world->GetComponent<scene::Transform>(cameraEntity);
     if (cameraTransformResult.IsErr()) {
-        return Result<void>::Err(cameraTransformResult.GetError(),
-                                 "Scene preview camera entity missing Transform: " +
-                                     std::string(cameraTransformResult.GetMessage()));
+        return Result<void>::Err(
+            cameraTransformResult.GetError(),
+            "Forward traditional geometry backend camera entity missing Transform: " +
+                std::string(cameraTransformResult.GetMessage()));
     }
     {
         auto& transform = cameraTransformResult.Unwrap().get();
@@ -466,9 +729,10 @@ auto RegisterPreviewScene(MigrationScenePreview::Impl& impl) -> Result<void> {
 
     auto lightEntityResult = impl.sceneWorld->CreateEntity();
     if (lightEntityResult.IsErr()) {
-        return Result<void>::Err(lightEntityResult.GetError(),
-                                 "Scene preview: failed to create light entity: " +
-                                     std::string(lightEntityResult.GetMessage()));
+        return Result<void>::Err(
+            lightEntityResult.GetError(),
+            "Forward traditional geometry backend: failed to create light entity: " +
+                std::string(lightEntityResult.GetMessage()));
     }
     auto lightEntity = lightEntityResult.Unwrap();
     impl.previewLightEntity = lightEntity;
@@ -521,7 +785,7 @@ auto EnsureSceneColor(auto& impl) -> Result<void> {
     desc.format = kSceneColorFormat;
     desc.dimension = rhi::TextureDimension::Texture2D;
     desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
-    desc.debugName = "scene_preview_scene_color";
+    desc.debugName = "forward_scene_color";
 
     auto textureResult = impl.device->CreateTexture(desc);
     if (textureResult.IsErr()) {
@@ -556,7 +820,7 @@ auto EnsureSceneDepth(auto& impl) -> Result<void> {
     desc.format = impl.sceneDepthFormat;
     desc.dimension = rhi::TextureDimension::Texture2D;
     desc.usage = rhi::TextureUsage::DepthStencilAttachment;
-    desc.debugName = "scene_preview_scene_depth";
+    desc.debugName = "forward_scene_depth";
 
     auto textureResult = impl.device->CreateTexture(desc);
     if (textureResult.IsErr()) {
@@ -597,7 +861,7 @@ auto EnsureViewportColor(auto& impl) -> Result<void> {
     desc.format = kViewportColorFormat;
     desc.dimension = rhi::TextureDimension::Texture2D;
     desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
-    desc.debugName = "scene_preview_viewport_color";
+    desc.debugName = "forward_viewport_color";
     auto textureResult = impl.device->CreateTexture(desc);
     if (textureResult.IsErr()) {
         return Result<void>::Err(textureResult.GetError(),
@@ -610,8 +874,9 @@ auto EnsureViewportColor(auto& impl) -> Result<void> {
 }
 
 auto RecreateTonemapResources(auto& impl) -> Result<void> {
-    const rhi::Format targetFormat =
-        impl.output == SceneViewportOutput::ViewportTexture ? kViewportColorFormat : impl.fbFormat;
+    const rhi::Format targetFormat = impl.output == ForwardViewportOutput::ViewportTexture
+                                         ? kViewportColorFormat
+                                         : impl.fbFormat;
     if (impl.tonemapResources.outputFormat == targetFormat &&
         impl.tonemapResources.pipeline.IsValid()) {
         return Result<void>::Ok();
@@ -644,48 +909,50 @@ auto BindTonemapInput(auto& impl) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ValidateScenePreviewContext(const SceneRuntimeContext& context,
-                                 ScenePreviewCameraSource cameraSource) -> Result<void> {
+auto ValidateTraditionalGeometryContext(const ForwardSceneRuntimeContext& context,
+                                        ForwardCameraSource cameraSource) -> Result<void> {
     if (!context.window) {
-        return Result<void>::Err(ErrorCode::InvalidData, "SceneRuntimeContext is missing Window");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ForwardSceneRuntimeContext is missing Window");
     }
     if (context.rhiDevice == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneRuntimeContext is missing RHIDevice");
+                                 "ForwardSceneRuntimeContext is missing RHIDevice");
     }
     if (context.gpuBridge == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneRuntimeContext is missing GPU bridge");
+                                 "ForwardSceneRuntimeContext is missing GPU bridge");
     }
     if (!context.vfs || !context.assetRegistry || !context.resourceRegistry) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneRuntimeContext is missing resource services");
+                                 "ForwardSceneRuntimeContext is missing resource services");
     }
     if (!context.world || !context.sceneWorld || !context.computeWorldTransforms) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneRuntimeContext is missing scene services");
+                                 "ForwardSceneRuntimeContext is missing scene services");
     }
-    if (cameraSource == ScenePreviewCameraSource::EcsWorldCamera && !context.cameraSystem) {
+    if (cameraSource == ForwardCameraSource::EcsWorldCamera && !context.cameraSystem) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneRuntimeContext is missing CameraSystem");
+                                 "ForwardSceneRuntimeContext is missing CameraSystem");
     }
     if (!context.jobSystem) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneRuntimeContext is missing JobSystem");
+                                 "ForwardSceneRuntimeContext is missing JobSystem");
     }
     return Result<void>::Ok();
 }
 
-auto MigrationScenePreview::Create(SceneRuntimeContext& context, const std::string& shaderDir,
-                                   ScenePreviewCreateOptions options)
-    -> Result<std::unique_ptr<MigrationScenePreview>> {
-    auto contextResult = ValidateScenePreviewContext(context, options.cameraSource);
+auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
+                                        const std::string& shaderDir,
+                                        ForwardPipelineCreateOptions options)
+    -> Result<std::unique_ptr<TraditionalGeometryBackend>> {
+    auto contextResult = ValidateTraditionalGeometryContext(context, options.cameraSource);
     if (contextResult.IsErr()) {
-        return Result<std::unique_ptr<MigrationScenePreview>>::Err(
+        return Result<std::unique_ptr<TraditionalGeometryBackend>>::Err(
             contextResult.GetError(), std::string(contextResult.GetMessage()));
     }
 
-    auto path = std::make_unique<MigrationScenePreview>();
+    auto path = std::make_unique<TraditionalGeometryBackend>();
     auto impl = std::make_unique<Impl>();
     impl->device = context.rhiDevice;
     impl->bridge = context.gpuBridge;
@@ -699,21 +966,22 @@ auto MigrationScenePreview::Create(SceneRuntimeContext& context, const std::stri
     impl->output = options.output;
     impl->cameraSource = options.cameraSource;
 
-    auto fail = [&path,
-                 &impl](ErrorCode error,
-                        std::string message) -> Result<std::unique_ptr<MigrationScenePreview>> {
+    auto fail =
+        [&path, &impl](ErrorCode error,
+                       std::string message) -> Result<std::unique_ptr<TraditionalGeometryBackend>> {
         path->impl_ = std::move(impl);
         path->DestroyImpl();
-        return Result<std::unique_ptr<MigrationScenePreview>>::Err(error, std::move(message));
+        return Result<std::unique_ptr<TraditionalGeometryBackend>>::Err(error, std::move(message));
     };
 
     auto& device = *impl->device;
 
-    // Scene preview always renders with depth, so it requires a negotiated format.
+    // Forward traditional geometry backend always renders with depth, so it requires a negotiated
+    // format.
     impl->sceneDepthFormat = device.GetPreferredDepthFormat();
     if (impl->sceneDepthFormat == rhi::Format::Undefined) {
         return fail(ErrorCode::InvalidData,
-                    "MigrationScenePreview requires a depth attachment format, but the device "
+                    "TraditionalGeometryBackend requires a depth attachment format, but the device "
                     "supports none of the preferred depth formats");
     }
 
@@ -884,7 +1152,7 @@ auto MigrationScenePreview::Create(SceneRuntimeContext& context, const std::stri
         return fail(sceneDepthResult.GetError(), std::string(sceneDepthResult.GetMessage()));
     }
 
-    if (impl->output == SceneViewportOutput::ViewportTexture) {
+    if (impl->output == ForwardViewportOutput::ViewportTexture) {
         auto viewportColorResult = EnsureViewportColor(*impl);
         if (viewportColorResult.IsErr()) {
             return fail(viewportColorResult.GetError(),
@@ -969,16 +1237,17 @@ auto MigrationScenePreview::Create(SceneRuntimeContext& context, const std::stri
     // state and submits SceneCameraView each frame instead of creating a scene
     // CameraComponent entity that serializer would need to special-case.
     if (impl->computeWorldTransforms == nullptr) {
-        return fail(ErrorCode::InvalidData,
-                    "Scene preview requires computeWorldTransforms in context");
+        return fail(
+            ErrorCode::InvalidData,
+            "Forward traditional geometry backend requires computeWorldTransforms in context");
     }
     impl->scheduler = std::make_unique<ecs::Scheduler>(*impl->world);
     impl->scheduler->RegisterSystem(ecs::Stage::PostUpdate, *impl->computeWorldTransforms);
     std::optional<ecs::SystemId> cameraId;
-    if (impl->cameraSource == ScenePreviewCameraSource::EcsWorldCamera) {
+    if (impl->cameraSource == ForwardCameraSource::EcsWorldCamera) {
         if (impl->cameraSystem == nullptr) {
-            return fail(ErrorCode::InvalidData,
-                        "Scene preview requires cameraSystem in EcsWorldCamera mode");
+            return fail(ErrorCode::InvalidData, "Forward traditional geometry backend requires "
+                                                "cameraSystem in EcsWorldCamera mode");
         }
         cameraId = impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->cameraSystem);
     }
@@ -991,46 +1260,51 @@ auto MigrationScenePreview::Create(SceneRuntimeContext& context, const std::stri
     if (cameraId.has_value()) {
         if (auto depResult = impl->scheduler->AddDependency(*cameraId, renderCameraId);
             depResult.IsErr()) {
-            return fail(depResult.GetError(), "Scene preview scheduler dependency failed: " +
-                                                  std::string(depResult.GetMessage()));
+            return fail(depResult.GetError(),
+                        "Forward traditional geometry backend scheduler dependency failed: " +
+                            std::string(depResult.GetMessage()));
         }
     }
     if (auto depResult = impl->scheduler->AddDependency(renderCameraId, renderLightingId);
         depResult.IsErr()) {
-        return fail(depResult.GetError(), "Scene preview scheduler dependency failed: " +
-                                              std::string(depResult.GetMessage()));
+        return fail(depResult.GetError(),
+                    "Forward traditional geometry backend scheduler dependency failed: " +
+                        std::string(depResult.GetMessage()));
     }
     if (auto depResult = impl->scheduler->AddDependency(renderCameraId, renderEnvironmentId);
         depResult.IsErr()) {
-        return fail(depResult.GetError(), "Scene preview scheduler dependency failed: " +
-                                              std::string(depResult.GetMessage()));
+        return fail(depResult.GetError(),
+                    "Forward traditional geometry backend scheduler dependency failed: " +
+                        std::string(depResult.GetMessage()));
     }
     if (auto buildResult = impl->scheduler->Build(); buildResult.IsErr()) {
-        return fail(buildResult.GetError(), "Scene preview scheduler build failed: " +
-                                                std::string(buildResult.GetMessage()));
+        return fail(buildResult.GetError(),
+                    "Forward traditional geometry backend scheduler build failed: " +
+                        std::string(buildResult.GetMessage()));
     }
 
     if (options.bootstrapSampleScene) {
-        auto bootstrapResult = RegisterPreviewScene(*impl);
+        auto bootstrapResult = RegisterForwardTraditionalGeometryScene(*impl);
         if (bootstrapResult.IsErr()) {
             return fail(bootstrapResult.GetError(), std::string(bootstrapResult.GetMessage()));
         }
     }
 
-    log::Write(log::Level::Info, kLogCategory, "Scene preview render path created (%ux%u)",
-               impl->fbWidth, impl->fbHeight);
+    log::Write(log::Level::Info, kLogCategory,
+               "Forward traditional geometry backend render path created (%ux%u)", impl->fbWidth,
+               impl->fbHeight);
 
     path->impl_ = std::move(impl);
-    return Result<std::unique_ptr<MigrationScenePreview>>::Ok(std::move(path));
+    return Result<std::unique_ptr<TraditionalGeometryBackend>>::Ok(std::move(path));
 }
 
-MigrationScenePreview::MigrationScenePreview() noexcept = default;
+TraditionalGeometryBackend::TraditionalGeometryBackend() noexcept = default;
 
-MigrationScenePreview::~MigrationScenePreview() {
+TraditionalGeometryBackend::~TraditionalGeometryBackend() {
     DestroyImpl();
 }
 
-void MigrationScenePreview::DestroyImpl() noexcept {
+void TraditionalGeometryBackend::DestroyImpl() noexcept {
     if (!impl_ || !impl_->device) {
         return;
     }
@@ -1108,15 +1382,16 @@ void MigrationScenePreview::DestroyImpl() noexcept {
     impl_->skyboxVertShader.Reset();
 
     impl_->device = nullptr;
-    log::Write(log::Level::Info, kLogCategory, "Scene preview render path destroyed");
+    log::Write(log::Level::Info, kLogCategory,
+               "Forward traditional geometry backend render path destroyed");
 }
 
-auto MigrationScenePreview::Name() const noexcept -> std::string_view {
+auto TraditionalGeometryBackend::Name() const noexcept -> std::string_view {
     return "scene";
 }
 
-auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
-    auto contextResult = ValidateScenePreviewContext(engine, impl_->cameraSource);
+auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Result<void> {
+    auto contextResult = ValidateTraditionalGeometryContext(engine, impl_->cameraSource);
     if (contextResult.IsErr()) {
         return contextResult;
     }
@@ -1129,7 +1404,7 @@ auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
         impl_->fbFormat = swapchain.GetFormat();
     } else {
         return Result<void>::Err(swapchainResult.GetError(),
-                                 "Scene preview swapchain query failed: " +
+                                 "Forward traditional geometry backend swapchain query failed: " +
                                      std::string(swapchainResult.GetMessage()));
     }
 
@@ -1150,7 +1425,7 @@ auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
     if (sceneDepthResult.IsErr()) {
         return sceneDepthResult;
     }
-    if (impl_->output == SceneViewportOutput::ViewportTexture) {
+    if (impl_->output == ForwardViewportOutput::ViewportTexture) {
         auto viewportColorResult = EnsureViewportColor(*impl_);
         if (viewportColorResult.IsErr()) {
             return viewportColorResult;
@@ -1166,7 +1441,7 @@ auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
     }
 
     float aspectRatio = 0.0F;
-    if (impl_->cameraSource == ScenePreviewCameraSource::EcsWorldCamera) {
+    if (impl_->cameraSource == ForwardCameraSource::EcsWorldCamera) {
         aspectRatio = 16.0F / 9.0F;
     }
     if (impl_->fbWidth > 0 && impl_->fbHeight > 0) {
@@ -1174,7 +1449,7 @@ auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
     }
     impl_->world->SetSingleton<scene::SceneViewport>(scene::SceneViewport{aspectRatio});
 
-    if (impl_->cameraSource == ScenePreviewCameraSource::ExternalSceneCameraView) {
+    if (impl_->cameraSource == ForwardCameraSource::ExternalSceneCameraView) {
         if (impl_->pendingExternalCameraView.has_value()) {
             impl_->world->SetSingleton<scene::SceneCameraView>(*impl_->pendingExternalCameraView);
             impl_->pendingExternalCameraView.reset();
@@ -1194,8 +1469,9 @@ auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
     // the SceneCameraView written above rather than a CameraSystem output.
     // cullingSystem and sceneRenderer follow as direct render-internal calls.
     if (auto execResult = impl_->scheduler->Execute(); execResult.IsErr()) {
-        return Result<void>::Err(execResult.GetError(), "Scene preview scheduler execute failed: " +
-                                                            std::string(execResult.GetMessage()));
+        return Result<void>::Err(execResult.GetError(),
+                                 "Forward traditional geometry backend scheduler execute failed: " +
+                                     std::string(execResult.GetMessage()));
     }
 
     auto cullResult = impl_->cullingSystem->Run();
@@ -1207,6 +1483,13 @@ auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
     if (renderResult.IsErr()) {
         return Result<void>::Err(renderResult.GetError(), std::string(renderResult.GetMessage()));
     }
+    auto drawCommandResult = BuildForwardDrawCommandsFromRenderItems(*impl_);
+    if (drawCommandResult.IsErr()) {
+        return Result<void>::Err(
+            drawCommandResult.GetError(),
+            "Forward traditional geometry backend RenderItem draw build failed: " +
+                std::string(drawCommandResult.GetMessage()));
+    }
 
     auto environmentResult = ResolveEnvironmentForFrame(*impl_);
     if (environmentResult.IsErr()) {
@@ -1215,13 +1498,14 @@ auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
 
     auto viewDataResult = impl_->world->GetSingleton<scene_renderer::RenderViewData>();
     if (viewDataResult.IsErr()) {
-        return Result<void>::Err(viewDataResult.GetError(), "Scene preview missing RenderViewData");
+        return Result<void>::Err(viewDataResult.GetError(),
+                                 "Forward traditional geometry backend missing RenderViewData");
     }
 
     auto lightingDataResult = impl_->world->GetSingleton<scene_renderer::RenderLightingData>();
     if (lightingDataResult.IsErr()) {
         return Result<void>::Err(lightingDataResult.GetError(),
-                                 "Scene preview missing RenderLightingData");
+                                 "Forward traditional geometry backend missing RenderLightingData");
     }
 
     auto frameUniformsResult = scene_renderer::BuildSceneFrameUniforms(
@@ -1241,7 +1525,8 @@ auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto MigrationScenePreview::BuildFrameGraph(SceneFrameGraphContext& context) -> Result<void> {
+auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& context)
+    -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
     const auto frameSerial =
         context.frameResource.has_value() ? context.frameResource->frameSerial : 0U;
@@ -1283,16 +1568,18 @@ auto MigrationScenePreview::BuildFrameGraph(SceneFrameGraphContext& context) -> 
             auto sceneColor = ctx.ResolveTexture(impl_->sceneColorResource,
                                                  frame_graph::FrameAccessIntent::Write);
             if (sceneColor.IsErr()) {
-                return Result<void>::Err(sceneColor.GetError(),
-                                         "Scene preview SceneColor resolve failed: " +
-                                             std::string(sceneColor.GetMessage()));
+                return Result<void>::Err(
+                    sceneColor.GetError(),
+                    "Forward traditional geometry backend SceneColor resolve failed: " +
+                        std::string(sceneColor.GetMessage()));
             }
             auto sceneDepth = ctx.ResolveTexture(impl_->sceneDepthResource,
                                                  frame_graph::FrameAccessIntent::Write);
             if (sceneDepth.IsErr()) {
-                return Result<void>::Err(sceneDepth.GetError(),
-                                         "Scene preview SceneDepth resolve failed: " +
-                                             std::string(sceneDepth.GetMessage()));
+                return Result<void>::Err(
+                    sceneDepth.GetError(),
+                    "Forward traditional geometry backend SceneDepth resolve failed: " +
+                        std::string(sceneDepth.GetMessage()));
             }
             const auto renderWidth = impl_->sceneColorWidth;
             const auto renderHeight = impl_->sceneColorHeight;
@@ -1342,8 +1629,8 @@ auto MigrationScenePreview::BuildFrameGraph(SceneFrameGraphContext& context) -> 
 
             if (!impl_->currentEnvironmentBindGroup.IsValid()) {
                 return failInPass(Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "Scene preview environment bind group was not resolved before rendering"));
+                    ErrorCode::InvalidData, "Forward traditional geometry backend environment bind "
+                                            "group was not resolved before rendering"));
             }
 
             auto frameBind =
@@ -1370,8 +1657,7 @@ auto MigrationScenePreview::BuildFrameGraph(SceneFrameGraphContext& context) -> 
             if (pipelineSet.IsErr())
                 return failInPass(pipelineSet);
 
-            const auto& drawCommands = impl_->sceneRenderer->GetMigrationDrawCommands();
-            for (const auto& draw : drawCommands) {
+            for (const auto& draw : impl_->frameDrawCommands) {
                 auto vbSet = ctx.commandList.SetVertexBuffer(draw.vertexBuffer);
                 if (vbSet.IsErr())
                     return failInPass(vbSet);
@@ -1421,7 +1707,7 @@ auto MigrationScenePreview::BuildFrameGraph(SceneFrameGraphContext& context) -> 
         .height = impl_->sceneColorHeight,
         .format = kSceneColorFormat,
     };
-    if (impl_->output == SceneViewportOutput::ViewportTexture) {
+    if (impl_->output == ForwardViewportOutput::ViewportTexture) {
         impl_->viewportColorResource = builder.ImportTexture(
             "ViewportColor", impl_->viewportColor,
             frame_graph::FrameGraphTextureDesc{
@@ -1473,38 +1759,38 @@ auto MigrationScenePreview::BuildFrameGraph(SceneFrameGraphContext& context) -> 
     return Result<void>::Ok();
 }
 
-void MigrationScenePreview::OnFramebufferResized(SceneRuntimeContext&, std::uint32_t width,
-                                                 std::uint32_t height) {
+void TraditionalGeometryBackend::OnFramebufferResized(ForwardSceneRuntimeContext&,
+                                                      std::uint32_t width, std::uint32_t height) {
     impl_->fbWidth = width;
     impl_->fbHeight = height;
 }
 
-void MigrationScenePreview::Shutdown(SceneRuntimeContext&) {
+void TraditionalGeometryBackend::Shutdown(ForwardSceneRuntimeContext&) {
     DestroyImpl();
 }
 
-auto MigrationScenePreview::GetViewportColor() const noexcept -> rhi::TextureHandle {
+auto TraditionalGeometryBackend::GetViewportColor() const noexcept -> rhi::TextureHandle {
     return impl_ ? impl_->viewportColor : rhi::TextureHandle{};
 }
 
-auto MigrationScenePreview::GetViewportColorWidth() const noexcept -> std::uint32_t {
+auto TraditionalGeometryBackend::GetViewportColorWidth() const noexcept -> std::uint32_t {
     return impl_ ? impl_->viewportColorWidth : 0;
 }
 
-auto MigrationScenePreview::GetViewportColorHeight() const noexcept -> std::uint32_t {
+auto TraditionalGeometryBackend::GetViewportColorHeight() const noexcept -> std::uint32_t {
     return impl_ ? impl_->viewportColorHeight : 0;
 }
 
-auto MigrationScenePreview::GetViewportColorFormat() const noexcept -> rhi::Format {
+auto TraditionalGeometryBackend::GetViewportColorFormat() const noexcept -> rhi::Format {
     return kViewportColorFormat;
 }
 
-auto MigrationScenePreview::GetViewportColorFrameGraphResource() const noexcept
+auto TraditionalGeometryBackend::GetViewportColorFrameGraphResource() const noexcept
     -> frame_graph::ResourceHandle {
     return impl_ ? impl_->viewportColorResource : frame_graph::kInvalidResourceHandle;
 }
 
-auto MigrationScenePreview::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
+auto TraditionalGeometryBackend::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     if (width == 0 || height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -1516,13 +1802,13 @@ auto MigrationScenePreview::SetViewportRenderSize(std::uint32_t width, std::uint
     return Result<void>::Ok();
 }
 
-auto MigrationScenePreview::SetExternalCameraView(const scene::SceneCameraView& view)
+auto TraditionalGeometryBackend::SetExternalCameraView(const scene::SceneCameraView& view)
     -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SetExternalCameraView: render path is not initialized");
     }
-    if (impl_->cameraSource != ScenePreviewCameraSource::ExternalSceneCameraView) {
+    if (impl_->cameraSource != ForwardCameraSource::ExternalSceneCameraView) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "SetExternalCameraView is only valid in ExternalSceneCameraView mode");
@@ -1531,10 +1817,10 @@ auto MigrationScenePreview::SetExternalCameraView(const scene::SceneCameraView& 
     return Result<void>::Ok();
 }
 
-void MigrationScenePreview::ClearViewportRenderSize() noexcept {
+void TraditionalGeometryBackend::ClearViewportRenderSize() noexcept {
     impl_->hasRequestedSize = false;
     impl_->requestedWidth = 0;
     impl_->requestedHeight = 0;
 }
 
-} // namespace duct::render_runtime
+} // namespace duct::render_pipeline_forward
