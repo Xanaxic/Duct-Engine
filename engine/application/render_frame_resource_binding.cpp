@@ -34,9 +34,13 @@ auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& de
             ErrorCode::InvalidData,
             owner + " frame resource context framesInFlight does not match RenderSetup");
     }
-    if (desc.context.frameSerial != desc.activeSerial.value) {
+    auto frameSerial = desc.activeToken->GetFrameSerial();
+    if (frameSerial.IsErr()) {
+        return Result<void>::Err(frameSerial.GetError(), std::string(frameSerial.GetMessage()));
+    }
+    if (desc.context.frameSerial != frameSerial.Unwrap().value) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 owner + " RHI frame serial does not match lifecycle serial");
+                                 owner + " RHI frame serial does not match lifecycle token serial");
     }
     auto frameSlot = desc.activeToken->GetFrameSlot();
     if (frameSlot.IsErr()) {

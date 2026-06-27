@@ -316,7 +316,6 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
         duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
-                                                          .activeSerial = RenderFrameSerial{1},
                                                           .expectedFramesInFlight = 2,
                                                           .context =
                                                               RenderFrameResourceContext{
@@ -326,6 +325,39 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
                                                               },
                                                       })
             .IsErr());
+}
+
+TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactTokenMatch) {
+    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+        .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kOwner,
+    });
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+
+    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
+        .kind = RenderFrameKind::SceneWithUiComposite,
+        .ownerToken = kOwner,
+        .outputSet = MakeOutputSet(),
+    });
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    auto token = std::move(tokenResult).Unwrap();
+
+    EXPECT_TRUE(
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+                                                          .ownerName = "test lifecycle",
+                                                          .activeToken = &token,
+                                                          .expectedFramesInFlight = 2,
+                                                          .context =
+                                                              RenderFrameResourceContext{
+                                                                  .frameSlot = 0,
+                                                                  .framesInFlight = 2,
+                                                                  .frameSerial = 1,
+                                                              },
+                                                      })
+            .IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatchedSerial) {
@@ -350,7 +382,6 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
         duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
-                                                          .activeSerial = RenderFrameSerial{1},
                                                           .expectedFramesInFlight = 2,
                                                           .context =
                                                               RenderFrameResourceContext{
@@ -384,7 +415,6 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
         duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
-                                                          .activeSerial = RenderFrameSerial{1},
                                                           .expectedFramesInFlight = 2,
                                                           .context =
                                                               RenderFrameResourceContext{

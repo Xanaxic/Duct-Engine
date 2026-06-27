@@ -762,7 +762,6 @@ auto EditorRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext 
         app::ValidateRenderFrameResourceBinding(app::RenderFrameResourceBindingDesc{
             .ownerName = "EditorRenderPath",
             .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
-            .activeSerial = impl_->activeSerial,
             .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
             .context = context,
         });

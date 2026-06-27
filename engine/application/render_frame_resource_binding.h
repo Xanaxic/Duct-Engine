@@ -10,7 +10,6 @@ namespace duct::app {
 struct RenderFrameResourceBindingDesc {
     const char* ownerName = "Render path";
     const render::FrameToken* activeToken = nullptr;
-    render::RenderFrameSerial activeSerial{};
     std::uint32_t expectedFramesInFlight = 0;
     RenderFrameResourceContext context{};
 };

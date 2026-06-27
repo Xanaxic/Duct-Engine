@@ -714,7 +714,6 @@ auto ProjectLauncherRenderPath::BindFrameResourceContext(app::RenderFrameResourc
         app::ValidateRenderFrameResourceBinding(app::RenderFrameResourceBindingDesc{
             .ownerName = "ProjectLauncher",
             .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
-            .activeSerial = impl_->activeSerial,
             .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
             .context = context,
         });

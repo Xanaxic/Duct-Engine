@@ -278,7 +278,6 @@ auto AppSceneRenderPathAdapter::BindFrameResourceContext(RenderFrameResourceCont
     const auto validation = ValidateRenderFrameResourceBinding(RenderFrameResourceBindingDesc{
         .ownerName = "Scene product",
         .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
-        .activeSerial = impl_->activeSerial,
         .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
         .context = context,
     });
