@@ -12,6 +12,7 @@ namespace {
 
 using duct::ErrorCode;
 using duct::frame_graph::FrameGraph;
+using duct::frame_graph::FrameResourceState;
 using duct::frame_graph::kInvalidResourceHandle;
 using duct::postprocess::AddTonemapPass;
 using duct::postprocess::BindTonemapPassInput;
@@ -230,7 +231,7 @@ TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
     const auto reads = duct::frame_graph::GetReads(tonemap);
     ASSERT_EQ(reads.size(), 1U);
     EXPECT_EQ(reads[0].resource, hdrResource);
-    EXPECT_EQ(reads[0].state, ResourceState::ShaderRead);
+    EXPECT_EQ(reads[0].state, FrameResourceState::ShaderRead);
     const auto colorAttachments = duct::frame_graph::GetColorAttachments(tonemap);
     ASSERT_EQ(colorAttachments.size(), 1U);
     EXPECT_EQ(colorAttachments[0].resource, ldrResource);

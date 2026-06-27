@@ -57,6 +57,8 @@ enum class FrameResourceLifetime : std::uint8_t {
     Transient,
     ImportedPersistent,
     ImportedCurrentFrame,
+    HistoryPersistent,
+    Scratch,
 };
 
 enum class FrameOutputKind : std::uint8_t {
@@ -82,6 +84,10 @@ enum class FrameGraphValidationErrorCode : std::uint8_t {
     InvalidOutputPolicy,
     StaleOutput,
     MissingAccessIntent,
+    ReadBeforeWrite,
+    MissingFinalState,
+    QueueHazard,
+    InvalidScratchLifetime,
 };
 
 struct FrameGraphValidationError {
@@ -122,12 +128,26 @@ struct FrameGraphBufferDesc {
 
 using FrameBufferDesc = FrameGraphBufferDesc;
 
+struct AccelerationStructureResourceDesc {
+    std::uint64_t sizeBytes = 0;
+    const char* debugName = nullptr;
+};
+
+struct ScratchBufferLifetime {
+    std::uint64_t sizeBytes = 0;
+    const char* debugName = nullptr;
+};
+
 enum class FrameGraphResourceKind : std::uint8_t {
     ImportedBackbuffer,
     ImportedTexture,
     TransientTexture,
     ImportedBuffer,
     TransientBuffer,
+    HistoryTexture,
+    HistoryBuffer,
+    AccelerationStructure,
+    ScratchBuffer,
 };
 
 enum class FrameGraphUseKind : std::uint8_t {
@@ -135,17 +155,64 @@ enum class FrameGraphUseKind : std::uint8_t {
     Write,
     ColorAttachment,
     DepthAttachment,
+    AccelerationStructureBuild,
+    AccelerationStructureUpdate,
+    AccelerationStructureRead,
+};
+
+enum class FrameResourceState : std::uint16_t {
+    Undefined,
+    Common,
+    Present,
+    CopySrc,
+    CopyDst,
+    VertexBuffer,
+    IndexBuffer,
+    UniformBuffer,
+    ShaderRead,
+    ShaderWrite,
+    ColorAttachment,
+    DepthWrite,
+    DepthRead,
+    ResolveSrc,
+    ResolveDst,
+    AccelerationStructureBuild,
+    AccelerationStructureRead,
+    Scratch,
+};
+
+struct HistoryResourceDesc {
+    bool initialized = false;
+    FrameResourceState initialState = FrameResourceState::Common;
+    std::uint64_t lastProducedFrameSerial = 0;
+    std::uint64_t lastProducedExtentSerial = 0;
 };
 
 struct FrameGraphResourceUse {
     ResourceHandle resource = kInvalidResourceHandle;
-    rhi::ResourceState state = rhi::ResourceState::Undefined;
+    FrameResourceState state = FrameResourceState::Undefined;
     FrameGraphUseKind kind = FrameGraphUseKind::Read;
     FrameAccessIntent intent = FrameAccessIntent::Read;
     FrameAccessStage stage = FrameAccessStage::Unknown;
     FrameQueueIntent queue = FrameQueueIntent::Unknown;
     rhi::LoadOp loadOp = rhi::LoadOp::DontCare;
     rhi::StoreOp storeOp = rhi::StoreOp::DontCare;
+    ResourceHandle scratch = kInvalidResourceHandle;
+};
+
+enum class FrameGraphPassCullReason : std::uint8_t {
+    NotCulled,
+    UsedOutput,
+    ImportedOutput,
+    PresentOutput,
+    ExplicitSideEffect,
+    UnusedOutputs,
+};
+
+struct FrameGraphPassCullingDiagnostic {
+    std::uint32_t passIndex = kInvalidPassIndex;
+    FrameGraphPassCullReason reason = FrameGraphPassCullReason::NotCulled;
+    std::string message;
 };
 
 struct FrameGraphPassRecord {
@@ -153,7 +220,14 @@ struct FrameGraphPassRecord {
     std::uint32_t declarationIndex = kInvalidPassIndex;
     std::string name;
     PassType type = PassType::Graphics;
+    bool hasSideEffects = false;
+    bool culled = false;
     std::vector<FrameGraphResourceUse> uses;
+};
+
+struct FrameGraphResourceLifetimeInterval {
+    std::uint32_t firstUsePassIndex = kInvalidPassIndex;
+    std::uint32_t lastUsePassIndex = kInvalidPassIndex;
 };
 
 struct FrameGraphResourceRecord {
@@ -179,14 +253,83 @@ struct FrameGraphResourceRecord {
     std::uint64_t lastProducedExtentSerial = 0;
     std::uint32_t firstWriterPassIndex = kInvalidPassIndex;
     std::uint32_t lastReaderPassIndex = kInvalidPassIndex;
+    FrameResourceState initialState = FrameResourceState::Undefined;
+    FrameResourceState finalState = FrameResourceState::Undefined;
+    FrameGraphResourceLifetimeInterval lifetimeInterval{};
+    ResourceHandle scratchFor = kInvalidResourceHandle;
+    bool historyInitialized = false;
+    std::uint64_t historyLastProducedFrameSerial = 0;
+    std::uint64_t historyLastProducedExtentSerial = 0;
+};
+
+struct FrameGraphBarrier {
+    ResourceHandle resource = kInvalidResourceHandle;
+    std::uint32_t beforePassIndex = kInvalidPassIndex;
+    FrameResourceState srcState = FrameResourceState::Undefined;
+    FrameResourceState dstState = FrameResourceState::Undefined;
+    FrameQueueIntent srcQueue = FrameQueueIntent::Unknown;
+    FrameQueueIntent dstQueue = FrameQueueIntent::Unknown;
+    std::string reason;
+};
+
+struct FrameGraphQueueSyncPoint {
+    ResourceHandle resource = kInvalidResourceHandle;
+    std::uint32_t beforePassIndex = kInvalidPassIndex;
+    FrameQueueIntent srcQueue = FrameQueueIntent::Unknown;
+    FrameQueueIntent dstQueue = FrameQueueIntent::Unknown;
+};
+
+struct FrameGraphQueuePlan {
+    std::vector<FrameGraphQueueSyncPoint> syncPoints;
+};
+
+struct FrameGraphExecutionPlan {
+    std::vector<std::uint32_t> passes;
+};
+
+struct FrameGraphTransientAllocation {
+    ResourceHandle resource = kInvalidResourceHandle;
+    std::uint32_t allocationIndex = 0;
+    FrameGraphResourceLifetimeInterval lifetimeInterval{};
+    bool aliasesPhysicalMemory = false;
+};
+
+struct FrameGraphAliasPlan {
+    bool physicalAliasingEnabled = false;
+    std::string policy;
+    std::vector<FrameGraphTransientAllocation> allocations;
+};
+
+struct AccelerationStructureBarrier {
+    ResourceHandle resource = kInvalidResourceHandle;
+    ResourceHandle scratch = kInvalidResourceHandle;
+    std::uint32_t buildPassIndex = kInvalidPassIndex;
+    std::uint32_t readPassIndex = kInvalidPassIndex;
+};
+
+struct FrameGraphDebugDump {
+    std::string text;
 };
 
 struct FrameGraphCompilePlan {
     std::vector<FrameGraphPassRecord> passes;
     std::vector<FrameGraphResourceRecord> resources;
+    FrameGraphExecutionPlan execution;
+    FrameGraphQueuePlan queuePlan;
+    FrameGraphAliasPlan aliasPlan;
+    std::vector<FrameGraphBarrier> barriers;
+    std::vector<AccelerationStructureBarrier> accelerationStructureBarriers;
+    std::vector<FrameGraphPassCullingDiagnostic> culling;
+    FrameGraphDebugDump debugDump;
     std::vector<std::string> diagnostics;
     std::vector<FrameGraphValidationError> validationErrors;
 };
+
+[[nodiscard]] auto ToFrameResourceState(rhi::ResourceState state) noexcept -> FrameResourceState;
+[[nodiscard]] auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState;
+[[nodiscard]] auto BuildFrameGraphDebugDump(const FrameGraphCompilePlan& plan,
+                                            const std::string& failureReason = {})
+    -> FrameGraphDebugDump;
 
 [[nodiscard]] auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
     -> Result<FrameGraphCompilePlan>;

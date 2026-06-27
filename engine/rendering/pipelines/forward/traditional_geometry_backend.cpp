@@ -1704,7 +1704,14 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
             renderingInfo.colorAttachment.format = kSceneColorFormat;
             renderingInfo.colorAttachment.clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
-            renderingInfo.colorAttachment.finalState = rhi::ResourceState::ShaderRead;
+            auto sceneColorFinalState = ctx.ResolveAttachmentFinalState(impl_->sceneColorResource);
+            if (sceneColorFinalState.IsErr()) {
+                return Result<void>::Err(
+                    sceneColorFinalState.GetError(),
+                    "Forward traditional geometry backend SceneColor final state resolve failed: " +
+                        std::string(sceneColorFinalState.GetMessage()));
+            }
+            renderingInfo.colorAttachment.finalState = sceneColorFinalState.Unwrap();
             renderingInfo.renderWidth = renderWidth;
             renderingInfo.renderHeight = renderHeight;
             renderingInfo.hasDepth = true;
@@ -1714,7 +1721,14 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             renderingInfo.depthAttachment.clearDepth = 1.0F;
             renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
-            renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
+            auto sceneDepthFinalState = ctx.ResolveAttachmentFinalState(impl_->sceneDepthResource);
+            if (sceneDepthFinalState.IsErr()) {
+                return Result<void>::Err(
+                    sceneDepthFinalState.GetError(),
+                    "Forward traditional geometry backend SceneDepth final state resolve failed: " +
+                        std::string(sceneDepthFinalState.GetMessage()));
+            }
+            renderingInfo.depthAttachment.finalState = sceneDepthFinalState.Unwrap();
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
             if (renderBegin.IsErr())

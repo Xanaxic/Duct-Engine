@@ -1,8 +1,8 @@
 #include "tonemap_pass.h"
 
 #include "engine/rendering/frame_graph/frame_graph.h"
-#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
@@ -93,22 +93,17 @@ namespace {
             builder.ImportTexture("TonemapLDROutput", image.texture,
                                   MakeFrameGraphTextureDesc(image, "TonemapLDROutput")));
     }
-    return Result<frame_graph::ResourceHandle>::Ok(
-        builder.ImportBackbuffer("swapchain", frame_graph::FrameGraphTextureDesc{
-                                                  .width = image.width,
-                                                  .height = image.height,
-                                                  .format = image.format,
-                                                  .debugName = "swapchain",
-                                                  .importedOwnership =
-                                                      frame_graph::ImportedResourceOwnership::
-                                                          Swapchain,
-                                                  .lifetime = frame_graph::FrameResourceLifetime::
-                                                      ImportedPersistent,
-                                                  .outputKind =
-                                                      frame_graph::FrameOutputKind::Swapchain,
-                                                  .outputPolicy =
-                                                      frame_graph::FrameOutputPolicy::DirectPresent,
-                                              }));
+    return Result<frame_graph::ResourceHandle>::Ok(builder.ImportBackbuffer(
+        "swapchain", frame_graph::FrameGraphTextureDesc{
+                         .width = image.width,
+                         .height = image.height,
+                         .format = image.format,
+                         .debugName = "swapchain",
+                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
+                         .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
+                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
+                     }));
 }
 
 } // namespace
@@ -326,8 +321,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
 
     auto passResult = builder.BeginPass(
         "tonemap", frame_graph::PassType::Graphics,
-        [&resources, desc, hdrResource, ldrResource](frame_graph::ExecuteContext& ctx)
-            -> Result<void> {
+        [&resources, desc, hdrResource,
+         ldrResource](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto hdrTexture = ctx.ResolveTexture(hdrResource, frame_graph::FrameAccessIntent::Read);
             if (hdrTexture.IsErr()) {
                 return Result<void>::Err(hdrTexture.GetError(),
@@ -350,10 +345,17 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                 renderingInfo.colorAttachment.target.kind =
                     rhi::RenderingAttachmentTargetKind::Texture;
                 renderingInfo.colorAttachment.target.texture = ldrTexture.Unwrap();
-                renderingInfo.colorAttachment.finalState = rhi::ResourceState::ShaderRead;
             } else {
-                renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
+                renderingInfo.colorAttachment.target.kind =
+                    rhi::RenderingAttachmentTargetKind::Swapchain;
             }
+            auto finalState = ctx.ResolveAttachmentFinalState(ldrResource);
+            if (finalState.IsErr()) {
+                return Result<void>::Err(finalState.GetError(),
+                                         "Tonemap pass final state resolve failed: " +
+                                             std::string(finalState.GetMessage()));
+            }
+            renderingInfo.colorAttachment.finalState = finalState.Unwrap();
             renderingInfo.renderWidth = desc.ldrOutput.width;
             renderingInfo.renderHeight = desc.ldrOutput.height;
 
@@ -398,8 +400,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             if (pushResult.IsErr()) {
                 return failInPass(pushResult);
             }
-            auto bindResult = ctx.commandList.SetBindGroup(0, resources.pipelineLayout,
-                                                                resources.bindGroup);
+            auto bindResult =
+                ctx.commandList.SetBindGroup(0, resources.pipelineLayout, resources.bindGroup);
             if (bindResult.IsErr()) {
                 return failInPass(bindResult);
             }
@@ -414,10 +416,9 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                                              std::string(passResult.GetMessage()));
     }
 
-    auto readResult =
-        builder.Read(hdrResource, rhi::ResourceState::ShaderRead,
-                     frame_graph::FrameAccessStage::FragmentShader,
-                     frame_graph::FrameQueueIntent::Graphics);
+    auto readResult = builder.Read(hdrResource, rhi::ResourceState::ShaderRead,
+                                   frame_graph::FrameAccessStage::FragmentShader,
+                                   frame_graph::FrameQueueIntent::Graphics);
     if (readResult.IsErr()) {
         return Result<PostProcessImage>::Err(readResult.GetError(),
                                              std::string(readResult.GetMessage()));

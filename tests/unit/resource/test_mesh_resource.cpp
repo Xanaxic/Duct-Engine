@@ -234,6 +234,55 @@ TEST(MeshResource, MeshResourceMove) {
     EXPECT_TRUE(moved.GetRefCount() == 0);
 }
 
+TEST(MeshResource, LargeMeshMoveThroughResultPreservesCookedSchema) {
+    constexpr std::uint32_t kVertexCount = 14'556;
+    constexpr std::uint32_t kIndexCount = 46'356;
+
+    std::vector<duct::resource::StaticMeshVertex> verts(kVertexCount);
+    for (std::uint32_t i = 0; i < kVertexCount; ++i) {
+        auto& vertex = verts[i];
+        vertex.position = {static_cast<float>(i % 257U), static_cast<float>((i / 257U) % 97U),
+                           static_cast<float>(i % 31U)};
+        vertex.normal = {0.0f, 1.0f, 0.0f};
+        vertex.texCoord0 = {static_cast<float>(i % 64U) / 63.0f,
+                            static_cast<float>((i / 64U) % 64U) / 63.0f};
+        vertex.tangent = {1.0f, 0.0f, 0.0f, 1.0f};
+    }
+
+    std::vector<std::uint32_t> indices(kIndexCount);
+    for (std::uint32_t i = 0; i < kIndexCount; i += 3U) {
+        const auto base = static_cast<std::uint32_t>((i / 3U) % (kVertexCount - 2U));
+        indices[i + 0U] = base;
+        indices[i + 1U] = base + 1U;
+        indices[i + 2U] = base + 2U;
+    }
+
+    duct::resource::MeshResource::SubMesh subMesh{};
+    subMesh.indexOffset = 0;
+    subMesh.indexCount = kIndexCount;
+    subMesh.materialSlot = 3;
+
+    duct::resource::MeshResource mesh(std::move(verts), std::move(indices), {subMesh});
+    duct::resource::MeshResource moved(std::move(mesh));
+    auto result = duct::Result<duct::resource::MeshResource>::Ok(std::move(moved));
+
+    ASSERT_TRUE(result.IsOk());
+    const auto& wrapped = result.Unwrap();
+    EXPECT_EQ(wrapped.GetVertexCount(), kVertexCount);
+    EXPECT_EQ(wrapped.GetIndexCount(), kIndexCount);
+    ASSERT_EQ(wrapped.GetSubMeshes().size(), 1U);
+    EXPECT_EQ(wrapped.GetSubMeshes()[0].materialSlot, 3U);
+    EXPECT_EQ(wrapped.GetStaticVertexBytes().size(),
+              static_cast<std::size_t>(kVertexCount) * sizeof(duct::resource::StaticMeshVertex));
+    ASSERT_EQ(wrapped.GetVertexStreams().size(), 1U);
+    EXPECT_EQ(wrapped.GetVertexStreams()[0].byteSize,
+              static_cast<std::uint32_t>(wrapped.GetStaticVertexBytes().size()));
+    ASSERT_EQ(wrapped.GetAsset().submeshes.size(), 1U);
+    EXPECT_EQ(wrapped.GetAsset().submeshes[0].materialSlot, 3U);
+    EXPECT_EQ(wrapped.GetState(), duct::resource::ResourceState::NotLoaded);
+    EXPECT_EQ(wrapped.GetRefCount(), 0U);
+}
+
 TEST(MeshResource, MeshResourceTraits) {
     auto hash = duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash();
     EXPECT_TRUE(hash == duct::resource::ResourceTypeHash("duct.resource.MeshResource"));

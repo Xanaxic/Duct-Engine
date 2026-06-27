@@ -388,7 +388,7 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
               duct::scene_renderer::VisibilityClassification::SkippedNullResource);
 }
 
-TEST(SceneRenderer, ZeroIndexSubmeshRecordsInvalidVisibilityWithoutRenderItem) {
+TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -437,19 +437,19 @@ TEST(SceneRenderer, ZeroIndexSubmeshRecordsInvalidVisibilityWithoutRenderItem) {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(std::string(result.GetMessage()), "MeshUpload: SubMesh 0 has zero index count");
 
     EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
     EXPECT_TRUE(renderer.GetMigrationDrawCommands().empty());
 
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.visibleEntityCount, 1U);
-    EXPECT_EQ(metrics.skippedZeroIndexSubmeshCount, 1U);
-    EXPECT_EQ(metrics.skippedInvalidResourceCount, 1U);
+    EXPECT_EQ(metrics.hardGpuErrorCount, 1U);
+    EXPECT_EQ(metrics.skippedInvalidResourceCount, 0U);
     EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
-    ASSERT_EQ(renderer.GetVisibilitySet().GetEntries().size(), 1U);
-    EXPECT_EQ(renderer.GetVisibilitySet().GetEntries()[0].classification,
-              duct::scene_renderer::VisibilityClassification::SkippedInvalidResource);
+    EXPECT_TRUE(renderer.GetVisibilitySet().GetEntries().empty());
 }
 
 // ===========================================================================

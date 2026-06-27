@@ -441,9 +441,9 @@ ValidateForwardGoldenCompilePlan(const duct::frame_graph::FrameGraphCompilePlan&
     const auto sceneColorResource = sceneColorAttachments[0].resource;
     bool tonemapReadsSceneColor = false;
     for (const auto& read : duct::frame_graph::GetReads(*tonemap)) {
-        tonemapReadsSceneColor =
-            tonemapReadsSceneColor || (read.resource == sceneColorResource &&
-                                       read.state == duct::rhi::ResourceState::ShaderRead);
+        tonemapReadsSceneColor = tonemapReadsSceneColor ||
+                                 (read.resource == sceneColorResource &&
+                                  read.state == duct::frame_graph::FrameResourceState::ShaderRead);
     }
     if (!tonemapReadsSceneColor) {
         return duct::Result<void>::Err(

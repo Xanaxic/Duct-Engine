@@ -2,7 +2,9 @@
 
 #include "engine/rendering/frame_graph/frame_graph.h"
 
+#include <sstream>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace duct::frame_graph {
@@ -35,15 +37,34 @@ namespace {
            kind == FrameGraphResourceKind::ImportedBuffer;
 }
 
+[[nodiscard]] auto IsHistoryKind(FrameGraphResourceKind kind) noexcept -> bool {
+    return kind == FrameGraphResourceKind::HistoryTexture ||
+           kind == FrameGraphResourceKind::HistoryBuffer;
+}
+
 [[nodiscard]] auto IsTextureKind(FrameGraphResourceKind kind) noexcept -> bool {
     return kind == FrameGraphResourceKind::ImportedBackbuffer ||
            kind == FrameGraphResourceKind::ImportedTexture ||
-           kind == FrameGraphResourceKind::TransientTexture;
+           kind == FrameGraphResourceKind::TransientTexture ||
+           kind == FrameGraphResourceKind::HistoryTexture;
 }
 
 [[nodiscard]] auto IsBufferKind(FrameGraphResourceKind kind) noexcept -> bool {
     return kind == FrameGraphResourceKind::ImportedBuffer ||
-           kind == FrameGraphResourceKind::TransientBuffer;
+           kind == FrameGraphResourceKind::TransientBuffer ||
+           kind == FrameGraphResourceKind::HistoryBuffer ||
+           kind == FrameGraphResourceKind::ScratchBuffer;
+}
+
+[[nodiscard]] auto IsWriteUse(FrameGraphUseKind kind) noexcept -> bool {
+    return kind == FrameGraphUseKind::Write || kind == FrameGraphUseKind::ColorAttachment ||
+           kind == FrameGraphUseKind::DepthAttachment ||
+           kind == FrameGraphUseKind::AccelerationStructureBuild ||
+           kind == FrameGraphUseKind::AccelerationStructureUpdate;
+}
+
+[[nodiscard]] auto IsReadUse(FrameGraphUseKind kind) noexcept -> bool {
+    return kind == FrameGraphUseKind::Read || kind == FrameGraphUseKind::AccelerationStructureRead;
 }
 
 [[nodiscard]] auto ValidateImportedTextureDesc(const FrameGraphTextureDesc& desc,
@@ -161,6 +182,56 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateHistoryResourceDesc(ImportedResourceOwnership ownership,
+                                               const HistoryResourceDesc& history,
+                                               ResourceHandle handle) -> Result<void> {
+    if (ownership == ImportedResourceOwnership::Unknown) {
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: history resource " +
+                                                             std::to_string(handle) +
+                                                             " is missing ownership");
+    }
+    if (ownership != ImportedResourceOwnership::ExternalOwner) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: history resource " + std::to_string(handle) +
+                                     " must declare external-owner ownership");
+    }
+    if (history.initialized && history.initialState == FrameResourceState::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: initialized history resource " +
+                                     std::to_string(handle) +
+                                     " must declare a concrete initial state");
+    }
+    if (history.initialized && history.lastProducedFrameSerial == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: initialized history resource " +
+                                     std::to_string(handle) +
+                                     " must carry a producer frame serial");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateHistoryTextureDesc(const FrameGraphTextureDesc& desc,
+                                              const HistoryResourceDesc& history,
+                                              ResourceHandle handle) -> Result<void> {
+    auto validation = ValidateHistoryResourceDesc(desc.importedOwnership, history, handle);
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (history.initialized && desc.extentSerial != 0 && history.lastProducedExtentSerial != 0 &&
+        desc.extentSerial != history.lastProducedExtentSerial) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: stale history texture extent for resource " +
+                                     std::to_string(handle));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateHistoryBufferDesc(const FrameGraphBufferDesc& desc,
+                                             const HistoryResourceDesc& history,
+                                             ResourceHandle handle) -> Result<void> {
+    return ValidateHistoryResourceDesc(desc.importedOwnership, history, handle);
+}
+
 [[nodiscard]] auto ValidateResourceHandle(const FrameGraphBuilder& builder, ResourceHandle resource,
                                           const std::string& passName, const char* usage)
     -> Result<void> {
@@ -197,16 +268,59 @@ namespace {
     return nullptr;
 }
 
+[[nodiscard]] auto FindResource(const FrameGraphCompilePlan& plan, ResourceHandle handle)
+    -> const FrameGraphResourceRecord* {
+    for (const auto& resource : plan.resources) {
+        if (resource.handle == handle) {
+            return &resource;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto IsImportedResource(const FrameGraphResourceRecord& resource) noexcept -> bool {
+    return resource.kind == FrameGraphResourceKind::ImportedBackbuffer ||
+           resource.kind == FrameGraphResourceKind::ImportedTexture ||
+           resource.kind == FrameGraphResourceKind::ImportedBuffer;
+}
+
+[[nodiscard]] auto IsHistoryResource(const FrameGraphResourceRecord& resource) noexcept -> bool {
+    return IsHistoryKind(resource.kind) ||
+           resource.lifetime == FrameResourceLifetime::HistoryPersistent;
+}
+
+[[nodiscard]] auto IsScratchResource(const FrameGraphResourceRecord& resource) noexcept -> bool {
+    return resource.kind == FrameGraphResourceKind::ScratchBuffer ||
+           resource.lifetime == FrameResourceLifetime::Scratch;
+}
+
+[[nodiscard]] auto IsTransientAllocatableResource(const FrameGraphResourceRecord& resource) noexcept
+    -> bool {
+    return resource.kind == FrameGraphResourceKind::TransientTexture ||
+           resource.kind == FrameGraphResourceKind::TransientBuffer ||
+           resource.kind == FrameGraphResourceKind::AccelerationStructure ||
+           resource.kind == FrameGraphResourceKind::ScratchBuffer;
+}
+
 void NoteReader(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_t passIndex) {
     if (auto* resource = FindResource(plan, handle)) {
         resource->lastReaderPassIndex = passIndex;
+        if (resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
+            resource->lifetimeInterval.firstUsePassIndex = passIndex;
+        }
+        resource->lifetimeInterval.lastUsePassIndex = passIndex;
     }
 }
 
 void NoteWriter(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_t passIndex) {
-    if (auto* resource = FindResource(plan, handle);
-        resource && resource->firstWriterPassIndex == kInvalidPassIndex) {
-        resource->firstWriterPassIndex = passIndex;
+    if (auto* resource = FindResource(plan, handle)) {
+        if (resource->firstWriterPassIndex == kInvalidPassIndex) {
+            resource->firstWriterPassIndex = passIndex;
+        }
+        if (resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
+            resource->lifetimeInterval.firstUsePassIndex = passIndex;
+        }
+        resource->lifetimeInterval.lastUsePassIndex = passIndex;
     }
 }
 
@@ -220,6 +334,12 @@ void NoteWriter(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_
         return "ColorAttachment";
     case FrameGraphUseKind::DepthAttachment:
         return "DepthAttachment";
+    case FrameGraphUseKind::AccelerationStructureBuild:
+        return "AccelerationStructureBuild";
+    case FrameGraphUseKind::AccelerationStructureUpdate:
+        return "AccelerationStructureUpdate";
+    case FrameGraphUseKind::AccelerationStructureRead:
+        return "AccelerationStructureRead";
     }
     return "Unknown";
 }
@@ -228,19 +348,25 @@ void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
              std::uint32_t passIndex) {
     switch (use.kind) {
     case FrameGraphUseKind::Read:
+    case FrameGraphUseKind::AccelerationStructureRead:
         NoteReader(plan, use.resource, passIndex);
         break;
     case FrameGraphUseKind::Write:
     case FrameGraphUseKind::ColorAttachment:
     case FrameGraphUseKind::DepthAttachment:
+    case FrameGraphUseKind::AccelerationStructureBuild:
+    case FrameGraphUseKind::AccelerationStructureUpdate:
         NoteWriter(plan, use.resource, passIndex);
         break;
+    }
+    if (use.scratch != kInvalidResourceHandle) {
+        NoteReader(plan, use.scratch, passIndex);
     }
 }
 
 [[nodiscard]] auto ValidateUseIntent(const FrameGraphResourceUse& use, const std::string& passName)
     -> Result<void> {
-    if (use.state == rhi::ResourceState::Undefined) {
+    if (use.state == FrameResourceState::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: pass '" + passName +
                                                              "' resource " +
                                                              std::to_string(use.resource) +
@@ -270,7 +396,424 @@ void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
     return result;
 }
 
+[[nodiscard]] auto HasImportedOutputUse(const FrameGraphPassRecord& pass,
+                                        const FrameGraphCompilePlan& plan) -> bool {
+    for (const auto& use : pass.uses) {
+        if (!IsWriteUse(use.kind)) {
+            continue;
+        }
+        const auto* resource = FindResource(plan, use.resource);
+        if (resource != nullptr && IsImportedResource(*resource) &&
+            resource->outputKind != FrameOutputKind::None) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto HasPresentOutputUse(const FrameGraphPassRecord& pass,
+                                       const FrameGraphCompilePlan& plan) -> bool {
+    for (const auto& use : pass.uses) {
+        if (!IsWriteUse(use.kind)) {
+            continue;
+        }
+        const auto* resource = FindResource(plan, use.resource);
+        if (resource != nullptr && (resource->outputKind == FrameOutputKind::Swapchain ||
+                                    resource->outputPolicy == FrameOutputPolicy::DirectPresent)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto HasWriteUse(const FrameGraphPassRecord& pass) noexcept -> bool {
+    for (const auto& use : pass.uses) {
+        if (IsWriteUse(use.kind)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto SelectKeepReason(const FrameGraphPassRecord& pass,
+                                    const FrameGraphCompilePlan& plan) -> FrameGraphPassCullReason {
+    if (pass.hasSideEffects) {
+        return FrameGraphPassCullReason::ExplicitSideEffect;
+    }
+    if (HasPresentOutputUse(pass, plan)) {
+        return FrameGraphPassCullReason::PresentOutput;
+    }
+    if (HasImportedOutputUse(pass, plan)) {
+        return FrameGraphPassCullReason::ImportedOutput;
+    }
+    return FrameGraphPassCullReason::UsedOutput;
+}
+
+void AnalyzePassCulling(FrameGraphCompilePlan& plan) {
+    std::vector<bool> live(plan.passes.size(), false);
+    std::unordered_map<ResourceHandle, std::vector<std::uint32_t>> writersByResource;
+    for (const auto& pass : plan.passes) {
+        for (const auto& use : pass.uses) {
+            if (IsWriteUse(use.kind)) {
+                writersByResource[use.resource].push_back(pass.passIndex);
+            }
+        }
+    }
+
+    for (const auto& pass : plan.passes) {
+        if (pass.uses.empty() || !HasWriteUse(pass) || pass.hasSideEffects ||
+            HasImportedOutputUse(pass, plan) || HasPresentOutputUse(pass, plan)) {
+            live[pass.passIndex] = true;
+        }
+    }
+
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (const auto& pass : plan.passes) {
+            if (!live[pass.passIndex]) {
+                continue;
+            }
+            for (const auto& use : pass.uses) {
+                if (!IsReadUse(use.kind)) {
+                    continue;
+                }
+                const auto writers = writersByResource.find(use.resource);
+                if (writers == writersByResource.end()) {
+                    continue;
+                }
+                for (const auto writerPassIndex : writers->second) {
+                    if (!live[writerPassIndex]) {
+                        live[writerPassIndex] = true;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    for (auto& pass : plan.passes) {
+        pass.culled = !live[pass.passIndex];
+        const auto reason =
+            pass.culled ? FrameGraphPassCullReason::UnusedOutputs : SelectKeepReason(pass, plan);
+        plan.culling.push_back(FrameGraphPassCullingDiagnostic{
+            .passIndex = pass.passIndex,
+            .reason = reason,
+            .message = pass.culled ? "culled: outputs are unused"
+                                   : "kept: pass contributes to live output",
+        });
+        if (!pass.culled) {
+            plan.execution.passes.push_back(pass.passIndex);
+        }
+    }
+}
+
+[[nodiscard]] auto ValidateReadBeforeWrite(const FrameGraphCompilePlan& plan) -> Result<void> {
+    std::unordered_set<ResourceHandle> written;
+    for (const auto& pass : plan.passes) {
+        for (const auto& use : pass.uses) {
+            const auto* resource = FindResource(plan, use.resource);
+            if (resource == nullptr) {
+                continue;
+            }
+            if (IsReadUse(use.kind) && !written.contains(use.resource) &&
+                !IsImportedResource(*resource) && !IsHistoryResource(*resource)) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "FrameGraph::Compile: pass '" + pass.name +
+                                             "' read before write resource " +
+                                             std::to_string(use.resource));
+            }
+            if (IsReadUse(use.kind) && !written.contains(use.resource) &&
+                IsHistoryResource(*resource) && !resource->historyInitialized) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "FrameGraph::Compile: pass '" + pass.name +
+                                             "' read before initialized history resource " +
+                                             std::to_string(use.resource));
+            }
+            if (IsWriteUse(use.kind)) {
+                written.insert(use.resource);
+            }
+        }
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto FinalStateForOutput(const FrameGraphResourceRecord& resource)
+    -> FrameResourceState {
+    if (resource.outputPolicy == FrameOutputPolicy::DirectPresent ||
+        resource.outputKind == FrameOutputKind::Swapchain) {
+        return FrameResourceState::Present;
+    }
+    if (resource.outputKind == FrameOutputKind::Viewport ||
+        resource.outputKind == FrameOutputKind::Capture ||
+        (resource.outputKind == FrameOutputKind::Offscreen &&
+         !rhi::IsDepthFormat(resource.format))) {
+        return FrameResourceState::ShaderRead;
+    }
+    return FrameResourceState::Undefined;
+}
+
+[[nodiscard]] auto ValidateOutputFinalStates(FrameGraphCompilePlan& plan) -> Result<void> {
+    for (auto& resource : plan.resources) {
+        const auto requiredFinalState = FinalStateForOutput(resource);
+        if (requiredFinalState == FrameResourceState::Undefined) {
+            continue;
+        }
+        if (resource.firstWriterPassIndex == kInvalidPassIndex) {
+            continue;
+        }
+        resource.finalState = requiredFinalState;
+    }
+    return Result<void>::Ok();
+}
+
+void AnalyzeBarriers(FrameGraphCompilePlan& plan) {
+    std::unordered_map<ResourceHandle, FrameResourceState> currentState;
+    std::unordered_map<ResourceHandle, FrameQueueIntent> currentQueue;
+    for (const auto& resource : plan.resources) {
+        currentState[resource.handle] = resource.initialState;
+        currentQueue[resource.handle] = FrameQueueIntent::Unknown;
+    }
+
+    for (const auto passIndex : plan.execution.passes) {
+        const auto& pass = plan.passes[passIndex];
+        for (const auto& use : pass.uses) {
+            const auto srcState = currentState[use.resource];
+            const auto srcQueue = currentQueue[use.resource];
+            const bool queueTransfer =
+                srcQueue != FrameQueueIntent::Unknown && srcQueue != use.queue;
+            if (srcState != use.state || queueTransfer) {
+                plan.barriers.push_back(FrameGraphBarrier{
+                    .resource = use.resource,
+                    .beforePassIndex = pass.passIndex,
+                    .srcState = srcState,
+                    .dstState = use.state,
+                    .srcQueue = srcQueue,
+                    .dstQueue = use.queue,
+                    .reason = "pass access transition",
+                });
+            }
+            if (queueTransfer) {
+                plan.queuePlan.syncPoints.push_back(FrameGraphQueueSyncPoint{
+                    .resource = use.resource,
+                    .beforePassIndex = pass.passIndex,
+                    .srcQueue = srcQueue,
+                    .dstQueue = use.queue,
+                });
+            }
+            currentState[use.resource] = use.state;
+            currentQueue[use.resource] = use.queue;
+        }
+    }
+
+    for (const auto& resource : plan.resources) {
+        if (resource.finalState == FrameResourceState::Undefined) {
+            continue;
+        }
+        const auto current = currentState[resource.handle];
+        if (current != resource.finalState) {
+            plan.barriers.push_back(FrameGraphBarrier{
+                .resource = resource.handle,
+                .beforePassIndex = kInvalidPassIndex,
+                .srcState = current,
+                .dstState = resource.finalState,
+                .srcQueue = currentQueue[resource.handle],
+                .dstQueue = currentQueue[resource.handle],
+                .reason = "resource final state policy",
+            });
+        }
+    }
+}
+
+void AnalyzeAliasPlan(FrameGraphCompilePlan& plan) {
+    plan.aliasPlan.physicalAliasingEnabled = false;
+    plan.aliasPlan.policy =
+        "conservative-no-reuse: RF-10 owns physical GPU allocator and alias reuse";
+    for (const auto& resource : plan.resources) {
+        if (!IsTransientAllocatableResource(resource)) {
+            continue;
+        }
+        plan.aliasPlan.allocations.push_back(FrameGraphTransientAllocation{
+            .resource = resource.handle,
+            .allocationIndex = static_cast<std::uint32_t>(plan.aliasPlan.allocations.size()),
+            .lifetimeInterval = resource.lifetimeInterval,
+            .aliasesPhysicalMemory = false,
+        });
+    }
+}
+
+[[nodiscard]] auto ValidateScratchAndAccelerationStructures(FrameGraphCompilePlan& plan)
+    -> Result<void> {
+    for (const auto& resource : plan.resources) {
+        if (resource.kind == FrameGraphResourceKind::AccelerationStructure &&
+            resource.sizeBytes == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "FrameGraph::Compile: acceleration structure resource " +
+                                         std::to_string(resource.handle) + " has zero size");
+        }
+        if (IsScratchResource(resource) && resource.sizeBytes == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "FrameGraph::Compile: scratch resource " +
+                                         std::to_string(resource.handle) + " has zero size");
+        }
+    }
+
+    std::unordered_map<ResourceHandle, AccelerationStructureBarrier> pendingBuilds;
+    for (const auto& pass : plan.passes) {
+        for (const auto& use : pass.uses) {
+            if (use.kind == FrameGraphUseKind::AccelerationStructureBuild ||
+                use.kind == FrameGraphUseKind::AccelerationStructureUpdate) {
+                const auto* accelerationStructure = FindResource(plan, use.resource);
+                if (accelerationStructure == nullptr ||
+                    accelerationStructure->kind != FrameGraphResourceKind::AccelerationStructure) {
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "FrameGraph::Compile: acceleration structure pass '" + pass.name +
+                            "' must target an acceleration-structure resource");
+                }
+                auto* scratch = FindResource(plan, use.scratch);
+                if (scratch == nullptr || !IsScratchResource(*scratch)) {
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "FrameGraph::Compile: acceleration structure pass '" +
+                                                 pass.name +
+                                                 "' must declare a valid scratch lifetime");
+                }
+                scratch->scratchFor = use.resource;
+                pendingBuilds[use.resource] = AccelerationStructureBarrier{
+                    .resource = use.resource,
+                    .scratch = use.scratch,
+                    .buildPassIndex = pass.passIndex,
+                };
+            }
+            if (use.kind == FrameGraphUseKind::AccelerationStructureRead) {
+                const auto* accelerationStructure = FindResource(plan, use.resource);
+                if (accelerationStructure == nullptr ||
+                    accelerationStructure->kind != FrameGraphResourceKind::AccelerationStructure) {
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "FrameGraph::Compile: acceleration structure pass '" +
+                                                 pass.name +
+                                                 "' must read an acceleration-structure resource");
+                }
+                auto it = pendingBuilds.find(use.resource);
+                if (it != pendingBuilds.end()) {
+                    it->second.readPassIndex = pass.passIndex;
+                    plan.accelerationStructureBarriers.push_back(it->second);
+                }
+            }
+        }
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
+
+auto ToFrameResourceState(rhi::ResourceState state) noexcept -> FrameResourceState {
+    switch (state) {
+    case rhi::ResourceState::Undefined:
+        return FrameResourceState::Undefined;
+    case rhi::ResourceState::Common:
+        return FrameResourceState::Common;
+    case rhi::ResourceState::Present:
+        return FrameResourceState::Present;
+    case rhi::ResourceState::CopySrc:
+        return FrameResourceState::CopySrc;
+    case rhi::ResourceState::CopyDst:
+        return FrameResourceState::CopyDst;
+    case rhi::ResourceState::VertexBuffer:
+        return FrameResourceState::VertexBuffer;
+    case rhi::ResourceState::IndexBuffer:
+        return FrameResourceState::IndexBuffer;
+    case rhi::ResourceState::UniformBuffer:
+        return FrameResourceState::UniformBuffer;
+    case rhi::ResourceState::ShaderRead:
+        return FrameResourceState::ShaderRead;
+    case rhi::ResourceState::ShaderWrite:
+        return FrameResourceState::ShaderWrite;
+    case rhi::ResourceState::ColorAttachment:
+        return FrameResourceState::ColorAttachment;
+    case rhi::ResourceState::DepthWrite:
+        return FrameResourceState::DepthWrite;
+    case rhi::ResourceState::DepthRead:
+        return FrameResourceState::DepthRead;
+    case rhi::ResourceState::ResolveSrc:
+        return FrameResourceState::ResolveSrc;
+    case rhi::ResourceState::ResolveDst:
+        return FrameResourceState::ResolveDst;
+    }
+    return FrameResourceState::Undefined;
+}
+
+auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState {
+    switch (state) {
+    case FrameResourceState::Undefined:
+        return rhi::ResourceState::Undefined;
+    case FrameResourceState::Common:
+        return rhi::ResourceState::Common;
+    case FrameResourceState::Present:
+        return rhi::ResourceState::Present;
+    case FrameResourceState::CopySrc:
+        return rhi::ResourceState::CopySrc;
+    case FrameResourceState::CopyDst:
+        return rhi::ResourceState::CopyDst;
+    case FrameResourceState::VertexBuffer:
+        return rhi::ResourceState::VertexBuffer;
+    case FrameResourceState::IndexBuffer:
+        return rhi::ResourceState::IndexBuffer;
+    case FrameResourceState::UniformBuffer:
+        return rhi::ResourceState::UniformBuffer;
+    case FrameResourceState::ShaderRead:
+        return rhi::ResourceState::ShaderRead;
+    case FrameResourceState::ShaderWrite:
+        return rhi::ResourceState::ShaderWrite;
+    case FrameResourceState::ColorAttachment:
+        return rhi::ResourceState::ColorAttachment;
+    case FrameResourceState::DepthWrite:
+        return rhi::ResourceState::DepthWrite;
+    case FrameResourceState::DepthRead:
+        return rhi::ResourceState::DepthRead;
+    case FrameResourceState::ResolveSrc:
+        return rhi::ResourceState::ResolveSrc;
+    case FrameResourceState::ResolveDst:
+        return rhi::ResourceState::ResolveDst;
+    case FrameResourceState::AccelerationStructureBuild:
+    case FrameResourceState::AccelerationStructureRead:
+    case FrameResourceState::Scratch:
+        return rhi::ResourceState::Common;
+    }
+    return rhi::ResourceState::Undefined;
+}
+
+auto BuildFrameGraphDebugDump(const FrameGraphCompilePlan& plan, const std::string& failureReason)
+    -> FrameGraphDebugDump {
+    std::ostringstream out;
+    out << "FrameGraphDebugDump\n";
+    if (!failureReason.empty()) {
+        out << "failure: " << failureReason << "\n";
+    }
+    out << "passes:\n";
+    for (const auto& pass : plan.passes) {
+        out << "  [" << pass.passIndex << "] " << pass.name << (pass.culled ? " culled" : " live")
+            << "\n";
+    }
+    out << "resources:\n";
+    for (const auto& resource : plan.resources) {
+        out << "  [" << resource.handle << "] " << resource.name
+            << " first=" << resource.lifetimeInterval.firstUsePassIndex
+            << " last=" << resource.lifetimeInterval.lastUsePassIndex << "\n";
+    }
+    out << "barriers:\n";
+    for (const auto& barrier : plan.barriers) {
+        out << "  resource=" << barrier.resource << " before=" << barrier.beforePassIndex
+            << " reason=" << barrier.reason << "\n";
+    }
+    out << "alias-plan: "
+        << (plan.aliasPlan.physicalAliasingEnabled ? "physical-aliasing" : "no-reuse") << "\n";
+    for (const auto& allocation : plan.aliasPlan.allocations) {
+        out << "  allocation=" << allocation.allocationIndex << " resource=" << allocation.resource
+            << " aliases=" << (allocation.aliasesPhysicalMemory ? "true" : "false") << "\n";
+    }
+    return FrameGraphDebugDump{.text = out.str()};
+}
 
 auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<FrameGraphCompilePlan> {
     FrameGraphCompilePlan plan;
@@ -296,8 +839,22 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
                                                 std::to_string(resource.handle) +
                                                 " has invalid RHI texture handle");
             }
+            if (resource.kind == FrameGraphResourceKind::HistoryTexture) {
+                const auto historyValidation = ValidateHistoryTextureDesc(
+                    resource.desc, resource.historyDesc, resource.handle);
+                if (historyValidation.IsErr()) {
+                    return Result<FrameGraphCompilePlan>::Err(
+                        historyValidation.GetError(), std::string(historyValidation.GetMessage()));
+                }
+                if (!resource.texture.IsValid()) {
+                    return Result<FrameGraphCompilePlan>::Err(
+                        ErrorCode::InvalidData, "FrameGraph::Compile: history texture resource " +
+                                                    std::to_string(resource.handle) +
+                                                    " has invalid RHI texture handle");
+                }
+            }
         }
-        if (IsBufferKind(resource.kind)) {
+        if (IsBufferKind(resource.kind) && resource.kind != FrameGraphResourceKind::ScratchBuffer) {
             const auto validation = ValidateBufferDesc(resource.bufferDesc, resource.handle);
             if (validation.IsErr()) {
                 return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
@@ -318,29 +875,68 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
                                                     " has invalid RHI buffer handle");
                 }
             }
+            if (resource.kind == FrameGraphResourceKind::HistoryBuffer) {
+                const auto historyValidation = ValidateHistoryBufferDesc(
+                    resource.bufferDesc, resource.historyDesc, resource.handle);
+                if (historyValidation.IsErr()) {
+                    return Result<FrameGraphCompilePlan>::Err(
+                        historyValidation.GetError(), std::string(historyValidation.GetMessage()));
+                }
+                if (!resource.buffer.IsValid()) {
+                    return Result<FrameGraphCompilePlan>::Err(
+                        ErrorCode::InvalidData, "FrameGraph::Compile: history buffer resource " +
+                                                    std::to_string(resource.handle) +
+                                                    " has invalid RHI buffer handle");
+                }
+            }
+        }
+
+        std::string name =
+            !resource.name.empty()
+                ? resource.name
+                : (IsBufferKind(resource.kind)
+                       ? (resource.bufferDesc.debugName ? resource.bufferDesc.debugName : "")
+                       : (resource.desc.debugName ? resource.desc.debugName : ""));
+        std::uint64_t sizeBytes = resource.bufferDesc.sizeBytes;
+        rhi::BufferUsage bufferUsage = resource.bufferDesc.usage;
+        rhi::MemoryUsage memoryUsage = resource.bufferDesc.memoryUsage;
+        FrameResourceLifetime lifetime =
+            IsBufferKind(resource.kind) ? resource.bufferDesc.lifetime : resource.desc.lifetime;
+        FrameResourceState initialState = FrameResourceState::Undefined;
+        if (resource.kind == FrameGraphResourceKind::AccelerationStructure) {
+            name = !resource.name.empty() ? resource.name
+                                          : (resource.accelerationStructureDesc.debugName
+                                                 ? resource.accelerationStructureDesc.debugName
+                                                 : "");
+            sizeBytes = resource.accelerationStructureDesc.sizeBytes;
+            bufferUsage = rhi::BufferUsage::Storage;
+            lifetime = FrameResourceLifetime::Transient;
+        } else if (resource.kind == FrameGraphResourceKind::ScratchBuffer) {
+            name = !resource.name.empty()
+                       ? resource.name
+                       : (resource.scratchDesc.debugName ? resource.scratchDesc.debugName : "");
+            sizeBytes = resource.scratchDesc.sizeBytes;
+            bufferUsage = rhi::BufferUsage::Storage;
+            lifetime = FrameResourceLifetime::Scratch;
+        } else if (IsHistoryKind(resource.kind) && resource.historyDesc.initialized) {
+            initialState = resource.historyDesc.initialState;
         }
 
         plan.resources.push_back(FrameGraphResourceRecord{
             .handle = resource.handle,
             .kind = resource.kind,
-            .name =
-                !resource.name.empty()
-                    ? resource.name
-                    : (IsBufferKind(resource.kind)
-                           ? (resource.bufferDesc.debugName ? resource.bufferDesc.debugName : "")
-                           : (resource.desc.debugName ? resource.desc.debugName : "")),
+            .name = name,
             .width = resource.desc.width,
             .height = resource.desc.height,
             .format = resource.desc.format,
             .texture = resource.texture,
             .buffer = resource.buffer,
-            .sizeBytes = resource.bufferDesc.sizeBytes,
-            .bufferUsage = resource.bufferDesc.usage,
-            .memoryUsage = resource.bufferDesc.memoryUsage,
+            .sizeBytes = sizeBytes,
+            .bufferUsage = bufferUsage,
+            .memoryUsage = memoryUsage,
             .importedOwnership = IsBufferKind(resource.kind) ? resource.bufferDesc.importedOwnership
                                                              : resource.desc.importedOwnership,
-            .lifetime =
-                IsBufferKind(resource.kind) ? resource.bufferDesc.lifetime : resource.desc.lifetime,
+            .lifetime = lifetime,
             .outputKind = resource.desc.outputKind,
             .outputPolicy = resource.desc.outputPolicy,
             .frameSerial = IsBufferKind(resource.kind) ? resource.bufferDesc.frameSerial
@@ -350,6 +946,10 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             .extentSerial = resource.desc.extentSerial,
             .lastProducedFrameSerial = resource.desc.lastProducedFrameSerial,
             .lastProducedExtentSerial = resource.desc.lastProducedExtentSerial,
+            .initialState = initialState,
+            .historyInitialized = resource.historyDesc.initialized,
+            .historyLastProducedFrameSerial = resource.historyDesc.lastProducedFrameSerial,
+            .historyLastProducedExtentSerial = resource.historyDesc.lastProducedExtentSerial,
         });
     }
 
@@ -383,6 +983,7 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
         pass.declarationIndex = static_cast<std::uint32_t>(declarationIndex);
         pass.name = declaration.name;
         pass.type = declaration.type;
+        pass.hasSideEffects = declaration.options.hasSideEffects;
 
         pass.uses.reserve(declaration.uses.size());
         for (const auto& use : declaration.uses) {
@@ -403,6 +1004,33 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
 
         plan.passes.push_back(std::move(pass));
     }
+
+    auto scratchValidation = ValidateScratchAndAccelerationStructures(plan);
+    if (scratchValidation.IsErr()) {
+        plan.debugDump =
+            BuildFrameGraphDebugDump(plan, std::string(scratchValidation.GetMessage()));
+        return Result<FrameGraphCompilePlan>::Err(scratchValidation.GetError(),
+                                                  std::string(scratchValidation.GetMessage()));
+    }
+    auto readBeforeWriteValidation = ValidateReadBeforeWrite(plan);
+    if (readBeforeWriteValidation.IsErr()) {
+        plan.debugDump =
+            BuildFrameGraphDebugDump(plan, std::string(readBeforeWriteValidation.GetMessage()));
+        return Result<FrameGraphCompilePlan>::Err(
+            readBeforeWriteValidation.GetError(),
+            std::string(readBeforeWriteValidation.GetMessage()));
+    }
+    auto finalStateValidation = ValidateOutputFinalStates(plan);
+    if (finalStateValidation.IsErr()) {
+        plan.debugDump =
+            BuildFrameGraphDebugDump(plan, std::string(finalStateValidation.GetMessage()));
+        return Result<FrameGraphCompilePlan>::Err(finalStateValidation.GetError(),
+                                                  std::string(finalStateValidation.GetMessage()));
+    }
+    AnalyzePassCulling(plan);
+    AnalyzeBarriers(plan);
+    AnalyzeAliasPlan(plan);
+    plan.debugDump = BuildFrameGraphDebugDump(plan);
 
     return Result<FrameGraphCompilePlan>::Ok(std::move(plan));
 }

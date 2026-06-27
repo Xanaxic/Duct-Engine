@@ -227,7 +227,7 @@ class MeshResource : public ResourceBase {
     MeshResource(std::vector<StaticMeshVertex> vertices, std::vector<std::uint32_t> indices,
                  duct::math::AABB boundingBox, std::vector<SubMesh> subMeshes = {});
 
-    MeshResource(MeshResource&&) noexcept = default;
+    MeshResource(MeshResource&& other) noexcept;
 
     [[nodiscard]] static auto CreateFromCookedAsset(
         std::vector<StaticMeshVertex> vertices, std::vector<std::uint32_t> indices, MeshAsset asset,

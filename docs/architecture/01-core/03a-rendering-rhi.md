@@ -58,7 +58,7 @@ standards:
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
 | Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；完整 command/resource/draw backend 仍只有 Vulkan，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、通过同一 selected-adapter resolver 查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 backend-private 层构造 bounded descriptor heap、root signature、graphics PSO、device-lost tracker 与 debug helper；public D3D12 device 创建已接通 clear-present gate，但 command/resource/draw path 仍返回显式 unsupported 错误，且 `RHIFeatureProfile` 不宣称 bind group / sampler / resource path 能力。RF-00 后 D3D12 是 public backend parity target，不是 proof-only backend；shared RHI/rendering contract 的完成标准必须包含 D3D12 可解释结果或显式 unsupported gate，不能以 Vulkan-only 成功替代。 | 本文 RHI 章节 / D3D12 spike plan / RF-00 rendering foundation |
-| FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。RF-00 后 FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 与 queue scheduling 的最终 owner；当前缺失能力必须作为 FrameGraph 后续交付，不得迁给 application adapter、scene renderer 或 post pass 局部处理。 | 本文 Frame Graph 章节 / RF-00 rendering foundation |
+| FrameGraph | 支持 builder-only pass 注册、显式 `FrameGraphCompilePlan`、backend-neutral state/barrier/queue/culling/debug/history/AS-scratch contract、conservative alias plan，以及按 live execution plan 执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。RF-00 后 FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 与 queue scheduling 的最终 owner；真实 GPU allocator/physical aliasing 和后端 barrier execution 仍归后续批次。 | 本文 Frame Graph 章节 / RF-00 rendering foundation |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；D3D12 backend 已有 D1 minimal bounded descriptor storage 与 root signature table 映射 proof，但未接 public device/draw path；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
@@ -339,12 +339,12 @@ struct ColorBlendState {
 
 **Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，目标能力是自动处理资源生命周期、Barrier 插入和内存别名。RF-00 锁定后，FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 和 queue scheduling 的最终 owner；局部 pass 只能声明资源需求和执行体，不能私自拥有跨 pass 状态转换、临时资源生命周期或 aliasing 策略。
 
-> 当前实现状态（Phase 1 中间态）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、transient/imported texture 与 buffer、backbuffer 资源声明、显式 `FrameGraphCompilePlan`、RF-03 declaration/access 编译校验、执行上下文和按声明顺序执行。`AddPass(PassDesc)` legacy path 已删除。DAG 构建、拓扑排序、Pass culling、自动 Barrier、瞬时资源分配与内存别名仍是本节描述的 Phase 1 目标能力，尚未完全落地。
+> 当前实现状态（RF-09 foundation）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、transient/imported/history resource 声明、backbuffer 资源声明、backend-neutral `FrameResourceState`、显式 `FrameGraphCompilePlan`、resource lifetime intervals、barrier synthesis、queue sync plan、conservative alias plan、pass culling diagnostics、debug dump、imported output final-state policy，以及 acceleration-structure build/update/read + scratch lifetime contract。`AddPass(PassDesc)` legacy path 已删除。真实 GPU allocator/residency/物理 aliasing reuse 仍归 RF-10；后端实际 barrier 执行仍需后续接线，但 pass 不再拥有跨 pass transition 决策。
 >
-> 合同边界：FrameGraph handle 是帧图编译期/执行期的虚拟资源引用，不是 RHI persistent resource handle，也不是可落盘 ID。`ImportTexture()` / `ImportBuffer()` / `ImportBackbuffer()` 只把已有 RHI resource/backbuffer 的访问关系纳入 compile plan；imported texture 必须携带 backend-neutral ownership、extent、output kind/policy，以及 current-frame swapchain/viewport 需要的 frame serial/slot；imported buffer 必须携带 ownership、size、usage 和 current-frame identity（如适用）。资源 lifetime 仍由调用方或 backend owner 管理。所有 transient resource 分配、aliasing、自动 barrier 和 delayed destroy 都必须等待 `03g-gpu-memory.md` 与 `03h-frame-resources-sync.md` 的 allocator/retirement 前置能力。
+> 合同边界：FrameGraph handle 是帧图编译期/执行期的虚拟资源引用，不是 RHI persistent resource handle，也不是可落盘 ID。`ImportTexture()` / `ImportBuffer()` / `ImportBackbuffer()` 只把已有 RHI resource/backbuffer 的访问关系纳入 compile plan；imported texture 必须携带 backend-neutral ownership、extent、output kind/policy，以及 current-frame swapchain/viewport 需要的 frame serial/slot；imported buffer 必须携带 ownership、size、usage 和 current-frame identity（如适用）。history resource 必须通过 `ImportHistoryTexture()` / `ImportHistoryBuffer()` 显式导入并声明初始化状态。FrameGraph 已拥有 compile-time barrier/queue/alias plan；真实 transient resource 分配、physical aliasing、barrier backend execution 和 delayed destroy 仍等待 `03g-gpu-memory.md` 与 `03h-frame-resources-sync.md` 的 allocator/retirement 前置能力。
 
 #### 2.1 编译流程 (Compilation Process)
-1. **Setup 阶段（当前 v0 已实现）**：
+1. **Setup 阶段（RF-09 foundation 已实现）**：
     - 每个 Pass 通过 `FrameGraphBuilder::BeginPass(name, type, execute)` 注册。
     - `builder.Read(resourceHandle, state, stage, queue)`：声明读取，必须提供 backend-neutral access stage 与 queue intent，返回 `Result<void>`。
     - `builder.Write(resourceHandle, state, stage, queue)`：声明写入，必须提供 backend-neutral access stage 与 queue intent，返回 `Result<void>`。
@@ -354,23 +354,22 @@ struct ColorBlendState {
     - `builder.CreateBuffer(desc)`：声明 transient buffer。
     - `builder.ImportTexture(name, textureHandle, desc)`：显式导入调用方持有的 persistent RHI texture。
     - `builder.ImportBuffer(name, bufferHandle, desc)`：显式导入调用方持有的 persistent RHI buffer。
+    - `builder.ImportHistoryTexture()` / `builder.ImportHistoryBuffer()`：显式导入 owner-managed history resource；读取已初始化 history 必须声明 concrete initial state、producer frame serial 和 texture extent serial（如适用），未初始化 history 首次被读会编译失败。
     - `builder.ImportBackbuffer(name, desc)`：显式导入 backbuffer handle `0`；desc 必须声明 swapchain ownership、extent、format、output kind/policy 和 current-frame identity。
     - 无 active pass、空 pass 名、空 callback、无效 resource handle、`Undefined` state、缺失 stage/queue、invalid imported ownership、zero extent/zero size、missing buffer usage、invalid viewport one-frame-latency policy 或同 pass 冲突访问都会返回显式错误，不再静默忽略。
-2. **Compile plan 构建（当前 v0 已实现）**：
+2. **Compile plan 构建（RF-09 foundation 已实现）**：
     - `FrameGraph::Compile()` 构建并存储 backend-neutral `FrameGraphCompilePlan`。
     - `FrameGraph::GetCompilePlan()` 在未 compile 或 compile 后 mutation 时返回 `Err(InvalidData)`。
-    - plan 记录 pass 顺序、declaration index、canonical `uses` 向量、resource kind、imported texture/buffer handle、access intent/stage/queue、ownership/lifetime/output policy/frame serial/slot、buffer size/usage 和 first/last use 元数据，并提供 read/write/color/depth attachment accessor。
-3. **依赖图构建（未来目标）**：
-    - 当前 plan 仍按声明顺序执行，尚未构建完整 DAG。
-    - 基于资源读写关系构建有向无环图 (DAG)。
-    - 节点为 Pass，边为资源流向。
-4. **拓扑排序（未来目标）**：
-    - 确定 Pass 的执行顺序。
-    - 识别并剔除未被引用的孤立 Pass（Culling）。
-5. **生命周期分析（部分元数据已实现，资源分配仍是未来目标）**：
-    - 当前 compile plan 记录 transient/imported resources 的 first writer 和 last reader pass index。
-    - 确定资源的物理分配时机。
-6. **内存别名计算（未来目标）**：
+    - plan 记录 pass 顺序、declaration index、canonical `uses` 向量、resource kind、imported texture/buffer handle、access intent/stage/queue、ownership/lifetime/output policy/frame serial/slot、buffer size/usage、first writer、last reader 和 lifetime interval 元数据，并提供 read/write/color/depth attachment accessor。
+    - plan 生成 `FrameGraphBarrier`、`FrameGraphQueuePlan`、`FrameGraphExecutionPlan`、`FrameGraphAliasPlan`、pass culling diagnostic 和 `FrameGraphDebugDump`；compile 失败时也能通过 dump 解释 pass/resource/failure reason。
+    - transient resource read-before-write、同 pass 冲突访问、imported output final-state policy、queue transfer、AS build/update/read barrier 和 scratch lifetime 都在 compile 阶段显式校验或表达。
+3. **依赖/执行计划（RF-09 foundation 已实现）**：
+    - 当前 plan 保持声明顺序作为稳定执行顺序，但会基于资源读写关系做 live root 传播。
+    - 未使用输出 pass 可剔除；side-effect pass、present/imported-output pass 和 read-only inspection pass 会保留，避免 silent drop。
+4. **生命周期分析（RF-09 foundation 已实现，资源分配仍归 RF-10）**：
+    - compile plan 记录 transient/imported/history/scratch/AS resources 的 first writer、last reader 和 lifetime interval。
+    - RF-10 前 aliasing/reuse 保守为不复用物理内存；`FrameGraphAliasPlan` 仍为每个 transient/scratch/AS resource 分配独立 allocation slot，并显式标记 `physicalAliasingEnabled=false`。
+5. **内存别名计算（RF-10+ 目标）**：
     - 基于生命周期区间，将不重叠的资源分配到同一块物理内存偏移上。
 
 #### 2.2 资源句柄 (Resource Handles)
@@ -378,7 +377,7 @@ struct ColorBlendState {
     - Frame Graph 中使用的句柄不等同于 `rhi::TextureHandle` 或 `rhi::BufferHandle`。
     - 句柄可以描述未来由 Frame Graph 分配的 transient resource，也可以描述通过 `ImportTexture()` / `ImportBuffer()` / `ImportBackbuffer()` 导入的现有 texture/buffer/backbuffer。
 - **瞬时资源 (Transient)**：
-    - 仅在单帧内有效的资源；当前 v0 只声明并验证访问关系，真实分配与 aliasing 仍是未来工作。
+    - 仅在单帧内有效的资源；RF-09 会记录 lifetime interval 和 conservative alias allocation slot，真实分配与 physical aliasing 仍归 RF-10。
 - **导入资源 (Imported)**：
     - 调用方或 backend 已拥有的 `rhi::TextureHandle`、`rhi::BufferHandle` 或 backbuffer。
     - Frame Graph 记录访问、attachment 和 first/last use 元数据，但不接管 lifetime。
@@ -399,8 +398,8 @@ struct ColorBlendState {
     - 标记 Pass 是否可以在 Compute Queue 上异步执行。
 
 #### 2.4 内存别名算法 (Memory Aliasing)
-- 当前 v0 不分配真实 transient resources，也不执行 memory aliasing。
-- 下列算法是长期目标，启用前必须满足 `03g-gpu-memory.md` 中的 lifetime analysis、hazard/barrier model、allocator metadata 和 alias transition 验证条件。
+- RF-09 已输出 conservative `FrameGraphAliasPlan`：FrameGraph 根据 lifetime interval 为 transient/scratch/AS resource 生成独立 allocation slot，并明确 `physicalAliasingEnabled=false`。
+- 当前仍不分配真实 transient resources，也不执行 physical memory aliasing。下列算法是长期目标，启用前必须满足 `03g-gpu-memory.md` 中的 lifetime analysis、hazard/barrier model、allocator metadata 和 alias transition 验证条件。
 
 - **区间图着色算法**：
     - 将资源视为节点，如果两个资源的生命周期重叠，则在它们之间连线。
@@ -411,14 +410,16 @@ struct ColorBlendState {
     - 利用 VMA 的虚拟分配功能，在大的物理内存块上进行子分配。
 
 #### 2.5 屏障自动生成 (Automatic Barrier Generation)
-- 当前 v0 不具备完整 FrameGraph 自动屏障生成；本节为计划目标。
+- RF-09 后，FrameGraph compile plan 已生成 backend-neutral `FrameGraphBarrier`，不暴露 Vulkan-only public shape，也不排除 D3D12 resource-state model。
 - **状态机跟踪**：
-    - Frame Graph 维护每个资源的全局状态。
-    - 在 Pass 切换时，对比当前状态与 Pass 所需状态，自动生成 `VkImageMemoryBarrier`。
-- **布局转换优化**：
-    - 尽量将转换合并到 `VkRenderPass` 的 `initialLayout` 和 `finalLayout` 中。
-- **队列所有权转移**：
-    - 在 Graphics 和 Compute 队列交替访问资源时，自动插入 Release/Acquire 屏障。
+    - Frame Graph 维护每个资源的 compile-time state。
+    - 在 Pass 切换时，对比当前状态与 Pass 所需状态，生成共享 barrier plan；后端负责把它映射到 Vulkan image/buffer barriers 或 D3D12 resource barriers。
+- **Final-state policy**：
+    - swapchain output 结束为 `Present`。
+    - viewport/capture/offscreen color output 结束为 `ShaderRead`。
+    - depth attachment 不被 offscreen color policy 强制转为 shader-read。
+- **队列同步**：
+    - Graphics/Compute/Copy queue intent 变化会生成 `FrameGraphQueuePlan` sync point；RF-09 表达共享 sync contract，真实 async scheduling 可在后续批次扩展。
 
 #### 2.6 执行与录制 (Execution)
 - **动态渲染集成**：

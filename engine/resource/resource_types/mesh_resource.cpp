@@ -310,6 +310,16 @@ MeshResource::MeshResource() : ResourceBase(ResourceTypeHash("duct.resource.Mesh
     RebuildStaticSchema();
 }
 
+MeshResource::MeshResource(MeshResource&& other) noexcept : ResourceBase(std::move(other)) {
+    format_ = other.format_;
+    boundingBox_ = other.boundingBox_;
+    asset_ = std::move(other.asset_);
+    vertices_ = std::move(other.vertices_);
+    vertexStreamPayloads_ = std::move(other.vertexStreamPayloads_);
+    indices_ = std::move(other.indices_);
+    subMeshes_ = std::move(other.subMeshes_);
+}
+
 MeshResource::MeshResource(std::vector<StaticMeshVertex> vertices,
                            std::vector<std::uint32_t> indices, std::vector<SubMesh> subMeshes)
     : ResourceBase(ResourceTypeHash("duct.resource.MeshResource")), vertices_(std::move(vertices)),

@@ -381,8 +381,9 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
 
     duct::resource::MaterialTextureSlots slots;
     slots.albedoMap.assetId = textureAssetId;
-    duct::resource::MaterialResource material(float4{0.25f, 0.5f, 0.75f, 1.0f}, 0.0f, 0.5f, 1.0f,
-                                              float3{0.0f, 0.0f, 0.0f}, slots);
+    duct::resource::MaterialResource material(
+        float4{0.25f, 0.5f, 0.75f, 1.0f}, 0.0f, 0.5f, 1.0f, float3{0.0f, 0.0f, 0.0f}, slots,
+        duct::resource::MaterialAlphaMode::Opaque, 0.5f, false);
 
     const AssetId materialAssetId{202, 0};
     constexpr const char* kMaterialPath = "/test/t5_material.material";
@@ -507,7 +508,10 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
 
     const AssetId redMaterialAssetId{301, 0};
     constexpr const char* kRedMaterialPath = "/test/t6_red.material";
-    duct::resource::MaterialResource redMaterial(float4{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f, 0.5f);
+    duct::resource::MaterialResource redMaterial(
+        float4{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f, 0.5f, 1.0f, float3{0.0f, 0.0f, 0.0f},
+        duct::resource::MaterialTextureSlots{}, duct::resource::MaterialAlphaMode::Opaque, 0.5f,
+        false);
     auto registerRedAssetResult = assetRegistry.RegisterAsset(
         redMaterialAssetId, kRedMaterialPath,
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
@@ -518,7 +522,10 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
 
     const AssetId greenMaterialAssetId{302, 0};
     constexpr const char* kGreenMaterialPath = "/test/t6_green.material";
-    duct::resource::MaterialResource greenMaterial(float4{0.0f, 1.0f, 0.0f, 1.0f}, 0.0f, 0.5f);
+    duct::resource::MaterialResource greenMaterial(
+        float4{0.0f, 1.0f, 0.0f, 1.0f}, 0.0f, 0.5f, 1.0f, float3{0.0f, 0.0f, 0.0f},
+        duct::resource::MaterialTextureSlots{}, duct::resource::MaterialAlphaMode::Opaque, 0.5f,
+        false);
     auto registerGreenAssetResult = assetRegistry.RegisterAsset(
         greenMaterialAssetId, kGreenMaterialPath,
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());

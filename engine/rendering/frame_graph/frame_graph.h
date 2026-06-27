@@ -28,6 +28,8 @@ struct ExecuteContext {
         -> Result<rhi::TextureHandle>;
     [[nodiscard]] auto ResolveBuffer(ResourceHandle resource, FrameAccessIntent intent) const
         -> Result<rhi::BufferHandle>;
+    [[nodiscard]] auto ResolveAttachmentFinalState(ResourceHandle resource) const
+        -> Result<rhi::ResourceState>;
 };
 
 // Pass execute callback — receives the execution context.
@@ -41,6 +43,9 @@ class FrameGraphBuilder {
     // physical allocation remains future FrameGraph/GPU allocator work.
     auto CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle;
     auto CreateBuffer(const FrameGraphBufferDesc& desc) -> ResourceHandle;
+    auto CreateAccelerationStructure(const AccelerationStructureResourceDesc& desc)
+        -> ResourceHandle;
+    auto CreateScratchBuffer(const ScratchBufferLifetime& desc) -> ResourceHandle;
 
     // Import the swapchain backbuffer as an external resource.
     auto ImportBackbuffer(const char* name, const FrameGraphTextureDesc& desc) -> ResourceHandle;
@@ -50,14 +55,32 @@ class FrameGraphBuilder {
                        const FrameGraphTextureDesc& desc) -> ResourceHandle;
     auto ImportBuffer(const char* name, rhi::BufferHandle buffer, const FrameGraphBufferDesc& desc)
         -> ResourceHandle;
+    auto ImportHistoryTexture(const char* name, rhi::TextureHandle texture,
+                              const FrameGraphTextureDesc& desc, const HistoryResourceDesc& history)
+        -> ResourceHandle;
+    auto ImportHistoryBuffer(const char* name, rhi::BufferHandle buffer,
+                             const FrameGraphBufferDesc& desc, const HistoryResourceDesc& history)
+        -> ResourceHandle;
 
     // Declare that a pass reads from a resource in the given state.
     [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state,
+                            FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
+    [[nodiscard]] auto Read(ResourceHandle resource, FrameResourceState state,
                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
 
     // Declare that a pass writes to a resource in the given state.
     [[nodiscard]] auto Write(ResourceHandle resource, rhi::ResourceState state,
                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
+    [[nodiscard]] auto Write(ResourceHandle resource, FrameResourceState state,
+                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
+
+    [[nodiscard]] auto BuildAccelerationStructure(ResourceHandle accelerationStructure,
+                                                  ResourceHandle scratch) -> Result<void>;
+    [[nodiscard]] auto UpdateAccelerationStructure(ResourceHandle accelerationStructure,
+                                                   ResourceHandle scratch) -> Result<void>;
+    [[nodiscard]] auto ReadAccelerationStructure(ResourceHandle accelerationStructure,
+                                                 FrameAccessStage stage, FrameQueueIntent queue)
+        -> Result<void>;
 
     // Set the color attachment for the current pass.
     [[nodiscard]] auto SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
@@ -74,19 +97,29 @@ class FrameGraphBuilder {
         std::string name;
         FrameGraphTextureDesc desc{};
         FrameGraphBufferDesc bufferDesc{};
+        AccelerationStructureResourceDesc accelerationStructureDesc{};
+        ScratchBufferLifetime scratchDesc{};
+        HistoryResourceDesc historyDesc{};
         rhi::TextureHandle texture{};
         rhi::BufferHandle buffer{};
+    };
+
+    struct PassOptions {
+        bool hasSideEffects = false;
     };
 
     struct PassDeclaration {
         std::string name;
         PassType type = PassType::Graphics;
         ExecuteCallback execute;
+        PassOptions options{};
         std::vector<FrameGraphResourceUse> uses;
     };
 
     [[nodiscard]] auto BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
         -> Result<void>;
+    [[nodiscard]] auto BeginPass(const std::string& name, PassType type, ExecuteCallback execute,
+                                 PassOptions options) -> Result<void>;
     auto GetDeclarations() const -> const std::vector<PassDeclaration>& { return declarations_; }
     auto GetResourceDeclarations() const -> const std::vector<ResourceDeclaration>& {
         return resources_;
@@ -107,7 +140,7 @@ class FrameGraphBuilder {
         -> const ResourceDeclaration*;
     [[nodiscard]] auto ValidateResourceHandle(ResourceHandle resource, const char* accessKind) const
         -> Result<void>;
-    [[nodiscard]] auto ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
+    [[nodiscard]] auto ValidateAccess(ResourceHandle resource, FrameResourceState state,
                                       const char* accessKind, FrameAccessStage stage,
                                       FrameQueueIntent queue) const -> Result<void>;
     [[nodiscard]] auto ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle resource,
@@ -145,6 +178,9 @@ class FrameGraph {
 
     [[nodiscard]] auto GetCompilePlan() const
         -> Result<std::reference_wrapper<const FrameGraphCompilePlan>>;
+    [[nodiscard]] auto GetLastDebugDump() const noexcept -> const FrameGraphDebugDump& {
+        return lastDebugDump_;
+    }
 
     // Execute all passes in order. Stops at the first pass that returns Err.
     // The error message includes the pass name.
@@ -157,6 +193,7 @@ class FrameGraph {
   private:
     FrameGraphBuilder builder_;
     FrameGraphCompilePlan compilePlan_;
+    FrameGraphDebugDump lastDebugDump_;
     bool compiled_ = false;
     std::uint64_t compiledBuilderGeneration_ = 0;
 };

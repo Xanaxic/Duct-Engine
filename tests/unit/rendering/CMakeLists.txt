@@ -134,6 +134,12 @@ duct_add_gtest(duct_test_frame_graph
         duct_frame_graph
     LABELS unit
 )
+add_test(NAME duct_test_frame_graph
+    COMMAND $<TARGET_FILE:duct_test_frame_graph>
+)
+set_tests_properties(duct_test_frame_graph PROPERTIES
+    LABELS unit
+)
 
 duct_add_gtest(duct_test_render_core
     SOURCES render_core/test_render_core.cpp

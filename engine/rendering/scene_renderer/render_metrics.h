@@ -12,7 +12,6 @@ struct RenderMetrics {
     std::size_t culledEntityCount = 0;
     std::size_t skippedNullMeshCount = 0;
     std::size_t skippedMissingMeshCount = 0;
-    std::size_t skippedZeroIndexSubmeshCount = 0;
     std::size_t skippedInvalidResourceCount = 0;
     std::size_t skippedMissingResourceCount = 0;
     std::size_t generatedRenderItemCount = 0;

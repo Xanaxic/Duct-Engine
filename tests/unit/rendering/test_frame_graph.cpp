@@ -550,14 +550,15 @@ TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
     ASSERT_EQ(uses.size(), 1U);
     EXPECT_EQ(uses[0].kind, duct::frame_graph::FrameGraphUseKind::DepthAttachment);
     EXPECT_EQ(uses[0].resource, depth);
-    EXPECT_EQ(uses[0].state, duct::rhi::ResourceState::DepthWrite);
+    EXPECT_EQ(uses[0].state, duct::frame_graph::FrameResourceState::DepthWrite);
     EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
 }
 
 TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
-    const auto texture = builder.CreateTexture(MakeTextureDesc());
+    const auto texture = builder.ImportTexture("SampleInput", duct::rhi::TextureHandle{44, 1},
+                                               MakeImportedTextureDesc());
     ASSERT_TRUE(
         builder.BeginPass("sample", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
     ASSERT_TRUE(builder
@@ -573,7 +574,7 @@ TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].handle, texture);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
-              duct::frame_graph::FrameGraphResourceKind::TransientTexture);
+              duct::frame_graph::FrameGraphResourceKind::ImportedTexture);
     const auto reads = duct::frame_graph::GetReads(plan.Unwrap().get().passes[0]);
     ASSERT_EQ(reads.size(), 1U);
     EXPECT_EQ(reads[0].resource, texture);
@@ -748,6 +749,330 @@ TEST(FrameGraph, StaleViewportOutputExtentFailsCompileWhenRepresented) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(std::string(result.GetMessage()).find("stale"), std::string::npos);
+}
+
+TEST(FrameGraph, CompilePlanSynthesizesResourceLifetimeBarriersAndFinalState) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto sceneColor = builder.CreateTexture(MakeTextureDesc());
+    const auto backbuffer = builder.ImportBackbuffer("swapchain", MakeSwapchainDesc());
+    ASSERT_TRUE(
+        builder.BeginPass("scene", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(sceneColor, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("present", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
+    ASSERT_TRUE(builder
+                    .Read(sceneColor, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(backbuffer, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
+
+    ASSERT_EQ(plan.execution.passes.size(), 2U);
+    ASSERT_EQ(plan.barriers.size(), 4U);
+    EXPECT_EQ(plan.barriers[0].beforePassIndex, 0U);
+    EXPECT_EQ(plan.barriers[0].resource, sceneColor);
+    EXPECT_EQ(plan.barriers[0].srcState, duct::frame_graph::FrameResourceState::Undefined);
+    EXPECT_EQ(plan.barriers[0].dstState, duct::frame_graph::FrameResourceState::ColorAttachment);
+    EXPECT_EQ(plan.barriers[1].beforePassIndex, 1U);
+    EXPECT_EQ(plan.barriers[1].srcState, duct::frame_graph::FrameResourceState::ColorAttachment);
+    EXPECT_EQ(plan.barriers[1].dstState, duct::frame_graph::FrameResourceState::ShaderRead);
+    EXPECT_EQ(plan.barriers[2].resource, backbuffer);
+    EXPECT_EQ(plan.barriers[2].beforePassIndex, 1U);
+    EXPECT_EQ(plan.barriers[2].dstState, duct::frame_graph::FrameResourceState::ColorAttachment);
+    EXPECT_EQ(plan.barriers[3].resource, backbuffer);
+    EXPECT_EQ(plan.barriers[3].beforePassIndex, duct::frame_graph::kInvalidPassIndex);
+    EXPECT_EQ(plan.barriers[3].dstState, duct::frame_graph::FrameResourceState::Present);
+    EXPECT_EQ(plan.resources[0].lifetimeInterval.firstUsePassIndex, 0U);
+    EXPECT_EQ(plan.resources[0].lifetimeInterval.lastUsePassIndex, 1U);
+}
+
+TEST(FrameGraph, TransientAliasPlanIsConservativeUntilGpuAllocatorOwnsReuse) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder.CreateTexture(MakeTextureDesc());
+    const auto second = builder.CreateTexture(MakeTextureDesc());
+    ASSERT_TRUE(
+        builder.BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
+
+    EXPECT_FALSE(plan.aliasPlan.physicalAliasingEnabled);
+    ASSERT_EQ(plan.aliasPlan.allocations.size(), 2U);
+    EXPECT_EQ(plan.aliasPlan.allocations[0].resource, first);
+    EXPECT_EQ(plan.aliasPlan.allocations[0].allocationIndex, 0U);
+    EXPECT_FALSE(plan.aliasPlan.allocations[0].aliasesPhysicalMemory);
+    EXPECT_EQ(plan.aliasPlan.allocations[1].resource, second);
+    EXPECT_EQ(plan.aliasPlan.allocations[1].allocationIndex, 1U);
+    EXPECT_FALSE(plan.aliasPlan.allocations[1].aliasesPhysicalMemory);
+}
+
+TEST(FrameGraph, TransientReadBeforeWriteFailsWithDebugDump) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto texture = builder.CreateTexture(MakeTextureDesc());
+    ASSERT_TRUE(
+        builder.BeginPass("sample", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
+    ASSERT_TRUE(builder
+                    .Read(texture, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    const auto result = graph.Compile();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(std::string(result.GetMessage()).find("read before write"), std::string::npos);
+    EXPECT_NE(graph.GetLastDebugDump().text.find("sample"), std::string::npos);
+    EXPECT_NE(graph.GetLastDebugDump().text.find("read before write"), std::string::npos);
+}
+
+TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
+    duct::frame_graph::FrameGraph graph;
+    auto desc = MakeTextureDesc();
+    desc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
+    desc.extentSerial = 11;
+    const auto history = graph.GetBuilder().ImportHistoryTexture(
+        "taa_history", duct::rhi::TextureHandle{21, 1}, desc,
+        duct::frame_graph::HistoryResourceDesc{
+            .initialized = true,
+            .initialState = duct::frame_graph::FrameResourceState::ShaderRead,
+            .lastProducedFrameSerial = 10,
+            .lastProducedExtentSerial = 11,
+        });
+    ASSERT_TRUE(
+        graph.GetBuilder()
+            .BeginPass("sample_history", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(graph.GetBuilder()
+                    .Read(history, duct::frame_graph::FrameResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
+    ASSERT_EQ(plan.resources.size(), 1U);
+    EXPECT_EQ(plan.resources[0].kind, duct::frame_graph::FrameGraphResourceKind::HistoryTexture);
+    EXPECT_TRUE(plan.resources[0].historyInitialized);
+    EXPECT_EQ(plan.resources[0].initialState, duct::frame_graph::FrameResourceState::ShaderRead);
+
+    duct::frame_graph::FrameGraph uninitializedGraph;
+    const auto uninitialized = uninitializedGraph.GetBuilder().ImportHistoryTexture(
+        "taa_history", duct::rhi::TextureHandle{22, 1}, desc,
+        duct::frame_graph::HistoryResourceDesc{});
+    ASSERT_TRUE(
+        uninitializedGraph.GetBuilder()
+            .BeginPass("sample_history", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(uninitializedGraph.GetBuilder()
+                    .Read(uninitialized, duct::frame_graph::FrameResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    auto uninitializedResult = uninitializedGraph.Compile();
+
+    ASSERT_TRUE(uninitializedResult.IsErr());
+    EXPECT_NE(std::string(uninitializedResult.GetMessage()).find("initialized history"),
+              std::string::npos);
+
+    duct::frame_graph::FrameGraph staleGraph;
+    const auto stale = staleGraph.GetBuilder().ImportHistoryTexture(
+        "taa_history", duct::rhi::TextureHandle{23, 1}, desc,
+        duct::frame_graph::HistoryResourceDesc{
+            .initialized = true,
+            .initialState = duct::frame_graph::FrameResourceState::ShaderRead,
+            .lastProducedFrameSerial = 10,
+            .lastProducedExtentSerial = 10,
+        });
+    ASSERT_TRUE(
+        staleGraph.GetBuilder()
+            .BeginPass("sample_history", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(staleGraph.GetBuilder()
+                    .Read(stale, duct::frame_graph::FrameResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    auto staleResult = staleGraph.Compile();
+
+    ASSERT_TRUE(staleResult.IsErr());
+    EXPECT_NE(std::string(staleResult.GetMessage()).find("stale history"), std::string::npos);
+}
+
+TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExecutable) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto unused = builder.CreateTexture(MakeTextureDesc());
+    const auto backbuffer = builder.ImportBackbuffer("swapchain", MakeSwapchainDesc());
+    std::vector<std::string> executed;
+    ASSERT_TRUE(builder
+                    .BeginPass("unused_output", duct::frame_graph::PassType::Graphics,
+                               [&](ExecuteContext&) {
+                                   executed.push_back("unused_output");
+                                   return duct::Result<void>::Ok();
+                               })
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(unused, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("side_effect", duct::frame_graph::PassType::Compute,
+                               [&](ExecuteContext&) {
+                                   executed.push_back("side_effect");
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("present", duct::frame_graph::PassType::Graphics,
+                               [&](ExecuteContext&) {
+                                   executed.push_back("present");
+                                   return duct::Result<void>::Ok();
+                               })
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(backbuffer, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
+    ASSERT_EQ(plan.culling.size(), 3U);
+    EXPECT_EQ(plan.culling[0].reason, duct::frame_graph::FrameGraphPassCullReason::UnusedOutputs);
+    EXPECT_EQ(plan.culling[1].reason,
+              duct::frame_graph::FrameGraphPassCullReason::ExplicitSideEffect);
+    EXPECT_EQ(plan.culling[2].reason, duct::frame_graph::FrameGraphPassCullReason::PresentOutput);
+    ASSERT_EQ(plan.execution.passes.size(), 2U);
+
+    MockDevice device;
+    MockCommandList cmdList;
+    ASSERT_TRUE(graph.Execute(device, cmdList).IsOk());
+    ASSERT_EQ(executed.size(), 2U);
+    EXPECT_EQ(executed[0], "side_effect");
+    EXPECT_EQ(executed[1], "present");
+}
+
+TEST(FrameGraph, QueueHazardProducesSyncPlan) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto buffer = builder.CreateBuffer(MakeBufferDesc());
+    ASSERT_TRUE(
+        builder.BeginPass("compute_write", duct::frame_graph::PassType::Compute, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(buffer, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("graphics_read", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(buffer, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
+
+    ASSERT_EQ(plan.queuePlan.syncPoints.size(), 1U);
+    EXPECT_EQ(plan.queuePlan.syncPoints[0].resource, buffer);
+    EXPECT_EQ(plan.queuePlan.syncPoints[0].srcQueue, duct::frame_graph::FrameQueueIntent::Compute);
+    EXPECT_EQ(plan.queuePlan.syncPoints[0].dstQueue, duct::frame_graph::FrameQueueIntent::Graphics);
+}
+
+TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValidated) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto accel =
+        builder.CreateAccelerationStructure({.sizeBytes = 8192, .debugName = "TLAS"});
+    const auto scratch =
+        builder.CreateScratchBuffer({.sizeBytes = 4096, .debugName = "TLAS_scratch"});
+    ASSERT_TRUE(
+        builder.BeginPass("build_tlas", duct::frame_graph::PassType::Compute, OkCallback()).IsOk());
+    ASSERT_TRUE(builder.BuildAccelerationStructure(accel, scratch).IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("trace", duct::frame_graph::PassType::Compute, OkCallback()).IsOk());
+    ASSERT_TRUE(builder
+                    .ReadAccelerationStructure(accel,
+                                               duct::frame_graph::FrameAccessStage::ComputeShader,
+                                               duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
+    ASSERT_EQ(plan.accelerationStructureBarriers.size(), 1U);
+    EXPECT_EQ(plan.accelerationStructureBarriers[0].resource, accel);
+    EXPECT_EQ(plan.accelerationStructureBarriers[0].scratch, scratch);
+    EXPECT_EQ(plan.resources[1].lifetimeInterval.firstUsePassIndex, 0U);
+    EXPECT_EQ(plan.resources[1].lifetimeInterval.lastUsePassIndex, 0U);
+
+    duct::frame_graph::FrameGraph invalidGraph;
+    auto& invalidBuilder = invalidGraph.GetBuilder();
+    const auto invalidAccel =
+        invalidBuilder.CreateAccelerationStructure({.sizeBytes = 8192, .debugName = "TLAS"});
+    const auto invalidScratch =
+        invalidBuilder.CreateScratchBuffer({.sizeBytes = 0, .debugName = "bad_scratch"});
+    ASSERT_TRUE(
+        invalidBuilder.BeginPass("build_tlas", duct::frame_graph::PassType::Compute, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(invalidBuilder.BuildAccelerationStructure(invalidAccel, invalidScratch).IsOk());
+
+    auto result = invalidGraph.Compile();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(std::string(result.GetMessage()).find("scratch"), std::string::npos);
+
+    duct::frame_graph::FrameGraph wrongKindGraph;
+    auto& wrongKindBuilder = wrongKindGraph.GetBuilder();
+    const auto notAccelerationStructure = wrongKindBuilder.CreateTexture(MakeTextureDesc());
+    const auto validScratch =
+        wrongKindBuilder.CreateScratchBuffer({.sizeBytes = 4096, .debugName = "TLAS_scratch"});
+    ASSERT_TRUE(
+        wrongKindBuilder.BeginPass("build_tlas", duct::frame_graph::PassType::Compute, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(
+        wrongKindBuilder.BuildAccelerationStructure(notAccelerationStructure, validScratch).IsOk());
+
+    auto wrongKindResult = wrongKindGraph.Compile();
+
+    ASSERT_TRUE(wrongKindResult.IsErr());
+    EXPECT_NE(std::string(wrongKindResult.GetMessage()).find("acceleration-structure resource"),
+              std::string::npos);
 }
 
 } // namespace

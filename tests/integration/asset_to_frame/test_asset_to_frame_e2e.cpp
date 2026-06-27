@@ -94,7 +94,8 @@ void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byt
     duct::resource::MaterialTextureSlots slots;
     slots.albedoMap.assetId = textureId;
     return MaterialResource(duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.4f, 0.6f, 1.5f,
-                            duct::math::float3{0.2f, 0.1f, 0.0f}, std::move(slots));
+                            duct::math::float3{0.2f, 0.1f, 0.0f}, std::move(slots),
+                            duct::resource::MaterialAlphaMode::Opaque, 0.5f, false);
 }
 
 void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource& mesh,

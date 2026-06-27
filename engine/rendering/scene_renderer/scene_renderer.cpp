@@ -431,17 +431,16 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             const auto modelMatrix = ltw.matrix;
             std::uint32_t submeshIndex = 0;
             bool emittedVisibility = false;
-            bool skippedInvalidSubmesh = false;
 
             for (const auto& subMesh : mesh.GetSubMeshes()) {
                 if (subMesh.indexCount == 0) {
-                    DUCT_LOG_WARN(kLogCategory, "SubMesh has indexCount=0, skipping");
-                    ++metrics_.skippedZeroIndexSubmeshCount;
-                    ++metrics_.skippedInvalidResourceCount;
-                    ++renderItemBatch_.GetDiagnostics().skippedInvalidResourceCount;
-                    skippedInvalidSubmesh = true;
-                    ++submeshIndex;
-                    continue;
+                    ++metrics_.hardResourceErrorCount;
+                    gpuError = duct::Result<void>::Err(
+                        duct::ErrorCode::InvalidData,
+                        "Mesh submesh indexCount must be non-zero for rendering");
+                    addVisibility(VisibilityClassification::SkippedInvalidResource,
+                                  VisibilityReason::InvalidResource);
+                    return;
                 }
 
                 RenderItem item;
@@ -495,9 +494,6 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
             if (emittedVisibility) {
                 addVisibility(VisibilityClassification::Visible, visibilityReason);
-            } else if (skippedInvalidSubmesh) {
-                addVisibility(VisibilityClassification::SkippedInvalidResource,
-                              VisibilityReason::InvalidResource);
             }
         });
 
