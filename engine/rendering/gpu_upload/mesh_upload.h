@@ -38,6 +38,7 @@ struct GpuMeshBuffers {
     duct::rhi::BufferHandle indexBuffer{};
     std::uint32_t vertexCount = 0;
     std::uint32_t indexCount = 0;
+    std::size_t residentByteSize = 0;
     std::vector<GpuSubMeshRange> subMeshes{};
     duct::math::AABB boundingBox{};
 };

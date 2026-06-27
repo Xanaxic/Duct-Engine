@@ -142,6 +142,8 @@ TEST(GpuMeshUpload, UploadSuccess) {
     EXPECT_TRUE(buffers.indexBuffer.IsValid());
     EXPECT_TRUE(buffers.vertexCount == mesh.GetVertexCount());
     EXPECT_TRUE(buffers.indexCount == mesh.GetIndexCount());
+    EXPECT_TRUE(buffers.residentByteSize ==
+                mesh.GetStaticVertexBytes().size() + std::as_bytes(mesh.GetIndices()).size());
     EXPECT_TRUE(buffers.subMeshes.size() == 1);
 
     // Verify vertex bytes.
@@ -245,6 +247,7 @@ TEST(GpuMeshUpload, GpuMeshBuffersMoveConstructible) {
     EXPECT_TRUE(!src.indexBuffer.IsValid());
     EXPECT_TRUE(src.vertexCount == 0);
     EXPECT_TRUE(src.indexCount == 0);
+    EXPECT_TRUE(src.residentByteSize == 0);
     EXPECT_TRUE(src.subMeshes.empty());
     EXPECT_TRUE(dst.vertexBuffer == BufferHandle(5, 1));
     EXPECT_TRUE(dst.indexBuffer == BufferHandle(7, 2));
@@ -281,6 +284,7 @@ TEST(GpuMeshUpload, DestroyMeshBuffersResets) {
     EXPECT_TRUE(!buffers.indexBuffer.IsValid());
     EXPECT_TRUE(buffers.vertexCount == 0);
     EXPECT_TRUE(buffers.indexCount == 0);
+    EXPECT_TRUE(buffers.residentByteSize == 0);
     EXPECT_TRUE(buffers.subMeshes.empty());
     EXPECT_TRUE(device.GetDestroyedCount() >= 2);
     EXPECT_TRUE(device.GetMockBuffer(vb).destroyed);

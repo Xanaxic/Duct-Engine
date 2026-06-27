@@ -64,7 +64,7 @@ duct_add_gtest(duct_test_color
     LABELS unit
 )
 
-duct_add_gtest(duct_test_geometry
+duct_add_gtest(duct_test_math_geometry
     SOURCES test_geometry.cpp
     LIBS duct_core
     LABELS unit

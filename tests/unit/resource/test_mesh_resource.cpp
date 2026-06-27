@@ -9,7 +9,9 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -59,6 +61,10 @@ static auto MakeValidBytes() -> std::vector<std::byte> {
     return std::move(result).Unwrap();
 }
 
+static auto CopyStreamPayload(std::span<const std::byte> bytes) -> std::vector<std::byte> {
+    return {bytes.begin(), bytes.end()};
+}
+
 static auto CreateTempDir() -> std::filesystem::path {
     static std::uint32_t counter = 0;
     auto dir = std::filesystem::temp_directory_path() /
@@ -100,7 +106,8 @@ TEST(MeshResource, MeshResourceDefault) {
     EXPECT_TRUE(mesh.GetVertexCount() == 0);
     EXPECT_TRUE(mesh.GetIndexCount() == 0);
     EXPECT_TRUE(mesh.HasIndices() == false);
-    EXPECT_TRUE(mesh.GetVertexStride() == 48);
+    EXPECT_TRUE(mesh.GetSchemaVersion() == duct::resource::MeshSchemaVersion::Current);
+    EXPECT_TRUE(mesh.GetStaticVertexStride() == 0);
     EXPECT_TRUE(mesh.GetVertices().empty());
     EXPECT_TRUE(mesh.GetIndices().empty());
     EXPECT_TRUE(mesh.GetSubMeshes().empty());
@@ -248,8 +255,8 @@ TEST(MeshResource, WriteMeshToBytesValidHeader) {
     EXPECT_TRUE(bytes[2] == std::byte{0x53});
     EXPECT_TRUE(bytes[3] == std::byte{0x48});
 
-    // Version LE: 1
-    EXPECT_TRUE(bytes[4] == std::byte{0x01});
+    // Version LE: 2
+    EXPECT_TRUE(bytes[4] == std::byte{0x02});
     EXPECT_TRUE(bytes[5] == std::byte{0x00});
     EXPECT_TRUE(bytes[6] == std::byte{0x00});
     EXPECT_TRUE(bytes[7] == std::byte{0x00});
@@ -266,27 +273,19 @@ TEST(MeshResource, WriteMeshToBytesValidHeader) {
     // indexCount LE: 3
     EXPECT_TRUE(bytes[16] == std::byte{0x03});
 
-    // subMeshCount: 0
-    EXPECT_TRUE(bytes[20] == std::byte{0x00});
+    // subMeshCount: synthesized full-range submesh, lodCount: 1, streamCount: 1, attrCount: 4.
+    EXPECT_TRUE(bytes[20] == std::byte{0x01});
+    EXPECT_TRUE(bytes[24] == std::byte{0x01});
+    EXPECT_TRUE(bytes[28] == std::byte{0x01});
+    EXPECT_TRUE(bytes[32] == std::byte{0x04});
 
-    // Reserved 8 bytes are zero
-    for (int i = 24; i < 32; ++i) {
+    // Reserved tail fields are zero.
+    for (int i = 52; i < 64; ++i) {
         EXPECT_TRUE(bytes[i] == std::byte{0x00});
     }
 
-    // Vertex data starts immediately after the 32-byte header.
-    EXPECT_TRUE(bytes[32] == std::byte{0x00});
-    EXPECT_TRUE(bytes[44] == std::byte{0x00});
-    EXPECT_TRUE(bytes[48] == std::byte{0x00});
-    EXPECT_TRUE(bytes[49] == std::byte{0x00});
-    EXPECT_TRUE(bytes[50] == std::byte{0x80});
-    EXPECT_TRUE(bytes[51] == std::byte{0x3F});
-
-    // AABB is stored after vertex/index/submesh data.
-    EXPECT_TRUE(bytes[200] == std::byte{0x00});
-    EXPECT_TRUE(bytes[201] == std::byte{0x00});
-    EXPECT_TRUE(bytes[202] == std::byte{0x80});
-    EXPECT_TRUE(bytes[203] == std::byte{0x3F});
+    EXPECT_TRUE(bytes.size() > 64);
+    EXPECT_TRUE(MakeSimpleMesh().GetVertexStreams()[0].stride == 48);
 }
 
 // --- LoadFromBytes error tests ---
@@ -309,6 +308,217 @@ TEST(MeshResource, LoadFromBytesUnsupportedVersion) {
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
+TEST(MeshResource, MeshAssetSchemaDescriptorsPresent) {
+    auto mesh = MakeSimpleMesh();
+    ASSERT_TRUE(duct::resource::ValidateMeshAsset(mesh).IsOk());
+    ASSERT_TRUE(mesh.GetVertexStreams().size() == 1);
+    EXPECT_TRUE(mesh.GetVertexStreams()[0].stride == sizeof(duct::resource::StaticMeshVertex));
+    EXPECT_TRUE(mesh.GetVertexAttributes().size() == 4);
+    EXPECT_TRUE(mesh.GetIndexDesc().format == duct::resource::MeshIndexFormat::UInt32);
+    EXPECT_TRUE(mesh.GetIndexDesc().topology ==
+                duct::resource::MeshPrimitiveTopology::TriangleList);
+    ASSERT_TRUE(mesh.GetLodGroups().size() == 1);
+    EXPECT_TRUE(mesh.GetLodGroups()[0].submeshCount == 1);
+    EXPECT_TRUE(!mesh.HasSkinningData());
+    EXPECT_TRUE(!mesh.HasMorphTargetData());
+}
+
+TEST(MeshResource, MeshAssetRoundtripsSkinningAndMorphMetadata) {
+    auto base = MakeSimpleMesh();
+    auto asset = base.GetAsset();
+    asset.cookProfile = duct::resource::GeometryCookProfile::DeformerReadyUncompressed;
+    asset.compatibility = duct::resource::GeometryBackendCompatibility::RequiresMorphTargets;
+    const auto vertexCount = base.GetVertexCount();
+    const std::uint32_t jointStride = 8;
+    const std::uint32_t weightStride = 8;
+    const std::uint32_t morphStride = 12;
+    asset.vertexStreams.push_back(duct::resource::MeshVertexStreamDesc{
+        1,
+        0,
+        vertexCount * jointStride,
+        jointStride,
+    });
+    asset.vertexStreams.push_back(duct::resource::MeshVertexStreamDesc{
+        2,
+        0,
+        vertexCount * weightStride,
+        weightStride,
+    });
+    asset.vertexStreams.push_back(duct::resource::MeshVertexStreamDesc{
+        3,
+        0,
+        vertexCount * morphStride * 3U,
+        morphStride,
+    });
+    asset.vertexAttributes.push_back(duct::resource::MeshVertexAttributeDesc{
+        duct::resource::MeshVertexAttributeSemantic::JointIndices,
+        duct::resource::MeshVertexAttributeFormat::UInt16x4,
+        1,
+        0,
+    });
+    asset.vertexAttributes.push_back(duct::resource::MeshVertexAttributeDesc{
+        duct::resource::MeshVertexAttributeSemantic::JointWeights,
+        duct::resource::MeshVertexAttributeFormat::UNorm16x4,
+        2,
+        0,
+    });
+    asset.vertexAttributes.push_back(duct::resource::MeshVertexAttributeDesc{
+        duct::resource::MeshVertexAttributeSemantic::MorphDeltaPosition,
+        duct::resource::MeshVertexAttributeFormat::Float32x3,
+        3,
+        0,
+    });
+    asset.skeletonAssetId = duct::core::AssetId{0x1111'2222'3333'4444ULL, 0x5555'6666'7777'8888ULL};
+    asset.jointStream = duct::resource::MeshJointStreamDesc{
+        duct::resource::MeshOptionalBlockPresence::Present,
+        1,
+        0,
+        4,
+    };
+    asset.weightStream = duct::resource::MeshWeightStreamDesc{
+        duct::resource::MeshOptionalBlockPresence::Present, 2, 0, 4, 0.0001f,
+    };
+    asset.bindPose = duct::resource::BindPoseReference{
+        duct::resource::MeshOptionalBlockPresence::Present,
+        12,
+    };
+    asset.morphTargets = duct::resource::MorphTargetStreamDesc{
+        duct::resource::MeshOptionalBlockPresence::Present,
+        3,
+        3,
+    };
+    asset.deformerMetadata = duct::resource::DeformerStreamMetadata{
+        duct::resource::MeshOptionalBlockPresence::Present,
+        true,
+        false,
+        false,
+    };
+    asset.poseBinding = duct::resource::PreviousCurrentPoseBinding{
+        duct::resource::PoseStreamOwnership::CookedMeshData,
+        duct::resource::PoseStreamOwnership::AnimationSkinningProvider,
+    };
+    std::vector<std::vector<std::byte>> streamPayloads;
+    streamPayloads.push_back(CopyStreamPayload(base.GetStaticVertexBytes()));
+    streamPayloads.push_back(std::vector<std::byte>(
+        static_cast<std::size_t>(vertexCount) * jointStride, std::byte{0x01}));
+    streamPayloads.push_back(std::vector<std::byte>(
+        static_cast<std::size_t>(vertexCount) * weightStride, std::byte{0x40}));
+    streamPayloads.push_back(std::vector<std::byte>(
+        static_cast<std::size_t>(vertexCount) * morphStride * 3U, std::byte{0x00}));
+
+    auto cooked = duct::resource::MeshResource::CreateFromCookedAsset(
+        std::vector<duct::resource::StaticMeshVertex>(base.GetVertices().begin(),
+                                                      base.GetVertices().end()),
+        std::vector<std::uint32_t>(base.GetIndices().begin(), base.GetIndices().end()),
+        std::move(asset), std::move(streamPayloads));
+    ASSERT_TRUE(cooked.IsOk()) << cooked.GetMessage();
+    auto writeResult = duct::resource::WriteMeshToBytes(cooked.Unwrap());
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+
+    auto loadResult = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
+        writeResult.Unwrap());
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    const auto& loaded = loadResult.Unwrap();
+    EXPECT_TRUE(loaded.HasSkinningData());
+    EXPECT_TRUE(loaded.HasMorphTargetData());
+    EXPECT_TRUE(loaded.GetAsset().skeletonAssetId.hi == 0x1111'2222'3333'4444ULL);
+    EXPECT_TRUE(loaded.GetAsset().skeletonAssetId.lo == 0x5555'6666'7777'8888ULL);
+    EXPECT_TRUE(loaded.GetAsset().jointStream.influenceCount == 4);
+    EXPECT_TRUE(loaded.GetAsset().weightStream.influenceCount == 4);
+    EXPECT_TRUE(loaded.GetAsset().bindPose.jointCount == 12);
+    EXPECT_TRUE(loaded.GetAsset().morphTargets.targetCount == 3);
+    EXPECT_TRUE(loaded.GetAsset().deformerMetadata.hasPositionDeltas);
+    EXPECT_TRUE(!loaded.GetAsset().deformerMetadata.hasNormalDeltas);
+    EXPECT_TRUE(!loaded.GetAsset().deformerMetadata.hasTangentDeltas);
+    ASSERT_TRUE(loaded.GetVertexStreams().size() == 4);
+    EXPECT_TRUE(loaded.GetVertexStreamBytes(1).size() ==
+                static_cast<std::size_t>(vertexCount) * jointStride);
+    EXPECT_TRUE(loaded.GetVertexStreamBytes(2).size() ==
+                static_cast<std::size_t>(vertexCount) * weightStride);
+    EXPECT_TRUE(loaded.GetVertexStreamBytes(3).size() ==
+                static_cast<std::size_t>(vertexCount) * morphStride * 3U);
+    EXPECT_TRUE(loaded.GetAsset().poseBinding.previousPose ==
+                duct::resource::PoseStreamOwnership::CookedMeshData);
+    EXPECT_TRUE(loaded.GetAsset().poseBinding.currentPose ==
+                duct::resource::PoseStreamOwnership::AnimationSkinningProvider);
+}
+
+TEST(MeshResource, MeshAssetRejectsStreamPayloadSizeMismatch) {
+    auto base = MakeSimpleMesh();
+    auto asset = base.GetAsset();
+    auto streamPayload = CopyStreamPayload(base.GetStaticVertexBytes());
+    streamPayload.pop_back();
+
+    auto cooked = duct::resource::MeshResource::CreateFromCookedAsset(
+        std::vector<duct::resource::StaticMeshVertex>(base.GetVertices().begin(),
+                                                      base.GetVertices().end()),
+        std::vector<std::uint32_t>(base.GetIndices().begin(), base.GetIndices().end()),
+        std::move(asset), std::vector<std::vector<std::byte>>{std::move(streamPayload)});
+
+    ASSERT_TRUE(cooked.IsErr());
+    EXPECT_TRUE(cooked.GetMessage().find("payload size") != std::string_view::npos);
+}
+
+TEST(MeshResource, MeshAssetRejectsDeformingMeshWithoutPoseOwnership) {
+    auto base = MakeSimpleMesh();
+    auto asset = base.GetAsset();
+    const auto vertexCount = base.GetVertexCount();
+    asset.cookProfile = duct::resource::GeometryCookProfile::SkinnedPbrUncompressed;
+    asset.compatibility = duct::resource::GeometryBackendCompatibility::RequiresSkinning;
+    asset.vertexStreams.push_back(duct::resource::MeshVertexStreamDesc{
+        1,
+        0,
+        vertexCount * 8U,
+        8,
+    });
+    asset.vertexStreams.push_back(duct::resource::MeshVertexStreamDesc{
+        2,
+        0,
+        vertexCount * 8U,
+        8,
+    });
+    asset.vertexAttributes.push_back(duct::resource::MeshVertexAttributeDesc{
+        duct::resource::MeshVertexAttributeSemantic::JointIndices,
+        duct::resource::MeshVertexAttributeFormat::UInt16x4,
+        1,
+        0,
+    });
+    asset.vertexAttributes.push_back(duct::resource::MeshVertexAttributeDesc{
+        duct::resource::MeshVertexAttributeSemantic::JointWeights,
+        duct::resource::MeshVertexAttributeFormat::UNorm16x4,
+        2,
+        0,
+    });
+    asset.skeletonAssetId = duct::core::AssetId{0x1000ULL, 0x2000ULL};
+    asset.jointStream = duct::resource::MeshJointStreamDesc{
+        duct::resource::MeshOptionalBlockPresence::Present,
+        1,
+        0,
+        4,
+    };
+    asset.weightStream = duct::resource::MeshWeightStreamDesc{
+        duct::resource::MeshOptionalBlockPresence::Present, 2, 0, 4, 0.001f,
+    };
+    asset.bindPose = duct::resource::BindPoseReference{
+        duct::resource::MeshOptionalBlockPresence::Present,
+        4,
+    };
+
+    auto cooked = duct::resource::MeshResource::CreateFromCookedAsset(
+        std::vector<duct::resource::StaticMeshVertex>(base.GetVertices().begin(),
+                                                      base.GetVertices().end()),
+        std::vector<std::uint32_t>(base.GetIndices().begin(), base.GetIndices().end()),
+        std::move(asset),
+        std::vector<std::vector<std::byte>>{
+            CopyStreamPayload(base.GetStaticVertexBytes()),
+            std::vector<std::byte>(static_cast<std::size_t>(vertexCount) * 8U, std::byte{0x01}),
+            std::vector<std::byte>(static_cast<std::size_t>(vertexCount) * 8U, std::byte{0x40}),
+        });
+
+    ASSERT_TRUE(cooked.IsErr());
+    EXPECT_TRUE(cooked.GetMessage().find("pose ownership") != std::string_view::npos);
+}
+
 TEST(MeshResource, LoadFromBytesNonZeroFlags) {
     auto bytes = MakeValidBytes();
     bytes[8] = std::byte{0x01};
@@ -320,7 +530,7 @@ TEST(MeshResource, LoadFromBytesNonZeroFlags) {
 
 TEST(MeshResource, LoadFromBytesNonZeroReserved) {
     auto bytes = MakeValidBytes();
-    bytes[24] = std::byte{0x01};
+    bytes[52] = std::byte{0x01};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
@@ -374,10 +584,10 @@ TEST(MeshResource, LoadFromBytesRejectsTrailingData) {
 
 TEST(MeshResource, LoadFromBytesIndexOutOfBounds) {
     auto bytes = MakeValidBytes();
-    // Index data starts at offset 32 (header) + 3*48 (vertices) = 176
+    // Index data starts after v2 descriptors, optional metadata, and vertex payload.
     // Change first index from 0 to 999
-    bytes[176] = std::byte{0xE7};
-    bytes[177] = std::byte{0x03};
+    bytes[488] = std::byte{0xE7};
+    bytes[489] = std::byte{0x03};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
@@ -452,11 +662,11 @@ TEST(MeshResource, LoadFromBytesBadSubMeshRanges) {
 
 TEST(MeshResource, LoadFromBytesNonFiniteVertex) {
     auto bytes = MakeValidBytes();
-    // Vertex data at offset 32. Corrupt position.x to NaN.
-    bytes[32] = std::byte{0x00};
-    bytes[33] = std::byte{0x00};
-    bytes[34] = std::byte{0xC0};
-    bytes[35] = std::byte{0x7F};
+    // Vertex data starts after v2 descriptors and optional metadata. Corrupt position.x to NaN.
+    bytes[344] = std::byte{0x00};
+    bytes[345] = std::byte{0x00};
+    bytes[346] = std::byte{0xC0};
+    bytes[347] = std::byte{0x7F};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
@@ -465,11 +675,11 @@ TEST(MeshResource, LoadFromBytesNonFiniteVertex) {
 
 TEST(MeshResource, LoadFromBytesInvalidAABBMinGtMax) {
     auto bytes = MakeValidBytes();
-    // AABB min at offset 188. Set min.x to 2.0 (max.x is 1.0)
-    bytes[188] = std::byte{0x00};
-    bytes[189] = std::byte{0x00};
-    bytes[190] = std::byte{0x00};
-    bytes[191] = std::byte{0x40};
+    // First submesh bounds min.x at offset 176. Set min.x to 2.0 (max.x is 1.0).
+    bytes[176] = std::byte{0x00};
+    bytes[177] = std::byte{0x00};
+    bytes[178] = std::byte{0x00};
+    bytes[179] = std::byte{0x40};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
@@ -478,11 +688,11 @@ TEST(MeshResource, LoadFromBytesInvalidAABBMinGtMax) {
 
 TEST(MeshResource, LoadFromBytesAABBDoesNotContainPositions) {
     auto bytes = MakeValidBytes();
-    // AABB max at offset 200. Set max.x = 0.5 (vertex at x=1.0 is outside)
-    bytes[200] = std::byte{0x00};
-    bytes[201] = std::byte{0x00};
-    bytes[202] = std::byte{0x00};
-    bytes[203] = std::byte{0x3F};
+    // First submesh bounds max.x at offset 188. Set max.x = 0.5 (vertex at x=1.0 is outside).
+    bytes[188] = std::byte{0x00};
+    bytes[189] = std::byte{0x00};
+    bytes[190] = std::byte{0x00};
+    bytes[191] = std::byte{0x3F};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
@@ -529,7 +739,9 @@ TEST(MeshResource, MeshResourceRoundtripNoSubMeshes) {
     EXPECT_TRUE(origBB.max.y == loadBB.max.y);
     EXPECT_TRUE(origBB.max.z == loadBB.max.z);
 
-    EXPECT_TRUE(loaded.GetSubMeshes().empty());
+    ASSERT_TRUE(loaded.GetSubMeshes().size() == 1);
+    EXPECT_TRUE(loaded.GetSubMeshes()[0].indexOffset == 0);
+    EXPECT_TRUE(loaded.GetSubMeshes()[0].indexCount == loaded.GetIndexCount());
 }
 
 TEST(MeshResource, MeshResourceRoundtripWithSubMeshes) {

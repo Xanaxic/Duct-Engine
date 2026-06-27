@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/error/result.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/vec2.h"
 #include "engine/core/math/vec3.h"
@@ -15,8 +17,65 @@
 
 namespace duct::resource {
 
+enum class MeshSchemaVersion : std::uint32_t {
+    Current = 2,
+};
+
 enum class MeshVertexFormat : std::uint8_t {
     StaticPbr,
+};
+
+enum class MeshVertexAttributeSemantic : std::uint8_t {
+    Position,
+    Normal,
+    TexCoord0,
+    Tangent,
+    JointIndices,
+    JointWeights,
+    MorphDeltaPosition,
+    MorphDeltaNormal,
+    MorphDeltaTangent,
+};
+
+enum class MeshVertexAttributeFormat : std::uint8_t {
+    Float32x2,
+    Float32x3,
+    Float32x4,
+    UInt16x4,
+    UNorm16x4,
+};
+
+enum class MeshIndexFormat : std::uint8_t {
+    UInt32,
+};
+
+enum class MeshPrimitiveTopology : std::uint8_t {
+    TriangleList,
+};
+
+enum class MeshOptionalBlockPresence : std::uint8_t {
+    Absent,
+    Present,
+};
+
+enum class PoseStreamOwnership : std::uint8_t {
+    None,
+    CookedMeshData,
+    AnimationSkinningProvider,
+    RuntimeDeformerSource,
+};
+
+enum class GeometryCookProfile : std::uint8_t {
+    StaticPbrUncompressed,
+    SkinnedPbrUncompressed,
+    DeformerReadyUncompressed,
+};
+
+enum class GeometryBackendCompatibility : std::uint8_t {
+    ForwardTraditionalStaticPbr,
+    RequiresSkinning,
+    RequiresMorphTargets,
+    MeshletReady,
 };
 
 struct StaticMeshVertex {
@@ -38,7 +97,121 @@ static_assert(offsetof(StaticMeshVertex, texCoord0) == 24,
               "StaticMeshVertex texCoord0 offset changed");
 static_assert(offsetof(StaticMeshVertex, tangent) == 32, "StaticMeshVertex tangent offset changed");
 
+struct MeshBounds {
+    duct::math::AABB aabb{};
+};
+
+struct MeshVertexStreamDesc {
+    std::uint32_t streamIndex = 0;
+    std::uint32_t byteOffset = 0;
+    std::uint32_t byteSize = 0;
+    std::uint32_t stride = 0;
+};
+
+struct MeshVertexAttributeDesc {
+    MeshVertexAttributeSemantic semantic = MeshVertexAttributeSemantic::Position;
+    MeshVertexAttributeFormat format = MeshVertexAttributeFormat::Float32x3;
+    std::uint32_t streamIndex = 0;
+    std::uint32_t byteOffset = 0;
+};
+
+struct MeshIndexDesc {
+    MeshIndexFormat format = MeshIndexFormat::UInt32;
+    MeshPrimitiveTopology topology = MeshPrimitiveTopology::TriangleList;
+    std::uint32_t indexCount = 0;
+};
+
+struct MeshSubmeshDesc {
+    std::uint32_t indexOffset = 0;
+    std::uint32_t indexCount = 0;
+    std::uint32_t materialSlot = 0;
+    std::uint32_t lodIndex = 0;
+    MeshBounds bounds{};
+};
+
+struct MeshLodGroup {
+    std::uint32_t firstSubmesh = 0;
+    std::uint32_t submeshCount = 0;
+    float screenCoverage = 1.0f;
+};
+
+struct MeshClusterData {
+    MeshOptionalBlockPresence presence = MeshOptionalBlockPresence::Absent;
+    std::uint32_t clusterCount = 0;
+};
+
+struct MeshletData {
+    MeshOptionalBlockPresence presence = MeshOptionalBlockPresence::Absent;
+    std::uint32_t meshletCount = 0;
+    std::uint32_t maxVerticesPerMeshlet = 0;
+    std::uint32_t maxPrimitivesPerMeshlet = 0;
+};
+
+using SkeletonAssetId = duct::core::AssetId;
+
+struct MeshJointStreamDesc {
+    MeshOptionalBlockPresence presence = MeshOptionalBlockPresence::Absent;
+    std::uint32_t streamIndex = 0;
+    std::uint32_t byteOffset = 0;
+    std::uint32_t influenceCount = 0;
+};
+
+struct MeshWeightStreamDesc {
+    MeshOptionalBlockPresence presence = MeshOptionalBlockPresence::Absent;
+    std::uint32_t streamIndex = 0;
+    std::uint32_t byteOffset = 0;
+    std::uint32_t influenceCount = 0;
+    float normalizationTolerance = 0.001f;
+};
+
+struct BindPoseReference {
+    MeshOptionalBlockPresence presence = MeshOptionalBlockPresence::Absent;
+    std::uint32_t jointCount = 0;
+};
+
+struct MorphTargetStreamDesc {
+    MeshOptionalBlockPresence presence = MeshOptionalBlockPresence::Absent;
+    std::uint32_t targetCount = 0;
+    std::uint32_t streamIndex = 0;
+};
+
+struct DeformerStreamMetadata {
+    MeshOptionalBlockPresence presence = MeshOptionalBlockPresence::Absent;
+    bool hasPositionDeltas = false;
+    bool hasNormalDeltas = false;
+    bool hasTangentDeltas = false;
+};
+
+struct PreviousCurrentPoseBinding {
+    PoseStreamOwnership previousPose = PoseStreamOwnership::None;
+    PoseStreamOwnership currentPose = PoseStreamOwnership::None;
+};
+
+struct MeshAsset {
+    MeshSchemaVersion schemaVersion = MeshSchemaVersion::Current;
+    GeometryCookProfile cookProfile = GeometryCookProfile::StaticPbrUncompressed;
+    GeometryBackendCompatibility compatibility =
+        GeometryBackendCompatibility::ForwardTraditionalStaticPbr;
+    MeshBounds bounds{};
+    std::vector<MeshVertexStreamDesc> vertexStreams;
+    std::vector<MeshVertexAttributeDesc> vertexAttributes;
+    MeshIndexDesc indexDesc{};
+    std::vector<MeshSubmeshDesc> submeshes;
+    std::vector<MeshLodGroup> lodGroups;
+    MeshClusterData clusterData{};
+    MeshletData meshletData{};
+    SkeletonAssetId skeletonAssetId{};
+    MeshJointStreamDesc jointStream{};
+    MeshWeightStreamDesc weightStream{};
+    BindPoseReference bindPose{};
+    MorphTargetStreamDesc morphTargets{};
+    DeformerStreamMetadata deformerMetadata{};
+    PreviousCurrentPoseBinding poseBinding{};
+};
+
 class MeshResource : public ResourceBase {
+    friend struct ResourceTraits<MeshResource>;
+
   public:
     struct SubMesh {
         std::uint32_t indexOffset = 0;
@@ -56,10 +229,26 @@ class MeshResource : public ResourceBase {
 
     MeshResource(MeshResource&&) noexcept = default;
 
+    [[nodiscard]] static auto CreateFromCookedAsset(
+        std::vector<StaticMeshVertex> vertices, std::vector<std::uint32_t> indices, MeshAsset asset,
+        std::vector<std::vector<std::byte>> vertexStreamPayloads = {}) -> Result<MeshResource>;
+
     [[nodiscard]] auto GetFormat() const noexcept -> MeshVertexFormat;
-    [[nodiscard]] static constexpr auto GetVertexStride() noexcept -> std::uint32_t {
-        return static_cast<std::uint32_t>(sizeof(StaticMeshVertex));
-    }
+    [[nodiscard]] auto GetSchemaVersion() const noexcept -> MeshSchemaVersion;
+    [[nodiscard]] auto GetAsset() const noexcept -> const MeshAsset&;
+    [[nodiscard]] auto GetVertexStreams() const noexcept -> std::span<const MeshVertexStreamDesc>;
+    [[nodiscard]] auto GetVertexStreamBytes(std::uint32_t streamIndex) const noexcept
+        -> std::span<const std::byte>;
+    [[nodiscard]] auto GetVertexAttributes() const noexcept
+        -> std::span<const MeshVertexAttributeDesc>;
+    [[nodiscard]] auto GetIndexDesc() const noexcept -> const MeshIndexDesc&;
+    [[nodiscard]] auto GetLodGroups() const noexcept -> std::span<const MeshLodGroup>;
+    [[nodiscard]] auto GetClusterData() const noexcept -> const MeshClusterData&;
+    [[nodiscard]] auto GetMeshletData() const noexcept -> const MeshletData&;
+    [[nodiscard]] auto HasSkinningData() const noexcept -> bool;
+    [[nodiscard]] auto HasMorphTargetData() const noexcept -> bool;
+    [[nodiscard]] auto GetStaticVertexStride() const noexcept -> std::uint32_t;
+    [[nodiscard]] auto GetStaticVertexBytes() const noexcept -> std::span<const std::byte>;
     [[nodiscard]] auto GetVertices() const noexcept -> std::span<const StaticMeshVertex>;
     [[nodiscard]] auto GetIndices() const noexcept -> std::span<const std::uint32_t>;
     [[nodiscard]] auto GetBoundingBox() const noexcept -> const duct::math::AABB&;
@@ -69,14 +258,21 @@ class MeshResource : public ResourceBase {
     [[nodiscard]] auto HasIndices() const noexcept -> bool;
 
   private:
+    void RebuildStaticSchema();
+
     MeshVertexFormat format_ = MeshVertexFormat::StaticPbr;
+    MeshAsset asset_{};
     std::vector<StaticMeshVertex> vertices_;
+    std::vector<std::vector<std::byte>> vertexStreamPayloads_;
     std::vector<std::uint32_t> indices_;
     duct::math::AABB boundingBox_;
     std::vector<SubMesh> subMeshes_;
 };
 
+[[nodiscard]] auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void>;
 [[nodiscard]] auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>>;
+[[nodiscard]] auto MigrateLegacyStaticPbrMeshBytesForCook(std::span<const std::byte> data)
+    -> Result<std::vector<std::byte>>;
 
 } // namespace duct::resource
 

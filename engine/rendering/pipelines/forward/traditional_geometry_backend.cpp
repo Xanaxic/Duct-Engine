@@ -18,6 +18,7 @@
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
+#include "engine/rendering/render_assets/geometry/geometry_asset.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
@@ -639,8 +640,16 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
                 "Forward traditional geometry backend mesh lookup failed for RenderItem: " +
                     std::string(meshResult.GetMessage()));
         }
-        auto meshGpuResult =
-            impl.meshCache->GetOrUpload(item.resolvedMesh, meshResult.Unwrap().get());
+        const auto& mesh = meshResult.Unwrap().get();
+        auto geometryValidation =
+            render_assets::geometry::ValidateGeometryBackendCompatibility(mesh);
+        if (geometryValidation.IsErr()) {
+            return Result<void>::Err(
+                geometryValidation.GetError(),
+                "Forward traditional geometry backend rejected mesh geometry: " +
+                    std::string(geometryValidation.GetMessage()));
+        }
+        auto meshGpuResult = impl.meshCache->GetOrUpload(item.resolvedMesh, mesh);
         if (meshGpuResult.IsErr()) {
             return Result<void>::Err(
                 meshGpuResult.GetError(),
@@ -1190,7 +1199,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     }};
     rhi::VertexBufferLayoutDesc vbLayout{
         .binding = 0,
-        .stride = resource::MeshResource::GetVertexStride(),
+        .stride = static_cast<std::uint32_t>(sizeof(resource::StaticMeshVertex)),
         .attributes = std::span<const rhi::VertexAttributeDesc>(attrs),
     };
     rhi::GraphicsPipelineDesc pipelineDesc;

@@ -70,7 +70,7 @@ TEST(GpuMeshCache, CacheMissCallsUpload) {
     EXPECT_TRUE(!cache.HasEntry(handle));
 
     auto result = cache.GetOrUpload(handle, mesh);
-    ASSERT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     const auto& buffers = result.Unwrap().get();
     EXPECT_TRUE(buffers.vertexBuffer.IsValid());
     EXPECT_TRUE(buffers.indexBuffer.IsValid());
@@ -95,7 +95,7 @@ TEST(GpuMeshCache, CacheHitDoesNotUploadAgain) {
     auto handle = ResourceHandle<MeshResource>{1, 1};
 
     auto r1 = cache.GetOrUpload(handle, mesh);
-    ASSERT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk()) << r1.GetMessage();
     const auto& buf1 = r1.Unwrap().get();
     auto vbuf1 = buf1.vertexBuffer;
     auto ibuf1 = buf1.indexBuffer;
@@ -104,7 +104,7 @@ TEST(GpuMeshCache, CacheHitDoesNotUploadAgain) {
 
     // Same mesh handle again — should be cache hit
     auto r2 = cache.GetOrUpload(handle, mesh);
-    ASSERT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk()) << r2.GetMessage();
     const auto& buf2 = r2.Unwrap().get();
 
     // Should return the same buffers (same handle values)

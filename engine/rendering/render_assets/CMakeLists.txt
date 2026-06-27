@@ -1,4 +1,6 @@
 add_library(duct_render_assets STATIC
+    geometry/geometry_asset.cpp
+    geometry/geometry_asset.h
     material/standard_pbr_material.cpp
     material/standard_pbr_material.h
 )
@@ -18,6 +20,8 @@ duct_set_target_warnings(duct_render_assets)
 duct_target_precompiled_headers(duct_render_assets)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    geometry/geometry_asset.cpp
+    geometry/geometry_asset.h
     material/standard_pbr_material.cpp
     material/standard_pbr_material.h
 )

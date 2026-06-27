@@ -21,6 +21,15 @@ duct_add_gtest(duct_test_mesh_resource
     LIBS duct_resource
     LABELS "unit;resource"
 )
+add_custom_target(duct_test_mesh
+    DEPENDS duct_test_mesh_resource
+)
+add_test(NAME duct_test_mesh
+    COMMAND $<TARGET_FILE:duct_test_mesh_resource>
+)
+set_tests_properties(duct_test_mesh PROPERTIES
+    LABELS "unit;resource;mesh"
+)
 
 duct_add_gtest(duct_test_material_resource
     SOURCES test_material_resource.cpp

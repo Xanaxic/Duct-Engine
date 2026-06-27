@@ -78,7 +78,7 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
                                           std::string_view subassetKey,
                                           std::string_view importerProfile = "gltf-default-v1",
                                           std::string_view platform = "pc",
-                                          std::string_view format = "ductmesh.v1") -> std::string {
+                                          std::string_view format = "ductmesh.v2") -> std::string {
     return duct::core::FormatGuid(duct::core::DeriveArtifactId(
         duct::core::ArtifactIdentityInput{.assetId = assetId,
                                           .sourceContentHash = sourceContentHash,
@@ -93,7 +93,7 @@ RecordMeshArtifact(duct::asset_database::AssetDatabase& database, duct::core::As
                    const std::filesystem::path& outputPath, std::string_view sourceText = "source",
                    std::string_view profile = "gltf-default-v1") -> duct::core::ArtifactId {
     auto result = database.RecordArtifact(assetId, SourceHash(sourceText), std::string(profile),
-                                          "pc", "ductmesh.v1", outputPath);
+                                          "pc", "ductmesh.v2", outputPath);
     if (result.IsErr()) {
         ADD_FAILURE() << result.GetMessage();
         return {};
@@ -367,7 +367,7 @@ TEST(AssetDatabase, JsonRoundtripPreservesV3Index) {
     EXPECT_TRUE(jsonText.find("\"sourceContentHash\"") != std::string::npos);
     EXPECT_TRUE(jsonText.find("\"importerProfile\": \"gltf-default-v1\"") != std::string::npos);
     EXPECT_TRUE(jsonText.find("\"platform\": \"pc\"") != std::string::npos);
-    EXPECT_TRUE(jsonText.find("\"format\": \"ductmesh.v1\"") != std::string::npos);
+    EXPECT_TRUE(jsonText.find("\"format\": \"ductmesh.v2\"") != std::string::npos);
 
     auto parseResult = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
     ASSERT_TRUE(parseResult.IsOk());
@@ -437,12 +437,12 @@ TEST(AssetDatabase, DuplicateSourceSubassetRejected) {
         R"(","sourcePath":"assets/a.glb","kind":"mesh","slot":0,"subassetKey":"","typeName":")" +
         MeshTypeName() + R"(","latestOutputPath":"generated/a.ductmesh","artifactId":")" +
         firstArtifactId + R"(","sourceContentHash":")" + sourceHashText +
-        R"(","importerProfile":"gltf-default-v1","platform":"pc","format":"ductmesh.v1"},)" +
+        R"(","importerProfile":"gltf-default-v1","platform":"pc","format":"ductmesh.v2"},)" +
         R"({"assetId":")" + duct::core::FormatGuid(secondAssetId) +
         R"(","sourcePath":"assets/a.glb","kind":"mesh","slot":0,"subassetKey":"","typeName":")" +
         MeshTypeName() + R"(","latestOutputPath":"generated/b.ductmesh","artifactId":")" +
         secondArtifactId + R"(","sourceContentHash":")" + sourceHashText +
-        R"(","importerProfile":"gltf-default-v1","platform":"pc","format":"ductmesh.v1"}]})");
+        R"(","importerProfile":"gltf-default-v1","platform":"pc","format":"ductmesh.v2"}]})");
     auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
@@ -461,7 +461,7 @@ TEST(AssetDatabase, ArtifactIdMismatchRejected) {
         R"(","sourcePath":"assets/a.glb","kind":"mesh","slot":0,"subassetKey":"","typeName":")" +
         MeshTypeName() + R"(","latestOutputPath":"generated/a.ductmesh","artifactId":")" +
         badArtifactId + R"(","sourceContentHash":")" + duct::core::FormatSha256Hex(sourceHash) +
-        R"(","importerProfile":"gltf-default-v1","platform":"pc","format":"ductmesh.v1"}]})");
+        R"(","importerProfile":"gltf-default-v1","platform":"pc","format":"ductmesh.v2"}]})");
 
     auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());

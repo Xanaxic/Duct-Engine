@@ -56,6 +56,14 @@ standards:
 | Tool boundary | `duct_asset_manifest_io`、`duct_asset_database`、`duct_asset_importer` 不属于 shipping runtime dependency。 |
 
 当前 `.ductmesh`、`.ductmaterial`、`.ducttexture`、`.ductenv` 是已实现的 dev/runtime resource formats；
+`.ductmesh` 当前 runtime 格式是 DMSH v2，承载 `MeshSchemaVersion::Current` 的 versioned
+`MeshAsset` / `MeshResource` 合同：显式 vertex stream layout、attribute layout、UInt32
+triangle-list index layout、submesh metadata、LOD group、bounds、optional cluster/meshlet metadata，
+以及 skinned/morph/deformer readiness metadata（skeleton id、joint/weight stream descriptor、
+bind pose reference、morph/deformer stream metadata、previous/current pose ownership）。Runtime
+loader 只接受 v2；旧 DMSH v1 StaticPBR 只能通过显式 cook/migration helper 输出 v2，不能作为
+runtime 双读兼容层继续加载。GPU residency key、resident bytes、descriptor slots、allocator handles
+和 retirement policy 不属于 `.ductmesh` 持久合同。
 `.ducttexture` 当前记录 CPU-side `TextureResource` 数据，格式范围包含
 `R8G8B8A8_UNorm`、`R16G16B16A16_SFloat` 和 `R16G16_SFloat`。`.ductenv`
 记录 CPU-side environment lighting payload：environment cubemap、irradiance cubemap、

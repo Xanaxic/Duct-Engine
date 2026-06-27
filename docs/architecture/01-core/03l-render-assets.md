@@ -24,11 +24,14 @@ persistent `duct_resource` formats and runtime GPU residency. It is the home for
 texture, and environment render contracts that must not be hidden inside scene renderer GPU caches
 or pipeline-private shader path logic.
 
-RF-06 current implementation covers the material slice only:
+RF-06 covered the material slice and RF-07 adds the geometry slice:
 
 - StandardPBR texture slot color-space policy.
 - StandardPBR explicit fallback material/texture resources.
 - Forward pipeline material capability validation for the current opaque, single-sided path.
+- Mesh/geometry backend compatibility validation for the current Forward traditional StaticPBR path.
+- Explicit rejection diagnostics for skinned, morph/deformer, and meshlet execution on backends that
+  do not implement those paths yet.
 
 ## 依赖
 
@@ -44,10 +47,11 @@ responsibilities and must not be added here as runtime state.
 | Area | Files | Contract |
 |------|-------|----------|
 | Material policy | `engine/rendering/render_assets/material/standard_pbr_material.*` | StandardPBR schema policy, explicit fallback resources, current Forward capability validation. |
+| Geometry policy | `engine/rendering/render_assets/geometry/geometry_asset.*` | Mesh schema validation and selected-backend compatibility checks for current geometry paths. |
 
-Future RF-07/RF-10 work may add geometry and residency-facing descriptors under this target, but
-runtime GPU handles, bindless slots, descriptor allocations, and backend allocator handles remain
-outside the persistent render asset contract.
+RF-07 geometry data stays CPU/cook-facing. Future RF-10 residency-facing descriptors may build on
+the validated geometry contract, but runtime GPU handles, bindless slots, descriptor allocations,
+and backend allocator handles remain outside the persistent render asset contract.
 
 ## 接口
 
@@ -56,6 +60,11 @@ outside the persistent render asset contract.
   render paths.
 - `MakeStandardPBRFallbackMaterial()` creates the explicit StandardPBR fallback material.
 - `ValidateForwardStandardPBRMaterial()` checks the current Forward pipeline capability profile.
+- `ValidateGeometryBackendCompatibility()` checks `.ductmesh` geometry schema against the selected
+  backend support profile.
+- `ForwardTraditionalGeometrySupport()` describes the current Forward indexed StaticPBR path:
+  static PBR streams are supported; skinning, morph/deformer execution, and meshlets are explicit
+  unsupported diagnostics.
 
 ## 设计决策
 
@@ -63,4 +72,5 @@ outside the persistent render asset contract.
 |----------|-----------|
 | Resource owns persistence, render-assets owns render policy | `.ductmaterial` schema validation belongs in `duct_resource`; pipeline capability and fallback policy belong in renderer-facing contracts. |
 | GPU caches consume explicit policy entries only | `GpuTextureCache` and `GpuMaterialCache` no longer define fallback semantics. They only upload/reuse entries requested by a caller-owned policy key. |
+| Geometry compatibility is not upload policy | `.ductmesh` stream/index/submesh/LOD validation belongs to `duct_resource`; selected backend support/rejection belongs here; `GpuMeshCache` only caches uploaded buffers. |
 | No backend handles in render assets | Render assets are stable CPU/cook contracts. RHI handles, descriptor slots, and residency records are runtime state owned by RF-10 systems. |

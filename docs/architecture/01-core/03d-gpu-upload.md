@@ -19,6 +19,12 @@ standards:
 
 GPU Upload owns the CPU-resource to GPU-buffer glue used by the renderer.
 
+RF-07 mesh upload consumes `MeshResource` only after the versioned resource schema has been
+validated by `duct_resource`. It reads explicit vertex stream bytes, index layout, submesh ranges,
+and bounds from the resource schema; it does not define the `.ductmesh` schema, guess a vertex
+stride, choose fallback formats, evaluate selected pipeline/backend capability, or own GPU
+residency/retirement policy.
+
 The broader GPU resource lifecycle design remains in
 [`03b-gpu-resource-bridge.md`](03b-gpu-resource-bridge.md). This node exists so
 ArchMap can model the current `duct_gpu_upload` target without forcing the lower

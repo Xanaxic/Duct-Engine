@@ -21,11 +21,13 @@ namespace duct::gpu_upload {
 GpuMeshBuffers::GpuMeshBuffers(GpuMeshBuffers&& other) noexcept
     : vertexBuffer(other.vertexBuffer), indexBuffer(other.indexBuffer),
       vertexCount(other.vertexCount), indexCount(other.indexCount),
-      subMeshes(std::move(other.subMeshes)), boundingBox(other.boundingBox) {
+      residentByteSize(other.residentByteSize), subMeshes(std::move(other.subMeshes)),
+      boundingBox(other.boundingBox) {
     other.vertexBuffer.Reset();
     other.indexBuffer.Reset();
     other.vertexCount = 0;
     other.indexCount = 0;
+    other.residentByteSize = 0;
     other.subMeshes.clear();
     other.boundingBox = duct::math::AABB{};
 }
@@ -49,6 +51,7 @@ void DestroyMeshBuffers(duct::rhi::RHIDevice& device, GpuMeshBuffers& buffers) n
     buffers.indexBuffer.Reset();
     buffers.vertexCount = 0;
     buffers.indexCount = 0;
+    buffers.residentByteSize = 0;
     buffers.subMeshes.clear();
     buffers.boundingBox = duct::math::AABB{};
 }
@@ -59,12 +62,10 @@ void DestroyMeshBuffers(duct::rhi::RHIDevice& device, GpuMeshBuffers& buffers) n
 
 [[nodiscard]] auto ValidateMeshForUpload(const duct::resource::MeshResource& mesh)
     -> duct::Result<void> {
-    using duct::resource::MeshVertexFormat;
-
-    // 1. Format must be StaticPbr (v0 only)
-    if (mesh.GetFormat() != MeshVertexFormat::StaticPbr) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "MeshUpload: unsupported vertex format");
+    auto schemaValidation = duct::resource::ValidateMeshAsset(mesh);
+    if (schemaValidation.IsErr()) {
+        return duct::Result<void>::Err(schemaValidation.GetError(),
+                                       "MeshUpload: " + std::string(schemaValidation.GetMessage()));
     }
 
     auto vertices = mesh.GetVertices();
@@ -103,15 +104,6 @@ void DestroyMeshBuffers(duct::rhi::RHIDevice& device, GpuMeshBuffers& buffers) n
     if (indices.size() % 3 != 0) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "MeshUpload: index count not divisible by 3");
-    }
-
-    // 6. sizeof(StaticMeshVertex) == 48 — static_assert in mesh_resource.h; no runtime check
-
-    // 7. Checked multiplication for byte sizes (no wrap)
-    constexpr std::uint64_t kVertexStride = sizeof(duct::resource::StaticMeshVertex);
-    if (vertexCount > (std::numeric_limits<std::uint64_t>::max)() / kVertexStride) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "MeshUpload: vertex byte size overflow");
     }
 
     const auto indexCount = static_cast<std::uint64_t>(indices.size());
@@ -160,7 +152,7 @@ void DestroyMeshBuffers(duct::rhi::RHIDevice& device, GpuMeshBuffers& buffers) n
     // 2. Get data spans
     auto vertices = mesh.GetVertices();
     auto indices = mesh.GetIndices();
-    auto vertexBytes = std::as_bytes(vertices);
+    auto vertexBytes = mesh.GetStaticVertexBytes();
     auto indexBytes = std::as_bytes(indices);
 
     // 3-4. Create GPU-only vertex buffer
@@ -229,6 +221,7 @@ void DestroyMeshBuffers(duct::rhi::RHIDevice& device, GpuMeshBuffers& buffers) n
     result.indexBuffer = ib;
     result.vertexCount = mesh.GetVertexCount();
     result.indexCount = mesh.GetIndexCount();
+    result.residentByteSize = vertexBytes.size() + indexBytes.size();
     result.subMeshes = std::move(subMeshes);
     result.boundingBox = mesh.GetBoundingBox();
 

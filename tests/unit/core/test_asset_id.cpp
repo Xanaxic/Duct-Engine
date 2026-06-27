@@ -97,10 +97,10 @@ TEST(AssetId, ArtifactIdDerivationGoldenAndSensitivity) {
         .importerProfile = "gltf-default-v1",
         .subassetKey = "",
         .platform = "pc",
-        .format = "ductmesh.v1",
+        .format = "ductmesh.v2",
     });
 
-    EXPECT_TRUE(duct::core::FormatGuid(artifactId) == "8e9feac2-12c7-8c5b-ae95-ca4816793ac1");
+    EXPECT_TRUE(duct::core::FormatGuid(artifactId) == "f3394ccc-6069-8e34-b7f4-54c3ca3d2e86");
     const std::string text = duct::core::FormatGuid(artifactId);
     EXPECT_TRUE(text[14] == '8');
     EXPECT_TRUE(text[19] == '8' || text[19] == '9' || text[19] == 'a' || text[19] == 'b');
@@ -110,7 +110,7 @@ TEST(AssetId, ArtifactIdDerivationGoldenAndSensitivity) {
         .importerProfile = "custom",
         .subassetKey = "",
         .platform = "pc",
-        .format = "ductmesh.v1",
+        .format = "ductmesh.v2",
     });
     const auto changedSource = duct::core::DeriveArtifactId(duct::core::ArtifactIdentityInput{
         .assetId = assetId,
@@ -118,7 +118,7 @@ TEST(AssetId, ArtifactIdDerivationGoldenAndSensitivity) {
         .importerProfile = "gltf-default-v1",
         .subassetKey = "",
         .platform = "pc",
-        .format = "ductmesh.v1",
+        .format = "ductmesh.v2",
     });
 
     EXPECT_TRUE(changedProfile != artifactId);

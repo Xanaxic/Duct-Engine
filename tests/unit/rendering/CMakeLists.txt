@@ -192,6 +192,35 @@ set_tests_properties(duct_test_shader PROPERTIES
     LABELS "unit;shader;material"
 )
 
+duct_add_gtest(duct_test_geometry
+    SOURCES test_geometry_asset.cpp
+    LIBS
+        duct_core
+        duct_resource
+        duct_render_assets
+    LABELS "unit;geometry"
+)
+add_test(NAME duct_test_geometry
+    COMMAND $<TARGET_FILE:duct_test_geometry>
+)
+set_tests_properties(duct_test_geometry PROPERTIES
+    LABELS "unit;geometry"
+)
+
+duct_add_gtest(duct_test_geometry_golden
+    SOURCES test_geometry_golden.cpp
+    LIBS
+        duct_core
+        duct_resource
+    LABELS "unit;gpu;geometry;golden"
+)
+add_test(NAME duct_test_geometry_golden
+    COMMAND $<TARGET_FILE:duct_test_geometry_golden>
+)
+set_tests_properties(duct_test_geometry_golden PROPERTIES
+    LABELS "unit;gpu;geometry;golden"
+)
+
 duct_add_gtest(duct_test_render_runtime
     SOURCES test_render_runtime.cpp
     LIBS
@@ -253,6 +282,15 @@ duct_add_gtest(duct_test_gpu_mesh_upload
         duct_gpu_bridge
         duct_gpu_upload
     LABELS unit
+)
+add_custom_target(duct_test_gpu_upload
+    DEPENDS duct_test_gpu_mesh_upload
+)
+add_test(NAME duct_test_gpu_upload
+    COMMAND $<TARGET_FILE:duct_test_gpu_mesh_upload>
+)
+set_tests_properties(duct_test_gpu_upload PROPERTIES
+    LABELS "unit;gpu-upload"
 )
 
 duct_add_gtest(duct_test_rhi_indexed_draw

@@ -90,6 +90,11 @@ Vulkan-forward 路径的可迁移实现细节。draw/dispatch command 生成属�
 pipeline 内部结果，GPU residency/cache owner 必须迁到 GPU upload/residency/render asset 边界。
 `SceneRenderer` 不拥有 descriptor lifetime policy、residency/cache policy 或 RF-10 resource eviction
 决策。
+RF-07 boundary：`.ductmesh` stream/index/submesh/LOD/schema validation 属于 Resource /
+Render Assets；Forward traditional backend 在 setup/consumption path 显式调用 geometry
+compatibility validation，并对 skinning、morph/deformer、meshlet execution 返回 unsupported
+diagnostic。`GpuMeshCache` 只缓存 `UploadMeshBuffers()` 产生的 GPU buffer container，不再计算
+mesh schema byte size、维护 mesh budget policy 或定义 geometry residency contract。
 
 当前产品 scene rendering 由 `render_runtime::RenderRuntimeInstance` 组装
 `render_pipeline_forward::ForwardRenderPipelineInstance`。该 forward pipeline 通过

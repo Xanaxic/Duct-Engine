@@ -1,5 +1,5 @@
-#include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/artifact_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "material_asset_output.h"
@@ -50,10 +50,10 @@ struct FinalizeState {
 };
 
 void PrintUsage() {
-    std::printf(
-        "Usage: duct_asset_importer --input <path> --output <path> --asset-db <path> [--force] [--importer-profile <name>]\n");
-    std::printf(
-        "       duct_asset_importer -i <path> -o <path> --asset-db <path> [-f] [--importer-profile <name>]\n");
+    std::printf("Usage: duct_asset_importer --input <path> --output <path> --asset-db <path> "
+                "[--force] [--importer-profile <name>]\n");
+    std::printf("       duct_asset_importer -i <path> -o <path> --asset-db <path> [-f] "
+                "[--importer-profile <name>]\n");
     std::printf("\n");
     std::printf("Supported input formats: .gltf, .glb\n");
     std::printf("Output format: .ductmesh (with .ducttexture / .ductmaterial sidecars)\n");
@@ -116,24 +116,21 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::FileNotFound,
-                                                         "Source file not found: " +
-                                                             path.string());
+                                                         "Source file not found: " + path.string());
     }
 
     const auto size = file.tellg();
     if (size < 0) {
-        return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
-                                                         "Failed to read source file size: " +
-                                                             path.string());
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::InvalidData, "Failed to read source file size: " + path.string());
     }
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
     file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), size);
     if (!file.good() && !file.eof()) {
-        return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
-                                                         "Failed to read source file bytes: " +
-                                                             path.string());
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::InvalidData, "Failed to read source file bytes: " + path.string());
     }
     return duct::Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
@@ -585,7 +582,7 @@ auto main(int argc, char* argv[]) -> int {
     auto meshBytes = std::move(meshWriteResult).Unwrap();
     auto meshArtifactResult = assetDatabase.RecordArtifact(
         meshAssetId, sourceContentHash, importerProfile,
-        std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v1", outputPath);
+        std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v2", outputPath);
     if (meshArtifactResult.IsErr()) {
         std::fprintf(stderr, "Error assigning mesh ArtifactId [%s]: %s\n",
                      ErrorCodeName(meshArtifactResult.GetError()),

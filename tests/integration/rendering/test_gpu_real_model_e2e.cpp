@@ -1281,7 +1281,7 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     }};
     duct::rhi::VertexBufferLayoutDesc vertexLayout{
         .binding = 0,
-        .stride = duct::resource::MeshResource::GetVertexStride(),
+        .stride = static_cast<std::uint32_t>(sizeof(duct::resource::StaticMeshVertex)),
         .attributes = std::span<const duct::rhi::VertexAttributeDesc>(attrs),
     };
 
@@ -2293,7 +2293,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto meshArtifactResult = assetDatabase.RecordArtifact(
         meshAssetId, sourceContentHash, std::string(duct::asset_importer::kDefaultImporterProfile),
-        std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v1", meshOutputPath);
+        std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v2", meshOutputPath);
     ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetMessage();
     const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
 

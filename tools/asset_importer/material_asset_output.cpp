@@ -87,7 +87,7 @@ constexpr std::array kTextureRoles{
     -> Result<std::string_view> {
     switch (kind) {
     case duct::resource::ManifestAssetKind::Mesh:
-        return Result<std::string_view>::Ok("ductmesh.v1");
+        return Result<std::string_view>::Ok("ductmesh.v2");
     case duct::resource::ManifestAssetKind::Material:
         return Result<std::string_view>::Ok("ductmaterial.v3");
     case duct::resource::ManifestAssetKind::AlbedoTexture:
@@ -244,8 +244,8 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
     -> Result<duct::core::Sha256Digest> {
     auto encodingNameResult = EmbeddedTextureEncodingName(texture.encoding);
     if (encodingNameResult.IsErr()) {
-        return Result<duct::core::Sha256Digest>::Err(
-            encodingNameResult.GetError(), std::string(encodingNameResult.GetMessage()));
+        return Result<duct::core::Sha256Digest>::Err(encodingNameResult.GetError(),
+                                                     std::string(encodingNameResult.GetMessage()));
     }
 
     std::vector<std::byte> payload;
@@ -317,8 +317,8 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
         ResolvedTextureSource source;
         auto embeddedHashResult = HashEmbeddedTextureSource(*embedded);
         if (embeddedHashResult.IsErr()) {
-            return Result<ResolvedTextureSource>::Err(
-                embeddedHashResult.GetError(), std::string(embeddedHashResult.GetMessage()));
+            return Result<ResolvedTextureSource>::Err(embeddedHashResult.GetError(),
+                                                      std::string(embeddedHashResult.GetMessage()));
         }
 
         source.decoded = std::move(decodeResult).Unwrap();
@@ -439,13 +439,13 @@ auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uin
     auto stem = meshOutputPath.stem().string(); // e.g., "model" from "model.ductmesh"
     auto parent = meshOutputPath.parent_path();
     if (kind == "material") {
-        return Result<std::filesystem::path>::Ok(parent / (stem + "_" + std::to_string(slot) +
-                                                           ".ductmaterial"));
+        return Result<std::filesystem::path>::Ok(
+            parent / (stem + "_" + std::to_string(slot) + ".ductmaterial"));
     }
     if (const auto* role = FindTextureRole(kind); role != nullptr) {
-        return Result<std::filesystem::path>::Ok(
-            parent / (stem + "_" + std::to_string(slot) + "_" +
-                      std::string(role->filenameSuffix) + ".ducttexture"));
+        return Result<std::filesystem::path>::Ok(parent / (stem + "_" + std::to_string(slot) + "_" +
+                                                           std::string(role->filenameSuffix) +
+                                                           ".ducttexture"));
     }
     return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
                                               "Unsupported sidecar kind: " + std::string(kind));
@@ -530,12 +530,10 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
             }
 
             auto texBytes = std::move(writeResult).Unwrap();
-            auto texArtifactResult =
-                assetDatabase.RecordArtifact(textureAssetId, source.sourceContentHash,
-                                             std::string(importerProfile),
-                                             std::string(kImporterPlatform),
-                                             std::string(textureFormatResult.Unwrap()),
-                                             texOutputPath);
+            auto texArtifactResult = assetDatabase.RecordArtifact(
+                textureAssetId, source.sourceContentHash, std::string(importerProfile),
+                std::string(kImporterPlatform), std::string(textureFormatResult.Unwrap()),
+                texOutputPath);
             if (texArtifactResult.IsErr()) {
                 return Result<SidecarOutputResult>::Err(
                     texArtifactResult.GetError(), std::string(texArtifactResult.GetMessage()));
@@ -584,8 +582,8 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
         auto matAssetId = materialIdResult.Unwrap();
         auto materialFormatResult = ArtifactFormatName(duct::resource::ManifestAssetKind::Material);
         if (materialFormatResult.IsErr()) {
-            return Result<SidecarOutputResult>::Err(
-                materialFormatResult.GetError(), std::string(materialFormatResult.GetMessage()));
+            return Result<SidecarOutputResult>::Err(materialFormatResult.GetError(),
+                                                    std::string(materialFormatResult.GetMessage()));
         }
         auto matArtifactResult = assetDatabase.RecordArtifact(
             matAssetId, sourceContentHash, std::string(importerProfile),
