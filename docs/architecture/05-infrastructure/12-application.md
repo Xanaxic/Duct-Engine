@@ -150,6 +150,12 @@ and injects it as `RenderPathFrameContext::renderFrameResource`; editor/runtime 
 abort the render-core lifecycle before the RHI frame is aborted; token/frame-resource state must not
 survive a failed frame.
 
+RF-03 keeps that seam in `game_loop` but makes the injected frame identity mandatory for current-frame
+swapchain imports. Render paths must declare imported swapchain/viewport/offscreen resources with
+ownership, extent, output kind/policy, and frame serial/slot where relevant before a pass can access
+them. The application adapter may bind real RHI frame resources after `BeginFrame()`, but it must not
+grow into a renderer abstraction or expose long-lived owner state to pass callbacks.
+
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
 
 `ScenePreviewRenderPath::Create` is RF-02 migration-only. Runtime `"scene"` no longer creates it
@@ -496,6 +502,8 @@ is available as an Application-owned service, but only opt-in renderer culling c
 - Current frame rendering errors are logged and usually abort only the current frame:
   - `BeginFrame()` failure skips rendering for the frame.
   - Render path `Tick()` or FrameGraph build/compile/execute failure aborts the frame.
+  - FrameGraph compile also rejects undeclared access, missing imported ownership/extent, invalid
+    output policy, and stale represented output serial/extent instead of falling back to raw RHI state.
   - Command list begin/end failure aborts the frame.
   - `SubmitAndPresent()` failure logs warning and continues to the next frame.
 

@@ -21,6 +21,13 @@ namespace duct::frame_graph {
 struct ExecuteContext {
     rhi::RHIDevice& device;
     rhi::RHICommandList& commandList;
+    const FrameGraphCompilePlan& plan;
+    const FrameGraphPassRecord& pass;
+
+    [[nodiscard]] auto ResolveTexture(ResourceHandle resource, FrameAccessIntent intent) const
+        -> Result<rhi::TextureHandle>;
+    [[nodiscard]] auto ResolveBuffer(ResourceHandle resource, FrameAccessIntent intent) const
+        -> Result<rhi::BufferHandle>;
 };
 
 // Pass execute callback — receives the execution context.
@@ -33,19 +40,27 @@ class FrameGraphBuilder {
     // Create a transient texture declaration. C2 validates the descriptor and lifetime metadata;
     // physical allocation remains future FrameGraph/GPU allocator work.
     auto CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle;
+    auto CreateBuffer(const FrameGraphBufferDesc& desc) -> ResourceHandle;
 
     // Import the swapchain backbuffer as an external resource.
     auto ImportBackbuffer(const char* name) -> ResourceHandle;
+    auto ImportBackbuffer(const char* name, const FrameGraphTextureDesc& desc) -> ResourceHandle;
 
     // Import an externally owned texture so the compile plan can see persistent RHI resources.
     auto ImportTexture(const char* name, rhi::TextureHandle texture,
                        const FrameGraphTextureDesc& desc) -> ResourceHandle;
+    auto ImportBuffer(const char* name, rhi::BufferHandle buffer, const FrameGraphBufferDesc& desc)
+        -> ResourceHandle;
 
     // Declare that a pass reads from a resource in the given state.
     [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state) -> Result<void>;
+    [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state,
+                            FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
 
     // Declare that a pass writes to a resource in the given state.
     [[nodiscard]] auto Write(ResourceHandle resource, rhi::ResourceState state) -> Result<void>;
+    [[nodiscard]] auto Write(ResourceHandle resource, rhi::ResourceState state,
+                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
 
     // Set the color attachment for the current pass.
     [[nodiscard]] auto SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
@@ -61,7 +76,9 @@ class FrameGraphBuilder {
         FrameGraphResourceKind kind = FrameGraphResourceKind::TransientTexture;
         std::string name;
         FrameGraphTextureDesc desc{};
+        FrameGraphBufferDesc bufferDesc{};
         rhi::TextureHandle texture{};
+        rhi::BufferHandle buffer{};
     };
 
     struct PassDeclaration {
@@ -83,6 +100,8 @@ class FrameGraphBuilder {
         return mutationGeneration_;
     }
     [[nodiscard]] auto IsResourceDeclared(ResourceHandle resource) const noexcept -> bool;
+    [[nodiscard]] auto FindResourceDeclarationFor(ResourceHandle resource) const noexcept
+        -> const ResourceDeclaration*;
     void Reset();
 
   private:
@@ -92,7 +111,8 @@ class FrameGraphBuilder {
     [[nodiscard]] auto ValidateResourceHandle(ResourceHandle resource, const char* accessKind) const
         -> Result<void>;
     [[nodiscard]] auto ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
-                                      const char* accessKind) const -> Result<void>;
+                                      const char* accessKind, FrameAccessStage stage,
+                                      FrameQueueIntent queue) const -> Result<void>;
     [[nodiscard]] auto ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle resource,
                                               const char* accessKind) const -> Result<void>;
     void Touch() noexcept { ++mutationGeneration_; }

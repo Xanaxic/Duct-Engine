@@ -589,13 +589,25 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
     }
 
     auto& builder = context.frameGraph.GetBuilder();
-    const auto backbuffer = builder.ImportBackbuffer("swapchain");
     if (!context.renderFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "ProjectLauncher requires RF-02 migration frame resource context for UI descriptors");
     }
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
+    const auto backbuffer = builder.ImportBackbuffer(
+        "swapchain", frame_graph::FrameGraphTextureDesc{
+                         .width = impl_->setupDesc.outputSet.outputs[0].extent.width,
+                         .height = impl_->setupDesc.outputSet.outputs[0].extent.height,
+                         .format = impl_->setupDesc.outputSet.outputs[0].format,
+                         .debugName = "project_launcher.swapchain",
+                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
+                         .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
+                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
+                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
+                         .frameSerial = context.renderFrameResource->frameSerial,
+                         .frameSlot = context.renderFrameResource->frameSlot,
+                     });
 
     auto pass = builder.BeginPass(
         "project_launcher_swapchain", frame_graph::PassType::Graphics,

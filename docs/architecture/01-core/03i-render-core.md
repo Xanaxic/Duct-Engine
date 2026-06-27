@@ -51,7 +51,7 @@ shader library、material/mesh schema、Forward pipeline、render runtime compos
 | `render_runtime_contract.*` | `RenderFrameKind`、UI composite phase order、snapshot、pacing、owner/back-pressure policies。 |
 | `render_frame_lifecycle.*` | Frame state machine、`FrameToken` lifetime、owner-thread check、slot reuse/back-pressure。 |
 | `render_registry.*` | Plugin-aware descriptor version/domain/module/plugin/lifecycle validation and duplicate rejection。 |
-| `frame_context.*` | RF-03 前置的 frame resource declaration/access placeholder。 |
+| `frame_context.*` | RF-03 frame resource declaration/access gate：按 `FrameGraph` resource handle 声明 state/access/texture 或 buffer view，拒绝未声明或错误 intent 的访问。 |
 | `render_pipeline.h` | `IRenderPipeline`、`RenderPipelineInstance` and begin/extract/build/end contexts。 |
 
 ## 接口
@@ -100,5 +100,5 @@ draw，而不是通过 ImGui/layout side channel 隐式传递尺寸。
 ## 被依赖
 
 - RF-02 scene product path migration。
-- RF-03 FrameGraph/resource lifetime hardening。
+- RF-03 FrameGraph/resource declaration/access and imported-output validation。
 - 后续 render runtime composition、pipeline registry、plugin lifecycle。

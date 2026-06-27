@@ -172,6 +172,21 @@ class RecordingCommandList final : public RHICommandList {
     return desc;
 }
 
+[[nodiscard]] auto MakeImportedImageDesc(const PostProcessImage& image,
+                                         duct::frame_graph::FrameOutputKind outputKind)
+    -> duct::frame_graph::FrameGraphTextureDesc {
+    return duct::frame_graph::FrameGraphTextureDesc{
+        .width = image.width,
+        .height = image.height,
+        .format = image.format,
+        .debugName = "postprocess_test_image",
+        .importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner,
+        .lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent,
+        .outputKind = outputKind,
+        .outputPolicy = duct::frame_graph::FrameOutputPolicy::SameFrame,
+    };
+}
+
 TEST(Postprocess, ValidDescAddsPass) {
     FrameGraph graph;
     auto resources = MakeResources();
@@ -193,20 +208,12 @@ TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.texture = TextureHandle{77, 1};
-    const auto hdrResource = builder.ImportTexture("SceneColor", desc.hdrInput.texture,
-                                                   duct::frame_graph::FrameGraphTextureDesc{
-                                                       .width = desc.hdrInput.width,
-                                                       .height = desc.hdrInput.height,
-                                                       .format = desc.hdrInput.format,
-                                                       .debugName = "SceneColor",
-                                                   });
-    const auto ldrResource = builder.ImportTexture("ViewportColor", desc.ldrOutput.texture,
-                                                   duct::frame_graph::FrameGraphTextureDesc{
-                                                       .width = desc.ldrOutput.width,
-                                                       .height = desc.ldrOutput.height,
-                                                       .format = desc.ldrOutput.format,
-                                                       .debugName = "ViewportColor",
-                                                   });
+    const auto hdrResource = builder.ImportTexture(
+        "SceneColor", desc.hdrInput.texture,
+        MakeImportedImageDesc(desc.hdrInput, duct::frame_graph::FrameOutputKind::Offscreen));
+    const auto ldrResource = builder.ImportTexture(
+        "ViewportColor", desc.ldrOutput.texture,
+        MakeImportedImageDesc(desc.ldrOutput, duct::frame_graph::FrameOutputKind::Viewport));
     desc.hdrInput.resource = hdrResource;
     desc.ldrOutput.resource = ldrResource;
 

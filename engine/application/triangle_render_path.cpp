@@ -253,7 +253,24 @@ auto TriangleRenderPath::Tick(EngineContext&) -> Result<void> {
 
 auto TriangleRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
-    const auto backbuffer = builder.ImportBackbuffer("swapchain");
+    if (!context.renderFrameResource.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "TriangleRenderPath requires frame resource context for swapchain declaration");
+    }
+    const auto backbuffer = builder.ImportBackbuffer(
+        "swapchain", frame_graph::FrameGraphTextureDesc{
+                         .width = impl_->fbWidth,
+                         .height = impl_->fbHeight,
+                         .format = impl_->fbFormat,
+                         .debugName = "triangle.swapchain",
+                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
+                         .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
+                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
+                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
+                         .frameSerial = context.renderFrameResource->frameSerial,
+                         .frameSlot = context.renderFrameResource->frameSlot,
+                     });
     auto passResult = builder.BeginPass(
         "triangle", frame_graph::PassType::Graphics,
         [this](frame_graph::ExecuteContext& ctx) -> Result<void> {

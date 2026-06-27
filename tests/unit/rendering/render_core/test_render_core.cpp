@@ -278,6 +278,73 @@ TEST(RenderCoreFrameContext, RejectsUndeclaredOrUndeclaredWriteResourceAccess) {
     EXPECT_TRUE(context.AccessResource(1, FrameResourceAccess::Write).IsErr());
 }
 
+TEST(RenderCoreFrameContext, ResolvesOnlyDeclaredScopedTextureViews) {
+    FrameContext context;
+    FrameResourceDeclaration declaration;
+    declaration.name = "ViewportColor";
+    declaration.handle = 7;
+    declaration.state = rhi::ResourceState::ShaderRead;
+    declaration.access = FrameResourceAccess::Read;
+    declaration.texture = rhi::TextureHandle{42, 3};
+    declaration.width = 1920;
+    declaration.height = 1080;
+    declaration.format = rhi::Format::R8G8B8A8_UNorm;
+    ASSERT_TRUE(context.DeclareResource(declaration).IsOk());
+
+    auto view = context.ResolveTexture(7, FrameResourceAccess::Read);
+
+    ASSERT_TRUE(view.IsOk()) << view.GetMessage();
+    EXPECT_EQ(view.Unwrap().texture, rhi::TextureHandle(42, 3));
+    EXPECT_EQ(view.Unwrap().width, 1920U);
+    EXPECT_EQ(view.Unwrap().height, 1080U);
+    EXPECT_TRUE(context.ResolveTexture(7, FrameResourceAccess::Write).IsErr());
+    EXPECT_TRUE(context.ResolveTexture(8, FrameResourceAccess::Read).IsErr());
+}
+
+TEST(RenderCoreFrameContext, ResolvesOnlyDeclaredScopedBufferViews) {
+    FrameContext context;
+    FrameResourceDeclaration declaration;
+    declaration.name = "FrameConstants";
+    declaration.handle = 11;
+    declaration.state = rhi::ResourceState::UniformBuffer;
+    declaration.access = FrameResourceAccess::Read;
+    declaration.buffer = rhi::BufferHandle{31, 2};
+    declaration.sizeBytes = 256;
+    declaration.bufferUsage = rhi::BufferUsage::Uniform;
+    declaration.memoryUsage = rhi::MemoryUsage::GpuOnly;
+    ASSERT_TRUE(context.DeclareResource(declaration).IsOk());
+
+    auto view = context.ResolveBuffer(11, FrameResourceAccess::Read);
+
+    ASSERT_TRUE(view.IsOk()) << view.GetMessage();
+    EXPECT_EQ(view.Unwrap().buffer, rhi::BufferHandle(31, 2));
+    EXPECT_EQ(view.Unwrap().sizeBytes, 256U);
+    EXPECT_EQ(view.Unwrap().usage, rhi::BufferUsage::Uniform);
+    EXPECT_TRUE(context.ResolveBuffer(11, FrameResourceAccess::Write).IsErr());
+    EXPECT_TRUE(context.ResolveBuffer(12, FrameResourceAccess::Read).IsErr());
+    EXPECT_TRUE(context.ResolveTexture(11, FrameResourceAccess::Read).IsErr());
+}
+
+TEST(RenderCoreFrameContext, RejectsInvalidBufferDeclarations) {
+    FrameContext context;
+    FrameResourceDeclaration zeroSize;
+    zeroSize.name = "InvalidBuffer";
+    zeroSize.handle = 12;
+    zeroSize.state = rhi::ResourceState::ShaderRead;
+    zeroSize.access = FrameResourceAccess::Read;
+    zeroSize.buffer = rhi::BufferHandle{32, 1};
+    zeroSize.bufferUsage = rhi::BufferUsage::Storage;
+
+    EXPECT_TRUE(context.DeclareResource(zeroSize).IsErr());
+
+    FrameResourceDeclaration missingUsage = zeroSize;
+    missingUsage.handle = 13;
+    missingUsage.sizeBytes = 128;
+    missingUsage.bufferUsage = rhi::BufferUsage::None;
+
+    EXPECT_TRUE(context.DeclareResource(missingUsage).IsErr());
+}
+
 TEST(RenderCoreSnapshot, EditorCompositeOrderAndSnapshotImmutabilityAreExplicit) {
     auto order = BuildFrameParticipantOrder(RenderFrameKind::SceneWithUiComposite);
     ASSERT_TRUE(order.IsOk()) << order.GetMessage();

@@ -544,13 +544,25 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                                  "EditorRenderPath: scene viewport frame graph resource missing");
     }
     auto& builder = context.frameGraph.GetBuilder();
-    const auto backbuffer = builder.ImportBackbuffer("swapchain");
     if (!context.renderFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "EditorRenderPath requires RF-02 migration frame resource context for UI descriptors");
     }
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
+    const auto backbuffer = builder.ImportBackbuffer(
+        "swapchain", frame_graph::FrameGraphTextureDesc{
+                         .width = impl_->setupDesc.outputSet.outputs[1].extent.width,
+                         .height = impl_->setupDesc.outputSet.outputs[1].extent.height,
+                         .format = impl_->setupDesc.outputSet.outputs[1].format,
+                         .debugName = "editor.swapchain",
+                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
+                         .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
+                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
+                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
+                         .frameSerial = context.renderFrameResource->frameSerial,
+                         .frameSlot = context.renderFrameResource->frameSlot,
+                     });
 
     // Add pass 3 — clear the swapchain and record ImGui draw data into it.
     // frameSlot is queried inside the execute callback because that is the
@@ -615,7 +627,10 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
         return passResult;
     }
 
-    auto viewportRead = builder.Read(viewportColorResource, rhi::ResourceState::ShaderRead);
+    auto viewportRead =
+        builder.Read(viewportColorResource, rhi::ResourceState::ShaderRead,
+                     frame_graph::FrameAccessStage::FragmentShader,
+                     frame_graph::FrameQueueIntent::Graphics);
     if (viewportRead.IsErr()) {
         return viewportRead;
     }

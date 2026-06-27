@@ -34,7 +34,7 @@ standards:
 
 | 原则 | 说明 |
 |------|------|
-| **Frame Graph 驱动** | 所有 Pass 声明输入/输出，由 FrameGraph 最终拥有调度、资源状态、barrier、lifetime 和 aliasing |
+| **Frame Graph 驱动** | 所有 Pass 声明输入/输出、access stage/queue intent 和 imported output policy；FrameGraph 最终拥有调度、资源状态、barrier、lifetime 和 aliasing |
 | **Pass 条件执行** | 每个 Pass 可独立开关；未引用 Pass 的剔除由 FrameGraph compiler 负责，当前 v0 尚未完成 |
 | **内存别名化** | FrameGraph 目标能力；当前 v0 不提供自动别名化，post pass 不得私自拥有 aliasing 策略 |
 | **分级质量** | Ultra/High/Medium/Low 四档，每档开关不同的 Pass 并使用不同的内部参数 |
@@ -1264,7 +1264,7 @@ VkImageMemoryBarrier:
   newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
 ```
 
-最终所有 barrier 由 FrameGraph 自动推导，后处理 Pass 只需声明输入/输出，不需要手动管理 barrier。当前 v0 仍受 `03a-rendering-rhi.md` 中 FrameGraph builder-only/顺序执行边界约束。
+最终所有 barrier 由 FrameGraph 自动推导，后处理 Pass 只需声明输入/输出、access stage/queue intent 和 output policy，不需要手动管理 barrier。当前 v0 仍受 `03a-rendering-rhi.md` 中 FrameGraph builder-only/顺序执行边界约束：tonemap 已通过 FrameGraph 声明 HDR read 与 LDR/write attachment，但自动 barrier、aliasing、pass culling 仍属于后续 RF-09 能力。
 
 ---
 

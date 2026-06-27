@@ -169,25 +169,28 @@ auto Run(Application& app) -> Result<void> {
                 continue;
             }
 
-            if (lifecyclePath != nullptr) {
-                auto rhiFrameContext = impl->rhiDevice_->GetFrameResourceContext();
-                if (rhiFrameContext.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory,
-                                  "RHI frame resource context query failed - aborting frame: %s",
-                                  std::string(rhiFrameContext.GetMessage()).c_str());
+            auto rhiFrameContext = impl->rhiDevice_->GetFrameResourceContext();
+            if (rhiFrameContext.IsErr()) {
+                DUCT_LOG_WARN(kLogCategory,
+                              "RHI frame resource context query failed - aborting frame: %s",
+                              std::string(rhiFrameContext.GetMessage()).c_str());
+                if (lifecyclePath != nullptr) {
                     (void)lifecyclePath->AbortRenderFrame(
                         rhiFrameContext.GetError() == ErrorCode::DeviceLost
                             ? render::RenderFrameAbortReason::DeviceLost
                             : render::RenderFrameAbortReason::ValidationFailed);
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
                 }
-                const auto rhiFrame = rhiFrameContext.Unwrap();
-                renderFrameResource = RenderFrameResourceContext{
-                    .frameSlot = rhiFrame.frameSlot,
-                    .framesInFlight = rhiFrame.framesInFlight,
-                    .frameSerial = rhiFrame.frameSerial,
-                };
+                impl->rhiDevice_->AbortFrame();
+                continue;
+            }
+            const auto rhiFrame = rhiFrameContext.Unwrap();
+            renderFrameResource = RenderFrameResourceContext{
+                .frameSlot = rhiFrame.frameSlot,
+                .framesInFlight = rhiFrame.framesInFlight,
+                .frameSerial = rhiFrame.frameSerial,
+            };
+
+            if (lifecyclePath != nullptr) {
                 auto bindFrameResource =
                     lifecyclePath->BindFrameResourceContext(*renderFrameResource);
                 if (bindFrameResource.IsErr()) {

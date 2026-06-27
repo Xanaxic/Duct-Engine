@@ -18,6 +18,31 @@ auto FrameContext::DeclareResource(FrameResourceDeclaration declaration) -> Resu
                                  "FrameContext: duplicate resource declaration '" +
                                      declaration.name + "'");
     }
+    if (declaration.texture.IsValid()) {
+        if (declaration.width == 0 || declaration.height == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "FrameContext: texture resource extent must be non-zero");
+        }
+        if (declaration.format == rhi::Format::Undefined) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "FrameContext: texture resource format must be defined");
+        }
+    }
+    if (declaration.buffer.IsValid()) {
+        if (declaration.sizeBytes == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "FrameContext: buffer resource size must be non-zero");
+        }
+        if (declaration.bufferUsage == rhi::BufferUsage::None) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "FrameContext: buffer resource usage must be declared");
+        }
+    }
+    if (declaration.texture.IsValid() && declaration.buffer.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameContext: resource declaration cannot be both texture and "
+                                 "buffer");
+    }
     declarations_.emplace(declaration.handle, std::move(declaration));
     return Result<void>::Ok();
 }
@@ -36,6 +61,52 @@ auto FrameContext::AccessResource(frame_graph::ResourceHandle handle,
                                      declaration.name + "'");
     }
     return Result<void>::Ok();
+}
+
+auto FrameContext::ResolveTexture(frame_graph::ResourceHandle handle,
+                                  FrameResourceAccess access) const -> Result<FrameTextureView> {
+    auto accessResult = AccessResource(handle, access);
+    if (accessResult.IsErr()) {
+        return Result<FrameTextureView>::Err(accessResult.GetError(),
+                                             std::string(accessResult.GetMessage()));
+    }
+    const auto it = declarations_.find(handle);
+    const FrameResourceDeclaration& declaration = it->second;
+    if (!declaration.texture.IsValid()) {
+        return Result<FrameTextureView>::Err(ErrorCode::InvalidData,
+                                             "FrameContext: declared resource '" +
+                                                 declaration.name + "' is not a texture view");
+    }
+    return Result<FrameTextureView>::Ok(FrameTextureView{
+        .resource = handle,
+        .texture = declaration.texture,
+        .width = declaration.width,
+        .height = declaration.height,
+        .format = declaration.format,
+    });
+}
+
+auto FrameContext::ResolveBuffer(frame_graph::ResourceHandle handle,
+                                 FrameResourceAccess access) const -> Result<FrameBufferView> {
+    auto accessResult = AccessResource(handle, access);
+    if (accessResult.IsErr()) {
+        return Result<FrameBufferView>::Err(accessResult.GetError(),
+                                            std::string(accessResult.GetMessage()));
+    }
+    const auto it = declarations_.find(handle);
+    const FrameResourceDeclaration& declaration = it->second;
+    if (!declaration.buffer.IsValid()) {
+        return Result<FrameBufferView>::Err(ErrorCode::InvalidData,
+                                            "FrameContext: declared resource '" + declaration.name +
+                                                "' is not a buffer view");
+    }
+    return Result<FrameBufferView>::Ok(FrameBufferView{
+        .resource = handle,
+        .buffer = declaration.buffer,
+        .sizeBytes = declaration.sizeBytes,
+        .usage = declaration.bufferUsage,
+        .memoryUsage = declaration.memoryUsage,
+    });
 }
 
 } // namespace duct::render

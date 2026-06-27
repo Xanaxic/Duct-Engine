@@ -1235,31 +1235,64 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
 
 auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
-    impl_->sceneColorResource = builder.ImportTexture("SceneColor", impl_->sceneColor,
-                                                      frame_graph::FrameGraphTextureDesc{
-                                                          .width = impl_->sceneColorWidth,
-                                                          .height = impl_->sceneColorHeight,
-                                                          .format = kSceneColorFormat,
-                                                          .debugName = "SceneColor",
-                                                      });
-    impl_->sceneDepthResource = builder.ImportTexture("SceneDepth", impl_->sceneDepth,
-                                                      frame_graph::FrameGraphTextureDesc{
-                                                          .width = impl_->sceneDepthWidth,
-                                                          .height = impl_->sceneDepthHeight,
-                                                          .format = impl_->sceneDepthFormat,
-                                                          .debugName = "SceneDepth",
-                                                      });
+    const auto frameSerial =
+        context.renderFrameResource.has_value() ? context.renderFrameResource->frameSerial : 0U;
+    const auto frameSlot = context.renderFrameResource.has_value()
+                               ? context.renderFrameResource->frameSlot
+                               : frame_graph::kInvalidFrameSlot;
+    impl_->sceneColorResource = builder.ImportTexture(
+        "SceneColor", impl_->sceneColor,
+        frame_graph::FrameGraphTextureDesc{
+            .width = impl_->sceneColorWidth,
+            .height = impl_->sceneColorHeight,
+            .format = kSceneColorFormat,
+            .debugName = "SceneColor",
+            .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+            .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+            .outputKind = frame_graph::FrameOutputKind::Offscreen,
+            .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
+            .frameSerial = frameSerial,
+            .frameSlot = frameSlot,
+        });
+    impl_->sceneDepthResource = builder.ImportTexture(
+        "SceneDepth", impl_->sceneDepth,
+        frame_graph::FrameGraphTextureDesc{
+            .width = impl_->sceneDepthWidth,
+            .height = impl_->sceneDepthHeight,
+            .format = impl_->sceneDepthFormat,
+            .debugName = "SceneDepth",
+            .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+            .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+            .outputKind = frame_graph::FrameOutputKind::Offscreen,
+            .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
+            .frameSerial = frameSerial,
+            .frameSlot = frameSlot,
+        });
     impl_->viewportColorResource = frame_graph::kInvalidResourceHandle;
 
     auto scenePassResult = builder.BeginPass(
         "scene_color", frame_graph::PassType::Graphics,
         [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+            auto sceneColor =
+                ctx.ResolveTexture(impl_->sceneColorResource, frame_graph::FrameAccessIntent::Write);
+            if (sceneColor.IsErr()) {
+                return Result<void>::Err(sceneColor.GetError(),
+                                         "Scene preview SceneColor resolve failed: " +
+                                             std::string(sceneColor.GetMessage()));
+            }
+            auto sceneDepth =
+                ctx.ResolveTexture(impl_->sceneDepthResource, frame_graph::FrameAccessIntent::Write);
+            if (sceneDepth.IsErr()) {
+                return Result<void>::Err(sceneDepth.GetError(),
+                                         "Scene preview SceneDepth resolve failed: " +
+                                             std::string(sceneDepth.GetMessage()));
+            }
             const auto renderWidth = impl_->sceneColorWidth;
             const auto renderHeight = impl_->sceneColorHeight;
 
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
-            renderingInfo.colorAttachment.target.texture = impl_->sceneColor;
+            renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
             renderingInfo.colorAttachment.format = kSceneColorFormat;
             renderingInfo.colorAttachment.clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::ShaderRead;
@@ -1267,7 +1300,7 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             renderingInfo.renderHeight = renderHeight;
             renderingInfo.hasDepth = true;
             renderingInfo.depthAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
-            renderingInfo.depthAttachment.target.texture = impl_->sceneDepth;
+            renderingInfo.depthAttachment.target.texture = sceneDepth.Unwrap();
             renderingInfo.depthAttachment.format = impl_->sceneDepthFormat;
             renderingInfo.depthAttachment.clearDepth = 1.0F;
             renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
@@ -1382,14 +1415,20 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
         .format = kSceneColorFormat,
     };
     if (impl_->output == SceneViewportOutput::ViewportTexture) {
-        impl_->viewportColorResource =
-            builder.ImportTexture("ViewportColor", impl_->viewportColor,
-                                  frame_graph::FrameGraphTextureDesc{
-                                      .width = impl_->viewportColorWidth,
-                                      .height = impl_->viewportColorHeight,
-                                      .format = kViewportColorFormat,
-                                      .debugName = "ViewportColor",
-                                  });
+        impl_->viewportColorResource = builder.ImportTexture(
+            "ViewportColor", impl_->viewportColor,
+            frame_graph::FrameGraphTextureDesc{
+                .width = impl_->viewportColorWidth,
+                .height = impl_->viewportColorHeight,
+                .format = kViewportColorFormat,
+                .debugName = "ViewportColor",
+                .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+                .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+                .outputKind = frame_graph::FrameOutputKind::Viewport,
+                .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
+                .frameSerial = frameSerial,
+                .frameSlot = frameSlot,
+            });
         tonemapDesc.ldrOutput = postprocess::PostProcessImage{
             .texture = impl_->viewportColor,
             .resource = impl_->viewportColorResource,
@@ -1399,7 +1438,20 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
         };
     } else {
         tonemapDesc.ldrOutput = postprocess::PostProcessImage{
-            .resource = builder.ImportBackbuffer("swapchain"),
+            .resource = builder.ImportBackbuffer(
+                "swapchain",
+                frame_graph::FrameGraphTextureDesc{
+                    .width = impl_->fbWidth,
+                    .height = impl_->fbHeight,
+                    .format = impl_->fbFormat,
+                    .debugName = "swapchain",
+                    .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
+                    .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
+                    .outputKind = frame_graph::FrameOutputKind::Swapchain,
+                    .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
+                    .frameSerial = frameSerial,
+                    .frameSlot = frameSlot,
+                }),
             .width = impl_->fbWidth,
             .height = impl_->fbHeight,
             .format = impl_->fbFormat,

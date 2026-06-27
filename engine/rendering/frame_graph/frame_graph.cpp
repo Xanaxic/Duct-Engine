@@ -22,6 +22,87 @@ namespace {
 
 } // namespace
 
+auto ExecuteContext::ResolveTexture(ResourceHandle resource, FrameAccessIntent intent) const
+    -> Result<rhi::TextureHandle> {
+    bool declaredForPass = false;
+    for (const auto& use : pass.uses) {
+        if (use.resource != resource) {
+            continue;
+        }
+        if (use.intent == intent) {
+            declaredForPass = true;
+            break;
+        }
+    }
+    if (!declaredForPass) {
+        return Result<rhi::TextureHandle>::Err(ErrorCode::InvalidData,
+                                               "FrameGraph ExecuteContext: pass '" + pass.name +
+                                                   "' attempted undeclared resource access " +
+                                                   std::to_string(resource));
+    }
+    for (const auto& record : plan.resources) {
+        if (record.handle != resource) {
+            continue;
+        }
+        if (record.kind == FrameGraphResourceKind::ImportedBackbuffer) {
+            return Result<rhi::TextureHandle>::Err(
+                ErrorCode::InvalidData,
+                "FrameGraph ExecuteContext: swapchain resource has no persistent texture handle");
+        }
+        if (!record.texture.IsValid()) {
+            return Result<rhi::TextureHandle>::Err(ErrorCode::InvalidData,
+                                                   "FrameGraph ExecuteContext: resource " +
+                                                       std::to_string(resource) +
+                                                       " has no valid imported texture");
+        }
+        return Result<rhi::TextureHandle>::Ok(record.texture);
+    }
+    return Result<rhi::TextureHandle>::Err(
+        ErrorCode::InvalidData, "FrameGraph ExecuteContext: resource " + std::to_string(resource) +
+                                    " is not in the compile plan");
+}
+
+auto ExecuteContext::ResolveBuffer(ResourceHandle resource, FrameAccessIntent intent) const
+    -> Result<rhi::BufferHandle> {
+    bool declaredForPass = false;
+    for (const auto& use : pass.uses) {
+        if (use.resource != resource) {
+            continue;
+        }
+        if (use.intent == intent) {
+            declaredForPass = true;
+            break;
+        }
+    }
+    if (!declaredForPass) {
+        return Result<rhi::BufferHandle>::Err(ErrorCode::InvalidData,
+                                              "FrameGraph ExecuteContext: pass '" + pass.name +
+                                                  "' attempted undeclared buffer access " +
+                                                  std::to_string(resource));
+    }
+    for (const auto& record : plan.resources) {
+        if (record.handle != resource) {
+            continue;
+        }
+        if (record.kind != FrameGraphResourceKind::ImportedBuffer &&
+            record.kind != FrameGraphResourceKind::TransientBuffer) {
+            return Result<rhi::BufferHandle>::Err(
+                ErrorCode::InvalidData, "FrameGraph ExecuteContext: resource " +
+                                            std::to_string(resource) + " is not a buffer");
+        }
+        if (!record.buffer.IsValid()) {
+            return Result<rhi::BufferHandle>::Err(ErrorCode::InvalidData,
+                                                  "FrameGraph ExecuteContext: resource " +
+                                                      std::to_string(resource) +
+                                                      " has no valid imported buffer");
+        }
+        return Result<rhi::BufferHandle>::Ok(record.buffer);
+    }
+    return Result<rhi::BufferHandle>::Err(
+        ErrorCode::InvalidData, "FrameGraph ExecuteContext: resource " + std::to_string(resource) +
+                                    " is not in the compile plan");
+}
+
 // ── FrameGraphBuilder ─────────────────────────────────────────────
 
 auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle {
@@ -36,9 +117,49 @@ auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Reso
     return handle;
 }
 
+auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> ResourceHandle {
+    const auto handle = NextResourceHandle();
+    resources_.push_back(ResourceDeclaration{
+        .handle = handle,
+        .kind = FrameGraphResourceKind::TransientBuffer,
+        .name = desc.debugName ? desc.debugName : "",
+        .bufferDesc = desc,
+    });
+    Touch();
+    return handle;
+}
+
 auto FrameGraphBuilder::ImportBackbuffer(const char* name) -> ResourceHandle {
+    FrameGraphTextureDesc desc;
+    desc.debugName = name;
+    desc.outputKind = FrameOutputKind::Swapchain;
+    desc.outputPolicy = FrameOutputPolicy::DirectPresent;
+    desc.lifetime = FrameResourceLifetime::ImportedCurrentFrame;
+    desc.importedOwnership = ImportedResourceOwnership::Unknown;
+    return ImportBackbuffer(name, desc);
+}
+
+auto FrameGraphBuilder::ImportBackbuffer(const char* name, const FrameGraphTextureDesc& desc)
+    -> ResourceHandle {
     backbufferName_ = name ? name : "";
     backbufferHandle_ = 0;
+    auto existing = FindResourceDeclaration(backbufferHandle_);
+    if (existing == nullptr) {
+        resources_.push_back(ResourceDeclaration{
+            .handle = backbufferHandle_,
+            .kind = FrameGraphResourceKind::ImportedBackbuffer,
+            .name = backbufferName_,
+            .desc = desc,
+        });
+    } else {
+        for (auto& resource : resources_) {
+            if (resource.handle == backbufferHandle_) {
+                resource.name = backbufferName_;
+                resource.desc = desc;
+                break;
+            }
+        }
+    }
     Touch();
     return backbufferHandle_;
 }
@@ -57,8 +178,27 @@ auto FrameGraphBuilder::ImportTexture(const char* name, rhi::TextureHandle textu
     return handle;
 }
 
+auto FrameGraphBuilder::ImportBuffer(const char* name, rhi::BufferHandle buffer,
+                                     const FrameGraphBufferDesc& desc) -> ResourceHandle {
+    const auto handle = NextResourceHandle();
+    resources_.push_back(ResourceDeclaration{
+        .handle = handle,
+        .kind = FrameGraphResourceKind::ImportedBuffer,
+        .name = name ? name : "",
+        .bufferDesc = desc,
+        .buffer = buffer,
+    });
+    Touch();
+    return handle;
+}
+
 auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state) -> Result<void> {
-    auto validation = ValidateAccess(resource, state, "Read");
+    return Read(resource, state, FrameAccessStage::Unknown, FrameQueueIntent::Unknown);
+}
+
+auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state,
+                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
+    auto validation = ValidateAccess(resource, state, "Read", stage, queue);
     if (validation.IsErr()) {
         return validation;
     }
@@ -66,13 +206,21 @@ auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state) 
         .resource = resource,
         .state = state,
         .kind = FrameGraphUseKind::Read,
+        .intent = FrameAccessIntent::Read,
+        .stage = stage,
+        .queue = queue,
     });
     Touch();
     return Result<void>::Ok();
 }
 
 auto FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state) -> Result<void> {
-    auto validation = ValidateAccess(resource, state, "Write");
+    return Write(resource, state, FrameAccessStage::Unknown, FrameQueueIntent::Unknown);
+}
+
+auto FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state,
+                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
+    auto validation = ValidateAccess(resource, state, "Write", stage, queue);
     if (validation.IsErr()) {
         return validation;
     }
@@ -80,6 +228,9 @@ auto FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state)
         .resource = resource,
         .state = state,
         .kind = FrameGraphUseKind::Write,
+        .intent = FrameAccessIntent::Write,
+        .stage = stage,
+        .queue = queue,
     });
     Touch();
     return Result<void>::Ok();
@@ -111,6 +262,9 @@ auto FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp 
         .resource = resource,
         .state = rhi::ResourceState::ColorAttachment,
         .kind = FrameGraphUseKind::ColorAttachment,
+        .intent = FrameAccessIntent::Write,
+        .stage = FrameAccessStage::ColorAttachment,
+        .queue = FrameQueueIntent::Graphics,
         .loadOp = loadOp,
         .storeOp = storeOp,
     });
@@ -144,6 +298,9 @@ auto FrameGraphBuilder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp 
         .resource = resource,
         .state = rhi::ResourceState::DepthWrite,
         .kind = FrameGraphUseKind::DepthAttachment,
+        .intent = FrameAccessIntent::Write,
+        .stage = FrameAccessStage::DepthStencilAttachment,
+        .queue = FrameQueueIntent::Graphics,
         .loadOp = loadOp,
         .storeOp = storeOp,
     });
@@ -158,9 +315,8 @@ auto FrameGraphBuilder::BeginPass(const std::string& name, PassType type, Execut
                                  "FrameGraphBuilder::BeginPass: pass name must not be empty");
     }
     if (!execute) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::BeginPass: pass '" + name +
-                                     "' has null callback");
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraphBuilder::BeginPass: pass '" +
+                                                             name + "' has null callback");
     }
 
     PassDeclaration decl;
@@ -182,7 +338,13 @@ void FrameGraphBuilder::Reset() {
 
 auto FrameGraphBuilder::NextResourceHandle() const noexcept -> ResourceHandle {
     // Texture handles start at 1; 0 is reserved for the imported backbuffer.
-    return static_cast<ResourceHandle>(resources_.size() + 1);
+    ResourceHandle next = 1;
+    for (const auto& resource : resources_) {
+        if (resource.handle >= next && resource.handle != kInvalidResourceHandle) {
+            next = resource.handle + 1;
+        }
+    }
+    return next;
 }
 
 auto FrameGraphBuilder::FindResourceDeclaration(ResourceHandle resource) const noexcept
@@ -196,10 +358,12 @@ auto FrameGraphBuilder::FindResourceDeclaration(ResourceHandle resource) const n
 }
 
 auto FrameGraphBuilder::IsResourceDeclared(ResourceHandle resource) const noexcept -> bool {
-    if (resource == 0) {
-        return HasImportedBackbuffer();
-    }
     return FindResourceDeclaration(resource) != nullptr;
+}
+
+auto FrameGraphBuilder::FindResourceDeclarationFor(ResourceHandle resource) const noexcept
+    -> const ResourceDeclaration* {
+    return FindResourceDeclaration(resource);
 }
 
 auto FrameGraphBuilder::ValidateResourceHandle(ResourceHandle resource,
@@ -229,18 +393,32 @@ auto FrameGraphBuilder::ValidateResourceHandle(ResourceHandle resource,
 }
 
 auto FrameGraphBuilder::ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
-                                       const char* accessKind) const -> Result<void> {
+                                       const char* accessKind, FrameAccessStage stage,
+                                       FrameQueueIntent queue) const -> Result<void> {
     if (declarations_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraphBuilder::" + std::string(accessKind) +
-                                     ": no active pass for resource " +
-                                     std::to_string(resource));
+                                     ": no active pass for resource " + std::to_string(resource));
     }
     if (state == rhi::ResourceState::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
                                      declarations_.back().name +
                                      "' uses undefined resource state for resource " +
+                                     std::to_string(resource));
+    }
+    if (stage == FrameAccessStage::Unknown) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                     declarations_.back().name +
+                                     "' must declare a concrete access stage for resource " +
+                                     std::to_string(resource));
+    }
+    if (queue == FrameQueueIntent::Unknown) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                     declarations_.back().name +
+                                     "' must declare a concrete queue intent for resource " +
                                      std::to_string(resource));
     }
     auto handleValidation = ValidateResourceHandle(resource, accessKind);
@@ -271,11 +449,10 @@ auto FrameGraphBuilder::ValidateNoPassConflict(const PassDeclaration& pass, Reso
             existingKind = "DepthAttachment";
             break;
         }
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraphBuilder::" + std::string(accessKind) +
-                                         ": pass '" + pass.name +
-                                         "' already declares resource " +
-                                         std::to_string(resource) + " as " + existingKind);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                     pass.name + "' already declares resource " +
+                                     std::to_string(resource) + " as " + existingKind);
     }
     return Result<void>::Ok();
 }
@@ -307,8 +484,7 @@ auto FrameGraph::GetCompilePlan() const
     }
     if (compiledBuilderGeneration_ != builder_.GetMutationGeneration()) {
         return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Err(
-            ErrorCode::InvalidData,
-            "FrameGraph::GetCompilePlan: graph changed after compile");
+            ErrorCode::InvalidData, "FrameGraph::GetCompilePlan: graph changed after compile");
     }
     return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Ok(std::cref(compilePlan_));
 }
@@ -324,13 +500,12 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
         return Result<void>::Ok();
     }
 
-    ExecuteContext ctx{device, commandList};
     const auto& declarations = builder_.GetDeclarations();
 
     for (const auto& pass : plan.passes) {
         const auto& declaration = declarations[pass.declarationIndex];
-        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s",
-                       pass.name.c_str());
+        ExecuteContext ctx{device, commandList, plan, pass};
+        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", pass.name.c_str());
 
         auto result = declaration.execute(ctx);
         if (result.IsErr()) {

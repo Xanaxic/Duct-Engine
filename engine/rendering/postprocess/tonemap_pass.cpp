@@ -54,6 +54,10 @@ namespace {
         .height = image.height,
         .format = image.format,
         .debugName = debugName,
+        .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+        .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+        .outputKind = frame_graph::FrameOutputKind::Offscreen,
+        .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
     };
 }
 
@@ -89,7 +93,22 @@ namespace {
             builder.ImportTexture("TonemapLDROutput", image.texture,
                                   MakeFrameGraphTextureDesc(image, "TonemapLDROutput")));
     }
-    return Result<frame_graph::ResourceHandle>::Ok(builder.ImportBackbuffer("swapchain"));
+    return Result<frame_graph::ResourceHandle>::Ok(
+        builder.ImportBackbuffer("swapchain", frame_graph::FrameGraphTextureDesc{
+                                                  .width = image.width,
+                                                  .height = image.height,
+                                                  .format = image.format,
+                                                  .debugName = "swapchain",
+                                                  .importedOwnership =
+                                                      frame_graph::ImportedResourceOwnership::
+                                                          Swapchain,
+                                                  .lifetime = frame_graph::FrameResourceLifetime::
+                                                      ImportedPersistent,
+                                                  .outputKind =
+                                                      frame_graph::FrameOutputKind::Swapchain,
+                                                  .outputPolicy =
+                                                      frame_graph::FrameOutputPolicy::DirectPresent,
+                                              }));
 }
 
 } // namespace
@@ -307,16 +326,30 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
 
     auto passResult = builder.BeginPass(
         "tonemap", frame_graph::PassType::Graphics,
-        [&resources, desc](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [&resources, desc, hdrResource, ldrResource](frame_graph::ExecuteContext& ctx)
+            -> Result<void> {
+            auto hdrTexture = ctx.ResolveTexture(hdrResource, frame_graph::FrameAccessIntent::Read);
+            if (hdrTexture.IsErr()) {
+                return Result<void>::Err(hdrTexture.GetError(),
+                                         "Tonemap pass HDR input resolve failed: " +
+                                             std::string(hdrTexture.GetMessage()));
+            }
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.format = desc.ldrOutput.format;
             renderingInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
             renderingInfo.colorAttachment.loadOp = rhi::LoadOp::DontCare;
             renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
             if (desc.ldrOutput.texture.IsValid()) {
+                auto ldrTexture =
+                    ctx.ResolveTexture(ldrResource, frame_graph::FrameAccessIntent::Write);
+                if (ldrTexture.IsErr()) {
+                    return Result<void>::Err(ldrTexture.GetError(),
+                                             "Tonemap pass LDR output resolve failed: " +
+                                                 std::string(ldrTexture.GetMessage()));
+                }
                 renderingInfo.colorAttachment.target.kind =
                     rhi::RenderingAttachmentTargetKind::Texture;
-                renderingInfo.colorAttachment.target.texture = desc.ldrOutput.texture;
+                renderingInfo.colorAttachment.target.texture = ldrTexture.Unwrap();
                 renderingInfo.colorAttachment.finalState = rhi::ResourceState::ShaderRead;
             } else {
                 renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
@@ -381,7 +414,10 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                                              std::string(passResult.GetMessage()));
     }
 
-    auto readResult = builder.Read(hdrResource, rhi::ResourceState::ShaderRead);
+    auto readResult =
+        builder.Read(hdrResource, rhi::ResourceState::ShaderRead,
+                     frame_graph::FrameAccessStage::FragmentShader,
+                     frame_graph::FrameQueueIntent::Graphics);
     if (readResult.IsErr()) {
         return Result<PostProcessImage>::Err(readResult.GetError(),
                                              std::string(readResult.GetMessage()));
