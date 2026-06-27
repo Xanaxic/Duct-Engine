@@ -8,17 +8,116 @@
 #include "engine/resource/resource_traits.h"
 
 #include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace duct::resource {
 
 class TextureResource;
 
+enum class MaterialSchemaVersion : std::uint32_t {
+    Current = 1,
+};
+
+enum class MaterialModelId : std::uint32_t {
+    StandardPBR = 1,
+};
+
+enum class MaterialTextureSlot : std::uint32_t {
+    BaseColor = 0,
+    Normal = 1,
+    MetallicRoughness = 2,
+    Emissive = 3,
+};
+
+enum class MaterialColorSpace : std::uint32_t {
+    Linear = 0,
+    SRGB = 1,
+    Normal = 2,
+    Data = 3,
+};
+
+enum class MaterialAlphaMode : std::uint32_t {
+    Opaque = 0,
+    Mask = 1,
+    Blend = 2,
+};
+
+struct MaterialParameterBlockSchema {
+    MaterialModelId materialModel = MaterialModelId::StandardPBR;
+    bool hasBaseColorFactor = true;
+    bool hasMetallicFactor = true;
+    bool hasRoughnessFactor = true;
+    bool hasNormalScale = true;
+    bool hasEmissiveFactor = true;
+    bool hasAlpha = true;
+    bool hasDoubleSided = true;
+};
+
+struct MaterialParameterBlock {
+    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    float metallicFactor = 0.0f;
+    float roughnessFactor = 0.5f;
+    float normalScale = 1.0f;
+    duct::math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
+    MaterialAlphaMode alphaMode = MaterialAlphaMode::Opaque;
+    float alphaCutoff = 0.5f;
+    bool doubleSided = false;
+};
+
+struct TextureSetSchema {
+    MaterialModelId materialModel = MaterialModelId::StandardPBR;
+    MaterialColorSpace baseColorColorSpace = MaterialColorSpace::SRGB;
+    MaterialColorSpace normalColorSpace = MaterialColorSpace::Normal;
+    MaterialColorSpace metallicRoughnessColorSpace = MaterialColorSpace::Data;
+    MaterialColorSpace emissiveColorSpace = MaterialColorSpace::SRGB;
+};
+
+struct MaterialGraphSourceId {
+    std::string value;
+};
+
+struct MaterialGraphHash {
+    std::string value;
+};
+
+struct GeneratedShaderProvenance {
+    std::string generatorName;
+    std::string generatorVersion;
+    std::string graphHash;
+};
+
+struct MaterialGraphAsset {
+    MaterialSchemaVersion schemaVersion = MaterialSchemaVersion::Current;
+    std::uint32_t nodeAbiVersion = 1;
+    MaterialGraphSourceId sourceId;
+    MaterialGraphHash graphHash;
+    MaterialParameterBlockSchema exposedParameters;
+    GeneratedShaderProvenance generatedShader;
+};
+
+struct MaterialMigrationReport {
+    std::uint32_t sourceFormatVersion = 0;
+    MaterialSchemaVersion targetSchemaVersion = MaterialSchemaVersion::Current;
+    bool migrated = false;
+    std::string message;
+};
+
 struct MaterialTextureSlots {
     ResourceRef<TextureResource> albedoMap{};
     ResourceRef<TextureResource> normalMap{};
     ResourceRef<TextureResource> metallicRoughnessMap{};
     ResourceRef<TextureResource> emissiveMap{};
+};
+
+struct MaterialAsset {
+    MaterialSchemaVersion schemaVersion = MaterialSchemaVersion::Current;
+    MaterialModelId materialModel = MaterialModelId::StandardPBR;
+    MaterialParameterBlock parameters;
+    TextureSetSchema textureSetSchema;
+    MaterialTextureSlots textureSlots;
 };
 
 // float4 has alignas(16); containing struct padding is benign by design.
@@ -34,15 +133,22 @@ class MaterialResource : public ResourceBase {
     MaterialResource(duct::math::float4 albedoFactor, float metallicFactor, float roughnessFactor,
                      float normalScale = 1.0f,
                      duct::math::float3 emissiveFactor = {0.0f, 0.0f, 0.0f},
-                     MaterialTextureSlots textureSlots = {});
+                     MaterialTextureSlots textureSlots = {},
+                     MaterialAlphaMode alphaMode = MaterialAlphaMode::Opaque,
+                     float alphaCutoff = 0.5f, bool doubleSided = false);
 
     MaterialResource(MaterialResource&&) noexcept = default;
 
+    [[nodiscard]] auto GetSchemaVersion() const noexcept -> MaterialSchemaVersion;
+    [[nodiscard]] auto GetMaterialModel() const noexcept -> MaterialModelId;
     [[nodiscard]] auto GetAlbedoFactor() const noexcept -> const duct::math::float4&;
     [[nodiscard]] auto GetMetallicFactor() const noexcept -> float;
     [[nodiscard]] auto GetRoughnessFactor() const noexcept -> float;
     [[nodiscard]] auto GetNormalScale() const noexcept -> float;
     [[nodiscard]] auto GetEmissiveFactor() const noexcept -> const duct::math::float3&;
+    [[nodiscard]] auto GetAlphaMode() const noexcept -> MaterialAlphaMode;
+    [[nodiscard]] auto GetAlphaCutoff() const noexcept -> float;
+    [[nodiscard]] auto IsDoubleSided() const noexcept -> bool;
 
     [[nodiscard]] auto GetAlbedoMap() const noexcept -> const ResourceRef<TextureResource>&;
     [[nodiscard]] auto GetNormalMap() const noexcept -> const ResourceRef<TextureResource>&;
@@ -57,12 +163,20 @@ class MaterialResource : public ResourceBase {
     float normalScale_ = 1.0f;
     duct::math::float3 emissiveFactor_ = {0.0f, 0.0f, 0.0f};
     MaterialTextureSlots textureSlots_{};
+    MaterialSchemaVersion schemaVersion_ = MaterialSchemaVersion::Current;
+    MaterialModelId materialModel_ = MaterialModelId::StandardPBR;
+    MaterialAlphaMode alphaMode_ = MaterialAlphaMode::Opaque;
+    float alphaCutoff_ = 0.5f;
+    bool doubleSided_ = false;
 };
 
 [[nodiscard]] auto WriteMaterialToBytes(const MaterialResource& material)
     -> Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto ValidateMaterial(const MaterialResource& material) -> Result<void>;
+
+[[nodiscard]] auto MigrateMaterialBytesToCurrent(std::span<const std::byte> data)
+    -> Result<std::pair<MaterialResource, MaterialMigrationReport>>;
 
 #if defined(_MSC_VER)
 #pragma warning(pop)

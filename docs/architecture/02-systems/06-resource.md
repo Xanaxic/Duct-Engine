@@ -74,6 +74,21 @@ project-level environment import/cook UI、bundle 集成或 GPU readback/golden 
 作为 built-in assets 注册；forward runtime 不再在运行时写临时 mesh/texture/material。
 `AssetManifest` 是 import 输出清单，不是项目资产数据库，也不是最终 pack/bundle manifest。
 
+### Material resource contract (RF-06)
+
+`.ductmaterial` 当前 runtime 格式是 DMAT format v3，承载
+`MaterialSchemaVersion::Current` + `MaterialModelId::StandardPBR`。Runtime
+`ResourceTraits<MaterialResource>::LoadFromBytes()` 只接受当前格式；旧 v0/v1 固定 PBR
+DMAT 必须先由 migration/cook 工具路径转换，不能作为 runtime 双读兼容层继续加载。
+
+`MaterialResource` 的持久合同只包含 schema/model、参数块、texture asset refs、alpha/double-sided
+声明和 texture set schema；不得写入 RHI handles、bindless slots、descriptor slots 或其它 runtime
+residency state。当前 StandardPBR 声明 base color、normal、metallic-roughness、emissive 四类
+texture slot。渲染侧 color-space policy、explicit fallback resource 和 Forward capability validation
+由 `duct_render_assets` 的 `render_assets/material` owner 承接。当前 Forward pipeline 只支持 opaque、
+single-sided StandardPBR；alpha mask/blend 和 double-sided 材质会在 pipeline capability validation
+阶段显式失败。
+
 ## Runtime/Tooling Boundary
 
 | Boundary | Runtime side | Tool/editor side |

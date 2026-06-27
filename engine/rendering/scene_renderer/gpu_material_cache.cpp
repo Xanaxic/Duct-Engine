@@ -4,6 +4,7 @@
 
 #include "engine/core/log/log.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -13,6 +14,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace duct::scene_renderer {
@@ -54,7 +56,7 @@ auto GpuMaterialCache::CreateEntry(const resource::MaterialResource& material,
                                    const GpuTextureEntry& albedoTexture,
                                    const GpuTextureEntry& normalTexture,
                                    const GpuTextureEntry& metallicRoughnessTexture,
-    const GpuTextureEntry& emissiveTexture)
+                                   const GpuTextureEntry& emissiveTexture)
     -> Result<GpuMaterialEntry> {
 
     GpuMaterialEntry entry;
@@ -194,7 +196,7 @@ auto GpuMaterialCache::GetOrUpload(resource::ResourceHandle<resource::MaterialRe
     }
 
     // Create entry.
-    auto validation = resource::ValidateMaterial(material);
+    auto validation = render_assets::material::ValidateForwardStandardPBRMaterial(material);
     if (validation.IsErr()) {
         return Result<std::reference_wrapper<const GpuMaterialEntry>>::Err(
             validation.GetError(), std::string(validation.GetMessage()));
@@ -218,29 +220,42 @@ auto GpuMaterialCache::GetOrUpload(resource::ResourceHandle<resource::MaterialRe
         std::cref(emplacedIt->second));
 }
 
-auto GpuMaterialCache::GetFallbackEntry(const GpuTextureEntry& albedoTexture,
-                                        const GpuTextureEntry& normalTexture,
-                                        const GpuTextureEntry& metallicRoughnessTexture,
-                                        const GpuTextureEntry& emissiveTexture)
+auto GpuMaterialCache::CreateExplicitMaterialEntry(std::string_view policyKey,
+                                                   const resource::MaterialResource& material,
+                                                   const GpuTextureEntry& albedoTexture,
+                                                   const GpuTextureEntry& normalTexture,
+                                                   const GpuTextureEntry& metallicRoughnessTexture,
+                                                   const GpuTextureEntry& emissiveTexture)
     -> Result<std::reference_wrapper<const GpuMaterialEntry>> {
 
-    if (fallbackCreated_) {
+    if (policyKey.empty()) {
+        return Result<std::reference_wrapper<const GpuMaterialEntry>>::Err(
+            ErrorCode::InvalidData,
+            "GpuMaterialCache: explicit material policy key must not be empty");
+    }
+    const std::string key{policyKey};
+    auto existing = explicitEntries_.find(key);
+    if (existing != explicitEntries_.end()) {
         return Result<std::reference_wrapper<const GpuMaterialEntry>>::Ok(
-            std::cref(fallbackEntry_));
+            std::cref(existing->second));
     }
 
-    const resource::MaterialResource fallbackMaterial;
-    auto entryResult = CreateEntry(fallbackMaterial, albedoTexture, normalTexture,
-                                   metallicRoughnessTexture, emissiveTexture);
+    auto validation = render_assets::material::ValidateForwardStandardPBRMaterial(material);
+    if (validation.IsErr()) {
+        return Result<std::reference_wrapper<const GpuMaterialEntry>>::Err(
+            validation.GetError(), std::string(validation.GetMessage()));
+    }
+    auto entryResult = CreateEntry(material, albedoTexture, normalTexture, metallicRoughnessTexture,
+                                   emissiveTexture);
     if (entryResult.IsErr()) {
         return Result<std::reference_wrapper<const GpuMaterialEntry>>::Err(
             entryResult.GetError(), std::string(entryResult.GetMessage()));
     }
 
-    fallbackEntry_ = std::move(entryResult).Unwrap();
-    fallbackCreated_ = true;
-
-    return Result<std::reference_wrapper<const GpuMaterialEntry>>::Ok(std::cref(fallbackEntry_));
+    auto [emplacedIt, emplaced] = explicitEntries_.emplace(key, std::move(entryResult).Unwrap());
+    (void)emplaced;
+    return Result<std::reference_wrapper<const GpuMaterialEntry>>::Ok(
+        std::cref(emplacedIt->second));
 }
 
 void GpuMaterialCache::DestroyAll() noexcept {
@@ -260,17 +275,15 @@ void GpuMaterialCache::DestroyAll() noexcept {
     residentCount_ = 0;
     residentBytes_ = 0;
 
-    // Destroy fallback entry.
-    if (fallbackCreated_) {
-        if (fallbackEntry_.bindGroup.IsValid()) {
-            device_->FreeBindGroup(fallbackEntry_.bindGroup);
+    for (auto& [key, entry] : explicitEntries_) {
+        if (entry.bindGroup.IsValid()) {
+            device_->FreeBindGroup(entry.bindGroup);
         }
-        if (fallbackEntry_.materialUBO.IsValid()) {
-            device_->DestroyBuffer(fallbackEntry_.materialUBO);
+        if (entry.materialUBO.IsValid()) {
+            device_->DestroyBuffer(entry.materialUBO);
         }
-        fallbackEntry_ = {};
-        fallbackCreated_ = false;
     }
+    explicitEntries_.clear();
 }
 
 auto GpuMaterialCache::GetEntryCount() const noexcept -> std::size_t {

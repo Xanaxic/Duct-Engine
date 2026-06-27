@@ -4,6 +4,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -98,20 +99,22 @@ MakeTextureEntry(MockDevice& device,
 }
 
 // ===========================================================================
-// U5: Fallback material entry
+// U5: Explicit material policy entry
 // ===========================================================================
 
-TEST(GpuMaterialCache, FallbackMaterialEntry) {
+TEST(GpuMaterialCache, ExplicitMaterialPolicyEntry) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
     auto layout = CreateMaterialLayout(device);
 
-    auto fallbackTex = MakeTextureEntry(device);
+    auto policyTex = MakeTextureEntry(device);
 
     duct::scene_renderer::GpuMaterialCache cache(device, *bridge, layout);
+    auto policyMaterial = duct::render_assets::material::MakeStandardPBRFallbackMaterial();
 
-    auto result = cache.GetFallbackEntry(fallbackTex, fallbackTex, fallbackTex, fallbackTex);
+    auto result = cache.CreateExplicitMaterialEntry("test_explicit_material", policyMaterial,
+                                                    policyTex, policyTex, policyTex, policyTex);
     ASSERT_TRUE(result.IsOk());
     const auto& entry = result.Unwrap().get();
     EXPECT_TRUE(entry.materialUBO.IsValid());
@@ -123,14 +126,35 @@ TEST(GpuMaterialCache, FallbackMaterialEntry) {
     EXPECT_TRUE(device.GetBindGroupWrites(entry.bindGroup).size() == 5);
     EXPECT_TRUE(cache.GetResidentCount() == 0);
     EXPECT_TRUE(cache.GetResidentBytes() == 0);
+}
 
-    // Second call reuses same entry.
-    const auto bindGroupCountBefore = device.GetAllocBindGroupCount();
-    auto r2 = cache.GetFallbackEntry(fallbackTex, fallbackTex, fallbackTex, fallbackTex);
-    ASSERT_TRUE(r2.IsOk());
-    const auto& e2 = r2.Unwrap().get();
-    EXPECT_TRUE(e2.bindGroup == entry.bindGroup);
-    EXPECT_TRUE(device.GetAllocBindGroupCount() == bindGroupCountBefore);
+TEST(GpuMaterialCache, ExplicitMaterialPolicyEntryReusesPolicyKey) {
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+
+    auto layout = CreateMaterialLayout(device);
+    auto policyTex = MakeTextureEntry(device);
+    duct::scene_renderer::GpuMaterialCache cache(device, *bridge, layout);
+    auto policyMaterial = duct::render_assets::material::MakeStandardPBRFallbackMaterial();
+
+    auto first = cache.CreateExplicitMaterialEntry("test_explicit_material", policyMaterial,
+                                                   policyTex, policyTex, policyTex, policyTex);
+    ASSERT_TRUE(first.IsOk());
+    const auto& firstEntry = first.Unwrap().get();
+    const auto bindGroupAllocations = device.GetAllocBindGroupCount();
+    const auto bindGroupUpdates = device.GetUpdateBindGroupCount();
+
+    auto second = cache.CreateExplicitMaterialEntry("test_explicit_material", policyMaterial,
+                                                    policyTex, policyTex, policyTex, policyTex);
+    ASSERT_TRUE(second.IsOk());
+    const auto& secondEntry = second.Unwrap().get();
+
+    EXPECT_TRUE(secondEntry.materialUBO == firstEntry.materialUBO);
+    EXPECT_TRUE(secondEntry.bindGroup == firstEntry.bindGroup);
+    EXPECT_TRUE(device.GetAllocBindGroupCount() == bindGroupAllocations);
+    EXPECT_TRUE(device.GetUpdateBindGroupCount() == bindGroupUpdates);
+    EXPECT_TRUE(cache.GetResidentCount() == 0);
+    EXPECT_TRUE(cache.GetResidentBytes() == 0);
 }
 
 // ===========================================================================

@@ -28,6 +28,18 @@ duct_add_gtest(duct_test_material_resource
     LABELS "unit;resource"
 )
 
+duct_add_gtest(duct_test_material_golden
+    SOURCES test_material_golden.cpp
+    LIBS duct_resource
+    LABELS "unit;resource;material"
+)
+add_test(NAME duct_test_material_golden
+    COMMAND $<TARGET_FILE:duct_test_material_golden>
+)
+set_tests_properties(duct_test_material_golden PROPERTIES
+    LABELS "unit;resource;material"
+)
+
 duct_add_gtest(duct_test_resource_ref
     SOURCES test_resource_ref.cpp
     LIBS duct_resource
@@ -109,4 +121,27 @@ duct_add_gtest(duct_test_load_plan
     SOURCES test_load_plan.cpp
     LIBS duct_resource
     LABELS "unit;resource"
+)
+
+add_custom_target(duct_test_resource
+    DEPENDS
+        duct_test_resource_handle
+        duct_test_resource_registry
+        duct_test_raw_data_resource
+        duct_test_mesh_resource
+        duct_test_material_resource
+        duct_test_material_resource_format
+        duct_test_material_golden
+        duct_test_resource_ref
+        duct_test_asset_manifest
+        duct_test_asset_registry
+        duct_test_resource_ref_resolve
+        duct_test_texture_resource
+        duct_test_texture_resource_format
+        duct_test_environment_resource
+        duct_test_ductmesh_load
+        duct_test_asset_manifest_mount
+        duct_test_resource_load_request
+        duct_test_resource_load_queue
+        duct_test_load_plan
 )

@@ -18,6 +18,7 @@
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
+#include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -432,13 +433,6 @@ auto ResolveForwardTexture(auto& impl,
     auto textureHandleResult = scene_renderer::FindLoadedResourceRef<resource::TextureResource>(
         textureRef, *impl.assetRegistry, *impl.resourceRegistry);
     if (textureHandleResult.IsErr()) {
-        if (scene_renderer::IsOptionalResourceMissing(textureHandleResult.GetError())) {
-            DUCT_LOG_WARN(kLogCategory,
-                          "Forward traditional geometry backend %s texture resolve "
-                          "failed; using fallback: %s",
-                          role, std::string(textureHandleResult.GetMessage()).c_str());
-            return Result<const scene_renderer::GpuTextureEntry*>::Ok(&fallbackEntry);
-        }
         return Result<const scene_renderer::GpuTextureEntry*>::Err(
             textureHandleResult.GetError(),
             "Forward traditional geometry backend " + std::string(role) +
@@ -449,13 +443,6 @@ auto ResolveForwardTexture(auto& impl,
     auto textureResult =
         impl.resourceRegistry->template Get<resource::TextureResource>(textureHandle);
     if (textureResult.IsErr()) {
-        if (scene_renderer::IsOptionalResourceMissing(textureResult.GetError())) {
-            DUCT_LOG_WARN(kLogCategory,
-                          "Forward traditional geometry backend %s texture lookup "
-                          "failed; using fallback: %s",
-                          role, std::string(textureResult.GetMessage()).c_str());
-            return Result<const scene_renderer::GpuTextureEntry*>::Ok(&fallbackEntry);
-        }
         return Result<const scene_renderer::GpuTextureEntry*>::Err(
             textureResult.GetError(),
             "Forward traditional geometry backend " + std::string(role) +
@@ -492,6 +479,13 @@ auto ResolveForwardMaterial(auto& impl, const scene_renderer::RenderItem& item,
                 std::string(materialResult.GetMessage()));
     }
     const auto& material = materialResult.Unwrap().get();
+    auto materialValidation = render_assets::material::ValidateForwardStandardPBRMaterial(material);
+    if (materialValidation.IsErr()) {
+        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+            materialValidation.GetError(),
+            "Forward traditional geometry backend material validation failed: " +
+                std::string(materialValidation.GetMessage()));
+    }
 
     auto albedo = ResolveForwardTexture(impl, material.GetAlbedoMap(), fallbackAlbedo, "albedo");
     if (albedo.IsErr()) {
@@ -537,8 +531,33 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
         return Result<void>::Ok();
     }
 
-    auto fallbackAlbedoResult =
-        impl.textureCache->GetFallbackEntry(scene_renderer::MaterialFallbackTexture::Albedo);
+    auto fallbackAlbedoResource = render_assets::material::MakeStandardPBRFallbackTexture(
+        resource::MaterialTextureSlot::BaseColor);
+    if (fallbackAlbedoResource.IsErr()) {
+        return Result<void>::Err(fallbackAlbedoResource.GetError(),
+                                 std::string(fallbackAlbedoResource.GetMessage()));
+    }
+    auto fallbackNormalResource = render_assets::material::MakeStandardPBRFallbackTexture(
+        resource::MaterialTextureSlot::Normal);
+    if (fallbackNormalResource.IsErr()) {
+        return Result<void>::Err(fallbackNormalResource.GetError(),
+                                 std::string(fallbackNormalResource.GetMessage()));
+    }
+    auto fallbackMrResource = render_assets::material::MakeStandardPBRFallbackTexture(
+        resource::MaterialTextureSlot::MetallicRoughness);
+    if (fallbackMrResource.IsErr()) {
+        return Result<void>::Err(fallbackMrResource.GetError(),
+                                 std::string(fallbackMrResource.GetMessage()));
+    }
+    auto fallbackEmissiveResource = render_assets::material::MakeStandardPBRFallbackTexture(
+        resource::MaterialTextureSlot::Emissive);
+    if (fallbackEmissiveResource.IsErr()) {
+        return Result<void>::Err(fallbackEmissiveResource.GetError(),
+                                 std::string(fallbackEmissiveResource.GetMessage()));
+    }
+
+    auto fallbackAlbedoResult = impl.textureCache->CreateExplicitTextureEntry(
+        fallbackAlbedoResource.Unwrap(), "forward_standard_pbr_fallback_base_color");
     if (fallbackAlbedoResult.IsErr()) {
         return Result<void>::Err(
             fallbackAlbedoResult.GetError(),
@@ -547,8 +566,8 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
     }
     const auto& fallbackAlbedo = fallbackAlbedoResult.Unwrap().get();
 
-    auto fallbackNormalResult =
-        impl.textureCache->GetFallbackEntry(scene_renderer::MaterialFallbackTexture::Normal);
+    auto fallbackNormalResult = impl.textureCache->CreateExplicitTextureEntry(
+        fallbackNormalResource.Unwrap(), "forward_standard_pbr_fallback_normal");
     if (fallbackNormalResult.IsErr()) {
         return Result<void>::Err(
             fallbackNormalResult.GetError(),
@@ -557,8 +576,8 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
     }
     const auto& fallbackNormal = fallbackNormalResult.Unwrap().get();
 
-    auto fallbackMrResult = impl.textureCache->GetFallbackEntry(
-        scene_renderer::MaterialFallbackTexture::MetallicRoughness);
+    auto fallbackMrResult = impl.textureCache->CreateExplicitTextureEntry(
+        fallbackMrResource.Unwrap(), "forward_standard_pbr_fallback_metallic_roughness");
     if (fallbackMrResult.IsErr()) {
         return Result<void>::Err(
             fallbackMrResult.GetError(),
@@ -567,8 +586,8 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
     }
     const auto& fallbackMetallicRoughness = fallbackMrResult.Unwrap().get();
 
-    auto fallbackEmissiveResult =
-        impl.textureCache->GetFallbackEntry(scene_renderer::MaterialFallbackTexture::Emissive);
+    auto fallbackEmissiveResult = impl.textureCache->CreateExplicitTextureEntry(
+        fallbackEmissiveResource.Unwrap(), "forward_standard_pbr_fallback_emissive");
     if (fallbackEmissiveResult.IsErr()) {
         return Result<void>::Err(
             fallbackEmissiveResult.GetError(),
@@ -577,8 +596,11 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
     }
     const auto& fallbackEmissive = fallbackEmissiveResult.Unwrap().get();
 
-    auto fallbackMaterialResult = impl.materialCache->GetFallbackEntry(
-        fallbackAlbedo, fallbackNormal, fallbackMetallicRoughness, fallbackEmissive);
+    const auto fallbackMaterialResource =
+        render_assets::material::MakeStandardPBRFallbackMaterial();
+    auto fallbackMaterialResult = impl.materialCache->CreateExplicitMaterialEntry(
+        "forward_standard_pbr_fallback_material", fallbackMaterialResource, fallbackAlbedo,
+        fallbackNormal, fallbackMetallicRoughness, fallbackEmissive);
     if (fallbackMaterialResult.IsErr()) {
         return Result<void>::Err(fallbackMaterialResult.GetError(),
                                  "Forward traditional geometry backend fallback material failed: " +

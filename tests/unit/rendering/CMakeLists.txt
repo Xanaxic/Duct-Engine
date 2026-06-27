@@ -162,6 +162,36 @@ set_tests_properties(duct_test_forward_pipeline PROPERTIES
     LABELS unit
 )
 
+duct_add_gtest(duct_test_material
+    SOURCES test_material_contract.cpp
+    LIBS
+        duct_core
+        duct_resource
+        duct_render_assets
+    LABELS "unit;material"
+)
+add_test(NAME duct_test_material
+    COMMAND $<TARGET_FILE:duct_test_material>
+)
+set_tests_properties(duct_test_material PROPERTIES
+    LABELS "unit;material"
+)
+
+duct_add_gtest(duct_test_shader
+    SOURCES test_shader_material_capability.cpp
+    LIBS
+        duct_core
+        duct_resource
+        duct_render_assets
+    LABELS "unit;shader;material"
+)
+add_test(NAME duct_test_shader
+    COMMAND $<TARGET_FILE:duct_test_shader>
+)
+set_tests_properties(duct_test_shader PROPERTIES
+    LABELS "unit;shader;material"
+)
+
 duct_add_gtest(duct_test_render_runtime
     SOURCES test_render_runtime.cpp
     LIBS
@@ -300,6 +330,7 @@ duct_add_gtest(duct_test_gpu_texture_cache
         duct_resource
         duct_rhi
         duct_gpu_bridge
+        duct_render_assets
         duct_scene_renderer
     LABELS unit
 )
@@ -311,6 +342,7 @@ duct_add_gtest(duct_test_gpu_material_cache
         duct_resource
         duct_rhi
         duct_gpu_bridge
+        duct_render_assets
         duct_scene_renderer
     LABELS unit
 )

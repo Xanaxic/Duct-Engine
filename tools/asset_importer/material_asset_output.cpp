@@ -89,7 +89,7 @@ constexpr std::array kTextureRoles{
     case duct::resource::ManifestAssetKind::Mesh:
         return Result<std::string_view>::Ok("ductmesh.v1");
     case duct::resource::ManifestAssetKind::Material:
-        return Result<std::string_view>::Ok("ductmaterial.v1");
+        return Result<std::string_view>::Ok("ductmaterial.v3");
     case duct::resource::ManifestAssetKind::AlbedoTexture:
     case duct::resource::ManifestAssetKind::NormalTexture:
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:

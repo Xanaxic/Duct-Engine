@@ -11,6 +11,7 @@
 
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
@@ -121,37 +122,65 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     }
     metrics_.hasActiveCamera = true;
 
-    // Ensure fallback GPU entries once per OnUpdate().
-    auto fallbackAlbedoResult = textureCache_->GetFallbackEntry(MaterialFallbackTexture::Albedo);
+    auto fallbackAlbedoResource = duct::render_assets::material::MakeStandardPBRFallbackTexture(
+        duct::resource::MaterialTextureSlot::BaseColor);
+    if (fallbackAlbedoResource.IsErr()) {
+        return failGpu(fallbackAlbedoResource.GetError(),
+                       std::string(fallbackAlbedoResource.GetMessage()));
+    }
+    auto fallbackNormalResource = duct::render_assets::material::MakeStandardPBRFallbackTexture(
+        duct::resource::MaterialTextureSlot::Normal);
+    if (fallbackNormalResource.IsErr()) {
+        return failGpu(fallbackNormalResource.GetError(),
+                       std::string(fallbackNormalResource.GetMessage()));
+    }
+    auto fallbackMrResource = duct::render_assets::material::MakeStandardPBRFallbackTexture(
+        duct::resource::MaterialTextureSlot::MetallicRoughness);
+    if (fallbackMrResource.IsErr()) {
+        return failGpu(fallbackMrResource.GetError(), std::string(fallbackMrResource.GetMessage()));
+    }
+    auto fallbackEmissiveResource = duct::render_assets::material::MakeStandardPBRFallbackTexture(
+        duct::resource::MaterialTextureSlot::Emissive);
+    if (fallbackEmissiveResource.IsErr()) {
+        return failGpu(fallbackEmissiveResource.GetError(),
+                       std::string(fallbackEmissiveResource.GetMessage()));
+    }
+
+    auto fallbackAlbedoResult = textureCache_->CreateExplicitTextureEntry(
+        fallbackAlbedoResource.Unwrap(), "standard_pbr_policy_fallback_base_color");
     if (fallbackAlbedoResult.IsErr()) {
         return failGpu(fallbackAlbedoResult.GetError(),
                        std::string(fallbackAlbedoResult.GetMessage()));
     }
     const auto& fallbackAlbedoEntry = fallbackAlbedoResult.Unwrap().get();
 
-    auto fallbackNormalResult = textureCache_->GetFallbackEntry(MaterialFallbackTexture::Normal);
+    auto fallbackNormalResult = textureCache_->CreateExplicitTextureEntry(
+        fallbackNormalResource.Unwrap(), "standard_pbr_policy_fallback_normal");
     if (fallbackNormalResult.IsErr()) {
         return failGpu(fallbackNormalResult.GetError(),
                        std::string(fallbackNormalResult.GetMessage()));
     }
     const auto& fallbackNormalEntry = fallbackNormalResult.Unwrap().get();
 
-    auto fallbackMrResult =
-        textureCache_->GetFallbackEntry(MaterialFallbackTexture::MetallicRoughness);
+    auto fallbackMrResult = textureCache_->CreateExplicitTextureEntry(
+        fallbackMrResource.Unwrap(), "standard_pbr_policy_fallback_metallic_roughness");
     if (fallbackMrResult.IsErr()) {
         return failGpu(fallbackMrResult.GetError(), std::string(fallbackMrResult.GetMessage()));
     }
     const auto& fallbackMrEntry = fallbackMrResult.Unwrap().get();
 
-    auto fallbackEmissiveResult =
-        textureCache_->GetFallbackEntry(MaterialFallbackTexture::Emissive);
+    auto fallbackEmissiveResult = textureCache_->CreateExplicitTextureEntry(
+        fallbackEmissiveResource.Unwrap(), "standard_pbr_policy_fallback_emissive");
     if (fallbackEmissiveResult.IsErr()) {
         return failGpu(fallbackEmissiveResult.GetError(),
                        std::string(fallbackEmissiveResult.GetMessage()));
     }
     const auto& fallbackEmissiveEntry = fallbackEmissiveResult.Unwrap().get();
 
-    auto fallbackMatResult = materialCache_->GetFallbackEntry(
+    const auto fallbackMaterialResource =
+        duct::render_assets::material::MakeStandardPBRFallbackMaterial();
+    auto fallbackMatResult = materialCache_->CreateExplicitMaterialEntry(
+        "scene_renderer_standard_pbr_fallback_material", fallbackMaterialResource,
         fallbackAlbedoEntry, fallbackNormalEntry, fallbackMrEntry, fallbackEmissiveEntry);
     if (fallbackMatResult.IsErr()) {
         return failGpu(fallbackMatResult.GetError(), std::string(fallbackMatResult.GetMessage()));
@@ -186,30 +215,20 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
         auto texResolve = FindLoadedResourceRef<duct::resource::TextureResource>(
             textureRef, *assetRegistry_, *resourceRegistry_);
         if (texResolve.IsErr()) {
-            if (IsOptionalResourceMissing(texResolve.GetError())) {
-                DUCT_LOG_WARN(kLogCategory, "%s texture resolve failed, using fallback: %s", role,
-                              std::string(texResolve.GetMessage()).c_str());
-                ++metrics_.fallbackTextureUseCount;
-                return &fallbackEntry;
-            }
             ++metrics_.hardResourceErrorCount;
             gpuError = duct::Result<void>::Err(texResolve.GetError(),
-                                               std::string(texResolve.GetMessage()));
+                                               std::string(role) + " texture resolve failed: " +
+                                                   std::string(texResolve.GetMessage()));
             return nullptr;
         }
 
         auto texHandle = std::move(texResolve).Unwrap();
         auto texGetResult = resourceRegistry_->Get<duct::resource::TextureResource>(texHandle);
         if (texGetResult.IsErr()) {
-            if (IsOptionalResourceMissing(texGetResult.GetError())) {
-                DUCT_LOG_WARN(kLogCategory, "%s texture not loaded, using fallback: %s", role,
-                              std::string(texGetResult.GetMessage()).c_str());
-                ++metrics_.fallbackTextureUseCount;
-                return &fallbackEntry;
-            }
             ++metrics_.hardResourceErrorCount;
             gpuError = duct::Result<void>::Err(texGetResult.GetError(),
-                                               std::string(texGetResult.GetMessage()));
+                                               std::string(role) + " texture lookup failed: " +
+                                                   std::string(texGetResult.GetMessage()));
             return nullptr;
         }
 
@@ -386,10 +405,6 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                         }
                         materialEntry = &matUploadResult.Unwrap().get();
                         usingFallbackMaterial = false;
-                    } else if (IsOptionalResourceMissing(matGetResult.GetError())) {
-                        DUCT_LOG_WARN(kLogCategory, "Material not loaded, using fallback: %s",
-                                      std::string(matGetResult.GetMessage()).c_str());
-                        ++metrics_.missingMaterialFallbackCount;
                     } else {
                         ++metrics_.hardResourceErrorCount;
                         gpuError = duct::Result<void>::Err(matGetResult.GetError(),
@@ -398,10 +413,6 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                                       VisibilityReason::InvalidResource);
                         return;
                     }
-                } else if (IsOptionalResourceMissing(matResolve.GetError())) {
-                    DUCT_LOG_WARN(kLogCategory, "Material resolve failed, using fallback: %s",
-                                  std::string(matResolve.GetMessage()).c_str());
-                    ++metrics_.missingMaterialFallbackCount;
                 } else {
                     ++metrics_.hardResourceErrorCount;
                     gpuError = duct::Result<void>::Err(matResolve.GetError(),

@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/pipelines/forward/
 group: renderer
 cmake_targets: [duct_render_pipeline_forward]
-depends_on: [core, platform, rendering-rhi, render-core, scene-renderer, post-processing, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource]
+depends_on: [core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource]
 depends_on_planned: [gpu-memory, pipeline-cache, descriptor-bindless]
 standards:
   layer-discipline: implements
@@ -28,6 +28,14 @@ The module still contains a `TraditionalGeometryBackend` bridge for the existing
 manual bind group layout, fixed vertex format and indexed draw path. That bridge is internal to the
 forward pipeline and is not a public pipeline contract. It exists only until RF-07/RF-08/RF-10 move
 mesh/material/shader binding to final render-asset and pipeline-cache contracts.
+
+RF-06 material capability boundary: the current Forward pipeline explicitly supports only the
+current `StandardPBR` material schema. `render_assets/material` owns the StandardPBR color-space,
+explicit fallback resource, and Forward capability validation policy. Material validation happens
+before GPU material upload; unknown schema/model, alpha mask/blend, double-sided rendering, or
+mismatched texture slot policy fail visibly. Optional null texture slots use the StandardPBR explicit
+fallback policy, but non-null missing/corrupt material or texture references are hard errors rather
+than cache-owned fallback.
 
 ## 依赖
 
@@ -77,3 +85,4 @@ traditional backend. Product application/editor code must not include that inter
 | Consume `RenderItemBatch` instead of public `DrawCommand` | RF-05 moves product rendering onto the RF-04 scene extraction contract; draw commands remain a backend-local migration result. |
 | Keep the traditional backend internal | Current PBR/IBL/tonemap code can keep running while RF-07/RF-08/RF-10 replace mesh, material and shader binding contracts. |
 | Reject unsupported draw backends explicitly | D3D12 remains clear-present only until RF-11; forward draw must return an explicit unsupported error. |
+| Declare material model support explicitly | RF-06 prevents shader path strings or GPU cache defaults from becoming the material model support contract; the pipeline supports current StandardPBR only until later RF batches add more models. |

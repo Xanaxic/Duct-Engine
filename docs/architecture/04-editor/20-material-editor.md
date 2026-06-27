@@ -20,6 +20,11 @@ standards:
 
 提供可视化材质编辑器和 Shader 编辑器。美术/TA 可以拖拽节点创建材质，无需手写代码。生成材质资产，最终编译为 GPU Shader。
 
+当前状态仍是 planned UI。RF-06 后，已落地的 source of truth 是 runtime/tooling 共享的
+`MaterialResource` / material schema contract：当前 schema 只支持 StandardPBR，旧 DMAT v0/v1
+必须通过 migration/cook 工具升级，runtime 不做 legacy 双读。未来 Material Editor 必须编辑并
+cook 到这个 schema；它不能发明另一套 material model、texture slot、color-space 或 fallback 规则。
+
 ## 依赖
 
 - `03c-rendering-scene.md` — PBR Material System
@@ -1265,6 +1270,12 @@ struct MaterialAttributes {
 ### 材质资产格式 (.ductmat)
 
 材质以 JSON 格式（可读性好）序列化，包含完整节点图：
+
+> RF-06 note: 本节 JSON 是未来 editor-source 草图，不是当前 runtime `.ductmaterial` 格式。
+> 当前 runtime `.ductmaterial` 是 versioned DMAT v3，承载 `MaterialSchemaVersion::Current`、
+> `MaterialModelId::StandardPBR`、参数块、texture set schema 和 graph provenance seam。
+> Generated shader provenance 必须包含 graph hash，使 RF-08 shader/package cache 不能在图编辑后复用
+> stale variant。
 
 ```json
 {

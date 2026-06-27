@@ -7,9 +7,9 @@
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
-#include <array>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -52,7 +52,26 @@ auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureReso
         return Result<std::reference_wrapper<const GpuTextureEntry>>::Ok(std::cref(it->second));
     }
 
-    // Map format.
+    auto entryResult = CreateEntry(handle, texture, "gpu_texture_cache");
+    if (entryResult.IsErr()) {
+        return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
+            entryResult.GetError(), std::string(entryResult.GetMessage()));
+    }
+
+    const std::size_t entryBytes = CalculateResidentBytes(texture);
+    const std::size_t previousBytes = residentBytes_;
+    auto [emplacedIt, emplaced] = cache_.emplace(handle, std::move(entryResult).Unwrap());
+    if (emplaced) {
+        ++residentCount_;
+        residentBytes_ += entryBytes;
+        WarnIfBudgetExceeded(previousBytes, residentBytes_, residentCount_);
+    }
+    return Result<std::reference_wrapper<const GpuTextureEntry>>::Ok(std::cref(emplacedIt->second));
+}
+
+auto GpuTextureCache::CreateEntry(resource::ResourceHandle<resource::TextureResource> handle,
+                                  const resource::TextureResource& texture,
+                                  std::string_view debugName) -> Result<GpuTextureEntry> {
     rhi::Format rhiFormat = rhi::Format::Undefined;
     switch (texture.GetFormat()) {
     case resource::TextureFormat::R8G8B8A8_UNorm:
@@ -68,12 +87,12 @@ auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureReso
         rhiFormat = rhi::Format::R16G16_SFloat;
         break;
     case resource::TextureFormat::Unknown:
-        return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
-            ErrorCode::InvalidData, "GpuTextureCache: unsupported TextureFormat::Unknown");
+        return Result<GpuTextureEntry>::Err(ErrorCode::InvalidData,
+                                            "GpuTextureCache: unsupported TextureFormat::Unknown");
     }
     if (rhiFormat == rhi::Format::Undefined) {
-        return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
-            ErrorCode::InvalidData, "GpuTextureCache: unsupported texture format");
+        return Result<GpuTextureEntry>::Err(ErrorCode::InvalidData,
+                                            "GpuTextureCache: unsupported texture format");
     }
 
     // Create GPU texture.
@@ -82,12 +101,13 @@ auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureReso
     texDesc.height = texture.GetHeight();
     texDesc.format = rhiFormat;
     texDesc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
-    texDesc.debugName = "gpu_texture_cache";
+    const std::string debugNameStorage{debugName};
+    texDesc.debugName = debugNameStorage.c_str();
 
     auto texResult = device_->CreateTexture(texDesc);
     if (texResult.IsErr()) {
-        return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
-            texResult.GetError(), std::string(texResult.GetMessage()));
+        return Result<GpuTextureEntry>::Err(texResult.GetError(),
+                                            std::string(texResult.GetMessage()));
     }
     auto texHandle = std::move(texResult).Unwrap();
 
@@ -102,8 +122,8 @@ auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureReso
     auto uploadResult = bridge_->UploadTexture2D(uploadReq);
     if (uploadResult.IsErr()) {
         device_->DestroyTexture(texHandle);
-        return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
-            uploadResult.GetError(), std::string(uploadResult.GetMessage()));
+        return Result<GpuTextureEntry>::Err(uploadResult.GetError(),
+                                            std::string(uploadResult.GetMessage()));
     }
 
     // Create default sampler.
@@ -119,8 +139,8 @@ auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureReso
     auto samplerResult = device_->CreateSampler(samplerDesc);
     if (samplerResult.IsErr()) {
         device_->DestroyTexture(texHandle);
-        return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
-            samplerResult.GetError(), std::string(samplerResult.GetMessage()));
+        return Result<GpuTextureEntry>::Err(samplerResult.GetError(),
+                                            std::string(samplerResult.GetMessage()));
     }
     auto samplerHandle = std::move(samplerResult).Unwrap();
 
@@ -130,145 +150,32 @@ auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureReso
     entry.sampler = samplerHandle;
     entry.resourceHandle = handle;
 
-    const std::size_t entryBytes = CalculateResidentBytes(texture);
-    const std::size_t previousBytes = residentBytes_;
-    auto [emplacedIt, emplaced] = cache_.emplace(handle, std::move(entry));
-    if (emplaced) {
-        ++residentCount_;
-        residentBytes_ += entryBytes;
-        WarnIfBudgetExceeded(previousBytes, residentBytes_, residentCount_);
-    }
-    return Result<std::reference_wrapper<const GpuTextureEntry>>::Ok(std::cref(emplacedIt->second));
+    return Result<GpuTextureEntry>::Ok(std::move(entry));
 }
 
-namespace {
-
-[[nodiscard]] auto FallbackPixel(MaterialFallbackTexture kind) -> std::array<std::byte, 4> {
-    switch (kind) {
-    case MaterialFallbackTexture::Albedo:
-        return {std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
-    case MaterialFallbackTexture::Normal:
-        return {std::byte{128}, std::byte{128}, std::byte{255}, std::byte{255}};
-    case MaterialFallbackTexture::MetallicRoughness:
-        // glTF-style packing: (R=Occlusion), G=Roughness, B=Metallic. Default to O=1, R=1, M=0.
-        return {std::byte{255}, std::byte{255}, std::byte{0}, std::byte{255}};
-    case MaterialFallbackTexture::Emissive:
-        return {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{255}};
-    case MaterialFallbackTexture::Count:
-        break;
-    }
-    return {std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
-}
-
-[[nodiscard]] auto FallbackDebugName(MaterialFallbackTexture kind) -> const char* {
-    switch (kind) {
-    case MaterialFallbackTexture::Albedo:
-        return "gpu_texture_cache_fallback_albedo";
-    case MaterialFallbackTexture::Normal:
-        return "gpu_texture_cache_fallback_normal";
-    case MaterialFallbackTexture::MetallicRoughness:
-        return "gpu_texture_cache_fallback_metallic_roughness";
-    case MaterialFallbackTexture::Emissive:
-        return "gpu_texture_cache_fallback_emissive";
-    case MaterialFallbackTexture::Count:
-        break;
-    }
-    return "gpu_texture_cache_fallback";
-}
-
-[[nodiscard]] auto FallbackIndex(MaterialFallbackTexture kind) -> std::size_t {
-    return static_cast<std::size_t>(kind);
-}
-
-[[nodiscard]] auto IsValidFallbackKind(MaterialFallbackTexture kind) -> bool {
-    return FallbackIndex(kind) < FallbackIndex(MaterialFallbackTexture::Count);
-}
-
-} // namespace
-
-auto GpuTextureCache::GetFallbackEntry() -> Result<std::reference_wrapper<const GpuTextureEntry>> {
-    return GetFallbackEntry(MaterialFallbackTexture::Albedo);
-}
-
-auto GpuTextureCache::GetFallbackEntry(MaterialFallbackTexture kind)
+auto GpuTextureCache::CreateExplicitTextureEntry(const resource::TextureResource& texture,
+                                                 std::string_view debugName)
     -> Result<std::reference_wrapper<const GpuTextureEntry>> {
-    auto ensureResult = EnsureFallbackEntry(kind);
-    if (ensureResult.IsErr()) {
+    if (debugName.empty()) {
         return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
-            ensureResult.GetError(), std::string(ensureResult.GetMessage()));
+            ErrorCode::InvalidData,
+            "GpuTextureCache: explicit texture policy key must not be empty");
     }
-    return Result<std::reference_wrapper<const GpuTextureEntry>>::Ok(
-        std::cref(fallbackEntries_[FallbackIndex(kind)]));
-}
-
-auto GpuTextureCache::EnsureFallbackEntry(MaterialFallbackTexture kind) -> Result<void> {
-    if (!IsValidFallbackKind(kind)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "GpuTextureCache: invalid fallback kind");
-    }
-
-    const std::size_t index = FallbackIndex(kind);
-    auto& fallbackCreated = fallbackCreated_[index];
-    auto& fallbackEntry = fallbackEntries_[index];
-
-    if (fallbackCreated) {
-        return Result<void>::Ok();
+    const std::string key{debugName};
+    auto existing = explicitEntries_.find(key);
+    if (existing != explicitEntries_.end()) {
+        return Result<std::reference_wrapper<const GpuTextureEntry>>::Ok(
+            std::cref(existing->second));
     }
 
-    const auto fallbackPixel = FallbackPixel(kind);
-    std::vector<std::byte> pixel(fallbackPixel.begin(), fallbackPixel.end());
-
-    resource::TextureResource fallbackTex(1, 1, resource::TextureFormat::R8G8B8A8_UNorm,
-                                          std::move(pixel));
-
-    // Create GPU texture.
-    rhi::TextureDesc texDesc;
-    texDesc.width = fallbackTex.GetWidth();
-    texDesc.height = fallbackTex.GetHeight();
-    texDesc.format = rhi::Format::R8G8B8A8_UNorm;
-    texDesc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
-    texDesc.debugName = FallbackDebugName(kind);
-
-    auto texResult = device_->CreateTexture(texDesc);
-    if (texResult.IsErr()) {
-        return Result<void>::Err(texResult.GetError(), std::string(texResult.GetMessage()));
+    auto entryResult = CreateEntry({}, texture, debugName);
+    if (entryResult.IsErr()) {
+        return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
+            entryResult.GetError(), std::string(entryResult.GetMessage()));
     }
-    fallbackEntry.texture = std::move(texResult).Unwrap();
-
-    // Upload.
-    gpu::TextureUploadRequest uploadReq;
-    uploadReq.dst = fallbackEntry.texture;
-    uploadReq.width = fallbackTex.GetWidth();
-    uploadReq.height = fallbackTex.GetHeight();
-    uploadReq.format = rhi::Format::R8G8B8A8_UNorm;
-    uploadReq.data = fallbackTex.GetData();
-
-    auto uploadResult = bridge_->UploadTexture2D(uploadReq);
-    if (uploadResult.IsErr()) {
-        device_->DestroyTexture(fallbackEntry.texture);
-        fallbackEntry.texture.Reset();
-        return Result<void>::Err(uploadResult.GetError(), std::string(uploadResult.GetMessage()));
-    }
-
-    // Create default sampler.
-    rhi::SamplerDesc samplerDesc;
-    samplerDesc.minFilter = rhi::FilterMode::Linear;
-    samplerDesc.magFilter = rhi::FilterMode::Linear;
-    samplerDesc.mipFilter = rhi::FilterMode::Linear;
-    samplerDesc.addressU = rhi::AddressMode::Repeat;
-    samplerDesc.addressV = rhi::AddressMode::Repeat;
-    samplerDesc.addressW = rhi::AddressMode::Repeat;
-    samplerDesc.maxAnisotropy = 1.0f;
-
-    auto samplerResult = device_->CreateSampler(samplerDesc);
-    if (samplerResult.IsErr()) {
-        device_->DestroyTexture(fallbackEntry.texture);
-        fallbackEntry.texture.Reset();
-        return Result<void>::Err(samplerResult.GetError(), std::string(samplerResult.GetMessage()));
-    }
-    fallbackEntry.sampler = std::move(samplerResult).Unwrap();
-    fallbackCreated = true;
-
-    return Result<void>::Ok();
+    auto [emplacedIt, emplaced] = explicitEntries_.emplace(key, std::move(entryResult).Unwrap());
+    (void)emplaced;
+    return Result<std::reference_wrapper<const GpuTextureEntry>>::Ok(std::cref(emplacedIt->second));
 }
 
 void GpuTextureCache::DestroyAll() noexcept {
@@ -288,17 +195,15 @@ void GpuTextureCache::DestroyAll() noexcept {
     residentCount_ = 0;
     residentBytes_ = 0;
 
-    for (std::size_t i = 0; i < fallbackEntries_.size(); ++i) {
-        auto& entry = fallbackEntries_[i];
+    for (auto& [key, entry] : explicitEntries_) {
         if (entry.texture.IsValid()) {
             device_->DestroyTexture(entry.texture);
         }
         if (entry.sampler.IsValid()) {
             device_->DestroySampler(entry.sampler);
         }
-        entry = {};
-        fallbackCreated_[i] = false;
     }
+    explicitEntries_.clear();
 }
 
 auto GpuTextureCache::GetEntryCount() const noexcept -> std::size_t {

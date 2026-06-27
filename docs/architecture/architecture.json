@@ -604,6 +604,33 @@
       }
     },
     {
+      "id": "render-assets",
+      "layer": 5,
+      "title": "Render Assets",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_render_assets"
+      ],
+      "doc": "01-core/03l-render-assets.md",
+      "depends_on": [
+        "core",
+        "resource"
+      ],
+      "depends_on_planned": [
+        "rendering-rhi",
+        "gpu-resource-bridge",
+        "gpu-memory"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "scene",
       "layer": 5,
       "title": "Scene World",
@@ -667,6 +694,7 @@
         "ecs",
         "job-system",
         "resource",
+        "render-assets",
         "scene"
       ],
       "depends_on_planned": [
@@ -789,6 +817,7 @@
         "rendering-rhi",
         "render-core",
         "scene-renderer",
+        "render-assets",
         "post-processing",
         "scene",
         "camera",
@@ -1997,6 +2026,31 @@
       "kind": "depends_on_planned"
     },
     {
+      "from": "render-assets",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-assets",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-assets",
+      "to": "rendering-rhi",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "render-assets",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "render-assets",
+      "to": "gpu-memory",
+      "kind": "depends_on_planned"
+    },
+    {
       "from": "scene",
       "to": "ecs",
       "kind": "depends_on"
@@ -2064,6 +2118,11 @@
     {
       "from": "scene-renderer",
       "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
+      "to": "render-assets",
       "kind": "depends_on"
     },
     {
@@ -2174,6 +2233,11 @@
     {
       "from": "render-pipeline-forward",
       "to": "scene-renderer",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
+      "to": "render-assets",
       "kind": "depends_on"
     },
     {
@@ -2995,6 +3059,7 @@
       "runtime-resource-resolution"
     ],
     "5": [
+      "render-assets",
       "scene",
       "scene-identity-prefab",
       "scene-renderer",

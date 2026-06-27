@@ -6,7 +6,7 @@ status: v1
 path: engine/rendering/scene_renderer/
 group: renderer
 cmake_targets: [duct_scene_renderer]
-depends_on: [core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, scene]
+depends_on: [core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, render-assets, scene]
 depends_on_planned: [serialization]
 standards:
   layer-discipline: implements
@@ -60,8 +60,13 @@ Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene:
 
 - 帧级数据使用 set=0 `SceneFrameUniforms` UBO，包含 view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
 - 当前 shader 支持 opaque direct-light PBR v1 + environment lighting v0：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive、单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光，以及 active environment 时的 irradiance diffuse、prefiltered specular 和 BRDF LUT split-sum 项。CPU baker 写入的 irradiance cubemap 存储真实半球积分 `E = ∫ L cosθ dω`；fragment shader 在 diffuse IBL 项中应用 Lambert `albedo / π`，保持 direct 与 IBL 漫反射能量约定一致。
-- 缺失的可选 material 或 texture slot 使用明确 fallback：albedo 白色、normal 平法线、metallic-roughness 默认非金属粗糙、emissive 黑色；类型错误、损坏引用和 GPU/descriptor 失败必须作为错误返回。
-- 材质缓存身份必须同时包含 material 资源身份和实际选中的四类 texture 身份，避免 fallback 绑定在纹理稍后可用后被错误复用。
+- 缺失的可选 null material 或 null texture slot 只能使用 `render_assets/material` 声明的
+  StandardPBR explicit fallback policy：base color 白色、normal 平法线、metallic-roughness
+  默认非金属粗糙、emissive 黑色。非空 material/texture 引用解析失败、类型错误、损坏引用和
+  GPU/descriptor 失败必须作为错误返回，不能由 GPU cache 私自替换。
+- 材质缓存身份必须同时包含 material 资源身份和实际选中的四类 texture 身份。GPU material/texture
+  cache 只消费已验证 schema 与调用方传入的 explicit policy resource，不拥有 fallback、color-space
+  或 material model support 语义。
 - `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
 - `RenderEnvironmentSystem` 只读 ECS `EnvironmentComponent`，写入 renderer-owned singleton `RenderEnvironmentData`；没有 active environment 是合法的 no-environment 状态，可绑定 inert descriptor 维持 set=2 ABI；多 active environment 或 active 空 `ResourceRef` 必须显式诊断并让渲染路径返回错误，而不是隐式选第一个或绑定默认环境。
 - `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：主线程收集 `MeshRenderer` + `LocalToWorld` + loaded mesh bounds，通过 `JobSystem::ParallelFor` 并行测试 AABB，随后只在主线程写回 `RenderVisibility`。没有 active camera、mesh 尚未加载或 stale generation 时保持 visible conservative policy。
@@ -691,7 +696,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **Renderer-owned culling state** | `SceneRenderer` 对 Scene-owned Transform/MeshRenderer/Light 保持只读；`CullingSystem` 只写 transient `RenderVisibility` / `CullingFrameState`，并通过 generation 让 stale 或缺失数据保守可见，避免把 v0 renderer 剔除状态误当作持久 Scene 状态。 |
 | **RenderItemBatch as public extraction output** | RF-04 将 SceneRenderer public output 收口到 backend-neutral render items 和 visibility snapshot。RHI handles、descriptor lifetime、pipeline state 和 backend draw/dispatch command 不进入 `RenderItem` 合同。 |
 | **Migration draw command layer** | `DrawCommand` 保留为 scene-renderer 迁移观察结果和旧测试面；RF-05 Forward pipeline 不读取 `GetMigrationDrawCommands()`，而是在 `TraditionalGeometryBackend` 内部从 `RenderItemBatch` 生成 backend-local draw payload。 |
-| **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 matched、visible、culled、invalid/missing resource skip、generated render items、migration draw commands、conversion errors、fallback material、hard resource/GPU error 和 material bind group pressure；它不写入 Scene、Resource 或序列化合同。 |
+| **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 matched、visible、culled、invalid/missing resource skip、generated render items、migration draw commands、conversion errors、explicit policy fallback material、hard resource/GPU error 和 material bind group pressure；它不写入 Scene、Resource 或序列化合同。 |
 | **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明；FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 的最终 owner，Scene Renderer 只声明需求和执行体。 |
 | **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |
 | **Cook-Torrance PBR** | 业界标准，与 glTF 兼容，物理正确且艺术家友好。 |

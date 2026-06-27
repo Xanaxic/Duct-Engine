@@ -17,6 +17,11 @@ TEST(MaterialResource, MaterialResourceDefaults) {
     EXPECT_TRUE(mat.GetMetallicFactor() == 0.0f);
     EXPECT_TRUE(mat.GetRoughnessFactor() == 0.5f);
     EXPECT_TRUE(mat.GetNormalScale() == 1.0f);
+    EXPECT_TRUE(mat.GetSchemaVersion() == duct::resource::MaterialSchemaVersion::Current);
+    EXPECT_TRUE(mat.GetMaterialModel() == duct::resource::MaterialModelId::StandardPBR);
+    EXPECT_TRUE(mat.GetAlphaMode() == duct::resource::MaterialAlphaMode::Opaque);
+    EXPECT_TRUE(mat.GetAlphaCutoff() == 0.5f);
+    EXPECT_FALSE(mat.IsDoubleSided());
 
     const auto& emissive = mat.GetEmissiveFactor();
     EXPECT_TRUE(emissive.x == 0.0f);
@@ -125,4 +130,21 @@ TEST(MaterialResource, ValidateMaterialRejectsInvalidFactors) {
     auto badAlbedo = duct::resource::MaterialResource(
         duct::math::float4{std::nanf(""), 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f);
     EXPECT_TRUE(duct::resource::ValidateMaterial(badAlbedo).IsErr());
+
+    auto alphaBlend = duct::resource::MaterialResource(
+        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, 1.0f,
+        duct::math::float3{0.0f, 0.0f, 0.0f}, {}, duct::resource::MaterialAlphaMode::Blend);
+    EXPECT_TRUE(duct::resource::ValidateMaterial(alphaBlend).IsOk());
+
+    auto invalidAlphaMode =
+        duct::resource::MaterialResource(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f,
+                                         1.0f, duct::math::float3{0.0f, 0.0f, 0.0f}, {},
+                                         static_cast<duct::resource::MaterialAlphaMode>(255));
+    EXPECT_TRUE(duct::resource::ValidateMaterial(invalidAlphaMode).IsErr());
+
+    auto doubleSided =
+        duct::resource::MaterialResource(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f,
+                                         1.0f, duct::math::float3{0.0f, 0.0f, 0.0f}, {},
+                                         duct::resource::MaterialAlphaMode::Opaque, 0.5f, true);
+    EXPECT_TRUE(duct::resource::ValidateMaterial(doubleSided).IsOk());
 }

@@ -99,12 +99,14 @@ auto MakeValidBytesNoRef() -> std::vector<std::byte> {
 
 auto MakeV0Bytes() -> std::vector<std::byte> {
     auto bytes = MakeValidBytes();
-    bytes[4] = std::byte{1};
 
     std::vector<std::byte> v0;
     v0.reserve(64);
-    v0.insert(v0.end(), bytes.begin(), bytes.begin() + 48);
-    v0.insert(v0.end(), bytes.begin() + 72, bytes.begin() + 88);
+    v0.insert(v0.end(), bytes.begin(), bytes.begin() + 4);
+    v0.insert(v0.end(), {std::byte{1}, std::byte{0}, std::byte{0}, std::byte{0}});
+    v0.insert(v0.end(), 24, std::byte{0});
+    v0.insert(v0.end(), bytes.begin() + 32, bytes.begin() + 48);
+    v0.insert(v0.end(), bytes.begin() + 80, bytes.begin() + 96);
     return v0;
 }
 
@@ -174,7 +176,7 @@ TEST(MaterialResourceFormat, BadVersion) {
 // M5: Non-zero flags rejected
 TEST(MaterialResourceFormat, NonZeroFlags) {
     auto bytes = MakeValidBytes();
-    bytes[8] = std::byte{0x01};
+    bytes[16] = std::byte{0x02};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
@@ -184,7 +186,7 @@ TEST(MaterialResourceFormat, NonZeroFlags) {
 // M6: Non-zero reserved rejected
 TEST(MaterialResourceFormat, NonZeroReserved) {
     auto bytes = MakeValidBytes();
-    bytes[12] = std::byte{0x01}; // reserved0
+    bytes[24] = std::byte{0x01}; // reserved0
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
@@ -261,16 +263,24 @@ TEST(MaterialResourceFormat, LoadThroughResourceRegistry) {
     RemoveTempDir(tempDir);
 }
 
-// M10: Defaults for non-serialized fields
-TEST(MaterialResourceFormat, DefaultsForNonSerializedFields) {
+TEST(MaterialResourceFormat, RuntimeRejectsLegacyV0WithoutMigration) {
     auto bytes = MakeV0Bytes();
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-    ASSERT_TRUE(loadResult.IsOk());
-    auto& loaded = loadResult.Unwrap();
+    ASSERT_TRUE(loadResult.IsErr());
+    EXPECT_TRUE(loadResult.GetError() == duct::ErrorCode::InvalidData);
+}
 
-    // Only baseColorFactor and albedoMap are serialized in v0.
-    // Other fields should be at their default values.
+TEST(MaterialResourceFormat, MigrationConvertsLegacyV0ToCurrentSchema) {
+    auto bytes = MakeV0Bytes();
+    auto migrateResult = duct::resource::MigrateMaterialBytesToCurrent(bytes);
+    ASSERT_TRUE(migrateResult.IsOk()) << migrateResult.GetMessage();
+    auto [loaded, report] = std::move(migrateResult).Unwrap();
+    EXPECT_TRUE(report.migrated);
+    EXPECT_TRUE(report.sourceFormatVersion == 1U);
+    EXPECT_TRUE(loaded.GetSchemaVersion() == duct::resource::MaterialSchemaVersion::Current);
+    EXPECT_TRUE(loaded.GetMaterialModel() == duct::resource::MaterialModelId::StandardPBR);
+
     EXPECT_TRUE(loaded.GetMetallicFactor() == 0.0f);
     EXPECT_TRUE(loaded.GetRoughnessFactor() == 0.5f);
     EXPECT_TRUE(loaded.GetNormalScale() == 1.0f);
@@ -285,10 +295,11 @@ TEST(MaterialResourceFormat, DefaultsForNonSerializedFields) {
     EXPECT_TRUE(loaded.GetEmissiveMap().assetId.IsNull());
 }
 
-TEST(MaterialResourceFormat, WriterProducesV1ByDefault) {
+TEST(MaterialResourceFormat, WriterProducesCurrentSchemaByDefault) {
     auto bytes = MakeValidBytes();
-    EXPECT_TRUE(bytes.size() == 136);
-    EXPECT_TRUE(bytes[4] == std::byte{2});
+    EXPECT_TRUE(bytes.size() == 144);
+    EXPECT_TRUE(bytes[4] == std::byte{3});
+    EXPECT_TRUE(bytes[8] == std::byte{1});
 }
 
 } // namespace

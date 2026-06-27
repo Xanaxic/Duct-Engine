@@ -4,10 +4,10 @@
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/resource/resource_handle.h"
 
-#include <array>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace duct::rhi {
@@ -28,14 +28,6 @@ struct GpuTextureEntry {
     resource::ResourceHandle<resource::TextureResource> resourceHandle{};
 };
 
-enum class MaterialFallbackTexture : std::uint8_t {
-    Albedo,
-    Normal,
-    MetallicRoughness,
-    Emissive,
-    Count,
-};
-
 class GpuTextureCache final {
   public:
     GpuTextureCache(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge);
@@ -50,9 +42,8 @@ class GpuTextureCache final {
                                    const resource::TextureResource& texture)
         -> Result<std::reference_wrapper<const GpuTextureEntry>>;
 
-    [[nodiscard]] auto GetFallbackEntry() -> Result<std::reference_wrapper<const GpuTextureEntry>>;
-
-    [[nodiscard]] auto GetFallbackEntry(MaterialFallbackTexture kind)
+    [[nodiscard]] auto CreateExplicitTextureEntry(const resource::TextureResource& texture,
+                                                  std::string_view debugName)
         -> Result<std::reference_wrapper<const GpuTextureEntry>>;
 
     /// Idle/shutdown-only cleanup path. Not a runtime eviction API.
@@ -69,14 +60,14 @@ class GpuTextureCache final {
         }
     };
 
-    auto EnsureFallbackEntry(MaterialFallbackTexture kind) -> Result<void>;
+    [[nodiscard]] auto CreateEntry(resource::ResourceHandle<resource::TextureResource> handle,
+                                   const resource::TextureResource& texture,
+                                   std::string_view debugName) -> Result<GpuTextureEntry>;
 
     rhi::RHIDevice* device_ = nullptr;
     gpu::GPUResourceBridge* bridge_ = nullptr;
     std::unordered_map<KeyType, GpuTextureEntry, KeyHash> cache_;
-    std::array<bool, static_cast<std::size_t>(MaterialFallbackTexture::Count)> fallbackCreated_{};
-    std::array<GpuTextureEntry, static_cast<std::size_t>(MaterialFallbackTexture::Count)>
-        fallbackEntries_{};
+    std::unordered_map<std::string, GpuTextureEntry> explicitEntries_;
     std::size_t residentCount_ = 0;
     std::size_t residentBytes_ = 0;
 };

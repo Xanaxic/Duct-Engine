@@ -1,0 +1,66 @@
+---
+id: render-assets
+layer: 5
+title: Render Assets
+status: v0
+group: renderer
+cmake_targets: [duct_render_assets]
+depends_on: [core, resource]
+depends_on_planned: [rendering-rhi, gpu-resource-bridge, gpu-memory]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: implements
+  components-pure-data: n/a
+---
+
+# L5: Render Assets
+
+## 职责
+
+`duct_render_assets` owns renderer-facing asset schemas and policy validation that sit between
+persistent `duct_resource` formats and runtime GPU residency. It is the home for material, geometry,
+texture, and environment render contracts that must not be hidden inside scene renderer GPU caches
+or pipeline-private shader path logic.
+
+RF-06 current implementation covers the material slice only:
+
+- StandardPBR texture slot color-space policy.
+- StandardPBR explicit fallback material/texture resources.
+- Forward pipeline material capability validation for the current opaque, single-sided path.
+
+## 依赖
+
+- `duct_core` for `Result<T>` and error codes.
+- `duct_resource` for persistent material and texture resource types.
+
+It does not depend on RHI, FrameGraph, scene renderer, application, editor, or backend-private
+objects. GPU residency, descriptor lifetime, upload tickets, and memory retirement remain RF-10
+responsibilities and must not be added here as runtime state.
+
+## 模块划分
+
+| Area | Files | Contract |
+|------|-------|----------|
+| Material policy | `engine/rendering/render_assets/material/standard_pbr_material.*` | StandardPBR schema policy, explicit fallback resources, current Forward capability validation. |
+
+Future RF-07/RF-10 work may add geometry and residency-facing descriptors under this target, but
+runtime GPU handles, bindless slots, descriptor allocations, and backend allocator handles remain
+outside the persistent render asset contract.
+
+## 接口
+
+- `ExpectedStandardPBRTextureColorSpace()` maps material texture slots to declared color-space roles.
+- `MakeStandardPBRFallbackTexture()` creates explicit policy fallback textures for caller-owned
+  render paths.
+- `MakeStandardPBRFallbackMaterial()` creates the explicit StandardPBR fallback material.
+- `ValidateForwardStandardPBRMaterial()` checks the current Forward pipeline capability profile.
+
+## 设计决策
+
+| Decision | Rationale |
+|----------|-----------|
+| Resource owns persistence, render-assets owns render policy | `.ductmaterial` schema validation belongs in `duct_resource`; pipeline capability and fallback policy belong in renderer-facing contracts. |
+| GPU caches consume explicit policy entries only | `GpuTextureCache` and `GpuMaterialCache` no longer define fallback semantics. They only upload/reuse entries requested by a caller-owned policy key. |
+| No backend handles in render assets | Render assets are stable CPU/cook contracts. RHI handles, descriptor slots, and residency records are runtime state owned by RF-10 systems. |

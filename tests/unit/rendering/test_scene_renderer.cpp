@@ -674,10 +674,10 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
 }
 
 // ===========================================================================
-// Registered but not loaded material uses fallback and records metrics
+// Registered but not loaded material refs fail visibly.
 // ===========================================================================
 
-TEST(SceneRenderer, MissingOptionalMaterialUsesFallbackAndRecordsMetrics) {
+TEST(SceneRenderer, MissingMaterialRefReturnsError) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -724,15 +724,14 @@ TEST(SceneRenderer, MissingOptionalMaterialUsesFallbackAndRecordsMetrics) {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsErr());
 
-    EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 1U);
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.visibleEntityCount, 1U);
-    EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
-    EXPECT_EQ(metrics.fallbackMaterialUseCount, 1U);
-    EXPECT_EQ(metrics.missingMaterialFallbackCount, 1U);
-    EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
+    EXPECT_EQ(metrics.fallbackMaterialUseCount, 0U);
+    EXPECT_EQ(metrics.missingMaterialFallbackCount, 0U);
+    EXPECT_EQ(metrics.hardResourceErrorCount, 1U);
 }
 
 // ===========================================================================

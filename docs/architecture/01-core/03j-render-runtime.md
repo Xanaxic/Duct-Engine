@@ -30,6 +30,11 @@ do not own scene shader modules, bind group layouts, scene pipelines, skybox pas
 tonemap composition, or scene renderer GPU caches. Those details are contained below the runtime
 composition boundary in `duct_render_pipeline_forward`.
 
+RF-06 material closure: render runtime only consumes material resources that have already passed the
+current material schema and Forward pipeline capability validation. Legacy `.ductmaterial` schemas
+must be migrated/cooked before runtime load; runtime composition does not provide dual-read legacy
+compatibility or hidden material/texture fallback.
+
 ## 依赖
 
 - `core`：`Result<T>`、错误码、日志、数学类型。

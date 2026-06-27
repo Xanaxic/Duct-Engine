@@ -8,6 +8,8 @@
 
 #include <cstddef>
 #include <functional>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace duct::rhi {
@@ -54,10 +56,12 @@ class GpuMaterialCache final {
                                    const GpuTextureEntry& emissiveTexture)
         -> Result<std::reference_wrapper<const GpuMaterialEntry>>;
 
-    [[nodiscard]] auto GetFallbackEntry(const GpuTextureEntry& albedoTexture,
-                                        const GpuTextureEntry& normalTexture,
-                                        const GpuTextureEntry& metallicRoughnessTexture,
-                                        const GpuTextureEntry& emissiveTexture)
+    [[nodiscard]] auto CreateExplicitMaterialEntry(std::string_view policyKey,
+                                                   const resource::MaterialResource& material,
+                                                   const GpuTextureEntry& albedoTexture,
+                                                   const GpuTextureEntry& normalTexture,
+                                                   const GpuTextureEntry& metallicRoughnessTexture,
+                                                   const GpuTextureEntry& emissiveTexture)
         -> Result<std::reference_wrapper<const GpuMaterialEntry>>;
 
     /// Idle/shutdown-only cleanup path. Not a runtime eviction API.
@@ -101,18 +105,16 @@ class GpuMaterialCache final {
         }
     };
 
-    auto CreateEntry(const resource::MaterialResource& material, const GpuTextureEntry& albedoTexture,
-                     const GpuTextureEntry& normalTexture,
+    auto CreateEntry(const resource::MaterialResource& material,
+                     const GpuTextureEntry& albedoTexture, const GpuTextureEntry& normalTexture,
                      const GpuTextureEntry& metallicRoughnessTexture,
-                     const GpuTextureEntry& emissiveTexture)
-        -> Result<GpuMaterialEntry>;
+                     const GpuTextureEntry& emissiveTexture) -> Result<GpuMaterialEntry>;
 
     rhi::RHIDevice* device_ = nullptr;
     gpu::GPUResourceBridge* bridge_ = nullptr;
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     std::unordered_map<MaterialKey, GpuMaterialEntry, KeyHash> cache_;
-    bool fallbackCreated_ = false;
-    GpuMaterialEntry fallbackEntry_{};
+    std::unordered_map<std::string, GpuMaterialEntry> explicitEntries_;
     std::size_t residentCount_ = 0;
     std::size_t residentBytes_ = 0;
 };
