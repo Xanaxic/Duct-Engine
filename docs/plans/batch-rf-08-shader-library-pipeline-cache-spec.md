@@ -1,0 +1,158 @@
+# Batch RF-08 — Shader Library and Pipeline Cache Spec
+
+> Status: active executable spec
+> Depends on: RF-07
+> Scope: shader package, reflection, variant key, pipeline layout, and PSO cache contract
+> Language: Chinese
+
+## 1. 目标
+
+建立长期 shader system：shader library、versioned shader package、reflection schema、variant key、pipeline layout compatibility、backend bytecode artifacts、PSO cache key 和 validation。RF-08 结束后，pipeline 不再通过 shader path string + manual bind group layout 作为长期 contract。
+
+## 2. 非目标
+
+- 不完成全量 material graph UI。
+- 不完成 cook/pack project pipeline；RF-12 负责把 shader cook 纳入项目资产闭环。
+- 不完成 D3D12 draw parity；RF-11 使用 RF-08 的 DXIL/reflection contract。
+- 不实现 hot reload runtime transaction，除非作为 explicit tool/dev hook。
+
+## 3. 当前 repo 事实
+
+- `tools/validate_shaders.py` exists.
+- Current `shaders/**` are checked-in assets used by tests/runtime paths.
+- `engine/rendering/rhi/rhi_shader.h` has public shader bytecode format contract.
+- Vulkan backend accepts SPIR-V; D3D12 backend has DXIL blob/reflection seam but no public draw path parity.
+- Current pipeline creation/manual layout is not final shader system.
+
+## 4. Real entry path
+
+```text
+shader source
+  -> shader compiler/cook tool
+  -> versioned ShaderPackage
+  -> ShaderLibrary load/validate
+  -> reflection-owned bind/pipeline layout
+  -> PipelineCache lookup/create
+  -> backend-specific PSO
+```
+
+Hard invariants:
+
+- Shader variant identity is versioned and deterministic.
+- Reflection validates material/mesh/resource binding compatibility.
+- Backend bytecode artifacts are explicit: SPIR-V for Vulkan, DXIL for D3D12.
+- Missing variant/reflection mismatch fails visibly; no default shader fallback.
+
+## 5. File targets
+
+- `engine/rendering/shader_system/**`
+- `shaders/**`
+- `shaders/CMakeLists.txt` if introduced
+- `tools/validate_shaders.py`
+- `tools/shader*`
+- `engine/rendering/rhi/**`
+- `engine/rendering/vulkan/**`
+- `engine/rendering/d3d12/**`
+- `engine/rendering/pipelines/**`
+- `tests/unit/rendering/shader_system/**` or current rendering tests
+- `tests/data/d3d12/**`
+- relevant architecture docs
+
+## 6. Data contract
+
+Define:
+
+- `ShaderId`
+- `ShaderEntryPointId`
+- `ShaderPackageVersion`
+- `ShaderVariantKey`
+- `ShaderFeatureSet`
+- `ShaderReflection`
+- `ShaderResourceBinding`
+- `ShaderVertexInputSignature`
+- `ShaderPushConstantRange`
+- `PipelineLayoutDescriptor`
+- `PipelineCacheKey`
+- `PipelineCacheCompatibilityReport`
+
+Package artifacts:
+
+- SPIR-V bytecode + hash + reflection
+- DXIL bytecode + hash + reflection
+- source provenance and compiler version
+- material/geometry/backend feature requirements
+
+## 7. Implementation order
+
+1. Inventory current shader usage and manual pipeline layout creation.
+2. Define shader package and reflection schemas.
+3. Build or extend shader validation tool to verify package/reflection consistency.
+4. Add `ShaderLibrary` load and lookup by id/variant.
+5. Add reflection-to-pipeline-layout validation.
+6. Add pipeline cache key type with device/driver/backend compatibility fields.
+7. Migrate forward pipeline from path string/manual layout to library lookup.
+8. Keep old direct path access only as tool/test migration bridge, not product public contract.
+
+## 8. Error handling
+
+Fail visibly for:
+
+- missing shader package
+- missing variant
+- bytecode format unsupported by backend
+- reflection/resource binding mismatch
+- material model requires missing shader feature
+- pipeline cache artifact incompatible with backend/device/driver/schema version
+
+## 9. Tests
+
+Cover:
+
+- shader package load/validation.
+- variant key deterministic equality/hash.
+- reflection mismatch rejects bind group layout.
+- Vulkan accepts SPIR-V and rejects DXIL.
+- D3D12 validates DXIL package/reflection seam without claiming draw parity.
+- pipeline cache key changes on shader/schema/backend relevant changes.
+
+Suggested targets:
+
+```text
+duct_test_shader_system
+duct_test_rhi_shader_pipeline
+duct_test_d3d12_shader
+duct_test_d3d12_descriptor_pipeline
+```
+
+## 10. Verification
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_shader_system
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_rhi_shader_pipeline
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_d3d12_shader
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_d3d12_descriptor_pipeline
+python tools/validate_shaders.py
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(shader_system|rhi_shader_pipeline|d3d12_shader|d3d12_descriptor_pipeline)"
+python tools/check_include_boundaries.py
+archmap check
+archmap generate
+archmap check --generated
+pytest tools/archmap/tests
+git diff --check
+```
+
+## 11. Acceptance criteria
+
+- Forward pipeline no longer uses path strings/manual bind layouts as final public contract.
+- Shader packages are versioned and reflection-owned.
+- Pipeline cache keys are explicit and backend/device compatible.
+- D3D12 DXIL/reflection contract is first-class, even if draw parity remains RF-11.
+- Missing/mismatched shader variants fail with diagnostics.
+
+## 12. Stop conditions
+
+- If shader library depends on Vulkan descriptor set numbering as public shape, stop and repair backend-neutral binding model.
+- If pipeline cache key omits schema/compiler/backend/device compatibility, stop before writing cache artifacts.
+- If missing shader silently falls back to a default shader, RF-08 is not complete.
+

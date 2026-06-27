@@ -724,28 +724,30 @@ render plugin 可提供：
 
 ## 7. Batch 总览
 
-| Batch | 名称 | 目标 |
-|---|---|---|
-| RF-00 | Architecture Lock | 锁定最终 contract、命名、旧路径处理策略 |
-| RF-01 | Render Core Foundation | 建立 `render_core`、RenderSetup、FrameLifecycle、registry、diagnostics |
-| RF-02 | Product Entry Path Migration | application scene path 强制走 RenderSetup |
-| RF-03 | FrameContext and FrameGraph Contract | 消除 raw/public frame state，建立资源访问契约 |
-| RF-04 | Scene Extraction and RenderItemBatch | 先把 scene renderer 输出从 DrawCommand 升级为 backend-neutral render item |
-| RF-05 | Forward Pipeline Rebuild | 再用新 pipeline contract 重建当前 PBR/sky/tonemap 主线 |
-| RF-06 | Material System Finalization | 版本化材质、material model、参数 schema、迁移工具 |
-| RF-07 | Mesh and Geometry Resource Finalization | 版本化 mesh、LOD、meshlet-ready 数据、geometry backend |
-| RF-08 | Shader Library and Pipeline Cache | shader package、reflection、variant、PSO cache |
-| RF-09 | FrameGraph v1/v2 Industrialization | barrier、aliasing、pass culling、debug dump、queue plan |
-| RF-10 | GPU Memory, Descriptor, Upload, Residency | allocator、descriptor model、staging ring、retirement |
-| RF-11 | D3D12 Resource/Draw Parity | D3D12 达到真实 scene rendering parity |
-| RF-12 | Render Asset Cook Pipeline | shader/material/mesh/environment cook 与 project 资产闭环 |
-| RF-13 | Post Chain and Temporal Foundation | TAA/bloom/color grading/history/motion vectors |
-| RF-14 | Lighting, Shadows, GI, Sky | 标准光照、阴影、IBL、GI/sky provider contract |
-| RF-15 | GPU-Driven Rendering | indirect、GPU culling、HZB、instance/material GPU buffers |
-| RF-16 | Meshlet/Mesh Shader/Virtual Geometry Readiness | meshlet builder、mesh shader backend、cluster streaming |
-| RF-17 | Plugin Runtime and Render Extensions | engine plugin runtime + rendering extension registry |
-| RF-18 | Editor, Tooling, Debug, Profiling | editor UI、render doc、debug views、capture/profiling |
-| RF-19 | CI, Golden, Performance Gates | GPU matrix、image diff、benchmark、portability gates |
+本宏计划保留最终工业化方向和整体依赖关系；实际执行时以每个 batch 的独立 executable spec 为入口。
+
+| Batch | 名称 | 目标 | 执行 spec |
+|---|---|---|---|
+| RF-00 | Architecture Lock | 锁定最终 contract、命名、旧路径处理策略 | `docs/plans/batch-rf-00-architecture-lock-spec.md` |
+| RF-01 | Render Core Foundation | 建立 `render_core`、RenderSetup、FrameLifecycle、registry、diagnostics | `docs/plans/batch-rf-01-render-core-foundation-spec.md` |
+| RF-02 | Product Entry Path Migration | application scene path 强制走 RenderSetup | `docs/plans/batch-rf-02-product-entry-path-migration-spec.md` |
+| RF-03 | FrameContext and FrameGraph Contract | 消除 raw/public frame state，建立资源访问契约 | `docs/plans/batch-rf-03-frame-context-frame-graph-contract-spec.md` |
+| RF-04 | Scene Extraction and RenderItemBatch | 先把 scene renderer 输出从 DrawCommand 升级为 backend-neutral render item | `docs/plans/batch-rf-04-scene-extraction-render-item-batch-spec.md` |
+| RF-05 | Forward Pipeline Rebuild | 再用新 pipeline contract 重建当前 PBR/sky/tonemap 主线 | `docs/plans/batch-rf-05-forward-pipeline-rebuild-spec.md` |
+| RF-06 | Material System Finalization | 版本化材质、material model、参数 schema、迁移工具 | `docs/plans/batch-rf-06-material-system-finalization-spec.md` |
+| RF-07 | Mesh and Geometry Resource Finalization | 版本化 mesh、LOD、meshlet-ready 数据、geometry backend | `docs/plans/batch-rf-07-mesh-geometry-resource-finalization-spec.md` |
+| RF-08 | Shader Library and Pipeline Cache | shader package、reflection、variant、PSO cache | `docs/plans/batch-rf-08-shader-library-pipeline-cache-spec.md` |
+| RF-09 | FrameGraph v1/v2 Industrialization | barrier、aliasing、pass culling、debug dump、queue plan | `docs/plans/batch-rf-09-framegraph-industrialization-spec.md` |
+| RF-10 | GPU Memory, Descriptor, Upload, Residency | allocator、descriptor model、staging ring、retirement | `docs/plans/batch-rf-10-gpu-memory-descriptor-upload-residency-spec.md` |
+| RF-11 | D3D12 Resource/Draw Parity | D3D12 达到真实 scene rendering parity | `docs/plans/batch-rf-11-d3d12-resource-draw-parity-spec.md` |
+| RF-12 | Render Asset Cook Pipeline | shader/material/mesh/environment cook 与 project 资产闭环 | `docs/plans/batch-rf-12-render-asset-cook-pipeline-spec.md` |
+| RF-13 | Post Chain and Temporal Foundation | TAA/bloom/color grading/history/motion vectors | `docs/plans/batch-rf-13-post-chain-temporal-foundation-spec.md` |
+| RF-14 | Lighting, Shadows, GI, Sky | 标准光照、阴影、IBL、GI/sky provider contract | `docs/plans/batch-rf-14-lighting-shadows-gi-sky-spec.md` |
+| RF-15 | GPU-Driven Rendering | indirect、GPU culling、HZB、instance/material GPU buffers | `docs/plans/batch-rf-15-gpu-driven-rendering-spec.md` |
+| RF-16 | Meshlet/Mesh Shader/Virtual Geometry Readiness | meshlet builder、mesh shader backend、cluster streaming | `docs/plans/batch-rf-16-meshlet-mesh-shader-virtual-geometry-spec.md` |
+| RF-17 | Plugin Runtime and Render Extensions | engine plugin runtime + rendering extension registry | `docs/plans/batch-rf-17-plugin-runtime-render-extensions-spec.md` |
+| RF-18 | Editor, Tooling, Debug, Profiling | editor UI、render doc、debug views、capture/profiling | `docs/plans/batch-rf-18-editor-tooling-debug-profiling-spec.md` |
+| RF-19 | CI, Golden, Performance Gates | GPU matrix、image diff、benchmark、portability gates | `docs/plans/batch-rf-19-ci-golden-performance-gates-spec.md` |
 
 Batch 顺序允许在局部验证后并行，但 RF-00 到 RF-05 是强依赖链，不能跳过。RF-05 不得在 RF-04 的 `RenderItemBatch` contract 落地前基于旧 `DrawCommand` 搭建新 Forward pipeline。
 

@@ -1,0 +1,145 @@
+# Batch RF-13 — Post Chain and Temporal Foundation Spec
+
+> Status: active executable spec
+> Depends on: RF-12
+> Scope: PostChain, temporal resources, TAA foundation, bloom, color grading, motion vectors
+> Language: Chinese
+
+## 1. 目标
+
+把 `duct_postprocess` 从 standalone Reinhard tonemap pass 升级为 pipeline-owned PostChain：pass registry, input/output contract, history resource lifecycle, bloom, color grading, TAA foundation, motion vectors, debug exposure and deterministic test profile hooks.
+
+## 2. 非目标
+
+- 不实现全量 cinematic renderer 或 path tracer。
+- 不把 post passes 绕过 pipeline/FrameGraph resource declarations.
+- 不把 TAA history lifetime 做成 app/editor side-channel.
+- 不在没有 deterministic input profile 时承诺 strict golden equality.
+
+## 3. 当前 repo 事实
+
+- `engine/rendering/postprocess/tonemap_pass.*` exists and current post-processing is v0 Reinhard tonemap.
+- `docs/architecture/02-systems/16-post-processing.md` is the architecture doc.
+- FrameGraph resource contract and industrialization should already exist from RF-03/RF-09.
+- RF-04 introduced motion data placeholder in render items.
+
+## 4. Real entry path
+
+```text
+ForwardRenderPipeline
+  -> scene color/depth/velocity/material resources
+  -> PostChain build
+  -> FrameGraph pass declarations
+  -> history resources
+  -> final viewport/swapchain output
+```
+
+Hard invariants:
+
+- PostChain is owned/accepted by the selected render pipeline.
+- History resources are declared through FrameGraph/lifecycle, not global hidden state.
+- Missing temporal inputs fail or explicitly disable selected post feature with diagnostics.
+- Debug/quality downgrade is explicit capability negotiation.
+
+## 5. File targets
+
+- `engine/rendering/postprocess/**`
+- `engine/rendering/pipelines/forward/**`
+- `engine/rendering/frame_graph/**`
+- `engine/rendering/render_core/**`
+- `shaders/post/**`
+- `tests/unit/rendering/postprocess/**` or current rendering tests
+- `tests/integration/rendering/**`
+- `tests/data/rendering/golden/**`
+- `docs/architecture/02-systems/16-post-processing.md`
+
+## 6. Contracts to define
+
+- `PostChain`
+- `PostProcessPass`
+- `PostPassRegistry`
+- `PostPassInputDesc`
+- `PostPassOutputDesc`
+- `PostHistoryResourceDesc`
+- `TemporalJitterSequence`
+- `MotionVectorPolicy`
+- `ExposureSettings`
+- `ColorGradingSettings`
+- `PostDiagnostics`
+
+## 7. Implementation order
+
+1. Move tonemap into `PostChain` as a pass.
+2. Define pass input/output declarations compatible with RF-09 FrameGraph.
+3. Add history resource contract and resize invalidation policy.
+4. Add velocity/motion vector input path using RF-04 placeholder.
+5. Implement bloom foundation.
+6. Implement color grading LUT/curve placeholder with explicit unsupported cases.
+7. Implement TAA foundation with deterministic jitter policy and history validation.
+8. Add debug views for post inputs/outputs.
+9. Add tests/golden gates with deterministic input profile.
+
+## 8. Error handling
+
+Fail visibly for:
+
+- missing required pass input
+- invalid history resource after resize without reset policy
+- TAA selected without motion/depth inputs
+- unsupported color grading LUT format
+- post pass attempts undeclared resource access
+
+No silent disabling of selected post feature unless capability negotiation records explicit downgrade.
+
+## 9. Tests
+
+Cover:
+
+- tonemap migrated into PostChain.
+- pass input/output validation.
+- history reset on resize.
+- TAA rejects missing motion/depth.
+- bloom pass declares resources correctly.
+- deterministic post test profile locks camera, exposure, seed/time/interpolation.
+
+Suggested targets:
+
+```text
+duct_test_postprocess
+duct_test_post_chain
+duct_test_temporal
+duct_test_golden
+```
+
+## 10. Verification
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_postprocess
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_post_chain
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(postprocess|post_chain|temporal)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_(vulkan_rendering_golden|postprocess|scene_renderer)"
+python tools/check_include_boundaries.py
+archmap check
+archmap generate
+archmap check --generated
+pytest tools/archmap/tests
+git diff --check
+```
+
+## 11. Acceptance criteria
+
+- Tonemap is a PostChain pass.
+- Temporal/history resources are explicit and validated.
+- Selected post features fail visibly when inputs/backend support are missing.
+- Deterministic test profile is documented and used by golden tests.
+- Post passes cannot bypass FrameGraph access declarations.
+
+## 12. Stop conditions
+
+- If post history lives in app/editor globals, stop and move it to pipeline/FrameGraph lifecycle.
+- If TAA requires hidden previous-frame state not represented in `RenderFrameLifecycle`, repair lifecycle/history contract.
+- If golden tests depend only on manual inspection, add artifacts/thresholds first.
+
