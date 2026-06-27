@@ -6,6 +6,7 @@ set(DUCT_APPLICATION_SOURCES
     game_loop.cpp
     product_render_frame_driver.cpp
     render_path.cpp
+    rhi_frame_retirement_waiter.cpp
 )
 
 set(DUCT_APPLICATION_HEADERS
@@ -19,6 +20,7 @@ set(DUCT_APPLICATION_HEADERS
     game_loop.h
     product_render_frame_driver.h
     render_path.h
+    rhi_frame_retirement_waiter.h
 )
 
 add_library(duct_application STATIC

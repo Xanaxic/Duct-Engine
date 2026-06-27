@@ -6,6 +6,7 @@
 #include "editor_ui_runtime_assets.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
@@ -156,7 +157,7 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     };
     desc.framesInFlight = render::FramesInFlightConfig{.maxFramesInFlight = kEditorFramesInFlight,
                                                        .cpuSubmitLead = 1};
-    desc.backPressurePolicy = render::FrameBackPressurePolicy::RejectWhenUnsafe;
+    desc.backPressurePolicy = render::FrameBackPressurePolicy::WaitForRetirement;
     desc.ownerThreadPolicy = render::OwnerThreadAccessPolicy::SingleOwnerThread;
     desc.pacing =
         render::FramePacingPolicy{.maxQueuedPresents = 1, .ownsInterpolationAlpha = false};
@@ -222,6 +223,7 @@ struct EditorRenderPath::Impl {
     std::unique_ptr<render_runtime::MigrationScenePreview> scene;
     std::unique_ptr<imgui_backend::ImGuiBackend> imgui;
     render::RenderSetupDesc setupDesc;
+    app::RhiFrameRetirementWaiter retirementWaiter;
     std::optional<render::RenderFrameLifecycle> lifecycle;
     std::optional<render::FrameToken> activeToken;
     std::optional<app::RenderFrameResourceContext> activeFrameResource;
@@ -390,11 +392,15 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
             setupValidation.GetError(), "EditorRenderPath RenderSetup validation: " +
                                             std::string(setupValidation.GetMessage()));
     }
+    auto path = std::make_unique<EditorRenderPath>();
+    path->impl_ = std::make_unique<Impl>();
+
     auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
         .framesInFlight = setupDesc.framesInFlight,
         .backPressurePolicy = setupDesc.backPressurePolicy,
         .ownerThreadPolicy = setupDesc.ownerThreadPolicy,
         .ownerToken = kEditorRenderOwner,
+        .retirementWaiter = &path->impl_->retirementWaiter,
     });
     if (lifecycleResult.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
@@ -402,8 +408,6 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
             "EditorRenderPath lifecycle: " + std::string(lifecycleResult.GetMessage()));
     }
 
-    auto path = std::make_unique<EditorRenderPath>();
-    path->impl_ = std::make_unique<Impl>();
     path->impl_->shaderDir = shaderDir;
     path->impl_->scene = std::move(scene);
     path->impl_->imgui = std::make_unique<imgui_backend::ImGuiBackend>();
@@ -696,6 +700,7 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     }
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
+    impl_->retirementWaiter.Reset();
     impl_->imgui.reset();
     impl_->host.reset();
     impl_->scene.reset();
@@ -717,6 +722,7 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorRenderPath already has an active lifecycle frame");
     }
+    impl_->retirementWaiter.SetDevice(engine.rhiDevice);
     impl_->activeFrameResource.reset();
 
     auto outputSet = BuildEditorCompositeOutputSet(engine, impl_->scene.get());
@@ -786,9 +792,13 @@ auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -
     }
     auto abort = impl_->lifecycle->Abort(*impl_->activeToken, reason);
     impl_->activeToken.reset();
+    const auto frameResource = impl_->activeFrameResource;
     impl_->activeFrameResource.reset();
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto fence = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    auto fence =
+        frameResource.has_value()
+            ? impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, *frameResource)
+            : impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
     if (abort.IsErr()) {
         return abort;
     }
@@ -811,14 +821,20 @@ auto EditorRenderPath::PresentRenderFrame() -> Result<void> {
 }
 
 auto EditorRenderPath::RetireRenderFrame() -> Result<void> {
+    if (!impl_->activeFrameResource.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorRenderPath RetireRenderFrame requires a bound RHI frame resource context");
+    }
+    const auto frameResource = *impl_->activeFrameResource;
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto fence = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
+    auto track = impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
     if (retire.IsErr()) {
         return retire;
     }
-    return fence;
+    return track;
 }
 
 auto EditorRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {

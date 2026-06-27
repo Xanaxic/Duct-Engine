@@ -1,5 +1,7 @@
 #include "app_scene_render_path_adapter.h"
 
+#include "rhi_frame_retirement_waiter.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -73,54 +75,6 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
         .jobSystem = context.jobSystem,
     };
 }
-
-class RhiFrameRetirementWaiter final : public render::IFrameRetirementWaiter {
-  public:
-    void SetDevice(rhi::RHIDevice* device) noexcept { device_ = device; }
-
-    void TrackSubmittedFrame(render::RenderFrameSerial serial, RenderFrameResourceContext context) {
-        pendingFrames_.push_back(PendingFrame{.serial = serial, .context = context});
-    }
-
-    [[nodiscard]] auto WaitForFrameRetirement(render::RenderFrameSerial serial)
-        -> Result<void> override {
-        if (device_ == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Scene product frame retirement requires an RHI device");
-        }
-        for (auto it = pendingFrames_.begin(); it != pendingFrames_.end(); ++it) {
-            if (it->serial.value != serial.value) {
-                continue;
-            }
-
-            auto waitResult = device_->WaitForFrameCompletion(rhi::FrameResourceContext{
-                .frameSlot = it->context.frameSlot,
-                .framesInFlight = it->context.framesInFlight,
-                .frameSerial = it->context.frameSerial,
-            });
-            if (waitResult.IsErr()) {
-                return Result<void>::Err(waitResult.GetError(),
-                                         "Scene product frame retirement wait failed: " +
-                                             std::string(waitResult.GetMessage()));
-            }
-            pendingFrames_.erase(it);
-            return Result<void>::Ok();
-        }
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Scene product frame retirement has no RHI frame context for serial " +
-                std::to_string(serial.value));
-    }
-
-  private:
-    struct PendingFrame {
-        render::RenderFrameSerial serial{};
-        RenderFrameResourceContext context{};
-    };
-
-    rhi::RHIDevice* device_ = nullptr;
-    std::vector<PendingFrame> pendingFrames_;
-};
 
 } // namespace
 
@@ -374,12 +328,10 @@ auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason 
     impl_->activeToken.reset();
     const auto frameResource = impl_->activeFrameResource;
     auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    if (frameResource.has_value()) {
-        impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, *frameResource);
-    }
-    auto fenceResult = frameResource.has_value()
-                           ? Result<void>::Ok()
-                           : impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    auto fenceResult =
+        frameResource.has_value()
+            ? impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, *frameResource)
+            : impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
     impl_->activeFrameResource.reset();
     if (abortResult.IsErr()) {
         return abortResult;
@@ -412,11 +364,12 @@ auto AppSceneRenderPathAdapter::RetireRenderFrame() -> Result<void> {
     auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
-    impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
+    auto trackResult =
+        impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
     if (retireResult.IsErr()) {
         return retireResult;
     }
-    return Result<void>::Ok();
+    return trackResult;
 }
 
 auto AppSceneRenderPathAdapter::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {

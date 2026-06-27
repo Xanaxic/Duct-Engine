@@ -5,6 +5,7 @@
 #include "editor_ui_runtime_assets.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/project_id.h"
 #include "engine/core/io/vfs.h"
@@ -114,7 +115,7 @@ constexpr std::uint32_t kProjectLauncherFramesInFlight = 2;
     };
     desc.framesInFlight = render::FramesInFlightConfig{
         .maxFramesInFlight = kProjectLauncherFramesInFlight, .cpuSubmitLead = 1};
-    desc.backPressurePolicy = render::FrameBackPressurePolicy::RejectWhenUnsafe;
+    desc.backPressurePolicy = render::FrameBackPressurePolicy::WaitForRetirement;
     desc.ownerThreadPolicy = render::OwnerThreadAccessPolicy::SingleOwnerThread;
     desc.pacing =
         render::FramePacingPolicy{.maxQueuedPresents = 1, .ownsInterpolationAlpha = false};
@@ -161,6 +162,7 @@ struct ProjectLauncherRenderPath::Impl {
     std::string shaderDir;
     std::unique_ptr<imgui_backend::ImGuiBackend> imgui;
     render::RenderSetupDesc setupDesc;
+    app::RhiFrameRetirementWaiter retirementWaiter;
     std::optional<render::RenderFrameLifecycle> lifecycle;
     std::optional<render::FrameToken> activeToken;
     std::optional<app::RenderFrameResourceContext> activeFrameResource;
@@ -505,11 +507,15 @@ auto ProjectLauncherRenderPath::Create(app::EngineContext& context, const std::s
             setupValidation.GetError(),
             "ProjectLauncher RenderSetup validation: " + std::string(setupValidation.GetMessage()));
     }
+    auto path = std::make_unique<ProjectLauncherRenderPath>();
+    path->impl_ = std::make_unique<Impl>();
+
     auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
         .framesInFlight = setupDesc.framesInFlight,
         .backPressurePolicy = setupDesc.backPressurePolicy,
         .ownerThreadPolicy = setupDesc.ownerThreadPolicy,
         .ownerToken = kProjectLauncherRenderOwner,
+        .retirementWaiter = &path->impl_->retirementWaiter,
     });
     if (lifecycleResult.IsErr()) {
         return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
@@ -517,8 +523,6 @@ auto ProjectLauncherRenderPath::Create(app::EngineContext& context, const std::s
             "ProjectLauncher lifecycle: " + std::string(lifecycleResult.GetMessage()));
     }
 
-    auto path = std::make_unique<ProjectLauncherRenderPath>();
-    path->impl_ = std::make_unique<Impl>();
     path->impl_->shaderDir = shaderDir;
     path->impl_->imgui = std::make_unique<imgui_backend::ImGuiBackend>();
     path->impl_->result = desc.result;
@@ -659,6 +663,7 @@ void ProjectLauncherRenderPath::Shutdown(app::EngineContext& /*engine*/) {
     impl_->imgui.reset();
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
+    impl_->retirementWaiter.Reset();
     impl_->ResetUiRuntimeState();
 }
 
@@ -671,6 +676,7 @@ auto ProjectLauncherRenderPath::BeginRenderFrame(app::EngineContext& engine) -> 
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectLauncher already has an active lifecycle frame");
     }
+    impl_->retirementWaiter.SetDevice(engine.rhiDevice);
     impl_->activeFrameResource.reset();
     auto outputSet = BuildProjectLauncherOutputSet(engine);
     if (outputSet.IsErr()) {
@@ -739,9 +745,13 @@ auto ProjectLauncherRenderPath::AbortRenderFrame(render::RenderFrameAbortReason 
     }
     auto abort = impl_->lifecycle->Abort(*impl_->activeToken, reason);
     impl_->activeToken.reset();
+    const auto frameResource = impl_->activeFrameResource;
     impl_->activeFrameResource.reset();
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto fence = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    auto fence =
+        frameResource.has_value()
+            ? impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, *frameResource)
+            : impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
     if (abort.IsErr()) {
         return abort;
     }
@@ -764,14 +774,20 @@ auto ProjectLauncherRenderPath::PresentRenderFrame() -> Result<void> {
 }
 
 auto ProjectLauncherRenderPath::RetireRenderFrame() -> Result<void> {
+    if (!impl_->activeFrameResource.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ProjectLauncher RetireRenderFrame requires a bound RHI frame resource context");
+    }
+    const auto frameResource = *impl_->activeFrameResource;
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto fence = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
+    auto track = impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
     if (retire.IsErr()) {
         return retire;
     }
-    return fence;
+    return track;
 }
 
 auto ProjectLauncherRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {

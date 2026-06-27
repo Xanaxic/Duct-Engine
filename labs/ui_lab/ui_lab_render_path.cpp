@@ -358,10 +358,11 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
                          .frameSerial = context.renderFrameResource->frameSerial,
                          .frameSlot = context.renderFrameResource->frameSlot,
                      });
+    const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
 
     auto passResult = builder.BeginPass(
         "ui_lab_swapchain", frame_graph::PassType::Graphics,
-        [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
                 return Result<void>::Err(swapchainResult.GetError(),
@@ -369,14 +370,6 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
                                              std::string(swapchainResult.GetMessage()));
             }
             const auto& swapchain = swapchainResult.Unwrap().get();
-
-            auto frameCtxResult = ctx.device.GetFrameResourceContext();
-            if (frameCtxResult.IsErr()) {
-                return Result<void>::Err(frameCtxResult.GetError(),
-                                         "UiLab swapchain pass: " +
-                                             std::string(frameCtxResult.GetMessage()));
-            }
-            const std::uint32_t frameSlot = frameCtxResult.Unwrap().frameSlot;
 
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.target.kind =
@@ -394,7 +387,7 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
                 return beginResult;
             }
 
-            auto renderResult = impl_->imgui.Render(ctx.commandList, frameSlot);
+            auto renderResult = impl_->imgui.Render(ctx.commandList, renderFrameSlot);
             if (renderResult.IsErr()) {
                 (void)ctx.commandList.EndRendering();
                 return renderResult;

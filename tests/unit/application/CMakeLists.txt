@@ -11,6 +11,7 @@ duct_add_gtest(duct_test_application_render_path
     LIBS
         duct_application
         duct_render_core
+        duct_rhi
         duct_core
     LABELS "unit;application"
 )

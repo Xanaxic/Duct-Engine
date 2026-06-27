@@ -113,6 +113,10 @@ viewport texture 输出和最终 swapchain ImGui pass。Project Launcher 使用 
 callback 不再直接调用 `RHIDevice::GetFrameResourceContext()`。`InitializeEditorProductUiBackend()`
 仍接收一个 RF-02 migration frame context，用于把当前 ImGui backend 的 `framesInFlight`
 初始化需求桥接到现有 RHI backend；这是 RF-03/RF-05 前的迁移点，不是最终 renderer abstraction。
+Editor/launcher lifecycle backpressure uses the shared application-side
+`RhiFrameRetirementWaiter`, which calls `RHIDevice::WaitForFrameCompletion()` before
+`RenderFrameLifecycle` releases an in-flight frame slot. Bound RHI frames are tracked for backend
+completion on abort/retire; only CPU-only aborts may call `MarkGpuFenceRetired()` immediately.
 
 Workspace `EditorRenderPath` 与 `ProjectLauncherRenderPath` 目前共享产品 UI asset/backend 初始化 helper，
 但仍各自维护 frame delta、DPI 检测、Begin/Render frame 和 swapchain frame-graph pass。若后续新增

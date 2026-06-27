@@ -78,6 +78,7 @@ Application
 | `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
 | `engine/application/app_scene_render_path_adapter.*` | `duct::app` | RF-02 product scene adapter: builds/validates `RenderSetupDesc`, owns `RenderFrameLifecycle`, and delegates current scene drawing to `duct_render_runtime`. |
 | `engine/application/product_render_frame_driver.*` | `duct::app::product_render_runtime` | Product frame facade: owns the RHI begin/frame-resource bind/command-list/FrameGraph/submit/present sequence and coordinates it with lifecycle-aware render paths. |
+| `engine/application/rhi_frame_retirement_waiter.*` | `duct::app` | Shared RF-02 app-side bridge from `RenderFrameLifecycle` retirement waits to `RHIDevice::WaitForFrameCompletion()`, used by product scene/editor/launcher adapters so bound RHI frames are not marked retired before the backend completion boundary. |
 | `engine/application/game_loop.h/.cpp` | `duct::app::game_loop` | Current single-thread game loop; injects `platform::Timer` deltas into `duct::time` and drives fixed-step simulation. |
 
 ### Planned but not current
@@ -140,11 +141,18 @@ RF-00/RF-02 target boundary：`"clear"`、`"triangle"` 和 `"textured_quad"` are
 backend smoke paths only, not production `Application` built-ins. Product scene rendering now enters
 through `AppSceneRenderPathAdapter`, which constructs and validates a `RenderSetupDesc`, owns a
 `RenderFrameLifecycle`, and uses `app::IRenderPath` only as the application adapter.
-`product_render_runtime::RenderOneFrame()` is the product RHI frame owner: it calls
+`product_render_runtime::RenderOneFrame()` is the RF-02 migration product RHI frame facade: it calls
 `RHIDevice::BeginFrame()`, binds the real `FrameResourceContext` into the lifecycle-aware adapter,
 builds/compiles/executes the FrameGraph, submits/presents, and retires the lifecycle frame. Graph
 build/compile/execute failures abort the render-core lifecycle before the RHI frame is aborted;
 token/frame-resource state must not survive a failed frame.
+This facade still lives in `duct_application` during RF-02 so the existing app loop can drive one
+single-threaded frame; RF-05 must move this composition into the renderer/runtime layer with the
+final `RenderPipelineInstance` owner instead of treating the application helper as the permanent
+submit/present owner. Current scene migration validation may compare lifecycle token serial/slot to
+the RHI frame context because both are minted in the same single-threaded frame facade; that equality
+is a migration guard, not the final public contract. The final runtime should bind the RHI frame
+context into the lifecycle token rather than relying on two independent counters staying aligned.
 
 RF-03 makes the injected frame identity mandatory for current-frame swapchain imports. Render paths
 must declare imported swapchain/viewport/offscreen resources with ownership, extent, output

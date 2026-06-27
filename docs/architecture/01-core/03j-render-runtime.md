@@ -71,3 +71,4 @@ count, and frame serial acquired by the real product frame owner.
 | Move scene preview implementation out of `duct_application` | Application remains the product lifecycle/adapter owner, not the renderer-domain owner for shaders, pipelines, sky, tonemap, or GPU caches. |
 | Keep the module named migration | The implementation is a bridge from current scene renderer draw commands to RF-05 final pipeline runtime; public architecture must not treat it as the finished renderer API. |
 | Keep application/editor adapters thin | They translate context and lifecycle only. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
+| Move the product frame driver in RF-05 | RF-02 still drives `RHIDevice::BeginFrame()`/FrameGraph/submit/present from the application facade. The final render-runtime composition must own that frame driver with `RenderPipelineInstance`, not leave submit/present ownership in `duct_application`. |

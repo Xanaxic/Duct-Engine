@@ -1,7 +1,9 @@
 #include "engine/application/app_scene_render_path_adapter.h"
 #include "engine/application/render_path.h"
+#include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
 
@@ -35,6 +37,7 @@ using duct::render::RenderOutputKind;
 using duct::render::RenderOutputSetDesc;
 using duct::render::RenderSurfaceId;
 using duct::render::RenderViewportExtentPolicy;
+using duct::tests::rendering::MockDevice;
 
 constexpr OwnerThreadToken kOwner{1};
 
@@ -288,4 +291,132 @@ TEST(ApplicationRenderPathLifecycle, RejectsRhiFrameResourceThatDoesNotMatchLife
                                               })
                     .IsErr());
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     EditorCompositeBackpressureWaitsForRhiFrameCompletionBeforeSlotRelease) {
+    MockDevice device;
+    duct::app::RhiFrameRetirementWaiter retirementWaiter;
+    retirementWaiter.SetDevice(&device);
+
+    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+        .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement,
+        .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kOwner,
+        .retirementWaiter = &retirementWaiter,
+    });
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+
+    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
+        .kind = RenderFrameKind::SceneWithUiComposite,
+        .ownerToken = kOwner,
+        .outputSet = MakeOutputSet(),
+    });
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    auto token = std::move(tokenResult).Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    ASSERT_TRUE(lifecycle.Present().IsOk());
+    auto serial = token.GetFrameSerial();
+    ASSERT_TRUE(serial.IsErr()) << "submitted tokens must be expired";
+    const RenderFrameSerial submittedSerial{1};
+    ASSERT_TRUE(retirementWaiter
+                    .TrackSubmittedFrame(submittedSerial,
+                                         RenderFrameResourceContext{
+                                             .frameSlot = 0,
+                                             .framesInFlight = 2,
+                                             .frameSerial = 91,
+                                         })
+                    .IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(submittedSerial).IsOk());
+
+    device.SetFailNextWaitForFrameCompletion(true);
+    EXPECT_TRUE(lifecycle
+                    .BeginFrame(RenderFrameBeginDesc{
+                        .kind = RenderFrameKind::SceneWithUiComposite,
+                        .ownerToken = kOwner,
+                        .outputSet = MakeOutputSet(),
+                    })
+                    .IsErr())
+        << "editor composite must not release lifecycle backpressure before the RHI "
+           "completion boundary";
+    EXPECT_EQ(device.GetWaitForFrameCompletionCount(), 1U);
+
+    auto nextToken = lifecycle.BeginFrame(RenderFrameBeginDesc{
+        .kind = RenderFrameKind::SceneWithUiComposite,
+        .ownerToken = kOwner,
+        .outputSet = MakeOutputSet(),
+    });
+    ASSERT_TRUE(nextToken.IsOk()) << nextToken.GetMessage();
+    EXPECT_EQ(device.GetWaitForFrameCompletionCount(), 2U);
+    const auto waitedContext = device.GetLastWaitForFrameCompletionContext();
+    EXPECT_EQ(waitedContext.frameSlot, 0U);
+    EXPECT_EQ(waitedContext.framesInFlight, 2U);
+    EXPECT_EQ(waitedContext.frameSerial, 91U);
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     ProjectLauncherUiOnlyBackpressureWaitsForRhiFrameCompletionBeforeSlotRelease) {
+    MockDevice device;
+    duct::app::RhiFrameRetirementWaiter retirementWaiter;
+    retirementWaiter.SetDevice(&device);
+
+    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+        .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement,
+        .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kOwner,
+        .retirementWaiter = &retirementWaiter,
+    });
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+
+    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
+        .kind = RenderFrameKind::UiOnly,
+        .ownerToken = kOwner,
+        .outputSet = MakeOutputSet(),
+    });
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    auto token = std::move(tokenResult).Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    ASSERT_TRUE(lifecycle.Present().IsOk());
+    const RenderFrameSerial submittedSerial{1};
+    ASSERT_TRUE(retirementWaiter
+                    .TrackSubmittedFrame(submittedSerial,
+                                         RenderFrameResourceContext{
+                                             .frameSlot = 0,
+                                             .framesInFlight = 2,
+                                             .frameSerial = 121,
+                                         })
+                    .IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(submittedSerial).IsOk());
+
+    device.SetFailNextWaitForFrameCompletion(true);
+    EXPECT_TRUE(lifecycle
+                    .BeginFrame(RenderFrameBeginDesc{
+                        .kind = RenderFrameKind::UiOnly,
+                        .ownerToken = kOwner,
+                        .outputSet = MakeOutputSet(),
+                    })
+                    .IsErr())
+        << "launcher UI-only frames must not release lifecycle backpressure before the "
+           "RHI completion boundary";
+    EXPECT_EQ(device.GetWaitForFrameCompletionCount(), 1U);
+
+    auto nextToken = lifecycle.BeginFrame(RenderFrameBeginDesc{
+        .kind = RenderFrameKind::UiOnly,
+        .ownerToken = kOwner,
+        .outputSet = MakeOutputSet(),
+    });
+    ASSERT_TRUE(nextToken.IsOk()) << nextToken.GetMessage();
+    EXPECT_EQ(device.GetWaitForFrameCompletionCount(), 2U);
+    const auto waitedContext = device.GetLastWaitForFrameCompletionContext();
+    EXPECT_EQ(waitedContext.frameSlot, 0U);
+    EXPECT_EQ(waitedContext.framesInFlight, 2U);
+    EXPECT_EQ(waitedContext.frameSerial, 121U);
 }

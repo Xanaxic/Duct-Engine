@@ -1,0 +1,79 @@
+#include "rhi_frame_retirement_waiter.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/rendering/rhi/rhi_device.h"
+
+#include <string>
+
+namespace duct::app {
+
+void RhiFrameRetirementWaiter::SetDevice(rhi::RHIDevice* device) noexcept {
+    device_ = device;
+}
+
+auto RhiFrameRetirementWaiter::TrackSubmittedFrame(render::RenderFrameSerial serial,
+                                                   RenderFrameResourceContext context)
+    -> Result<void> {
+    if (serial.value == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RHI frame retirement cannot track an invalid frame serial");
+    }
+    if (context.framesInFlight == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RHI frame retirement cannot track a context with zero framesInFlight");
+    }
+    if (context.frameSlot >= context.framesInFlight) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RHI frame retirement cannot track a frame slot outside framesInFlight");
+    }
+    for (const auto& pending : pendingFrames_) {
+        if (pending.serial.value == serial.value) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "RHI frame retirement already tracks lifecycle serial " +
+                                         std::to_string(serial.value));
+        }
+    }
+
+    pendingFrames_.push_back(PendingFrame{.serial = serial, .context = context});
+    return Result<void>::Ok();
+}
+
+auto RhiFrameRetirementWaiter::WaitForFrameRetirement(render::RenderFrameSerial serial)
+    -> Result<void> {
+    if (device_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RHI frame retirement requires an RHI device");
+    }
+    for (auto it = pendingFrames_.begin(); it != pendingFrames_.end(); ++it) {
+        if (it->serial.value != serial.value) {
+            continue;
+        }
+
+        auto waitResult = device_->WaitForFrameCompletion(rhi::FrameResourceContext{
+            .frameSlot = it->context.frameSlot,
+            .framesInFlight = it->context.framesInFlight,
+            .frameSerial = it->context.frameSerial,
+        });
+        if (waitResult.IsErr()) {
+            return Result<void>::Err(waitResult.GetError(),
+                                     "RHI frame retirement wait failed: " +
+                                         std::string(waitResult.GetMessage()));
+        }
+        pendingFrames_.erase(it);
+        return Result<void>::Ok();
+    }
+
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "RHI frame retirement has no tracked RHI context for lifecycle "
+                             "serial " +
+                                 std::to_string(serial.value));
+}
+
+void RhiFrameRetirementWaiter::Reset() noexcept {
+    pendingFrames_.clear();
+    device_ = nullptr;
+}
+
+} // namespace duct::app
