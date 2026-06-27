@@ -67,6 +67,43 @@ Hard invariants:
 - `PluginDiagnostics`
 - `PluginValidationSuite`
 
+`PluginManifest` must enumerate at minimum:
+
+- `pluginId`
+- `displayName`
+- `pluginVersion`
+- `engineAbiVersionRange`
+- `dependencies`
+- `providedDomains`
+- `providedExtensions`
+- `shaderPackages`
+- `assetSchemas`
+- `requiredRhiFeatures`
+- `optionalRhiFeatures`
+- `validationSuites`
+- `staticLinked` / dynamic-loading capability flags
+- lifecycle compatibility flags, including whether hot reload/register-after-runtime-created is supported
+
+Required/optional RHI features must be represented in the manifest and fed into `RenderSetup` capability negotiation. Missing required feature aborts setup; missing optional feature may downgrade only with diagnostics.
+
+`PluginLifecycleState` must cover the full chain:
+
+```text
+Discovered
+  -> ManifestLoaded
+  -> AbiValidated
+  -> DependenciesResolved
+  -> Registered
+  -> Starting
+  -> Active
+  -> Stopping
+  -> Stopped
+  -> Unregistered
+  -> Failed
+```
+
+No extension may become visible in render registries before ABI/dependency validation and lifecycle start complete. No unload/unregister may occur while an active frame can observe that extension.
+
 Rendering adapters:
 
 - pipeline
@@ -80,15 +117,16 @@ Rendering adapters:
 
 ## 7. Implementation order
 
-1. Define plugin manifest schema.
+1. Define plugin manifest schema with all fields listed in §6.
 2. Define ABI version and version range validator.
 3. Add static-linked plugin registration.
-4. Add lifecycle state machine.
+4. Add lifecycle state machine with explicit transitions and invalid-transition diagnostics.
 5. Add dependency resolver.
 6. Add extension domain registry.
-7. Adapt built-in rendering modules to register through the same path.
-8. Add plugin diagnostics and validation suite runner.
-9. Add dynamic loading placeholder that does not change extension contract.
+7. Feed required/optional RHI features into `RenderSetup` capability negotiation.
+8. Adapt built-in rendering modules to register through the same path.
+9. Add plugin diagnostics and validation suite runner.
+10. Add dynamic loading placeholder that does not change extension contract.
 
 ## 8. Error handling
 
@@ -97,7 +135,9 @@ Fail visibly for:
 - missing/incompatible manifest.
 - ABI mismatch.
 - dependency cycle/missing dependency.
+- missing required RHI feature declared by a required plugin.
 - required extension failed validation.
+- extension visible before manifest/ABI/dependency/lifecycle validation completes.
 - registration after runtime creation without hot-reload capability.
 - unload requested during active frame.
 
@@ -106,14 +146,16 @@ Fail visibly for:
 Cover:
 
 - manifest parse/validation.
+- manifest field validation for engine ABI range, shader packages, asset schemas, required/optional RHI features, provided domains and validation suites.
 - version range matching.
 - dependency ordering and cycle rejection.
+- lifecycle transition ordering and invalid transition rejection.
 - static built-in plugin registration.
 - render extension cannot bypass render registry.
 - required plugin failure aborts setup.
 - unload/register lifecycle guards.
 
-Suggested targets:
+Required targets:
 
 ```text
 duct_test_plugin
@@ -128,7 +170,16 @@ duct_test_render_plugins
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_plugin
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_render_registry
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(plugin|render_registry|extension|render_plugins)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_extension
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_render_plugins
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_plugin$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_render_registry$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_extension$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_render_plugins$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_plugin$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_registry$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_extension$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_plugins$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -143,6 +194,8 @@ git diff --check
 - Built-in rendering modules use the same manifest/lifecycle registration model.
 - Render plugin cannot bypass render registry.
 - Dynamic loading can be added later without changing render extension contracts.
+- Manifest fields for ABI, shader packages, asset schemas, RHI features, provided domains and validation suites are validated, not implied by code registration.
+- Plugin lifecycle follows the full discovered -> active -> stopped/unregistered chain and blocks visibility/unload at invalid states.
 - Failure is diagnostic and visible.
 
 ## 12. Stop conditions
@@ -150,4 +203,3 @@ git diff --check
 - If plugin runtime is only a global callback list, RF-17 fails.
 - If plugin lifecycle cannot prevent unload/register during active frame, stop and fix lifecycle.
 - If rendering plugin can mutate render_core private state directly, repair extension registry boundary.
-

@@ -72,6 +72,15 @@ Hard invariants:
 - `DescriptorLifetime`
 - `BindlessSlot` if introduced, explicitly non-persistent
 - `GpuResourceDiagnostics`
+- `AccelerationStructureMemoryDomain`
+- `AccelerationStructureScratchAllocation`
+- `BlasResidencyRecord`
+- `TlasResidencyRecord`
+- `AccelerationStructureCompactionMetadata`
+- `AccelerationStructureReadbackMetadata`
+- `TextureCompressionProfile`
+- `TextureStreamingResidencyPolicy`
+- `VirtualTextureResidencyHandle`
 
 ## 7. Implementation order
 
@@ -84,9 +93,11 @@ Hard invariants:
    - bindless/runtime table if introduced
 5. Implement staging ring and upload ticket lifecycle.
 6. Add fence/timeline retirement for buffers, textures, descriptors, staging chunks.
-7. Move mesh/material/texture/environment residency ownership out of scene renderer caches.
-8. Update scene/pipeline code to consume residency handles, not own lifetime policy.
-9. Add memory pressure and upload failure diagnostics.
+7. Add acceleration-structure memory/residency and scratch allocation/retirement seams for RF-11/DXR and Vulkan RT, including BLAS/TLAS residency records plus compaction/readback metadata.
+8. Define texture compression, streaming and virtual-texture residency seams without implementing full streaming world.
+9. Move mesh/material/texture/environment residency ownership out of scene renderer caches and update CMake ownership so GPU cache source files are no longer compiled as `duct_scene_renderer` policy.
+10. Update scene/pipeline code to consume residency handles, not own lifetime policy.
+11. Add memory pressure and upload failure diagnostics.
 
 ## 8. Error handling
 
@@ -99,6 +110,8 @@ Fail visibly for:
 - retirement hazard
 - residency record used before ready
 - GPU resource evicted while still required by active frame
+- acceleration-structure scratch/resource retirement before GPU completion
+- streamed/virtual texture tile requested without residency readiness
 
 No silent substitution of default textures/buffers/descriptors.
 
@@ -112,33 +125,50 @@ Cover:
 - staging ring wraparound and in-flight protection.
 - upload failure does not publish ready residency.
 - scene renderer no longer owns final residency containers.
+- GPU cache source files have migrated out of the `duct_scene_renderer` target into the residency/upload owner targets.
+- acceleration-structure memory/scratch/residency uses explicit RHI seams or setup-time unsupported diagnostics, including BLAS/TLAS residency and compaction/readback metadata.
+- texture compression, streaming and virtual texture readiness are explicit residency/cook seams.
 - Vulkan GPU allocator unit tests continue.
 - D3D12 descriptor/fence tests continue.
 
-Suggested targets:
+Required targets:
 
 ```text
-duct_test_gpu_resource
-duct_test_gpu_bridge_types
-duct_test_gpu_bridge_upload_validation
-duct_test_vulkan_gpu_allocator
-duct_test_d3d12_frame_fence
-duct_test_d3d12_descriptor_pipeline
+duct_test_gpu_upload
+duct_test_descriptor
+duct_test_gpu_memory
+duct_test_rhi
+duct_test_texture_upload
+duct_test_gpu_real_model_e2e
 ```
 
 ## 10. Verification
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_gpu_bridge_types
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_gpu_bridge_upload_validation
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_vulkan_gpu_allocator
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_d3d12_frame_fence
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_d3d12_descriptor_pipeline
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(gpu|vulkan_gpu_allocator|d3d12_frame_fence|d3d12_descriptor_pipeline)"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_gpu_upload
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_descriptor
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_gpu_memory
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_rhi
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_gpu_upload$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_descriptor$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_gpu_memory$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_rhi$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_gpu_upload$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_descriptor$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_gpu_memory$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_rhi$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_(gpu_mesh_upload|scene_renderer|gpu_real_model_e2e)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_gpu_upload$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_texture_upload$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_clear$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_gpu_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_upload$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_texture_upload$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_clear$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_real_model_e2e$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -154,10 +184,12 @@ git diff --check
 - Vulkan and D3D12 backend needs are represented without leaking private objects upward.
 - Upload failures and memory pressure produce diagnostics.
 - Later GPU-driven/meshlet/streaming work has a stable residency foundation.
+- `duct_scene_renderer` no longer compiles final GPU cache policy sources; mesh/material/texture/environment residency source ownership has moved to the GPU residency/upload owner targets.
+- Acceleration-structure memory/scratch/residency, BLAS/TLAS residency, compaction/readback metadata, texture compression, streaming and virtual texture seams are represented explicitly.
+- GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.
 
 ## 12. Stop conditions
 
 - If `scene_renderer` still owns GPU residency cache/descriptor lifetime/fence retirement at the end, do not proceed to RF-14/RF-15.
 - If descriptor exhaustion silently binds default descriptors, stop and fix error policy.
 - If allocator policy is Vulkan-only in shared interfaces, stop and add backend-neutral model.
-

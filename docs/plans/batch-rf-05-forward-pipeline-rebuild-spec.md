@@ -122,7 +122,7 @@ Add or update:
 - `duct_test_render_runtime` for assembly and shutdown order.
 - existing scene renderer tests to ensure render items feed forward pipeline.
 - GPU integration scene path smoke through Vulkan.
-- Golden/image-diff candidate only if deterministic inputs are locked in the test.
+- required `duct_test_forward_real_model_golden`; deterministic camera, exposure, seed/time/interpolation and asset inputs must be locked inside the test profile.
 
 ## 10. Verification
 
@@ -130,10 +130,23 @@ Add or update:
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_forward_pipeline
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_render_runtime
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(forward_pipeline|render_runtime|scene_renderer)"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_scene_renderer
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_postprocess
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_forward_pipeline$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_render_runtime$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_scene_renderer$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_postprocess$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_forward_pipeline$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_runtime$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_scene_renderer$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_postprocess$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_(scene_renderer|gpu_real_model_e2e|vulkan_rendering_golden)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_gpu_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_forward_real_model_golden$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_forward_real_model_golden$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -149,7 +162,9 @@ git diff --check
 - RF-02 migration-only forward owner is removed or no longer reachable from product scene path.
 - App/editor no longer own renderer technique details.
 - Vulkan forward smoke passes; D3D12 remains explicit unsupported for draw path until RF-11.
+- `duct_test_forward_real_model_golden` is a required RF-05 target, not an optional candidate.
 - No shader path string/manual bind layout/fixed vertex stride becomes the forward public contract.
+- GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.
 
 ## 12. Stop conditions
 
@@ -157,4 +172,3 @@ git diff --check
 - If `render_runtime` starts defining new public RHI factory/adapter dispatch, stop and use `duct_rhi_dispatch`.
 - If D3D12 failure is hidden as Vulkan fallback, stop and fix capability negotiation.
 - If app/editor must include pipeline private headers, stop and repair module boundary.
-

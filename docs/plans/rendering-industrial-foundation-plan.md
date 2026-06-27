@@ -751,12 +751,40 @@ render plugin 可提供：
 
 Batch 顺序允许在局部验证后并行，但 RF-00 到 RF-05 是强依赖链，不能跳过。RF-05 不得在 RF-04 的 `RenderItemBatch` contract 落地前基于旧 `DrawCommand` 搭建新 Forward pipeline。
 
+### 7.0 Required test target 名册
+
+下表是 RF specs 的权威 required target 名册。任一 spec 需要改名、拆分或新增 target 时，必须先更新本表，再同步该 spec 的 build / `ctest -N` / `ctest --no-tests=error` 命令。不得在 batch spec 中临时发明另一套 target 名。
+
+| Batch | CPU / non-GPU required targets | GPU / real-content required targets |
+|---|---|---|
+| RF-01 | `duct_test_render_core` | - |
+| RF-02 | `duct_test_application_render_path`, `duct_test_scene_preview_lifecycle` | - |
+| RF-03 | `duct_test_frame_graph`, `duct_test_frame_context`, `duct_test_postprocess` | - |
+| RF-04 | `duct_test_scene_renderer`, `duct_test_render_item`, `duct_test_visibility` | `duct_test_scene_renderer` |
+| RF-05 | `duct_test_forward_pipeline`, `duct_test_render_runtime`, `duct_test_scene_renderer`, `duct_test_postprocess` | `duct_test_gpu_real_model_e2e`, `duct_test_forward_real_model_golden` |
+| RF-06 | `duct_test_material`, `duct_test_resource`, `duct_test_shader` | `duct_test_gpu_real_model_e2e`, `duct_test_material_golden` |
+| RF-07 | `duct_test_mesh`, `duct_test_geometry`, `duct_test_gpu_upload` | `duct_test_gpu_real_model_e2e`, `duct_test_geometry_golden` |
+| RF-08 | `duct_test_shader`, `duct_test_pipeline_cache`, `duct_test_rhi` | `duct_test_shader`, `duct_test_forward_pipeline`, `duct_test_d3d12_forward_pipeline` |
+| RF-09 | `duct_test_frame_graph`, `duct_test_rhi` | `duct_test_frame_graph`, `duct_test_forward_pipeline` |
+| RF-10 | `duct_test_gpu_upload`, `duct_test_descriptor`, `duct_test_gpu_memory`, `duct_test_rhi` | `duct_test_gpu_upload`, `duct_test_texture_upload`, `duct_test_d3d12_clear`, `duct_test_gpu_real_model_e2e` |
+| RF-11 | `duct_test_rhi`, `duct_test_d3d12`, `duct_test_shader` | `duct_test_d3d12_resource_draw`, `duct_test_d3d12_forward_pipeline`, `duct_test_d3d12_real_model_e2e`, `duct_test_d3d12_frame_graph_barriers`, `duct_test_d3d12_ray_tracing_unsupported_or_smoke` |
+| RF-12 | `duct_test_asset_identity`, `duct_test_cook_pack`, `duct_test_render_asset_cook`, `duct_test_pack_manifest_rejection` | `duct_test_gpu_real_model_e2e`, `duct_test_render_asset_pack_runtime` |
+| RF-13 | `duct_test_postprocess`, `duct_test_post_chain`, `duct_test_taa`, `duct_test_frame_graph` | `duct_test_postprocess_golden`, `duct_test_tonemap`, `duct_test_bloom`, `duct_test_taa` |
+| RF-14 | `duct_test_lighting`, `duct_test_shadow`, `duct_test_gi`, `duct_test_sky`, `duct_test_scene_renderer` | `duct_test_gpu_real_model_e2e`, `duct_test_lighting_golden`, `duct_test_shadow_golden`, `duct_test_sky_golden`, `duct_test_forward_pipeline` |
+| RF-15 | `duct_test_gpu_driven`, `duct_test_visibility`, `duct_test_geometry` | `duct_test_gpu_driven`, `duct_test_indirect`, `duct_test_hzb`, `duct_test_gpu_driven_real_model_e2e` |
+| RF-16 | `duct_test_meshlet`, `duct_test_geometry`, `duct_test_cook` | `duct_test_meshlet`, `duct_test_mesh_shader` |
+| RF-17 | `duct_test_plugin`, `duct_test_render_registry`, `duct_test_extension`, `duct_test_render_plugins` | - |
+| RF-18 | `duct_test_editor`, `duct_test_render_debug`, `duct_test_profiling`, `duct_test_golden` | - |
+| RF-19 | gate audit uses this full roster plus benchmark targets | GPU/golden/backend gates use this full roster |
+
 ### 7.1 通用验证规则
 
 所有 batch 的验证命令都必须遵守以下规则，即使命令片段中为了阅读省略了重复前缀：
 
+如果后文某个 batch 的宏计划片段只列出执行命令而没有重复 `ctest -N` 注册证明，仍以本节和对应 executable spec 为准；执行者必须补齐注册证明后才能把 gate 视为通过。
+
 1. 所有 required test gate 必须用独立、锚定的 target regex，例如 `-R "^duct_test_forward_pipeline$"`。禁止把 required future target 和 existing broad group 写成一个 `a|b|c` alternation 后直接当验收；这会让已有测试命中后掩盖新增 target 未注册。
-2. 每个 required target 必须先用 `ctest -N -R "^target$"` 或直接 `ctest ... --no-tests=error -R "^target$"` 证明该 target 已注册。匹配 0 个测试不能算通过。
+2. 每个 required target 必须先用独立的 `ctest -N -R "^target$"` 证明该 target 已注册，再用独立的 `ctest ... --no-tests=error -R "^target$"` 执行。匹配 0 个测试不能算通过。
 3. GPU gate 必须使用 GPU build tree：
 
 ```powershell
@@ -780,7 +808,7 @@ archmap check --generated
 pytest tools/archmap/tests
 ```
 
-如果 `archmap` 未安装为 console script，按本节 fallback 使用 `python -m archmap.cli ...`。当前计划中至少 RF-04、RF-05、RF-06、RF-07、RF-08、RF-09、RF-10、RF-11、RF-12、RF-13、RF-14、RF-15、RF-16 都属于 architecture-visible batch；它们的本地验证块即使只列了编译/ctest，也不能视为完整验收，除非同时执行本 gate。执行者不得用“验证块没有重复列出”解释为本 batch 不需要 include-boundary 或 ArchMap gate。
+如果 `archmap` 未安装为 console script，按本节 fallback 使用 `python -m archmap.cli ...`。当前计划中至少 RF-04、RF-05、RF-06、RF-07、RF-08、RF-09、RF-10、RF-11、RF-12、RF-13、RF-14、RF-15、RF-16、RF-17、RF-18 都属于 architecture-visible batch；它们的本地验证块即使只列了编译/ctest，也不能视为完整验收，除非同时执行本 gate。执行者不得用“验证块没有重复列出”解释为本 batch 不需要 include-boundary 或 ArchMap gate。
 10. 新增测试必须放入当前 repo 测试布局：`tests/unit/**`、`tests/integration/**`、`tests/benchmark/**`、必要样本/黄金图放 `tests/data/**`，并通过 `tests/CMakeLists.txt` / 对应子目录 CMake 注册。
 
 ## 8. Batch RF-00 — Architecture Lock
@@ -806,8 +834,6 @@ pytest tools/archmap/tests
 - `docs/architecture/05-infrastructure/28-testing.md`
 - `docs/plans/rendering-technique-seams-architecture-plan.md`（标记为被本计划吸收，不再作为 active execution plan）
 - `docs/engineering/project-coding-overrides.md`（仅当需要补 Duct-specific 渲染约束）
-- `engine/rendering/**/CMakeLists.txt`
-- `engine/application/**/CMakeLists.txt`
 
 ### 任务
 
@@ -1662,7 +1688,6 @@ git diff --check
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_frame_graph$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_forward_pipeline$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_frame_graph_barriers$"
 git diff --check
 ```
 
@@ -2210,11 +2235,13 @@ git diff --check
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_gpu_driven$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_visibility$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_geometry$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_driven$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_indirect$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_hzb$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_driven_real_model_e2e$"
 git diff --check
 ```
 
@@ -2475,8 +2502,8 @@ git diff --check
 1. CPU/unit gate：
    - render_core
    - frame_graph
-   - shader_system
-   - material/mesh schema
+   - shader library / pipeline cache targets from §7.0
+   - material / mesh schema targets from §7.0
    - plugin registry
 2. GPU smoke gate：
    - Vulkan
@@ -2532,10 +2559,12 @@ git diff --check
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
+# First run exact `ctest -N -R "^target$"` registration audit for the full §7.0 CPU/non-GPU target roster.
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+# Then run exact `ctest -N -R "^target$"` registration audit for the full §7.0 GPU/real-content target roster.
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error
 .\tools\run_wsl_linux_verification.ps1 -Compiler both
 python tools/check_include_boundaries.py

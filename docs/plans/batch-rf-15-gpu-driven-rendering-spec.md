@@ -96,14 +96,17 @@ Cover:
 - HZB resource declaration.
 - CPU fallback explicit selection.
 - GPU smoke with known scene and metrics.
+- real-content GPU-driven scene path using fetched sample assets; this must force the selected geometry backend to `GpuDrivenIndexedGeometryBackend`, not silently exercise the traditional backend.
 
-Suggested targets:
+Required targets:
 
 ```text
 duct_test_gpu_driven
+duct_test_visibility
+duct_test_geometry
 duct_test_indirect
 duct_test_hzb
-duct_test_geometry
+duct_test_gpu_driven_real_model_e2e
 ```
 
 ## 10. Verification
@@ -111,10 +114,25 @@ duct_test_geometry
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_gpu_driven
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(gpu_driven|indirect|hzb|geometry)"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_visibility
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_geometry
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_gpu_driven$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_visibility$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_geometry$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_gpu_driven$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_visibility$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_geometry$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_(gpu_driven|indirect|hzb)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_gpu_driven$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_indirect$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_hzb$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_gpu_driven_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_driven$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_indirect$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_hzb$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_driven_real_model_e2e$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -130,10 +148,12 @@ git diff --check
 - HZB/culling/indirect resources are declared through FrameGraph.
 - CPU fallback is explicit policy, not silent fallback.
 - Metrics/debug views expose culling and draw compaction behavior.
+- Real-content GPU-driven gate proves the backend on imported/cooked scene content, not only synthetic culling fixtures.
+- GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.
 
 ## 12. Stop conditions
 
 - If GPU-driven requires changing material schema private details to work, RF-15 must stop and repair indirection contract.
+- If `duct_test_gpu_driven_real_model_e2e` can pass through the traditional geometry backend, fix backend selection/test setup before closing RF-15.
 - If scene renderer outputs backend-specific draw commands, return to RF-04.
 - If FrameGraph cannot represent compute/indirect hazards, return to RF-09.
-

@@ -103,6 +103,8 @@ Define stable IDs as explicit types, not raw strings:
 - `RenderViewportId`
 - `RenderFrameSerial`
 - `RenderFrameSlot`
+- `FrameToken`
+- `OwnerThreadToken`
 - `RenderRegistryEntryId` if needed
 
 Define descriptors:
@@ -110,13 +112,61 @@ Define descriptors:
 - `RenderSetupDesc`
 - `RenderOutputSetDesc`
 - `RenderOutputDesc`
+- `RenderFrameKind`
+- `RenderFrameParticipant`
+- `RenderFrameSnapshot`
+- `FramePacingPolicy`
+- `FramesInFlightConfig`
+- `FrameBackPressurePolicy`
+- `OwnerThreadAccessPolicy`
 - `RenderFrameBeginDesc`
 - `RenderFrameAbortReason`
+- `RenderOutputKind`
+- `RenderViewDesc`
+- `RenderViewArrayDesc`
 - `RenderCapabilityRequest`
 - `RenderCapabilityReport`
 - `RenderDiagnostics`
 - `RenderFrameDiagnostics`
 - `RenderRegistryDescriptor`
+
+`RenderFrameKind` must cover at least:
+
+- `Scene`
+- `UiOnly`
+- `SceneWithUiComposite`
+- `OffscreenCapture`
+
+`SceneWithUiComposite` must explicitly model:
+
+- `UiLayoutPhase`
+- `SceneViewportPhase`
+- `UiDrawPhase`
+
+Do not collapse ImGui layout and draw into one opaque pass; RF-02 depends on the layout phase resolving viewport texture extent before scene render-to-texture.
+
+Main-to-render handoff must be explicit from RF-01:
+
+- `RenderFrameSnapshot` carries the immutable per-frame camera/view, visible scene snapshot handle, render settings, time/interpolation alpha, output set and debug flags consumed by render extraction/build.
+- `FrameToken` is minted by `RenderFrameLifecycle` at begin/acquire time and is the only product-path way to access frame slot, frame serial and per-output frame resource identity.
+- `FrameToken` is valid only from begin/acquire through submit or abort; retaining it across frames or using it after abort/retire must fail.
+- `OwnerThreadAccessPolicy` / `OwnerThreadToken` define current single-thread ownership as one valid execution strategy while leaving room for a future render thread. Render code must not read mutable app/editor/scene state outside the snapshot.
+- `FramesInFlightConfig` and `FrameBackPressurePolicy` define max frames in flight, CPU submit lead, frame slot reuse and GPU fence retirement. Infinite CPU queueing and unsafe frame-resource reuse are invalid states.
+- `FramePacingPolicy` describes present pacing / frame latency / interpolation input ownership without letting app/editor query raw RHI frame-resource context directly.
+
+`RenderOutputSetDesc` / viewport output policy must distinguish:
+
+- `SameFrameLayoutResolved`: this frame's UI layout extent drives this frame's scene viewport texture.
+- `OneFrameLatencyViewport`: editor viewport texture only, requires a previously valid nonzero extent and pending-resize diagnostics; never valid for swapchain/runtime/offscreen stale extent.
+
+`RenderOutputKind` must include at least `Swapchain`, `ViewportTexture`, `Offscreen`, `Capture` and `XRViewArray`. RF-01 does not implement XR rendering, but the output/view contract must already reserve:
+
+- view count
+- per-view camera/view/projection descriptors
+- multiview capability negotiation fields
+- validation that non-XR paths cannot accidentally treat an XR view array as a single swapchain/viewport output
+
+`RenderRegistryDescriptor` must be plugin-aware from RF-01: it carries descriptor version, extension domain, declaring module/plugin id, capability requirements and lifecycle compatibility. RF-17 may extend this contract, but must not need to replace the registry shape.
 
 Define pipeline contract:
 
@@ -158,7 +208,15 @@ Add unit coverage for:
 - lifecycle rejects submit without begin, present without submit, double submit, double abort, submit-after-abort, build graph before outputs acquired.
 - device-lost state blocks new frame and records diagnostics.
 - registry rejects duplicate ids and incompatible descriptor versions.
+- registry records declaring module/plugin identity and rejects incompatible plugin-aware descriptors.
 - `FrameContext` rejects undeclared resource access.
+- editor composite frame ordering is `UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase`.
+- viewport extent policy accepts `SameFrameLayoutResolved` and rejects invalid `OneFrameLatencyViewport` use for swapchain/runtime/offscreen output.
+- `XRViewArray` output descriptors validate view count, per-view camera descriptors and multiview capability negotiation without enabling XR execution.
+- `FrameToken` exposes frame slot/serial/resource identity only while lifecycle is active and rejects use after submit, abort or retire.
+- `RenderFrameSnapshot` is immutable after handoff; render extraction/build cannot read mutable app/editor state through side channels.
+- frames-in-flight back-pressure rejects unsafe slot reuse before GPU fence retirement.
+- owner-thread access policy rejects frame lifecycle mutation from the wrong owner token.
 
 Suggested target:
 
@@ -173,14 +231,17 @@ duct_test_render_core
 3. Add `RenderSetup` validation and diagnostics without touching application wiring.
 4. Add `RenderFrameLifecycle` state machine and tests before adding pipeline abstractions that consume it.
 5. Add `IRenderPipeline` / `RenderPipelineInstance` interfaces.
-6. Add render registry descriptors and duplicate/version validation.
-7. Add `FrameContext` placeholders needed by RF-03.
-8. Add tests and architecture docs/front-matter updates.
+6. Add `RenderFrameSnapshot`, `FrameToken`, `FramePacingPolicy`, owner-thread access and frames-in-flight back-pressure contracts before RF-02 consumes them.
+7. Add render registry descriptors and duplicate/version validation.
+8. Add `FrameContext` placeholders needed by RF-03.
+9. Add tests and architecture docs/front-matter updates.
 
 ### 8.2 Error handling
 
 - All validation and creation APIs return `duct::Result<T>` / `Result<void>`.
 - Invalid lifecycle transitions return explicit errors with current state, requested transition, and frame serial/slot where available.
+- Invalid or expired `FrameToken` use returns explicit lifecycle errors; it never silently returns a default frame resource context.
+- Owner-thread violations and frames-in-flight back-pressure failures are visible diagnostics.
 - Capability downgrade is recorded in diagnostics; required capability miss fails setup.
 - Registry duplicates and descriptor version mismatches fail visibly.
 - No API silently creates default output, default pipeline, default backend, or default feature profile.
@@ -190,6 +251,7 @@ duct_test_render_core
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_render_core
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_render_core$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_core$"
 python tools/check_include_boundaries.py
 archmap check
@@ -205,6 +267,8 @@ git diff --check
 - Public headers are self-contained and use `duct::render` namespace.
 - `render_core` owns contract types only; no scene renderer, shader path, material schema, or app loop details leak in.
 - Lifecycle invalid states are tested.
+- Main-to-render handoff is represented by immutable `RenderFrameSnapshot`, valid-lifetime `FrameToken`, owner-thread access policy and frames-in-flight back-pressure tests.
+- Output/view contract includes `XRViewArray` seam with view count, per-view camera descriptors and capability negotiation fields, even though XR execution remains future work.
 - Capability negotiation produces explicit diagnostics, not silent fallback.
 - Architecture docs and generated archmap outputs are in sync if target metadata changes.
 

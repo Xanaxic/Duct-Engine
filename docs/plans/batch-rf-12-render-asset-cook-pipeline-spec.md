@@ -41,9 +41,12 @@ source asset + .ductmeta AssetId
 Hard invariants:
 
 - `AssetId` identifies source/project asset; `ArtifactId` identifies import/cook output and is not a project-stable source identity.
+- Source path is mutable locator/provenance only, never identity.
+- Runtime handle / residency handle is process-local runtime state and must never be serialized as source or artifact identity.
 - Cook outputs are deterministic by source hash, tool version, schema version, platform profile, and settings.
 - Failed cook cannot overwrite last known good runtime artifact.
 - Runtime loads cooked current schema only; migration happens in tool/cook.
+- Production environment/sky/IBL assets resolve through cooked `EnvironmentAsset` records in the pack/runtime manifest, not hardcoded `/engine` resource paths or `GpuEnvironmentCache` private built-ins.
 
 ## 5. File targets
 
@@ -73,6 +76,7 @@ Define:
 - `ShaderCookRecord`
 - `MaterialCookRecord`
 - `MeshCookRecord`
+- `EnvironmentAsset`
 - `EnvironmentCookRecord`
 - `CookProfile`
 - `CookCacheKey`
@@ -81,8 +85,18 @@ Define:
 - `BundleMountRecord`
 - `CookFailureRecord`
 - `CookProvenance`
+- `SourceAssetLocator`
+- `RuntimeResourceHandleBinding`
 
 Records must include schema versions, tool versions, source hashes, platform profile, dependency asset ids, artifact ids, and output validation hashes.
+
+Identity-domain rules:
+
+- `AssetId`: stable project/source identity from `.ductmeta`.
+- `ArtifactId`: deterministic cook/import output identity, changes with schema/profile/source/tool inputs.
+- source path: non-identity locator/provenance; moving a source asset must preserve `AssetId`.
+- runtime handle/residency handle: non-persistent runtime binding; never appears in pack manifests as identity.
+- `EnvironmentAsset`: cooked project asset for environment/sky/IBL payloads, replacing hardcoded engine-resource proof paths for production runtime mode.
 
 ## 7. Implementation order
 
@@ -91,9 +105,11 @@ Records must include schema versions, tool versions, source hashes, platform pro
 3. Add deterministic cook cache key computation.
 4. Add interrupted run recovery and last-good protection.
 5. Integrate shader/material/mesh/environment cook from RF-06/RF-08/RF-07/current environment resources.
-6. Add runtime mount path that registers cooked assets directly without tool-only dependencies.
-7. Update DamagedHelmet real-content test to use the cook path where feasible.
-8. Add docs and validation tools.
+6. Migrate current `GpuEnvironmentCache` / built-in environment proof path into cooked `EnvironmentAsset` + pack manifest records, with provider residency consumed by RF-14.
+7. Add runtime mount path that registers cooked assets directly without tool-only dependencies.
+8. Add explicit semantic-domain validation for `AssetId`, `ArtifactId`, source path and runtime/residency handles.
+9. Update DamagedHelmet real-content test to use the cook path where feasible.
+10. Add docs and validation tools.
 
 ## 8. Error handling
 
@@ -105,6 +121,9 @@ Fail visibly for:
 - schema version mismatch
 - partial interrupted cook output
 - runtime attempts to load dev/tool-only manifest in shipping path
+- source path used as persistent identity
+- runtime handle/residency handle serialized into cook/pack identity fields
+- production environment asset resolved only through hardcoded engine resource paths
 
 No mtime-only cook cache, no path hash identities, no failed-cook overwrite.
 
@@ -116,18 +135,21 @@ Cover:
 - interrupted cook recovery.
 - source asset move keeps `AssetId`.
 - artifact id changes when schema/profile/source changes.
+- source path changes do not change identity and are recorded only as locator/provenance.
+- runtime handles/residency handles are rejected from persistent cook/pack identity fields.
+- cooked `EnvironmentAsset` appears in the pack manifest and loads without hardcoded `/engine` resource shortcuts.
 - runtime mounts cooked manifest without tool dependencies.
 - render asset round-trip through cook -> load -> upload -> render.
 
-Suggested targets:
+Required targets:
 
 ```text
-duct_test_asset_database
-duct_test_import_manifest_build
-duct_test_cook
-duct_test_pack_manifest
-duct_test_runtime_resource_resolution
+duct_test_asset_identity
+duct_test_cook_pack
+duct_test_render_asset_cook
+duct_test_pack_manifest_rejection
 duct_test_gpu_real_model_e2e
+duct_test_render_asset_pack_runtime
 ```
 
 ## 10. Verification
@@ -135,11 +157,21 @@ duct_test_gpu_real_model_e2e
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(asset_database|import_manifest_build|cook|pack|runtime_resource)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_asset_identity$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_cook_pack$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_render_asset_cook$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_pack_manifest_rejection$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_asset_identity$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_cook_pack$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_asset_cook$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_pack_manifest_rejection$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_gpu_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_render_asset_pack_runtime$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_render_asset_pack_runtime$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -154,11 +186,13 @@ git diff --check
 - Runtime can mount/load cooked render assets without importer/tool dependencies.
 - DamagedHelmet or equivalent real-content gate proves project asset -> cook -> runtime -> GPU path.
 - Asset identity and artifact identity remain separate.
+- Source path and runtime/residency handle semantic domains are locked by tests; neither may act as persistent identity.
+- Environment/sky/IBL production path uses cooked `EnvironmentAsset` plus pack manifest records and no longer relies on hardcoded resources/engine paths or `GpuEnvironmentCache` private built-ins as proof.
 - Docs no longer imply dev manifests are final shipping path.
+- GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.
 
 ## 12. Stop conditions
 
 - If runtime needs to link importer/database/tool JSON code to load cooked render assets, stop and repair boundary.
 - If failed cook can overwrite last-good artifact, stop before proceeding.
 - If environment/BRDF LUT/skybox still only works through built-in resource path, RF-12/RF-14 must split ownership correctly.
-

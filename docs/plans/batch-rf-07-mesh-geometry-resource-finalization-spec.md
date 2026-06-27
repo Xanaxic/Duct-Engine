@@ -22,7 +22,7 @@
 - `engine/rendering/gpu_upload/mesh_upload.*` uploads current mesh data.
 - `engine/rendering/scene_renderer/gpu_mesh_cache.*` owns current GPU mesh cache behavior.
 - `tools/asset_importer/**` imports mesh data.
-- Current tests include `duct_test_mesh_resource`, `duct_test_ductmesh_load`, `duct_test_gpu_mesh_upload`, `duct_test_gpu_mesh_cache`, and rendering integration tests.
+- Pre-RF-07 current tests include `duct_test_mesh_resource`, `duct_test_ductmesh_load`, `duct_test_gpu_mesh_upload`, `duct_test_gpu_mesh_cache`, and rendering integration tests; these are repo anchors for migration, not RF-07 required target names. Required target names are the §9/§10 names aligned with macro plan §7.0.
 
 ## 4. Real entry path
 
@@ -73,14 +73,25 @@ Define:
 - `MeshBounds`
 - `MeshClusterData`
 - `MeshletData` optional block
+- `SkeletonAssetId`
+- `MeshJointStreamDesc`
+- `MeshWeightStreamDesc`
+- `BindPoseReference`
+- `MorphTargetStreamDesc`
+- `DeformerStreamMetadata`
+- `PoseStreamOwnership`
+- `PreviousCurrentPoseBinding`
 - `GeometryCookProfile`
 - `GeometryBackendCompatibility`
 
-At minimum, schema must preserve current static mesh rendering and make unsupported features explicit:
+At minimum, schema must preserve current static mesh rendering and make non-static geometry contract explicit:
 
-- skinned mesh fields: either defined as planned/unsupported in schema or rejected with clear diagnostics.
-- morph targets: explicit absent/unsupported state.
+- skinned mesh fields: skeleton asset id, joint index/weight streams, bind pose reference and validation.
+- morph targets: morph/deformer stream descriptors, `DeformerStreamMetadata`, and validation.
+- previous/current pose ownership for motion vectors: schema records whether pose streams are provided by cooked mesh data, animation/skinning provider, or explicit runtime deformer source; RF-13 motion vector/TAA path must not infer this from private provider state.
 - compression/quantization: explicit cook profile, not ad hoc runtime interpretation.
+
+Selected runtime backends may still reject skinning/morph execution with setup-time diagnostics, but the mesh/resource/cook schema itself must no longer treat skinned mesh as an undefined placeholder.
 
 ## 7. Implementation order
 
@@ -90,8 +101,9 @@ At minimum, schema must preserve current static mesh rendering and make unsuppor
 4. Update importer to emit current schema.
 5. Update GPU upload to consume explicit streams/index layout.
 6. Update forward pipeline bridge to validate geometry backend support.
-7. Remove public fixed `StaticPbr` stride assumptions from final contracts.
-8. Update tests and docs.
+7. Add cook validation for skeleton id, joint stream ranges, weight normalization, bind-pose consistency, deformer metadata, previous/current pose binding and morph stream compatibility.
+8. Remove public fixed `StaticPbr` stride assumptions from final contracts.
+9. Update tests and docs.
 
 ## 8. Error handling
 
@@ -114,31 +126,40 @@ Cover:
 - old mesh migration output.
 - invalid stream/attribute/index rejects.
 - forward traditional geometry backend accepts required stream set.
-- unsupported meshlet/skinned data is explicit.
+- skinned mesh schema validates skeleton/joint/weight/bind-pose/morph data.
+- deformer stream metadata and previous/current pose ownership are validated for motion-vector readiness.
+- selected backend unsupported skinning/morph execution fails with explicit diagnostics.
 - GPU mesh cache no longer defines schema/residency policy.
 
-Suggested targets:
+Required targets:
 
 ```text
-duct_test_mesh_resource
-duct_test_ductmesh_load
+duct_test_mesh
 duct_test_geometry
-duct_test_gpu_mesh_upload
-duct_test_gpu_mesh_cache
+duct_test_gpu_upload
+duct_test_geometry_golden
 ```
 
 ## 10. Verification
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_mesh_resource
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_ductmesh_load
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_gpu_mesh_upload
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_gpu_mesh_cache
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(mesh_resource|ductmesh_load|geometry|gpu_mesh_upload|gpu_mesh_cache)"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_mesh
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_geometry
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_gpu_upload
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_mesh$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_geometry$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_gpu_upload$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_mesh$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_geometry$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_gpu_upload$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_(gpu_mesh_upload|scene_renderer|gpu_real_model_e2e)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_gpu_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_geometry_golden$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_geometry_golden$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -154,10 +175,12 @@ git diff --check
 - Fixed PBR vertex stride is no longer a public long-term contract.
 - Geometry backend compatibility is explicit.
 - Scene renderer no longer owns geometry schema/residency policy.
+- Skinned mesh is not a placeholder: skeleton, joint, weight, bind-pose and morph data have schema and cook validation.
+- Previous/current pose ownership and deformer stream metadata are explicit so RF-13 motion-vector/TAA work does not need to reopen the mesh schema.
+- GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.
 
 ## 12. Stop conditions
 
 - If mesh GPU residency key/resident bytes/retirement semantics remain defined in `GpuMeshCache`, stop and split with RF-10.
 - If importer output uses path hash or filename as persistent identity, stop and repair asset identity/cook contract.
 - If RF-07 needs backend-specific draw commands from scene extraction, return to RF-04.
-

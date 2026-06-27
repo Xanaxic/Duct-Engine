@@ -108,7 +108,7 @@ Cover:
 - rendering_lab include boundary.
 - GPU fault artifact schema.
 
-Suggested targets:
+Required targets:
 
 ```text
 duct_test_editor
@@ -125,18 +125,20 @@ duct_test_golden
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_render_debug
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_profiling
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_golden
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(editor|render_debug|profiling|golden)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_editor$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_render_debug$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_profiling$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_golden$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_editor$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_debug$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_profiling$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_golden$"
 python tools/check_include_boundaries.py
-git diff --check
-```
-
-If architecture targets/front-matter change:
-
-```powershell
 archmap check
 archmap generate
 archmap check --generated
 pytest tools/archmap/tests
+git diff --check
 ```
 
 ## 11. Acceptance criteria
@@ -146,10 +148,10 @@ pytest tools/archmap/tests
 - Capture/fault artifact seams exist and report unavailable integrations clearly.
 - Golden/profile tooling uses deterministic input profile.
 - Rendering lab remains a leaf and has graduation checklist.
+- Rendering debug/profiling modules are architecture-visible engine modules and pass the full include-boundary + ArchMap gate.
 
 ## 12. Stop conditions
 
 - If editor UI includes backend-private headers, stop and add debug/profiling abstraction.
 - If golden update workflow is manual-only with no artifact/threshold, stop and add tooling.
 - If lab code enters production dependency graph, RF-18 fails.
-

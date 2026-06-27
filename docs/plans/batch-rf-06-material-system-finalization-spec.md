@@ -71,6 +71,10 @@ Define:
 - `TextureSetSchema`
 - `MaterialTextureSlot`
 - `MaterialMigrationReport`
+- `MaterialGraphAsset`
+- `MaterialGraphSourceId`
+- `MaterialGraphHash`
+- `GeneratedShaderProvenance`
 - built-in `StandardPBR` material model
 
 `StandardPBR` must support:
@@ -83,6 +87,12 @@ Define:
 - double-sided flag if supported or explicitly rejected
 - color-space policy for each texture semantic
 
+Material graph source seam:
+
+- `MaterialGraphAsset` is a source/project asset, not a runtime-only shader cache entry.
+- It carries schema version, node ABI version, graph id, graph hash, exposed parameters and generated shader requirements.
+- `ShaderVariantKey` inputs produced from material graphs must include graph hash and generated shader provenance so RF-08 cannot reuse stale shader/pipeline cache entries after graph edits.
+
 ## 7. Implementation order
 
 1. Inventory current material fields and importer output.
@@ -90,9 +100,10 @@ Define:
 3. Add serializer/loader validation that rejects unsupported schema versions.
 4. Add migration tool from current fixed PBR material to `MaterialSchemaVersion` current version.
 5. Move fallback/color-space policy out of GPU caches and into material/shading schema.
-6. Update Forward pipeline to validate material model support before rendering.
-7. Update importer tests and material resource tests.
-8. Update docs and stop using stale fixed-PBR language where public.
+6. Define `MaterialGraphAsset` source seam, graph hash and generated shader provenance fields without implementing full material editor UI.
+7. Update Forward pipeline to validate material model support before rendering.
+8. Update importer tests and material resource tests.
+9. Update docs and stop using stale fixed-PBR language where public.
 
 ## 8. Error handling
 
@@ -119,26 +130,35 @@ Cover:
 - forward pipeline rejects unsupported material model.
 - GPU material cache consumes schema but does not define fallback policy.
 
-Suggested targets:
+Required targets:
 
 ```text
-duct_test_material_resource
-duct_test_material_resource_format
-duct_test_render_material
-duct_test_gpu_material_cache
+duct_test_material
+duct_test_resource
+duct_test_shader
+duct_test_material_golden
 ```
 
 ## 10. Verification
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_material_resource
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_material_resource_format
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_gpu_material_cache
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(material_resource|material_resource_format|gpu_material_cache|render_material)"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_material
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_resource
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_shader
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_material$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_resource$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_shader$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_material$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_resource$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_shader$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_(textured_material_draw|gpu_real_model_e2e)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_gpu_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_material_golden$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_material_golden$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -154,10 +174,11 @@ git diff --check
 - Forward pipeline validates material model support.
 - GPU material/texture caches no longer own material fallback or color-space semantics.
 - Docs describe material editor as future UI over this schema, not a separate source of truth.
+- Material graph source identity, graph hash and generated shader provenance are represented so RF-08 can key shader variants correctly.
+- GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.
 
 ## 12. Stop conditions
 
 - If migration requires runtime dual-read compatibility, stop and move conversion to tool/cook path.
 - If material model support depends on shader path strings instead of reflected/declared capability, stop and coordinate with RF-08.
 - If fallback policy remains hidden in GPU cache, RF-06 is not complete.
-

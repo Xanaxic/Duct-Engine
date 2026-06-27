@@ -12,7 +12,8 @@
 ## 2. 非目标
 
 - 不把 D3D12 特判泄漏到 upper renderer contracts。
-- 不实现 ray tracing, mesh shader, async compute parity unless required by existing contracts.
+- 不实现 full ray tracing renderer, mesh shader, async compute parity unless required by existing contracts.
+- 不省略 DXR public contract shape；ray tracing unsupported path still needs capability/query/resource/descriptor diagnostics.
 - 不绕过 RF-08 shader/reflection and RF-09 FrameGraph state model.
 - 不保留 resource/draw API explicit unsupported as final behavior after acceptance.
 
@@ -64,8 +65,9 @@ Hard invariants:
 6. Implement graphics PSO creation and indexed draw.
 7. Implement FrameGraph state/barrier execution using RF-09 model.
 8. Implement forward pipeline smoke path under D3D12.
-9. Replace `duct_test_d3d12_resource_unsupported` with parity/negative tests where appropriate.
-10. Add device-removed/DRED diagnostic artifact seam.
+9. Define D3D12 DXR seam: capability query, acceleration-structure resource type, build/update barrier mapping, SBT/RT PSO descriptor shape and setup-time unsupported diagnostics.
+10. Replace `duct_test_d3d12_resource_unsupported` with parity/negative tests where appropriate.
+11. Add device-removed/DRED diagnostic artifact seam.
 
 ## 7. Error handling
 
@@ -77,6 +79,8 @@ Fail visibly for:
 - descriptor/root signature mismatch.
 - DXIL reflection mismatch.
 - device removed/lost during submitted frame.
+- DXR requested on unsupported hardware/backend without setup-time diagnostic.
+- acceleration-structure/SBT/RT PSO descriptor shape missing from public D3D12 capability report.
 
 No silent Vulkan fallback, no default resource binding.
 
@@ -90,16 +94,20 @@ Cover:
 - root signature + bind group + PSO compatibility.
 - indexed draw smoke.
 - forward pipeline D3D12 GPU integration.
+- D3D12 real-model end-to-end path with fetched sample assets.
+- FrameGraph barriers for D3D12 resource state and acceleration-structure declarations.
+- DXR unsupported-or-smoke path: if unsupported, fails during setup with diagnostics; if supported, validates descriptor shape.
 - selected D3D12 backend fails visibly for unsupported optional features.
 - device-removed diagnostic path.
 
-Suggested targets:
+Required targets:
 
 ```text
-duct_test_d3d12_resource
-duct_test_d3d12_command_list
-duct_test_d3d12_draw
+duct_test_d3d12_resource_draw
 duct_test_d3d12_forward_pipeline
+duct_test_d3d12_real_model_e2e
+duct_test_d3d12_frame_graph_barriers
+duct_test_d3d12_ray_tracing_unsupported_or_smoke
 ```
 
 ## 9. Verification
@@ -107,11 +115,25 @@ duct_test_d3d12_forward_pipeline
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -L d3d12
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_rhi$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_d3d12$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_shader$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_rhi$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_d3d12$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_shader$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_d3d12"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_d3d12_forward_pipeline"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_resource_draw$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_forward_pipeline$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_frame_graph_barriers$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_ray_tracing_unsupported_or_smoke$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_resource_draw$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_forward_pipeline$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_frame_graph_barriers$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_ray_tracing_unsupported_or_smoke$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -127,10 +149,12 @@ git diff --check
 - D3D12 tests are registered in a single clear location and GPU-gated where needed.
 - Device-removed/failure diagnostics are structured and visible.
 - Upper rendering modules contain no D3D12-private type dependencies.
+- Clear-present or a broad `duct_test_d3d12` prefix is not D3D12 parity; all RF-11 required targets in §9/§10 must be registered and pass.
+- DXR/RT capability, acceleration-structure resource shape and SBT/RT PSO descriptor shape exist; unsupported path is setup-time diagnostic, not absent public contract.
+- GPU targets used by `debug-gpu` are registered with the `gpu` label, plus `d3d12`/`window` labels where applicable.
 
 ## 11. Stop conditions
 
 - If D3D12 parity requires changing upper renderer contracts to D3D12-specific assumptions, stop and repair RHI/FrameGraph/shader abstraction.
 - If selected D3D12 backend silently falls back to Vulkan, RF-11 fails.
 - If D3D12 tests remain split/hidden such that `ctest -L d3d12` misses core coverage, fix test registration first.
-

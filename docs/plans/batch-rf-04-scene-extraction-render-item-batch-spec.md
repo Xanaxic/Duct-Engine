@@ -70,6 +70,15 @@ Define `RenderItem` fields only for scene extraction contract:
 - motion vector placeholder.
 - material model id placeholder but not final RF-06 material schema.
 
+Contributor seams must exist in the `RenderItemBatch` contract, even if the first implementation only populates static mesh items:
+
+- `SkinningProvider` / `DeformerProvider`: skinned render item data, current/previous pose, motion vector input.
+- `ParticleRenderSource`: billboard/mesh particle render items, transparent queue and simulation buffer references.
+- `TerrainPatchProvider`: terrain patch items, LOD/clipmap identity and material layer indirection.
+- `ProceduralRenderSource`: compute-generated geometry buffers and indirect-args ownership.
+
+If any of these contributors is intentionally out of RF-04 implementation scope, it must still be represented as an explicit non-goal with a stable seam. Do not require later batches to change `RenderItemBatch`'s basic shape to add them.
+
 Define `RenderItemBatch`:
 
 - immutable after extraction for a frame.
@@ -113,13 +122,19 @@ Cover:
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_scene_renderer_unit
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_scene_renderer_visibility
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_culling_system
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "duct_test_(scene_renderer_unit|scene_renderer_visibility|culling_system)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_scene_renderer
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_render_item
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_visibility
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_scene_renderer$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_render_item$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_visibility$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_scene_renderer$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_item$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_visibility$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_scene_renderer"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_scene_renderer$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_scene_renderer$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -135,10 +150,10 @@ git diff --check
 - Metrics distinguish extraction, visibility, resource, and conversion failures.
 - No new residency/cache owner is introduced in `scene_renderer`.
 - RF-05 can consume render items without reading old public draw commands.
+- Skinned, particle, terrain and procedural contributors have either stable `RenderItemBatch` seams or explicit non-goal entries that do not require changing the base contract later.
 
 ## 12. Stop conditions
 
 - If RF-04 ends with `SceneRenderer::GetDrawCommands()` still on the product public path, do not start RF-05.
 - If `RenderItemBatch` needs backend-specific handles to express normal scene data, stop and fix the geometry backend boundary.
 - If residency or descriptor lifetime semantics remain in scene renderer as new policy, stop and split with RF-10.
-

@@ -19,7 +19,7 @@
 
 - `engine/rendering/frame_graph/**` currently has v0 builder/compile/execute, sequential order, no automatic barrier/aliasing/pass culling.
 - RHI has resource state concepts and backend mapping; Vulkan and D3D12 need backend-neutral state input.
-- Tests include `duct_test_frame_graph`, `duct_test_triangle_frame_graph`, `duct_test_vulkan_rendering_golden`.
+- Pre-RF-09 tests include `duct_test_frame_graph`, `duct_test_triangle_frame_graph`, `duct_test_vulkan_rendering_golden`; these are repo anchors for migration, not RF-09 required target names. Required target names are the §9/§10 names aligned with macro plan §7.0.
 
 ## 4. Real entry path
 
@@ -60,6 +60,9 @@ Hard invariants:
 - `HistoryResourceDesc`
 - `TransientResourceDesc`
 - `ImportedResourceDesc`
+- `AccelerationStructureResourceDesc`
+- `AccelerationStructureBarrier`
+- `ScratchBufferLifetime`
 - pass culling reason/diagnostic
 
 ## 7. Implementation order
@@ -71,8 +74,9 @@ Hard invariants:
 5. Add transient allocation/aliasing planning as v1 contract; actual memory reuse can be conservative.
 6. Add pass culling for unused outputs without side effects.
 7. Add debug dump text/JSON.
-8. Migrate forward/post/scene passes to rely on generated plan.
-9. Add unit and GPU tests.
+8. Add acceleration-structure build/update/read barrier declarations, scratch buffer lifetime rules and AS read hazards for ray tracing/compute/graphics passes.
+9. Migrate forward/post/scene passes to rely on generated plan.
+10. Add unit and GPU tests.
 
 ## 8. Error handling
 
@@ -84,6 +88,7 @@ Compile fails for:
 - aliasing incompatible resources
 - queue hazard without sync plan
 - history resource used before initialization policy
+- acceleration-structure build/update/read without declared barrier or valid scratch lifetime
 
 No no-op builder method for invalid active pass state.
 
@@ -97,16 +102,26 @@ Cover:
 - viewport texture final shader-read state for UI pass.
 - pass culling preserves side-effect passes.
 - debug dump includes pass/resource ids and failure reason.
+- acceleration-structure build/update/read barriers are represented without backend-private side-channel state.
+- scratch buffer lifetime cannot end before AS build/update completion.
+- RF-09 does not register backend-specific D3D12 GPU barrier tests; `duct_test_d3d12_frame_graph_barriers` is owned by RF-11 after the D3D12 resource/draw backend exists.
 
 ## 10. Verification
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_frame_graph
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_rhi
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_frame_graph$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R "^duct_test_rhi$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_frame_graph$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_rhi$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "duct_test_(triangle_frame_graph|vulkan_rendering_golden|scene_renderer)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_frame_graph$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_forward_pipeline$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_frame_graph$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_forward_pipeline$"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -122,10 +137,12 @@ git diff --check
 - Debug dump is emitted on compile failure or requested diagnostics.
 - Imported output resources are validated against lifecycle/output policies.
 - Public contract supports later async/aliasing expansion without redesign.
+- Acceleration-structure resources and scratch lifetimes are declared through FrameGraph and not hidden in backend private side channels.
+- Backend-specific D3D12 barrier execution is not required until RF-11; RF-09 closes the backend-neutral model and current GPU path only.
+- GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.
 
 ## 12. Stop conditions
 
 - If a pass still performs private cross-pass transitions, RF-09 is not complete.
 - If D3D12 state mapping cannot be represented by the backend-neutral model, stop and fix model before Vulkan-only implementation.
 - If aliasing requires GPU allocator semantics not yet available, keep aliasing conservative but preserve contract; do not fake reuse.
-
