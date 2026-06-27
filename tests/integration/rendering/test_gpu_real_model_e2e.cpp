@@ -567,8 +567,7 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
 }
 
 [[nodiscard]] auto AverageDistance(AverageRgb lhs, AverageRgb rhs) noexcept -> double {
-    return AbsDiffDouble(lhs.r, rhs.r) + AbsDiffDouble(lhs.g, rhs.g) +
-           AbsDiffDouble(lhs.b, rhs.b);
+    return AbsDiffDouble(lhs.r, rhs.r) + AbsDiffDouble(lhs.g, rhs.g) + AbsDiffDouble(lhs.b, rhs.b);
 }
 
 [[nodiscard]] auto AverageImageDifference(const RealModelCaptureImage& lhs,
@@ -582,8 +581,8 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
     std::uint64_t count = 0;
     for (std::uint32_t py = y; py < bottom; ++py) {
         for (std::uint32_t px = x; px < right; ++px) {
-            total += static_cast<double>(PixelDistance(ReadRgba8Pixel(lhs, px, py),
-                                                       ReadRgba8Pixel(rhs, px, py)));
+            total += static_cast<double>(
+                PixelDistance(ReadRgba8Pixel(lhs, px, py), ReadRgba8Pixel(rhs, px, py)));
             ++count;
         }
     }
@@ -657,26 +656,24 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
     const auto centerRegionWidth = environmentImage.width / 2U;
     const auto centerRegionHeight = environmentImage.height / 2U;
 
-    const auto centerAverage =
-        AverageRegion(environmentImage, centerRegionX, centerRegionY, centerRegionWidth,
-                      centerRegionHeight);
+    const auto centerAverage = AverageRegion(environmentImage, centerRegionX, centerRegionY,
+                                             centerRegionWidth, centerRegionHeight);
     const auto topBorderAverage = AverageRegion(environmentImage, 0, 0, environmentImage.width, 12);
     const double centerVsSkybox = AverageDistance(centerAverage, topBorderAverage);
-    const double centerLuma =
-        PixelLuma(ReadRgba8Pixel(environmentImage, environmentImage.width / 2U,
-                                 environmentImage.height / 2U));
+    const double centerLuma = PixelLuma(ReadRgba8Pixel(
+        environmentImage, environmentImage.width / 2U, environmentImage.height / 2U));
     if (centerVsSkybox < kMinimumHelmetCenterDelta || centerLuma <= 8.0) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
             "Real-model DamagedHelmet capture does not separate the model from the skybox");
     }
 
-    const double materialEnvironmentAverageDelta = AverageImageDifference(
-        environmentImage, directOnlyImage, centerRegionX, centerRegionY, centerRegionWidth,
-        centerRegionHeight);
-    const int materialEnvironmentMaxDelta = MaxImageDifference(
-        environmentImage, directOnlyImage, centerRegionX, centerRegionY, centerRegionWidth,
-        centerRegionHeight);
+    const double materialEnvironmentAverageDelta =
+        AverageImageDifference(environmentImage, directOnlyImage, centerRegionX, centerRegionY,
+                               centerRegionWidth, centerRegionHeight);
+    const int materialEnvironmentMaxDelta =
+        MaxImageDifference(environmentImage, directOnlyImage, centerRegionX, centerRegionY,
+                           centerRegionWidth, centerRegionHeight);
     if (materialEnvironmentAverageDelta < kMinimumMaterialEnvironmentAverageDelta ||
         materialEnvironmentMaxDelta < kMinimumMaterialEnvironmentMaxDelta) {
         return duct::Result<void>::Err(
@@ -684,12 +681,12 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
             "Real-model material output did not respond to the BRDF/environment lighting branch");
     }
 
-    const double roughnessAverageDelta = AverageImageDifference(
-        lowRoughnessImage, highRoughnessImage, centerRegionX, centerRegionY, centerRegionWidth,
-        centerRegionHeight);
-    const int roughnessMaxDelta = MaxImageDifference(
-        lowRoughnessImage, highRoughnessImage, centerRegionX, centerRegionY, centerRegionWidth,
-        centerRegionHeight);
+    const double roughnessAverageDelta =
+        AverageImageDifference(lowRoughnessImage, highRoughnessImage, centerRegionX, centerRegionY,
+                               centerRegionWidth, centerRegionHeight);
+    const int roughnessMaxDelta =
+        MaxImageDifference(lowRoughnessImage, highRoughnessImage, centerRegionX, centerRegionY,
+                           centerRegionWidth, centerRegionHeight);
     if (roughnessAverageDelta < kMinimumRoughnessAverageDelta ||
         roughnessMaxDelta < kMinimumRoughnessMaxDelta) {
         return duct::Result<void>::Err(
@@ -740,8 +737,8 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
     upload.data = std::as_bytes(std::span{&uniforms, 1});
     auto uploadResult = bridge.UploadBuffer(upload);
     if (uploadResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(
-            uploadResult.GetError(), std::string(uploadResult.GetMessage()));
+        return duct::Result<RealModelMaterialOverride>::Err(uploadResult.GetError(),
+                                                            std::string(uploadResult.GetMessage()));
     }
 
     auto bindGroupResult = device.AllocateBindGroup(materialBindGroupLayout);
@@ -781,9 +778,9 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
             .bindGroup = materialOverride.bindGroup,
             .binding = 3,
             .type = duct::rhi::BindingType::CombinedImageSampler,
-            .image = duct::rhi::CombinedImageSamplerBinding{
-                .texture = metallicRoughnessTexture.texture,
-                .sampler = metallicRoughnessTexture.sampler},
+            .image =
+                duct::rhi::CombinedImageSamplerBinding{.texture = metallicRoughnessTexture.texture,
+                                                       .sampler = metallicRoughnessTexture.sampler},
         },
         duct::rhi::BindGroupWrite{
             .bindGroup = materialOverride.bindGroup,
@@ -796,8 +793,8 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
 
     auto updateResult = device.UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(
-            updateResult.GetError(), std::string(updateResult.GetMessage()));
+        return duct::Result<RealModelMaterialOverride>::Err(updateResult.GetError(),
+                                                            std::string(updateResult.GetMessage()));
     }
 
     return duct::Result<RealModelMaterialOverride>::Ok(std::move(materialOverride));
@@ -961,18 +958,16 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     }
     resources.fragShader = fragResult.Unwrap();
 
-    auto skyboxVertResult = LoadSceneShader(device, "skybox.vert.spv",
-                                            duct::rhi::ShaderStage::Vertex,
-                                            "real_model_skybox_vert");
+    auto skyboxVertResult = LoadSceneShader(
+        device, "skybox.vert.spv", duct::rhi::ShaderStage::Vertex, "real_model_skybox_vert");
     if (skyboxVertResult.IsErr()) {
         return duct::Result<void>::Err(skyboxVertResult.GetError(),
                                        std::string(skyboxVertResult.GetMessage()));
     }
     resources.skyboxVertShader = skyboxVertResult.Unwrap();
 
-    auto skyboxFragResult = LoadSceneShader(device, "skybox.frag.spv",
-                                            duct::rhi::ShaderStage::Fragment,
-                                            "real_model_skybox_frag");
+    auto skyboxFragResult = LoadSceneShader(
+        device, "skybox.frag.spv", duct::rhi::ShaderStage::Fragment, "real_model_skybox_frag");
     if (skyboxFragResult.IsErr()) {
         return duct::Result<void>::Err(skyboxFragResult.GetError(),
                                        std::string(skyboxFragResult.GetMessage()));
@@ -1244,7 +1239,8 @@ auto CreateRealModelCaptureResources(duct::rhi::RHIDevice& device,
     colorDesc.width = kRealModelCaptureWidth;
     colorDesc.height = kRealModelCaptureHeight;
     colorDesc.format = kRealModelCaptureFormat;
-    colorDesc.usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::TransferSrc;
+    colorDesc.usage =
+        duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::TransferSrc;
     colorDesc.debugName = "real_model_environment_golden_color";
     auto colorResult = device.CreateTexture(colorDesc);
     if (colorResult.IsErr()) {
@@ -1412,10 +1408,9 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         target = *requestedTarget;
     }
 
-    auto stateResult =
-        UpdateRealModelFrameState(world, cameraSystem, renderCameraSystem, renderLightingSystem,
-                                  renderEnvironmentSystem, sceneRenderer, target.width,
-                                  target.height);
+    auto stateResult = UpdateRealModelFrameState(world, cameraSystem, renderCameraSystem,
+                                                 renderLightingSystem, renderEnvironmentSystem,
+                                                 sceneRenderer, target.width, target.height);
     if (stateResult.IsErr()) {
         return abortWith("UpdateRealModelFrameState", stateResult);
     }
@@ -1438,8 +1433,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
     const bool frameEnvironmentLighting =
         resources.hasEnvironmentLighting && enableMaterialEnvironmentLighting;
     auto frameUniformsResult = duct::scene_renderer::BuildSceneFrameUniforms(
-        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(),
-        frameEnvironmentLighting);
+        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(), frameEnvironmentLighting);
     if (frameUniformsResult.IsErr()) {
         return abortWith("BuildSceneFrameUniforms", frameUniformsResult);
     }
@@ -1498,12 +1492,9 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
                                        std::string(step) + ": " + std::string(result.GetMessage()));
     };
 
-    duct::rhi::Viewport viewport{0.0F,
-                                 0.0F,
-                                 static_cast<float>(target.width),
-                                 static_cast<float>(target.height),
-                                 0.0F,
-                                 1.0F};
+    duct::rhi::Viewport viewport{
+        0.0F, 0.0F, static_cast<float>(target.width), static_cast<float>(target.height),
+        0.0F, 1.0F};
     auto viewportSet = commandList->SetViewport(viewport);
     if (viewportSet.IsErr()) {
         return failInPass("SetViewport", viewportSet);
@@ -1533,8 +1524,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
     }
 
     if (!target.skyboxPipeline.IsValid()) {
-        auto invalidSkybox = duct::Result<void>::Err(
-            ErrorCode::InvalidData, "Real-model skybox pipeline was not created");
+        auto invalidSkybox = duct::Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Real-model skybox pipeline was not created");
         return failInPass("SetPipeline(skybox)", invalidSkybox);
     }
     auto skyboxPipelineSet = commandList->SetPipeline(target.skyboxPipeline);
@@ -1548,8 +1539,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
     }
 
     if (!target.scenePipeline.IsValid()) {
-        auto invalidPipeline = duct::Result<void>::Err(
-            ErrorCode::InvalidData, "Real-model scene pipeline was not created");
+        auto invalidPipeline = duct::Result<void>::Err(ErrorCode::InvalidData,
+                                                       "Real-model scene pipeline was not created");
         return failInPass("SetPipeline(scene)", invalidPipeline);
     }
     auto pipelineSet = commandList->SetPipeline(target.scenePipeline);
@@ -1557,7 +1548,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return failInPass("SetPipeline(scene)", pipelineSet);
     }
 
-    const auto& drawCommands = sceneRenderer.GetDrawCommands();
+    const auto& drawCommands = sceneRenderer.GetMigrationDrawCommands();
     for (const auto& draw : drawCommands) {
         auto vertexBufferSet = commandList->SetVertexBuffer(draw.vertexBuffer);
         if (vertexBufferSet.IsErr()) {
@@ -1569,9 +1560,11 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
             return failInPass("SetIndexBuffer", indexBufferSet);
         }
 
-        const auto materialBindGroup =
-            materialBindGroupOverride.IsValid() ? materialBindGroupOverride : draw.materialBindGroup;
-        auto materialBind = commandList->SetBindGroup(1, resources.pipelineLayout, materialBindGroup);
+        const auto materialBindGroup = materialBindGroupOverride.IsValid()
+                                           ? materialBindGroupOverride
+                                           : draw.materialBindGroup;
+        auto materialBind =
+            commandList->SetBindGroup(1, resources.pipelineLayout, materialBindGroup);
         if (materialBind.IsErr()) {
             return failInPass("SetBindGroup(material)", materialBind);
         }
@@ -1600,12 +1593,13 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
                                                     auto& result) -> duct::Result<void> {
             (void)commandList->End();
             device.AbortFrame();
-            return duct::Result<void>::Err(
-                result.GetError(), std::string(step) + ": " + std::string(result.GetMessage()));
+            return duct::Result<void>::Err(result.GetError(), std::string(step) + ": " +
+                                                                  std::string(result.GetMessage()));
         };
 
         duct::rhi::RenderingInfo presentInfo;
-        presentInfo.colorAttachment.target.kind = duct::rhi::RenderingAttachmentTargetKind::Swapchain;
+        presentInfo.colorAttachment.target.kind =
+            duct::rhi::RenderingAttachmentTargetKind::Swapchain;
         presentInfo.colorAttachment.format = resources.swapchainFormat;
         presentInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
         presentInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
@@ -1650,7 +1644,7 @@ auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
     readbackRegion.depth = 1;
 
     auto copyResult = device.CopyTextureToBuffer(resources.captureColorTexture,
-                                                resources.captureReadbackBuffer, readbackRegion);
+                                                 resources.captureReadbackBuffer, readbackRegion);
     if (copyResult.IsErr()) {
         return duct::Result<RealModelCaptureImage>::Err(copyResult.GetError(),
                                                         std::string(copyResult.GetMessage()));
@@ -1669,15 +1663,14 @@ auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
     return duct::Result<RealModelCaptureImage>::Ok(std::move(image));
 }
 
-auto RenderRealModelCaptureFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
-                                 duct::camera::CameraSystem& cameraSystem,
-                                 duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
-                                 duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
-                                 duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
-                                 duct::scene_renderer::SceneRenderer& sceneRenderer,
-                                 SceneSwapchainRenderResources& resources,
-                                 bool enableMaterialEnvironmentLighting,
-                                 duct::rhi::BindGroupHandle materialBindGroupOverride = {})
+auto RenderRealModelCaptureFrame(
+    duct::rhi::RHIDevice& device, duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
+    duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
+    duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
+    duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
+    duct::scene_renderer::SceneRenderer& sceneRenderer, SceneSwapchainRenderResources& resources,
+    bool enableMaterialEnvironmentLighting,
+    duct::rhi::BindGroupHandle materialBindGroupOverride = {})
     -> duct::Result<RealModelCaptureImage> {
     auto captureResourcesResult = CreateRealModelCaptureResources(device, resources);
     if (captureResourcesResult.IsErr()) {
@@ -2102,7 +2095,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     EXPECT_TRUE(updateResult.IsOk());
 
     // 5. Verify draw commands: one per submesh of a real model, all valid.
-    const auto& drawCommands = sceneRenderer.GetDrawCommands();
+    const auto& drawCommands = sceneRenderer.GetMigrationDrawCommands();
     EXPECT_FALSE(drawCommands.empty());
     EXPECT_EQ(drawCommands.size(), loadedMesh.GetSubMeshes().size());
     EXPECT_EQ(materialCache.GetResidentCount(), 1u);
@@ -2139,29 +2132,30 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     EXPECT_GE(metrics.materialEntryCount, 1u);
     EXPECT_GT(metrics.materialResidentBytes, 0u);
 
-    auto uploadTextureEntry =
-        [&](const duct::core::AssetId& assetId,
-            std::string_view label)
+    auto uploadTextureEntry = [&](const duct::core::AssetId& assetId, std::string_view label)
         -> duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>> {
         auto textureLoad =
             LoadRegisteredAsset<duct::resource::TextureResource>(assetRegistry, registry, assetId);
         if (textureLoad.IsErr()) {
-            return duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::
-                Err(textureLoad.GetError(), std::string(label) + ": " +
-                                             std::string(textureLoad.GetMessage()));
+            return duct::
+                Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::Err(
+                    textureLoad.GetError(),
+                    std::string(label) + ": " + std::string(textureLoad.GetMessage()));
         }
         const auto textureHandle = textureLoad.Unwrap();
         auto textureGet = registry.Get<duct::resource::TextureResource>(textureHandle);
         if (textureGet.IsErr()) {
-            return duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::
-                Err(textureGet.GetError(), std::string(label) + ": " +
-                                            std::string(textureGet.GetMessage()));
+            return duct::
+                Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::Err(
+                    textureGet.GetError(),
+                    std::string(label) + ": " + std::string(textureGet.GetMessage()));
         }
         auto textureGpuResult = textureCache.GetOrUpload(textureHandle, textureGet.Unwrap());
         if (textureGpuResult.IsErr()) {
-            return duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::
-                Err(textureGpuResult.GetError(), std::string(label) + ": " +
-                                                std::string(textureGpuResult.GetMessage()));
+            return duct::
+                Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::Err(
+                    textureGpuResult.GetError(),
+                    std::string(label) + ": " + std::string(textureGpuResult.GetMessage()));
         }
         return textureGpuResult;
     };
@@ -2170,8 +2164,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     ASSERT_TRUE(albedoGpuResult.IsOk()) << albedoGpuResult.GetMessage();
     auto normalGpuResult = uploadTextureEntry(normalInfo->assetId, "normal");
     ASSERT_TRUE(normalGpuResult.IsOk()) << normalGpuResult.GetMessage();
-    auto metallicRoughnessGpuResult =
-        uploadTextureEntry(mrInfo->assetId, "metallic-roughness");
+    auto metallicRoughnessGpuResult = uploadTextureEntry(mrInfo->assetId, "metallic-roughness");
     ASSERT_TRUE(metallicRoughnessGpuResult.IsOk()) << metallicRoughnessGpuResult.GetMessage();
     auto emissiveGpuResult = uploadTextureEntry(emissiveInfo->assetId, "emissive");
     ASSERT_TRUE(emissiveGpuResult.IsOk()) << emissiveGpuResult.GetMessage();

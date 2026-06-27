@@ -216,6 +216,16 @@ duct_add_gtest(duct_test_scene_frame_uniforms
     LABELS unit
 )
 
+duct_add_gtest(duct_test_render_item_batch
+    SOURCES test_render_item_batch.cpp
+    LIBS
+        duct_core
+        duct_resource
+        duct_ecs
+        duct_scene_renderer
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_render_lighting_system
     SOURCES test_render_lighting_system.cpp
     LIBS

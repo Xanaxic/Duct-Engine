@@ -103,21 +103,22 @@ void StampCullingGeneration(duct::ecs::World& world, duct::ecs::EntityHandle ent
 
 // ---------------------------------------------------------------------------
 
-TEST(SceneRendererVisibility, RenderVisibilityFalseSkipsDrawCommand) {
+TEST(SceneRendererVisibility, RenderVisibilityFalseSkipsRenderItem) {
     SceneRendererVisFixture f;
     // Simulate CullingSystem stamping entity as invisible with a fresh generation.
     StampCullingGeneration(f.world, f.entity, /*visibleThisFrame=*/false);
 
     duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
-                                                  f.textureCache, f.materialCache);
+                                                 f.textureCache, f.materialCache);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
-    EXPECT_EQ(renderer.GetDrawCommands().size(), 0u);
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 0u);
 
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.matchedEntityCount, 1U);
     EXPECT_EQ(metrics.visibleEntityCount, 0U);
     EXPECT_EQ(metrics.culledEntityCount, 1U);
-    EXPECT_EQ(metrics.generatedDrawCommandCount, 0U);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
+    EXPECT_EQ(renderer.GetVisibilitySet().GetCulledCount(), 1U);
 }
 
 TEST(SceneRendererVisibility, MissingRenderVisibilityRendersByDefault) {
@@ -125,9 +126,9 @@ TEST(SceneRendererVisibility, MissingRenderVisibilityRendersByDefault) {
     // No RenderVisibility component at all: renderer must conservatively render the entity.
 
     duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
-                                                  f.textureCache, f.materialCache);
+                                                 f.textureCache, f.materialCache);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
-    EXPECT_EQ(renderer.GetDrawCommands().size(), 1u);
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 1u);
     EXPECT_EQ(renderer.GetFrameMetrics().visibleEntityCount, 1U);
 }
 
@@ -142,9 +143,10 @@ TEST(SceneRendererVisibility, StaleRenderVisibilityRendersByDefault) {
         duct::scene_renderer::CullingFrameState{.currentGeneration = 2});
 
     duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
-                                                  f.textureCache, f.materialCache);
+                                                 f.textureCache, f.materialCache);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
-    EXPECT_EQ(renderer.GetDrawCommands().size(), 1u); // Stale = conservative = render.
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(),
+              1u); // Stale = conservative = render.
     EXPECT_EQ(renderer.GetFrameMetrics().visibleEntityCount, 1U);
 }
 
@@ -155,9 +157,9 @@ TEST(SceneRendererVisibility, MeshRendererVisibleFalseStillSkips) {
     StampCullingGeneration(f.world, f.entity, /*visibleThisFrame=*/true);
 
     duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
-                                                  f.textureCache, f.materialCache);
+                                                 f.textureCache, f.materialCache);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
-    EXPECT_EQ(renderer.GetDrawCommands().size(), 0u);
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 0u);
     EXPECT_EQ(renderer.GetFrameMetrics().hiddenEntityCount, 1U);
 }
 

@@ -13,7 +13,12 @@ struct RenderMetrics {
     std::size_t skippedNullMeshCount = 0;
     std::size_t skippedMissingMeshCount = 0;
     std::size_t skippedZeroIndexSubmeshCount = 0;
+    std::size_t skippedInvalidResourceCount = 0;
+    std::size_t skippedMissingResourceCount = 0;
+    std::size_t generatedRenderItemCount = 0;
     std::size_t generatedDrawCommandCount = 0;
+    std::size_t migrationDrawCommandCount = 0;
+    std::size_t conversionErrorCount = 0;
     std::size_t fallbackMaterialUseCount = 0;
     std::size_t missingMaterialFallbackCount = 0;
     std::size_t fallbackTextureUseCount = 0;
@@ -24,8 +29,7 @@ struct RenderMetrics {
     std::size_t materialResidentBytes = 0;
 
     void Reset() noexcept;
-    void CaptureMaterialCacheSnapshot(std::size_t cachedMaterialEntries,
-                                      bool fallbackMaterialReady,
+    void CaptureMaterialCacheSnapshot(std::size_t cachedMaterialEntries, bool fallbackMaterialReady,
                                       std::size_t residentBytes) noexcept;
 };
 

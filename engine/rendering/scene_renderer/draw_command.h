@@ -15,6 +15,9 @@ namespace duct::scene_renderer {
 #pragma warning(disable : 4324) // structure was padded due to alignment specifier
 #endif
 
+// Migration-only backend command for the current Vulkan-forward scene path. RF-04 public scene
+// extraction output is RenderItemBatch/VisibilitySet; RF-05+ pipelines must consume render items
+// and let their selected geometry backend build draw/dispatch commands internally.
 struct DrawCommand {
     duct::rhi::BufferHandle vertexBuffer{};
     duct::rhi::BufferHandle indexBuffer{};

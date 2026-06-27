@@ -325,14 +325,14 @@ void TestAssetToFrameCpuE2E() {
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(
-        device, *bridge, CreateMockMaterialBindGroupLayout(device));
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         CreateMockMaterialBindGroupLayout(device));
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
 
     auto renderResult = renderer.OnUpdate();
     EXPECT_TRUE(renderResult.IsOk());
-    const auto& drawCommands = renderer.GetDrawCommands();
+    const auto& drawCommands = renderer.GetMigrationDrawCommands();
     EXPECT_TRUE(drawCommands.size() == 1);
     auto loadedMesh = resources.Get<MeshResource>(loaded.mesh);
     ASSERT_TRUE(loadedMesh.IsOk());
@@ -348,7 +348,7 @@ void TestAssetToFrameCpuE2E() {
     renderCameraSystem.OnUpdate();
     auto noCameraRenderResult = renderer.OnUpdate();
     EXPECT_TRUE(noCameraRenderResult.IsOk());
-    EXPECT_TRUE(renderer.GetDrawCommands().empty());
+    EXPECT_TRUE(renderer.GetMigrationDrawCommands().empty());
 
     auto remountResult = duct::resource::MountAssetManifest(
         manifest, assets, duct::resource::ManifestMountDesc{.virtualRoot = "/asset_to_frame"});

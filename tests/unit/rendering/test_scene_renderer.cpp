@@ -73,6 +73,16 @@ using duct::tests::scene::AddTransformDirty;
         std::vector<std::uint32_t>{0, 1, 2}, std::vector<MeshResource::SubMesh>{{0, 3, 0}});
 }
 
+[[nodiscard]] auto MakeZeroIndexSubmeshMesh() -> MeshResource {
+    return MeshResource(
+        std::vector<StaticMeshVertex>{
+            {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+            {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+            {{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.5f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        },
+        std::vector<std::uint32_t>{0, 1, 2}, std::vector<MeshResource::SubMesh>{{0, 0, 0}});
+}
+
 [[nodiscard]] auto MakeMultiSubmeshMesh() -> MeshResource {
     // Two triangles forming a quad (two submeshes)
     std::vector<StaticMeshVertex> verts = {
@@ -122,10 +132,10 @@ void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byt
 }
 
 // ===========================================================================
-// Visible mesh entity with MeshRenderer + LocalToWorld emits draw commands
+// Visible mesh entity with MeshRenderer + LocalToWorld emits render items
 // ===========================================================================
 
-TEST(SceneRenderer, VisibleMeshEmitsDrawCommands) {
+TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -179,16 +189,19 @@ TEST(SceneRenderer, VisibleMeshEmitsDrawCommands) {
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_EQ(drawCommands.size(), 1U);
-    EXPECT_EQ(drawCommands[0].indexCount, 3U);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetFrameSerial(), 1U);
+    EXPECT_EQ(renderItems.size(), 1U);
+    EXPECT_EQ(renderItems[0].indexCount, 3U);
+    EXPECT_EQ(renderItems[0].meshAssetId, assetId);
 
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.matchedEntityCount, 1U);
     EXPECT_EQ(metrics.visibleEntityCount, 1U);
     EXPECT_EQ(metrics.culledEntityCount, 0U);
     EXPECT_EQ(metrics.skippedNullMeshCount, 0U);
-    EXPECT_EQ(metrics.generatedDrawCommandCount, 1U);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
+    EXPECT_EQ(metrics.migrationDrawCommandCount, 1U);
     EXPECT_EQ(metrics.fallbackMaterialUseCount, 1U);
     EXPECT_EQ(metrics.missingMaterialFallbackCount, 0U);
     EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
@@ -253,8 +266,8 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 0);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 0);
 }
 
 // ===========================================================================
@@ -310,8 +323,8 @@ TEST(SceneRenderer, EntityMissingLocalToWorldNotIterated) {
     EXPECT_TRUE(result.IsOk());
 
     // No entity matched ForEachEntityWith<MeshRenderer, LocalToWorld>
-    const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 0);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 0);
 }
 
 // ===========================================================================
@@ -361,14 +374,82 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
     EXPECT_TRUE(result.IsOk());
 
     // Null meshRef is a valid state; entity skipped, zero draw commands
-    const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_EQ(drawCommands.size(), 0U);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_EQ(renderItems.size(), 0U);
 
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.matchedEntityCount, 1U);
     EXPECT_EQ(metrics.visibleEntityCount, 1U);
     EXPECT_EQ(metrics.skippedNullMeshCount, 1U);
-    EXPECT_EQ(metrics.generatedDrawCommandCount, 0U);
+    EXPECT_EQ(metrics.skippedInvalidResourceCount, 0U);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
+    ASSERT_EQ(renderer.GetVisibilitySet().GetEntries().size(), 1U);
+    EXPECT_EQ(renderer.GetVisibilitySet().GetEntries()[0].classification,
+              duct::scene_renderer::VisibilityClassification::SkippedNullResource);
+}
+
+TEST(SceneRenderer, ZeroIndexSubmeshRecordsInvalidVisibilityWithoutRenderItem) {
+    duct::ecs::World world;
+
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+
+    auto mesh = MakeZeroIndexSubmeshMesh();
+    const auto path = std::string{"/meshes/zero_submesh"};
+    auto regResult = resources.RegisterLoaded<MeshResource>(path, std::move(mesh));
+    EXPECT_TRUE(regResult.IsOk());
+
+    auto assetId = duct::core::AssetId{7, 0};
+    auto assetRegResult =
+        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    EXPECT_TRUE(assetRegResult.IsOk());
+
+    auto entity = world.CreateEntity();
+    EXPECT_TRUE(!entity.IsNull());
+
+    auto tResult = world.AddComponent<duct::scene::Transform>(entity);
+    ASSERT_TRUE(tResult.IsOk());
+    tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
+
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
+
+    auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
+    ASSERT_TRUE(mrResult.IsOk());
+    auto& mr = mrResult.Unwrap().get();
+    mr.visible = true;
+    mr.meshRef.assetId = assetId;
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
+
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         CreateMockMaterialBindGroupLayout(device));
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
+    auto result = renderer.OnUpdate();
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+
+    EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
+    EXPECT_TRUE(renderer.GetMigrationDrawCommands().empty());
+
+    const auto& metrics = renderer.GetFrameMetrics();
+    EXPECT_EQ(metrics.visibleEntityCount, 1U);
+    EXPECT_EQ(metrics.skippedZeroIndexSubmeshCount, 1U);
+    EXPECT_EQ(metrics.skippedInvalidResourceCount, 1U);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
+    ASSERT_EQ(renderer.GetVisibilitySet().GetEntries().size(), 1U);
+    EXPECT_EQ(renderer.GetVisibilitySet().GetEntries()[0].classification,
+              duct::scene_renderer::VisibilityClassification::SkippedInvalidResource);
 }
 
 // ===========================================================================
@@ -426,15 +507,15 @@ TEST(SceneRenderer, MissingRenderViewDataNoDrawCommands) {
     // Should return Ok() even without RenderViewData
     EXPECT_TRUE(result.IsOk());
 
-    const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 0);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 0);
 }
 
 // ===========================================================================
 // Multiple submeshes produce multiple draw commands
 // ===========================================================================
 
-TEST(SceneRenderer, MultipleSubmeshesProduceMultipleDrawCommands) {
+TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -485,13 +566,13 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleDrawCommands) {
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& drawCommands = renderer.GetDrawCommands();
-    // Two submeshes should produce two draw commands
-    EXPECT_TRUE(drawCommands.size() == 2);
-    EXPECT_TRUE(drawCommands[0].indexCount == 3);
-    EXPECT_TRUE(drawCommands[0].materialSlot == 0);
-    EXPECT_TRUE(drawCommands[1].indexCount == 3);
-    EXPECT_TRUE(drawCommands[1].materialSlot == 1);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    // Two submeshes should produce two render items
+    EXPECT_TRUE(renderItems.size() == 2);
+    EXPECT_TRUE(renderItems[0].indexCount == 3);
+    EXPECT_TRUE(renderItems[0].materialSlot == 0);
+    EXPECT_TRUE(renderItems[1].indexCount == 3);
+    EXPECT_TRUE(renderItems[1].materialSlot == 1);
 }
 
 // ===========================================================================
@@ -567,19 +648,25 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 1);
-    EXPECT_TRUE(drawCommands[0].materialBindGroup.IsValid());
-    EXPECT_TRUE((drawCommands[0].baseColorFactor == duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}));
-    EXPECT_TRUE(drawCommands[0].metallicFactor == 0.2f);
-    EXPECT_TRUE(drawCommands[0].roughnessFactor == 0.8f);
-    EXPECT_TRUE(drawCommands[0].normalScale == 1.25f);
-    EXPECT_TRUE(drawCommands[0].emissiveFactor.x == 0.1f);
-    EXPECT_TRUE(drawCommands[0].emissiveFactor.y == 0.2f);
-    EXPECT_TRUE(drawCommands[0].emissiveFactor.z == 0.3f);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 1);
+    EXPECT_EQ(renderItems[0].materialAssetId, materialAssetId);
+
+    const auto& migrationDrawCommands = renderer.GetMigrationDrawCommands();
+    EXPECT_TRUE(migrationDrawCommands.size() == 1);
+    EXPECT_TRUE(migrationDrawCommands[0].materialBindGroup.IsValid());
+    EXPECT_TRUE(
+        (migrationDrawCommands[0].baseColorFactor == duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}));
+    EXPECT_TRUE(migrationDrawCommands[0].metallicFactor == 0.2f);
+    EXPECT_TRUE(migrationDrawCommands[0].roughnessFactor == 0.8f);
+    EXPECT_TRUE(migrationDrawCommands[0].normalScale == 1.25f);
+    EXPECT_TRUE(migrationDrawCommands[0].emissiveFactor.x == 0.1f);
+    EXPECT_TRUE(migrationDrawCommands[0].emissiveFactor.y == 0.2f);
+    EXPECT_TRUE(migrationDrawCommands[0].emissiveFactor.z == 0.3f);
 
     const auto& metrics = renderer.GetFrameMetrics();
-    EXPECT_EQ(metrics.generatedDrawCommandCount, 1U);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
+    EXPECT_EQ(metrics.migrationDrawCommandCount, 1U);
     EXPECT_EQ(metrics.fallbackMaterialUseCount, 0U);
     EXPECT_EQ(metrics.missingMaterialFallbackCount, 0U);
     EXPECT_EQ(metrics.materialEntryCount, 2U);
@@ -639,10 +726,10 @@ TEST(SceneRenderer, MissingOptionalMaterialUsesFallbackAndRecordsMetrics) {
     auto result = renderer.OnUpdate();
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 
-    EXPECT_EQ(renderer.GetDrawCommands().size(), 1U);
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 1U);
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.visibleEntityCount, 1U);
-    EXPECT_EQ(metrics.generatedDrawCommandCount, 1U);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
     EXPECT_EQ(metrics.fallbackMaterialUseCount, 1U);
     EXPECT_EQ(metrics.missingMaterialFallbackCount, 1U);
     EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
@@ -705,7 +792,7 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.hardResourceErrorCount, 1U);
     EXPECT_EQ(metrics.hardGpuErrorCount, 0U);
-    EXPECT_EQ(metrics.generatedDrawCommandCount, 0U);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
 }
 
 // ===========================================================================
@@ -737,7 +824,7 @@ TEST(SceneRenderer, FallbackTextureUploadFailureCountsHardGpuError) {
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.hardGpuErrorCount, 1U);
     EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
-    EXPECT_EQ(metrics.generatedDrawCommandCount, 0U);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
 }
 
 // ===========================================================================
@@ -845,22 +932,27 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 1);
-    EXPECT_TRUE(drawCommands[0].materialBindGroup.IsValid());
-    EXPECT_TRUE((drawCommands[0].baseColorFactor == duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}));
-    EXPECT_TRUE(drawCommands[0].metallicFactor == 0.4f);
-    EXPECT_TRUE(drawCommands[0].roughnessFactor == 0.6f);
-    EXPECT_TRUE(drawCommands[0].normalScale == 1.5f);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 1);
+    EXPECT_EQ(renderItems[0].materialAssetId, materialAssetId);
+
+    const auto& migrationDrawCommands = renderer.GetMigrationDrawCommands();
+    EXPECT_TRUE(migrationDrawCommands.size() == 1);
+    EXPECT_TRUE(migrationDrawCommands[0].materialBindGroup.IsValid());
+    EXPECT_TRUE(
+        (migrationDrawCommands[0].baseColorFactor == duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}));
+    EXPECT_TRUE(migrationDrawCommands[0].metallicFactor == 0.4f);
+    EXPECT_TRUE(migrationDrawCommands[0].roughnessFactor == 0.6f);
+    EXPECT_TRUE(migrationDrawCommands[0].normalScale == 1.5f);
 
     RemoveTempDir(tempDir);
 }
 
 // ===========================================================================
-// SceneRenderer is constructible and GetDrawCommands returns empty on fresh
+// SceneRenderer is constructible and RenderItemBatch returns empty on fresh
 // ===========================================================================
 
-TEST(SceneRenderer, SceneRendererFreshDrawCommands) {
+TEST(SceneRenderer, SceneRendererFreshRenderItems) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -876,8 +968,8 @@ TEST(SceneRenderer, SceneRendererFreshDrawCommands) {
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
-    const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 0);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 0);
 }
 
 } // namespace

@@ -19,6 +19,11 @@ add_library(duct_scene_renderer STATIC
     render_environment_system.cpp
     render_metrics.h
     render_metrics.cpp
+    render_item.h
+    visibility_set.h
+    visibility_set.cpp
+    render_item_batch.h
+    render_item_batch.cpp
     scene_frame_uniforms.h
     scene_frame_uniforms.cpp
     draw_command.h
@@ -73,6 +78,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_environment_system.cpp
     render_metrics.h
     render_metrics.cpp
+    render_item.h
+    visibility_set.h
+    visibility_set.cpp
+    render_item_batch.h
+    render_item_batch.cpp
     scene_frame_uniforms.h
     scene_frame_uniforms.cpp
     draw_command.h

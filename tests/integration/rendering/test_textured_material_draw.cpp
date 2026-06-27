@@ -316,7 +316,7 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& cmds = renderer.GetDrawCommands();
+    const auto& cmds = renderer.GetMigrationDrawCommands();
     EXPECT_TRUE(!cmds.empty());
 
     // The draw command should use fallback material bind group.
@@ -466,7 +466,7 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& cmds = renderer.GetDrawCommands();
+    const auto& cmds = renderer.GetMigrationDrawCommands();
     EXPECT_TRUE(cmds.size() == 1);
     EXPECT_TRUE(cmds[0].materialBindGroup.IsValid());
     EXPECT_TRUE((cmds[0].baseColorFactor == float4{0.25f, 0.5f, 0.75f, 1.0f}));
@@ -605,7 +605,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& cmds = renderer.GetDrawCommands();
+    const auto& cmds = renderer.GetMigrationDrawCommands();
     EXPECT_TRUE(cmds.size() == 2);
     EXPECT_TRUE(cmds[0].materialBindGroup.IsValid());
     EXPECT_TRUE(cmds[1].materialBindGroup.IsValid());

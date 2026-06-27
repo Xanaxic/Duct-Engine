@@ -22,7 +22,17 @@ standards:
 
 ## 职责
 
-Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见实体转化为 GPU 绘制数据。当前实现通过 ECS Query 读取 `MeshRenderer`、`EnvironmentComponent`、`LocalToWorld`、renderer-owned `RenderVisibility` 和 resource/material/environment 数据，生成 indexed draw commands、skybox/IBL 绑定数据、PBR v0/v1 绑定数据和 frame metrics；GPU-driven visibility buffer、mesh shader、GPU culling、阴影、大气散射等仍是后续渲染路线，不是当前已完成能力。
+Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见实体提取为 backend-neutral
+scene render intent。RF-04 后 public scene extraction 输出是 `RenderItemBatch` /
+`VisibilitySet`：`RenderItem` 只表达 scene/pipeline-neutral intent（scene/resource identity、
+world/previous transform、queue/sort/submesh/range、visibility/motion/material-model extension
+fields），不暴露
+RHI buffer、descriptor、pipeline 或 backend draw command。当前实现通过 ECS Query 读取
+`MeshRenderer`、`EnvironmentComponent`、`LocalToWorld`、renderer-owned `RenderVisibility` 和
+resource/material/environment 数据，生成 render items、visibility snapshot、skybox/IBL 绑定数据、
+PBR v0/v1 绑定数据和 frame metrics；现有 indexed `DrawCommand` 只由内部迁移转换层生成，供当前
+scene preview Vulkan-forward path 继续运行。GPU-driven visibility buffer、mesh shader、GPU culling、
+阴影、大气散射等仍是后续渲染路线，不是当前已完成能力。
 
 RF-00 ownership lock：当前 `SceneRenderer` 是后续 `RenderItemBatch` / scene extraction 的迁移源，
 不是最终 render pipeline owner。产品 scene rendering 的目标入口必须是
@@ -35,7 +45,18 @@ GPU material/mesh/texture/environment caches 和 application-owned pass glue 都
 
 ### v0/v1 能力边界（2026-05-25）
 
-在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。`SceneRenderer::GetFrameMetrics()` 暴露上一帧只读 metrics，用于量化 matched/visible/culled entity、null/missing mesh skip、fallback material use、hard resource/GPU error、generated draw commands 和 material bind group pressure。Renderer 仍只读消费 Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene::RenderVisibility` 和 `scene_renderer::CullingFrameState`，用于本帧 CPU 视锥剔除结果，不代表持久 Scene 状态、序列化身份或未来 Scene-owned `VisibilityState`。
+在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的
+`MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成
+`RenderItemBatch` 和内部迁移 draw 数据。`SceneRenderer::GetRenderItemBatch()` /
+`GetVisibilitySet()` 是 RF-05+ 的 public consumption path；`GetMigrationDrawCommands()` 只表示当前
+传统 geometry backend 迁移层输出，不是新 pipeline 入口。旧 `GetDrawCommands()` public API 已从
+产品路径移除。
+`SceneRenderer::GetFrameMetrics()` 暴露上一帧只读 metrics，用于量化 matched/visible/culled entity、
+invalid/missing resource skip、generated render items、migration draw commands、conversion errors、
+fallback material use、hard resource/GPU error 和 material bind group pressure。Renderer 仍只读消费
+Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene::RenderVisibility` 和
+`scene_renderer::CullingFrameState`，用于本帧 CPU 视锥剔除结果，不代表持久 Scene 状态、序列化身份或
+未来 Scene-owned `VisibilityState`。
 
 - 帧级数据使用 set=0 `SceneFrameUniforms` UBO，包含 view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
 - 当前 shader 支持 opaque direct-light PBR v1 + environment lighting v0：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive、单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光，以及 active environment 时的 irradiance diffuse、prefiltered specular 和 BRDF LUT split-sum 项。CPU baker 写入的 irradiance cubemap 存储真实半球积分 `E = ∫ L cosθ dω`；fragment shader 在 diffuse IBL 项中应用 Lambert `albedo / π`，保持 direct 与 IBL 漫反射能量约定一致。
@@ -55,13 +76,15 @@ GPU material/mesh/texture/environment caches 和 application-owned pass glue 都
 `EngineContext`、`GPUResourceBridge`、`ResourceRegistry`、`World`、`SceneWorld` 和
 `CameraSystem` 位于 `duct_application`。`duct_scene_renderer` 保留 reusable renderer core：
 `SceneRenderer`、`RenderCameraSystem`、`RenderLightingSystem`、`RenderEnvironmentSystem`、
-`RenderViewData`、`RenderLightingData`、`RenderEnvironmentData`、`SceneFrameUniforms`、draw command、
-`RenderMetrics` 和 GPU mesh/texture/material/environment cache 类型。
+`RenderViewData`、`RenderLightingData`、`RenderEnvironmentData`、`SceneFrameUniforms`、
+`RenderItem` / `RenderItemBatch` / `VisibilitySet`、migration draw command、`RenderMetrics` 和
+GPU mesh/texture/material/environment cache 类型。
 
-RF-00 target boundary：上述 draw command 和 GPU cache 类型是当前 Vulkan-forward 路径的可迁移实现细节。
-最终 public scene renderer 输出应收口为 backend-neutral `RenderItemBatch` / scene render data；draw/dispatch
-command 生成属于 selected geometry backend / pipeline 内部结果，GPU residency/cache owner 必须迁到
-GPU upload/residency/render asset 边界。
+RF-04 boundary：`RenderItemBatch` 已是 public scene extraction 输出；draw command 和 GPU cache 类型是当前
+Vulkan-forward 路径的可迁移实现细节。draw/dispatch command 生成属于 selected geometry backend /
+pipeline 内部结果，GPU residency/cache owner 必须迁到 GPU upload/residency/render asset 边界。
+`SceneRenderer` 不拥有 descriptor lifetime policy、residency/cache policy 或 RF-10 resource eviction
+决策。
 
 Scene preview 由 `engine/application/scene_preview_render_path.*` 负责，它通过
 `duct_camera::CameraSystem` 写入 `scene::SceneCameraView`，再由
@@ -122,12 +145,14 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 
 | 输出 | 描述 |
 |------|------|
-| GPU Draw Commands | 当前/计划实现细节；RF-00 后 public scene extraction 输出应迁移为 backend-neutral `RenderItemBatch`，draw/dispatch command 由 selected geometry backend / pipeline 生成 |
+| `RenderItemBatch` | RF-04 public scene extraction output；包含 backend-neutral `RenderItem` 向量、frame serial、diagnostics 和 contributor output slots，不拥有 GPU 资源 |
+| `VisibilitySet` | RF-04 public visibility snapshot；当前由 CPU frustum culling / renderer-owned `RenderVisibility` 生成，不序列化，RF-15 可替换为 GPU visibility producer |
+| GPU Draw Commands | 迁移实现细节；当前 scene preview path 通过内部 conversion layer 从 render item + migration payload 生成，RF-05+ 不得把它作为 public pipeline 输入 |
 | GPU Scene Data | 光源列表、材质参数缓冲区、实例数据缓冲区 |
 | GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
 | Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
 | `RenderVisibility` / `CullingFrameState` | renderer-owned transient ECS 数据；只表达当前 culling pass 的可见性与 generation |
-| `RenderMetrics` | renderer-owned frame snapshot；只读暴露 draw count、visible/culled/skipped entity、fallback、hard error 和 material bind group pressure 计数 |
+| `RenderMetrics` | renderer-owned frame snapshot；只读暴露 matched、visible、culled、skipped invalid/missing resource、generated render item、migration draw command、conversion error、fallback、hard error 和 material bind group pressure 计数 |
 
 **关键约束**：`SceneRenderer` 自身只读 ECS，并且不得写回 Scene-owned 状态。它不得写
 `Transform`、future `VisibilityState`、`SelectedLOD` 或任何持久 Scene 语义组件。当前唯一
@@ -588,6 +613,36 @@ public:
 } // namespace duct::renderer
 ```
 
+RF-04 当前真实 public extraction API：
+
+```cpp
+namespace duct::scene_renderer {
+
+class SceneRenderer {
+public:
+    auto OnUpdate() -> duct::Result<void>;
+
+    [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
+    [[nodiscard]] auto GetVisibilitySet() const -> const VisibilitySet&;
+
+    // Migration-only: current scene preview path uses this until RF-05 replaces
+    // the traditional geometry backend. New pipelines must consume render items.
+    [[nodiscard]] auto GetMigrationDrawCommands() const -> const std::vector<DrawCommand>&;
+};
+
+} // namespace duct::scene_renderer
+```
+
+`RenderItemBatch` contributor output contract:
+
+| Contributor | RF-04 status | Contract |
+|---|---|---|
+| Static mesh | Implemented | `AddStaticMeshItem()` populates `RenderItemKind::StaticMesh` items from `MeshRenderer` submeshes |
+| Skinning / deformer | Explicit non-goal | Empty typed output slot exists; later batches add pose/deformer payload without changing base `RenderItem` identity/queue/range contract |
+| Particle | Explicit non-goal | Empty typed output slot exists; later batches add billboard/mesh particle source data without reusing RHI descriptors as public scene output |
+| Terrain patch | Explicit non-goal | Empty typed output slot exists; later batches add LOD/clipmap/layer indirection while preserving backend-neutral item shape |
+| Procedural | Explicit non-goal | Empty typed output slot exists; later batches add compute-generated geometry/indirect ownership without moving descriptor lifetime into SceneRenderer |
+
 ### CameraView 结构
 
 ```cpp
@@ -632,7 +687,9 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **Visibility Buffer** | 相比 G-Buffer 显著降低带宽压力，适合高分辨率渲染。材质计算推迟到解析阶段，减少 Overdraw。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Resource Bridge（L2b）管理全局纹理表。 |
 | **Renderer-owned culling state** | `SceneRenderer` 对 Scene-owned Transform/MeshRenderer/Light 保持只读；`CullingSystem` 只写 transient `RenderVisibility` / `CullingFrameState`，并通过 generation 让 stale 或缺失数据保守可见，避免把 v0 renderer 剔除状态误当作持久 Scene 状态。 |
-| **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 draw commands、visible/culled/skipped entity、fallback material、hard resource/GPU error 和 material bind group pressure；它不写入 Scene、Resource 或序列化合同。 |
+| **RenderItemBatch as public extraction output** | RF-04 将 SceneRenderer public output 收口到 backend-neutral render items 和 visibility snapshot。RHI handles、descriptor lifetime、pipeline state 和 backend draw/dispatch command 不进入 `RenderItem` 合同。 |
+| **Migration draw command layer** | `DrawCommand` 保留为当前 traditional geometry path 的内部/迁移结果；`GetMigrationDrawCommands()` 可服务现有 scene preview，RF-05+ 不得以它作为新 forward pipeline 输入。 |
+| **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 matched、visible、culled、invalid/missing resource skip、generated render items、migration draw commands、conversion errors、fallback material、hard resource/GPU error 和 material bind group pressure；它不写入 Scene、Resource 或序列化合同。 |
 | **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明；FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 的最终 owner，Scene Renderer 只声明需求和执行体。 |
 | **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |
 | **Cook-Torrance PBR** | 业界标准，与 glTF 兼容，物理正确且艺术家友好。 |

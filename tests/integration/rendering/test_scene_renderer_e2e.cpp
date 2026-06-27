@@ -363,7 +363,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     EXPECT_TRUE(updateResult.IsOk());
 
     // Verify draw commands.
-    const auto& drawCommands = sceneRenderer.GetDrawCommands();
+    const auto& drawCommands = sceneRenderer.GetMigrationDrawCommands();
     EXPECT_TRUE(!drawCommands.empty());
 
     for (const auto& cmd : drawCommands) {
@@ -506,7 +506,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     EXPECT_TRUE(updateResult.IsOk());
 
     // Verify draw commands.
-    const auto& drawCommands = sceneRenderer.GetDrawCommands();
+    const auto& drawCommands = sceneRenderer.GetMigrationDrawCommands();
     EXPECT_TRUE(drawCommands.size() == 2);
 
     // First draw command should have materialSlot 0.

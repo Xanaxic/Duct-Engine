@@ -1273,15 +1273,15 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
     auto scenePassResult = builder.BeginPass(
         "scene_color", frame_graph::PassType::Graphics,
         [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
-            auto sceneColor =
-                ctx.ResolveTexture(impl_->sceneColorResource, frame_graph::FrameAccessIntent::Write);
+            auto sceneColor = ctx.ResolveTexture(impl_->sceneColorResource,
+                                                 frame_graph::FrameAccessIntent::Write);
             if (sceneColor.IsErr()) {
                 return Result<void>::Err(sceneColor.GetError(),
                                          "Scene preview SceneColor resolve failed: " +
                                              std::string(sceneColor.GetMessage()));
             }
-            auto sceneDepth =
-                ctx.ResolveTexture(impl_->sceneDepthResource, frame_graph::FrameAccessIntent::Write);
+            auto sceneDepth = ctx.ResolveTexture(impl_->sceneDepthResource,
+                                                 frame_graph::FrameAccessIntent::Write);
             if (sceneDepth.IsErr()) {
                 return Result<void>::Err(sceneDepth.GetError(),
                                          "Scene preview SceneDepth resolve failed: " +
@@ -1363,7 +1363,7 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             if (pipelineSet.IsErr())
                 return failInPass(pipelineSet);
 
-            const auto& drawCommands = impl_->sceneRenderer->GetDrawCommands();
+            const auto& drawCommands = impl_->sceneRenderer->GetMigrationDrawCommands();
             for (const auto& draw : drawCommands) {
                 auto vbSet = ctx.commandList.SetVertexBuffer(draw.vertexBuffer);
                 if (vbSet.IsErr())

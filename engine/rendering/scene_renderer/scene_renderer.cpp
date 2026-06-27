@@ -19,6 +19,7 @@
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/render_visibility.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 
 #include <string>
@@ -27,6 +28,57 @@
 namespace duct::scene_renderer {
 
 static constexpr duct::log::Category kLogCategory{"SceneRenderer"};
+
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324) // internal migration payload contains aligned math values
+#endif
+
+struct RenderItemDrawCommandPayload {
+    duct::rhi::BufferHandle vertexBuffer{};
+    duct::rhi::BufferHandle indexBuffer{};
+    duct::rhi::BindGroupHandle materialBindGroup{};
+    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    duct::math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
+    float normalScale = 1.0f;
+    float metallicFactor = 0.0f;
+    float roughnessFactor = 0.5f;
+};
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+[[nodiscard]] auto ConvertRenderItemToDrawCommand(const RenderItem& item,
+                                                  const RenderItemDrawCommandPayload& payload)
+    -> duct::Result<DrawCommand> {
+    if (item.kind != RenderItemKind::StaticMesh) {
+        return duct::Result<DrawCommand>::Err(duct::ErrorCode::InvalidData,
+                                              "Only static mesh render items are supported by the "
+                                              "RF-04 migration draw-command converter");
+    }
+    if (item.indexCount == 0) {
+        return duct::Result<DrawCommand>::Err(
+            duct::ErrorCode::InvalidData,
+            "RenderItem indexCount must be non-zero for draw-command conversion");
+    }
+
+    DrawCommand cmd;
+    cmd.vertexBuffer = payload.vertexBuffer;
+    cmd.indexBuffer = payload.indexBuffer;
+    cmd.firstIndex = item.firstIndex;
+    cmd.indexCount = item.indexCount;
+    cmd.vertexOffset = 0;
+    cmd.model = item.worldFromLocal;
+    cmd.materialSlot = item.materialSlot;
+    cmd.materialBindGroup = payload.materialBindGroup;
+    cmd.baseColorFactor = payload.baseColorFactor;
+    cmd.emissiveFactor = payload.emissiveFactor;
+    cmd.normalScale = payload.normalScale;
+    cmd.metallicFactor = payload.metallicFactor;
+    cmd.roughnessFactor = payload.roughnessFactor;
+    return duct::Result<DrawCommand>::Ok(cmd);
+}
 
 SceneRenderer::SceneRenderer(duct::ecs::World& world,
                              duct::resource::ResourceRegistry& resourceRegistry,
@@ -38,7 +90,10 @@ SceneRenderer::SceneRenderer(duct::ecs::World& world,
 
 auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     drawCommands_.clear();
+    renderItemBatch_.Clear();
+    renderItemBatch_.SetFrameSerial(++extractionFrameSerial_);
     metrics_.Reset();
+    std::vector<RenderItemDrawCommandPayload> conversionPayloads;
 
     bool fallbackMaterialReady = false;
     auto captureMaterialMetrics = [&]() noexcept {
@@ -67,16 +122,14 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     metrics_.hasActiveCamera = true;
 
     // Ensure fallback GPU entries once per OnUpdate().
-    auto fallbackAlbedoResult =
-        textureCache_->GetFallbackEntry(MaterialFallbackTexture::Albedo);
+    auto fallbackAlbedoResult = textureCache_->GetFallbackEntry(MaterialFallbackTexture::Albedo);
     if (fallbackAlbedoResult.IsErr()) {
         return failGpu(fallbackAlbedoResult.GetError(),
                        std::string(fallbackAlbedoResult.GetMessage()));
     }
     const auto& fallbackAlbedoEntry = fallbackAlbedoResult.Unwrap().get();
 
-    auto fallbackNormalResult =
-        textureCache_->GetFallbackEntry(MaterialFallbackTexture::Normal);
+    auto fallbackNormalResult = textureCache_->GetFallbackEntry(MaterialFallbackTexture::Normal);
     if (fallbackNormalResult.IsErr()) {
         return failGpu(fallbackNormalResult.GetError(),
                        std::string(fallbackNormalResult.GetMessage()));
@@ -140,9 +193,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 return &fallbackEntry;
             }
             ++metrics_.hardResourceErrorCount;
-            gpuError =
-                duct::Result<void>::Err(texResolve.GetError(),
-                                        std::string(texResolve.GetMessage()));
+            gpuError = duct::Result<void>::Err(texResolve.GetError(),
+                                               std::string(texResolve.GetMessage()));
             return nullptr;
         }
 
@@ -156,9 +208,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 return &fallbackEntry;
             }
             ++metrics_.hardResourceErrorCount;
-            gpuError =
-                duct::Result<void>::Err(texGetResult.GetError(),
-                                        std::string(texGetResult.GetMessage()));
+            gpuError = duct::Result<void>::Err(texGetResult.GetError(),
+                                               std::string(texGetResult.GetMessage()));
             return nullptr;
         }
 
@@ -180,10 +231,28 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 return;
 
             ++metrics_.matchedEntityCount;
+            ++renderItemBatch_.GetDiagnostics().matchedEntityCount;
+
+            const auto* sceneId = world_->TryGetComponent<duct::scene::SceneId>(entity);
+            const duct::core::SceneEntityId sourceSceneEntity =
+                sceneId != nullptr ? sceneId->value : duct::core::SceneEntityId{};
+
+            auto addVisibility = [&](VisibilityClassification classification,
+                                     VisibilityReason reason) {
+                renderItemBatch_.GetVisibilitySet().Add(VisibilityEntry{
+                    .sourceSceneEntity = sourceSceneEntity,
+                    .sourceRuntimeEntity = entity,
+                    .classification = classification,
+                    .reason = reason,
+                    .cullingGeneration = currentCullingGen,
+                });
+            };
 
             // Skip invisible.
             if (!meshRenderer.visible) {
                 ++metrics_.hiddenEntityCount;
+                addVisibility(VisibilityClassification::HiddenByAuthoring,
+                              VisibilityReason::HiddenByAuthoring);
                 return;
             }
 
@@ -191,18 +260,25 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             // Only trust visibleThisFrame if it was stamped in the current culling pass.
             // Stale components (culling skipped, render-path swap, or generation mismatch) are
             // treated as visible (conservative default).
-            if (visibility != nullptr &&
-                visibility->cullingGeneration == currentCullingGen &&
-                currentCullingGen != 0 &&
-                !visibility->visibleThisFrame) {
+            if (visibility != nullptr && visibility->cullingGeneration == currentCullingGen &&
+                currentCullingGen != 0 && !visibility->visibleThisFrame) {
                 ++metrics_.culledEntityCount;
+                addVisibility(VisibilityClassification::Culled, VisibilityReason::CulledByFrustum);
                 return;
             }
             ++metrics_.visibleEntityCount;
+            const VisibilityReason visibilityReason =
+                visibility == nullptr
+                    ? VisibilityReason::MissingRenderVisibility
+                    : (visibility->cullingGeneration == currentCullingGen && currentCullingGen != 0
+                           ? VisibilityReason::Visible
+                           : VisibilityReason::StaleRenderVisibility);
 
             // Null mesh refs are valid. Skip quietly.
             if (meshRenderer.meshRef.IsNull()) {
                 ++metrics_.skippedNullMeshCount;
+                addVisibility(VisibilityClassification::SkippedNullResource,
+                              VisibilityReason::NullMeshReference);
                 return;
             }
 
@@ -215,6 +291,10 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                     DUCT_LOG_WARN(kLogCategory, "Mesh resolve failed, skipping: %s",
                                   std::string(meshResolve.GetMessage()).c_str());
                     ++metrics_.skippedMissingMeshCount;
+                    ++metrics_.skippedMissingResourceCount;
+                    ++renderItemBatch_.GetDiagnostics().skippedMissingResourceCount;
+                    addVisibility(VisibilityClassification::SkippedMissingResource,
+                                  VisibilityReason::MissingMeshResource);
                     return;
                 }
 
@@ -231,6 +311,10 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                     DUCT_LOG_WARN(kLogCategory, "Mesh not loaded, skipping: %s",
                                   std::string(meshGetResult.GetMessage()).c_str());
                     ++metrics_.skippedMissingMeshCount;
+                    ++metrics_.skippedMissingResourceCount;
+                    ++renderItemBatch_.GetDiagnostics().skippedMissingResourceCount;
+                    addVisibility(VisibilityClassification::SkippedMissingResource,
+                                  VisibilityReason::MissingMeshResource);
                     return;
                 }
 
@@ -254,6 +338,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
             const GpuMaterialEntry* materialEntry = &fallbackMatEntry;
             const duct::resource::MaterialResource* material = nullptr;
+            duct::resource::ResourceHandle<duct::resource::MaterialResource> materialHandle{};
             bool usingFallbackMaterial = true;
 
             if (!meshRenderer.materialRef.IsNull()) {
@@ -261,6 +346,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                     meshRenderer.materialRef, *assetRegistry_, *resourceRegistry_);
                 if (matResolve.IsOk()) {
                     auto matHandle = std::move(matResolve).Unwrap();
+                    materialHandle = matHandle;
                     auto matGetResult =
                         resourceRegistry_->Get<duct::resource::MaterialResource>(matHandle);
                     if (matGetResult.IsOk()) {
@@ -268,17 +354,17 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
                         // Optional material maps get role-specific fallback textures. Type
                         // mismatches and corrupted loaded resources remain hard errors.
-                        const GpuTextureEntry* albedoEntry = resolveTexture(
-                            material->GetAlbedoMap(), fallbackAlbedoEntry, "Albedo");
+                        const GpuTextureEntry* albedoEntry =
+                            resolveTexture(material->GetAlbedoMap(), fallbackAlbedoEntry, "Albedo");
                         if (!albedoEntry)
                             return;
-                        const GpuTextureEntry* normalEntry = resolveTexture(
-                            material->GetNormalMap(), fallbackNormalEntry, "Normal");
+                        const GpuTextureEntry* normalEntry =
+                            resolveTexture(material->GetNormalMap(), fallbackNormalEntry, "Normal");
                         if (!normalEntry)
                             return;
-                        const GpuTextureEntry* mrEntry = resolveTexture(
-                            material->GetMetallicRoughnessMap(), fallbackMrEntry,
-                            "Metallic-roughness");
+                        const GpuTextureEntry* mrEntry =
+                            resolveTexture(material->GetMetallicRoughnessMap(), fallbackMrEntry,
+                                           "Metallic-roughness");
                         if (!mrEntry)
                             return;
                         const GpuTextureEntry* emissiveEntry = resolveTexture(
@@ -288,9 +374,9 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
                         // ── Build material GPU entry ───────────
 
-                        auto matUploadResult = materialCache_->GetOrUpload(
-                            matHandle, *material, *albedoEntry, *normalEntry, *mrEntry,
-                            *emissiveEntry);
+                        auto matUploadResult =
+                            materialCache_->GetOrUpload(matHandle, *material, *albedoEntry,
+                                                        *normalEntry, *mrEntry, *emissiveEntry);
                         if (matUploadResult.IsErr()) {
                             ++metrics_.hardGpuErrorCount;
                             gpuError =
@@ -308,6 +394,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                         ++metrics_.hardResourceErrorCount;
                         gpuError = duct::Result<void>::Err(matGetResult.GetError(),
                                                            std::string(matGetResult.GetMessage()));
+                        addVisibility(VisibilityClassification::SkippedInvalidResource,
+                                      VisibilityReason::InvalidResource);
                         return;
                     }
                 } else if (IsOptionalResourceMissing(matResolve.GetError())) {
@@ -318,6 +406,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                     ++metrics_.hardResourceErrorCount;
                     gpuError = duct::Result<void>::Err(matResolve.GetError(),
                                                        std::string(matResolve.GetMessage()));
+                    addVisibility(VisibilityClassification::SkippedInvalidResource,
+                                  VisibilityReason::InvalidResource);
                     return;
                 }
             }
@@ -328,30 +418,75 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             // ── Generate draw commands ──────────────────────────
 
             const auto modelMatrix = ltw.matrix;
+            std::uint32_t submeshIndex = 0;
+            bool emittedVisibility = false;
+            bool skippedInvalidSubmesh = false;
 
             for (const auto& subMesh : mesh.GetSubMeshes()) {
-                DrawCommand cmd;
-                cmd.vertexBuffer = buffers.vertexBuffer;
-                cmd.indexBuffer = buffers.indexBuffer;
-                cmd.firstIndex = subMesh.indexOffset;
-                cmd.indexCount = subMesh.indexCount;
-                cmd.vertexOffset = 0;
-                cmd.model = modelMatrix;
-                cmd.materialSlot = subMesh.materialSlot;
-                cmd.materialBindGroup = materialEntry->bindGroup;
-                cmd.baseColorFactor = materialEntry->baseColorFactor;
-                cmd.emissiveFactor = materialEntry->emissiveFactor;
-                cmd.normalScale = materialEntry->normalScale;
-                cmd.metallicFactor = materialEntry->metallicFactor;
-                cmd.roughnessFactor = materialEntry->roughnessFactor;
-
-                if (cmd.indexCount == 0) {
+                if (subMesh.indexCount == 0) {
                     DUCT_LOG_WARN(kLogCategory, "SubMesh has indexCount=0, skipping");
                     ++metrics_.skippedZeroIndexSubmeshCount;
+                    ++metrics_.skippedInvalidResourceCount;
+                    ++renderItemBatch_.GetDiagnostics().skippedInvalidResourceCount;
+                    skippedInvalidSubmesh = true;
+                    ++submeshIndex;
                     continue;
                 }
-                drawCommands_.push_back(cmd);
+
+                RenderItem item;
+                item.kind = RenderItemKind::StaticMesh;
+                item.queue = RenderQueue::Opaque;
+                item.visibility = VisibilityClassification::Visible;
+                item.sourceSceneEntity = sourceSceneEntity;
+                item.sourceRuntimeEntity = entity;
+                item.meshAssetId = meshRenderer.meshRef.assetId;
+                item.materialAssetId = meshRenderer.materialRef.assetId;
+                item.resolvedMesh = meshHandle;
+                item.resolvedMaterial = materialHandle;
+                item.worldFromLocal = modelMatrix;
+                item.previousWorldFromLocal = modelMatrix;
+                item.submeshIndex = submeshIndex;
+                item.firstIndex = subMesh.indexOffset;
+                item.indexCount = subMesh.indexCount;
+                item.materialSlot = subMesh.materialSlot;
+                item.motion.hasPreviousTransform = false;
+                item.motion.writesMotionVector = false;
+
+                renderItemBatch_.AddStaticMeshItem(item);
+                ++metrics_.generatedRenderItemCount;
+
+                conversionPayloads.push_back(RenderItemDrawCommandPayload{
+                    .vertexBuffer = buffers.vertexBuffer,
+                    .indexBuffer = buffers.indexBuffer,
+                    .materialBindGroup = materialEntry->bindGroup,
+                    .baseColorFactor = materialEntry->baseColorFactor,
+                    .emissiveFactor = materialEntry->emissiveFactor,
+                    .normalScale = materialEntry->normalScale,
+                    .metallicFactor = materialEntry->metallicFactor,
+                    .roughnessFactor = materialEntry->roughnessFactor,
+                });
+
+                const auto convertResult = ConvertRenderItemToDrawCommand(
+                    renderItemBatch_.GetItems().back(), conversionPayloads.back());
+                if (convertResult.IsErr()) {
+                    ++metrics_.conversionErrorCount;
+                    ++renderItemBatch_.GetDiagnostics().conversionErrorCount;
+                    gpuError = duct::Result<void>::Err(convertResult.GetError(),
+                                                       std::string(convertResult.GetMessage()));
+                    return;
+                }
+                drawCommands_.push_back(std::move(convertResult).Unwrap());
                 ++metrics_.generatedDrawCommandCount;
+                ++metrics_.migrationDrawCommandCount;
+                emittedVisibility = true;
+                ++submeshIndex;
+            }
+
+            if (emittedVisibility) {
+                addVisibility(VisibilityClassification::Visible, visibilityReason);
+            } else if (skippedInvalidSubmesh) {
+                addVisibility(VisibilityClassification::SkippedInvalidResource,
+                              VisibilityReason::InvalidResource);
             }
         });
 
@@ -364,7 +499,15 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     return duct::Result<void>::Ok();
 }
 
-auto SceneRenderer::GetDrawCommands() const -> const std::vector<DrawCommand>& {
+auto SceneRenderer::GetRenderItemBatch() const -> const RenderItemBatch& {
+    return renderItemBatch_;
+}
+
+auto SceneRenderer::GetVisibilitySet() const -> const VisibilitySet& {
+    return renderItemBatch_.GetVisibilitySet();
+}
+
+auto SceneRenderer::GetMigrationDrawCommands() const -> const std::vector<DrawCommand>& {
     return drawCommands_;
 }
 
