@@ -6,6 +6,7 @@ Verifies that layer dependencies flow in the correct direction:
   engine/platform/*.h      -> (no RHI, Vulkan)
   engine/rendering/rhi/*.h -> (no SDL or Vulkan)
   engine/rendering/frame_graph -> (no Vulkan)
+  engine/rendering/render_core -> (no application/editor/scene/backend implementation)
   engine/rendering/gpu_bridge  -> (no Vulkan, ECS, Resource, Scene)
   engine/ecs               -> (no rendering/platform/application/SDL/Vulkan/EnTT)
   engine/scene             -> (no rendering/platform/application/SDL/Vulkan/EnTT)
@@ -158,6 +159,27 @@ RULES: List[Rule] = [
             r'"engine/rendering/vulkan/',
         ],
         "engine/rendering/frame_graph must not include Vulkan headers",
+    ),
+    # render_core is the backend-neutral renderer contract layer. It may depend
+    # on core, RHI, and FrameGraph, but not product/application, scene, upload,
+    # postprocess, or backend implementation modules.
+    (
+        "engine/rendering/render_core/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/rendering/d3d12/',
+            r'"engine/application/',
+            r'"editor-app/',
+            r'"engine/scene/',
+            r'"engine/rendering/scene_renderer/',
+            r'"engine/rendering/postprocess/',
+            r'"engine/rendering/gpu_upload/',
+            r'"engine/rendering/gpu_bridge/',
+            r'"engine/platform/',
+        ],
+        "engine/rendering/render_core must stay backend-neutral and must not include application, editor-app, scene, scene_renderer, postprocess, gpu_upload, gpu_bridge, platform, Vulkan, or D3D12 headers",
     ),
     # gpu_bridge must stay on top of RHI, not Vulkan internals or higher-level systems
     (

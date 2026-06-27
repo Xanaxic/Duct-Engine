@@ -135,6 +135,16 @@ duct_add_gtest(duct_test_frame_graph
     LABELS unit
 )
 
+duct_add_gtest(duct_test_render_core
+    SOURCES render_core/test_render_core.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_frame_graph
+        duct_render_core
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_rhi_shader_pipeline
     SOURCES test_rhi_shader_pipeline.cpp
     LIBS

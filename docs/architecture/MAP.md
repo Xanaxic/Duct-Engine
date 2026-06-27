@@ -22,6 +22,7 @@ flowchart TB
     m_gpu_memory["GPU Memory"]
     m_gpu_resource_bridge["GPU Resource Bridge"]
     m_pipeline_cache["Pipeline Cache"]
+    m_render_core["Render Core"]
     m_rendering_rhi["Rendering RHI"]
   end
   subgraph L3[L3]
@@ -127,6 +128,9 @@ flowchart TB
   m_pipeline_cache --> m_gpu_feature_profile
   m_pipeline_cache -. planned .-> m_descriptor_bindless
   m_pipeline_cache -. planned .-> m_gpu_resource_bridge
+  m_render_core --> m_core
+  m_render_core --> m_rendering_rhi
+  m_render_core -. planned .-> m_gpu_feature_profile
   m_rendering_rhi --> m_core
   m_rendering_rhi --> m_platform
   m_ecs --> m_core
@@ -360,6 +364,8 @@ flowchart TB
   click m_gpu_resource_bridge "01-core/03b-gpu-resource-bridge.md" "GPU Resource Bridge"
   class m_pipeline_cache planned
   click m_pipeline_cache "01-core/03f-pipeline-cache.md" "Pipeline Cache"
+  class m_render_core v0
+  click m_render_core "01-core/03i-render-core.md" "Render Core"
   class m_rendering_rhi v0
   click m_rendering_rhi "01-core/03a-rendering-rhi.md" "Rendering RHI"
   class m_ecs v0
@@ -483,6 +489,7 @@ flowchart TB
 | gpu-memory | L2 | GPU Memory | planned |  | [01-core/03g-gpu-memory.md](01-core/03g-gpu-memory.md) | core, rendering-rhi, gpu-feature-profile |
 | gpu-resource-bridge | L2 | GPU Resource Bridge | v0 | duct_gpu_bridge | [01-core/03b-gpu-resource-bridge.md](01-core/03b-gpu-resource-bridge.md) | core, rendering-rhi |
 | pipeline-cache | L2 | Pipeline Cache | planned |  | [01-core/03f-pipeline-cache.md](01-core/03f-pipeline-cache.md) | core, rendering-rhi, gpu-feature-profile |
+| render-core | L2 | Render Core | v0 | duct_render_core | [01-core/03i-render-core.md](01-core/03i-render-core.md) | core, rendering-rhi |
 | rendering-rhi | L2 | Rendering RHI | v0 | duct_rhi, duct_rhi_vulkan, duct_rhi_d3d12, duct_rhi_dispatch, duct_frame_graph | [01-core/03a-rendering-rhi.md](01-core/03a-rendering-rhi.md) | core, platform |
 | ecs | L3 | ECS | v0 | duct_ecs | [01-core/04-ecs.md](01-core/04-ecs.md) | core |
 | ecs-command-buffer | L3 | ECS Command Buffer | v0 |  | [01-core/ecs-command-buffer.md](01-core/ecs-command-buffer.md) | ecs |

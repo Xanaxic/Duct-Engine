@@ -44,6 +44,7 @@ front-matter 为唯一事实源。生成入口：
 - 同层模块松耦合（通过接口通信）
 - L0–L3 为**引擎核心数据与设备基础**，L4–L12 为**引擎功能与工具**
 - RHI 与 ECS/Serialization **互不依赖**——RHI 可独立于 ECS 先行构建
+- Render Core 是 RF-01 起新增的 renderer contract layer，依赖 RHI/FrameGraph 但不依赖 Application、Scene Renderer 或 backend implementation
 - GPU Resource Bridge 依赖 RHI，但不依赖 ECS/Resource/Scene
 - GPU Upload 是 L4 glue target，允许依赖 Resource 与 GPU Bridge；不要把它并回 L2 GPU Bridge
 - L5 Scene Renderer 依赖同层的 L5 Scene——同层单向依赖，类似 L3 的 ECS/Serialization 关系
@@ -117,6 +118,7 @@ docs/architecture/
 │   ├── 03f-pipeline-cache.md    L2: pipeline layout/cache contract
 │   ├── 03g-gpu-memory.md        L2: allocation / budget / residency contract
 │   ├── 03h-frame-resources-sync.md L2: frame resources / fence retirement
+│   ├── 03i-render-core.md     L2: render setup / lifecycle / pipeline contract
 │   ├── 03c-rendering-scene.md   L5: PBR/光照/场景渲染器
 │   ├── 04-ecs.md                EnTT ECS 核心
 │   ├── ecs-command-buffer.md    L3: structural mutation queue contract

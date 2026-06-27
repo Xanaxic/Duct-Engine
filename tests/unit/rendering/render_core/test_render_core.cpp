@@ -1,0 +1,298 @@
+#include "engine/rendering/render_core/frame_context.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_core/render_registry.h"
+#include "engine/rendering/render_core/render_setup.h"
+
+#include <gtest/gtest.h>
+
+#include <vector>
+
+namespace {
+
+using namespace duct;
+using namespace duct::render;
+
+[[nodiscard]] auto MakeOutput(RenderOutputKind kind = RenderOutputKind::Swapchain)
+    -> RenderOutputDesc {
+    RenderOutputDesc output;
+    output.outputId = RenderOutputId{"main"};
+    output.surfaceId = RenderSurfaceId{"surface"};
+    output.kind = kind;
+    output.format = rhi::Format::R8G8B8A8_UNorm;
+    output.extent = RenderExtent2D{1280, 720};
+    output.extentPolicy = RenderViewportExtentPolicy::SameFrameLayoutResolved;
+    return output;
+}
+
+[[nodiscard]] auto MakeOutputSet(RenderOutputKind kind = RenderOutputKind::Swapchain)
+    -> RenderOutputSetDesc {
+    RenderOutputSetDesc outputSet;
+    outputSet.outputs.push_back(MakeOutput(kind));
+    return outputSet;
+}
+
+[[nodiscard]] auto MakeSetupDesc() -> RenderSetupDesc {
+    RenderSetupDesc desc;
+    desc.pipelineId = RenderPipelineId{"scene.forward"};
+    desc.outputSet = MakeOutputSet();
+    desc.capabilityRequest.required = {RenderCapability::SwapchainOutput};
+    desc.capabilityRequest.optional = {RenderCapability::Multiview};
+    desc.framesInFlight = FramesInFlightConfig{2, 1};
+    return desc;
+}
+
+[[nodiscard]] auto MakeLifecycle(std::uint32_t maxFrames = 2, std::uint32_t cpuLead = 1)
+    -> RenderFrameLifecycle {
+    RenderFrameLifecycleDesc desc;
+    desc.framesInFlight = FramesInFlightConfig{maxFrames, cpuLead};
+    desc.ownerToken = OwnerThreadToken{42};
+    auto lifecycle = RenderFrameLifecycle::Create(desc);
+    EXPECT_TRUE(lifecycle.IsOk()) << lifecycle.GetMessage();
+    return std::move(lifecycle).Unwrap();
+}
+
+[[nodiscard]] auto MakeBeginDesc(OwnerThreadToken ownerToken = OwnerThreadToken{42})
+    -> RenderFrameBeginDesc {
+    RenderFrameBeginDesc desc;
+    desc.kind = RenderFrameKind::Scene;
+    desc.ownerToken = ownerToken;
+    desc.outputSet = MakeOutputSet();
+    return desc;
+}
+
+class RecordingRetirementWaiter final : public IFrameRetirementWaiter {
+  public:
+    [[nodiscard]] auto WaitForFrameRetirement(RenderFrameSerial serial) -> Result<void> override {
+        waitedSerials.push_back(serial.value);
+        return Result<void>::Ok();
+    }
+
+    std::vector<std::uint64_t> waitedSerials;
+};
+
+} // namespace
+
+TEST(RenderCoreSetup, RejectsInvalidSetupDescriptorStates) {
+    const std::vector<RenderCapability> available = {RenderCapability::SwapchainOutput};
+
+    RenderSetupDesc missingPipeline = MakeSetupDesc();
+    missingPipeline.pipelineId = RenderPipelineId{};
+    EXPECT_TRUE(ValidateRenderSetupDesc(missingPipeline, available).IsErr());
+
+    RenderSetupDesc missingOutput = MakeSetupDesc();
+    missingOutput.outputSet.outputs.clear();
+    EXPECT_TRUE(ValidateRenderSetupDesc(missingOutput, available).IsErr());
+
+    RenderSetupDesc invalidExtent = MakeSetupDesc();
+    invalidExtent.outputSet.outputs[0].extent.width = 0;
+    EXPECT_TRUE(ValidateRenderSetupDesc(invalidExtent, available).IsErr());
+
+    RenderSetupDesc invalidFormat = MakeSetupDesc();
+    invalidFormat.outputSet.outputs[0].format = rhi::Format::Undefined;
+    EXPECT_TRUE(ValidateRenderSetupDesc(invalidFormat, available).IsErr());
+
+    RenderSetupDesc impossibleResizePolicy = MakeSetupDesc();
+    impossibleResizePolicy.outputSet.outputs[0].extentPolicy =
+        RenderViewportExtentPolicy::OneFrameLatencyViewport;
+    EXPECT_TRUE(ValidateRenderSetupDesc(impossibleResizePolicy, available).IsErr());
+}
+
+TEST(RenderCoreSetup, CapabilityNegotiationRecordsRequiredMissAndOptionalDowngrade) {
+    RenderCapabilityRequest request;
+    request.required = {RenderCapability::SwapchainOutput};
+    request.optional = {RenderCapability::Multiview};
+
+    auto report = NegotiateCapabilities(request, {RenderCapability::SwapchainOutput});
+    ASSERT_TRUE(report.IsOk()) << report.GetMessage();
+    EXPECT_TRUE(report.Unwrap().Supports(RenderCapability::SwapchainOutput));
+    EXPECT_EQ(report.Unwrap().downgradedOptional.size(), 1U);
+    EXPECT_EQ(report.Unwrap().diagnostics.entries.size(), 1U);
+
+    request.required = {RenderCapability::XRViewArrayOutput};
+    auto missingRequired = NegotiateCapabilities(request, {RenderCapability::SwapchainOutput});
+    EXPECT_TRUE(missingRequired.IsErr());
+}
+
+TEST(RenderCoreOutput, ViewportPolicyAndXRViewArrayAreValidated) {
+    RenderOutputDesc sameFrameViewport = MakeOutput(RenderOutputKind::ViewportTexture);
+    sameFrameViewport.surfaceId = RenderSurfaceId{};
+    sameFrameViewport.extentPolicy = RenderViewportExtentPolicy::SameFrameLayoutResolved;
+    EXPECT_TRUE(ValidateRenderOutput(sameFrameViewport, nullptr).IsOk());
+
+    RenderOutputDesc oneFrameViewport = sameFrameViewport;
+    oneFrameViewport.extentPolicy = RenderViewportExtentPolicy::OneFrameLatencyViewport;
+    EXPECT_TRUE(ValidateRenderOutput(oneFrameViewport, nullptr).IsOk());
+
+    RenderOutputDesc invalidSwapchain = MakeOutput(RenderOutputKind::Swapchain);
+    invalidSwapchain.extentPolicy = RenderViewportExtentPolicy::OneFrameLatencyViewport;
+    EXPECT_TRUE(ValidateRenderOutput(invalidSwapchain, nullptr).IsErr());
+
+    RenderCapabilityReport xrCapabilities;
+    xrCapabilities.enabled = {RenderCapability::XRViewArrayOutput, RenderCapability::Multiview};
+
+    RenderOutputDesc xr = MakeOutput(RenderOutputKind::XRViewArray);
+    xr.surfaceId = RenderSurfaceId{};
+    xr.viewArray.requiresMultiview = true;
+    xr.viewArray.views = {RenderViewDesc{RenderViewportId{"left"}},
+                          RenderViewDesc{RenderViewportId{"right"}}};
+    EXPECT_TRUE(ValidateRenderOutput(xr, &xrCapabilities).IsOk());
+
+    xr.viewArray.views.resize(1);
+    EXPECT_TRUE(ValidateRenderOutput(xr, &xrCapabilities).IsErr());
+
+    RenderOutputDesc nonXr = MakeOutput(RenderOutputKind::ViewportTexture);
+    nonXr.surfaceId = RenderSurfaceId{};
+    nonXr.viewArray.views = {RenderViewDesc{RenderViewportId{"left"}},
+                             RenderViewDesc{RenderViewportId{"right"}}};
+    EXPECT_TRUE(ValidateRenderOutput(nonXr, nullptr).IsErr());
+}
+
+TEST(RenderCoreLifecycle, RejectsInvalidTransitionsAndDeviceLost) {
+    auto lifecycle = MakeLifecycle();
+    EXPECT_TRUE(lifecycle.Submit(FrameToken{}).IsErr());
+    EXPECT_TRUE(lifecycle.Present().IsErr());
+
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    FrameToken token = begin.Unwrap();
+    EXPECT_TRUE(lifecycle.BeginGraphBuild(token).IsErr());
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    EXPECT_TRUE(lifecycle.Submit(token).IsErr());
+    EXPECT_TRUE(lifecycle.Abort(token, RenderFrameAbortReason::ValidationFailed).IsErr());
+    ASSERT_TRUE(lifecycle.Present().IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+
+    ASSERT_TRUE(lifecycle.NotifyDeviceLost("unit-test device lost").IsOk());
+    EXPECT_TRUE(lifecycle.BeginFrame(MakeBeginDesc()).IsErr());
+    EXPECT_FALSE(lifecycle.Diagnostics().entries.empty());
+}
+
+TEST(RenderCoreLifecycle, FrameTokenExpiresAfterSubmitAbortAndRetire) {
+    auto lifecycle = MakeLifecycle();
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    FrameToken token = begin.Unwrap();
+    EXPECT_TRUE(token.GetFrameSlot().IsOk());
+    EXPECT_TRUE(token.GetFrameSerial().IsOk());
+    EXPECT_TRUE(token.GetResourceIdentity(RenderOutputId{"main"}).IsOk());
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    EXPECT_TRUE(token.GetFrameSlot().IsErr());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+
+    auto abortBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(abortBegin.IsOk()) << abortBegin.GetMessage();
+    FrameToken abortToken = abortBegin.Unwrap();
+    ASSERT_TRUE(lifecycle.Abort(abortToken, RenderFrameAbortReason::Shutdown).IsOk());
+    EXPECT_TRUE(abortToken.GetFrameSerial().IsErr());
+}
+
+TEST(RenderCoreLifecycle, BackPressureAndOwnerThreadPolicyAreContracts) {
+    auto lifecycle = MakeLifecycle(1, 1);
+    EXPECT_TRUE(lifecycle.BeginFrame(MakeBeginDesc(OwnerThreadToken{7})).IsErr());
+
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    FrameToken token = begin.Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
+
+    EXPECT_TRUE(lifecycle.BeginFrame(MakeBeginDesc()).IsErr());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+    EXPECT_TRUE(lifecycle.BeginFrame(MakeBeginDesc()).IsOk());
+}
+
+TEST(RenderCoreLifecycle, WaitBackPressurePolicyRequiresAndUsesExplicitRetirementWaiter) {
+    RenderFrameLifecycleDesc invalidDesc;
+    invalidDesc.framesInFlight = FramesInFlightConfig{1, 1};
+    invalidDesc.ownerToken = OwnerThreadToken{42};
+    invalidDesc.backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement;
+    EXPECT_TRUE(RenderFrameLifecycle::Create(invalidDesc).IsErr());
+
+    RecordingRetirementWaiter waiter;
+    RenderFrameLifecycleDesc desc = invalidDesc;
+    desc.retirementWaiter = &waiter;
+    auto lifecycleResult = RenderFrameLifecycle::Create(desc);
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    RenderFrameLifecycle lifecycle = std::move(lifecycleResult).Unwrap();
+
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    FrameToken token = begin.Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
+
+    auto secondBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(secondBegin.IsOk()) << secondBegin.GetMessage();
+    ASSERT_EQ(waiter.waitedSerials.size(), 1U);
+    EXPECT_EQ(waiter.waitedSerials[0], 1U);
+    EXPECT_EQ(secondBegin.Unwrap().GetFrameSerial().Unwrap().value, 2U);
+}
+
+TEST(RenderCoreRegistry, RejectsDuplicatesVersionMismatchAndMissingPluginIdentity) {
+    RenderRegistryDescriptor descriptor;
+    descriptor.entryId = RenderRegistryEntryId{"pipeline.scene"};
+    descriptor.extensionDomain = "render.pipeline";
+    descriptor.declaringModuleId = "duct_render_core_test";
+    descriptor.declaringPluginId = "builtin";
+
+    RenderRegistry registry;
+    ASSERT_TRUE(registry.Register(descriptor).IsOk());
+    EXPECT_TRUE(registry.Register(descriptor).IsErr());
+    ASSERT_TRUE(registry.Find(RenderRegistryEntryId{"pipeline.scene"}).IsOk());
+    EXPECT_EQ(
+        registry.Find(RenderRegistryEntryId{"pipeline.scene"}).Unwrap().get().declaringPluginId,
+        "builtin");
+
+    RenderRegistryDescriptor badVersion = descriptor;
+    badVersion.entryId = RenderRegistryEntryId{"pipeline.bad_version"};
+    badVersion.descriptorVersion = 99;
+    EXPECT_TRUE(ValidateRenderRegistryDescriptor(badVersion).IsErr());
+
+    RenderRegistryDescriptor missingPlugin = descriptor;
+    missingPlugin.entryId = RenderRegistryEntryId{"pipeline.missing_plugin"};
+    missingPlugin.declaringPluginId.clear();
+    EXPECT_TRUE(ValidateRenderRegistryDescriptor(missingPlugin).IsErr());
+}
+
+TEST(RenderCoreFrameContext, RejectsUndeclaredOrUndeclaredWriteResourceAccess) {
+    FrameContext context;
+    EXPECT_TRUE(context.AccessResource(1, FrameResourceAccess::Read).IsErr());
+
+    FrameResourceDeclaration declaration;
+    declaration.name = "SceneColor";
+    declaration.handle = 1;
+    declaration.state = rhi::ResourceState::ShaderRead;
+    declaration.access = FrameResourceAccess::Read;
+    ASSERT_TRUE(context.DeclareResource(declaration).IsOk());
+    EXPECT_TRUE(context.AccessResource(1, FrameResourceAccess::Read).IsOk());
+    EXPECT_TRUE(context.AccessResource(1, FrameResourceAccess::Write).IsErr());
+}
+
+TEST(RenderCoreSnapshot, EditorCompositeOrderAndSnapshotImmutabilityAreExplicit) {
+    auto order = BuildFrameParticipantOrder(RenderFrameKind::SceneWithUiComposite);
+    ASSERT_TRUE(order.IsOk()) << order.GetMessage();
+    ASSERT_EQ(order.Unwrap().size(), 3U);
+    EXPECT_EQ(order.Unwrap()[0], RenderFrameParticipant::UiLayoutPhase);
+    EXPECT_EQ(order.Unwrap()[1], RenderFrameParticipant::SceneViewportPhase);
+    EXPECT_EQ(order.Unwrap()[2], RenderFrameParticipant::UiDrawPhase);
+
+    RenderOutputSetDesc outputSet = MakeOutputSet(RenderOutputKind::ViewportTexture);
+    outputSet.outputs[0].surfaceId = RenderSurfaceId{};
+    auto snapshot = CreateRenderFrameSnapshot(RenderFrameKind::SceneWithUiComposite,
+                                              RenderFrameSerial{77}, outputSet, 0.016, 0.5);
+    ASSERT_TRUE(snapshot.IsOk()) << snapshot.GetMessage();
+
+    outputSet.outputs[0].extent.width = 64;
+    EXPECT_EQ(snapshot.Unwrap().outputSet.outputs[0].extent.width, 1280U);
+    EXPECT_EQ(snapshot.Unwrap().participants[0], RenderFrameParticipant::UiLayoutPhase);
+}

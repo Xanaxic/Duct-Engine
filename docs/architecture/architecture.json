@@ -294,6 +294,31 @@
       }
     },
     {
+      "id": "render-core",
+      "layer": 2,
+      "title": "Render Core",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_render_core"
+      ],
+      "doc": "01-core/03i-render-core.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi"
+      ],
+      "depends_on_planned": [
+        "gpu-feature-profile"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "rendering-rhi",
       "layer": 2,
       "title": "Rendering RHI",
@@ -1714,6 +1739,21 @@
       "kind": "depends_on_planned"
     },
     {
+      "from": "render-core",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-core",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-core",
+      "to": "gpu-feature-profile",
+      "kind": "depends_on_planned"
+    },
+    {
       "from": "rendering-rhi",
       "to": "core",
       "kind": "depends_on"
@@ -2748,6 +2788,7 @@
       "gpu-memory",
       "gpu-resource-bridge",
       "pipeline-cache",
+      "render-core",
       "rendering-rhi"
     ],
     "3": [

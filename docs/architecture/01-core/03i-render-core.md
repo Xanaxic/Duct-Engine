@@ -1,0 +1,104 @@
+---
+id: render-core
+layer: 2
+title: Render Core
+status: v0
+path: engine/rendering/render_core/
+group: renderer
+cmake_targets: [duct_render_core]
+depends_on: [core, rendering-rhi]
+depends_on_planned: [gpu-feature-profile]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
+# L2: Render Core
+
+## 职责
+
+`duct_render_core` 是 RF-01 新增的 backend-neutral renderer contract layer。它定义
+`RenderSetupDesc` validation、capability negotiation、diagnostics、output/view policy、
+`RenderFrameLifecycle`、`FrameToken`、owner-thread policy、frames-in-flight back-pressure、
+`FrameContext` 声明访问、plugin-aware registry descriptor，以及
+`IRenderPipeline` / `RenderPipelineInstance` 接口。
+
+本模块只提供 RF-02+ 可消费的合同和测试，不拥有 application game loop、scene preview path、
+shader library、material/mesh schema、Forward pipeline、render runtime composition 或具体 backend
+实现。
+
+## 依赖
+
+- `core`：`Result<T>`、错误码、数学矩阵基础类型。
+- `rendering-rhi`：backend-neutral format/resource state/feature vocabulary。
+- `duct_frame_graph`：只用于 public `FrameGraph` / `ResourceHandle` 合同占位。
+
+**禁止依赖**：`application`、`editor-app`、`scene`、`scene-renderer`、`post-processing`、
+`gpu-upload`、`gpu-resource-bridge`、`vulkan`、`d3d12`、`platform`。这些边界由
+`tools/check_include_boundaries.py` 覆盖。
+
+## 模块划分
+
+| 文件 | 职责 |
+|---|---|
+| `render_ids.h` | Pipeline/output/surface/viewport/frame/registry ID 与 frame resource identity。 |
+| `render_setup.*` | `RenderSetupDesc` 验证、capability negotiation 汇总、output set 校验。 |
+| `render_capabilities.*` | required/optional capability negotiation 与 downgrade diagnostics。 |
+| `render_output_surface.*` | Swapchain/viewport/offscreen/capture/XRViewArray 输出合同与 viewport extent policy。 |
+| `render_runtime_contract.*` | `RenderFrameKind`、UI composite phase order、snapshot、pacing、owner/back-pressure policies。 |
+| `render_frame_lifecycle.*` | Frame state machine、`FrameToken` lifetime、owner-thread check、slot reuse/back-pressure。 |
+| `render_registry.*` | Plugin-aware descriptor version/domain/module/plugin/lifecycle validation and duplicate rejection。 |
+| `frame_context.*` | RF-03 前置的 frame resource declaration/access placeholder。 |
+| `render_pipeline.h` | `IRenderPipeline`、`RenderPipelineInstance` and begin/extract/build/end contexts。 |
+
+## 接口
+
+RF-01 的产品路径目标入口是：
+
+```text
+RenderSetupDesc
+  -> ValidateRenderSetupDesc()
+  -> RenderFrameLifecycle::Create()
+  -> BeginFrame()
+  -> AcquireOutputs()
+  -> BeginGraphBuild()
+  -> Submit() or Abort()
+  -> Present()
+  -> RetireFrame()
+  -> MarkGpuFenceRetired()
+```
+
+`FrameToken` 是 frame slot、serial 和 output resource identity 的唯一暴露入口；submit、abort 或
+device-lost 后再次访问必须返回 `Err`。`OwnerThreadToken` 与
+`FramesInFlightConfig` 是真实合同：owner mismatch、无限 CPU lead、未退休 slot 复用都会返回显式错误并写入
+diagnostics。`FrameBackPressurePolicy::WaitForRetirement` 不是静态声明项；它必须绑定显式
+`IFrameRetirementWaiter`，等待成功后由 lifecycle 标记对应 GPU fence retired，不能隐式清理 frame
+slot。
+
+`RenderFrameKind::SceneWithUiComposite` 固定 phase order：
+
+```text
+UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase
+```
+
+这让 RF-02 能在同一帧 UI layout 解析 viewport extent，再驱动 scene render-to-texture，最后执行 UI
+draw，而不是通过 ImGui/layout side channel 隐式传递尺寸。
+
+## 设计决策
+
+| 决策 | 理由 |
+|---|---|
+| Render Core 位于 RHI/FrameGraph 上方但低于 Scene/Application | RF-01 需要定义长期 renderer contract，又不能把 application loop 或 scene renderer 实现细节带入公共边界。 |
+| Capability downgrade 必须进入 diagnostics | optional feature 不可 silent fallback；required miss 直接失败。 |
+| XRViewArray 在 RF-01 保留输出合同 | RF-01 不执行 XR，但必须提前阻止非 XR 路径把 multi-view 输出误当单 swapchain/viewport。 |
+| `FrameToken` 由 lifecycle mint/expire | 防止 frame slot/serial/resource identity 在 submit/abort/retire 后被继续使用。 |
+| Registry descriptor 从第一版就带 plugin identity | RF-17 可扩展 lifecycle/extension registry，不需要替换 registry 形状。 |
+
+## 被依赖
+
+- RF-02 scene product path migration。
+- RF-03 FrameGraph/resource lifetime hardening。
+- 后续 render runtime composition、pipeline registry、plugin lifecycle。
