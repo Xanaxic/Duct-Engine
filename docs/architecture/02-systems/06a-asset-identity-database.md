@@ -79,12 +79,17 @@ authored scene/save 的长期身份合同。
 - 删除源文件不自动删除身份；记录为 `deleted` 或 `missing`，等待 editor 确认清理引用。
 - 不同源资产不得合并到同一个 source `AssetId`，除非执行显式迁移并写入迁移记录。
 - 数据库 schema 升级必须有版本号、迁移路径和失败回滚策略。
+- Rendering material/mesh/shader/cook schema upgrade follows the same rule: old schema is migrated by
+  explicit editor/CLI/import/cook tools, not by runtime silent compatibility or hidden fallback.
 
 ## Runtime/Tooling Boundary
 
 - Runtime 可挂载 manifest/bundle 注册表，但不得链接 `duct_asset_database`。
 - Importer/database/JSON/Assimp 属于 tool/editor/dev 链路，不进入 shipping runtime。
 - `.ductmanifest` 是导入输出清单，不是项目数据库，也不是 pack/bundle manifest。
+- Runtime loader encountering unsupported rendering asset schema must fail visibly with version
+  diagnostics; it must not guess missing fields, synthesize default assets, or dual-read old material,
+  mesh, shader, or cook layouts.
 
 ## Anti-Shortcut Constraints
 

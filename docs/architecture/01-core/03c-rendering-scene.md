@@ -24,6 +24,13 @@ standards:
 
 Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见实体转化为 GPU 绘制数据。当前实现通过 ECS Query 读取 `MeshRenderer`、`EnvironmentComponent`、`LocalToWorld`、renderer-owned `RenderVisibility` 和 resource/material/environment 数据，生成 indexed draw commands、skybox/IBL 绑定数据、PBR v0/v1 绑定数据和 frame metrics；GPU-driven visibility buffer、mesh shader、GPU culling、阴影、大气散射等仍是后续渲染路线，不是当前已完成能力。
 
+RF-00 ownership lock：当前 `SceneRenderer` 是后续 `RenderItemBatch` / scene extraction 的迁移源，
+不是最终 render pipeline owner。产品 scene rendering 的目标入口必须是
+`RenderSetup` / `RenderFrameLifecycle`，renderer 内部主抽象必须是
+`IRenderPipeline` / `RenderPipelineInstance`。`ScenePreviewRenderPath`、current draw commands、
+GPU material/mesh/texture/environment caches 和 application-owned pass glue 都是迁移对象；不能把
+`SceneRenderer` 包一层薄 wrapper 后声明为工业化 pipeline。
+
 **不包含**：RHI 核心抽象（见 03a-rendering-rhi.md）、Frame Graph 核心机制（见 03a-rendering-rhi.md）、GPU 资源生命周期管理（见 03b-gpu-resource-bridge.md）、Entity/Component 类型定义（见 04-ecs.md）、Mesh/Texture/Material 资产格式定义（见 06-resource.md）。
 
 ### v0/v1 能力边界（2026-05-25）
@@ -50,6 +57,11 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 `SceneRenderer`、`RenderCameraSystem`、`RenderLightingSystem`、`RenderEnvironmentSystem`、
 `RenderViewData`、`RenderLightingData`、`RenderEnvironmentData`、`SceneFrameUniforms`、draw command、
 `RenderMetrics` 和 GPU mesh/texture/material/environment cache 类型。
+
+RF-00 target boundary：上述 draw command 和 GPU cache 类型是当前 Vulkan-forward 路径的可迁移实现细节。
+最终 public scene renderer 输出应收口为 backend-neutral `RenderItemBatch` / scene render data；draw/dispatch
+command 生成属于 selected geometry backend / pipeline 内部结果，GPU residency/cache owner 必须迁到
+GPU upload/residency/render asset 边界。
 
 Scene preview 由 `engine/application/scene_preview_render_path.*` 负责，它通过
 `duct_camera::CameraSystem` 写入 `scene::SceneCameraView`，再由
@@ -110,7 +122,7 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 
 | 输出 | 描述 |
 |------|------|
-| GPU Draw Commands | 通过 `vkCmdDrawMeshTasksIndirectEXT` 等间接绘制命令 |
+| GPU Draw Commands | 当前/计划实现细节；RF-00 后 public scene extraction 输出应迁移为 backend-neutral `RenderItemBatch`，draw/dispatch command 由 selected geometry backend / pipeline 生成 |
 | GPU Scene Data | 光源列表、材质参数缓冲区、实例数据缓冲区 |
 | GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
 | Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
@@ -561,6 +573,8 @@ public:
                      Resource::AssetRegistry& assets,
                      GPUResourceBridge& gpuBridge) -> Result<SceneRenderer>;
 
+    // Legacy/current API sketch only. RF-00 target routes product scene rendering
+    // through RenderSetup / RenderFrameLifecycle and IRenderPipeline.
     // 渲染一帧：从 ECS World 读取可见实体，驱动 Frame Graph 执行
     auto Render(ECS::World& world, const CameraView& camera) -> void;
 
@@ -619,7 +633,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Resource Bridge（L2b）管理全局纹理表。 |
 | **Renderer-owned culling state** | `SceneRenderer` 对 Scene-owned Transform/MeshRenderer/Light 保持只读；`CullingSystem` 只写 transient `RenderVisibility` / `CullingFrameState`，并通过 generation 让 stale 或缺失数据保守可见，避免把 v0 renderer 剔除状态误当作持久 Scene 状态。 |
 | **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 draw commands、visible/culled/skipped entity、fallback material、hard resource/GPU error 和 material bind group pressure；它不写入 Scene、Resource 或序列化合同。 |
-| **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明，由 Frame Graph（L2）自动管理资源生命周期和屏障。 |
+| **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明；FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 的最终 owner，Scene Renderer 只声明需求和执行体。 |
 | **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |
 | **Cook-Torrance PBR** | 业界标准，与 glTF 兼容，物理正确且艺术家友好。 |
 | **CSM + Shadow Atlas** | 级联阴影处理方向光，Shadow Atlas 打包点/聚光灯阴影，减少描述符切换和 Pass 切换。 |

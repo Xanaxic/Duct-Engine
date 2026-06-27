@@ -1,6 +1,6 @@
 # Duct Engine Industrial Rendering Foundation Plan
 
-> Status: active macro plan draft
+> Status: active execution source
 > Scope: final industrial rendering foundation for Duct Engine
 > Language: Chinese
 > Repo: `D:\Projects\Duct-Engine`
@@ -8,7 +8,11 @@
 
 ## 0. 这份计划要解决什么
 
-这份计划不是为了把当前渲染代码“修一修继续用”，也不是为了在现阶段找一个最省事的实现顺序。它定义的是 Duct Engine 后续长期使用的工业化渲染地基：一套稳定、可扩展、可验证、可替换后端、可承载现代渲染技术演进的渲染架构。
+这份计划是 RF-00 之后渲染地基的唯一 active execution source。旧
+`rendering-technique-seams-architecture-plan.md` 已被本计划吸收，只能作为设计背景阅读，
+不得作为并行执行路线或命名来源。本文不是为了把当前渲染代码“修一修继续用”，也不是为了在
+现阶段找一个最省事的实现顺序。它定义的是 Duct Engine 后续长期使用的工业化渲染地基：一套稳定、
+可扩展、可验证、可替换后端、可承载现代渲染技术演进的渲染架构。
 
 用户明确要求：
 
@@ -31,7 +35,9 @@
 - `ScenePreviewRenderPath` 是 application-owned scene preview/product scene 路径，输出支持 swapchain 或 viewport texture，已经承担真实 preview/app 渲染入口。
 - `rendering/rhi` 已有 backend-neutral 公开契约。
 - Vulkan 1.3 路径较完整，是当前真实 draw/resource backend。
-- D3D12 是公开 backend participant，但目前仅有 clear-present/proof slice，resource/draw/readback 尚未达到 Vulkan parity。
+- D3D12 是公开 backend participant 和长期 parity target，不是 proof-only backend；目前仅有
+  clear-present/proof slice，resource/draw/readback 尚未达到 Vulkan parity，后续 shared RHI
+  contract 验证必须给 D3D12 单独信号，不能用 Vulkan-only 成功替代。
 - `frame_graph` 当前是 v0 builder/compile/execution plan，尚未承担完整 barrier、aliasing、pass culling、async compute、imported resource lifetime 等工业职责。
 - `scene_renderer` 已能从 ECS 收集 draw command，支持 PBR v0、GPU mesh/material/texture/environment cache、skybox/IBL set=2、DamagedHelmet E2E；但缺少 LOD、instancing、GPU culling、scene-owned visibility、项目级 environment import/cook UI、更完整 golden/image diff、D3D12 parity。
 - `material_resource.h` 当前是固定 PBR 字段，缺少 material model id、schema version、参数块版本、显式迁移策略。
@@ -49,7 +55,10 @@
 - 有一个 engine 层 `render_core`，负责渲染设置 contract、能力协商、registry descriptor、frame context、frame lifecycle contract、跨技术共享契约；它不直接依赖具体 scene renderer、pipeline、postprocess 或 backend implementation。
 - 有一个 engine 层 `render_runtime` / composition target，负责把 `render_core` 的 contract 和具体 scene renderer、pipeline、postprocess、shader、asset、FrameGraph、RHI dispatch 装配成可运行实例。
 - application 层只适配产品入口和窗口/viewport 输出，不再承载 scene renderer、shader、material、pipeline、post chain 的领域决策。
-- renderer 级接口不再命名为 `IRenderPath`，避免和 `duct::app::IRenderPath` 混淆；采用 `IRenderPipeline` / `RenderPipelineInstance` 作为 renderer 内部主抽象。
+- renderer 级接口不再命名为 `IRenderPath`，避免和 `duct::app::IRenderPath` 混淆；采用
+  `IRenderPipeline` / `RenderPipelineInstance` 作为 renderer 内部主抽象。`duct::app::IRenderPath`
+  只保留 application adapter 语义：接收 app loop/window/event/viewport 生命周期，再把工作委托给
+  `RenderRuntimeInstance`，不得成为 renderer 内部 pipeline/provider 的主抽象。
 - scene rendering 的真实入口统一为：
 
 ```text
@@ -63,10 +72,13 @@ ApplicationDesc / Project Render Settings
 ```
 
 - clear / triangle / textured_quad 等 demo/smoke 路径不再作为产品渲染架构的并列主路径；它们只能作为 lab/test/sample 或 backend smoke gate 存在。
-- FrameGraph 成为 frame execution 的唯一资源状态和 pass 调度所有者，不允许 render pass 绕过 FrameGraph 私自处理跨 pass resource state。
+- FrameGraph 成为 frame resource state、pass scheduling、barrier、lifetime、aliasing 和 queue
+  scheduling 的最终 owner。不允许 render pass、post pass、scene renderer、backend smoke path 或
+  application adapter 绕过 FrameGraph 私自处理跨 pass resource state；当前 v0 未实现的部分必须
+  作为 FrameGraph 后续硬化交付，而不是迁给局部 pass。
 - Shader library、shader reflection、pipeline layout、descriptor/bind group layout、pipeline cache 全部进入版本化契约。
 - Material、Mesh、Geometry、RenderItem、Lighting、Sky、Post、GI、DebugView 都有明确 owner、schema、生命周期和 extension point。
-- Vulkan 和 D3D12 都是第一等 backend，RHI contract 不允许 Vulkan-only 假定泄漏到上层。
+- Vulkan 和 D3D12 都是第一等 public backend parity target，RHI contract 不允许 Vulkan-only 假定泄漏到上层。
 - 插件/模块系统是 engine 级能力，不是 rendering 私有 hack；render plugin 通过 manifest、ABI version、extension registry、shader/asset schema 声明接入。
 
 ### 2.2 工程结果

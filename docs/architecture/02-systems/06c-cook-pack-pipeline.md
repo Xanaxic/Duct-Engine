@@ -79,6 +79,10 @@ Pack manifest 是 runtime-facing 数据结构，区别于 `.ductmanifest`：
 - Runtime bundle loader 只依赖 core/resource/VFS 和必要的 runtime decompression。
 - Runtime 不链接 `duct_asset_importer`、`duct_asset_database`、`duct_asset_manifest_io`、
   Assimp 或 nlohmann-json 来加载 shipping assets。
+- RF-00 rendering schema lock：runtime 不允许隐式兼容旧 material、mesh、shader 或 cook schema。
+  旧 schema 只能由显式 migration/import/cook 工具升级并写出当前版本 payload；runtime loader 遇到
+  未支持版本必须返回可诊断错误，不得双读、猜字段、回退默认 shader/material/mesh 或把 import/dev
+  输出当作 shipping compatibility layer。
 
 ## Anti-Shortcut Constraints
 
@@ -86,3 +90,4 @@ Pack manifest 是 runtime-facing 数据结构，区别于 `.ductmanifest`：
 - 不得把 import/dev sidecar 直接定义为最终 shipping bundle contract。
 - 不得用 mtime-only 增量 cook 作为长期缓存键。
 - 不得让 failed cook 覆盖上一次可用 runtime artifact。
+- 不得让 runtime 为历史 rendering schema 保留 silent compatibility；migration/cook 是唯一升级路径。

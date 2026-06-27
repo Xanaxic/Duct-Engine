@@ -43,6 +43,15 @@
 - Risk: 过度追求紧凑布局可能破坏字段语义顺序、designated initializer 可读性、序列化/反射/GPU/外部 ABI 兼容性。
 - Verification: 对有协议含义的布局使用 `static_assert(sizeof/alignof/offsetof)` 或对应序列化/GPU 测试锁定；普通类型以代码评审确认语义清晰、未引入无效状态组合。
 
+### OVR-002: RF-00 渲染地基架构锁
+
+- Base Rule: `AGENTS.md` Non-Negotiable Rules；Base 第 5 章 架构与设计约束；Base 第 6 章 错误处理与可观测性
+- Override: 渲染相关 runtime/editor/tooling 改动必须遵守 RF-00 锁定方向：`duct::app::IRenderPath` 只是 application adapter，renderer 内部主抽象是 `IRenderPipeline` / `RenderPipelineInstance`；产品 scene rendering 必须经 `RenderSetup` / `RenderFrameLifecycle`；clear/triangle/textured_quad 只能是 lab/test/sample/backend smoke；D3D12 是 public backend parity target；FrameGraph 是 frame resource state/pass scheduling/barrier/lifetime/aliasing 的最终 owner；旧 material/mesh/shader/cook schema 只能由显式 migration/cook 工具升级，runtime 不做 silent compatibility；plugin 必须是 manifest/version/lifecycle/extension registry，不得退化为 callback list。
+- Scope: `engine/rendering/**`、`engine/application/**`、`runtime-app/**`、`editor-app/**`、`labs/rendering_lab/**`、`tools/**` 中涉及 rendering/cook/plugin 的改动，以及对应 `docs/architecture/**`、`docs/plans/**`
+- Reason: 渲染地基正在从当前 preview/Vulkan-forward 路径迁移到长期工业化 contract；如果继续扩大 app render path、Vulkan-only 假定、局部 barrier、runtime 双读旧 schema 或 callback 插件，会把后续 RF 批次锁进短期架构。
+- Risk: 某些短期 demo 或迁移批次需要更多前置工作；但这是有意取舍，优先保证 renderer public contract 不被临时路径污染。
+- Verification: Review 时必须检查真实产品入口、owner、状态机、D3D12 parity 信号、FrameGraph ownership、schema migration 路径和 plugin lifecycle。出现 fallback、unsupported、compatibility、callback、RenderPath、barrier、schema、D3D12、FrameGraph 等词时，必须确认它们没有形成 RF-00 禁止的 public contract。
+
 ## 典型示例（按需删除）
 
 ### OVR-EXAMPLE-001: 允许临时跳过非关键路径测试（仅原型分支）

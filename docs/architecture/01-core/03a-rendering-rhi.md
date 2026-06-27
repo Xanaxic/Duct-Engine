@@ -57,8 +57,8 @@ standards:
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
-| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；完整 command/resource/draw backend 仍只有 Vulkan，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、通过同一 selected-adapter resolver 查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 backend-private 层构造 bounded descriptor heap、root signature、graphics PSO、device-lost tracker 与 debug helper；public D3D12 device 创建已接通 clear-present gate，但 command/resource/draw path 仍返回显式 unsupported 错误，且 `RHIFeatureProfile` 不宣称 bind group / sampler / resource path 能力。 | 本文 RHI 章节 / D3D12 spike plan |
-| FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
+| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；完整 command/resource/draw backend 仍只有 Vulkan，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、通过同一 selected-adapter resolver 查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 backend-private 层构造 bounded descriptor heap、root signature、graphics PSO、device-lost tracker 与 debug helper；public D3D12 device 创建已接通 clear-present gate，但 command/resource/draw path 仍返回显式 unsupported 错误，且 `RHIFeatureProfile` 不宣称 bind group / sampler / resource path 能力。RF-00 后 D3D12 是 public backend parity target，不是 proof-only backend；shared RHI/rendering contract 的完成标准必须包含 D3D12 可解释结果或显式 unsupported gate，不能以 Vulkan-only 成功替代。 | 本文 RHI 章节 / D3D12 spike plan / RF-00 rendering foundation |
+| FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。RF-00 后 FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 与 queue scheduling 的最终 owner；当前缺失能力必须作为 FrameGraph 后续交付，不得迁给 application adapter、scene renderer 或 post pass 局部处理。 | 本文 Frame Graph 章节 / RF-00 rendering foundation |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；D3D12 backend 已有 D1 minimal bounded descriptor storage 与 root signature table 映射 proof，但未接 public device/draw path；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
@@ -67,7 +67,7 @@ standards:
 
 ### 1. RHI (Rendering Hardware Interface)
 
-**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。当前完整 command/resource/draw backend 是 Vulkan 1.3，D3D12 已接通 clear-present slice；公共 RHI contract 必须保持 backend-neutral，并通过 `RHIFeatureProfile`、`ShaderBytecodeFormat` 和 `ResourceState` 为 D3D12 留出显式接入点，不能把 Vulkan 私有概念泄漏成上层长期 API。
+**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。当前完整 command/resource/draw backend 是 Vulkan 1.3，D3D12 已接通 clear-present slice；公共 RHI contract 必须保持 backend-neutral，并通过 `RHIFeatureProfile`、`ShaderBytecodeFormat` 和 `ResourceState` 为 D3D12 留出显式接入点，不能把 Vulkan 私有概念泄漏成上层长期 API。D3D12 是长期 public parity target：当某 shared contract 只在 Vulkan 上可执行时，文档、测试和 diagnostics 必须明确 D3D12 的 unsupported gate 或待补 parity 项，不能把 proof slice 当成最终后端。
 
 #### 核心抽象
 
@@ -334,7 +334,7 @@ struct ColorBlendState {
 
 ### 2. Frame Graph
 
-**Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，目标能力是自动处理资源生命周期、Barrier 插入和内存别名。
+**Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，目标能力是自动处理资源生命周期、Barrier 插入和内存别名。RF-00 锁定后，FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 和 queue scheduling 的最终 owner；局部 pass 只能声明资源需求和执行体，不能私自拥有跨 pass 状态转换、临时资源生命周期或 aliasing 策略。
 
 > 当前实现状态（Phase 1 中间态）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、transient/backbuffer/imported texture 资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行。`AddPass(PassDesc)` legacy path 已删除。DAG 构建、拓扑排序、Pass culling、自动 Barrier、瞬时资源分配与内存别名仍是本节描述的 Phase 1 目标能力，尚未完全落地。
 >
@@ -687,11 +687,11 @@ public:
 
 | 决策 | 理由 |
 |------|------|
-| **Backend-neutral RHI + Vulkan 1.3 first backend** | 保持上层 API 可接 D3D12，同时当前 Vulkan backend 继续使用 Dynamic Rendering 简化 RenderPass/Framebuffer 管理。 |
+| **Backend-neutral RHI + Vulkan 1.3 first backend** | 保持上层 API 可接 D3D12，同时当前 Vulkan backend 继续使用 Dynamic Rendering 简化 RenderPass/Framebuffer 管理；D3D12 是 public parity target，不能被降级为 proof-only backend。 |
 | **Named backend factory + neutral dispatch** | `duct_rhi` 保持纯 contract，具体 backend 暴露具名工厂；`duct_rhi_dispatch` 唯一定义 public factory/adapter seam，避免静态链接下多个 backend 重复定义 `CreateRHIDevice`、反向依赖或 static-init 注册表。 |
 | **Adapter-explicit present-capable creation** | `EnumerateAdapters` 与 window 解耦，presentation 作为 adapter/window 查询，规范创建吃选定 `AdapterInfo`；这保留未来持久 Instance、Backend::Auto、多 GPU 与 headless 工厂的追加空间，不把 runtime ordinal 写入 config/资产。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写. |
-| **Frame Graph** | 自动化资源管理与同步，降低复杂管线维护难度. |
+| **Frame Graph** | 自动化资源管理与同步，降低复杂管线维护难度；最终拥有 frame resource state、pass scheduling、barrier、lifetime、aliasing 和 queue scheduling。 |
 | **Timeline Semaphores** | 统一同步模型，支持跨队列 and CPU/GPU 灵活同步. |
 | **VMA (Vulkan Memory Allocator)** | 工业级内存管理，避免手动处理复杂的内存对齐 and 分配. |
 | **Triple Buffering** | 最大化吞吐量，减少 VSync 带来的性能损失. |

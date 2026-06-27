@@ -21,7 +21,7 @@ standards:
 
 在 SceneColor 渲染完成后、UI Pass 之前执行的一系列屏幕空间后处理效果。作为 Frame Graph 中的独立 Pass 组成管线。负责将 HDR 场景颜色转换为最终呈现给显示器的 LDR 图像，同时提供抗锯齿、环境光遮蔽、屏幕空间反射、景深、运动模糊、色调映射、色彩分级等效果。
 
-后处理管线是整个渲染流程的"最后一公里"——它不创建几何体也不直接与光源交互，而是对场景颜色的像素级操作。管线的设计目标是：在保证视觉质量的前提下，通过 Frame Graph 的资源别名化和 Pass 条件执行来实现可预测的 GPU 性能预算。
+后处理管线是整个渲染流程的"最后一公里"——它不创建几何体也不直接与光源交互，而是对场景颜色的像素级操作。管线的设计目标是：在保证视觉质量的前提下，通过 Frame Graph 的资源别名化和 Pass 条件执行来实现可预测的 GPU 性能预算。RF-00 后，后处理只能声明 pass 输入/输出、quality policy 和 pipeline slot；FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 的最终 owner。
 
 ## 依赖
 
@@ -34,9 +34,9 @@ standards:
 
 | 原则 | 说明 |
 |------|------|
-| **Frame Graph 驱动** | 所有 Pass 声明输入/输出，由 Frame Graph 调度执行顺序和资源转换 |
-| **Pass 条件执行** | 每个 Pass 可独立开关，未引用的 Pass 零开销（不分配资源、不调度 Compute 队列） |
-| **内存别名化** | Frame Graph 自动分析资源生命周期，非重叠的 Pass 间资源复用同一 GPU 内存 |
+| **Frame Graph 驱动** | 所有 Pass 声明输入/输出，由 FrameGraph 最终拥有调度、资源状态、barrier、lifetime 和 aliasing |
+| **Pass 条件执行** | 每个 Pass 可独立开关；未引用 Pass 的剔除由 FrameGraph compiler 负责，当前 v0 尚未完成 |
+| **内存别名化** | FrameGraph 目标能力；当前 v0 不提供自动别名化，post pass 不得私自拥有 aliasing 策略 |
 | **分级质量** | Ultra/High/Medium/Low 四档，每档开关不同的 Pass 并使用不同的内部参数 |
 | **可扩展上采样** | 通过抽象接口支持 TAAU、DLSS、FSR2/3、TSR 等多种上采样方案 |
 | **后处理体积混合** | 全局设置 + 局部 Post-Process Volume 的加权混合，支持箱体和球体两种形状 |
@@ -1236,7 +1236,7 @@ Pass "ColorGrading":
 
 ### 内存别名化（Memory Aliasing）在 Frame Graph 中的实现
 
-Frame Graph 的一个关键优化是自动分析每个 RenderTarget 的生命周期，对生命周期不重叠的资源进行 GPU 内存别名化：
+本节描述 FrameGraph 的目标能力，不是当前 `duct_postprocess` v0 已实现能力。FrameGraph 的一个关键优化是自动分析每个 RenderTarget 的生命周期，对生命周期不重叠的资源进行 GPU 内存别名化：
 
 ```
 资源生命周期分析:
@@ -1249,11 +1249,11 @@ Frame Graph 的一个关键优化是自动分析每个 RenderTarget 的生命周
   → 可以别名化同一块 GPU 内存
 ```
 
-Frame Graph 的自动别名化节省的内存通常在 30-50%（取决于启用的 Pass 数量和后处理分辨率）。
+FrameGraph 自动别名化的目标收益通常在 30-50%（取决于启用的 Pass 数量和后处理分辨率）。在 FrameGraph allocator/lifetime/barrier 前置能力完成前，后处理文档不得把该能力描述为当前可用。
 
 **Read-After-Write (RAW) 冒险处理**：
 
-当别名化的资源间有依赖时，Frame Graph 自动插入 Vulkan Pipeline Barrier 或 Transition：
+当别名化的资源间有依赖时，目标 FrameGraph compiler 自动插入 backend-neutral barrier/transition：
 
 ```
 // 从 BloomDownsample (WRITE) 到 SSR (READ) 的别名化
@@ -1264,7 +1264,7 @@ VkImageMemoryBarrier:
   newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
 ```
 
-所有 barrier 由 Frame Graph 自动推导，后处理 Pass 只需声明输入/输出，不需要手动管理 barrier。
+最终所有 barrier 由 FrameGraph 自动推导，后处理 Pass 只需声明输入/输出，不需要手动管理 barrier。当前 v0 仍受 `03a-rendering-rhi.md` 中 FrameGraph builder-only/顺序执行边界约束。
 
 ---
 
@@ -1441,7 +1441,7 @@ GPUProfilerOverlay:
 | Checkerboard 作为低端备选 | Steam Deck / 集成 GPU 无法运行 DLSS/FSR2，Checkerboard 是唯一上采样方案 |
 | Post-Process Volume 优先级+混合 | Box/Sphere 形状 + BlendRadius + 优先级，灵活的关卡布局 |
 | 动态质量缩放 | 保证帧率稳定性；先降最大开销的 Pass；滞后恢复避免质量振荡 |
-| Frame Graph 内存别名化 | 自动分析资源生命周期节省 30-50% GPU 内存，无手动管理 |
+| FrameGraph 内存别名化 | 目标能力：由 FrameGraph 自动分析资源生命周期节省 30-50% GPU 内存；当前 v0 未完成，post pass 不拥有该策略 |
 | 调试视图集成到 CVar | 运行时切换，编辑器/游戏内可随时诊断；分割屏比较直观 |
 | Halton 8帧周期（非 16 帧） | 8 帧循环足以填满 sub-pixel 采样，16 帧的改善人眼难以察觉但 history buffer 占用翻倍 |
 

@@ -1,8 +1,9 @@
 # Duct Engine 渲染技术接缝架构方案(Rendering Technique Seams)
 
 > **状态:已吸收 / superseded。**
-> 本文保留为设计背景，不再作为 active execution plan 执行；后续渲染地基实施以
-> `docs/plans/rendering-industrial-foundation-plan.md` 为准。
+> 本文已被 `docs/plans/rendering-industrial-foundation-plan.md` 吸收，只能作为历史设计背景阅读，
+> 不再作为 active execution plan、batch source、命名来源或并行实施路线。后续渲染地基实施以
+> `docs/plans/rendering-industrial-foundation-plan.md` 为唯一 active execution source。
 > 本文中的 renderer 层 `IRenderPath` 命名是历史草案；执行计划统一使用
 > `IRenderPipeline` / `RenderPipelineInstance`，避免和 `duct::app::IRenderPath` 混淆。
 > 它**不**描述当前已实现的代码;落地前须按 `AGENTS.md` 重新校验代码现实与 foundation 契约。
@@ -50,8 +51,8 @@
 ### 2.1 用户技术清单的落点映射
 
 ```text
-传统光栅管线 ──────► RenderPath::Forward
-现代/GPU-driven ───► RenderPath::Deferred 或 VisibilityBuffer
+传统光栅管线 ──────► IRenderPipeline::Forward
+现代/GPU-driven ───► IRenderPipeline::Deferred 或 VisibilityBuffer
 Blinn-Phong ───────► ShadingModel        (与 PBR 同场景共存)
 PBR ───────────────► ShadingModel
 lightmap ──────────► GIProvider::Baked
@@ -161,12 +162,15 @@ struct FrameContext {
 } // namespace duct::render
 ```
 
-### 5.2 `IRenderPath` —— 整帧策略(配置期选定,sticky)
+### 5.2 `IRenderPipeline` —— 整帧策略(配置期选定,sticky)
+
+> RF-00 命名锁定：本节旧稿中的 renderer 层 `IRenderPath` 已重命名为
+> `IRenderPipeline`。`duct::app::IRenderPath` 只表示 application adapter，不表示 renderer 内部主抽象。
 
 ```cpp
-class IRenderPath {
+class IRenderPipeline {
 public:
-    virtual ~IRenderPath() = default;
+    virtual ~IRenderPipeline() = default;
     virtual auto Name() const -> std::string_view = 0;
 
     // 这条 path 支持哪些 provider —— 门控就发生在这里
@@ -194,7 +198,7 @@ public:
 
 ### 5.4 `ISkyProvider` —— 独立缝(方案 C 的全部体现)
 
-接口与 GI 几乎一样,但**不出现在 `IRenderPath::Supported*()` 里**。它通过 `FrameContext` 拿环境信息,任何 path 都能用同一个 sky provider。"C" 在代码里的全部体现,就是它少一层门控。
+接口与 GI 几乎一样,但**不出现在 `IRenderPipeline::Supported*()` 里**。它通过 `FrameContext` 拿环境信息,任何 pipeline 都能用同一个 sky provider。"C" 在代码里的全部体现,就是它少一层门控。
 
 ```cpp
 class ISkyProvider {
@@ -202,7 +206,7 @@ public:
     virtual auto Id() const -> SkyProviderId = 0;
     virtual auto Requires() const -> Flags<FrameCapability> = 0;
     virtual auto Contribute(FrameContext& ctx) -> Result<void> = 0;
-    // 注意:不被任何 IRenderPath::Supported*() 门控
+    // 注意:不被任何 IRenderPipeline::Supported*() 门控
 };
 ```
 
@@ -228,12 +232,14 @@ setup.SetSky(skyProviderId);      // sky 不走门控,直接接受
 ## 6. 与当前代码的衔接
 
 当前已有(见 `CODEBASE_REALITY.md`):RHI(Vulkan + D3D12 缝)、Frame Graph v0、以及一条**硬编码**的 `scene_color` 前向 PBR + IBL 路径(`engine/application/scene_preview_render_path.*`)。
+RF-00 后，这条路径是迁移源：产品 scene rendering 的目标入口必须是
+`RenderSetup` / `RenderFrameLifecycle`，再通过 application adapter 接入。
 
 ### 6.1 现有路径 = 第一条规范 path
 
 那条 `scene_color` → `tonemap` 链,在本模型里**正好就是第一条规范 path**:
 
-> **`RenderPath::Forward(v1)`** —— 支持
+> **`IRenderPipeline::Forward(v1)`** —— 支持
 > `ShadingModel::StandardPBR`、`GIProvider::IBL`、`GeometrySource::Traditional`、`SkyProvider::Cubemap`
 
 ### 6.2 现有结构里已隐含的契约雏形
@@ -267,7 +273,7 @@ setup.SetSky(skyProviderId);      // sky 不走门控,直接接受
 ## 8. 错误处理与不变量
 
 - **加载期能力协商:** 所有组合合法性在加载期一次性裁定(§5.5),返回 `Result<void>`;非法组合显式 `Err`,绝不 silent fallback。
-- **运行时 sticky:** path 选定后不可运行时切换;切换 = 重建 `RenderSetup`(显式、重量级操作)。
+- **运行时 sticky:** pipeline 选定后不可运行时切换;切换 = 重建 `RenderSetup`(显式、重量级操作)。
 - **契约版本化:** `FrameContext` / `FrameCapability` 是**带版本的 ABI**;新增能力是加位,不破坏既有 provider。
 - **Frame Graph v0 现实约束:** 当前 frame-graph 仅 builder-only + 顺序执行,无自动 barrier / aliasing / pass 剔除。path 在此约束下**显式**声明 pass 与资源转换;自动 barrier / aliasing 是 frame-graph 自身的后续硬化,不是本方案前置。
 
@@ -279,7 +285,7 @@ setup.SetSky(skyProviderId);      // sky 不走门控,直接接受
 
 | 阶段 | 目标 | 产出 | 契合当前阶段? |
 |------|------|------|----------------|
-| **S0 契约落地** | 定义 `FrameContext` / `IRenderPath` / `I*Provider` / `RenderSetup` + 门控校验 | 头文件契约 + 单元测试(门控接受/拒绝矩阵) | ✅ 纯硬化,无新技术 |
+| **S0 契约落地** | 定义 `FrameContext` / `IRenderPipeline` / `I*Provider` / `RenderSetup` + 门控校验 | 头文件契约 + 单元测试(门控接受/拒绝矩阵) | ✅ 纯硬化,无新技术 |
 | **S1 Forward 收编** | 把硬编码 `scene_color` 改写为注册式 `Forward(v1)` path,现有 PBR/IBL/cubemap 成为其挂载的 provider | 行为不变的重构 + e2e 回归(DamagedHelmet 仍绿) | ✅ 硬化既有切片 |
 | **S2 第二条缝实证** | 在 Forward 下加**第二个 provider**(如 `GIProvider::Probe` 或 `ShadingModel::Unlit`),验证缝真的可插拔 | 证明"加技术不动核心"的第一个实例 | ⚠️ 新功能,需解冻许可 |
 | **S3 第二条 path** | 落地 `Deferred` path 骨架,验证 `FrameContext` 在多 path 下成立(门控真的拦住非法组合) | Deferred path + 能力协商实证 | ⚠️ 新功能,需解冻许可 |

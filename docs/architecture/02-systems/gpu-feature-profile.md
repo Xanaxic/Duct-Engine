@@ -34,6 +34,11 @@ standards:
 
 ### Baseline GPU (Tier 1 — 目标 2018+ 独立显卡)
 
+RF-00 backend parity note：本页早期内容以 Vulkan feature tiers 为主，不能被解读为 shared
+rendering contract 只需要 Vulkan 成功。D3D12 是 public backend parity target；GPU validation
+matrix 必须为 Vulkan 与 D3D12 分别给出 pass、unsupported gate 或缺口说明，不能用 Vulkan Tier 1
+通过替代 D3D12 shared-contract 验证。
+
 | Requirement | Specification | Justification |
 |-------------|---------------|---------------|
 | GPU | NVIDIA GTX 1060 / AMD RX 580 / Intel Arc A380 | 2018 mid-range. >50% of Steam hardware survey |
@@ -368,6 +373,9 @@ When multiple Vulkan-capable GPUs are present (e.g. laptop with integrated + dis
 2. Among discrete GPUs, prefer the one with more VRAM.
 3. If no discrete GPU passes Tier 1, check integrated GPUs for Tier 1 support.
 4. If no GPU passes Tier 1, fall back to Tier 0 with a clear log message: `"WARNING: No Tier 1 GPU found. Running in fallback mode — mesh shading disabled, reduced quality."`
+5. For shared rendering/RHI contract tests, record Vulkan and D3D12 independently. A Vulkan-capable
+   Tier 1 device does not prove D3D12 parity; D3D12 may pass, explicitly report unsupported, or fail
+   with a backend-specific diagnostic that must be tracked.
 
 ### Feature Gate Usage in Code
 

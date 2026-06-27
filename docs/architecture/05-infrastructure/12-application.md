@@ -30,6 +30,12 @@ Application 是当前 runtime 的最外层生命周期 owner 和 game loop drive
 
 Application 可以依赖下层 engine modules 并编排它们；下层模块不得 include application 头文件、反向持有 Application 状态，或缓存 `EngineContext` 指针。
 
+RF-00 rendering architecture lock：`duct::app::IRenderPath` 是 application adapter，只负责把
+Application game loop、window/viewport 输出、event route、resize、shutdown 和 FrameGraph build
+回调接到渲染 runtime。它不是 renderer 内部主抽象；后续产品 scene rendering 的 renderer 主抽象必须是
+`IRenderPipeline` / `RenderPipelineInstance`，并由 `RenderSetup` / `RenderFrameLifecycle` 创建和驱动。
+Application 不得把 shader/material/pipeline/post-chain/provider 领域决策重新塞回 `IRenderPath`。
+
 ## 依赖
 
 ### 当前 v0 实际依赖
@@ -130,6 +136,11 @@ When `renderPathFactory` is **not** set (null), the built-in config-driven mode 
 | `"textured_quad"` | `Ok(TexturedQuadRenderPath)` | No |
 | `"scene"` | `Ok(ScenePreviewRenderPath)` | Yes |
 | anything else | `Err(InvalidData, "Unknown render path mode '...'")` — **no silent clear-only fallback** | n/a |
+
+RF-00 target boundary：`"clear"`、`"triangle"` 和 `"textured_quad"` are lab/test/sample or backend smoke
+paths only. They validate window/RHI/backend basics and must not be treated as peer product scene
+rendering routes. Product scene rendering must enter through `RenderSetup` / `RenderFrameLifecycle`
+and use `app::IRenderPath` only as the application adapter.
 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
 
@@ -497,6 +508,9 @@ Planned headless modes must define:
 There is no current runtime module registry, topological module loader, or plugin-owned module injection path. Current initialization order is explicit C++ code in `Application::Create()`.
 
 Planned module/system docs may describe dependency ordering, but Application must not claim those features as implemented until corresponding APIs and tests exist.
+The RF-00 rendering plugin target is a manifest/version/lifecycle/extension-registry system. A
+callback list or static-init registry is not an acceptable substitute for the future public plugin
+contract.
 
 ## 设计决策
 
@@ -510,6 +524,7 @@ Planned module/system docs may describe dependency ordering, but Application mus
 | SimulationDomain owns fixed-step dt/tick publication | Keeps simulation-system registration out of Application special cases and leaves render-frame interpolation alpha outside fixed-step execution. |
 | Project mode is an Application boundary | `ApplicationDesc::projectPath` centralizes project manifest loading, project-owned engine config, `/project` VFS mount, and the borrowed `EngineContext::project` view so editor/runtime/tools do not invent local content-root conventions. |
 | No runtime module registry in v0 | CMake and explicit C++ initialization are the current source of truth. |
+| `IRenderPath` remains an app adapter | The renderer-internal product abstraction is `IRenderPipeline` / `RenderPipelineInstance`; keeping `app::IRenderPath` at the Application boundary prevents app loop/event/output concerns from becoming renderer domain logic. |
 
 ## 被依赖
 
@@ -531,5 +546,5 @@ Planned module/system docs may describe dependency ordering, but Application mus
 | Dedicated Render thread | Not present. | Define ownership, frame snapshot, resize, and shutdown synchronization. |
 | Async resource loading | Not a frame-stage contract. | JobSystem-backed load pipeline and explicit callback budget. |
 | Full headless | `enableRendering=false` only skips RHI. | Dedicated init/shutdown paths and tests. |
-| Module registry/plugin loading | Not present. | Explicit module API, dependency validation, cycle detection, tests. |
+| Module registry/plugin loading | Not present. | Explicit module API, manifest/version/lifecycle validation, extension registry, dependency validation, cycle detection, tests. |
 | GPU deferred retirement | Shutdown uses `WaitIdle()`. | Fence/timeline retirement integrated with GPU bridge/RHI. |
