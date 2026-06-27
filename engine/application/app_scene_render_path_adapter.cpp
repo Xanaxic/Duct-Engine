@@ -1,5 +1,6 @@
 #include "app_scene_render_path_adapter.h"
 
+#include "render_frame_resource_binding.h"
 #include "rhi_frame_retirement_waiter.h"
 
 #include "engine/core/error/error_code.h"
@@ -274,30 +275,15 @@ auto AppSceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Resul
 
 auto AppSceneRenderPathAdapter::BindFrameResourceContext(RenderFrameResourceContext context)
     -> Result<void> {
-    if (!impl_->activeToken.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product frame resource context bound without active frame");
-    }
-    if (context.framesInFlight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product frame resource context has zero framesInFlight");
-    }
-    if (context.framesInFlight != impl_->setupDesc.framesInFlight.maxFramesInFlight) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Scene product frame resource context framesInFlight does not match RenderSetup");
-    }
-    if (context.frameSerial != impl_->activeSerial.value) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product RHI frame serial does not match lifecycle serial");
-    }
-    auto frameSlot = impl_->activeToken->GetFrameSlot();
-    if (frameSlot.IsErr()) {
-        return Result<void>::Err(frameSlot.GetError(), std::string(frameSlot.GetMessage()));
-    }
-    if (context.frameSlot != frameSlot.Unwrap().value) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product RHI frame slot does not match lifecycle slot");
+    const auto validation = ValidateRenderFrameResourceBinding(RenderFrameResourceBindingDesc{
+        .ownerName = "Scene product",
+        .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
+        .activeSerial = impl_->activeSerial,
+        .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
+        .context = context,
+    });
+    if (validation.IsErr()) {
+        return validation;
     }
     impl_->activeFrameResource = context;
     return Result<void>::Ok();

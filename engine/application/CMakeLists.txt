@@ -5,6 +5,7 @@ set(DUCT_APPLICATION_SOURCES
     engine_context.cpp
     game_loop.cpp
     product_render_frame_driver.cpp
+    render_frame_resource_binding.cpp
     render_path.cpp
     rhi_frame_retirement_waiter.cpp
 )
@@ -19,6 +20,7 @@ set(DUCT_APPLICATION_HEADERS
     engine_context.h
     game_loop.h
     product_render_frame_driver.h
+    render_frame_resource_binding.h
     render_path.h
     rhi_frame_retirement_waiter.h
 )

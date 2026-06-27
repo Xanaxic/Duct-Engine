@@ -1,4 +1,5 @@
 #include "engine/application/app_scene_render_path_adapter.h"
+#include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/render_path.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
@@ -291,6 +292,108 @@ TEST(ApplicationRenderPathLifecycle, RejectsRhiFrameResourceThatDoesNotMatchLife
                                               })
                     .IsErr());
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+}
+
+TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatchedFramesInFlight) {
+    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+        .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kOwner,
+    });
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+
+    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
+        .kind = RenderFrameKind::UiOnly,
+        .ownerToken = kOwner,
+        .outputSet = MakeOutputSet(),
+    });
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    auto token = std::move(tokenResult).Unwrap();
+
+    EXPECT_TRUE(
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+                                                          .ownerName = "test lifecycle",
+                                                          .activeToken = &token,
+                                                          .activeSerial = RenderFrameSerial{1},
+                                                          .expectedFramesInFlight = 2,
+                                                          .context =
+                                                              RenderFrameResourceContext{
+                                                                  .frameSlot = 0,
+                                                                  .framesInFlight = 3,
+                                                                  .frameSerial = 1,
+                                                              },
+                                                      })
+            .IsErr());
+}
+
+TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatchedSerial) {
+    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+        .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kOwner,
+    });
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+
+    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
+        .kind = RenderFrameKind::SceneWithUiComposite,
+        .ownerToken = kOwner,
+        .outputSet = MakeOutputSet(),
+    });
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    auto token = std::move(tokenResult).Unwrap();
+
+    EXPECT_TRUE(
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+                                                          .ownerName = "test lifecycle",
+                                                          .activeToken = &token,
+                                                          .activeSerial = RenderFrameSerial{1},
+                                                          .expectedFramesInFlight = 2,
+                                                          .context =
+                                                              RenderFrameResourceContext{
+                                                                  .frameSlot = 0,
+                                                                  .framesInFlight = 2,
+                                                                  .frameSerial = 2,
+                                                              },
+                                                      })
+            .IsErr());
+}
+
+TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatchedSlot) {
+    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+        .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kOwner,
+    });
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+
+    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
+        .kind = RenderFrameKind::UiOnly,
+        .ownerToken = kOwner,
+        .outputSet = MakeOutputSet(),
+    });
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    auto token = std::move(tokenResult).Unwrap();
+
+    EXPECT_TRUE(
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+                                                          .ownerName = "test lifecycle",
+                                                          .activeToken = &token,
+                                                          .activeSerial = RenderFrameSerial{1},
+                                                          .expectedFramesInFlight = 2,
+                                                          .context =
+                                                              RenderFrameResourceContext{
+                                                                  .frameSlot = 1,
+                                                                  .framesInFlight = 2,
+                                                                  .frameSerial = 1,
+                                                              },
+                                                      })
+            .IsErr());
 }
 
 TEST(ApplicationRenderPathLifecycle,

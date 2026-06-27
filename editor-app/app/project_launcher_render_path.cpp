@@ -5,6 +5,7 @@
 #include "editor_ui_runtime_assets.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/project_id.h"
@@ -709,14 +710,16 @@ auto ProjectLauncherRenderPath::BeginRenderFrame(app::EngineContext& engine) -> 
 
 auto ProjectLauncherRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
     -> Result<void> {
-    if (!impl_->activeToken.has_value()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "ProjectLauncher frame resource context bound without active frame");
-    }
-    if (context.framesInFlight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectLauncher frame resource context has zero framesInFlight");
+    const auto validation =
+        app::ValidateRenderFrameResourceBinding(app::RenderFrameResourceBindingDesc{
+            .ownerName = "ProjectLauncher",
+            .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
+            .activeSerial = impl_->activeSerial,
+            .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
+            .context = context,
+        });
+    if (validation.IsErr()) {
+        return validation;
     }
     impl_->activeFrameResource = context;
     return Result<void>::Ok();

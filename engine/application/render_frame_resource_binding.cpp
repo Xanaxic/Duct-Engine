@@ -1,0 +1,52 @@
+#include "render_frame_resource_binding.h"
+
+#include "engine/core/error/error_code.h"
+
+#include <string>
+
+namespace duct::app {
+
+namespace {
+
+[[nodiscard]] auto OwnerName(const RenderFrameResourceBindingDesc& desc) -> std::string {
+    return desc.ownerName != nullptr ? std::string(desc.ownerName) : std::string("Render path");
+}
+
+} // namespace
+
+auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& desc)
+    -> Result<void> {
+    const auto owner = OwnerName(desc);
+    if (desc.activeToken == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 owner + " frame resource context bound without active frame");
+    }
+    if (desc.expectedFramesInFlight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 owner + " RenderSetup has zero framesInFlight");
+    }
+    if (desc.context.framesInFlight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 owner + " frame resource context has zero framesInFlight");
+    }
+    if (desc.context.framesInFlight != desc.expectedFramesInFlight) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            owner + " frame resource context framesInFlight does not match RenderSetup");
+    }
+    if (desc.context.frameSerial != desc.activeSerial.value) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 owner + " RHI frame serial does not match lifecycle serial");
+    }
+    auto frameSlot = desc.activeToken->GetFrameSlot();
+    if (frameSlot.IsErr()) {
+        return Result<void>::Err(frameSlot.GetError(), std::string(frameSlot.GetMessage()));
+    }
+    if (desc.context.frameSlot != frameSlot.Unwrap().value) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 owner + " RHI frame slot does not match lifecycle slot");
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace duct::app
