@@ -33,9 +33,12 @@ using duct::gpu_runtime::GpuUploadResourceKind;
 using duct::gpu_runtime::QueueOwnershipTransfer;
 using duct::gpu_runtime::UploadPath;
 using duct::rhi::GpuMemoryDomain;
+using duct::rhi::GpuMemoryHeapBudget;
+using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::GpuProgressValue;
 using duct::rhi::GpuQueueClass;
 using duct::rhi::GpuRetirementToken;
+using duct::rhi::RhiResourceLeakReport;
 using duct::tests::rendering::MockDevice;
 
 TEST(GpuRuntimeTargets, RuntimeSkeletonCompilesAgainstRhiOnlyCreateDesc) {
@@ -104,6 +107,131 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirr
 
     auto staleRelease = runtime.ReleaseAllocation(first.Unwrap());
     EXPECT_TRUE(staleRelease.IsErr());
+}
+
+TEST(GpuRuntimeContracts, MemoryBudgetProviderEvaluatesPressureWithoutAssetEvictionPolicy) {
+    MockDevice device;
+    duct::rhi::GpuMemoryBudgetSnapshot deterministicBudget;
+    deterministicBudget.sampleSerial = 42;
+    deterministicBudget.heaps.push_back(GpuMemoryHeapBudget{
+        .domain = GpuMemoryDomain::DeviceLocal,
+        .budgetClass = duct::rhi::GpuMemoryBudgetClass::Default,
+        .usageBytes = 950,
+        .budgetBytes = 1000,
+        .pressureLevel = GpuMemoryPressureLevel::Critical,
+        .budgetSupported = true,
+        .debugName = "fake device-local heap",
+    });
+
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+        .device = &device,
+        .budgetProvider = [&deterministicBudget] { return deterministicBudget; },
+    });
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto budget = runtime.CaptureMemoryBudgetSnapshot();
+    EXPECT_EQ(budget.sampleSerial, 42u);
+    EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Critical);
+    ASSERT_EQ(budget.heaps.size(), 1U);
+    EXPECT_EQ(budget.heaps[0].usageBytes, 950u);
+    EXPECT_EQ(budget.heaps[0].budgetBytes, 1000u);
+
+    auto diagnostics = runtime.CapturePressureDiagnostics();
+    EXPECT_EQ(diagnostics.memoryBudget.pressureLevel, GpuMemoryPressureLevel::Critical);
+    EXPECT_TRUE(diagnostics.evictionRequests.empty())
+        << "L2 gpu_runtime must not choose asset-level eviction candidates";
+}
+
+TEST(GpuRuntimeContracts, SplitLeakReportNamesPoolDescriptorAndTicketRecords) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    ASSERT_TRUE(runtime
+                    .TrackAllocation(GpuAllocationDesc{
+                        .size = 2048,
+                        .alignment = 256,
+                        .domain = GpuMemoryDomain::Upload,
+                        .usage = GpuAllocationUsage::Staging,
+                        .resourceKind = GpuAllocationResourceKind::StagingChunk,
+                        .debugName = "staging pool chunk",
+                    })
+                    .IsOk());
+    ASSERT_TRUE(runtime
+                    .TrackAllocation(GpuAllocationDesc{
+                        .size = 4096,
+                        .alignment = 256,
+                        .domain = GpuMemoryDomain::TransientFrame,
+                        .usage = GpuAllocationUsage::TransientAliasable,
+                        .resourceKind = GpuAllocationResourceKind::PlacedTransientBuffer,
+                        .debugName = "transient alias slot",
+                    })
+                    .IsOk());
+    ASSERT_TRUE(runtime
+                    .AllocateDescriptor(DescriptorSlotDesc{
+                        .scope = DescriptorScope::Global,
+                        .kind = DescriptorKind::SampledTexture,
+                        .debugName = "leaked material texture descriptor",
+                    })
+                    .IsOk());
+    ASSERT_TRUE(runtime.StageUpload(UploadPath::StagingCopy, 512, "leaked upload ticket").IsOk());
+    ASSERT_TRUE(runtime.EnqueueReadback(256, "leaked readback ticket").IsOk());
+
+    auto report = runtime.CaptureLeakReport();
+    EXPECT_TRUE(report.HasLeaks());
+    ASSERT_EQ(report.poolAllocations.size(), 1U);
+    EXPECT_EQ(report.poolAllocations[0].owner, std::string_view("GpuRuntime"));
+    EXPECT_EQ(report.poolAllocations[0].handleKind, std::string_view("StagingChunk"));
+    EXPECT_EQ(report.poolAllocations[0].debugName, std::string_view("staging pool chunk"));
+    ASSERT_EQ(report.transientSuballocations.size(), 1U);
+    EXPECT_EQ(report.transientSuballocations[0].handleKind,
+              std::string_view("PlacedTransientBuffer"));
+    EXPECT_EQ(report.transientSuballocations[0].debugName,
+              std::string_view("transient alias slot"));
+    ASSERT_EQ(report.descriptorAllocations.size(), 1U);
+    EXPECT_EQ(report.descriptorAllocations[0].handleKind, std::string_view("Descriptor"));
+    EXPECT_EQ(report.descriptorAllocations[0].debugName,
+              std::string_view("leaked material texture descriptor"));
+    ASSERT_EQ(report.uploadTickets.size(), 1U);
+    EXPECT_EQ(report.uploadTickets[0].handleKind, std::string_view("UploadTicket"));
+    ASSERT_EQ(report.readbackTickets.size(), 1U);
+    EXPECT_EQ(report.readbackTickets[0].handleKind, std::string_view("ReadbackTicket"));
+}
+
+TEST(RhiDiagnostics, CommittedAndBackingResourceLeaksAreReportedSeparately) {
+    MockDevice device;
+    auto committed = device.CreateBuffer(duct::rhi::BufferDesc{
+        .size = 256,
+        .usage = duct::rhi::BufferUsage::TransferDst,
+        .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+        .debugName = "leaked committed vertex buffer",
+    });
+    ASSERT_TRUE(committed.IsOk()) << committed.GetMessage();
+    auto backing = device.AllocateBackingBlock(duct::rhi::RhiBackingBlockDesc{
+        .size = 4096,
+        .alignment = 256,
+        .domain = GpuMemoryDomain::DeviceLocal,
+        .allowedResourceKinds = duct::rhi::RhiPlacedResourceKind::Buffer,
+        .debugName = "leaked backing block",
+    });
+    ASSERT_TRUE(backing.IsOk()) << backing.GetMessage();
+
+    RhiResourceLeakReport report = device.CaptureResourceLeakReport();
+    EXPECT_TRUE(report.HasLeaks());
+    ASSERT_EQ(report.committedResources.size(), 1U);
+    EXPECT_EQ(report.committedResources[0].owner, std::string_view("RHI"));
+    EXPECT_EQ(report.committedResources[0].handleKind, std::string_view("Buffer"));
+    EXPECT_EQ(report.committedResources[0].debugName,
+              std::string_view("leaked committed vertex buffer"));
+    ASSERT_EQ(report.backingResources.size(), 1U);
+    EXPECT_EQ(report.backingResources[0].handleKind, std::string_view("BackingBlock"));
+    EXPECT_EQ(report.backingResources[0].debugName, std::string_view("leaked backing block"));
+
+    device.DestroyBuffer(committed.Unwrap());
+    device.ReleaseBackingBlock(backing.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
 
 TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandles) {

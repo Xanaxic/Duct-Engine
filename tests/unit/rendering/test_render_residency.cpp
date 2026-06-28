@@ -27,6 +27,8 @@ using duct::ErrorCode;
 using duct::render_residency::EnvironmentResidencyPolicy;
 using duct::render_residency::RenderResidencyManager;
 using duct::render_residency::RenderResidencyState;
+using duct::rhi::GpuMemoryHeapBudget;
+using duct::rhi::GpuMemoryPressureLevel;
 using duct::resource::EnvironmentResource;
 using duct::resource::MaterialResource;
 using duct::resource::MeshResource;
@@ -96,12 +98,16 @@ struct ResidencyHarness {
 
     ResidencyHarness() {
         device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
+        auto frame = device.BeginFrame();
+        EXPECT_TRUE(frame.IsOk()) << frame.GetMessage();
         bridge = std::move(duct::gpu::GPUResourceBridge::Create(device)).Unwrap();
         auto materialLayout = duct::tests::rendering::CreateMockMaterialBindGroupLayout(device);
         auto environmentLayout = RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
         manager = std::make_unique<RenderResidencyManager>(device, *bridge, materialLayout,
                                                            environmentLayout.Unwrap());
     }
+
+    ~ResidencyHarness() { device.AbortFrame(); }
 };
 
 } // namespace
@@ -333,6 +339,52 @@ TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterA
     EXPECT_EQ(record.prefilterCubemap.mipReadiness.size(), environment.GetPrefilterMipLevels());
     EXPECT_EQ(record.maxPrefilterLod, environment.GetMaxPrefilterLod());
     EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+}
+
+TEST(RenderResidencyManager, PressureSignalRequestsEvictionWithoutDestroyingResidencyRecords) {
+    ResidencyHarness harness;
+    auto mesh = MakeTriangleMesh();
+    const auto meshHandle = ResourceHandle<MeshResource>{30, 1};
+    auto meshRecord = harness.manager->GetOrUploadMesh(meshHandle, mesh);
+    ASSERT_TRUE(meshRecord.IsOk()) << meshRecord.GetMessage();
+
+    auto texture = MakeTexture(2, 2);
+    const auto textureHandle = ResourceHandle<TextureResource>{31, 1};
+    auto textureRecord = harness.manager->GetOrUploadTexture(
+        textureHandle, texture,
+        duct::render_residency::TextureResidencyPolicy{
+            .slot = duct::resource::MaterialTextureSlot::BaseColor,
+            .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+        });
+    ASSERT_TRUE(textureRecord.IsOk()) << textureRecord.GetMessage();
+
+    duct::rhi::GpuMemoryBudgetSnapshot criticalBudget;
+    criticalBudget.sampleSerial = 7;
+    criticalBudget.heaps.push_back(GpuMemoryHeapBudget{
+        .domain = duct::rhi::GpuMemoryDomain::DeviceLocal,
+        .budgetClass = duct::rhi::GpuMemoryBudgetClass::Default,
+        .usageBytes = 960,
+        .budgetBytes = 1000,
+        .pressureLevel = GpuMemoryPressureLevel::Critical,
+        .budgetSupported = true,
+        .debugName = "deterministic heap",
+    });
+
+    auto signal = harness.manager->CapturePressureSignal(criticalBudget);
+    EXPECT_TRUE(signal.evictionRequested);
+    EXPECT_EQ(signal.pressureLevel, GpuMemoryPressureLevel::Critical);
+    EXPECT_EQ(signal.budgetSampleSerial, 7u);
+    EXPECT_GE(signal.candidates.size(), 2U);
+    EXPECT_EQ(harness.manager->Metrics().evictionRequests, 1U);
+    EXPECT_EQ(harness.manager->GetMesh(meshHandle)->state, RenderResidencyState::Resident);
+    EXPECT_EQ(harness.manager
+                  ->GetTexture(textureHandle,
+                               duct::render_residency::TextureResidencyPolicy{
+                                   .slot = duct::resource::MaterialTextureSlot::BaseColor,
+                                   .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+                               })
+                  ->state,
+              RenderResidencyState::Resident);
 }
 
 TEST(RenderResidencyManager, DeviceLostInvalidatesRecordsAndShutdownDestroysInExplicitOrder) {

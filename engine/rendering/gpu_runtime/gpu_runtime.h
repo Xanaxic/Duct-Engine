@@ -4,7 +4,10 @@
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace duct::gpu_runtime {
 
@@ -89,12 +92,7 @@ enum class GpuTicketState : std::uint8_t {
     Failed,
 };
 
-enum class GpuMemoryPressureLevel : std::uint8_t {
-    Normal,
-    Warning,
-    Critical,
-    OutOfBudget,
-};
+using GpuMemoryPressureLevel = rhi::GpuMemoryPressureLevel;
 
 enum class GpuUploadResourceKind : std::uint8_t {
     Buffer,
@@ -312,6 +310,37 @@ struct GpuRuntimeLedgerSnapshot {
     GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
 };
 
+struct GpuRuntimeLiveRecord {
+    std::string owner{};
+    std::string handleKind{};
+    std::string debugName{};
+    std::uint64_t bytes = 0;
+    std::uint32_t handleIndex = 0;
+    std::uint32_t handleGeneration = 0;
+};
+
+struct GpuRuntimeLeakReport {
+    std::vector<GpuRuntimeLiveRecord> poolAllocations{};
+    std::vector<GpuRuntimeLiveRecord> descriptorAllocations{};
+    std::vector<GpuRuntimeLiveRecord> bindlessSlots{};
+    std::vector<GpuRuntimeLiveRecord> uploadTickets{};
+    std::vector<GpuRuntimeLiveRecord> readbackTickets{};
+    std::vector<GpuRuntimeLiveRecord> transientSuballocations{};
+
+    [[nodiscard]] auto HasLeaks() const noexcept -> bool {
+        return !poolAllocations.empty() || !descriptorAllocations.empty() ||
+               !bindlessSlots.empty() || !uploadTickets.empty() || !readbackTickets.empty() ||
+               !transientSuballocations.empty();
+    }
+};
+
+struct GpuRuntimePressureDiagnostics {
+    rhi::GpuMemoryBudgetSnapshot memoryBudget{};
+    std::vector<rhi::GpuPressureDiagnostic> descriptorDiagnostics{};
+    std::vector<rhi::GpuPressureDiagnostic> uploadDiagnostics{};
+    std::vector<rhi::GpuPressureDiagnostic> evictionRequests{};
+};
+
 struct GpuRuntimeCreateDesc {
     rhi::RHIDevice* device = nullptr;
     const char* debugName = nullptr;
@@ -321,6 +350,7 @@ struct GpuRuntimeCreateDesc {
     std::uint64_t stagingRingAlignment = 256;
     std::uint64_t readbackQueueCapacityBytes = 16u * 1024u * 1024u;
     GpuMemoryPressureLevel deterministicPressureLevel = GpuMemoryPressureLevel::Normal;
+    std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
 };
 
 class GpuRuntime {
@@ -387,6 +417,9 @@ class GpuRuntime {
     void CollectRetired();
 
     [[nodiscard]] auto CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot;
+    [[nodiscard]] auto CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot;
+    [[nodiscard]] auto CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnostics;
+    [[nodiscard]] auto CaptureLeakReport() const -> GpuRuntimeLeakReport;
 
   private:
     struct State;

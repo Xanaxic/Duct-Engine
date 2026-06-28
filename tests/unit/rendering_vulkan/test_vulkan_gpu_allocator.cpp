@@ -6,6 +6,7 @@ namespace {
 
 using duct::ErrorCode;
 using duct::rhi::GpuMemoryBudgetClass;
+using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
 using duct::rhi::vulkan::BuildVulkanGpuAllocationPolicy;
 using duct::rhi::vulkan::DomainForMemoryUsage;
@@ -138,6 +139,22 @@ TEST(VulkanGpuAllocator, AllocationCreateInfoCarriesRf10Metadata) {
 
     EXPECT_STREQ(info.debugName, "metadata buffer");
     EXPECT_EQ(info.budgetClass, GpuMemoryBudgetClass::Streaming);
+}
+
+TEST(VulkanGpuAllocator, NonPreferredHeapPlacementEmitsPressureDiagnostic) {
+    VulkanGpuAllocatorStats stats;
+
+    stats.RecordNonPreferredHeapPlacement(VulkanGpuAllocationDomain::DeviceLocal,
+                                          VulkanGpuAllocationResourceKind::Buffer,
+                                          "streamed vertex buffer", 4096);
+
+    EXPECT_EQ(stats.nonPreferredHeapPlacementCount, 1U);
+    const auto diagnostics = stats.CapturePlacementDiagnostics();
+    ASSERT_EQ(diagnostics.size(), 1U);
+    EXPECT_EQ(diagnostics[0].pressureLevel, GpuMemoryPressureLevel::Warning);
+    EXPECT_EQ(diagnostics[0].owner, std::string_view("RHI/Vulkan"));
+    EXPECT_EQ(diagnostics[0].handleKind, std::string_view("Buffer"));
+    EXPECT_EQ(diagnostics[0].debugName, std::string_view("streamed vertex buffer"));
 }
 
 } // namespace

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #include <vulkan/vulkan.h>
@@ -10,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 struct VmaAllocator_T;
 using VmaAllocator = VmaAllocator_T*;
@@ -65,9 +67,15 @@ struct VulkanGpuAllocatorStats {
     std::uint32_t nonPreferredHeapPlacementCount = 0;
     VkDeviceSize liveBytes = 0;
     std::array<VkDeviceSize, kVulkanGpuAllocationDomainCount> liveBytesByDomain{};
+    std::vector<GpuPressureDiagnostic> placementDiagnostics{};
 
     void RecordAllocation(VulkanGpuAllocationDomain domain, VkDeviceSize size) noexcept;
     void RecordRelease(VulkanGpuAllocationDomain domain, VkDeviceSize size) noexcept;
+    void RecordNonPreferredHeapPlacement(VulkanGpuAllocationDomain domain,
+                                         VulkanGpuAllocationResourceKind resourceKind,
+                                         const char* debugName, VkDeviceSize size);
+    [[nodiscard]] auto CapturePlacementDiagnostics() const
+        -> std::vector<GpuPressureDiagnostic>;
     [[nodiscard]] auto LiveBytesForDomain(VulkanGpuAllocationDomain domain) const noexcept
         -> VkDeviceSize;
 };

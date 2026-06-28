@@ -242,6 +242,27 @@ void VulkanGpuAllocatorStats::RecordRelease(VulkanGpuAllocationDomain domain,
     domainBytes = domainBytes >= size ? domainBytes - size : 0;
 }
 
+void VulkanGpuAllocatorStats::RecordNonPreferredHeapPlacement(
+    VulkanGpuAllocationDomain domain, VulkanGpuAllocationResourceKind resourceKind,
+    const char* debugName, VkDeviceSize size) {
+    ++nonPreferredHeapPlacementCount;
+    placementDiagnostics.push_back(GpuPressureDiagnostic{
+        .kind = GpuPressureDiagnosticKind::NonPreferredHeapPlacement,
+        .severity = GpuDiagnosticSeverity::Warning,
+        .pressureLevel = GpuMemoryPressureLevel::Warning,
+        .owner = "RHI/Vulkan",
+        .handleKind = ToString(resourceKind),
+        .debugName = debugName == nullptr ? std::string{} : std::string(debugName),
+        .message = std::string("non-preferred heap placement for ") + ToString(domain),
+        .bytes = size,
+    });
+}
+
+auto VulkanGpuAllocatorStats::CapturePlacementDiagnostics() const
+    -> std::vector<GpuPressureDiagnostic> {
+    return placementDiagnostics;
+}
+
 auto VulkanGpuAllocatorStats::LiveBytesForDomain(VulkanGpuAllocationDomain domain) const noexcept
     -> VkDeviceSize {
     if (domain == VulkanGpuAllocationDomain::Count) {
@@ -441,7 +462,8 @@ auto VulkanGpuAllocator::Allocate(const VkMemoryRequirements& requirements,
         memoryProperties_.memoryTypes[memoryTypeIndex].propertyFlags;
     const auto policy = BuildVulkanGpuAllocationPolicy(resolvedInfo.domain);
     if (!IsPreferredPlacement(actualProperties, policy.preferredFlags)) {
-        ++stats_.nonPreferredHeapPlacementCount;
+        stats_.RecordNonPreferredHeapPlacement(resolvedInfo.domain, resolvedInfo.resourceKind,
+                                               resolvedInfo.debugName, allocationInfo.size);
         DUCT_LOG_WARN(log::Category{"Vulkan"},
                       "VMA placed %s in a non-preferred heap: memoryType=%u properties=0x%x "
                       "preferred=0x%x name=%s",

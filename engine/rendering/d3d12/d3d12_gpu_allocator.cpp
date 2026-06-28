@@ -206,6 +206,27 @@ void D3D12GpuAllocatorStats::RecordRelease(D3D12GpuAllocationDomain domain,
     domainBytes = domainBytes >= size ? domainBytes - size : 0;
 }
 
+void D3D12GpuAllocatorStats::RecordResidencyRiskPlacement(
+    D3D12GpuAllocationDomain domain, D3D12GpuAllocationResourceKind resourceKind,
+    const char* debugName, std::uint64_t size) {
+    ++residencyRiskPlacementCount;
+    placementDiagnostics.push_back(GpuPressureDiagnostic{
+        .kind = GpuPressureDiagnosticKind::NonPreferredHeapPlacement,
+        .severity = GpuDiagnosticSeverity::Warning,
+        .pressureLevel = GpuMemoryPressureLevel::Warning,
+        .owner = "RHI/D3D12",
+        .handleKind = ToString(resourceKind),
+        .debugName = debugName == nullptr ? std::string{} : std::string(debugName),
+        .message = std::string("residency-risk placement for ") + ToString(domain),
+        .bytes = size,
+    });
+}
+
+auto D3D12GpuAllocatorStats::CapturePlacementDiagnostics() const
+    -> std::vector<GpuPressureDiagnostic> {
+    return placementDiagnostics;
+}
+
 auto D3D12GpuAllocatorStats::LiveBytesForDomain(D3D12GpuAllocationDomain domain) const noexcept
     -> std::uint64_t {
     if (domain == D3D12GpuAllocationDomain::Count) {
@@ -394,7 +415,8 @@ auto D3D12GpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
 
     const bool committedResourceHeap = allocation->GetHeap() == nullptr;
     if (committedResourceHeap && IsResidencyRiskDomain(createInfo.domain)) {
-        ++stats_.residencyRiskPlacementCount;
+        stats_.RecordResidencyRiskPlacement(createInfo.domain, createInfo.resourceKind,
+                                            createInfo.debugName, createInfo.size);
         DUCT_LOG_WARN(log::Category{"D3D12"},
                       "D3D12MA returned committed-resource backing for %s; residency priority is "
                       "less granular than placed heap tracking (name=%s)",

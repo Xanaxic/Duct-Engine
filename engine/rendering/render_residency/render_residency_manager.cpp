@@ -37,6 +37,15 @@ struct alignas(16) EnvironmentUniforms {
     float params[4]{};
 };
 
+[[nodiscard]] auto PressureRequestsEviction(rhi::GpuMemoryPressureLevel level) noexcept -> bool {
+    return static_cast<std::uint8_t>(level) >=
+           static_cast<std::uint8_t>(rhi::GpuMemoryPressureLevel::Warning);
+}
+
+[[nodiscard]] auto ResourceDebugName(const char* prefix, std::uint32_t index) -> std::string {
+    return std::string(prefix) + ":" + std::to_string(index);
+}
+
 static_assert(sizeof(MaterialUniforms) == kMaterialUniformBytes);
 static_assert(alignof(MaterialUniforms) == 16);
 static_assert(sizeof(EnvironmentUniforms) == 16);
@@ -1198,6 +1207,111 @@ void RenderResidencyManager::RecomputeMetrics() noexcept {
 
 auto RenderResidencyManager::Metrics() const noexcept -> const RenderResidencyMetrics& {
     return metrics_;
+}
+
+auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSnapshot& budget)
+    -> RenderResidencyPressureSignal {
+    auto normalizedBudget = budget;
+    rhi::FinalizeBudgetSnapshot(normalizedBudget);
+
+    RenderResidencyPressureSignal signal;
+    signal.pressureLevel = normalizedBudget.pressureLevel;
+    signal.budgetSampleSerial = normalizedBudget.sampleSerial;
+    signal.diagnostics = normalizedBudget.diagnostics;
+
+    if (!PressureRequestsEviction(normalizedBudget.pressureLevel)) {
+        return signal;
+    }
+
+    signal.evictionRequested = true;
+    ++metrics_.evictionRequests;
+
+    for (const auto& [key, record] : meshes_) {
+        if (record.state == RenderResidencyState::Resident) {
+            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+                .owner = "RenderResidency",
+                .handleKind = "Mesh",
+                .debugName = ResourceDebugName("mesh", key.index),
+                .residentBytes = record.residentByteSize,
+                .state = record.state,
+            });
+        }
+    }
+    for (const auto& [key, record] : textures_) {
+        if (record.state == RenderResidencyState::Resident) {
+            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+                .owner = "RenderResidency",
+                .handleKind = "Texture",
+                .debugName = ResourceDebugName("texture", key.resource.index),
+                .residentBytes = record.residentByteSize,
+                .state = record.state,
+            });
+        }
+    }
+    for (const auto& [key, record] : explicitTextures_) {
+        (void)key;
+        if (record.state == RenderResidencyState::Resident) {
+            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+                .owner = "RenderResidency",
+                .handleKind = "Texture",
+                .debugName = record.explicitPolicyKey,
+                .residentBytes = record.residentByteSize,
+                .state = record.state,
+            });
+        }
+    }
+    for (const auto& [key, record] : materials_) {
+        if (record.state == RenderResidencyState::Resident) {
+            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+                .owner = "RenderResidency",
+                .handleKind = "Material",
+                .debugName = ResourceDebugName("material", key.material.index),
+                .residentBytes = record.residentByteSize,
+                .state = record.state,
+            });
+        }
+    }
+    for (const auto& [key, record] : explicitMaterials_) {
+        if (record.state == RenderResidencyState::Resident) {
+            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+                .owner = "RenderResidency",
+                .handleKind = "Material",
+                .debugName = key,
+                .residentBytes = record.residentByteSize,
+                .state = record.state,
+            });
+        }
+    }
+    for (const auto& [key, record] : environments_) {
+        if (record.state == RenderResidencyState::Resident) {
+            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+                .owner = "RenderResidency",
+                .handleKind = "Environment",
+                .debugName = ResourceDebugName("environment", key.index),
+                .residentBytes = record.residentByteSize,
+                .state = record.state,
+            });
+        }
+    }
+    if (inertEnvironmentCreated_ && inertEnvironment_.state == RenderResidencyState::Resident) {
+        signal.candidates.push_back(RenderResidencyEvictionCandidate{
+            .owner = "RenderResidency",
+            .handleKind = "Environment",
+            .debugName = "inert-environment",
+            .residentBytes = inertEnvironment_.residentByteSize,
+            .state = inertEnvironment_.state,
+        });
+    }
+    signal.diagnostics.push_back(rhi::GpuPressureDiagnostic{
+        .kind = rhi::GpuPressureDiagnosticKind::EvictionRequest,
+        .severity = rhi::GpuDiagnosticSeverity::Warning,
+        .pressureLevel = normalizedBudget.pressureLevel,
+        .owner = "RenderResidency",
+        .handleKind = "ResidencySet",
+        .message = "render residency pressure signal requested upper-layer eviction review",
+        .bytes = metrics_.residentBytes,
+    });
+    return signal;
 }
 
 auto RenderResidencyManager::LastShutdownDestroyOrder() const noexcept

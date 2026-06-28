@@ -147,6 +147,45 @@ enum class SamplerCacheRecordState : std::uint8_t {
     return "BindlessUnknown";
 }
 
+[[nodiscard]] auto AllocationResourceKindName(GpuAllocationResourceKind kind) noexcept
+    -> const char* {
+    switch (kind) {
+    case GpuAllocationResourceKind::Unknown:
+        return "Unknown";
+    case GpuAllocationResourceKind::StagingChunk:
+        return "StagingChunk";
+    case GpuAllocationResourceKind::ReadbackChunk:
+        return "ReadbackChunk";
+    case GpuAllocationResourceKind::PlacedTransientBuffer:
+        return "PlacedTransientBuffer";
+    case GpuAllocationResourceKind::PlacedTransientTexture:
+        return "PlacedTransientTexture";
+    case GpuAllocationResourceKind::AccelerationStructure:
+        return "AccelerationStructure";
+    case GpuAllocationResourceKind::AccelerationStructureScratch:
+        return "AccelerationStructureScratch";
+    case GpuAllocationResourceKind::TiledTexture:
+        return "TiledTexture";
+    case GpuAllocationResourceKind::VirtualTexture:
+        return "VirtualTexture";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] auto IsTransientSuballocation(GpuAllocationResourceKind kind) noexcept -> bool {
+    return kind == GpuAllocationResourceKind::PlacedTransientBuffer ||
+           kind == GpuAllocationResourceKind::PlacedTransientTexture;
+}
+
+[[nodiscard]] auto DebugNameOrEmpty(const char* debugName) -> std::string {
+    return debugName == nullptr ? std::string{} : std::string(debugName);
+}
+
+[[nodiscard]] auto IsCriticalPressure(GpuMemoryPressureLevel level) noexcept -> bool {
+    return static_cast<std::uint8_t>(level) >=
+           static_cast<std::uint8_t>(GpuMemoryPressureLevel::Critical);
+}
+
 [[nodiscard]] auto DescriptorCapacityFor(const DescriptorPoolCapacities& capacities,
                                          DescriptorScope scope) noexcept -> std::uint32_t {
     switch (scope) {
@@ -328,6 +367,7 @@ struct GpuRuntime::State {
     std::uint64_t stagingRingAlignment = 1;
     std::uint64_t readbackQueueCapacityBytes = 0;
     GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
+    std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
 
     mutable std::mutex mutex;
     std::vector<AllocationRecord> allocations;
@@ -455,6 +495,7 @@ GpuRuntime::GpuRuntime(const GpuRuntimeCreateDesc& desc) : state_(std::make_shar
     state_->stagingRingAlignment = desc.stagingRingAlignment;
     state_->readbackQueueCapacityBytes = desc.readbackQueueCapacityBytes;
     state_->pressureLevel = desc.deterministicPressureLevel;
+    state_->budgetProvider = desc.budgetProvider;
 }
 
 auto GpuRuntime::Create(const GpuRuntimeCreateDesc& desc) -> Result<GpuRuntime> {
@@ -1311,6 +1352,184 @@ auto GpuRuntime::CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot {
         }
     }
     return snapshot;
+}
+
+auto GpuRuntime::CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot {
+    std::function<rhi::GpuMemoryBudgetSnapshot()> provider;
+    GpuMemoryPressureLevel deterministicPressure = GpuMemoryPressureLevel::Normal;
+    {
+        std::lock_guard lock(state_->mutex);
+        provider = state_->budgetProvider;
+        deterministicPressure = state_->pressureLevel;
+    }
+
+    if (provider) {
+        auto snapshot = provider();
+        rhi::FinalizeBudgetSnapshot(snapshot);
+        return snapshot;
+    }
+
+    rhi::GpuMemoryBudgetSnapshot snapshot;
+    snapshot.pressureLevel = deterministicPressure;
+    if (deterministicPressure != GpuMemoryPressureLevel::Normal) {
+        snapshot.diagnostics.push_back(rhi::GpuPressureDiagnostic{
+            .kind = rhi::GpuPressureDiagnosticKind::Budget,
+            .severity = IsCriticalPressure(deterministicPressure)
+                            ? rhi::GpuDiagnosticSeverity::Error
+                            : rhi::GpuDiagnosticSeverity::Warning,
+            .pressureLevel = deterministicPressure,
+            .owner = "GpuRuntime",
+            .handleKind = "BudgetProvider",
+            .message = "deterministic pressure level supplied without an RHI budget provider",
+        });
+    }
+    return snapshot;
+}
+
+auto GpuRuntime::CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnostics {
+    GpuRuntimePressureDiagnostics diagnostics;
+    diagnostics.memoryBudget = CaptureMemoryBudgetSnapshot();
+
+    std::lock_guard lock(state_->mutex);
+    const auto addDescriptorDiagnostic = [&](DescriptorScope scope, std::uint32_t live,
+                                             std::uint32_t capacity) {
+        if (capacity == 0 || live * 100U < capacity * 80U) {
+            return;
+        }
+        const bool critical = live >= capacity;
+        diagnostics.descriptorDiagnostics.push_back(rhi::GpuPressureDiagnostic{
+            .kind = rhi::GpuPressureDiagnosticKind::Descriptor,
+            .severity = critical ? rhi::GpuDiagnosticSeverity::Error
+                                 : rhi::GpuDiagnosticSeverity::Warning,
+            .pressureLevel = critical ? GpuMemoryPressureLevel::Critical
+                                      : GpuMemoryPressureLevel::Warning,
+            .owner = "GpuRuntime",
+            .handleKind = "DescriptorPool",
+            .debugName = DescriptorScopeName(scope),
+            .message = "descriptor pool usage crossed pressure threshold",
+            .bytes = live,
+            .handleIndex = capacity,
+        });
+    };
+
+    DescriptorPoolCapacities liveByScope{};
+    for (const auto& record : state_->descriptors) {
+        if (record.state == DescriptorRecordState::Free) {
+            continue;
+        }
+        switch (record.allocation.scope) {
+        case DescriptorScope::Global:
+            ++liveByScope.global;
+            break;
+        case DescriptorScope::Frame:
+            ++liveByScope.frame;
+            break;
+        case DescriptorScope::Transient:
+            ++liveByScope.transient;
+            break;
+        }
+    }
+    addDescriptorDiagnostic(DescriptorScope::Global, liveByScope.global,
+                            state_->descriptorCapacities.global);
+    addDescriptorDiagnostic(DescriptorScope::Frame, liveByScope.frame,
+                            state_->descriptorCapacities.frame);
+    addDescriptorDiagnostic(DescriptorScope::Transient, liveByScope.transient,
+                            state_->descriptorCapacities.transient);
+
+    const std::uint64_t stagingInFlight = StagingRingInFlightBytes(*state_);
+    if (state_->stagingRingCapacityBytes != 0 &&
+        stagingInFlight * 100U >= state_->stagingRingCapacityBytes * 80U) {
+        const bool critical = stagingInFlight >= state_->stagingRingCapacityBytes;
+        diagnostics.uploadDiagnostics.push_back(rhi::GpuPressureDiagnostic{
+            .kind = rhi::GpuPressureDiagnosticKind::Upload,
+            .severity = critical ? rhi::GpuDiagnosticSeverity::Error
+                                 : rhi::GpuDiagnosticSeverity::Warning,
+            .pressureLevel = critical ? GpuMemoryPressureLevel::Critical
+                                      : GpuMemoryPressureLevel::Warning,
+            .owner = "GpuRuntime",
+            .handleKind = "StagingRing",
+            .debugName = "upload staging ring",
+            .message = "staging ring usage crossed pressure threshold",
+            .bytes = stagingInFlight,
+        });
+    }
+    return diagnostics;
+}
+
+auto GpuRuntime::CaptureLeakReport() const -> GpuRuntimeLeakReport {
+    std::lock_guard lock(state_->mutex);
+    GpuRuntimeLeakReport report;
+
+    for (const auto& record : state_->allocations) {
+        if (!record.live) {
+            continue;
+        }
+        GpuRuntimeLiveRecord live{
+            .owner = "GpuRuntime",
+            .handleKind = AllocationResourceKindName(record.handle.kind),
+            .debugName = DebugNameOrEmpty(record.desc.debugName),
+            .bytes = record.desc.size,
+            .handleIndex = record.handle.index,
+            .handleGeneration = record.handle.generation,
+        };
+        if (IsTransientSuballocation(record.handle.kind)) {
+            report.transientSuballocations.push_back(std::move(live));
+        } else {
+            report.poolAllocations.push_back(std::move(live));
+        }
+    }
+
+    for (const auto& record : state_->descriptors) {
+        if (record.state == DescriptorRecordState::Free) {
+            continue;
+        }
+        report.descriptorAllocations.push_back(GpuRuntimeLiveRecord{
+            .owner = "GpuRuntime",
+            .handleKind = "Descriptor",
+            .debugName = DebugNameOrEmpty(record.debugName),
+            .handleIndex = record.allocation.index,
+            .handleGeneration = record.allocation.generation,
+        });
+    }
+    for (const auto& record : state_->bindlessSlots) {
+        if (record.state == BindlessRecordState::Free) {
+            continue;
+        }
+        report.bindlessSlots.push_back(GpuRuntimeLiveRecord{
+            .owner = "GpuRuntime",
+            .handleKind = BindlessKindName(record.handle.kind),
+            .debugName = DebugNameOrEmpty(record.debugName),
+            .handleIndex = record.handle.index,
+            .handleGeneration = record.handle.generation,
+        });
+    }
+    for (const auto& record : state_->uploads) {
+        if (record.state == GpuTicketState::Failed) {
+            continue;
+        }
+        report.uploadTickets.push_back(GpuRuntimeLiveRecord{
+            .owner = "GpuRuntime",
+            .handleKind = "UploadTicket",
+            .debugName = DebugNameOrEmpty(record.debugName),
+            .bytes = record.size,
+            .handleIndex = record.ticket.index,
+            .handleGeneration = record.ticket.generation,
+        });
+    }
+    for (const auto& record : state_->readbacks) {
+        if (record.state == GpuTicketState::Consumed || record.state == GpuTicketState::Failed) {
+            continue;
+        }
+        report.readbackTickets.push_back(GpuRuntimeLiveRecord{
+            .owner = "GpuRuntime",
+            .handleKind = "ReadbackTicket",
+            .debugName = DebugNameOrEmpty(record.debugName),
+            .bytes = record.size,
+            .handleIndex = record.ticket.index,
+            .handleGeneration = record.ticket.generation,
+        });
+    }
+    return report;
 }
 
 } // namespace duct::gpu_runtime

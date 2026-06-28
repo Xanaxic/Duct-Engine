@@ -5,6 +5,7 @@
 #include "rhi_command_list.h"
 #include "rhi_config.h"
 #include "rhi_device_lost.h"
+#include "rhi_gpu_diagnostics.h"
 #include "rhi_pipeline.h"
 #include "rhi_resource_desc.h"
 #include "rhi_shader.h"
@@ -169,6 +170,9 @@ class RHIDevice {
     [[nodiscard]] virtual auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue = 0;
     [[nodiscard]] virtual auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
         -> bool = 0;
+    [[nodiscard]] virtual auto CaptureResourceLeakReport() const -> RhiResourceLeakReport {
+        return {};
+    }
 
     // Notify the device that the framebuffer has been resized.
     // Triggers swapchain recreation on next frame.

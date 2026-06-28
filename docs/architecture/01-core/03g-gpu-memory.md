@@ -40,8 +40,10 @@ standards:
 | VMA | Vulkan production buffer/texture allocation 已接入 backend-private VMA wrapper；VMA header、target 与 allocation object 不进入 public RHI、`duct_gpu_runtime` 或更高层。 |
 | D3D12MA | D3D12 backend 已拥有 backend-private `D3D12GpuAllocator` wrapper，并在 D3D12 device setup 后初始化 D3D12MA allocator。wrapper 记录 debug name、size、domain、resource kind、creation serial、budget class、UMA/GPU upload/direct-write capability、GPU virtual-address setup capability、budget sampling 和 residency-risk diagnostics。D3D12MA headers/targets 只属于 `duct_rhi_d3d12` private implementation，不进入 public RHI、GPU Runtime、Vulkan 或更高层。 |
 | Backing/placed seam | Public RHI 已定义 backend-neutral backing block 与 placed buffer/texture seam，并保留 RHI 作为唯一 native allocator owner；上层只能请求 RHI backing block/placed resource，不能直接持有或分配 native allocator object。Vulkan production backend 已通过 VMA backing allocation + aliasing buffer/image 支持该 seam；D3D12 已完成 D3D12MA allocator setup/metadata 边界，但由于当前 public backend 仍是 clear-present slice，public backing/placed buffer/texture path 继续显式 unsupported until RF-11，mock device 用于合同测试。 |
-| GPU Runtime ledger | `duct_gpu_runtime` 已定义 runtime-only allocation domain/usage/resource-kind vocabulary、generation-safe `GpuAllocationHandle`、`GpuAllocationDesc` 和 deterministic `GpuRuntimeLedgerSnapshot`。该 ledger 只统计 runtime-controlled records（pools/descriptors/tickets/staging/readback/placed-transient suballocation intent），不 mirror 每个 committed RHI buffer/texture。 |
-| Budget tracking | `VulkanGpuAllocator` 记录 live allocation count、live bytes、按 domain 聚合的 live bytes、budget class 和非首选 heap placement 计数；当 `VK_EXT_memory_budget` 可用时通过 VMA 采样 heap budget/usage，缺失时返回显式 unsupported diagnostic，不伪造 zero budget。 |
+| GPU Runtime ledger | `duct_gpu_runtime` 已定义 runtime-only allocation domain/usage/resource-kind vocabulary、generation-safe `GpuAllocationHandle`、`GpuAllocationDesc`、deterministic `GpuRuntimeLedgerSnapshot` 和 split `GpuRuntimeLeakReport`。该 ledger 只统计 runtime-controlled records（pool allocations、descriptor allocations、bindless slots、upload/readback tickets、staging/readback occupancy、transient suballocations），不 mirror 每个 committed RHI buffer/texture。 |
+| Budget/pressure diagnostics | Public RHI 拥有 backend-neutral `GpuMemoryBudgetSnapshot`、heap budget、pressure level 和 diagnostic record 类型。`duct_gpu_runtime` 可消费 deterministic fake budget provider，在无真实 GPU 时测试 pressure levels，并产出 memory budget、descriptor pool、upload staging ring pressure diagnostics；`duct_render_residency` 将 budget pressure 转成 owner-visible eviction request signal 和 candidate list，但不执行资产驱逐决策。 |
+| RHI leak diagnostics | `RHIDevice::CaptureResourceLeakReport()` 分开报告 committed buffer/texture resource ledger 与 backing block ledger；记录 owner、handle kind、debug name、bytes、handle generation 和 late-destroy 标志。GPU Runtime 的 pool/descriptor/ticket/transient ledger 与 RHI committed/backing ledger 是两个独立报告，不能互相 mirror。 |
+| Backend allocator diagnostics | `VulkanGpuAllocator` 记录 live allocation count、live bytes、按 domain 聚合的 live bytes、budget class、VMA heap budget/usage 采样、非首选 heap placement diagnostic 和 pressure escalation；当 `VK_EXT_memory_budget` 可用时通过 VMA 采样 heap budget/usage，缺失时返回显式 unsupported diagnostic，不伪造 zero budget。`D3D12GpuAllocator` 在当前 clear-present slice 中记录 D3D12MA metadata/budget capability 与 residency-risk placement diagnostics；public resource path 仍按 unsupported gate 关闭。 |
 | Owner/reset contract | `VulkanGpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
 | Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
 | Upload staging | `duct_gpu_runtime` 已拥有 RF-10.6 固定容量 staging ring 合同：alignment、in-flight bytes、retire records、ring-full retry diagnostics、direct-write last-use retired gate，以及 non-coherent flush/invalidate range 计算。旧 `GPUResourceBridge` helper 仍使用同步 RHI copy；backend-executed async copy queue 尚未闭合。 |
@@ -76,16 +78,20 @@ VMA 和 D3D12MA 是 backend-private allocator dependency，不进入 RHI public 
 
 ### 3. Budget 与 Pressure
 
-GPU memory tracker 每帧或按节流周期采样 heap budget：
+GPU memory tracker 每帧或按节流周期采样 heap budget，并用
+`rhi::GpuMemoryBudgetSnapshot` 表达 deterministic 或 backend-provided sample：
 
 | Pressure | 条件 | 行为 |
 |----------|------|------|
 | Normal | 低于 warning threshold | 只记录 stats。 |
 | Warning | 接近预算 | 发出协作式 eviction signal；上层可降低 mip/LOD。 |
 | Critical | 接近硬预算或 allocation 失败风险高 | 发出 critical signal；Frame Graph transient budget 可收缩。 |
-| OOM | allocation 失败 | 创建 API 返回 `Result` 错误；不得创建占位资源。 |
+| OutOfBudget | allocation 失败或 usage 超过 budget | 创建 API 返回 `Result` 错误；不得创建占位资源。 |
 
-L2 只发出 memory pressure signal，不选择要卸载的资产；具体资源驱逐由 Resource/Scene 等上层根据稳定资产身份和可见性决定。
+L2 只发出 memory pressure/diagnostic/eviction-request signal，不选择要卸载的资产；
+具体资源驱逐由 Resource/Scene/renderer 上层根据稳定资产身份和可见性决定。
+Descriptor pool、upload staging ring 和 backend non-preferred/residency-risk placement 都必须作为
+diagnostic 可观测，不能作为静默成功隐藏。
 
 ### 4. Destroy 与 GPU Retirement
 

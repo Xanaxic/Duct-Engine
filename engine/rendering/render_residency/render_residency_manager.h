@@ -6,6 +6,7 @@
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/render_residency/render_residency_state.h"
+#include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/resource/resource_handle.h"
 #include "engine/resource/resource_types/material_resource.h"
@@ -151,6 +152,22 @@ struct RenderResidencyMetrics {
     std::uint32_t deviceLostInvalidationCount = 0;
 };
 
+struct RenderResidencyEvictionCandidate {
+    std::string owner{};
+    std::string handleKind{};
+    std::string debugName{};
+    std::uint64_t residentBytes = 0;
+    RenderResidencyState state = RenderResidencyState::Missing;
+};
+
+struct RenderResidencyPressureSignal {
+    rhi::GpuMemoryPressureLevel pressureLevel = rhi::GpuMemoryPressureLevel::Normal;
+    std::uint64_t budgetSampleSerial = 0;
+    bool evictionRequested = false;
+    std::vector<RenderResidencyEvictionCandidate> candidates{};
+    std::vector<rhi::GpuPressureDiagnostic> diagnostics{};
+};
+
 enum class EnvironmentResidencyPolicy : std::uint8_t {
     RequireActiveEnvironment = 0,
     AllowNoEnvironment,
@@ -221,6 +238,8 @@ class RenderResidencyManager {
     void Shutdown() noexcept;
 
     [[nodiscard]] auto Metrics() const noexcept -> const RenderResidencyMetrics&;
+    [[nodiscard]] auto CapturePressureSignal(const rhi::GpuMemoryBudgetSnapshot& budget)
+        -> RenderResidencyPressureSignal;
     [[nodiscard]] auto LastShutdownDestroyOrder() const noexcept
         -> const std::vector<RenderResidencyDestroyKind>&;
 

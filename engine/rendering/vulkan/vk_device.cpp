@@ -122,6 +122,37 @@ namespace {
     return std::max(1u, baseExtent >> mipLevel);
 }
 
+[[nodiscard]] auto ApproxTextureBytes(const TextureDesc& desc) noexcept -> std::uint64_t {
+    std::uint64_t bytesPerTexel = 0;
+    switch (desc.format) {
+    case Format::B8G8R8A8_UNorm:
+    case Format::R8G8B8A8_UNorm:
+    case Format::B8G8R8A8_SRGB:
+    case Format::R8G8B8A8_SRGB:
+    case Format::R16G16_SFloat:
+    case Format::D32_SFloat:
+        bytesPerTexel = 4;
+        break;
+    case Format::D16_UNorm:
+        bytesPerTexel = 2;
+        break;
+    case Format::R16G16B16A16_SFloat:
+        bytesPerTexel = 8;
+        break;
+    case Format::Undefined:
+        return 0;
+    }
+
+    std::uint64_t total = 0;
+    for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
+        total += static_cast<std::uint64_t>(MipExtent(desc.width, mip)) *
+                 static_cast<std::uint64_t>(MipExtent(desc.height, mip)) *
+                 static_cast<std::uint64_t>(desc.depth) *
+                 static_cast<std::uint64_t>(desc.arrayLayers) * bytesPerTexel;
+    }
+    return total * static_cast<std::uint64_t>(desc.samples);
+}
+
 [[nodiscard]] auto ToVkWriteDescriptorType(BindingType type) noexcept -> VkDescriptorType {
     switch (type) {
     case BindingType::UniformBuffer:
@@ -1490,6 +1521,60 @@ auto VulkanDevice::GetCompletedGpuProgress() const noexcept -> GpuProgressValue 
 
 auto VulkanDevice::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
     return value.value <= GetCompletedGpuProgress().value;
+}
+
+auto VulkanDevice::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
+    RhiResourceLeakReport report;
+    if (!impl_) {
+        return report;
+    }
+    for (std::uint32_t index = 0; index < impl_->buffers_.size(); ++index) {
+        const auto& entry = impl_->buffers_[index];
+        if (!entry.inUse || entry.backingBlock.IsValid()) {
+            continue;
+        }
+        report.committedResources.push_back(RhiLiveResourceRecord{
+            .owner = "RHI/Vulkan",
+            .handleKind = "Buffer",
+            .debugName = entry.desc.debugName == nullptr ? std::string{}
+                                                         : std::string(entry.desc.debugName),
+            .bytes = entry.desc.size,
+            .handleIndex = index,
+            .handleGeneration = entry.generation,
+            .lateDestroy = entry.retiring,
+        });
+    }
+    for (std::uint32_t index = 0; index < impl_->textures_.size(); ++index) {
+        const auto& entry = impl_->textures_[index];
+        if (!entry.inUse || entry.backingBlock.IsValid()) {
+            continue;
+        }
+        report.committedResources.push_back(RhiLiveResourceRecord{
+            .owner = "RHI/Vulkan",
+            .handleKind = "Texture",
+            .debugName = entry.debugName,
+            .bytes = ApproxTextureBytes(entry.desc),
+            .handleIndex = index,
+            .handleGeneration = entry.generation,
+            .lateDestroy = entry.retiring,
+        });
+    }
+    for (std::uint32_t index = 0; index < impl_->backingBlocks_.size(); ++index) {
+        const auto& entry = impl_->backingBlocks_[index];
+        if (!entry.inUse) {
+            continue;
+        }
+        report.backingResources.push_back(RhiLiveResourceRecord{
+            .owner = "RHI/Vulkan",
+            .handleKind = "BackingBlock",
+            .debugName = entry.debugName,
+            .bytes = entry.desc.size,
+            .handleIndex = index,
+            .handleGeneration = entry.generation,
+            .lateDestroy = entry.livePlacedResourceCount > 0,
+        });
+    }
+    return report;
 }
 
 // ── OnFramebufferResize ─────────────────────────────────────────

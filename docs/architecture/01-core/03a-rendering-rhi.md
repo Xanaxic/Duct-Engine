@@ -695,11 +695,24 @@ public:
 
 ### 26. GPU 显存预算管理 (GPU Memory Budgeting)
 
-以下为计划目标；当前 v0 未实现 per-heap budget query、pressure level、allocation stats 或 eviction signal。L2 只负责报告 memory pressure，不选择要卸载的资产；具体驱逐由 Resource/Scene 等上层根据稳定资产身份和可见性决定。
+RF-10.9 后公共 RHI 暴露 backend-neutral `GpuMemoryBudgetSnapshot`、heap budget、
+pressure level、pressure diagnostic 和 split RHI leak report 类型。Vulkan allocator 可通过
+VMA budget stats 形成 heap budget/usage sample，D3D12 allocator 在当前 clear-present slice 中
+报告 D3D12MA metadata/budget capability 与 residency-risk placement diagnostics。L2 GPU
+runtime 可消费 deterministic fake budget provider 以便无真实 GPU 测试 pressure level，并报告
+descriptor/upload pressure；它不选择要卸载的资产。Render residency 将 pressure 转成
+owner-visible eviction request signal 与 candidates，具体驱逐仍由 Resource/Scene/renderer
+上层策略决定。
 
-- **预算查询**：每帧调用 `vkGetPhysicalDeviceMemoryProperties2` 获取当前可用显存.
-- **分级卸载**：当显存占用超过 90% 时，按优先级卸载低优先级资源.
-- **碎片整理**：利用 VMA 的 `vmaDefragmentationBegin` 定期整理显存碎片.
+- **预算查询**：backend 可通过 allocator budget API 或 deterministic provider 填充
+  `GpuMemoryBudgetSnapshot`，缺失能力必须输出 unsupported diagnostic，不伪造 zero budget。
+- **压力诊断**：descriptor pool、upload staging ring、non-preferred heap placement 和
+  residency-risk placement 必须作为 diagnostics 可见，不能作为静默成功隐藏。
+- **泄漏报告**：RHI committed/backing resource ledger 与 GPU Runtime
+  pool/descriptor/ticket/transient-suballocation ledger 分开报告，并携带 owner、handle kind、
+  debug name、bytes 和 generation。
+- **碎片整理**：VMA defragmentation、跨后端 alias allocator 和资产 streaming eviction policy
+  仍是后续批次；RF-10.9 只闭合 pressure/diagnostic/signal 合同。
 
 ---
 

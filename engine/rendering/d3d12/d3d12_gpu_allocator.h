@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -20,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace D3D12MA {
 class Allocation;
@@ -81,9 +83,15 @@ struct D3D12GpuAllocatorStats {
     std::uint32_t residencyRiskPlacementCount = 0;
     std::uint64_t liveBytes = 0;
     std::array<std::uint64_t, kD3D12GpuAllocationDomainCount> liveBytesByDomain{};
+    std::vector<GpuPressureDiagnostic> placementDiagnostics{};
 
     void RecordAllocation(D3D12GpuAllocationDomain domain, std::uint64_t size) noexcept;
     void RecordRelease(D3D12GpuAllocationDomain domain, std::uint64_t size) noexcept;
+    void RecordResidencyRiskPlacement(D3D12GpuAllocationDomain domain,
+                                      D3D12GpuAllocationResourceKind resourceKind,
+                                      const char* debugName, std::uint64_t size);
+    [[nodiscard]] auto CapturePlacementDiagnostics() const
+        -> std::vector<GpuPressureDiagnostic>;
     [[nodiscard]] auto LiveBytesForDomain(D3D12GpuAllocationDomain domain) const noexcept
         -> std::uint64_t;
 };

@@ -50,6 +50,55 @@ struct MockSampler {
     bool destroyed = false;
 };
 
+class MockCommandList final : public duct::rhi::RHICommandList {
+  public:
+    auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto End() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto BeginRendering(const duct::rhi::RenderingInfo&) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto SetViewport(const duct::rhi::Viewport&) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto SetScissor(const duct::rhi::ScissorRect&) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto SetVertexBuffer(duct::rhi::BufferHandle, std::uint64_t = 0)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto SetIndexBuffer(duct::rhi::BufferHandle buffer, std::uint64_t offset = 0)
+        -> duct::Result<void> override {
+        return duct::rhi::ValidateIndexBufferBinding(buffer, offset);
+    }
+    auto SetBindGroup(std::uint32_t, duct::rhi::PipelineHandle, duct::rhi::BindGroupHandle)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto Draw(std::uint32_t vertexCount, std::uint32_t instanceCount = 1,
+              std::uint32_t = 0, std::uint32_t = 0) -> duct::Result<void> override {
+        if (vertexCount == 0 || instanceCount == 0) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: draw count must be non-zero");
+        }
+        return duct::Result<void>::Ok();
+    }
+    auto DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount = 1,
+                     std::uint32_t = 0, std::int32_t = 0, std::uint32_t = 0)
+        -> duct::Result<void> override {
+        return duct::rhi::ValidateDrawIndexedArgs(indexCount, instanceCount);
+    }
+    auto PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask,
+                       std::uint32_t, std::span<const std::byte>)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+};
+
 [[nodiscard]] inline auto MockTextureBytesPerPixel(duct::rhi::Format format) -> std::size_t {
     switch (format) {
     case duct::rhi::Format::B8G8R8A8_UNorm:
@@ -282,6 +331,56 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return value.value <= completedGpuProgress_.value;
     }
 
+    [[nodiscard]] auto CaptureResourceLeakReport() const
+        -> duct::rhi::RhiResourceLeakReport override {
+        duct::rhi::RhiResourceLeakReport report;
+        for (std::uint32_t index = 1; index < buffers_.size(); ++index) {
+            const auto& buffer = buffers_[index];
+            if (buffer.destroyed || buffer.backingBlock.IsValid()) {
+                continue;
+            }
+            report.committedResources.push_back(duct::rhi::RhiLiveResourceRecord{
+                .owner = "RHI",
+                .handleKind = "Buffer",
+                .debugName = buffer.desc.debugName == nullptr ? std::string{}
+                                                              : std::string(buffer.desc.debugName),
+                .bytes = buffer.desc.size,
+                .handleIndex = index,
+                .handleGeneration = 1,
+            });
+        }
+        for (std::uint32_t index = 1; index < textures_.size(); ++index) {
+            const auto& texture = textures_[index];
+            if (texture.destroyed || texture.backingBlock.IsValid()) {
+                continue;
+            }
+            report.committedResources.push_back(duct::rhi::RhiLiveResourceRecord{
+                .owner = "RHI",
+                .handleKind = "Texture",
+                .debugName = texture.debugName,
+                .bytes = static_cast<std::uint64_t>(texture.storage.size()),
+                .handleIndex = index,
+                .handleGeneration = 1,
+            });
+        }
+        for (std::uint32_t index = 1; index < backingBlocks_.size(); ++index) {
+            const auto& backing = backingBlocks_[index];
+            if (backing.released) {
+                continue;
+            }
+            report.backingResources.push_back(duct::rhi::RhiLiveResourceRecord{
+                .owner = "RHI",
+                .handleKind = "BackingBlock",
+                .debugName = backing.desc.debugName == nullptr ? std::string{}
+                                                               : std::string(backing.desc.debugName),
+                .bytes = backing.desc.size,
+                .handleIndex = index,
+                .handleGeneration = 1,
+            });
+        }
+        return report;
+    }
+
     void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
 
     [[nodiscard]] auto GetSwapchain() const
@@ -309,8 +408,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto BeginCommandList() -> duct::Result<duct::rhi::RHICommandList*> override {
-        return duct::Result<duct::rhi::RHICommandList*>::Err(duct::ErrorCode::InvalidData,
-                                                             "mock: no command list");
+        if (!frameInProgress_) {
+            return duct::Result<duct::rhi::RHICommandList*>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: BeginCommandList called outside of active frame");
+        }
+        return duct::Result<duct::rhi::RHICommandList*>::Ok(&commandList_);
     }
 
     [[nodiscard]] auto CreateBuffer(const duct::rhi::BufferDesc& desc)
@@ -1058,6 +1161,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::vector<MockBindGroupLayout> layouts_{};
     std::vector<MockBindGroup> bindGroups_{};
     std::vector<MockBackingBlock> backingBlocks_{{}};
+    MockCommandList commandList_{};
 
     std::uint32_t nextBufferIndex_ = 1;
     std::uint32_t nextTextureIndex_ = 1;

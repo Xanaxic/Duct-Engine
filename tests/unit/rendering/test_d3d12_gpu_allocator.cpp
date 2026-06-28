@@ -10,6 +10,7 @@ using duct::rhi::BufferUsage;
 using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
+using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
 using duct::rhi::RhiBackingBlockDesc;
 using duct::rhi::RhiPlacedResourceKind;
@@ -106,6 +107,22 @@ TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string(result.GetMessage()).find("D3D12MA"), std::string::npos);
+}
+
+TEST(D3D12GpuAllocator, ResidencyRiskPlacementEmitsPressureDiagnostic) {
+    duct::rhi::d3d12::D3D12GpuAllocatorStats stats;
+
+    stats.RecordResidencyRiskPlacement(D3D12GpuAllocationDomain::DeviceLocal,
+                                       D3D12GpuAllocationResourceKind::Texture,
+                                       "streaming albedo texture", 8192);
+
+    EXPECT_EQ(stats.residencyRiskPlacementCount, 1U);
+    const auto diagnostics = stats.CapturePlacementDiagnostics();
+    ASSERT_EQ(diagnostics.size(), 1U);
+    EXPECT_EQ(diagnostics[0].pressureLevel, GpuMemoryPressureLevel::Warning);
+    EXPECT_EQ(diagnostics[0].owner, std::string_view("RHI/D3D12"));
+    EXPECT_EQ(diagnostics[0].handleKind, std::string_view("Texture"));
+    EXPECT_EQ(diagnostics[0].debugName, std::string_view("streaming albedo texture"));
 }
 
 TEST(D3D12Device, PublicResourcePathRemainsExplicitlyUnsupportedUntilRF11) {
