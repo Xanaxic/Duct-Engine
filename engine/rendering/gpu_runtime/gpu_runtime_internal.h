@@ -1,0 +1,693 @@
+#pragma once
+
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
+
+#include "engine/core/error/error_code.h"
+
+#include <algorithm>
+#include <cassert>
+#include <limits>
+#include <mutex>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace duct::gpu_runtime {
+
+// Private implementation details shared by the gpu_runtime translation units.
+enum class DescriptorRecordState : std::uint8_t {
+    Free,
+    Allocated,
+    Writing,
+    Resident,
+    Retired,
+};
+
+enum class BindlessRecordState : std::uint8_t {
+    Free,
+    Allocated,
+    Resident,
+    Retired,
+};
+
+enum class AllocationRecordState : std::uint8_t {
+    Free,
+    Live,
+    Retiring,
+};
+
+enum class RuntimeRhiRecordState : std::uint8_t {
+    Live,
+    Retiring,
+};
+
+enum class SamplerCacheRecordState : std::uint8_t {
+    Live,
+    Retiring,
+};
+
+[[nodiscard]] inline auto MakeInvalidData(std::string message) -> Result<void> {
+    return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+}
+
+[[nodiscard]] inline auto MakeInvalidDataHandle(const char* label) -> Result<void> {
+    return MakeInvalidData(std::string(label) + ": stale or invalid handle");
+}
+
+[[nodiscard]] inline auto IsPowerOfTwo(std::uint64_t value) noexcept -> bool {
+    return value != 0 && (value & (value - 1U)) == 0;
+}
+
+[[nodiscard]] inline auto AlignDown(std::uint64_t value, std::uint64_t alignment) noexcept
+    -> std::uint64_t {
+    return alignment <= 1 ? value : value - (value % alignment);
+}
+
+[[nodiscard]] inline auto AlignUp(std::uint64_t value, std::uint64_t alignment) noexcept -> std::uint64_t {
+    if (alignment <= 1) {
+        return value;
+    }
+    const std::uint64_t remainder = value % alignment;
+    if (remainder == 0) {
+        return value;
+    }
+    return value + (alignment - remainder);
+}
+
+[[nodiscard]] inline auto ComputeVisibilityRange(std::uint64_t offset, std::uint64_t size,
+                                          std::uint64_t atomSize) noexcept
+    -> std::pair<std::uint64_t, std::uint64_t> {
+    const std::uint64_t alignment = atomSize == 0 ? 1 : atomSize;
+    const std::uint64_t alignedOffset = AlignDown(offset, alignment);
+    const std::uint64_t alignedEnd = AlignUp(offset + size, alignment);
+    return {alignedOffset, alignedEnd - alignedOffset};
+}
+
+[[nodiscard]] inline auto UploadBytesPerPixel(rhi::Format format) -> Result<std::uint32_t> {
+    switch (format) {
+    case rhi::Format::B8G8R8A8_UNorm:
+    case rhi::Format::R8G8B8A8_UNorm:
+    case rhi::Format::B8G8R8A8_SRGB:
+    case rhi::Format::R8G8B8A8_SRGB:
+    case rhi::Format::R16G16_SFloat:
+        return Result<std::uint32_t>::Ok(4);
+    case rhi::Format::R16G16B16A16_SFloat:
+        return Result<std::uint32_t>::Ok(8);
+    case rhi::Format::D32_SFloat:
+    case rhi::Format::D16_UNorm:
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: depth/stencil upload is unsupported");
+    case rhi::Format::Undefined:
+        break;
+    }
+    return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                      "GpuTextureUploadLayout: format is unsupported");
+}
+
+[[nodiscard]] inline auto TextureDescEstimatedBytes(const rhi::TextureDesc& desc) noexcept
+    -> std::uint64_t {
+    std::uint64_t bytesPerPixel = 0;
+    switch (desc.format) {
+    case rhi::Format::B8G8R8A8_UNorm:
+    case rhi::Format::R8G8B8A8_UNorm:
+    case rhi::Format::B8G8R8A8_SRGB:
+    case rhi::Format::R8G8B8A8_SRGB:
+    case rhi::Format::R16G16_SFloat:
+    case rhi::Format::D32_SFloat:
+        bytesPerPixel = 4;
+        break;
+    case rhi::Format::R16G16B16A16_SFloat:
+        bytesPerPixel = 8;
+        break;
+    case rhi::Format::D16_UNorm:
+        bytesPerPixel = 2;
+        break;
+    case rhi::Format::Undefined:
+        return 0;
+    }
+
+    std::uint64_t total = 0;
+    for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
+        const std::uint64_t width = (std::max)(1U, desc.width >> mip);
+        const std::uint64_t height = (std::max)(1U, desc.height >> mip);
+        const std::uint64_t depth = (std::max)(1U, desc.depth >> mip);
+        total += width * height * depth * bytesPerPixel;
+    }
+    return total * (desc.arrayLayers == 0 ? 1U : desc.arrayLayers);
+}
+
+[[nodiscard]] inline auto DescriptorScopeName(DescriptorScope scope) noexcept -> const char* {
+    switch (scope) {
+    case DescriptorScope::Global:
+        return "Global";
+    case DescriptorScope::Frame:
+        return "Frame";
+    case DescriptorScope::Transient:
+        return "Transient";
+    case DescriptorScope::BindlessTable:
+        return "BindlessTable";
+    case DescriptorScope::SamplerCache:
+        return "SamplerCache";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] inline auto DescriptorKindName(DescriptorKind kind) noexcept -> const char* {
+    switch (kind) {
+    case DescriptorKind::UniformBuffer:
+        return "UniformBuffer";
+    case DescriptorKind::StorageBuffer:
+        return "StorageBuffer";
+    case DescriptorKind::SampledTexture:
+        return "SampledTexture";
+    case DescriptorKind::StorageTexture:
+        return "StorageTexture";
+    case DescriptorKind::Sampler:
+        return "Sampler";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] inline auto BindlessKindName(BindlessResourceKind kind) noexcept -> const char* {
+    switch (kind) {
+    case BindlessResourceKind::SampledTexture:
+        return "SampledTexture";
+    case BindlessResourceKind::StorageTexture:
+        return "StorageTexture";
+    case BindlessResourceKind::Buffer:
+        return "Buffer";
+    case BindlessResourceKind::Sampler:
+        return "Sampler";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] inline auto BindlessTableName(BindlessResourceKind kind) noexcept -> const char* {
+    switch (kind) {
+    case BindlessResourceKind::SampledTexture:
+        return "BindlessSampledTextures";
+    case BindlessResourceKind::StorageTexture:
+        return "BindlessStorageTextures";
+    case BindlessResourceKind::Buffer:
+        return "BindlessBuffers";
+    case BindlessResourceKind::Sampler:
+        return "BindlessSamplers";
+    }
+    return "BindlessUnknown";
+}
+
+[[nodiscard]] inline auto AllocationResourceKindName(GpuAllocationResourceKind kind) noexcept
+    -> const char* {
+    switch (kind) {
+    case GpuAllocationResourceKind::Unknown:
+        return "Unknown";
+    case GpuAllocationResourceKind::StagingChunk:
+        return "StagingChunk";
+    case GpuAllocationResourceKind::ReadbackChunk:
+        return "ReadbackChunk";
+    case GpuAllocationResourceKind::PlacedTransientBuffer:
+        return "PlacedTransientBuffer";
+    case GpuAllocationResourceKind::PlacedTransientTexture:
+        return "PlacedTransientTexture";
+    case GpuAllocationResourceKind::AccelerationStructure:
+        return "AccelerationStructure";
+    case GpuAllocationResourceKind::AccelerationStructureScratch:
+        return "AccelerationStructureScratch";
+    case GpuAllocationResourceKind::TiledTexture:
+        return "TiledTexture";
+    case GpuAllocationResourceKind::VirtualTexture:
+        return "VirtualTexture";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] inline auto IsTransientSuballocation(GpuAllocationResourceKind kind) noexcept -> bool {
+    return kind == GpuAllocationResourceKind::PlacedTransientBuffer ||
+           kind == GpuAllocationResourceKind::PlacedTransientTexture;
+}
+
+[[nodiscard]] inline auto DebugNameOrEmpty(const char* debugName) -> std::string {
+    return debugName == nullptr ? std::string{} : std::string(debugName);
+}
+
+[[nodiscard]] inline auto IsCriticalPressure(GpuMemoryPressureLevel level) noexcept -> bool {
+    return static_cast<std::uint8_t>(level) >=
+           static_cast<std::uint8_t>(GpuMemoryPressureLevel::Critical);
+}
+
+[[nodiscard]] inline auto DescriptorCapacityFor(const DescriptorPoolCapacities& capacities,
+                                         DescriptorScope scope) noexcept -> std::uint32_t {
+    switch (scope) {
+    case DescriptorScope::Global:
+        return capacities.global;
+    case DescriptorScope::Frame:
+        return capacities.frame;
+    case DescriptorScope::Transient:
+        return capacities.transient;
+    case DescriptorScope::BindlessTable:
+        return capacities.bindlessTable;
+    case DescriptorScope::SamplerCache:
+        return capacities.samplerCache;
+    }
+    return 0;
+}
+
+[[nodiscard]] inline auto DescriptorHighWaterFor(const DescriptorPoolCapacities& highWater,
+                                          DescriptorScope scope) noexcept -> std::uint32_t {
+    return DescriptorCapacityFor(highWater, scope);
+}
+
+inline void SetDescriptorHighWater(DescriptorPoolCapacities& highWater, DescriptorScope scope,
+                            std::uint32_t value) noexcept {
+    switch (scope) {
+    case DescriptorScope::Global:
+        highWater.global = (std::max)(highWater.global, value);
+        break;
+    case DescriptorScope::Frame:
+        highWater.frame = (std::max)(highWater.frame, value);
+        break;
+    case DescriptorScope::Transient:
+        highWater.transient = (std::max)(highWater.transient, value);
+        break;
+    case DescriptorScope::BindlessTable:
+        highWater.bindlessTable = (std::max)(highWater.bindlessTable, value);
+        break;
+    case DescriptorScope::SamplerCache:
+        highWater.samplerCache = (std::max)(highWater.samplerCache, value);
+        break;
+    }
+}
+
+[[nodiscard]] inline auto BindlessCapacityFor(const BindlessTableCapacities& capacities,
+                                       BindlessResourceKind kind) noexcept -> std::uint32_t {
+    switch (kind) {
+    case BindlessResourceKind::SampledTexture:
+        return capacities.sampledTextures;
+    case BindlessResourceKind::StorageTexture:
+        return capacities.storageTextures;
+    case BindlessResourceKind::Buffer:
+        return capacities.buffers;
+    case BindlessResourceKind::Sampler:
+        return capacities.samplers;
+    }
+    return 0;
+}
+
+inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessResourceKind kind,
+                          std::uint32_t value) noexcept {
+    switch (kind) {
+    case BindlessResourceKind::SampledTexture:
+        highWater.sampledTextures = (std::max)(highWater.sampledTextures, value);
+        break;
+    case BindlessResourceKind::StorageTexture:
+        highWater.storageTextures = (std::max)(highWater.storageTextures, value);
+        break;
+    case BindlessResourceKind::Buffer:
+        highWater.buffers = (std::max)(highWater.buffers, value);
+        break;
+    case BindlessResourceKind::Sampler:
+        highWater.samplers = (std::max)(highWater.samplers, value);
+        break;
+    }
+}
+
+[[nodiscard]] inline auto DescriptorExhaustedMessage(DescriptorScope scope, DescriptorKind kind,
+                                              std::uint32_t capacity, std::uint32_t highWater)
+    -> std::string {
+    return std::string("GpuRuntime descriptor pool exhausted: scope=") +
+           DescriptorScopeName(scope) + ", type=" + DescriptorKindName(kind) +
+           ", capacity=" + std::to_string(capacity) + ", highWater=" + std::to_string(highWater);
+}
+
+[[nodiscard]] inline auto BindlessExhaustedMessage(BindlessResourceKind kind, std::uint32_t capacity,
+                                            std::uint32_t highWater) -> std::string {
+    return std::string("GpuRuntime bindless table exhausted: table=") + BindlessTableName(kind) +
+           ", type=" + BindlessKindName(kind) + ", capacity=" + std::to_string(capacity) +
+           ", highWater=" + std::to_string(highWater);
+}
+
+[[nodiscard]] inline auto StagingRingFullMessage(std::uint64_t capacity, std::uint64_t inFlight,
+                                          std::uint64_t requested, rhi::GpuProgressValue retryAfter)
+    -> std::string {
+    return "GpuRuntime staging ring full: capacity=" + std::to_string(capacity) +
+           ", inFlight=" + std::to_string(inFlight) + ", requested=" + std::to_string(requested) +
+           ", retryAfterProgress=" + std::to_string(retryAfter.value);
+}
+
+[[nodiscard]] inline auto SamplerDescEqual(const rhi::SamplerDesc& lhs,
+                                    const rhi::SamplerDesc& rhs) noexcept -> bool {
+    return lhs.minFilter == rhs.minFilter && lhs.magFilter == rhs.magFilter &&
+           lhs.mipFilter == rhs.mipFilter && lhs.addressU == rhs.addressU &&
+           lhs.addressV == rhs.addressV && lhs.addressW == rhs.addressW &&
+           lhs.mipLodBias == rhs.mipLodBias && lhs.minLod == rhs.minLod &&
+           lhs.maxLod == rhs.maxLod && lhs.maxAnisotropy == rhs.maxAnisotropy &&
+           lhs.compareOp == rhs.compareOp && lhs.enableCompare == rhs.enableCompare;
+}
+
+[[nodiscard]] inline auto MakeSetupDiagnostic(GpuRuntimeSetupFeature feature, bool supported,
+                                       std::string owner, std::string message)
+    -> GpuRuntimeSetupDiagnostic {
+    return GpuRuntimeSetupDiagnostic{
+        .feature = feature,
+        .supported = supported,
+        .severity =
+            supported ? rhi::GpuDiagnosticSeverity::Info : rhi::GpuDiagnosticSeverity::Warning,
+        .owner = std::move(owner),
+        .message = std::move(message),
+    };
+}
+
+[[nodiscard]] inline auto RequiresAccelerationStructureFeature(const GpuAllocationDesc& desc) noexcept
+    -> bool {
+    return desc.resourceKind == GpuAllocationResourceKind::AccelerationStructure ||
+           desc.resourceKind == GpuAllocationResourceKind::AccelerationStructureScratch ||
+           HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureInput) ||
+           HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureScratch) ||
+           HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureOutput);
+}
+
+struct GpuRuntime::State {
+    struct BufferRecord {
+        rhi::BufferHandle handle{};
+        rhi::BufferDesc desc{};
+        RuntimeRhiRecordState state = RuntimeRhiRecordState::Live;
+        rhi::GpuRetirementToken retireToken{};
+    };
+
+    struct TextureRecord {
+        rhi::TextureHandle handle{};
+        rhi::TextureDesc desc{};
+        RuntimeRhiRecordState state = RuntimeRhiRecordState::Live;
+        rhi::GpuRetirementToken retireToken{};
+    };
+
+    struct AllocationRecord {
+        GpuAllocationHandle handle{};
+        GpuAllocationDesc desc{};
+        AllocationRecordState state = AllocationRecordState::Free;
+        rhi::GpuRetirementToken retireToken{};
+    };
+
+    struct DescriptorRecord {
+        DescriptorAllocation allocation{};
+        DescriptorRecordState state = DescriptorRecordState::Free;
+        rhi::GpuRetirementToken retireToken{};
+        std::uint32_t writeGeneration = 0;
+        const char* debugName = nullptr;
+    };
+
+    struct BindlessRecord {
+        BindlessSlotHandle handle{};
+        BindlessRecordState state = BindlessRecordState::Free;
+        rhi::GpuRetirementToken retireToken{};
+        const char* debugName = nullptr;
+    };
+
+    struct BindGroupRecord {
+        rhi::BindGroupHandle handle{};
+        DescriptorAllocation descriptor{};
+        RuntimeRhiRecordState state = RuntimeRhiRecordState::Live;
+        rhi::GpuRetirementToken retireToken{};
+        const char* debugName = nullptr;
+    };
+
+    struct SamplerCacheRecord {
+        rhi::SamplerDesc desc{};
+        rhi::SamplerHandle handle{};
+        SamplerCacheRecordState state = SamplerCacheRecordState::Live;
+        std::uint32_t refCount = 0;
+        rhi::GpuRetirementToken retireToken{};
+    };
+
+    struct UploadRecord {
+        GpuUploadTicket ticket{};
+        UploadPath path = UploadPath::StagingCopy;
+        GpuTicketState state = GpuTicketState::Staged;
+        rhi::GpuRetirementToken retireToken{};
+        GpuResourceSubrange target{};
+        std::uint64_t size = 0;
+        std::uint64_t stagingOffset = 0;
+        std::uint64_t stagingAllocatedBytes = 0;
+        bool ownsStagingBytes = false;
+        bool flushRequired = false;
+        std::uint64_t flushOffset = 0;
+        std::uint64_t flushSize = 0;
+        bool targetResidencyPublished = false;
+        bool reusableQueued = false;
+        QueueOwnershipTransfer ownershipTransfer{};
+        const char* debugName = nullptr;
+    };
+
+    struct ReadbackRecord {
+        GpuReadbackTicket ticket{};
+        GpuTicketState state = GpuTicketState::Staged;
+        rhi::GpuRetirementToken retireToken{};
+        std::uint64_t size = 0;
+        std::uint64_t byteOffset = 0;
+        bool invalidateRequired = false;
+        std::uint64_t invalidateOffset = 0;
+        std::uint64_t invalidateSize = 0;
+        std::uint32_t mappingGeneration = 0;
+        bool reusableQueued = false;
+        const char* debugName = nullptr;
+    };
+
+    struct StagingRingRecord {
+        GpuUploadTicket ticket{};
+        std::uint64_t offset = 0;
+        std::uint64_t size = 0;
+        rhi::GpuRetirementToken retireToken{};
+        bool submitted = false;
+        bool active = false;
+    };
+
+    rhi::RHIDevice* device = nullptr;
+    const char* debugName = nullptr;
+    DescriptorPoolCapacities descriptorCapacities{};
+    DescriptorPoolCapacities descriptorHighWaterMarks{};
+    BindlessTableCapacities bindlessCapacities{};
+    BindlessTableCapacities bindlessHighWaterMarks{};
+    std::uint64_t stagingRingCapacityBytes = 0;
+    std::uint64_t stagingRingAlignment = 1;
+    std::uint64_t readbackQueueCapacityBytes = 0;
+    GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
+    std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
+
+    mutable std::mutex mutex;
+    std::vector<BufferRecord> buffers;
+    std::vector<TextureRecord> textures;
+    std::vector<AllocationRecord> allocations;
+    std::vector<DescriptorRecord> descriptors;
+    std::vector<BindlessRecord> bindlessSlots;
+    std::vector<BindGroupRecord> bindGroups;
+    std::vector<SamplerCacheRecord> samplers;
+    std::vector<UploadRecord> uploads;
+    std::vector<ReadbackRecord> readbacks;
+    std::vector<StagingRingRecord> stagingRingRecords;
+    std::vector<std::uint32_t> freeUploadIndices;
+    std::vector<std::uint32_t> freeReadbackIndices;
+};
+
+[[nodiscard]] inline auto StagingRingInFlightBytes(const auto& state) noexcept -> std::uint64_t {
+    std::uint64_t inFlight = 0;
+    for (const auto& record : state.stagingRingRecords) {
+        if (record.active) {
+            inFlight += record.size;
+        }
+    }
+    return inFlight;
+}
+
+[[nodiscard]] inline auto ReadbackQueueInFlightBytes(const auto& state) noexcept -> std::uint64_t {
+    std::uint64_t inFlight = 0;
+    for (const auto& record : state.readbacks) {
+        if (record.state != GpuTicketState::Consumed && record.state != GpuTicketState::Failed) {
+            inFlight += record.size;
+        }
+    }
+    return inFlight;
+}
+
+inline void QueueReusableUpload(auto& state, auto& record) {
+    if (!record.reusableQueued) {
+        state.freeUploadIndices.push_back(record.ticket.index);
+        record.reusableQueued = true;
+    }
+}
+
+inline void QueueReusableReadback(auto& state, auto& record) {
+    if (!record.reusableQueued) {
+        state.freeReadbackIndices.push_back(record.ticket.index);
+        record.reusableQueued = true;
+    }
+}
+
+[[nodiscard]] inline auto ValidateRuntimeState(const auto& state, const char* operation) -> Result<void> {
+    if (!state || state->device == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) + ": GpuRuntime is not valid");
+    }
+    return Result<void>::Ok();
+}
+
+template <typename T>
+[[nodiscard]] inline auto RuntimeStateError(const Result<void>& validation) -> Result<T> {
+    return Result<T>::Err(validation.GetError(), std::string(validation.GetMessage()));
+}
+
+[[nodiscard]] inline auto ActiveDescriptorCountForScope(const auto& state,
+                                                 DescriptorScope scope) noexcept
+    -> std::uint32_t {
+    std::uint32_t active = 0;
+    for (const auto& record : state.descriptors) {
+        if (record.state != DescriptorRecordState::Free && record.allocation.scope == scope) {
+            ++active;
+        }
+    }
+    return active;
+}
+
+[[nodiscard]] inline auto AllocateDescriptorRecordLocked(auto& state, const DescriptorSlotDesc& desc)
+    -> Result<DescriptorAllocation> {
+    const std::uint32_t activeInScope = ActiveDescriptorCountForScope(state, desc.scope);
+    const std::uint32_t capacity = DescriptorCapacityFor(state.descriptorCapacities, desc.scope);
+    if (activeInScope >= capacity) {
+        return Result<DescriptorAllocation>::Err(
+            ErrorCode::DescriptorPoolExhausted,
+            DescriptorExhaustedMessage(
+                desc.scope, desc.kind, capacity,
+                DescriptorHighWaterFor(state.descriptorHighWaterMarks, desc.scope)));
+    }
+
+    for (auto& record : state.descriptors) {
+        if (record.state == DescriptorRecordState::Free) {
+            record.allocation.scope = desc.scope;
+            record.allocation.kind = desc.kind;
+            record.state = DescriptorRecordState::Allocated;
+            record.debugName = desc.debugName;
+            record.retireToken = {};
+            SetDescriptorHighWater(state.descriptorHighWaterMarks, desc.scope, activeInScope + 1);
+            return Result<DescriptorAllocation>::Ok(record.allocation);
+        }
+    }
+
+    const auto index = static_cast<std::uint32_t>(state.descriptors.size());
+    typename std::remove_reference_t<decltype(state.descriptors)>::value_type record;
+    record.allocation = DescriptorAllocation{
+        .index = index,
+        .generation = 1,
+        .scope = desc.scope,
+        .kind = desc.kind,
+    };
+    record.state = DescriptorRecordState::Allocated;
+    record.debugName = desc.debugName;
+    state.descriptors.push_back(record);
+    SetDescriptorHighWater(state.descriptorHighWaterMarks, desc.scope, activeInScope + 1);
+    return Result<DescriptorAllocation>::Ok(record.allocation);
+}
+
+inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocation) noexcept {
+    if (!allocation.IsValid() || allocation.index >= state.descriptors.size()) {
+        return;
+    }
+    auto& record = state.descriptors[allocation.index];
+    if (!(record.allocation == allocation)) {
+        return;
+    }
+    record.state = DescriptorRecordState::Free;
+    ++record.allocation.generation;
+    record.retireToken = {};
+    record.writeGeneration = 0;
+    record.debugName = nullptr;
+}
+
+[[nodiscard]] inline auto EarliestActiveStagingProgress(const auto& state) noexcept
+    -> rhi::GpuProgressValue {
+    rhi::GpuProgressValue earliest{};
+    for (const auto& record : state.stagingRingRecords) {
+        if (!record.active || !record.submitted || !record.retireToken.IsValid()) {
+            continue;
+        }
+        if (!earliest.IsValid() || record.retireToken.progress < earliest) {
+            earliest = record.retireToken.progress;
+        }
+    }
+    return earliest;
+}
+
+[[nodiscard]] inline auto RangesOverlap(std::uint64_t aOffset, std::uint64_t aSize, std::uint64_t bOffset,
+                                 std::uint64_t bSize) noexcept -> bool {
+    return aOffset < bOffset + bSize && bOffset < aOffset + aSize;
+}
+
+[[nodiscard]] inline auto TryAllocateStagingRingRange(const auto& state, std::uint64_t alignedSize,
+                                               std::uint64_t requiredAlignment)
+    -> Result<std::uint64_t> {
+    if (alignedSize > state.stagingRingCapacityBytes) {
+        return Result<std::uint64_t>::Err(
+            ErrorCode::OutOfMemory,
+            StagingRingFullMessage(state.stagingRingCapacityBytes, StagingRingInFlightBytes(state),
+                                   alignedSize, EarliestActiveStagingProgress(state)));
+    }
+
+    const std::uint64_t inFlight = StagingRingInFlightBytes(state);
+    if (alignedSize > state.stagingRingCapacityBytes - inFlight) {
+        return Result<std::uint64_t>::Err(
+            ErrorCode::OutOfMemory,
+            StagingRingFullMessage(state.stagingRingCapacityBytes, inFlight, alignedSize,
+                                   EarliestActiveStagingProgress(state)));
+    }
+
+    for (std::uint64_t candidate = 0; candidate + alignedSize <= state.stagingRingCapacityBytes;
+         candidate += requiredAlignment) {
+        bool overlaps = false;
+        for (const auto& record : state.stagingRingRecords) {
+            if (record.active &&
+                RangesOverlap(candidate, alignedSize, record.offset, record.size)) {
+                overlaps = true;
+                break;
+            }
+        }
+        if (!overlaps) {
+            return Result<std::uint64_t>::Ok(candidate);
+        }
+    }
+
+    return Result<std::uint64_t>::Err(ErrorCode::OutOfMemory,
+                                      StagingRingFullMessage(state.stagingRingCapacityBytes,
+                                                             inFlight, alignedSize,
+                                                             EarliestActiveStagingProgress(state)));
+}
+
+[[nodiscard]] inline auto ValidateUploadTarget(const GpuUploadDesc& desc) -> Result<void> {
+    if (desc.size == 0) {
+        return MakeInvalidData("GpuUploadTicket: size must be > 0");
+    }
+    if (!IsPowerOfTwo(desc.alignment)) {
+        return MakeInvalidData("GpuUploadTicket: alignment must be a power of two");
+    }
+    if (desc.target.byteSize != 0 && desc.size > desc.target.byteSize) {
+        return MakeInvalidData("GpuUploadTicket: upload size exceeds target subrange");
+    }
+    if (desc.target.kind == GpuUploadResourceKind::Texture) {
+        auto textureValidation = rhi::Validate(desc.target.textureDesc);
+        if (textureValidation.IsErr()) {
+            return Result<void>::Err(textureValidation.GetError(),
+                                     std::string(textureValidation.GetMessage()));
+        }
+        if (rhi::IsDepthFormat(desc.target.textureDesc.format)) {
+            return MakeInvalidData("GpuUploadTicket: depth/stencil texture upload is unsupported");
+        }
+        if (desc.target.subresource.mipLevel >= desc.target.textureDesc.mipLevels) {
+            return MakeInvalidData("GpuUploadTicket: texture mipLevel exceeds mipLevels");
+        }
+        if (desc.target.subresource.arrayLayer >= desc.target.textureDesc.arrayLayers) {
+            return MakeInvalidData("GpuUploadTicket: texture arrayLayer exceeds arrayLayers");
+        }
+    }
+    return Result<void>::Ok();
+}
+
+
+} // namespace duct::gpu_runtime

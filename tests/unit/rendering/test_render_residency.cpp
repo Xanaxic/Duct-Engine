@@ -1,7 +1,6 @@
 #include "engine/rendering/render_residency/render_residency_manager.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -94,17 +93,21 @@ MakeTexture(std::uint32_t width, std::uint32_t height,
 
 struct ResidencyHarness {
     MockDevice device;
-    std::unique_ptr<duct::gpu::GPUResourceBridge> bridge;
+    std::unique_ptr<duct::gpu_runtime::GpuRuntime> gpuRuntime;
     std::unique_ptr<RenderResidencyManager> manager;
 
     ResidencyHarness() {
         device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
         auto frame = device.BeginFrame();
         EXPECT_TRUE(frame.IsOk()) << frame.GetMessage();
-        bridge = std::move(duct::gpu::GPUResourceBridge::Create(device)).Unwrap();
+        auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+            duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+        EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+        gpuRuntime =
+            std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
         auto materialLayout = duct::tests::rendering::CreateMockMaterialBindGroupLayout(device);
         auto environmentLayout = RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-        manager = std::make_unique<RenderResidencyManager>(device, *bridge, materialLayout,
+        manager = std::make_unique<RenderResidencyManager>(device, *gpuRuntime, materialLayout,
                                                            environmentLayout.Unwrap());
     }
 

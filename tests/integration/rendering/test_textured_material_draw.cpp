@@ -18,7 +18,7 @@
 #include "engine/ecs/world.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -226,7 +226,7 @@ auto CreateMaterialBindGroupLayout(duct::rhi::RHIDevice& device)
 // ── Test T4: Null materialRef is a hard renderer error ──────────────
 
 void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
-                                     duct::gpu::GPUResourceBridge& bridge,
+                                     duct::gpu_runtime::GpuRuntime& gpuRuntime,
                                      duct::resource::ResourceRegistry& registry,
                                      duct::resource::AssetRegistry& assetRegistry) {
     std::printf("[TEST] T4: NullMaterialRefReturnsError\n");
@@ -309,7 +309,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
     ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
-    duct::render_residency::RenderResidencyManager residency(device, bridge, matLayout,
+    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, matLayout,
                                                              environmentLayout);
     duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry, residency);
 
@@ -333,7 +333,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
 // ── Test T5: Registered material + albedo texture reaches material cache ───
 
 void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
-                                      duct::gpu::GPUResourceBridge& bridge,
+                                      duct::gpu_runtime::GpuRuntime& gpuRuntime,
                                       duct::resource::ResourceRegistry& registry,
                                       duct::resource::AssetRegistry& assetRegistry) {
     std::printf("[TEST] T5: AlbedoTextureInMaterialCache\n");
@@ -450,7 +450,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
     ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
-    duct::render_residency::RenderResidencyManager residency(device, bridge, matLayout,
+    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, matLayout,
                                                              environmentLayout);
     duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry, residency);
 
@@ -474,7 +474,8 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
 
 // ── Test T6: Multiple materials produce distinct draw material data ─────────
 
-void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
+void TestMultiMaterialDraw(duct::rhi::RHIDevice& device,
+                           duct::gpu_runtime::GpuRuntime& gpuRuntime,
                            duct::resource::ResourceRegistry& registry,
                            duct::resource::AssetRegistry& assetRegistry) {
     std::printf("[TEST] T6: MultiMaterialDraw\n");
@@ -589,7 +590,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
-    duct::render_residency::RenderResidencyManager residency(device, bridge, matLayout,
+    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, matLayout,
                                                              environmentLayout);
     duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry, residency);
 
@@ -686,15 +687,15 @@ auto RunTexturedMaterialDrawIntegration() -> int {
         return 1;
     }
 
-    // ── GPU Bridge ──────────────────────────────────────────────────
-    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
-    if (bridgeResult.IsErr()) {
-        PrintResultError("GPUResourceBridge", bridgeResult);
+    // ── GPU Runtime ─────────────────────────────────────────────────
+    auto gpuRuntimeResult = duct::gpu_runtime::GpuRuntime::Create({.device = device.get()});
+    if (gpuRuntimeResult.IsErr()) {
+        PrintResultError("GpuRuntime", gpuRuntimeResult);
         device->WaitIdle();
         (void)duct::log::Shutdown();
         return 1;
     }
-    auto bridge = std::move(bridgeResult).Unwrap();
+    auto gpuRuntime = std::move(gpuRuntimeResult).Unwrap();
 
     // ── Resource System ─────────────────────────────────────────────
     duct::io::VFS vfs;
@@ -702,13 +703,12 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     duct::resource::ResourceRegistry registry(vfs);
 
     // ── Run Test ────────────────────────────────────────────────────
-    TestNullMaterialRefReturnsError(*device, *bridge, registry, assetRegistry);
-    TestAlbedoTextureInMaterialCache(*device, *bridge, registry, assetRegistry);
-    TestMultiMaterialDraw(*device, *bridge, registry, assetRegistry);
+    TestNullMaterialRefReturnsError(*device, gpuRuntime, registry, assetRegistry);
+    TestAlbedoTextureInMaterialCache(*device, gpuRuntime, registry, assetRegistry);
+    TestMultiMaterialDraw(*device, gpuRuntime, registry, assetRegistry);
 
     // ── Cleanup ─────────────────────────────────────────────────────
     device->WaitIdle();
-    bridge.reset();
     device.reset();
 
     (void)duct::log::Shutdown();

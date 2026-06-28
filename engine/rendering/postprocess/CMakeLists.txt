@@ -11,6 +11,7 @@ target_include_directories(duct_postprocess PUBLIC
 target_link_libraries(duct_postprocess PUBLIC
     duct_core
     duct_rhi
+    duct_gpu_runtime
     duct_frame_graph
 )
 

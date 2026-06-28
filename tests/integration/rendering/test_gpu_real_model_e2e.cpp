@@ -30,7 +30,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
@@ -970,7 +970,7 @@ auto BuildRealModelDrawPayloads(
 }
 
 [[nodiscard]] auto CreateRealModelMaterialOverride(
-    duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
+    duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
     duct::rhi::BindGroupLayoutHandle materialBindGroupLayout,
     const duct::resource::MaterialResource& material,
     const duct::render_residency::TextureResidencyRecord& albedoTexture,
@@ -1000,13 +1000,18 @@ auto BuildRealModelDrawPayloads(
     }
     materialOverride.materialUBO = uboResult.Unwrap();
 
-    duct::gpu::UploadRequest upload;
+    duct::gpu_runtime::GpuBufferUploadRequest upload;
     upload.dst = materialOverride.materialUBO;
     upload.data = std::as_bytes(std::span{&uniforms, 1});
-    auto uploadResult = bridge.UploadBuffer(upload);
+    auto uploadResult = gpuRuntime.UploadBuffer(upload);
     if (uploadResult.IsErr()) {
         return duct::Result<RealModelMaterialOverride>::Err(uploadResult.GetError(),
                                                             std::string(uploadResult.GetMessage()));
+    }
+    auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
+    if (consumeResult.IsErr()) {
+        return duct::Result<RealModelMaterialOverride>::Err(
+            consumeResult.GetError(), std::string(consumeResult.GetMessage()));
     }
 
     auto bindGroupResult = device.AllocateBindGroup(materialBindGroupLayout);
@@ -2030,7 +2035,7 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
 
 auto RenderForwardRealModelGoldenFrames(
     duct::platform::Platform& platform, duct::platform::Window& window,
-    duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge, duct::io::VFS& vfs,
+    duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime, duct::io::VFS& vfs,
     duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,
     duct::ecs::World& world, duct::scene::ComputeWorldTransforms& computeWorldTransforms,
     duct::camera::CameraSystem& cameraSystem, std::uint32_t expectedVisibleEntities)
@@ -2047,7 +2052,7 @@ auto RenderForwardRealModelGoldenFrames(
     duct::render_runtime::RenderRuntimeContext runtimeContext{
         .window = &window,
         .rhiDevice = &device,
-        .gpuBridge = &bridge,
+        .gpuRuntime = &gpuRuntime,
         .vfs = &vfs,
         .assetRegistry = &assetRegistry,
         .resourceRegistry = &registry,
@@ -2317,7 +2322,8 @@ auto RenderForwardRealModelGoldenFrames(
 // ── Test: render a real imported model ─────────────────────────────
 
 void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform::Window& window,
-                             duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
+                             duct::rhi::RHIDevice& device,
+                             duct::gpu_runtime::GpuRuntime& gpuRuntime,
                              const std::filesystem::path& modelPath) {
 #if !defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
     (void)window;
@@ -2628,7 +2634,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
 #if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
     auto forwardRuntimeResult = RenderForwardRealModelGoldenFrames(
-        platform, window, device, bridge, vfs, assetRegistry, registry, world, cwt, camSys, 1);
+        platform, window, device, gpuRuntime, vfs, assetRegistry, registry, world, cwt, camSys, 1);
     ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetMessage();
     if (!::testing::Test::HasFailure()) {
         std::printf("[PASS] Forward runtime rendered imported model (%u indices)\n",
@@ -2642,7 +2648,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_TRUE(renderResources.skyboxPipeline.IsValid());
 
     duct::render_residency::RenderResidencyManager residency(
-        device, bridge, renderResources.materialBindGroupLayout,
+        device, gpuRuntime, renderResources.materialBindGroupLayout,
         renderResources.environmentBindGroupLayout);
     auto environmentBindingResult = ResolveRealModelEnvironmentBinding(
         environmentData, assetRegistry, registry, residency, renderResources);
@@ -2772,7 +2778,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_GT(metrics.materialResidentBytes, 0u);
 
     auto lowRoughnessOverrideResult = CreateRealModelMaterialOverride(
-        device, bridge, renderResources.materialBindGroupLayout, loadedMaterial,
+        device, gpuRuntime, renderResources.materialBindGroupLayout, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
         metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(), 0.08F,
         "real_model_low_roughness_material_ubo");
@@ -2780,7 +2786,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto lowRoughnessOverride = std::move(lowRoughnessOverrideResult).Unwrap();
 
     auto highRoughnessOverrideResult = CreateRealModelMaterialOverride(
-        device, bridge, renderResources.materialBindGroupLayout, loadedMaterial,
+        device, gpuRuntime, renderResources.materialBindGroupLayout, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
         metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(), 1.0F,
         "real_model_high_roughness_material_ubo");
@@ -2872,20 +2878,20 @@ auto RunRealModelE2EIntegration() -> int {
     auto& platform = *gpuSetup.context.platform;
     auto& window = *gpuSetup.context.window;
     auto& device = *gpuSetup.context.device;
-    auto& bridge = *gpuSetup.context.bridge;
+    auto& gpuRuntime = *gpuSetup.context.gpuRuntime;
 
-    TestRenderImportedModel(platform, window, device, bridge, modelPath);
+    TestRenderImportedModel(platform, window, device, gpuRuntime, modelPath);
     if (::testing::Test::HasFailure()) {
         std::printf("[FAIL] Real model E2E helper reported a test failure.\n");
         device.WaitIdle();
-        gpuSetup.context.bridge.reset();
+        gpuSetup.context.gpuRuntime.reset();
         gpuSetup.context.device.reset();
         (void)duct::log::Shutdown();
         return 1;
     }
 
     device.WaitIdle();
-    gpuSetup.context.bridge.reset();
+    gpuSetup.context.gpuRuntime.reset();
     gpuSetup.context.device.reset();
 
     (void)duct::log::Shutdown();

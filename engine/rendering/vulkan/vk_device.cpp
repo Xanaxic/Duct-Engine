@@ -1523,6 +1523,26 @@ auto VulkanDevice::IsGpuProgressRetired(GpuProgressValue value) const noexcept -
     return value.value <= GetCompletedGpuProgress().value;
 }
 
+auto VulkanDevice::IssueCompletedGpuRetirementToken(GpuQueueClass queue, const char* /*debugName*/)
+    -> Result<GpuRetirementToken> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<GpuRetirementToken>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<GpuRetirementToken>::Err(ErrorCode::DeviceLost,
+                                               impl_->DeviceLostMessage("GpuRetirementToken"));
+    }
+
+    const auto progress = GpuProgressValue{++impl_->gpuProgressCounter_};
+    impl_->lastSubmittedGpuProgress_ = progress;
+    impl_->completedGpuProgress_ = progress;
+    return Result<GpuRetirementToken>::Ok(GpuRetirementToken{
+        .queue = queue,
+        .progress = progress,
+        .frameSerial = impl_->frameSerial_,
+    });
+}
+
 auto VulkanDevice::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
     RhiResourceLeakReport report;
     if (!impl_) {

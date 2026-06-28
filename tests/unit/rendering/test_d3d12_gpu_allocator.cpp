@@ -53,6 +53,9 @@ TEST(D3D12GpuAllocator, BackingBlockMetadataPreservesRf10AllocationContract) {
     const RhiBackingBlockDesc desc{
         .size = 4096,
         .alignment = 256,
+        .requiredResourceSize = 4096,
+        .requiredResourceAlignment = 256,
+        .memoryTypeBits = 0x1,
         .domain = GpuMemoryDomain::DeviceLocalHostVisible,
         .allowedResourceKinds = RhiPlacedResourceKind::Buffer | RhiPlacedResourceKind::Texture,
         .mappingCoherency = GpuMappingCoherency::PersistentMapped,
@@ -95,6 +98,9 @@ TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
     const RhiBackingBlockDesc desc{
         .size = 4096,
         .alignment = 256,
+        .requiredResourceSize = 4096,
+        .requiredResourceAlignment = 256,
+        .memoryTypeBits = 0x1,
         .domain = GpuMemoryDomain::DeviceLocal,
         .allowedResourceKinds = RhiPlacedResourceKind::Buffer,
         .mappingCoherency = GpuMappingCoherency::NonMappable,

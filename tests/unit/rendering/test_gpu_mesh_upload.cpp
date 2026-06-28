@@ -2,7 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -32,6 +32,13 @@ using duct::rhi::BufferInfo;
 using duct::rhi::BufferUsage;
 using duct::rhi::MemoryUsage;
 using duct::tests::rendering::MockDevice;
+
+[[nodiscard]] auto CreateRuntime(MockDevice& device) -> duct::gpu_runtime::GpuRuntime {
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    return std::move(runtimeResult).Unwrap();
+}
 
 [[nodiscard]] auto MakeTriangleMesh() -> MeshResource {
     return MeshResource(
@@ -129,12 +136,10 @@ TEST(GpuMeshUpload, ValidateMeshEmptySubmeshesOk) {
 
 TEST(GpuMeshUpload, UploadSuccess) {
     MockDevice device;
-    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    ASSERT_TRUE(bridgeResult.IsOk());
-    auto bridge = std::move(bridgeResult).Unwrap();
+    auto runtime = CreateRuntime(device);
 
     auto mesh = MakeTriangleMesh();
-    auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, mesh);
+    auto result = duct::gpu_upload::UploadMeshBuffers(runtime, mesh);
     ASSERT_TRUE(result.IsOk());
     auto buffers = std::move(result).Unwrap();
 
@@ -161,8 +166,8 @@ TEST(GpuMeshUpload, UploadSuccess) {
 
 TEST(GpuMeshUpload, UploadVertexBufferUsage) {
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, MakeTriangleMesh());
+    auto runtime = CreateRuntime(device);
+    auto result = duct::gpu_upload::UploadMeshBuffers(runtime, MakeTriangleMesh());
     ASSERT_TRUE(result.IsOk());
     auto buffers = std::move(result).Unwrap();
     auto vbUsage = device.GetMockBuffer(buffers.vertexBuffer).desc.usage;
@@ -173,8 +178,8 @@ TEST(GpuMeshUpload, UploadVertexBufferUsage) {
 
 TEST(GpuMeshUpload, UploadIndexBufferUsage) {
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, MakeTriangleMesh());
+    auto runtime = CreateRuntime(device);
+    auto result = duct::gpu_upload::UploadMeshBuffers(runtime, MakeTriangleMesh());
     ASSERT_TRUE(result.IsOk());
     auto buffers = std::move(result).Unwrap();
     auto ibUsage = device.GetMockBuffer(buffers.indexBuffer).desc.usage;
@@ -185,18 +190,18 @@ TEST(GpuMeshUpload, UploadIndexBufferUsage) {
 
 TEST(GpuMeshUpload, UploadIndexBufferCreateFailureRollback) {
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    auto runtime = CreateRuntime(device);
     device.SetFailCreateOnCall(2);
-    auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, MakeTriangleMesh());
+    auto result = duct::gpu_upload::UploadMeshBuffers(runtime, MakeTriangleMesh());
     EXPECT_TRUE(result.IsErr());
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(1, 1)).destroyed);
 }
 
 TEST(GpuMeshUpload, UploadVertexUploadFailureRollback) {
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    auto runtime = CreateRuntime(device);
     device.SetFailWriteOnCall(1);
-    auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, MakeTriangleMesh());
+    auto result = duct::gpu_upload::UploadMeshBuffers(runtime, MakeTriangleMesh());
     EXPECT_TRUE(result.IsErr() && result.GetError() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(1, 1)).destroyed);
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(2, 1)).destroyed);
@@ -204,9 +209,9 @@ TEST(GpuMeshUpload, UploadVertexUploadFailureRollback) {
 
 TEST(GpuMeshUpload, UploadIndexUploadFailureRollback) {
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    auto runtime = CreateRuntime(device);
     device.SetFailWriteOnCall(2);
-    auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, MakeTriangleMesh());
+    auto result = duct::gpu_upload::UploadMeshBuffers(runtime, MakeTriangleMesh());
     EXPECT_TRUE(result.IsErr() && result.GetError() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(1, 1)).destroyed);
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(2, 1)).destroyed);
@@ -214,9 +219,9 @@ TEST(GpuMeshUpload, UploadIndexUploadFailureRollback) {
 
 TEST(GpuMeshUpload, UploadEmptySubmeshesSynthesizesFullRange) {
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    auto runtime = CreateRuntime(device);
     auto mesh = MakeTriangleMesh();
-    auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, mesh);
+    auto result = duct::gpu_upload::UploadMeshBuffers(runtime, mesh);
     ASSERT_TRUE(result.IsOk());
     auto buffers = std::move(result).Unwrap();
     EXPECT_TRUE(buffers.subMeshes.size() == 1);
@@ -259,18 +264,19 @@ TEST(GpuMeshUpload, GpuMeshBuffersMoveAssignDeleted) {
 
 TEST(GpuMeshUpload, DestroyMeshBuffersResets) {
     MockDevice device;
+    auto runtime = CreateRuntime(device);
 
     BufferDesc vbDesc{};
     vbDesc.size = static_cast<std::uint64_t>(48) * 3;
     vbDesc.usage = BufferUsage::Vertex | BufferUsage::Storage | BufferUsage::TransferDst;
     vbDesc.memoryUsage = MemoryUsage::GpuOnly;
-    auto vb = std::move(device.CreateBuffer(vbDesc).Unwrap());
+    auto vb = std::move(runtime.CreateBuffer(vbDesc).Unwrap());
 
     BufferDesc ibDesc{};
     ibDesc.size = static_cast<std::uint64_t>(4) * 3;
     ibDesc.usage = BufferUsage::Index | BufferUsage::Storage | BufferUsage::TransferDst;
     ibDesc.memoryUsage = MemoryUsage::GpuOnly;
-    auto ib = std::move(device.CreateBuffer(ibDesc).Unwrap());
+    auto ib = std::move(runtime.CreateBuffer(ibDesc).Unwrap());
 
     duct::gpu_upload::GpuMeshBuffers buffers{};
     buffers.vertexBuffer = vb;
@@ -278,7 +284,7 @@ TEST(GpuMeshUpload, DestroyMeshBuffersResets) {
     buffers.vertexCount = 3;
     buffers.indexCount = 3;
 
-    duct::gpu_upload::DestroyMeshBuffers(device, buffers);
+    duct::gpu_upload::DestroyMeshBuffers(runtime, buffers);
 
     EXPECT_TRUE(!buffers.vertexBuffer.IsValid());
     EXPECT_TRUE(!buffers.indexBuffer.IsValid());

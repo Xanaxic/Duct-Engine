@@ -1,6 +1,7 @@
 #include "tonemap_pass.h"
 
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -106,15 +107,23 @@ namespace {
                      }));
 }
 
+[[nodiscard]] auto HasTonemapPassResources(const TonemapPassResources& resources) noexcept -> bool {
+    return resources.vertexShader.IsValid() || resources.fragmentShader.IsValid() ||
+           resources.bindGroupLayout.IsValid() || resources.bindGroup.IsValid() ||
+           resources.sceneColorSampler.IsValid() || resources.pipelineLayout.IsValid() ||
+           resources.pipeline.IsValid();
+}
+
 } // namespace
 
-auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateDesc& desc)
+auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapPassCreateDesc& desc)
     -> Result<TonemapPassResources> {
     if (desc.outputFormat == rhi::Format::Undefined) {
         return Result<TonemapPassResources>::Err(
             ErrorCode::InvalidData, "CreateTonemapPassResources: output format is undefined");
     }
 
+    auto& device = runtime.GetDevice();
     TonemapPassResources resources;
     resources.outputFormat = desc.outputFormat;
 
@@ -129,9 +138,21 @@ auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateD
     }
     resources.vertexShader = vertexShader.Unwrap();
 
-    auto fail = [&device, &resources](ErrorCode error,
-                                      std::string message) -> Result<TonemapPassResources> {
-        DestroyTonemapPassResources(device, resources);
+    auto fail = [&runtime, &device, &resources](
+                    ErrorCode error, std::string message) -> Result<TonemapPassResources> {
+        auto token = device.IssueCompletedGpuRetirementToken(
+            rhi::GpuQueueClass::Graphics, "tonemap_resource_create_failure");
+        if (token.IsErr()) {
+            return Result<TonemapPassResources>::Err(
+                token.GetError(), message + "; cleanup retirement token failed: " +
+                                      std::string(token.GetMessage()));
+        }
+        auto cleanup = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
+        if (cleanup.IsErr()) {
+            return Result<TonemapPassResources>::Err(
+                cleanup.GetError(),
+                message + "; cleanup failed: " + std::string(cleanup.GetMessage()));
+        }
         return Result<TonemapPassResources>::Err(error, std::move(message));
     };
 
@@ -159,7 +180,12 @@ auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateD
     }
     resources.bindGroupLayout = bindGroupLayout.Unwrap();
 
-    auto bindGroup = device.AllocateBindGroup(resources.bindGroupLayout);
+    auto bindGroup = runtime.AllocateBindGroup(gpu_runtime::RuntimeBindGroupDesc{
+        .layout = resources.bindGroupLayout,
+        .scope = gpu_runtime::DescriptorScope::Global,
+        .kind = gpu_runtime::DescriptorKind::SampledTexture,
+        .debugName = "tonemap_bind_group",
+    });
     if (bindGroup.IsErr()) {
         return fail(bindGroup.GetError(), std::string(bindGroup.GetMessage()));
     }
@@ -172,7 +198,7 @@ auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateD
     samplerDesc.addressV = rhi::AddressMode::ClampToEdge;
     samplerDesc.addressW = rhi::AddressMode::ClampToEdge;
     samplerDesc.debugName = "tonemap_scene_color_sampler";
-    auto sampler = device.CreateSampler(samplerDesc);
+    auto sampler = runtime.AcquireSampler(samplerDesc);
     if (sampler.IsErr()) {
         return fail(sampler.GetError(), std::string(sampler.GetMessage()));
     }
@@ -211,7 +237,7 @@ auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateD
     return Result<TonemapPassResources>::Ok(resources);
 }
 
-auto BindTonemapPassInput(rhi::RHIDevice& device, TonemapPassResources& resources,
+auto BindTonemapPassInput(gpu_runtime::GpuRuntime& runtime, TonemapPassResources& resources,
                           rhi::TextureHandle sceneColor) -> Result<void> {
     if (!sceneColor.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -237,7 +263,7 @@ auto BindTonemapPassInput(rhi::RHIDevice& device, TonemapPassResources& resource
                 },
         },
     }};
-    auto updateResult = device.UpdateBindGroup(writes);
+    auto updateResult = runtime.UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
         return updateResult;
     }
@@ -245,7 +271,26 @@ auto BindTonemapPassInput(rhi::RHIDevice& device, TonemapPassResources& resource
     return Result<void>::Ok();
 }
 
-void DestroyTonemapPassResources(rhi::RHIDevice& device, TonemapPassResources& resources) noexcept {
+auto DestroyTonemapPassResources(gpu_runtime::GpuRuntime& runtime,
+                                 TonemapPassResources& resources,
+                                 rhi::GpuRetirementToken completedToken) -> Result<void> {
+    if (!HasTonemapPassResources(resources)) {
+        resources.outputFormat = rhi::Format::Undefined;
+        return Result<void>::Ok();
+    }
+    if (!completedToken.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DestroyTonemapPassResources: completed retirement token must be valid");
+    }
+
+    auto& device = runtime.GetDevice();
+    if (!device.IsGpuProgressRetired(completedToken.progress)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DestroyTonemapPassResources: retirement token must already be completed");
+    }
+
     if (resources.pipeline.IsValid()) {
         device.DestroyGraphicsPipeline(resources.pipeline);
         resources.pipeline.Reset();
@@ -254,15 +299,22 @@ void DestroyTonemapPassResources(rhi::RHIDevice& device, TonemapPassResources& r
         device.DestroyPipelineLayout(resources.pipelineLayout);
         resources.pipelineLayout.Reset();
     }
-    if (resources.sceneColorSampler.IsValid()) {
-        device.DestroySampler(resources.sceneColorSampler);
-        resources.sceneColorSampler.Reset();
-    }
     resources.boundSceneColor.Reset();
     if (resources.bindGroup.IsValid()) {
-        device.FreeBindGroup(resources.bindGroup);
+        auto retired = runtime.RetireBindGroup(resources.bindGroup, completedToken);
+        if (retired.IsErr()) {
+            return retired;
+        }
         resources.bindGroup.Reset();
     }
+    if (resources.sceneColorSampler.IsValid()) {
+        auto released = runtime.ReleaseSampler(resources.sceneColorSampler, completedToken);
+        if (released.IsErr()) {
+            return released;
+        }
+        resources.sceneColorSampler.Reset();
+    }
+    runtime.CollectRetired();
     if (resources.bindGroupLayout.IsValid()) {
         device.DestroyBindGroupLayout(resources.bindGroupLayout);
         resources.bindGroupLayout.Reset();
@@ -276,6 +328,7 @@ void DestroyTonemapPassResources(rhi::RHIDevice& device, TonemapPassResources& r
         resources.vertexShader.Reset();
     }
     resources.outputFormat = rhi::Format::Undefined;
+    return Result<void>::Ok();
 }
 
 auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resources,

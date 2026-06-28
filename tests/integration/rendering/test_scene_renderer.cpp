@@ -66,7 +66,7 @@ constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
     return duct::render_runtime::RenderRuntimeContext{
         .window = context.window,
         .rhiDevice = context.rhiDevice,
-        .gpuBridge = context.gpuBridge,
+        .gpuRuntime = context.gpuRuntime,
         .vfs = context.vfs,
         .assetRegistry = context.assetRegistry,
         .resourceRegistry = context.resourceRegistry,
@@ -552,7 +552,7 @@ auto RunSceneRendererIntegration() -> int {
     auto& platform = *gpuSetup.context.platform;
     auto& window = *gpuSetup.context.window;
     auto& device = gpuSetup.context.device;
-    auto& bridge = gpuSetup.context.bridge;
+    auto& gpuRuntime = gpuSetup.context.gpuRuntime;
 
     duct::io::VFS vfs;
     duct::resource::AssetRegistry assetRegistry;
@@ -586,7 +586,7 @@ auto RunSceneRendererIntegration() -> int {
         .sceneWorld = &sceneWorld,
         .computeWorldTransforms = &computeTransforms,
         .cameraSystem = &cameraSystem,
-        .gpuBridge = bridge.get(),
+        .gpuRuntime = gpuRuntime.get(),
         .jobSystem = &jobSystem,
     };
 
@@ -842,7 +842,7 @@ auto RunSceneRendererIntegration() -> int {
         if (retired.IsErr()) {
             PrintResultError("MarkSubmittedTestRuntimeFrameGpuRetired", retired);
             scenePath.reset();
-            bridge.reset();
+            gpuRuntime.reset();
             device.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -851,7 +851,7 @@ auto RunSceneRendererIntegration() -> int {
     runtimeContext = ToRenderRuntimeContext(context);
     scenePath->Shutdown();
     scenePath.reset();
-    bridge.reset();
+    gpuRuntime.reset();
     device.reset();
 
     auto jobShutdownResult = jobSystem.Shutdown();

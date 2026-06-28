@@ -6,7 +6,7 @@
 #include "engine/core/io/vfs.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
@@ -60,9 +60,10 @@ TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineC
     duct::camera::CameraSystem cameraSystem(world);
     duct::jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
-    auto bridge = duct::gpu::GPUResourceBridge::Create(device);
-    ASSERT_TRUE(bridge.IsOk());
-    auto gpuBridge = std::move(bridge).Unwrap();
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
     auto library = std::move(shaderLibrary).Unwrap();
@@ -70,7 +71,7 @@ TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineC
     duct::render_pipeline_forward::ForwardSceneRuntimeContext runtime{
         .window = TestWindow(),
         .rhiDevice = &device,
-        .gpuBridge = gpuBridge.get(),
+        .gpuRuntime = &gpuRuntime,
         .vfs = &vfs,
         .assetRegistry = &assets,
         .resourceRegistry = &resources,

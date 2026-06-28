@@ -10,9 +10,9 @@ namespace duct::ecs {
 class World;
 } // namespace duct::ecs
 
-namespace duct::gpu {
-class GPUResourceBridge;
-} // namespace duct::gpu
+namespace duct::gpu_runtime {
+class GpuRuntime;
+} // namespace duct::gpu_runtime
 
 namespace duct::io {
 class VFS;
@@ -71,7 +71,7 @@ struct EngineContext {
     scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     camera::CameraSystem* cameraSystem = nullptr;
 
-    gpu::GPUResourceBridge* gpuBridge = nullptr;
+    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
     jobs::JobSystem* jobSystem = nullptr;
 };
 

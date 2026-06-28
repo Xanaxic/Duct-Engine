@@ -21,9 +21,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace duct::gpu {
-class GPUResourceBridge;
-} // namespace duct::gpu
+namespace duct::gpu_runtime {
+class GpuRuntime;
+} // namespace duct::gpu_runtime
 
 namespace duct::resource {
 class EnvironmentResource;
@@ -275,7 +275,7 @@ enum class RenderResidencyDestroyKind : std::uint8_t {
 
 class RenderResidencyManager {
   public:
-    RenderResidencyManager(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
+    RenderResidencyManager(rhi::RHIDevice& device, gpu_runtime::GpuRuntime& gpuRuntime,
                            rhi::BindGroupLayoutHandle materialBindGroupLayout,
                            rhi::BindGroupLayoutHandle environmentBindGroupLayout);
     ~RenderResidencyManager();
@@ -400,7 +400,7 @@ class RenderResidencyManager {
     [[nodiscard]] auto DeviceAvailable() const noexcept -> bool;
 
     rhi::RHIDevice* device_ = nullptr;
-    gpu::GPUResourceBridge* bridge_ = nullptr;
+    gpu_runtime::GpuRuntime* gpuRuntime_ = nullptr;
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
     std::uint32_t nextTextureHandleIndex_ = 1;

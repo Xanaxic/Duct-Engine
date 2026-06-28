@@ -22,7 +22,7 @@
 # That cost only pays off when enough TUs in the target reuse it. Per-library net
 # benefit (saved compile time minus PCH build cost) is strongly positive for
 # multi-TU libraries (duct_core +27.8s, duct_rhi_vulkan +10.9s, duct_scene +6.2s)
-# but NEGATIVE for tiny 1-2 TU libraries (duct_frame_graph -2.6s, duct_gpu_bridge
+# but NEGATIVE for tiny 1-2 TU libraries (duct_frame_graph -2.6s, duct_gpu_runtime
 # -2.4s, duct_rhi -2.0s) where the lone TU must wait on a PCH it barely amortizes.
 # So we apply the PCH only to targets with at least DUCT_PCH_MIN_TU source files.
 # This both recovers the wasted PCH-build time AND shortens the critical path,

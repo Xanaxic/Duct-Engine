@@ -8,8 +8,8 @@ auto ValidateRenderDeviceContext(const EngineContext& context) -> Result<void> {
     if (!context.rhiDevice) {
         return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing RHIDevice");
     }
-    if (!context.gpuBridge) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing GPU bridge");
+    if (!context.gpuRuntime) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing GpuRuntime");
     }
     return Result<void>::Ok();
 }

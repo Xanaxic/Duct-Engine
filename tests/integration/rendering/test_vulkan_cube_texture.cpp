@@ -1,11 +1,11 @@
 // Integration test: Vulkan creates a cube texture and uploads every face/mip through
-// GPUResourceBridge. Environment absence skips; selected-adapter/device/resource/upload failures
+// GpuRuntime. Environment absence skips; selected-adapter/device/resource/upload failures
 // are engine failures.
 
 #include "engine/core/log/log.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
@@ -121,9 +121,10 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
     const duct::rhi::TextureHandle cubeTexture = textureResult.Unwrap();
 
-    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
-    ASSERT_TRUE(bridgeResult.IsOk()) << bridgeResult.GetMessage();
-    auto bridge = std::move(bridgeResult).Unwrap();
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = device.get()});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
 
     bool uploadOk = true;
     std::string uploadError;
@@ -135,7 +136,7 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
             const std::byte fill{static_cast<unsigned char>(0x20u + face * 4u + mip)};
             std::fill(mipPixels.begin(), mipPixels.end(), fill);
 
-            duct::gpu::TextureUploadRequest upload{};
+            duct::gpu_runtime::GpuTextureUploadRequest upload{};
             upload.dst = cubeTexture;
             upload.mipLevel = mip;
             upload.arrayLayer = face;
@@ -145,11 +146,18 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
             upload.format = duct::rhi::Format::R16G16B16A16_SFloat;
             upload.data = std::span<const std::byte>(mipPixels);
 
-            auto uploadResult = bridge->UploadTexture2D(upload);
+            auto uploadResult = gpuRuntime.UploadTexture2D(upload);
             if (uploadResult.IsErr()) {
                 uploadOk = false;
                 uploadError.assign(uploadResult.GetMessage().begin(),
                                    uploadResult.GetMessage().end());
+                break;
+            }
+            auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
+            if (consumeResult.IsErr()) {
+                uploadOk = false;
+                uploadError.assign(consumeResult.GetMessage().begin(),
+                                   consumeResult.GetMessage().end());
                 break;
             }
         }

@@ -10,7 +10,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -108,7 +108,7 @@ struct ActiveFrameGuard {
     bool active = true;
 };
 
-auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
+auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
                            const char* debugName, std::span<const std::byte> pixels)
     -> duct::Result<UploadedTexture> {
     constexpr std::uint32_t kWidth = 2;
@@ -129,17 +129,23 @@ auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     }
     const duct::rhi::TextureHandle texture = textureResult.Unwrap();
 
-    duct::gpu::TextureUploadRequest upload{};
+    duct::gpu_runtime::GpuTextureUploadRequest upload{};
     upload.dst = texture;
     upload.width = kWidth;
     upload.height = kHeight;
     upload.format = duct::rhi::Format::R8G8B8A8_UNorm;
     upload.data = pixels;
-    auto uploadResult = bridge.UploadTexture2D(upload);
+    auto uploadResult = gpuRuntime.UploadTexture2D(upload);
     if (uploadResult.IsErr()) {
         device.DestroyTexture(texture);
         return duct::Result<UploadedTexture>::Err(uploadResult.GetError(),
                                                   std::string(uploadResult.GetMessage()));
+    }
+    auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
+    if (consumeResult.IsErr()) {
+        device.DestroyTexture(texture);
+        return duct::Result<UploadedTexture>::Err(consumeResult.GetError(),
+                                                  std::string(consumeResult.GetMessage()));
     }
 
     duct::rhi::SamplerDesc samplerDesc{};
@@ -188,7 +194,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
 
     auto& device = *setup.context.device;
     auto& window = *setup.context.window;
-    auto& bridge = *setup.context.bridge;
+    auto& gpuRuntime = *setup.context.gpuRuntime;
 
     auto swapchainResult = device.GetSwapchain();
     ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetMessage();
@@ -237,13 +243,15 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
         std::byte{32},  std::byte{32},  std::byte{32},  std::byte{255},
     };
 
-    auto textureAResult = CreateUploadedTexture(device, bridge, "ImguiGpuSmokeTextureA", kTextureA);
+    auto textureAResult =
+        CreateUploadedTexture(device, gpuRuntime, "ImguiGpuSmokeTextureA", kTextureA);
     if (textureAResult.IsErr()) {
         FAIL() << textureAResult.GetMessage();
     }
     textureA.uploaded = textureAResult.Unwrap();
 
-    auto textureBResult = CreateUploadedTexture(device, bridge, "ImguiGpuSmokeTextureB", kTextureB);
+    auto textureBResult =
+        CreateUploadedTexture(device, gpuRuntime, "ImguiGpuSmokeTextureB", kTextureB);
     if (textureBResult.IsErr()) {
         FAIL() << textureBResult.GetMessage();
     }

@@ -1,4 +1,5 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/postprocess/postprocess_types.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
@@ -7,6 +8,7 @@
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <span>
+#include <utility>
 
 namespace {
 
@@ -188,6 +190,23 @@ class RecordingCommandList final : public RHICommandList {
     };
 }
 
+[[nodiscard]] auto CreateTestGpuRuntime(MockDevice& device)
+    -> duct::Result<duct::gpu_runtime::GpuRuntime> {
+    return duct::gpu_runtime::GpuRuntime::Create(duct::gpu_runtime::GpuRuntimeCreateDesc{
+        .device = &device,
+        .debugName = "postprocess_test_gpu_runtime",
+    });
+}
+
+void DestroyResourcesForTest(duct::gpu_runtime::GpuRuntime& runtime,
+                             TonemapPassResources& resources) {
+    auto token = runtime.GetDevice().IssueCompletedGpuRetirementToken(
+        duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
+    ASSERT_TRUE(token.IsOk()) << token.GetMessage();
+    auto destroy = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
+    EXPECT_TRUE(destroy.IsOk()) << destroy.GetMessage();
+}
+
 TEST(Postprocess, ValidDescAddsPass) {
     FrameGraph graph;
     auto resources = MakeResources();
@@ -241,6 +260,9 @@ TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
 
 TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
     const std::array<std::byte, 4> shaderBytes{};
@@ -248,12 +270,12 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     createDesc.vertexShaderSpirv = shaderBytes;
     createDesc.fragmentShaderSpirv = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
-    auto resourceResult = CreateTonemapPassResources(device, createDesc);
+    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
     desc.exposure = 0.5F;
-    auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
+    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
     auto addResult = AddTonemapPass(graph, resources, desc);
@@ -284,7 +306,7 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     EXPECT_TRUE(commandList.lastVertexCount == 3);
     EXPECT_TRUE(commandList.lastInstanceCount == 1);
 
-    DestroyTonemapPassResources(device, resources);
+    DestroyResourcesForTest(runtime, resources);
 }
 
 TEST(Postprocess, InvalidHdrTextureFails) {
@@ -438,13 +460,16 @@ TEST(Postprocess, TonemapPassDescDefaults) {
 
 TEST(Postprocess, CreateAndDestroyResources) {
     MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
     const std::array<std::byte, 4> shaderBytes{};
     TonemapPassCreateDesc createDesc;
     createDesc.vertexShaderSpirv = shaderBytes;
     createDesc.fragmentShaderSpirv = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
 
-    auto createResult = CreateTonemapPassResources(device, createDesc);
+    auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsOk());
     auto resources = createResult.Unwrap();
     EXPECT_TRUE(resources.pipeline.IsValid());
@@ -458,7 +483,7 @@ TEST(Postprocess, CreateAndDestroyResources) {
 
     const auto bindGroupIndex = resources.bindGroup.index;
     const auto samplerIndex = resources.sceneColorSampler.index;
-    DestroyTonemapPassResources(device, resources);
+    DestroyResourcesForTest(runtime, resources);
     EXPECT_TRUE(!resources.pipeline.IsValid());
     EXPECT_TRUE(!resources.pipelineLayout.IsValid());
     EXPECT_TRUE(!resources.bindGroup.IsValid());
@@ -471,39 +496,48 @@ TEST(Postprocess, CreateAndDestroyResources) {
 
 TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
     MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
     const std::array<std::byte, 4> shaderBytes{};
     TonemapPassCreateDesc createDesc;
     createDesc.vertexShaderSpirv = shaderBytes;
     createDesc.fragmentShaderSpirv = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
 
-    auto createResult = CreateTonemapPassResources(device, createDesc);
+    auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsOk());
     auto resources = createResult.Unwrap();
     const TextureHandle texture = CreateMockSampledTexture(device);
 
-    auto firstBind = BindTonemapPassInput(device, resources, texture);
+    auto firstBind = BindTonemapPassInput(runtime, resources, texture);
     EXPECT_TRUE(firstBind.IsOk());
     EXPECT_TRUE(resources.boundSceneColor == texture);
     EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
 
-    auto secondBind = BindTonemapPassInput(device, resources, texture);
+    auto secondBind = BindTonemapPassInput(runtime, resources, texture);
     EXPECT_TRUE(secondBind.IsOk());
     EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
 
-    DestroyTonemapPassResources(device, resources);
+    DestroyResourcesForTest(runtime, resources);
 }
 
 TEST(Postprocess, CreateResourcesRejectsUndefinedOutputFormat) {
     MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
     TonemapPassCreateDesc createDesc;
-    auto createResult = CreateTonemapPassResources(device, createDesc);
+    auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
     EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
     const std::array<std::byte, 4> shaderBytes{};
@@ -511,12 +545,12 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     createDesc.vertexShaderSpirv = shaderBytes;
     createDesc.fragmentShaderSpirv = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
-    auto resourceResult = CreateTonemapPassResources(device, createDesc);
+    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
     desc.ldrOutput.texture = TextureHandle{77, 1};
-    auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
+    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
     auto addResult = AddTonemapPass(graph, resources, desc);
@@ -532,11 +566,14 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.finalState ==
                 ResourceState::ShaderRead);
 
-    DestroyTonemapPassResources(device, resources);
+    DestroyResourcesForTest(runtime, resources);
 }
 
 TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
     MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
     const std::array<std::byte, 4> shaderBytes{};
@@ -544,11 +581,11 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
     createDesc.vertexShaderSpirv = shaderBytes;
     createDesc.fragmentShaderSpirv = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
-    auto resourceResult = CreateTonemapPassResources(device, createDesc);
+    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
-    auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
+    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
     auto addResult = AddTonemapPass(graph, resources, desc);
@@ -562,7 +599,7 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
     EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.finalState ==
                 ResourceState::Present);
 
-    DestroyTonemapPassResources(device, resources);
+    DestroyResourcesForTest(runtime, resources);
 }
 
 // Rendering-scope cleanup: after BeginRendering succeeds, a mid-pass failure
@@ -574,6 +611,9 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
 // scene renderer integration tests.
 TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
     const std::array<std::byte, 4> shaderBytes{};
@@ -581,11 +621,11 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     createDesc.vertexShaderSpirv = shaderBytes;
     createDesc.fragmentShaderSpirv = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
-    auto resourceResult = CreateTonemapPassResources(device, createDesc);
+    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
-    auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
+    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
     commandList.failSetPipeline = true;
@@ -601,11 +641,14 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     EXPECT_TRUE(commandList.beginRenderingCount == 1);
     EXPECT_TRUE(commandList.endRenderingCount == 1);
 
-    DestroyTonemapPassResources(device, resources);
+    DestroyResourcesForTest(runtime, resources);
 }
 
 TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
     const std::array<std::byte, 4> shaderBytes{};
@@ -613,11 +656,11 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     createDesc.vertexShaderSpirv = shaderBytes;
     createDesc.fragmentShaderSpirv = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
-    auto resourceResult = CreateTonemapPassResources(device, createDesc);
+    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
-    auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
+    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
     // Fail at the last recorded command in the pass: every prior command
@@ -633,7 +676,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     EXPECT_TRUE(commandList.beginRenderingCount == 1);
     EXPECT_TRUE(commandList.endRenderingCount == 1);
 
-    DestroyTonemapPassResources(device, resources);
+    DestroyResourcesForTest(runtime, resources);
 }
 
 } // namespace

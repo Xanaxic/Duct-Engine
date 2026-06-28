@@ -165,7 +165,7 @@ duct_add_gtest(duct_test_forward_pipeline
         duct_render_core
         duct_render_pipeline_forward
         duct_shader_system
-        duct_gpu_bridge
+        duct_gpu_runtime
         duct_resource
         duct_ecs
         duct_scene
@@ -250,7 +250,7 @@ duct_add_gtest(duct_test_render_runtime
         duct_render_pipeline_forward
         duct_render_runtime
         duct_shader_system
-        duct_gpu_bridge
+        duct_gpu_runtime
         duct_resource
         duct_ecs
         duct_scene
@@ -271,24 +271,6 @@ duct_add_gtest(duct_test_rhi_shader_pipeline
     LABELS unit
 )
 
-duct_add_gtest(duct_test_gpu_bridge_types
-    SOURCES test_gpu_bridge_types.cpp
-    LIBS
-        duct_core
-        duct_rhi
-        duct_gpu_bridge
-    LABELS unit
-)
-
-duct_add_gtest(duct_test_gpu_bridge_upload_validation
-    SOURCES test_gpu_bridge_upload_validation.cpp
-    LIBS
-        duct_core
-        duct_rhi
-        duct_gpu_bridge
-    LABELS unit
-)
-
 duct_add_gtest(duct_test_mock_rhi_texture_copy
     SOURCES test_mock_rhi_texture_copy.cpp
     LIBS
@@ -303,7 +285,7 @@ duct_add_gtest(duct_test_gpu_mesh_upload
         duct_core
         duct_resource
         duct_rhi
-        duct_gpu_bridge
+        duct_gpu_runtime
         duct_gpu_upload
     LABELS unit
 )
@@ -383,7 +365,7 @@ duct_add_gtest(duct_test_scene_renderer_unit
         duct_core
         duct_resource
         duct_rhi
-        duct_gpu_bridge
+        duct_gpu_runtime
         duct_render_residency
         duct_ecs
         duct_scene
@@ -420,7 +402,7 @@ duct_add_gtest(duct_test_scene_renderer_visibility
         duct_core
         duct_resource
         duct_rhi
-        duct_gpu_bridge
+        duct_gpu_runtime
         duct_render_residency
         duct_ecs
         duct_scene
@@ -471,7 +453,7 @@ duct_add_gtest(duct_test_render_residency_unit
         duct_core
         duct_resource
         duct_rhi
-        duct_gpu_bridge
+        duct_gpu_runtime
         duct_gpu_upload
         duct_render_assets
         duct_render_residency

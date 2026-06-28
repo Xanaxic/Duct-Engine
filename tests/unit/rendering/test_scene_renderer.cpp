@@ -6,7 +6,7 @@
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/mat4.h"
 #include "engine/ecs/world.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -64,7 +64,14 @@ struct MaterialUniformsForTest {
 static_assert(sizeof(MaterialUniformsForTest) == 48);
 static_assert(alignof(MaterialUniformsForTest) == 16);
 
-[[nodiscard]] auto CreateResidency(MockDevice& device, duct::gpu::GPUResourceBridge& bridge)
+[[nodiscard]] auto CreateRuntime(MockDevice& device) -> duct::gpu_runtime::GpuRuntime {
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    return std::move(runtimeResult).Unwrap();
+}
+
+[[nodiscard]] auto CreateResidency(MockDevice& device, duct::gpu_runtime::GpuRuntime& runtime)
     -> std::unique_ptr<duct::render_residency::RenderResidencyManager> {
     device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
     auto materialLayout = CreateMockMaterialBindGroupLayout(device);
@@ -72,7 +79,7 @@ static_assert(alignof(MaterialUniformsForTest) == 16);
         duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
     EXPECT_TRUE(environmentLayout.IsOk());
     return std::make_unique<duct::render_residency::RenderResidencyManager>(
-        device, bridge, materialLayout, environmentLayout.Unwrap());
+        device, runtime, materialLayout, environmentLayout.Unwrap());
 }
 
 // ===========================================================================
@@ -241,10 +248,10 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     (void)world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    // Mock device + bridge + cache
+    // Mock device + runtime + cache
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -315,8 +322,8 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -367,8 +374,8 @@ TEST(SceneRenderer, EntityMissingLocalToWorldNotIterated) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -414,8 +421,8 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -476,8 +483,8 @@ TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -538,8 +545,8 @@ TEST(SceneRenderer, MissingRenderViewDataNoRenderItems) {
     // Deliberately do NOT set RenderViewData singleton
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -597,8 +604,8 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -675,8 +682,8 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -737,8 +744,8 @@ TEST(SceneRenderer, MissingMaterialRefReturnsError) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -792,8 +799,8 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -845,8 +852,8 @@ TEST(SceneRenderer, FallbackTextureUploadFailureCountsHardGpuError) {
 
     MockDevice device;
     device.SetFailNextCreateTexture(true);
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -952,8 +959,8 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
@@ -981,8 +988,8 @@ TEST(SceneRenderer, SceneRendererFreshRenderItems) {
     duct::resource::AssetRegistry assets;
 
     MockDevice device;
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    auto residency = CreateResidency(device, *bridge);
+    auto runtime = CreateRuntime(device);
+    auto residency = CreateResidency(device, runtime);
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();

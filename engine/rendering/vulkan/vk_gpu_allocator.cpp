@@ -510,7 +510,7 @@ auto VulkanGpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     VkMemoryRequirements requirements{};
     requirements.size = desc.size;
     requirements.alignment = desc.alignment;
-    requirements.memoryTypeBits = UINT32_MAX;
+    requirements.memoryTypeBits = desc.memoryTypeBits;
 
     return Allocate(requirements,
                     VulkanGpuAllocationCreateInfo{

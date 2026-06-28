@@ -20,7 +20,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/timer.h"
 #include "engine/platform/window.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
@@ -53,7 +53,7 @@ struct ApplicationRuntimeState {
     std::unique_ptr<scene::VelocityIntegrator> velocityIntegrator;
     std::unique_ptr<ecs::SimulationDomain> simulationDomain;
 
-    std::unique_ptr<gpu::GPUResourceBridge> gpuBridge;
+    std::unique_ptr<gpu_runtime::GpuRuntime> gpuRuntime;
 };
 
 struct Application::Impl final : IApplicationControl {

@@ -7,7 +7,7 @@
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
@@ -323,13 +323,16 @@ void TestAssetToFrameCpuE2E() {
 
     MockDevice device;
     device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
-    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
     auto materialLayout = CreateMockMaterialBindGroupLayout(device);
     auto environmentLayout =
         duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
     ASSERT_TRUE(environmentLayout.IsOk()) << environmentLayout.GetMessage();
     auto environmentLayoutHandle = environmentLayout.Unwrap();
-    duct::render_residency::RenderResidencyManager residency(device, *bridge, materialLayout,
+    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, materialLayout,
                                                              environmentLayoutHandle);
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, residency);
 

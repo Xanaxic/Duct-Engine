@@ -21,7 +21,7 @@
 #include "engine/ecs/world.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_config.h"
@@ -231,7 +231,7 @@ void RegisterDefaultMaterial(duct::resource::ResourceRegistry& registry,
 
 // ── Test C1: UploadFromLoadedMesh ──────────────────────────────────
 
-void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge) {
+void TestUploadFromLoadedMesh(duct::gpu_runtime::GpuRuntime& gpuRuntime) {
     std::printf("[TEST] C1: UploadFromLoadedMesh\n");
 
     auto mesh = MakeMeshWithSubmesh();
@@ -249,7 +249,7 @@ void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device, duct::gpu::GPUResour
     EXPECT_TRUE(validation.IsOk());
 
     // Upload.
-    auto uploadResult = duct::gpu_upload::UploadMeshBuffers(device, bridge, loadedMesh);
+    auto uploadResult = duct::gpu_upload::UploadMeshBuffers(gpuRuntime, loadedMesh);
     ASSERT_TRUE(uploadResult.IsOk());
     auto buffers = std::move(uploadResult).Unwrap();
 
@@ -261,7 +261,7 @@ void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device, duct::gpu::GPUResour
     EXPECT_TRUE(buffers.vertexCount == expectedVerts);
     EXPECT_TRUE(buffers.indexCount == expectedIndices);
 
-    duct::gpu_upload::DestroyMeshBuffers(device, buffers);
+    duct::gpu_upload::DestroyMeshBuffers(gpuRuntime, buffers);
 
     std::printf("[PASS] C1: UploadFromLoadedMesh\n");
 }
@@ -269,7 +269,7 @@ void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device, duct::gpu::GPUResour
 // ── Test C2: SceneRendererFromLoadedMesh ───────────────────────────
 
 void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
-                                     duct::gpu::GPUResourceBridge& bridge) {
+                                     duct::gpu_runtime::GpuRuntime& gpuRuntime) {
     std::printf("[TEST] C2: SceneRendererFromLoadedMesh\n");
 
     auto mesh = MakeMeshWithSubmesh();
@@ -378,7 +378,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
-    duct::render_residency::RenderResidencyManager residency(device, bridge, materialLayout,
+    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, materialLayout,
                                                              environmentLayout);
     duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry,
                                                       residency);
@@ -408,7 +408,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
 // ── Test C3: RenderItemMaterialSlot ────────────────────────────────
 
 void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
-                                duct::gpu::GPUResourceBridge& bridge) {
+                                duct::gpu_runtime::GpuRuntime& gpuRuntime) {
     std::printf("[TEST] C3: RenderItemMaterialSlot\n");
 
     auto mesh = MakeTwoSubMeshMesh();
@@ -516,7 +516,7 @@ void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
     ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
-    duct::render_residency::RenderResidencyManager residency(device, bridge, materialLayout,
+    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, materialLayout,
                                                              environmentLayout);
     duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry,
                                                       residency);
@@ -583,18 +583,18 @@ auto RunSceneRendererE2EIntegration() -> int {
     }
 
     auto& device = *gpuSetup.context.device;
-    auto& bridge = *gpuSetup.context.bridge;
-    std::printf("[INFO] GPU window, Vulkan RHI, and GPUResourceBridge created.\n");
+    auto& gpuRuntime = *gpuSetup.context.gpuRuntime;
+    std::printf("[INFO] GPU window, Vulkan RHI, and GpuRuntime created.\n");
 
     // ── Run tests ───────────────────────────────────────────────────
-    TestUploadFromLoadedMesh(device, bridge);
-    TestSceneRendererFromLoadedMesh(device, bridge);
-    TestRenderItemMaterialSlot(device, bridge);
+    TestUploadFromLoadedMesh(gpuRuntime);
+    TestSceneRendererFromLoadedMesh(device, gpuRuntime);
+    TestRenderItemMaterialSlot(device, gpuRuntime);
 
     if (::testing::Test::HasFailure()) {
         std::printf("[FAIL] Scene renderer E2E helper reported a test failure.\n");
         device.WaitIdle();
-        gpuSetup.context.bridge.reset();
+        gpuSetup.context.gpuRuntime.reset();
         gpuSetup.context.device.reset();
         (void)duct::log::Shutdown();
         return 1;
@@ -602,7 +602,7 @@ auto RunSceneRendererE2EIntegration() -> int {
 
     // ── Cleanup ─────────────────────────────────────────────────────
     device.WaitIdle();
-    gpuSetup.context.bridge.reset();
+    gpuSetup.context.gpuRuntime.reset();
     gpuSetup.context.device.reset();
     // Window and Platform destructors handle cleanup.
 

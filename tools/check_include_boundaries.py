@@ -8,7 +8,6 @@ Verifies that layer dependencies flow in the correct direction:
   engine/rendering/frame_graph -> (no Vulkan)
   engine/rendering/render_core -> (no application/editor/scene/backend implementation)
   engine/rendering/render_runtime -> (no application/editor/backend implementation)
-  engine/rendering/gpu_bridge  -> (no Vulkan, ECS, Resource, Scene)
   engine/rendering/gpu_runtime -> (core + RHI only; no backend/native allocator or higher layers)
   engine/rendering/render_residency -> (no backend/platform/application/scene/ECS)
   engine/ecs               -> (no rendering/platform/application/SDL/Vulkan/EnTT)
@@ -191,7 +190,7 @@ RULES: List[Rule] = [
     ),
     # render_core is the backend-neutral renderer contract layer. It may depend
     # on core, RHI, and FrameGraph, but not product/application, scene, upload,
-    # postprocess, or backend implementation modules.
+    # postprocess, runtime lifecycle owners, or backend implementation modules.
     (
         "engine/rendering/render_core/**",
         [
@@ -205,10 +204,10 @@ RULES: List[Rule] = [
             r'"engine/rendering/scene_renderer/',
             r'"engine/rendering/postprocess/',
             r'"engine/rendering/gpu_upload/',
-            r'"engine/rendering/gpu_bridge/',
+            r'"engine/rendering/gpu_runtime/',
             r'"engine/platform/',
         ],
-        "engine/rendering/render_core must stay backend-neutral and must not include application, editor-app, scene, scene_renderer, postprocess, gpu_upload, gpu_bridge, platform, Vulkan, or D3D12 headers",
+        "engine/rendering/render_core must stay backend-neutral and must not include application, editor-app, scene, scene_renderer, postprocess, gpu_upload, gpu_runtime, platform, Vulkan, or D3D12 headers",
     ),
     # render_runtime owns renderer-domain composition for migration/runtime paths,
     # but it must not depend upward on product adapters or backend internals.
@@ -223,22 +222,6 @@ RULES: List[Rule] = [
             r'"editor-app/',
         ],
         "engine/rendering/render_runtime must not include application, editor-app, Vulkan, or D3D12 headers",
-    ),
-    # gpu_bridge must stay on top of RHI, not Vulkan internals or higher-level systems
-    (
-        "engine/rendering/gpu_bridge/**",
-        [
-            r"<vulkan/",
-            r'"vulkan/',
-            r'"engine/rendering/vulkan/',
-            r'"engine/rendering/d3d12/',
-            r'"engine/rendering/gpu_runtime/',
-            r'"engine/rendering/render_residency/',
-            r'"engine/ecs/',
-            r'"engine/resource/',
-            r'"engine/scene/',
-        ],
-        "engine/rendering/gpu_bridge must not include backend internals, gpu_runtime, render_residency, or higher-level systems",
     ),
     # gpu_runtime is the final L2 GPU lifecycle owner above RHI. It may use RHI and core only.
     (
@@ -267,7 +250,8 @@ RULES: List[Rule] = [
         ],
         "engine/rendering/gpu_runtime may depend only on core and RHI; no backend internals, native allocator headers, or higher layers",
     ),
-    # gpu_upload must stay on top of RHI, GPU Bridge, and Resource; no Vulkan internals or higher systems
+    # gpu_upload converts Resource CPU data into runtime upload requests; execution/lifecycle
+    # belongs to gpu_runtime. It must not include backend internals or higher systems.
     (
         "engine/rendering/gpu_upload/**",
         [
@@ -275,14 +259,13 @@ RULES: List[Rule] = [
             r'"vulkan/',
             r'"engine/rendering/vulkan/',
             r'"engine/rendering/d3d12/',
-            r'"engine/rendering/gpu_runtime/',
             r'"engine/rendering/render_residency/',
             r'"engine/platform/',
             r'"engine/ecs/',
             r'"engine/scene/',
             r'"engine/serialization/',
         ],
-        "engine/rendering/gpu_upload must not include backend internals, gpu_runtime, render_residency, platform, ECS, Scene, or Serialization headers",
+        "engine/rendering/gpu_upload must not include backend internals, render_residency, platform, ECS, Scene, or Serialization headers",
     ),
     (
         "engine/rendering/render_assets/**",
@@ -460,7 +443,7 @@ RULES: List[Rule] = [
         "engine/resource must not include rendering, platform, application, ECS, Scene, Serialization, SDL, Vulkan, or EnTT headers",
     ),
     # Resource unit tests must not bypass module boundaries.
-    # L2b (gpu_bridge, gpu_upload) is below L4; allowed as downward dependency.
+    # L2b gpu_upload is below L4; allowed as downward dependency.
     (
         "tests/unit/resource/**",
         [
@@ -555,7 +538,7 @@ RULES: List[Rule] = [
         "stb_image.h must never be included from tests/ (importer-only)",
     ),
     # Importer integration tests must follow the same runtime-free boundary.
-    # L2b (gpu_bridge, gpu_upload) is allowed; importer may validate/upload mesh data.
+    # L2b gpu_upload is allowed; importer may validate/upload mesh data.
     (
         "tests/integration/tools/**",
         [

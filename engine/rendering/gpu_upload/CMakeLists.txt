@@ -9,7 +9,7 @@ target_compile_features(duct_gpu_upload PUBLIC cxx_std_20)
 target_link_libraries(duct_gpu_upload PUBLIC
     duct_core
     duct_resource
-    duct_gpu_bridge
+    duct_gpu_runtime
     duct_rhi
 )
 

@@ -160,6 +160,9 @@ enum class ResourceState : std::uint16_t {
 struct RhiBackingBlockDesc {
     std::uint64_t size = 0;
     std::uint64_t alignment = 1;
+    std::uint64_t requiredResourceSize = 0;
+    std::uint64_t requiredResourceAlignment = 1;
+    std::uint32_t memoryTypeBits = 0;
     GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
     RhiPlacedResourceKind allowedResourceKinds = RhiPlacedResourceKind::None;
     GpuMappingCoherency mappingCoherency = GpuMappingCoherency::NonMappable;
@@ -181,6 +184,9 @@ struct BufferDesc {
 struct RhiPlacedBufferDesc {
     RhiBackingBlockHandle backingBlock{};
     std::uint64_t offset = 0;
+    std::uint64_t requiredAllocationSize = 0;
+    std::uint64_t requiredAllocationAlignment = 1;
+    std::uint32_t memoryTypeBits = 0;
     BufferDesc buffer{};
     ResourceState initialState = ResourceState::Undefined;
     RhiPlacedResourceInitialization initialization = RhiPlacedResourceInitialization::Uninitialized;
@@ -248,6 +254,9 @@ struct TextureDesc {
 struct RhiPlacedTextureDesc {
     RhiBackingBlockHandle backingBlock{};
     std::uint64_t offset = 0;
+    std::uint64_t requiredAllocationSize = 0;
+    std::uint64_t requiredAllocationAlignment = 1;
+    std::uint32_t memoryTypeBits = 0;
     TextureDesc texture{};
     ResourceState initialState = ResourceState::Undefined;
     RhiPlacedResourceInitialization initialization = RhiPlacedResourceInitialization::Uninitialized;
@@ -374,6 +383,19 @@ struct BufferTextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RhiBackingBlockDesc: alignment must be a power of two");
     }
+    if (desc.requiredResourceSize == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiBackingBlockDesc: required resource size must be > 0");
+    }
+    if (!IsPowerOfTwo(desc.requiredResourceAlignment)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiBackingBlockDesc: required resource alignment must be a power of two");
+    }
+    if (desc.memoryTypeBits == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiBackingBlockDesc: memoryTypeBits must not be zero");
+    }
     if (desc.allowedResourceKinds == RhiPlacedResourceKind::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RhiBackingBlockDesc: allowed resource kind must not be None");
@@ -381,6 +403,16 @@ struct BufferTextureCopyRegion {
     if (desc.size > (std::numeric_limits<std::uint64_t>::max)() - desc.alignment) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RhiBackingBlockDesc: size/alignment range overflows");
+    }
+    if (desc.requiredResourceSize > desc.size) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiBackingBlockDesc: required resource size exceeds block size");
+    }
+    if (desc.alignment < desc.requiredResourceAlignment ||
+        desc.alignment % desc.requiredResourceAlignment != 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiBackingBlockDesc: block alignment is incompatible with resource alignment");
     }
     return Result<void>::Ok();
 }
@@ -461,6 +493,8 @@ struct BufferTextureCopyRegion {
 
 [[nodiscard]] inline auto
 ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
+                     std::uint64_t requiredAllocationSize,
+                     std::uint64_t requiredAllocationAlignment, std::uint32_t memoryTypeBits,
                      RhiPlacedResourceInitialization initialization, bool physicalAliasingEnabled,
                      const RhiBackingBlockDesc& backingDesc, RhiPlacedResourceKind requiredKind,
                      const char* label) -> Result<void> {
@@ -472,19 +506,54 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) + ": backing block handle is invalid");
     }
+    if (requiredAllocationSize == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData, std::string(label) + ": required allocation size must be > 0");
+    }
+    if (!IsPowerOfTwo(requiredAllocationAlignment)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string(label) + ": required allocation alignment must be a power of two");
+    }
+    if (memoryTypeBits == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) + ": memoryTypeBits must not be zero");
+    }
     if (!HasAnyFlag(backingDesc.allowedResourceKinds, requiredKind)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
                                      ": backing block does not allow this resource kind");
     }
-    if (offset % backingDesc.alignment != 0) {
+    if ((backingDesc.memoryTypeBits & memoryTypeBits) == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": offset must satisfy backing block alignment");
+                                     ": backing block memoryTypeBits are incompatible");
+    }
+    if (requiredAllocationSize > backingDesc.requiredResourceSize) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": required allocation size exceeds backing compatibility");
+    }
+    if (requiredAllocationAlignment > backingDesc.requiredResourceAlignment ||
+        backingDesc.requiredResourceAlignment % requiredAllocationAlignment != 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string(label) +
+                ": required allocation alignment is incompatible with backing block");
+    }
+    if (offset % requiredAllocationAlignment != 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string(label) + ": offset must satisfy required allocation alignment");
     }
     if (offset >= backingDesc.size) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) + ": offset exceeds backing block size");
+    }
+    if (requiredAllocationSize > backingDesc.size - offset) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": required allocation exceeds backing block range");
     }
     if (physicalAliasingEnabled &&
         initialization == RhiPlacedResourceInitialization::Uninitialized) {
@@ -498,8 +567,9 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
 
 [[nodiscard]] inline auto Validate(const RhiPlacedBufferDesc& desc,
                                    const RhiBackingBlockDesc& backingDesc) -> Result<void> {
-    auto common = ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.initialization,
-                                       desc.physicalAliasingEnabled, backingDesc,
+    auto common = ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.requiredAllocationSize,
+                                       desc.requiredAllocationAlignment, desc.memoryTypeBits,
+                                       desc.initialization, desc.physicalAliasingEnabled, backingDesc,
                                        RhiPlacedResourceKind::Buffer, "RhiPlacedBufferDesc");
     if (common.IsErr()) {
         return common;
@@ -512,13 +582,19 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RhiPlacedBufferDesc: buffer exceeds backing block range");
     }
+    if (desc.requiredAllocationSize < desc.buffer.size) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiPlacedBufferDesc: required allocation size is smaller than buffer size");
+    }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] inline auto Validate(const RhiPlacedTextureDesc& desc,
                                    const RhiBackingBlockDesc& backingDesc) -> Result<void> {
-    auto common = ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.initialization,
-                                       desc.physicalAliasingEnabled, backingDesc,
+    auto common = ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.requiredAllocationSize,
+                                       desc.requiredAllocationAlignment, desc.memoryTypeBits,
+                                       desc.initialization, desc.physicalAliasingEnabled, backingDesc,
                                        RhiPlacedResourceKind::Texture, "RhiPlacedTextureDesc");
     if (common.IsErr()) {
         return common;

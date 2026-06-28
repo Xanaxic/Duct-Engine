@@ -1,7 +1,7 @@
 #pragma once
 
 // ImGuiFontAtlas — builds the Dear ImGui font atlas and uploads it to a GPU
-// texture through the RHI abstraction (no gpu_bridge dependency; the backend
+// texture through the RHI abstraction (no gpu_runtime dependency; the backend
 // stages the upload itself via WriteBuffer + CopyBufferToTexture).
 //
 // Upload path (spec §E1):

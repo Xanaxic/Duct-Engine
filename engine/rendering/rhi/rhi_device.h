@@ -174,6 +174,9 @@ class RHIDevice {
     [[nodiscard]] virtual auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue = 0;
     [[nodiscard]] virtual auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
         -> bool = 0;
+    [[nodiscard]] virtual auto IssueCompletedGpuRetirementToken(GpuQueueClass queue,
+                                                                const char* debugName)
+        -> Result<GpuRetirementToken> = 0;
     [[nodiscard]] virtual auto CaptureResourceLeakReport() const -> RhiResourceLeakReport {
         return {};
     }

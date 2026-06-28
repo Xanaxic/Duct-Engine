@@ -25,9 +25,9 @@ namespace duct::frame_graph {
 class FrameGraph;
 } // namespace duct::frame_graph
 
-namespace duct::gpu {
-class GPUResourceBridge;
-} // namespace duct::gpu
+namespace duct::gpu_runtime {
+class GpuRuntime;
+} // namespace duct::gpu_runtime
 
 namespace duct::io {
 class VFS;
@@ -60,7 +60,7 @@ namespace duct::render_pipeline_forward {
 struct ForwardSceneRuntimeContext {
     platform::Window* window = nullptr;
     rhi::RHIDevice* rhiDevice = nullptr;
-    gpu::GPUResourceBridge* gpuBridge = nullptr;
+    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
     io::VFS* vfs = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
     resource::ResourceRegistry* resourceRegistry = nullptr;

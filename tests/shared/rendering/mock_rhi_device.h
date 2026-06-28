@@ -344,6 +344,19 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return completedGpuProgress_;
     }
 
+    [[nodiscard]] auto IssueCompletedGpuRetirementToken(duct::rhi::GpuQueueClass queue,
+                                                        const char* /*debugName*/)
+        -> duct::Result<duct::rhi::GpuRetirementToken> override {
+        const auto progress = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
+        lastSubmittedGpuProgress_ = progress;
+        completedGpuProgress_ = progress;
+        return duct::Result<duct::rhi::GpuRetirementToken>::Ok(duct::rhi::GpuRetirementToken{
+            .queue = queue,
+            .progress = progress,
+            .frameSerial = frameSerial_,
+        });
+    }
+
     [[nodiscard]] auto IsGpuProgressRetired(duct::rhi::GpuProgressValue value) const noexcept
         -> bool override {
         return value.value <= completedGpuProgress_.value;

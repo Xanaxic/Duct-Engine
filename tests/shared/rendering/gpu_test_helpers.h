@@ -3,7 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
@@ -156,7 +156,7 @@ struct GpuWindowTestContext {
     std::optional<duct::platform::Platform> platform;
     std::optional<duct::platform::Window> window;
     std::unique_ptr<duct::rhi::RHIDevice> device;
-    std::unique_ptr<duct::gpu::GPUResourceBridge> bridge;
+    std::unique_ptr<duct::gpu_runtime::GpuRuntime> gpuRuntime;
 };
 
 struct GpuWindowSetupResult {
@@ -226,15 +226,17 @@ struct GpuWindowSetupResult {
         return result;
     }
 
-    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*result.context.device);
-    if (bridgeResult.IsErr()) {
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = result.context.device.get()});
+    if (runtimeResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Fail;
-        result.error = bridgeResult.GetError();
-        result.step = "GPUResourceBridge::Create";
-        result.message = bridgeResult.GetMessage();
+        result.error = runtimeResult.GetError();
+        result.step = "GpuRuntime::Create";
+        result.message = runtimeResult.GetMessage();
         return result;
     }
-    result.context.bridge = std::move(bridgeResult).Unwrap();
+    result.context.gpuRuntime =
+        std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
     result.status = GpuWindowSetupStatus::Ready;
     result.step = "CreateGpuWindowTestContext";
     return result;

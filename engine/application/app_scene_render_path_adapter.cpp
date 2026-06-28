@@ -66,7 +66,7 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
     return render_runtime::RenderRuntimeContext{
         .window = context.window,
         .rhiDevice = context.rhiDevice,
-        .gpuBridge = context.gpuBridge,
+        .gpuRuntime = context.gpuRuntime,
         .vfs = context.vfs,
         .assetRegistry = context.assetRegistry,
         .resourceRegistry = context.resourceRegistry,

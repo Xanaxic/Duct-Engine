@@ -3,9 +3,11 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -65,6 +67,8 @@ enum class DescriptorScope : std::uint8_t {
     Global,
     Frame,
     Transient,
+    BindlessTable,
+    SamplerCache,
 };
 
 enum class DescriptorKind : std::uint8_t {
@@ -221,6 +225,36 @@ struct GpuUploadDesc {
     const char* debugName = nullptr;
 };
 
+struct GpuBufferUploadRequest {
+    rhi::BufferHandle dst{};
+    std::uint64_t dstOffset = 0;
+    std::span<const std::byte> data{};
+    const char* debugName = nullptr;
+};
+
+struct GpuTextureUploadRequest {
+    rhi::TextureHandle dst{};
+    std::uint32_t mipLevel = 0;
+    std::uint32_t arrayLayer = 0;
+    std::uint32_t offsetX = 0;
+    std::uint32_t offsetY = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint64_t rowPitch = 0;
+    std::uint64_t slicePitch = 0;
+    rhi::Format format = rhi::Format::Undefined;
+    std::span<const std::byte> data{};
+    const char* debugName = nullptr;
+};
+
+struct GpuUploadVisibilityProof {
+    bool gpuRetirementComplete = false;
+    bool directWriteVisible = false;
+    bool nonCoherentRangeFlushed = false;
+    std::uint64_t flushOffset = 0;
+    std::uint64_t flushSize = 0;
+};
+
 struct GpuUploadTicketInfo {
     GpuUploadTicket ticket{};
     UploadPath path = UploadPath::StagingCopy;
@@ -295,6 +329,13 @@ struct DescriptorSlotDesc {
     const char* debugName = nullptr;
 };
 
+struct RuntimeBindGroupDesc {
+    rhi::BindGroupLayoutHandle layout{};
+    DescriptorScope scope = DescriptorScope::Global;
+    DescriptorKind kind = DescriptorKind::UniformBuffer;
+    const char* debugName = nullptr;
+};
+
 struct BindlessSlotDesc {
     BindlessResourceKind kind = BindlessResourceKind::SampledTexture;
     const char* debugName = nullptr;
@@ -304,6 +345,8 @@ struct DescriptorPoolCapacities {
     std::uint32_t global = 1024;
     std::uint32_t frame = 1024;
     std::uint32_t transient = 1024;
+    std::uint32_t bindlessTable = 1024;
+    std::uint32_t samplerCache = 1024;
 };
 
 struct BindlessTableCapacities {
@@ -378,7 +421,7 @@ struct GpuRuntimeCreateDesc {
 
 class GpuRuntime {
   public:
-    GpuRuntime() noexcept = default;
+    GpuRuntime() noexcept = delete;
     GpuRuntime(GpuRuntime&&) noexcept = default;
     auto operator=(GpuRuntime&&) noexcept -> GpuRuntime& = default;
     GpuRuntime(const GpuRuntime&) = delete;
@@ -389,9 +432,17 @@ class GpuRuntime {
     [[nodiscard]] auto GetDevice() const noexcept -> rhi::RHIDevice&;
     [[nodiscard]] auto DebugName() const noexcept -> const char*;
 
+    [[nodiscard]] auto CreateBuffer(const rhi::BufferDesc& desc) -> Result<rhi::BufferHandle>;
+    [[nodiscard]] auto RetireBuffer(rhi::BufferHandle handle, rhi::GpuRetirementToken token)
+        -> Result<void>;
+    [[nodiscard]] auto CreateTexture(const rhi::TextureDesc& desc) -> Result<rhi::TextureHandle>;
+    [[nodiscard]] auto RetireTexture(rhi::TextureHandle handle, rhi::GpuRetirementToken token)
+        -> Result<void>;
+
     [[nodiscard]] auto TrackAllocation(const GpuAllocationDesc& desc)
         -> Result<GpuAllocationHandle>;
-    [[nodiscard]] auto ReleaseAllocation(GpuAllocationHandle handle) -> Result<void>;
+    [[nodiscard]] auto ReleaseAllocation(GpuAllocationHandle handle, rhi::GpuRetirementToken token)
+        -> Result<void>;
 
     [[nodiscard]] auto AllocateDescriptor(const DescriptorSlotDesc& desc)
         -> Result<DescriptorAllocation>;
@@ -400,6 +451,12 @@ class GpuRuntime {
     [[nodiscard]] auto CommitDescriptorWrite(DescriptorWriteToken token) -> Result<void>;
     [[nodiscard]] auto RetireDescriptor(DescriptorAllocation allocation,
                                         rhi::GpuRetirementToken token) -> Result<void>;
+    [[nodiscard]] auto AllocateBindGroup(const RuntimeBindGroupDesc& desc)
+        -> Result<rhi::BindGroupHandle>;
+    [[nodiscard]] auto UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes)
+        -> Result<void>;
+    [[nodiscard]] auto RetireBindGroup(rhi::BindGroupHandle handle, rhi::GpuRetirementToken token)
+        -> Result<void>;
 
     [[nodiscard]] auto AllocateBindlessSlot(const BindlessSlotDesc& desc)
         -> Result<BindlessSlotHandle>;
@@ -414,15 +471,21 @@ class GpuRuntime {
     [[nodiscard]] auto StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket>;
     [[nodiscard]] auto StageUpload(UploadPath path, std::uint64_t size, const char* debugName)
         -> Result<GpuUploadTicket>;
+    [[nodiscard]] auto UploadBuffer(const GpuBufferUploadRequest& request)
+        -> Result<GpuUploadTicket>;
+    [[nodiscard]] auto UploadTexture2D(const GpuTextureUploadRequest& request)
+        -> Result<GpuUploadTicket>;
     [[nodiscard]] auto AdvanceUploadSubmittedFromWorker(GpuUploadTicket ticket,
                                                         rhi::GpuRetirementToken token)
         -> Result<void>;
     [[nodiscard]] auto AdvanceUploadSubmittedByRenderOwner(GpuUploadTicket ticket,
                                                            rhi::GpuRetirementToken token)
         -> Result<void>;
-    [[nodiscard]] auto MarkUploadResident(GpuUploadTicket ticket) -> Result<void>;
+    [[nodiscard]] auto MarkUploadResident(GpuUploadTicket ticket,
+                                          const GpuUploadVisibilityProof& proof) -> Result<void>;
     [[nodiscard]] auto GetUploadState(GpuUploadTicket ticket) const -> Result<GpuTicketState>;
     [[nodiscard]] auto GetUploadInfo(GpuUploadTicket ticket) const -> Result<GpuUploadTicketInfo>;
+    [[nodiscard]] auto ConsumeUpload(GpuUploadTicket ticket) -> Result<void>;
     [[nodiscard]] auto FailUpload(GpuUploadTicket ticket) -> Result<void>;
 
     [[nodiscard]] auto EnqueueReadback(const GpuReadbackDesc& desc) -> Result<GpuReadbackTicket>;

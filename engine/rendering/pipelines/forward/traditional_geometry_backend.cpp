@@ -2,6 +2,7 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/log/log.h"
@@ -15,7 +16,7 @@
 #include "engine/ecs/scheduler.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
@@ -178,7 +179,7 @@ static auto CreateBindGroupLayoutFromReflection(rhi::RHIDevice& device,
 
 struct TraditionalGeometryBackend::Impl {
     rhi::RHIDevice* device = nullptr;
-    gpu::GPUResourceBridge* bridge = nullptr;
+    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
     ecs::World* world = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
     resource::ResourceRegistry* resourceRegistry = nullptr;
@@ -257,6 +258,111 @@ struct TraditionalGeometryBackend::Impl {
     resource::ResourceHandle<resource::MaterialResource> sampleMaterialHandle;
     resource::ResourceHandle<resource::TextureResource> brdfLutHandle;
 };
+
+[[nodiscard]] auto IssueCompletedRuntimeToken(auto& impl, const char* debugName)
+    -> Result<rhi::GpuRetirementToken> {
+    if (impl.gpuRuntime == nullptr) {
+        return Result<rhi::GpuRetirementToken>::Err(
+            ErrorCode::InvalidData,
+            "Forward traditional geometry backend: missing GpuRuntime for resource retirement");
+    }
+    return impl.gpuRuntime->GetDevice().IssueCompletedGpuRetirementToken(
+        rhi::GpuQueueClass::Graphics, debugName);
+}
+
+[[nodiscard]] auto RetireTextureNow(auto& impl, rhi::TextureHandle handle,
+                                    const char* debugName) -> Result<void> {
+    if (!handle.IsValid()) {
+        return Result<void>::Ok();
+    }
+    auto token = IssueCompletedRuntimeToken(impl, debugName);
+    if (token.IsErr()) {
+        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+    }
+    auto retired = impl.gpuRuntime->RetireTexture(handle, token.Unwrap());
+    if (retired.IsErr()) {
+        return retired;
+    }
+    impl.gpuRuntime->CollectRetired();
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto RetireBufferNow(auto& impl, rhi::BufferHandle handle,
+                                   const char* debugName) -> Result<void> {
+    if (!handle.IsValid()) {
+        return Result<void>::Ok();
+    }
+    auto token = IssueCompletedRuntimeToken(impl, debugName);
+    if (token.IsErr()) {
+        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+    }
+    auto retired = impl.gpuRuntime->RetireBuffer(handle, token.Unwrap());
+    if (retired.IsErr()) {
+        return retired;
+    }
+    impl.gpuRuntime->CollectRetired();
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto RetireBindGroupNow(auto& impl, rhi::BindGroupHandle handle,
+                                      const char* debugName) -> Result<void> {
+    if (!handle.IsValid()) {
+        return Result<void>::Ok();
+    }
+    auto token = IssueCompletedRuntimeToken(impl, debugName);
+    if (token.IsErr()) {
+        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+    }
+    auto retired = impl.gpuRuntime->RetireBindGroup(handle, token.Unwrap());
+    if (retired.IsErr()) {
+        return retired;
+    }
+    impl.gpuRuntime->CollectRetired();
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto RetireTonemapResourcesNow(auto& impl, const char* debugName) -> Result<void> {
+    auto token = IssueCompletedRuntimeToken(impl, debugName);
+    if (token.IsErr()) {
+        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+    }
+    auto retired =
+        postprocess::DestroyTonemapPassResources(*impl.gpuRuntime, impl.tonemapResources,
+                                                 token.Unwrap());
+    if (retired.IsErr()) {
+        return retired;
+    }
+    return Result<void>::Ok();
+}
+
+void RetireTextureOrFatal(auto& impl, rhi::TextureHandle handle, const char* debugName) noexcept {
+    auto retired = RetireTextureNow(impl, handle, debugName);
+    if (retired.IsErr()) {
+        Fatal("TraditionalGeometryBackend", retired.GetMessage());
+    }
+}
+
+void RetireBufferOrFatal(auto& impl, rhi::BufferHandle handle, const char* debugName) noexcept {
+    auto retired = RetireBufferNow(impl, handle, debugName);
+    if (retired.IsErr()) {
+        Fatal("TraditionalGeometryBackend", retired.GetMessage());
+    }
+}
+
+void RetireBindGroupOrFatal(auto& impl, rhi::BindGroupHandle handle,
+                            const char* debugName) noexcept {
+    auto retired = RetireBindGroupNow(impl, handle, debugName);
+    if (retired.IsErr()) {
+        Fatal("TraditionalGeometryBackend", retired.GetMessage());
+    }
+}
+
+void RetireTonemapResourcesOrFatal(auto& impl, const char* debugName) noexcept {
+    auto retired = RetireTonemapResourcesNow(impl, debugName);
+    if (retired.IsErr()) {
+        Fatal("TraditionalGeometryBackend", retired.GetMessage());
+    }
+}
 
 template <typename ResourceT>
 auto LoadRegisteredResource(auto& impl, core::AssetId assetId, std::string_view label)
@@ -828,8 +934,8 @@ auto RegisterForwardTraditionalGeometryScene(TraditionalGeometryBackend::Impl& i
 }
 
 void DestroySceneColor(auto& impl) noexcept {
-    if (impl.device != nullptr && impl.sceneColor.IsValid()) {
-        impl.device->DestroyTexture(impl.sceneColor);
+    if (impl.gpuRuntime != nullptr && impl.sceneColor.IsValid()) {
+        RetireTextureOrFatal(impl, impl.sceneColor, "forward_scene_color_destroy");
         impl.sceneColor.Reset();
     }
     impl.sceneColorWidth = 0;
@@ -837,8 +943,8 @@ void DestroySceneColor(auto& impl) noexcept {
 }
 
 void DestroySceneDepth(auto& impl) noexcept {
-    if (impl.device != nullptr && impl.sceneDepth.IsValid()) {
-        impl.device->DestroyTexture(impl.sceneDepth);
+    if (impl.gpuRuntime != nullptr && impl.sceneDepth.IsValid()) {
+        RetireTextureOrFatal(impl, impl.sceneDepth, "forward_scene_depth_destroy");
         impl.sceneDepth.Reset();
     }
     impl.sceneDepthWidth = 0;
@@ -868,7 +974,7 @@ auto EnsureSceneColor(auto& impl) -> Result<void> {
     desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
     desc.debugName = "forward_scene_color";
 
-    auto textureResult = impl.device->CreateTexture(desc);
+    auto textureResult = impl.gpuRuntime->CreateTexture(desc);
     if (textureResult.IsErr()) {
         return Result<void>::Err(textureResult.GetError(),
                                  "SceneColor: " + std::string(textureResult.GetMessage()));
@@ -903,7 +1009,7 @@ auto EnsureSceneDepth(auto& impl) -> Result<void> {
     desc.usage = rhi::TextureUsage::DepthStencilAttachment;
     desc.debugName = "forward_scene_depth";
 
-    auto textureResult = impl.device->CreateTexture(desc);
+    auto textureResult = impl.gpuRuntime->CreateTexture(desc);
     if (textureResult.IsErr()) {
         return Result<void>::Err(textureResult.GetError(),
                                  "SceneDepth: " + std::string(textureResult.GetMessage()));
@@ -915,8 +1021,8 @@ auto EnsureSceneDepth(auto& impl) -> Result<void> {
 }
 
 void DestroyViewportColor(auto& impl) noexcept {
-    if (impl.device != nullptr && impl.viewportColor.IsValid()) {
-        impl.device->DestroyTexture(impl.viewportColor);
+    if (impl.gpuRuntime != nullptr && impl.viewportColor.IsValid()) {
+        RetireTextureOrFatal(impl, impl.viewportColor, "forward_viewport_color_destroy");
         impl.viewportColor.Reset();
     }
     impl.viewportColorWidth = 0;
@@ -943,7 +1049,7 @@ auto EnsureViewportColor(auto& impl) -> Result<void> {
     desc.dimension = rhi::TextureDimension::Texture2D;
     desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
     desc.debugName = "forward_viewport_color";
-    auto textureResult = impl.device->CreateTexture(desc);
+    auto textureResult = impl.gpuRuntime->CreateTexture(desc);
     if (textureResult.IsErr()) {
         return Result<void>::Err(textureResult.GetError(),
                                  "ViewportColor: " + std::string(textureResult.GetMessage()));
@@ -965,13 +1071,18 @@ auto RecreateTonemapResources(auto& impl) -> Result<void> {
     if (impl.tonemapResources.pipeline.IsValid()) {
         impl.device->WaitIdle();
     }
-    postprocess::DestroyTonemapPassResources(*impl.device, impl.tonemapResources);
+    auto destroyResult = RetireTonemapResourcesNow(impl, "forward_tonemap_recreate");
+    if (destroyResult.IsErr()) {
+        return Result<void>::Err(destroyResult.GetError(),
+                                 "Tonemap resource destroy: " +
+                                     std::string(destroyResult.GetMessage()));
+    }
 
     postprocess::TonemapPassCreateDesc desc;
     desc.vertexShaderSpirv = impl.tonemapVertSpirv;
     desc.fragmentShaderSpirv = impl.tonemapFragSpirv;
     desc.outputFormat = targetFormat;
-    auto resources = postprocess::CreateTonemapPassResources(*impl.device, desc);
+    auto resources = postprocess::CreateTonemapPassResources(*impl.gpuRuntime, desc);
     if (resources.IsErr()) {
         return Result<void>::Err(resources.GetError(),
                                  "Tonemap resources: " + std::string(resources.GetMessage()));
@@ -982,7 +1093,7 @@ auto RecreateTonemapResources(auto& impl) -> Result<void> {
 
 auto BindTonemapInput(auto& impl) -> Result<void> {
     auto bindResult =
-        postprocess::BindTonemapPassInput(*impl.device, impl.tonemapResources, impl.sceneColor);
+        postprocess::BindTonemapPassInput(*impl.gpuRuntime, impl.tonemapResources, impl.sceneColor);
     if (bindResult.IsErr()) {
         return Result<void>::Err(bindResult.GetError(),
                                  "Tonemap input: " + std::string(bindResult.GetMessage()));
@@ -1000,9 +1111,9 @@ auto ValidateTraditionalGeometryContext(const ForwardSceneRuntimeContext& contex
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardSceneRuntimeContext is missing RHIDevice");
     }
-    if (context.gpuBridge == nullptr) {
+    if (context.gpuRuntime == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardSceneRuntimeContext is missing GPU bridge");
+                                 "ForwardSceneRuntimeContext is missing GpuRuntime");
     }
     if (!context.vfs || !context.assetRegistry || !context.resourceRegistry) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -1036,7 +1147,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     auto path = std::make_unique<TraditionalGeometryBackend>();
     auto impl = std::make_unique<Impl>();
     impl->device = context.rhiDevice;
-    impl->bridge = context.gpuBridge;
+    impl->gpuRuntime = context.gpuRuntime;
     impl->world = context.world;
     impl->assetRegistry = context.assetRegistry;
     impl->resourceRegistry = context.resourceRegistry;
@@ -1199,13 +1310,18 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     uboDesc.usage = rhi::BufferUsage::Uniform;
     uboDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
     uboDesc.debugName = "scene_renderer_frame_ubo";
-    auto uboResult = device.CreateBuffer(uboDesc);
+    auto uboResult = impl->gpuRuntime->CreateBuffer(uboDesc);
     if (uboResult.IsErr()) {
         return fail(uboResult.GetError(), std::string(uboResult.GetMessage()));
     }
     impl->frameUBO = uboResult.Unwrap();
 
-    auto bindGroupResult = device.AllocateBindGroup(impl->frameBindGroupLayout);
+    auto bindGroupResult = impl->gpuRuntime->AllocateBindGroup(gpu_runtime::RuntimeBindGroupDesc{
+        .layout = impl->frameBindGroupLayout,
+        .scope = gpu_runtime::DescriptorScope::Global,
+        .kind = gpu_runtime::DescriptorKind::UniformBuffer,
+        .debugName = "scene_renderer_frame_bind_group",
+    });
     if (bindGroupResult.IsErr()) {
         return fail(bindGroupResult.GetError(), std::string(bindGroupResult.GetMessage()));
     }
@@ -1224,7 +1340,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
                 },
         },
     }};
-    auto updateResult = device.UpdateBindGroup(writes);
+    auto updateResult = impl->gpuRuntime->UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
         return fail(updateResult.GetError(), std::string(updateResult.GetMessage()));
     }
@@ -1335,7 +1451,8 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     }
 
     impl->residency = std::make_unique<render_residency::RenderResidencyManager>(
-        device, *impl->bridge, impl->materialBindGroupLayout, impl->environmentBindGroupLayout);
+        device, *impl->gpuRuntime, impl->materialBindGroupLayout,
+        impl->environmentBindGroupLayout);
     impl->renderCameraSystem = std::make_unique<scene_renderer::RenderCameraSystem>(*impl->world);
     impl->renderLightingSystem =
         std::make_unique<scene_renderer::RenderLightingSystem>(*impl->world);
@@ -1455,13 +1572,16 @@ void TraditionalGeometryBackend::DestroyImpl() noexcept {
     }
 
     if (impl_->frameBindGroup.IsValid()) {
-        device->FreeBindGroup(impl_->frameBindGroup);
+        RetireBindGroupOrFatal(*impl_, impl_->frameBindGroup,
+                               "scene_renderer_frame_bind_group_destroy");
+        impl_->frameBindGroup.Reset();
     }
     if (impl_->frameUBO.IsValid()) {
-        device->DestroyBuffer(impl_->frameUBO);
+        RetireBufferOrFatal(*impl_, impl_->frameUBO, "scene_renderer_frame_ubo_destroy");
+        impl_->frameUBO.Reset();
     }
 
-    postprocess::DestroyTonemapPassResources(*device, impl_->tonemapResources);
+    RetireTonemapResourcesOrFatal(*impl_, "forward_tonemap_destroy");
     DestroySceneColor(*impl_);
     DestroySceneDepth(*impl_);
     DestroyViewportColor(*impl_);
@@ -1627,10 +1747,19 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     }
     const auto frameUniforms = frameUniformsResult.Unwrap();
     auto bytes = std::as_bytes(std::span{&frameUniforms, 1});
-    auto uploadResult =
-        impl_->bridge->UploadBuffer({.dst = impl_->frameUBO, .dstOffset = 0, .data = bytes});
+    auto uploadResult = impl_->gpuRuntime->UploadBuffer(gpu_runtime::GpuBufferUploadRequest{
+        .dst = impl_->frameUBO,
+        .dstOffset = 0,
+        .data = bytes,
+        .debugName = "forward_frame_ubo",
+    });
     if (uploadResult.IsErr()) {
         return Result<void>::Err(uploadResult.GetError(), std::string(uploadResult.GetMessage()));
+    }
+    auto consumeResult = impl_->gpuRuntime->ConsumeUpload(uploadResult.Unwrap());
+    if (consumeResult.IsErr()) {
+        return Result<void>::Err(consumeResult.GetError(),
+                                 std::string(consumeResult.GetMessage()));
     }
     return Result<void>::Ok();
 }

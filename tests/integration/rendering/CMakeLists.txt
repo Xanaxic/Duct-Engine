@@ -55,7 +55,7 @@ duct_add_gtest(duct_test_vulkan_cube_texture
     SDL3::SDL3
     duct_rhi
     duct_rhi_dispatch
-    duct_gpu_bridge
+    duct_gpu_runtime
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -138,7 +138,7 @@ duct_add_gtest(duct_test_imgui_backend_gpu
     duct_rhi_dispatch
     duct_frame_graph
     duct_render_runtime
-    duct_gpu_bridge
+    duct_gpu_runtime
     duct_imgui_backend
     duct_test_shared
     LABELS "integration;vulkan;gpu;window;editor;imgui"
@@ -158,7 +158,7 @@ duct_add_gtest(duct_test_gpu_mesh_upload_integration
     SDL3::SDL3
     duct_rhi
     duct_rhi_dispatch
-    duct_gpu_bridge
+    duct_gpu_runtime
     duct_resource
     duct_gpu_upload
     LABELS "integration;vulkan;gpu;window"
@@ -175,7 +175,7 @@ duct_add_gtest(duct_test_textured_quad
     duct_rhi
     duct_rhi_dispatch
     duct_frame_graph
-    duct_gpu_bridge
+    duct_gpu_runtime
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -195,7 +195,7 @@ duct_add_gtest(duct_test_scene_renderer_integration
     duct_rhi
     duct_rhi_dispatch
     duct_frame_graph
-    duct_gpu_bridge
+    duct_gpu_runtime
     duct_resource
     duct_shader_system
     duct_ecs
@@ -221,7 +221,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
     SDL3::SDL3
     duct_rhi
     duct_rhi_dispatch
-    duct_gpu_bridge
+    duct_gpu_runtime
     duct_resource
     duct_gpu_upload
     duct_scene_renderer
@@ -241,7 +241,7 @@ duct_add_gtest(duct_test_textured_material_draw
     SDL3::SDL3
     duct_rhi
     duct_rhi_dispatch
-    duct_gpu_bridge
+    duct_gpu_runtime
     duct_resource
     duct_scene_renderer
     duct_render_residency
@@ -267,7 +267,7 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
     SDL3::SDL3
     duct_rhi
     duct_rhi_dispatch
-    duct_gpu_bridge
+    duct_gpu_runtime
     duct_resource
     duct_gpu_upload
     duct_shader_system
@@ -288,7 +288,6 @@ target_compile_definitions(duct_test_gpu_real_model_e2e PRIVATE
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
     DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
-
 duct_add_gtest(duct_test_forward_real_model_golden
     SOURCES test_gpu_real_model_e2e.cpp
     LIBS
@@ -297,7 +296,7 @@ duct_add_gtest(duct_test_forward_real_model_golden
     SDL3::SDL3
     duct_rhi
     duct_rhi_dispatch
-    duct_gpu_bridge
+    duct_gpu_runtime
     duct_resource
     duct_gpu_upload
     duct_shader_system

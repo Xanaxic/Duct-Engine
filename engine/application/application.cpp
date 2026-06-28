@@ -17,7 +17,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/timer.h"
 #include "engine/platform/window.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/resource/resource_registry.h"
@@ -67,7 +67,7 @@ auto Application::Impl::BuildEngineContext() -> EngineContext {
         .sceneWorld = runtimeState_->sceneWorld.get(),
         .computeWorldTransforms = runtimeState_->computeWorldTransforms.get(),
         .cameraSystem = runtimeState_->cameraSystem.get(),
-        .gpuBridge = runtimeState_->gpuBridge.get(),
+        .gpuRuntime = runtimeState_->gpuRuntime.get(),
         .jobSystem = &runtimeState_->jobSystem,
     };
 }
@@ -452,13 +452,17 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     std::unique_ptr<IRenderPath> renderPath;
 
     if (rhiDevice) {
-        auto bridgeResult = gpu::GPUResourceBridge::Create(*rhiDevice);
-        if (bridgeResult.IsErr()) {
-            return Result<Application>::Err(bridgeResult.GetError(),
-                                            "Failed to create GPU bridge: " +
-                                                std::string(bridgeResult.GetMessage()));
+        auto runtimeResult = gpu_runtime::GpuRuntime::Create(gpu_runtime::GpuRuntimeCreateDesc{
+            .device = rhiDevice.get(),
+            .debugName = "application_gpu_runtime",
+        });
+        if (runtimeResult.IsErr()) {
+            return Result<Application>::Err(runtimeResult.GetError(),
+                                            "Failed to create GpuRuntime: " +
+                                                std::string(runtimeResult.GetMessage()));
         }
-        runtimeState->gpuBridge = std::move(bridgeResult).Unwrap();
+        runtimeState->gpuRuntime =
+            std::make_unique<gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
 
         EngineContext context{
             .applicationControl = nullptr,
@@ -472,7 +476,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .sceneWorld = runtimeState->sceneWorld.get(),
             .computeWorldTransforms = runtimeState->computeWorldTransforms.get(),
             .cameraSystem = runtimeState->cameraSystem.get(),
-            .gpuBridge = runtimeState->gpuBridge.get(),
+            .gpuRuntime = runtimeState->gpuRuntime.get(),
             .jobSystem = &runtimeState->jobSystem,
         };
 
@@ -530,7 +534,7 @@ Application::~Application() {
             impl_->renderPath_->Shutdown(context);
             impl_->renderPath_.reset();
         }
-        impl_->runtimeState_->gpuBridge.reset();
+        impl_->runtimeState_->gpuRuntime.reset();
         impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");
     }

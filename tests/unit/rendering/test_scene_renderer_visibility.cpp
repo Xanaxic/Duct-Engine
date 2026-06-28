@@ -8,7 +8,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
 #include "engine/ecs/world.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -57,21 +57,25 @@ struct SceneRendererVisFixture {
     duct::resource::ResourceRegistry resources{vfs};
     duct::resource::AssetRegistry assets;
     MockDevice device;
-    std::unique_ptr<duct::gpu::GPUResourceBridge> bridge =
-        std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    std::unique_ptr<duct::gpu_runtime::GpuRuntime> gpuRuntime;
     std::unique_ptr<duct::render_residency::RenderResidencyManager> residency;
 
     duct::ecs::EntityHandle entity;
 
     SceneRendererVisFixture() {
         device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
+        auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+            duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+        EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+        gpuRuntime =
+            std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
         auto materialLayout = CreateMockMaterialBindGroupLayout(device);
         auto environmentLayout =
             duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(
                 device);
         EXPECT_TRUE(environmentLayout.IsOk());
         residency = std::make_unique<duct::render_residency::RenderResidencyManager>(
-            device, *bridge, materialLayout, environmentLayout.Unwrap());
+            device, *gpuRuntime, materialLayout, environmentLayout.Unwrap());
 
         const std::string path = "/meshes/vis_test";
         (void)resources.RegisterLoaded<MeshResource>(path, MakeSingleSubmeshMesh());

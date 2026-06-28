@@ -891,6 +891,36 @@ auto D3D12Device::IsGpuProgressRetired(GpuProgressValue value) const noexcept ->
     return value.value <= GetCompletedGpuProgress().value;
 }
 
+auto D3D12Device::IssueCompletedGpuRetirementToken(GpuQueueClass queue, const char* debugName)
+    -> Result<GpuRetirementToken> {
+    if (!impl_) {
+        return Result<GpuRetirementToken>::Err(ErrorCode::InvalidData,
+                                               D3D12Unsupported(debugName != nullptr ? debugName
+                                                                                    : "GpuRetirementToken"));
+    }
+    auto signalResult = impl_->SignalFence(debugName != nullptr ? debugName
+                                                                : "ID3D12CommandQueue::Signal");
+    if (signalResult.IsErr()) {
+        return Result<GpuRetirementToken>::Err(signalResult.GetError(),
+                                               std::string(signalResult.GetMessage()));
+    }
+    const auto progress = GpuProgressValue{signalResult.Unwrap()};
+    auto waitResult = impl_->WaitForFenceValue(progress.value,
+                                               debugName != nullptr ? debugName
+                                                                    : "ID3D12Fence::SetEventOnCompletion");
+    if (waitResult.IsErr()) {
+        return Result<GpuRetirementToken>::Err(waitResult.GetError(),
+                                               std::string(waitResult.GetMessage()));
+    }
+    impl_->lastSubmittedGpuProgress_ = progress;
+    impl_->completedGpuProgress_ = progress;
+    return Result<GpuRetirementToken>::Ok(GpuRetirementToken{
+        .queue = queue,
+        .progress = progress,
+        .frameSerial = impl_->frameSerial_,
+    });
+}
+
 auto D3D12Device::GetSwapchain() const -> Result<std::reference_wrapper<const RHISwapchain>> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<std::reference_wrapper<const RHISwapchain>>::Err(

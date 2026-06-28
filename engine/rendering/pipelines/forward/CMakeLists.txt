@@ -26,7 +26,7 @@ target_link_libraries(duct_render_pipeline_forward PUBLIC
 
 target_link_libraries(duct_render_pipeline_forward PRIVATE
     duct_platform
-    duct_gpu_bridge
+    duct_gpu_runtime
     duct_render_assets
     duct_render_residency
     duct_ecs

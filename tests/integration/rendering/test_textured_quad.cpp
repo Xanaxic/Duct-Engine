@@ -15,7 +15,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/vulkan_surface.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -403,16 +403,17 @@ auto RunTexturedQuadIntegration() -> int {
 
     std::printf("[INFO] Shader modules created via RHI API.\n");
 
-    // ── Create GPU Bridge ───────────────────────────────────────────
-    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
-    if (bridgeResult.IsErr()) {
-        PrintResultError("GPUResourceBridge::Create", bridgeResult);
+    // ── Create GPU Runtime ──────────────────────────────────────────
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = device.get()});
+    if (runtimeResult.IsErr()) {
+        PrintResultError("GpuRuntime::Create", runtimeResult);
         (void)duct::log::Shutdown();
         return 1;
     }
-    auto bridge = std::move(bridgeResult).Unwrap();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
 
-    std::printf("[INFO] GPU Resource Bridge created.\n");
+    std::printf("[INFO] GpuRuntime created.\n");
 
     // ── Create checkerboard texture data ────────────────────────────
     // 2x2 checkerboard: each cell is 2x2 pixels, RGBA8 (white/red)
@@ -450,22 +451,28 @@ auto RunTexturedQuadIntegration() -> int {
 
     std::printf("[INFO] Texture created: %ux%u RGBA8\n", kTexWidth, kTexHeight);
 
-    // ── Upload texture via GPU Bridge ───────────────────────────────
-    duct::gpu::TextureUploadRequest uploadReq{};
+    // ── Upload texture via GpuRuntime ───────────────────────────────
+    duct::gpu_runtime::GpuTextureUploadRequest uploadReq{};
     uploadReq.dst = textureHandle;
     uploadReq.width = kTexWidth;
     uploadReq.height = kTexHeight;
     uploadReq.format = duct::rhi::Format::R8G8B8A8_UNorm;
     uploadReq.data = {checkerData, sizeof(checkerData)};
 
-    auto uploadResult = bridge->UploadTexture2D(uploadReq);
+    auto uploadResult = gpuRuntime.UploadTexture2D(uploadReq);
     if (uploadResult.IsErr()) {
         PrintResultError("UploadTexture2D", uploadResult);
         (void)duct::log::Shutdown();
         return 1;
     }
+    auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
+    if (consumeResult.IsErr()) {
+        PrintResultError("ConsumeUpload", consumeResult);
+        (void)duct::log::Shutdown();
+        return 1;
+    }
 
-    std::printf("[INFO] Texture uploaded via GPU Bridge: %zu bytes\n", sizeof(checkerData));
+    std::printf("[INFO] Texture uploaded via GpuRuntime: %zu bytes\n", sizeof(checkerData));
 
     // ── Create sampler ──────────────────────────────────────────────
     duct::rhi::SamplerDesc samplerDesc{};
@@ -783,7 +790,6 @@ auto RunTexturedQuadIntegration() -> int {
     device->DestroyShaderModule(fragShader);
     device->DestroyShaderModule(vertShader);
 
-    bridge.reset();
     device.reset();
     // Window and Platform destructors handle cleanup.
 
@@ -915,13 +921,14 @@ auto RunGpuRetirementIntegration() -> int {
     }
     auto fragShader = fragShaderResult.Unwrap();
 
-    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
-    if (bridgeResult.IsErr()) {
-        PrintResultError("GPUResourceBridge::Create", bridgeResult);
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = device.get()});
+    if (runtimeResult.IsErr()) {
+        PrintResultError("GpuRuntime::Create", runtimeResult);
         (void)duct::log::Shutdown();
         return 1;
     }
-    auto bridge = std::move(bridgeResult).Unwrap();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
 
     constexpr std::uint32_t kTexWidth = 4;
     constexpr std::uint32_t kTexHeight = 4;
@@ -953,15 +960,21 @@ auto RunGpuRetirementIntegration() -> int {
     }
     auto textureA = textureAResult.Unwrap();
 
-    duct::gpu::TextureUploadRequest uploadReq{};
+    duct::gpu_runtime::GpuTextureUploadRequest uploadReq{};
     uploadReq.dst = textureA;
     uploadReq.width = kTexWidth;
     uploadReq.height = kTexHeight;
     uploadReq.format = duct::rhi::Format::R8G8B8A8_UNorm;
     uploadReq.data = {checkerData, sizeof(checkerData)};
-    auto uploadResult = bridge->UploadTexture2D(uploadReq);
+    auto uploadResult = gpuRuntime.UploadTexture2D(uploadReq);
     if (uploadResult.IsErr()) {
         PrintResultError("UploadTexture2D (A)", uploadResult);
+        (void)duct::log::Shutdown();
+        return 1;
+    }
+    auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
+    if (consumeResult.IsErr()) {
+        PrintResultError("ConsumeUpload (A)", consumeResult);
         (void)duct::log::Shutdown();
         return 1;
     }
@@ -1346,7 +1359,6 @@ auto RunGpuRetirementIntegration() -> int {
     }
 
     device->WaitIdle();
-    bridge.reset();
     device.reset();
     (void)duct::log::Shutdown();
 

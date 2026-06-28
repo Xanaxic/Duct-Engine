@@ -84,6 +84,8 @@ class VulkanDevice final : public RHIDevice {
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue override;
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
         -> bool override;
+    [[nodiscard]] auto IssueCompletedGpuRetirementToken(GpuQueueClass queue, const char* debugName)
+        -> Result<GpuRetirementToken> override;
     [[nodiscard]] auto CaptureResourceLeakReport() const -> RhiResourceLeakReport override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] auto GetSwapchain() const
