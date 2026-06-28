@@ -1555,6 +1555,10 @@ auto VulkanDevice::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<RhiBackingBlockHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<RhiBackingBlockHandle>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("AllocateBackingBlock"));
+    }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<RhiBackingBlockHandle>::Err(validation.GetError(),
@@ -1616,6 +1620,10 @@ auto VulkanDevice::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
+                                         impl_->DeviceLostMessage("CreatePlacedBuffer"));
+    }
     if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= impl_->backingBlocks_.size()) {
         return Result<BufferHandle>::Err(ErrorCode::InvalidData,
                                          "CreatePlacedBuffer: backing block handle is invalid");
@@ -1661,6 +1669,10 @@ auto VulkanDevice::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result
 auto VulkanDevice::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
+                                          impl_->DeviceLostMessage("CreatePlacedTexture"));
     }
     if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= impl_->backingBlocks_.size()) {
         return Result<TextureHandle>::Err(ErrorCode::InvalidData,
