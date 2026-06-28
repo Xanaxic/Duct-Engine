@@ -1504,7 +1504,7 @@ auto GpuRuntime::CaptureLeakReport() const -> GpuRuntimeLeakReport {
         });
     }
     for (const auto& record : state_->uploads) {
-        if (record.state == GpuTicketState::Failed) {
+        if (record.state == GpuTicketState::Consumed || record.state == GpuTicketState::Failed) {
             continue;
         }
         report.uploadTickets.push_back(GpuRuntimeLiveRecord{
