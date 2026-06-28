@@ -7,7 +7,7 @@ path: engine/resource/
 group: runtime
 cmake_targets: []
 depends_on: [core, resource]
-depends_on_planned: [gpu-resource-bridge, cook-pack-pipeline]
+depends_on_planned: [gpu-runtime, cook-pack-pipeline]
 standards:
   layer-discipline: implements
   result-error-handling: implements

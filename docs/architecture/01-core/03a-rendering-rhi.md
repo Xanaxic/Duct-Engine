@@ -163,8 +163,10 @@ standards:
     - Vulkan backend 使用 device-owned bounded growable explicit-set pools。每个 pool 保持小规模默认预算，
       pool 耗尽时在 `maxPools` 上限内创建下一池；达到上限后返回包含预算的 `DescriptorPoolExhausted`
       诊断。Vulkan device creation 会查询 descriptor-indexing features/properties，满足 RF-10.5
-      bindless baseline 时才启用对应 Vulkan 1.2 features 并声明 `supportsBindless`。当前 RHI bind
-      group 路径仍没有接入统一 global/frame/transient allocator。
+      bindless baseline 时才启用对应 Vulkan 1.2 features 并声明 `supportsBindless`。当前 Application /
+      Forward / RenderResidency production path 的 bind group 分配、更新和退休已接入 GPU Runtime
+      global/frame/transient/bindless-table/sampler-cache scopes；shader-visible bindless product path
+      仍未开启。
     - D3D12 backend 已有 D1 minimal bounded descriptor storage：一个 shader-visible
       CBV/SRV/UAV heap + 一个 shader-visible SAMPLER heap，固定预算、free-list、generation 和
       non-zero fence retirement，耗尽返回包含 heap type/capacity/high-water 的
@@ -174,7 +176,7 @@ standards:
       layout/table 的 stage mask 必须完整覆盖 shader resource 的 stage mask。
 - **计划目标**：
     - Bind group layout/push constant contract 由 shader reflection 生成或验证。
-    - Frame/global bind group pool、backend descriptor storage、bindless table 和 slot retirement 由 GPU Resource Bridge 管理。
+    - Frame/global bind group pool、backend descriptor storage、bindless table 和 slot retirement 由 GPU Runtime 管理。
     - `BindlessSlot` 是运行时 GPU descriptor table 引用，不是 `AssetId`，不可序列化。
     - 详见 `03e-descriptor-bindless.md`；本文不重复定义 bindless slot 生命周期。
 
@@ -800,5 +802,5 @@ public:
 ### 30. 被依赖
 
 - `03c-rendering-scene.md` (L5-Scene Renderer) — 场景渲染器使用 RHI 和 Frame Graph 构建上层渲染管线。
-- `03b-gpu-resource-bridge.md` (L2b-GPU Resource Bridge) — GPU Bridge 在 RHI 之上构建资源管理。
+- `03b-gpu-runtime.md` (L2b-GPU Runtime) — GPU Runtime 在 RHI 之上构建资源管理。
 - `11-editor.md` (L11-Editor) — 编辑器 Viewport 使用渲染输出，调试 Pass 绘制 Gizmo 与诊断信息。

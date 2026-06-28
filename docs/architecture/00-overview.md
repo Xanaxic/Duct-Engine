@@ -30,7 +30,7 @@ front-matter 为唯一事实源。生成入口：
 |-------|-------|------------------------|
 | L0 | Core policy and foundation | Core Foundation, Error Policy, Foundation Lifetime, Identity and Handles |
 | L1 | Platform and threading boundary | Platform, Threading Model, Job System |
-| L2 | Rendering device foundations | Rendering RHI, GPU Resource Bridge, Render Assets, Descriptor/Bindless, Pipeline Cache, GPU Memory, Frame Sync, GPU Feature Profile |
+| L2 | Rendering device foundations | Rendering RHI, GPU Runtime, Render Assets, Descriptor/Bindless, Pipeline Cache, GPU Memory, Frame Sync, GPU Feature Profile |
 | L3 | Runtime data foundations | ECS, ECS Command Buffer, ECS Scheduler, Serialization |
 | L4 | Resource and frame output glue | Resource, Asset DB, Import Graph, Cook/Pack, Runtime Resource Resolution, GPU Upload, Post-Processing |
 | L5 | Scene and scene-facing rendering | Scene World, Scene Identity/Prefab, Scene Renderer, VFX |
@@ -46,8 +46,8 @@ front-matter 为唯一事实源。生成入口：
 - RHI 与 ECS/Serialization **互不依赖**——RHI 可独立于 ECS 先行构建
 - Render Core 是 RF-01 起新增的 renderer contract layer，依赖 RHI/FrameGraph 但不依赖 Application、Scene Renderer 或 backend implementation
 - Render Assets 是 RF-06 起新增的 renderer-facing asset contract layer，依赖 Resource，不依赖 RHI/backend/Application；material/geometry fallback、schema policy 和 pipeline capability 不允许藏在 GPU cache 里
-- GPU Resource Bridge 依赖 RHI，但不依赖 ECS/Resource/Scene
-- GPU Upload 是 L4 glue target，允许依赖 Resource 与 GPU Bridge；不要把它并回 L2 GPU Bridge
+- GPU Runtime 依赖 RHI，但不依赖 ECS/Resource/Scene
+- GPU Upload 是 L4 glue target，允许依赖 Resource 与 GPU Runtime；不要把它并回 L2 GPU Runtime
 - L5 Scene Renderer 依赖同层的 L5 Scene——同层单向依赖，类似 L3 的 ECS/Serialization 关系
 
 ---
@@ -73,7 +73,7 @@ Phase Plan 是路线图，不是跳过当前基础直接执行未来模块的许
 | Phase | Scope | Modules | Description |
 |-------|-------|---------|-------------|
 | **0** | Foundation | Build system, SDL3 window, Vulkan swapchain, RHI Device init, math, logging, tests | Working window with clear-color. NO triangle — use handwritten CameraView struct as placeholder. No ECS yet. |
-| **1** | Rendering Core | RHI (full), Frame Graph, GPU Resource Bridge, Shader System | All L2 modules complete. Triangle render via Frame Graph. Shader compilation pipeline. Upload queue working. NO scene concepts. |
+| **1** | Rendering Core | RHI (full), Frame Graph, GPU Runtime, Shader System | All L2 modules complete. Triangle render via Frame Graph. Shader compilation pipeline. Upload queue working. NO scene concepts. |
 | **2** | Engine Core | ECS, Serialization, Resource pipeline, Scene Renderer, PBR, Lighting, Post-Processing, Camera (ECS-based) | Full ECS-driven rendering. MeshRenderer components drive draw calls. Material system. Asset pipeline end-to-end. Scene culling. |
 | **3** | Gameplay | Physics, Animation, Audio, Runtime UI, Save System | Jolt integration. Skeletal animation. Spatial audio. ImGui runtime. Save/load. |
 | **4** | Editor & Scripting | Editor, Scripting, CLI tools, Debugging | ImGui editor. Lua scripting. Console commands. Debug draw. Crash reporter. |
@@ -85,11 +85,11 @@ Phase Plan 是路线图，不是跳过当前基础直接执行未来模块的许
 
 > **Note:** Phase 0 uses a handwritten CameraView struct (not ECS Camera component) as a placeholder to enable triangle rendering before ECS is implemented. In Phase 2, this is replaced with the ECS-based Camera system (see 24-camera.md).
 
-> **Phase 2 Batch 1-5 (2026-05-04):** ECS (`duct_ecs`), Serialization (`duct_serialization`), Scene v0 (`duct_scene`), and Resource v0 (`duct_resource`) targets are implemented. Resource Identity (AssetId, ResourceRef) and TextureResource v0 (CPU byte storage; current implemented formats are RGBA8 UNorm/SRGB plus RGBA16F/R16G16F) join the existing MeshResource and MaterialResource. EntityHandle, World, System, ECB, ComponentTraits, reflection macros, BinaryWriter/Reader, schema evolution, Transform/Hierarchy components, MeshRenderer component (using ResourceRef), SceneWorld, ComputeWorldTransforms, SceneSerializer, ResourceHandle, ResourceRef, AssetId, ResourceRegistry, ResourceBase, ResourceTraits, stable type hashing, RawData, MeshResource, MaterialResource, TextureResource, AssetRegistry v0 have unit test coverage. `duct_resource` currently links only `duct_core`; GPU Bridge/Serialization integration for resource assets remains scoped to later GPU upload and async loading batches.
+> **Phase 2 Batch 1-5 (2026-05-04):** ECS (`duct_ecs`), Serialization (`duct_serialization`), Scene v0 (`duct_scene`), and Resource v0 (`duct_resource`) targets are implemented. Resource Identity (AssetId, ResourceRef) and TextureResource v0 (CPU byte storage; current implemented formats are RGBA8 UNorm/SRGB plus RGBA16F/R16G16F) join the existing MeshResource and MaterialResource. EntityHandle, World, System, ECB, ComponentTraits, reflection macros, BinaryWriter/Reader, schema evolution, Transform/Hierarchy components, MeshRenderer component (using ResourceRef), SceneWorld, ComputeWorldTransforms, SceneSerializer, ResourceHandle, ResourceRef, AssetId, ResourceRegistry, ResourceBase, ResourceTraits, stable type hashing, RawData, MeshResource, MaterialResource, TextureResource, AssetRegistry v0 have unit test coverage. `duct_resource` currently links only `duct_core`; GPU Runtime/Serialization integration for resource assets remains scoped to GPU upload and async loading batches.
 >
 > **Phase 2 Batch 6 (2026-05-04):** Resource Resolve + GPU Mesh Upload. `AssetRegistry::GetRegisteredTypeHash(AssetId)`, `ResourceRegistry::RegisterLoaded<T>` (programmatic registration), `ResourceRegistry::FindLoaded<T>` (weak lookup, no AddRef), `ResolveRef<T>` free function (cache-first → FindLoaded → Load fallback, declared in `resource_ref_resolve.h`). New `duct_gpu_upload` module (L2b): CPU-resource to GPU buffer upload glue — `GpuMeshBuffers`, `ValidateMeshForUpload`, `UploadMeshBuffers`, `DestroyMeshBuffers`. CTest counts are intentionally not repeated in this historical note; use `CODEBASE_REALITY.md` for the current source/test snapshot.
 >
-> **Rendering Texture Foundation Update (2026-06-21):** RHI texture descriptions now validate HDR-relevant formats, TextureCube square/6-layer/depth contracts, mip bounds, and explicit copy region mip/layer/row-length fields. Vulkan currently supports Texture2D and TextureCube resource creation/copy, including RGBA16F/R16G16F upload through the GPU bridge; D3D12 remains a clear-present slice and must return explicit unsupported errors for resource/copy paths until that backend lands.
+> **Rendering Texture Foundation Update (2026-06-21):** RHI texture descriptions now validate HDR-relevant formats, TextureCube square/6-layer/depth contracts, mip bounds, and explicit copy region mip/layer/row-length fields. Vulkan currently supports Texture2D and TextureCube resource creation/copy, including RGBA16F/R16G16F upload through GPU Runtime; D3D12 remains a clear-present slice and must return explicit unsupported errors for resource/copy paths until that backend lands.
 >
 > **Phase 2 Resource Identity Update (2026-05-13):** persistent resource identity now uses `duct::core::Guid`/`AssetId` canonical UUIDs. Tool-side `duct_asset_database` owns stable generated-asset GUID allocation for importer outputs using project-relative `(sourcePath, kind, slot, outputPath)` keys, and `.ductmanifest` v2 carries canonical UUID strings. The old imported-output path-hash route is historical only.
 
@@ -113,7 +113,7 @@ docs/architecture/
 │   ├── job-system.md            L1: worker/job execution foundation
 │   ├── threading-model.md       L1: 多线程模型与所有权矩阵
 │   ├── 03a-rendering-rhi.md     L2a: RHI + Frame Graph 核心
-│   ├── 03b-gpu-resource-bridge.md L2b: GPU 资源生命周期
+│   ├── 03b-gpu-runtime.md L2b: GPU 资源生命周期
 │   ├── 03d-gpu-upload.md        L4: CPU resource → GPU buffer upload glue
 │   ├── 03e-descriptor-bindless.md L2: descriptor pools / bindless slots
 │   ├── 03f-pipeline-cache.md    L2: pipeline layout/cache contract

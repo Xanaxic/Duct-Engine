@@ -164,7 +164,7 @@
         "gpu-feature-profile"
       ],
       "depends_on_planned": [
-        "gpu-resource-bridge"
+        "gpu-runtime"
       ],
       "peer_of": [],
       "standards": {
@@ -190,7 +190,7 @@
       "depends_on_planned": [
         "descriptor-bindless",
         "gpu-memory",
-        "gpu-resource-bridge"
+        "gpu-runtime"
       ],
       "peer_of": [],
       "standards": {
@@ -234,7 +234,7 @@
         "gpu-feature-profile"
       ],
       "depends_on_planned": [
-        "gpu-resource-bridge"
+        "gpu-runtime"
       ],
       "peer_of": [],
       "standards": {
@@ -246,15 +246,14 @@
       }
     },
     {
-      "id": "gpu-resource-bridge",
+      "id": "gpu-runtime",
       "layer": 2,
-      "title": "GPU Resource Bridge",
+      "title": "GPU Runtime",
       "status": "v0",
       "cmake_targets": [
-        "duct_gpu_bridge",
         "duct_gpu_runtime"
       ],
-      "doc": "01-core/03b-gpu-resource-bridge.md",
+      "doc": "01-core/03b-gpu-runtime.md",
       "depends_on": [
         "core",
         "rendering-rhi"
@@ -285,7 +284,7 @@
       "depends_on_planned": [
         "descriptor-bindless",
         "gpu-feature-profile",
-        "gpu-resource-bridge"
+        "gpu-runtime"
       ],
       "peer_of": [],
       "standards": {
@@ -472,7 +471,7 @@
         "import-graph"
       ],
       "depends_on_planned": [
-        "gpu-resource-bridge",
+        "gpu-runtime",
         "serialization"
       ],
       "peer_of": [],
@@ -496,7 +495,7 @@
       "depends_on": [
         "core",
         "rendering-rhi",
-        "gpu-resource-bridge",
+        "gpu-runtime",
         "resource"
       ],
       "depends_on_planned": [],
@@ -544,7 +543,8 @@
       "doc": "02-systems/16-post-processing.md",
       "depends_on": [
         "core",
-        "rendering-rhi"
+        "rendering-rhi",
+        "gpu-runtime"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -570,7 +570,7 @@
       ],
       "depends_on_planned": [
         "ecs",
-        "gpu-resource-bridge",
+        "gpu-runtime",
         "serialization"
       ],
       "peer_of": [],
@@ -594,7 +594,7 @@
         "resource"
       ],
       "depends_on_planned": [
-        "gpu-resource-bridge",
+        "gpu-runtime",
         "cook-pack-pipeline"
       ],
       "peer_of": [],
@@ -620,7 +620,7 @@
         "core",
         "resource",
         "rendering-rhi",
-        "gpu-resource-bridge",
+        "gpu-runtime",
         "gpu-upload"
       ],
       "depends_on_planned": [
@@ -721,7 +721,7 @@
       "doc": "02-systems/vfx-particles.md",
       "depends_on": [
         "rendering-rhi",
-        "gpu-resource-bridge",
+        "gpu-runtime",
         "ecs",
         "resource",
         "scene"
@@ -825,7 +825,7 @@
         "pipeline-cache",
         "scene",
         "camera",
-        "gpu-resource-bridge",
+        "gpu-runtime",
         "ecs",
         "job-system",
         "resource"
@@ -1410,7 +1410,7 @@
         "render-core",
         "render-runtime",
         "pipeline-cache",
-        "gpu-resource-bridge",
+        "gpu-runtime",
         "job-system",
         "resource",
         "ecs",
@@ -1665,7 +1665,7 @@
         "runtime-resource-resolution",
         "serialization",
         "cook-pack-pipeline",
-        "gpu-resource-bridge"
+        "gpu-runtime"
       ],
       "peer_of": [],
       "standards": {
@@ -1745,7 +1745,7 @@
     },
     {
       "from": "descriptor-bindless",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on_planned"
     },
     {
@@ -1775,7 +1775,7 @@
     },
     {
       "from": "frame-resources-sync",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on_planned"
     },
     {
@@ -1800,16 +1800,16 @@
     },
     {
       "from": "gpu-memory",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on_planned"
     },
     {
-      "from": "gpu-resource-bridge",
+      "from": "gpu-runtime",
       "to": "core",
       "kind": "depends_on"
     },
     {
-      "from": "gpu-resource-bridge",
+      "from": "gpu-runtime",
       "to": "rendering-rhi",
       "kind": "depends_on"
     },
@@ -1835,7 +1835,7 @@
     },
     {
       "from": "pipeline-cache",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on_planned"
     },
     {
@@ -1930,7 +1930,7 @@
     },
     {
       "from": "cook-pack-pipeline",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on_planned"
     },
     {
@@ -1950,7 +1950,7 @@
     },
     {
       "from": "gpu-upload",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on"
     },
     {
@@ -1989,6 +1989,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "post-processing",
+      "to": "gpu-runtime",
+      "kind": "depends_on"
+    },
+    {
       "from": "resource",
       "to": "core",
       "kind": "depends_on"
@@ -2000,7 +2005,7 @@
     },
     {
       "from": "resource",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on_planned"
     },
     {
@@ -2020,7 +2025,7 @@
     },
     {
       "from": "runtime-resource-resolution",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on_planned"
     },
     {
@@ -2045,7 +2050,7 @@
     },
     {
       "from": "render-assets",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on"
     },
     {
@@ -2140,7 +2145,7 @@
     },
     {
       "from": "vfx",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on"
     },
     {
@@ -2260,7 +2265,7 @@
     },
     {
       "from": "render-pipeline-forward",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on"
     },
     {
@@ -2770,7 +2775,7 @@
     },
     {
       "from": "application",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on"
     },
     {
@@ -3015,7 +3020,7 @@
     },
     {
       "from": "tools-cli",
-      "to": "gpu-resource-bridge",
+      "to": "gpu-runtime",
       "kind": "depends_on_planned"
     }
   ],
@@ -3036,7 +3041,7 @@
       "frame-resources-sync",
       "gpu-feature-profile",
       "gpu-memory",
-      "gpu-resource-bridge",
+      "gpu-runtime",
       "pipeline-cache",
       "render-core",
       "rendering-rhi"

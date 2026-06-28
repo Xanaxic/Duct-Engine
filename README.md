@@ -30,7 +30,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     backend、swapchain、command list、pipeline、descriptor、buffer/texture、Texture2D/TextureCube、
     Sync2；D3D12 当前是 clear-present slice，resource/draw path 仍显式返回 unsupported。
   - `duct_frame_graph`：v0 pass 注册、依赖校验、顺序执行。
-  - `duct_gpu_bridge` / `duct_gpu_upload`：CPU resource 到 GPU resource 的 v0 bridge/upload；
+  - `duct_gpu_runtime` / `duct_gpu_upload`：GPU lifecycle/runtime 与 Resource-facing upload request glue；
     texture upload 使用显式 RHI format，当前支持 tightly packed RGBA8/RGBA16F/R16G16F。
   - `duct_scene_renderer`：ECS draw collection、PBR light v0、GPU mesh/texture/material/environment cache、CPU frustum culling、skybox/IBL v0。
   - `duct_postprocess`：Reinhard tonemap pass。

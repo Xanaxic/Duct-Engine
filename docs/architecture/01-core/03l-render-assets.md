@@ -5,7 +5,7 @@ title: Render Assets
 status: v0
 group: renderer
 cmake_targets: [duct_render_assets, duct_render_residency]
-depends_on: [core, resource, rendering-rhi, gpu-resource-bridge, gpu-upload]
+depends_on: [core, resource, rendering-rhi, gpu-runtime, gpu-upload]
 depends_on_planned: [gpu-memory]
 standards:
   layer-discipline: implements

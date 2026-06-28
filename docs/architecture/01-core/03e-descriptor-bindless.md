@@ -6,7 +6,7 @@ status: planned
 group: renderer
 cmake_targets: []
 depends_on: [core, rendering-rhi, gpu-feature-profile]
-depends_on_planned: [gpu-resource-bridge]
+depends_on_planned: [gpu-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -27,7 +27,7 @@ standards:
 ## 依赖
 
 - `03a-rendering-rhi.md` — 提供 backend-neutral bind group handle、layout、write 和 bind 原语。
-- `03b-gpu-resource-bridge.md` — 未来承载 bind group allocator、backend descriptor storage 与 bindless table 的运行时 owner。
+- `03b-gpu-runtime.md` — 未来承载 bind group allocator、backend descriptor storage 与 bindless table 的运行时 owner。
 - `gpu-feature-profile.md` — 提供 descriptor indexing / bindless 能力、slot 上限和 Tier 策略。
 
 ---
@@ -54,8 +54,8 @@ standards:
 | 类型 | Owner | 生命周期 | 释放规则 |
 |------|-------|----------|----------|
 | Bind group layout | RHI device registry | 跨帧，可被 pipeline layout 引用 | pipeline layout 销毁后才能销毁相关 layout。 |
-| Global bind group | GPU Resource Bridge | 长生命周期，用于材质、bindless 表、常驻系统资源 | 必须显式释放；释放进入延迟回收，直到 GPU 不再引用。 |
-| Frame bind group | GPU Resource Bridge frame pool | 单 frame-in-flight | 对应 frame fence/timeline retired 后 reset pool。 |
+| Global bind group | GPU Runtime | 长生命周期，用于材质、bindless 表、常驻系统资源 | 必须显式释放；释放进入延迟回收，直到 GPU 不再引用。 |
+| Frame bind group | GPU Runtime frame pool | 单 frame-in-flight | 对应 frame fence/timeline retired 后 reset pool。 |
 | Transient descriptor write | 调用方临时数据 | 单次 update 调用 | backend 必须在调用内复制必要信息，不保留悬空指针。 |
 
 RHI public API 只暴露 RHI-native bind group 类型。Vulkan descriptor pool、set layout flags 和 update-after-bind flags
@@ -98,7 +98,7 @@ Slot handle 必须包含 `index + generation + type`。shader 只接收 `index`�
 - 释放纹理、buffer 或 sampler 前，所有引用它的 global/bindless descriptor 必须先进入 retired 状态。
 - descriptor table slot 复用前必须等待对应 GPU timeline/fence retired，防止同一 index 指向新资源而被旧 command buffer 读取。
 - bindless table 允许 partially-bound slot，但空 slot 必须在 debug/validation 模式下可诊断，不能 silent fallback 到默认纹理。
-- 上层可以显式提供 editor/debug fallback 资源；core RHI/GPU Bridge 不做静默替换。
+- 上层可以显式提供 editor/debug fallback 资源；core RHI/GPU Runtime 不做静默替换。
 
 ### 5. Shader Reflection 边界
 
@@ -119,13 +119,13 @@ Slot handle 必须包含 `index + generation + type`。shader 只接收 `index`�
 - 不得把当前 bounded growable explicit-set pools 或 D3D12 D1 minimal bounded storage 包装成 bindless、global/frame/transient pool 或材质规模化最终方案。
 - 不得把 bindless slot index 当作 `AssetId`、资源持久引用或序列化字段。
 - 不得在 descriptor 失效时 silent fallback 到默认纹理；错误必须显式返回或由上层显式选择 fallback。
-- 不得让 Resource/Scene 直接拥有 Vulkan descriptor 对象；它们最多持有 RHI/GPU Bridge 返回的运行时引用。
+- 不得让 Resource/Scene 直接拥有 Vulkan descriptor 对象；它们最多持有 RHI/GPU Runtime 返回的运行时引用。
 - 不得宣称 shader system 完整，直到 reflection 成为 layout 和 push constant contract 的来源。
 
 ---
 
 ## 被依赖
 
-- `03b-gpu-resource-bridge.md` — 未来实现 descriptor allocator 与 bindless table。
+- `03b-gpu-runtime.md` — 未来实现 descriptor allocator 与 bindless table。
 - `03c-rendering-scene.md` — 材质、纹理数组和场景常量绑定依赖本合约。
 - `06-resource.md` — 资源驻留状态可缓存 bindless runtime slot，但持久资源引用仍使用 `AssetId`。

@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/pipelines/forward/
 group: renderer
 cmake_targets: [duct_render_pipeline_forward]
-depends_on: [core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-resource-bridge, ecs, job-system, resource]
+depends_on: [core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-runtime, ecs, job-system, resource]
 depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
@@ -42,14 +42,15 @@ texture references are hard errors rather than cache-owned fallback.
 - `render-core`：pipeline id, instance lifecycle contexts, frame context and render frame snapshot.
 - `scene-renderer`：`RenderItemBatch` / `VisibilitySet` extraction. The migration draw-command
   accessor remains for legacy tests/metrics, not as this pipeline's input.
-- `post-processing`：tonemap pass creation and execution.
+- `post-processing`：tonemap pass creation and execution; tonemap descriptor/sampler lifecycle is
+  still routed through `gpu-runtime`.
 - `rendering-rhi` / `frame_graph`：resources, backend profile, frame graph import/pass recording and
   command submission contracts.
 - `pipeline-cache` / `duct_shader_system`：ShaderLibrary lookup, backend bytecode validation,
   reflection-owned pipeline layout descriptor and pipeline cache key compatibility schema.
 - `platform`：current traditional backend still needs borrowed window/swapchain extent access for
   swapchain output.
-- `gpu-resource-bridge` / `render-assets` / `resource`：current typed
+- `gpu-runtime` / `render-assets` / `resource`：current typed
   mesh/material/texture/environment residency path used by the traditional backend.
 - `ecs` / `job-system` / `scene` / `camera`：render-time extraction scheduling and camera source
   selection.
@@ -61,7 +62,7 @@ texture references are hard errors rather than cache-owned fallback.
 | `forward_render_pipeline.h` | Public forward pipeline id and `IRenderPipeline` implementation. It does not expose shader paths, descriptor layouts, fixed vertex strides or backend descriptor-set assumptions. |
 | `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `ForwardRenderPipelineInstance` and validation of backend support/resources. |
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. |
-| `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Vulkan Forward PBR / sky / tonemap execution path; shader package lookup and reflection-owned layout are handled here until later RF batches split the backend further. |
+| `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Vulkan Forward PBR / sky / tonemap execution path; shader package lookup, reflection-owned layout, runtime-owned descriptors/samplers, and tonemap resource retirement are handled here until later RF batches split the backend further. |
 
 ## 接口
 
@@ -100,4 +101,5 @@ instance to Ready for the next frame.
 | Use ShaderLibrary for product shaders | Forward pipeline fails visibly on missing package, missing variant, unsupported bytecode, or reflection/layout mismatch instead of constructing a default shader or manual layout fallback. |
 | Reject unsupported draw backends explicitly | D3D12 remains clear-present only until RF-11; forward draw must return an explicit unsupported error. |
 | Declare material model support explicitly | RF-06 prevents shader path strings or GPU cache defaults from becoming the material model support contract; the pipeline supports current StandardPBR only until later RF batches add more models. |
+| Keep tonemap descriptors runtime-owned | RF-10 requires the forward path, render residency and postprocess tonemap to share the same GPU lifecycle owner; postprocess pass code may describe rendering work but must not allocate/free bind groups or samplers directly from RHI. |
 | No material or environment silent fallback | Null material is a hard resource error. Missing environment is a hard product error unless the caller explicitly selects `AllowNoEnvironment`, in which case inert set=2 descriptors preserve shader ABI and `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount` records the policy use. |

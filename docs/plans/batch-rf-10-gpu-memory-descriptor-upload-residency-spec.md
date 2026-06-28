@@ -1,12 +1,43 @@
 # Batch RF-10 — GPU Resource Runtime / Memory / Descriptor / Upload / Residency Spec
 
-> Status: active executable spec
+> Status: implementation closeout — 2026-06-29
 > Depends on: RF-09
 > Blocks: RF-11, RF-14, RF-15, RF-16
 > Scope: RHI-backed GPU resource runtime, mature backend allocators, monotonic GPU progress,
 > descriptor ownership, upload/readback, retirement, typed render residency,
 > old scene-renderer GPU cache removal
 > Language: Chinese
+
+## Closeout — 2026-06-29
+
+RF-10 最终采用“新建 `duct_gpu_runtime`，迁移有效能力后删除旧 bridge target/public include path”的机械路线。
+生产路径收口为：
+
+```text
+Application / EngineContext
+  -> render-runtime / forward pipeline
+  -> RenderResidencyManager
+  -> GpuRuntime
+  -> RHI backend
+```
+
+Closeout 判断：
+
+- `GpuRuntime` 是唯一 GPU lifecycle / descriptor / upload / readback ticket / retirement owner。
+- `duct_gpu_upload` 只保留 Resource-facing upload request builder 职责，不执行真实生命周期。
+- `RenderResidencyManager` 是 mesh/texture/material/environment typed residency owner，并消费 runtime upload tickets。
+- Forward tonemap/postprocess bind group 与 sampler lifetime 也经由 `GpuRuntime`；postprocess pass
+  不再直接从 RHI allocate/free descriptors 或 sampler。
+- 旧 bridge target、旧 public include path 和旧 bridge 单元测试不保留兼容窗口。
+- Vulkan copy 当前仍是单队列同步 submit+wait，但必须产生可验证 monotonic completed `GpuRetirementToken`。
+- D3D12 RF-10 范围保持 contract parity + explicit unsupported diagnostics；resource/copy/draw execution 由 RF-11 接。
+
+仍属后续批次而非 RF-10 未完成项：
+
+- dedicated async transfer queue / multi-queue ownership transfer execution。
+- shader-visible bindless product draw path。
+- depth/stencil、block-compressed texture upload。
+- virtual texture streaming、live sparse/tiled page binding、ray tracing execution、live defrag relocation。
 
 ## 0. 执行立场
 

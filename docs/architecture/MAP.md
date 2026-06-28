@@ -20,7 +20,7 @@ flowchart TB
     m_frame_resources_sync["Frame Resources And Sync"]
     m_gpu_feature_profile["GPU Feature Profile"]
     m_gpu_memory["GPU Memory"]
-    m_gpu_resource_bridge["GPU Resource Bridge"]
+    m_gpu_runtime["GPU Runtime"]
     m_pipeline_cache["Pipeline Cache"]
     m_render_core["Render Core"]
     m_rendering_rhi["Rendering RHI"]
@@ -112,25 +112,25 @@ flowchart TB
   m_descriptor_bindless --> m_core
   m_descriptor_bindless --> m_rendering_rhi
   m_descriptor_bindless --> m_gpu_feature_profile
-  m_descriptor_bindless -. planned .-> m_gpu_resource_bridge
+  m_descriptor_bindless -. planned .-> m_gpu_runtime
   m_frame_resources_sync --> m_core
   m_frame_resources_sync --> m_rendering_rhi
   m_frame_resources_sync --> m_gpu_feature_profile
   m_frame_resources_sync -. planned .-> m_descriptor_bindless
   m_frame_resources_sync -. planned .-> m_gpu_memory
-  m_frame_resources_sync -. planned .-> m_gpu_resource_bridge
+  m_frame_resources_sync -. planned .-> m_gpu_runtime
   m_gpu_feature_profile --> m_rendering_rhi
   m_gpu_memory --> m_core
   m_gpu_memory --> m_rendering_rhi
   m_gpu_memory --> m_gpu_feature_profile
-  m_gpu_memory -. planned .-> m_gpu_resource_bridge
-  m_gpu_resource_bridge --> m_core
-  m_gpu_resource_bridge --> m_rendering_rhi
+  m_gpu_memory -. planned .-> m_gpu_runtime
+  m_gpu_runtime --> m_core
+  m_gpu_runtime --> m_rendering_rhi
   m_pipeline_cache --> m_core
   m_pipeline_cache --> m_rendering_rhi
   m_pipeline_cache -. planned .-> m_descriptor_bindless
   m_pipeline_cache -. planned .-> m_gpu_feature_profile
-  m_pipeline_cache -. planned .-> m_gpu_resource_bridge
+  m_pipeline_cache -. planned .-> m_gpu_runtime
   m_render_core --> m_core
   m_render_core --> m_rendering_rhi
   m_render_core -. planned .-> m_gpu_feature_profile
@@ -149,11 +149,11 @@ flowchart TB
   m_cook_pack_pipeline --> m_resource
   m_cook_pack_pipeline --> m_asset_identity_database
   m_cook_pack_pipeline --> m_import_graph
-  m_cook_pack_pipeline -. planned .-> m_gpu_resource_bridge
+  m_cook_pack_pipeline -. planned .-> m_gpu_runtime
   m_cook_pack_pipeline -. planned .-> m_serialization
   m_gpu_upload --> m_core
   m_gpu_upload --> m_rendering_rhi
-  m_gpu_upload --> m_gpu_resource_bridge
+  m_gpu_upload --> m_gpu_runtime
   m_gpu_upload --> m_resource
   m_import_graph --> m_core
   m_import_graph --> m_resource
@@ -161,18 +161,19 @@ flowchart TB
   m_import_graph -. planned .-> m_serialization
   m_post_processing --> m_core
   m_post_processing --> m_rendering_rhi
+  m_post_processing --> m_gpu_runtime
   m_resource --> m_core
   m_resource -. planned .-> m_ecs
-  m_resource -. planned .-> m_gpu_resource_bridge
+  m_resource -. planned .-> m_gpu_runtime
   m_resource -. planned .-> m_serialization
   m_runtime_resource_resolution --> m_core
   m_runtime_resource_resolution --> m_resource
-  m_runtime_resource_resolution -. planned .-> m_gpu_resource_bridge
+  m_runtime_resource_resolution -. planned .-> m_gpu_runtime
   m_runtime_resource_resolution -. planned .-> m_cook_pack_pipeline
   m_render_assets --> m_core
   m_render_assets --> m_resource
   m_render_assets --> m_rendering_rhi
-  m_render_assets --> m_gpu_resource_bridge
+  m_render_assets --> m_gpu_runtime
   m_render_assets --> m_gpu_upload
   m_render_assets -. planned .-> m_gpu_memory
   m_scene --> m_ecs
@@ -191,7 +192,7 @@ flowchart TB
   m_scene_renderer --> m_scene
   m_scene_renderer -. planned .-> m_serialization
   m_vfx --> m_rendering_rhi
-  m_vfx --> m_gpu_resource_bridge
+  m_vfx --> m_gpu_runtime
   m_vfx --> m_ecs
   m_vfx --> m_resource
   m_vfx --> m_scene
@@ -215,7 +216,7 @@ flowchart TB
   m_render_pipeline_forward --> m_pipeline_cache
   m_render_pipeline_forward --> m_scene
   m_render_pipeline_forward --> m_camera
-  m_render_pipeline_forward --> m_gpu_resource_bridge
+  m_render_pipeline_forward --> m_gpu_runtime
   m_render_pipeline_forward --> m_ecs
   m_render_pipeline_forward --> m_job_system
   m_render_pipeline_forward --> m_resource
@@ -317,7 +318,7 @@ flowchart TB
   m_application --> m_render_core
   m_application --> m_render_runtime
   m_application --> m_pipeline_cache
-  m_application --> m_gpu_resource_bridge
+  m_application --> m_gpu_runtime
   m_application --> m_job_system
   m_application --> m_resource
   m_application --> m_ecs
@@ -366,7 +367,7 @@ flowchart TB
   m_tools_cli -. planned .-> m_runtime_resource_resolution
   m_tools_cli -. planned .-> m_serialization
   m_tools_cli -. planned .-> m_cook_pack_pipeline
-  m_tools_cli -. planned .-> m_gpu_resource_bridge
+  m_tools_cli -. planned .-> m_gpu_runtime
   classDef planned fill:#eeeeee,stroke:#999999,color:#333333
   classDef v0 fill:#fff2cc,stroke:#d6b656,color:#333333
   classDef v1 fill:#dae8fc,stroke:#6c8ebf,color:#333333
@@ -393,8 +394,8 @@ flowchart TB
   click m_gpu_feature_profile "02-systems/gpu-feature-profile.md" "GPU Feature Profile"
   class m_gpu_memory planned
   click m_gpu_memory "01-core/03g-gpu-memory.md" "GPU Memory"
-  class m_gpu_resource_bridge v0
-  click m_gpu_resource_bridge "01-core/03b-gpu-resource-bridge.md" "GPU Resource Bridge"
+  class m_gpu_runtime v0
+  click m_gpu_runtime "01-core/03b-gpu-runtime.md" "GPU Runtime"
   class m_pipeline_cache v0
   click m_pipeline_cache "01-core/03f-pipeline-cache.md" "Pipeline Cache"
   class m_render_core v0
@@ -526,7 +527,7 @@ flowchart TB
 | frame-resources-sync | L2 | Frame Resources And Sync | planned |  | [01-core/03h-frame-resources-sync.md](01-core/03h-frame-resources-sync.md) | core, rendering-rhi, gpu-feature-profile |
 | gpu-feature-profile | L2 | GPU Feature Profile | v0 |  | [02-systems/gpu-feature-profile.md](02-systems/gpu-feature-profile.md) | rendering-rhi |
 | gpu-memory | L2 | GPU Memory | planned |  | [01-core/03g-gpu-memory.md](01-core/03g-gpu-memory.md) | core, rendering-rhi, gpu-feature-profile |
-| gpu-resource-bridge | L2 | GPU Resource Bridge | v0 | duct_gpu_bridge, duct_gpu_runtime | [01-core/03b-gpu-resource-bridge.md](01-core/03b-gpu-resource-bridge.md) | core, rendering-rhi |
+| gpu-runtime | L2 | GPU Runtime | v0 | duct_gpu_runtime | [01-core/03b-gpu-runtime.md](01-core/03b-gpu-runtime.md) | core, rendering-rhi |
 | pipeline-cache | L2 | Pipeline Cache | v0 | duct_shader_system | [01-core/03f-pipeline-cache.md](01-core/03f-pipeline-cache.md) | core, rendering-rhi |
 | render-core | L2 | Render Core | v0 | duct_render_core | [01-core/03i-render-core.md](01-core/03i-render-core.md) | core, rendering-rhi |
 | rendering-rhi | L2 | Rendering RHI | v0 | duct_rhi, duct_rhi_vulkan, duct_rhi_d3d12, duct_rhi_dispatch, duct_frame_graph | [01-core/03a-rendering-rhi.md](01-core/03a-rendering-rhi.md) | core, platform |
@@ -536,20 +537,20 @@ flowchart TB
 | serialization | L3 | Serialization | v0 | duct_serialization | [01-core/14-serialization.md](01-core/14-serialization.md) | core |
 | asset-identity-database | L4 | Asset Identity Database | v0 |  | [02-systems/06a-asset-identity-database.md](02-systems/06a-asset-identity-database.md) | core, resource |
 | cook-pack-pipeline | L4 | Cook Pack Pipeline | planned |  | [02-systems/06c-cook-pack-pipeline.md](02-systems/06c-cook-pack-pipeline.md) | core, resource, asset-identity-database, import-graph |
-| gpu-upload | L4 | GPU Upload | v0 | duct_gpu_upload | [01-core/03d-gpu-upload.md](01-core/03d-gpu-upload.md) | core, rendering-rhi, gpu-resource-bridge, resource |
+| gpu-upload | L4 | GPU Upload | v0 | duct_gpu_upload | [01-core/03d-gpu-upload.md](01-core/03d-gpu-upload.md) | core, rendering-rhi, gpu-runtime, resource |
 | import-graph | L4 | Import Graph | v0 |  | [02-systems/06b-import-graph.md](02-systems/06b-import-graph.md) | core, resource, asset-identity-database |
-| post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi |
+| post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi, gpu-runtime |
 | resource | L4 | Resource | v0 | duct_resource | [02-systems/06-resource.md](02-systems/06-resource.md) | core |
 | runtime-resource-resolution | L4 | Runtime Resource Resolution | v0 |  | [02-systems/06d-runtime-resource-resolution.md](02-systems/06d-runtime-resource-resolution.md) | core, resource |
-| render-assets | L5 | Render Assets | v0 | duct_render_assets, duct_render_residency | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource, rendering-rhi, gpu-resource-bridge, gpu-upload |
+| render-assets | L5 | Render Assets | v0 | duct_render_assets, duct_render_residency | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource, rendering-rhi, gpu-runtime, gpu-upload |
 | scene | L5 | Scene World | v0 | duct_scene | [02-systems/05-scene-world.md](02-systems/05-scene-world.md) | ecs, serialization, resource |
 | scene-identity-prefab | L5 | Scene Identity And Prefab Boundary | v0 |  | [02-systems/scene-identity-prefab.md](02-systems/scene-identity-prefab.md) | scene, ecs, serialization, resource |
 | scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, ecs, job-system, resource, render-assets, scene |
-| vfx | L5 | VFX Particles | planned |  | [02-systems/vfx-particles.md](02-systems/vfx-particles.md) | rendering-rhi, gpu-resource-bridge, ecs, resource, scene |
+| vfx | L5 | VFX Particles | planned |  | [02-systems/vfx-particles.md](02-systems/vfx-particles.md) | rendering-rhi, gpu-runtime, ecs, resource, scene |
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
-| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-resource-bridge, ecs, job-system, resource |
+| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-runtime, ecs, job-system, resource |
 | render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, render-pipeline-forward, scene |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
@@ -573,7 +574,7 @@ flowchart TB
 | editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
 | editor-tools | L11 | Editor Tools | v0 | duct_editor_tools | [04-editor/editor-tools.md](04-editor/editor-tools.md) | core, ecs, scene, editor-framework, editor-widgets, editor-documents |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
-| application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, pipeline-cache, gpu-resource-bridge, job-system, resource, ecs, scene, camera |
+| application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
 | editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, render-runtime, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime |

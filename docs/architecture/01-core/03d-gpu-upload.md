@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/gpu_upload/
 group: renderer
 cmake_targets: [duct_gpu_upload]
-depends_on: [core, rendering-rhi, gpu-resource-bridge, resource]
+depends_on: [core, rendering-rhi, gpu-runtime, resource]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -17,7 +17,9 @@ standards:
 
 # GPU Upload
 
-GPU Upload owns the CPU-resource to GPU-buffer glue used by the renderer.
+GPU Upload owns the CPU-resource to GPU upload-request glue used by the renderer. It does not own
+GPU lifecycle, descriptor, ticket, visibility, or retirement execution; those contracts live in
+`duct_gpu_runtime`.
 
 RF-07 mesh upload consumes `MeshResource` only after the versioned resource schema has been
 validated by `duct_resource`. It reads explicit vertex stream bytes, index layout, submesh ranges,
@@ -26,9 +28,9 @@ stride, choose fallback formats, evaluate selected pipeline/backend capability, 
 residency/retirement policy.
 
 The broader GPU resource lifecycle design remains in
-[`03b-gpu-resource-bridge.md`](03b-gpu-resource-bridge.md). This node exists so
+[`03b-gpu-runtime.md`](03b-gpu-runtime.md). This node exists so
 ArchMap can model the current `duct_gpu_upload` target without forcing the lower
-L2 GPU Bridge module to depend on the L4 Resource module.
+L2 GPU Runtime module to depend on the L4 Resource module.
 
 RF-10.6 boundary: core upload/readback lifecycle semantics now live in `duct_gpu_runtime`
 (`GpuUploadTicket`, `GpuReadbackTicket`, staging ring records, direct-write retired gate,

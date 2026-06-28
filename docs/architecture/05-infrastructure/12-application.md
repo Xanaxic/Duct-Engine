@@ -6,7 +6,7 @@ status: v0
 path: engine/application/
 group: infrastructure
 cmake_targets: [duct_application]
-depends_on: [core, platform, rendering-rhi, render-core, render-runtime, pipeline-cache, gpu-resource-bridge, job-system, resource, ecs, scene, camera]
+depends_on: [core, platform, rendering-rhi, render-core, render-runtime, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera]
 depends_on_planned: [foundation-lifetime, threading-model, ecs-scheduler]
 standards:
   layer-discipline: implements
@@ -22,9 +22,9 @@ standards:
 
 Application 是当前 runtime 的最外层生命周期 owner 和 game loop driver。它负责：
 
-1. 启动流程编排：加载配置，创建 Platform、Window、RHI Device、runtime services、GPU bridge 和 render path。
+1. 启动流程编排：加载配置，创建 Platform、Window、RHI Device、runtime services、GPU Runtime 和 render path。
 2. 游戏循环驱动：轮询事件、更新输入和计时，并把产品渲染帧交给 `product_render_runtime::RenderOneFrame()`。
-3. 关闭流程编排：停止新 frame work，等待 GPU 完成，按依赖逆序释放 render path、GPU bridge、RHI 和基础服务。
+3. 关闭流程编排：停止新 frame work，等待 GPU 完成，按依赖逆序释放 render path、GPU Runtime、RHI 和基础服务。
 4. 生命周期所有权：持有 `Application::Impl` 和 `ApplicationRuntimeState`，并为 render path 构造 borrowed `EngineContext`。
 5. 内置 runtime 资源入口：当 render path 声明需要 engine-owned built-in assets 时，从显式配置的 engine resource root 挂载 `/engine`，注册 BRDF LUT、默认 Poly Haven environment、preview sample mesh/texture/material，让 scene/editor paths 通过正常 VFS/AssetRegistry/ResourceRegistry 路径加载，而不是硬编码文件、运行时临时写资产或 fallback。
 
@@ -49,7 +49,7 @@ Application
 ├── duct_rhi_vulkan  -> concrete Vulkan RHIDevice factory
 ├── duct_render_core -> RF-01 RenderSetup / RenderFrameLifecycle product entry contract
 ├── duct_frame_graph -> product frame driver graph build/compile/execute
-├── duct_gpu_bridge  -> app-owned GPUResourceBridge
+├── duct_gpu_runtime  -> app-owned GpuRuntime
 ├── duct_jobs        -> app-owned JobSystem for renderer CPU parallel work
 ├── duct_resource    -> VFS, AssetRegistry, ResourceRegistry
 ├── duct_ecs         -> app-owned World
@@ -281,7 +281,7 @@ struct ApplicationRuntimeState {
     std::unique_ptr<scene::VelocityIntegrator> velocityIntegrator;
     std::unique_ptr<ecs::SimulationDomain> simulationDomain;
 
-    std::unique_ptr<gpu::GPUResourceBridge> gpuBridge;
+    std::unique_ptr<gpu_runtime::GpuRuntime> gpuRuntime;
 };
 ```
 
@@ -336,7 +336,7 @@ Application::Create(desc)
      - ComputeWorldTransforms
      - CameraSystem
 14. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
-15. Create GPUResourceBridge when RHI exists
+15. Create GpuRuntime when RHI exists
 16. Build temporary EngineContext and create configured render path
 17. Assemble Application::Impl and return Ok
 ```
@@ -354,14 +354,14 @@ Application::~Application()
      - build borrowed EngineContext
      - `renderPath->Shutdown(context)`
      - reset renderPath
-     - reset GPUResourceBridge
+     - reset GpuRuntime
      - reset RHIDevice
   4. `JobSystem::Shutdown()` unconditionally, after render path / culling systems are gone.
   5. Let remaining runtime state, Window, Platform, and config values destruct by ownership.
   6. Shutdown profiler.
 ```
 
-This v0 path intentionally uses `WaitIdle()` during shutdown before releasing render path and GPU bridge resources. Long-term GPU retirement should move to fence/timeline-managed release queues as described by `foundation-lifetime.md`; `WaitIdle()` should remain a shutdown/resize/simplification tool, not normal per-frame resource retirement.
+This v0 path intentionally uses `WaitIdle()` during shutdown before releasing render path and GPU Runtime resources. Long-term GPU retirement should move to fence/timeline-managed release queues as described by `foundation-lifetime.md`; `WaitIdle()` should remain a shutdown/resize/simplification tool, not normal per-frame resource retirement.
 
 ## 当前 v0 Game Loop
 
@@ -484,7 +484,7 @@ is available as an Application-owned service, but only opt-in renderer culling c
 
 ### `Create()`
 
-- Project manifest/config parse, Platform, Window, JobSystem, RHI, GPU bridge, and render path creation failures return `Err`.
+- Project manifest/config parse, Platform, Window, JobSystem, RHI, GPU Runtime, and render path creation failures return `Err`.
 - Profiler initialization failure is non-fatal and logs `WARN`.
 - No initialization step should silently substitute a half-initialized service.
 
@@ -529,7 +529,7 @@ contract.
 |---|---|
 | Application remains the current top-level runtime owner | The engine has no separate module runtime owner yet; keeping ownership explicit avoids service locator drift. |
 | `EngineContext` is borrowed and callback-scoped | Render paths need service access without reversing dependencies or extending lifetimes. |
-| v0 shutdown waits idle before releasing render path/GPU bridge | It is simple and correct for current in-flight GPU lifetime; future per-frame retirement should use fences/timelines. |
+| v0 shutdown waits idle before releasing render path/GPU Runtime | It is simple and correct for current in-flight GPU lifetime; future per-frame retirement should use fences/timelines. |
 | Application owns the v0 JobSystem | Renderer CPU culling needs a real engine job substrate; ownership and explicit shutdown belong at the top-level runtime owner, not inside render paths. |
 | Current loop is documented as single-threaded | Prevents stale Main/Render/Worker claims from leaking into current contracts. |
 | SimulationDomain owns fixed-step dt/tick publication | Keeps simulation-system registration out of Application special cases and leaves render-frame interpolation alpha outside fixed-step execution. |
@@ -546,7 +546,7 @@ contract.
 
 ## CMake 目标
 
-`duct_application` is a static library. It exposes the public Application API and privately wires core config/project manifests, platform, RHI, frame graph, GPU bridge, JobSystem, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
+`duct_application` is a static library. It exposes the public Application API and privately wires core config/project manifests, platform, RHI, frame graph, GPU Runtime, JobSystem, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
 
 ## 当前限制与后续计划
 
@@ -558,4 +558,4 @@ contract.
 | Async resource loading | Not a frame-stage contract. | JobSystem-backed load pipeline and explicit callback budget. |
 | Full headless | `enableRendering=false` only skips RHI. | Dedicated init/shutdown paths and tests. |
 | Module registry/plugin loading | Not present. | Explicit module API, manifest/version/lifecycle validation, extension registry, dependency validation, cycle detection, tests. |
-| GPU deferred retirement | Shutdown uses `WaitIdle()`. | Fence/timeline retirement integrated with GPU bridge/RHI. |
+| GPU deferred retirement | Shutdown uses `WaitIdle()`. | Fence/timeline retirement integrated with GPU Runtime/RHI. |

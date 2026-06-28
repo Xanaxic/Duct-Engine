@@ -29,7 +29,7 @@ standards:
 
 - `02-core-foundation.md` - Core Foundation 当前基础能力。
 - `05-infrastructure/12-application.md` - 当前 `Application` 拥有运行时服务并编排关闭。
-- `03a-rendering-rhi.md` / `03b-gpu-resource-bridge.md` - GPU 资源释放必须服从 RHI 同步。
+- `03a-rendering-rhi.md` / `03b-gpu-runtime.md` - GPU 资源释放必须服从 RHI 同步。
 - `docs/standards/layer-discipline.md` - 下层不得反向持有上层服务。
 
 ## 生命周期词汇
@@ -49,12 +49,12 @@ standards:
 - `Application::Impl` 是当前最外层 runtime owner：持有 `Platform`、`Window`、`Input`、`Timer`、
   `RHIDevice`、`ApplicationRuntimeState` 和 app-level `IRenderPath`。
 - `ApplicationRuntimeState` 当前拥有 `JobSystem`、`VFS`、`AssetRegistry`、`ResourceRegistry`、
-  `World`、`SceneWorld`、`ComputeWorldTransforms`、`CameraSystem` 和 `GPUResourceBridge`。
+  `World`、`SceneWorld`、`ComputeWorldTransforms`、`CameraSystem` 和 `GpuRuntime`。
 - `EngineContext` 是 `Application::Impl::BuildEngineContext()` 生成的非 owning 服务视图。它的字段是
   borrowed 指针，供 render path 当前调用使用。
 - Render paths 当前通过 `Shutdown(EngineContext&)` 和自身析构释放持有的 RHI 资源；需要释放 GPU
   资源的路径必须先确保相关 GPU work 已完成。当前 `Application::~Application()` 在销毁 render path
-  和 `GPUResourceBridge` 前调用 `RHIDevice::WaitIdle()`。
+  和 `GpuRuntime` 前调用 `RHIDevice::WaitIdle()`。
 - Vulkan backend 当前已对 buffer / texture / sampler 落地最小 fence-gated retirement：public
   `Destroy*` 立即逻辑失效 handle，物理销毁延迟到对应 frame slot fence 退休后；`WaitIdle()` /
   shutdown 路径会直接 flush 这些退役对象。
@@ -77,8 +77,8 @@ standards:
 | JobSystem | `ApplicationRuntimeState` | Renderer CPU culling; future scheduler/resource consumers | Initialize before render path creation; `Shutdown()` after render path/culling systems are gone and before remaining services destruct |
 | VFS / AssetRegistry / ResourceRegistry | `ApplicationRuntimeState` | Resource load path, render paths | 先停止资源加载和 render path，再销毁 registry |
 | ECS / Scene / Camera runtime | `ApplicationRuntimeState` | Scene preview, systems | 先停止系统更新，再销毁 scene-facing 服务，最后销毁 `World` |
-| RHI device | `Application::Impl` | GPU bridge, render paths, caches | 先停止提交，等待 GPU 完成，再释放借用 RHI 的对象，最后销毁 device |
-| GPUResourceBridge | `ApplicationRuntimeState` | Render/upload/resource glue | RHI device 必须仍有效；GPU in-flight 引用必须已退休 |
+| RHI device | `Application::Impl` | GpuRuntime, render paths, caches | 先停止提交，等待 GPU 完成，再释放借用 RHI 的对象，最后销毁 device |
+| GpuRuntime | `ApplicationRuntimeState` | Render/upload/resource glue | RHI device 必须仍有效；GPU in-flight 引用必须已退休 |
 | Render path | `Application::Impl` | Game loop | 先 `Shutdown()`，再 reset owner；不得在 shutdown 后继续使用 context |
 | RHI backend-private objects | RHI backend registry | RHI handles | 只能通过 RHI API 销毁；外部不得持有后端原生指针 |
 | Tool-only services | tool executable / CLI owner | importer, asset tools | 不进入 runtime shutdown contract |
@@ -256,5 +256,5 @@ The constraint is:
 ## 被依赖
 
 - `identity-handles.md` - handle 与 ID 的生命周期边界。
-- `03a-rendering-rhi.md` / `03b-gpu-resource-bridge.md` - GPU resource lifetime 和 backend-private 边界。
+- `03a-rendering-rhi.md` / `03b-gpu-runtime.md` - GPU resource lifetime 和 backend-private 边界。
 - `05-infrastructure/12-application.md` - 当前最外层 runtime owner。

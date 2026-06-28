@@ -1,0 +1,131 @@
+---
+id: gpu-runtime
+layer: 2
+title: GPU Runtime
+status: v0
+path: engine/rendering/gpu_runtime/
+group: renderer
+cmake_targets: [duct_gpu_runtime]
+depends_on: [core, rendering-rhi]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
+# L2: GPU Runtime
+
+## 职责
+
+`duct_gpu_runtime` is the single GPU lifecycle, descriptor, upload/readback ticket, retirement, and
+diagnostic owner above RHI. It borrows `rhi::RHIDevice`; it does not own backend-native allocation
+objects, asset GUIDs, `.ductbundle` files, ECS components, materials, or scene entities.
+
+RF-10 product flow is:
+
+```text
+Application / EngineContext
+  -> render-runtime / forward pipeline
+  -> RenderResidencyManager
+  -> GpuRuntime
+  -> RHI backend
+```
+
+`duct_render_residency` owns typed mesh/texture/material/environment residency records and consumes
+runtime upload tickets. Forward/postprocess tonemap also routes bind group and sampler ownership
+through the runtime. `duct_gpu_upload` remains a Resource-facing request builder; execution, ticket
+state, visibility proof, descriptor ownership, and retirement are runtime responsibilities.
+
+本文是 GPU Runtime 总入口。Descriptor/bindless、pipeline cache、GPU memory、frame resource sync、
+CPU resource upload glue 的细节仍拆到专门文档。
+
+## 依赖
+
+- `03a-rendering-rhi.md` - RHI handles, buffers, textures, command list, copy operations.
+- `foundation-lifetime.md` - owner/borrowed/shutdown/GPU retirement rules.
+- `03e-descriptor-bindless.md` - planned descriptor allocator and bindless slot ownership.
+- `03f-pipeline-cache.md` - planned pipeline layout/cache contracts.
+- `03g-gpu-memory.md` - planned allocator, budget, and residency boundary.
+- `03h-frame-resources-sync.md` - planned frame-local resources and fence/timeline retirement.
+- `03d-gpu-upload.md` - adjacent L4 glue target that may depend on Resource.
+
+## 当前 v0
+
+Current `engine/rendering/gpu_runtime/` scope:
+
+| Area | Current contract |
+|---|---|
+| Target | `duct_gpu_runtime` depends only on `duct_core` and `duct_rhi`. The legacy bridge target and public include path are deleted. |
+| Owner | Constructed only through `GpuRuntime::Create()`. Application owns one runtime when rendering is enabled; `EngineContext`, forward pipeline, and render residency borrow it. |
+| RHI resources | Runtime-owned buffer, texture, and bind group creation/destruction go through `Create*` / `Retire*` APIs. Actual backend allocation remains owned by RHI. |
+| Retirement | Runtime records use explicit `rhi::GpuRetirementToken`. Allocation records transition `Live -> Retiring -> Free`; sampler records transition `Live -> Retiring` and cannot be resurrected while pending retire. `CollectRetired()` is the only reuse/destroy gate. |
+| Runtime handles | Generation-safe runtime-only handles cover allocation tracking, descriptor allocation, bindless slots, upload tickets, and readback tickets. They are not persistent identity and are not serialized. |
+| Upload execution | `UploadBuffer()` and `UploadTexture2D()` execute through the runtime and return `GpuUploadTicket`. Staging-copy completion requires a retired GPU token; direct-write visibility requires `GpuUploadVisibilityProof` and range-checked flush coverage for non-coherent memory. Resident uploads must be consumed with `ConsumeUpload()`. |
+| Texture layout | Runtime upload validation supports explicit format BPP, mip/layer/subresource bounds, and padded `rowPitch` via RHI `bufferRowLength`/`bufferImageHeight` copy fields. Depth/stencil and block-compressed uploads remain explicit unsupported contracts. |
+| Descriptor/bindless v0 | The runtime owns fixed-capacity global/frame/transient/bindless-table/sampler-cache descriptor scopes, bind group allocation/update/retirement, bindless slot records, sampler cache lifetime, stale-handle rejection, and scope/table/type/capacity/high-water diagnostics. Production forward residency and postprocess tonemap descriptor/sampler paths use these runtime APIs instead of direct RHI allocation/free. |
+| Runtime allocation ledger | `GpuAllocationDesc` / `GpuAllocationHandle` / ledger snapshots describe runtime-controlled pools, staging/readback/tickets, descriptors, bindless slots, staging ring occupancy, readback queue occupancy, and placed/transient suballocation intent. They do not mirror every committed RHI buffer/texture. |
+| Runtime setup diagnostics | `GpuRuntime::CaptureSetupDiagnostics()` reports setup-visible support/unsupported state for buffer-device-address/GPU virtual address, acceleration structures, sparse/tiled binding, texture compression, and defrag relocation. `DeviceAddressable` usage is rejected unless the borrowed RHI device advertises the named capability. Sparse/tiled binding is modeled as its own future allocation strategy, not as a placed-resource variant. |
+| Runtime pressure/leak diagnostics | `GpuRuntime::CaptureMemoryBudgetSnapshot()` consumes either a backend/provider budget snapshot or a deterministic fake provider for tests; `CapturePressureDiagnostics()` reports memory-budget, descriptor-pool, bindless-table, sampler-cache, and upload-staging pressure while leaving asset eviction selection to upper layers; `CaptureLeakReport()` excludes consumed upload/readback tickets and splits runtime ledger categories from RHI committed/backing resource ledgers. |
+| Concurrency | Public allocation, descriptor/bindless, upload, and readback entry points are thread-safe through a v0 coarse mutex. Same-slot descriptor writes require a runtime-issued write token; concurrent same-slot writes are rejected instead of racing silently. |
+| Error policy | Invalid device/resource/data/copy failures return `Result<T>`/`Result<void>` errors. |
+| Layer boundary | No dependency on Resource, Scene, ECS, importer, JSON, or Vulkan-native app code. |
+
+Adjacent but separate:
+
+- `duct_gpu_upload` depends on Resource + GPU Runtime + RHI and builds typed upload requests for
+  `MeshResource`.
+- `duct_gpu_upload` is not a lifecycle owner; actual execution and ticket retirement stay in
+  `duct_gpu_runtime`.
+
+## Split Documents
+
+| Doc | Owns |
+|---|---|
+| `03d-gpu-upload.md` | CPU resource to GPU buffer/texture/material upload glue. |
+| `03e-descriptor-bindless.md` | Descriptor pool ownership, global/frame/transient pools, bindless slots. |
+| `03f-pipeline-cache.md` | Pipeline cache key/versioning, reflection compatibility, driver/device compatibility. |
+| `03g-gpu-memory.md` | GPU allocator/VMA boundary, budget tracking, residency and eviction signal policy. |
+| `03h-frame-resources-sync.md` | Per-frame command pools, upload chunks, descriptor reset, fence/timeline values. |
+
+## Boundary Rules
+
+1. Public runtime APIs use RHI-native handles and descriptors only.
+2. Vulkan `Vk*` objects remain backend-private behind RHI.
+3. Runtime handles and bindless slots are runtime-only; they are never serialized asset identity.
+4. Runtime can signal upper layers about memory pressure or failed uploads, but cannot choose which asset to evict.
+5. Runtime must not silently fallback to default textures, buffers, or descriptors.
+6. GPU destruction must obey fence/timeline retirement or explicit shutdown `WaitIdle()` paths.
+7. Fixed pool growth is not a long-term scaling policy; descriptor and memory growth must be budgeted and observable.
+8. Future unsupported backend tiers must be observable during setup; acceleration-structure,
+   sparse/tiled, compression, DeviceAddressable, and defrag seams cannot silently fall back to
+   ordinary buffers, placed resources, or default descriptors.
+
+## Planned Work
+
+- Async/multi-queue backend execution of the upload/readback queue against dedicated copy command lists; current RF-10 runtime execution is single-queue and token-proven.
+- Shader-visible bindless table binding and material indirection beyond the current typed residency path.
+- Pipeline cache integration after shader reflection owns layout/push-constant contracts.
+- Backend execution still needs to wire pressure/leak diagnostics into product debug views and streaming
+  policy owners; L2 already reports signals but does not choose assets to evict.
+- Live ray-tracing execution, virtual texture streaming policy, sparse/tiled page binding, and
+  defrag relocation execution remain outside GPU Runtime; the runtime only exposes named capability,
+  allocation strategy, ledger, and diagnostic contracts.
+- Frame resource sync API that separates per-frame transient resources from long-lived GPU resources.
+
+## 设计决策
+
+| 决策 | 理由 |
+|---|---|
+| Keep runtime below Resource/Scene | GPU lifetime infrastructure must remain reusable for immediate RHI users and scene rendering. |
+| Keep `duct_gpu_upload` separate | Resource-to-GPU conversion needs Resource dependency; the runtime itself must not. |
+| Split descriptor/memory/sync docs | Each has distinct ownership and hazard rules; one monolithic bridge doc hid the hard parts. |
+| Use explicit `Result<T>`/`Result<void>` failures | Upload and lifetime errors must be visible to renderer/resource code. |
+
+## 被依赖
+
+- `03d-gpu-upload.md` - builds Resource-facing upload requests for runtime execution.
+- `03c-rendering-scene.md` - consumes GPU resources prepared by runtime/upload/residency systems.
+- `06d-runtime-resource-resolution.md` - future residency/load states coordinate with GPU upload completion.
+- `11-editor.md` and `30-debugging.md` - future GPU debugging views consume runtime statistics.

@@ -33,7 +33,7 @@ docs/architecture/
 │   ├── job-system.md
 │   ├── threading-model.md
 │   ├── 03a-rendering-rhi.md
-│   ├── 03b-gpu-resource-bridge.md
+│   ├── 03b-gpu-runtime.md
 │   ├── 03d-gpu-upload.md
 │   ├── 03e-descriptor-bindless.md
 │   ├── 03f-pipeline-cache.md
@@ -117,7 +117,7 @@ Phase-oriented reading:
 | Phase | Start Here |
 |---|---|
 | Phase 0 Foundation | `01-platform.md`, `02-core-foundation.md`, `foundation-lifetime.md`, `identity-handles.md`, `15-build-system.md`, `28-testing.md`, `testing-gates.md` |
-| Phase 1 Rendering Core | `03a-rendering-rhi.md`, `03b-gpu-resource-bridge.md`, `03e-descriptor-bindless.md`, `03f-pipeline-cache.md`, `03g-gpu-memory.md`, `03h-frame-resources-sync.md` |
+| Phase 1 Rendering Core | `03a-rendering-rhi.md`, `03b-gpu-runtime.md`, `03e-descriptor-bindless.md`, `03f-pipeline-cache.md`, `03g-gpu-memory.md`, `03h-frame-resources-sync.md` |
 | Phase 2 Engine Core | `04-ecs.md`, `ecs-command-buffer.md`, `ecs-scheduler.md`, `14-serialization.md`, `06-resource.md`, `06a-asset-identity-database.md`, `06b-import-graph.md`, `06c-cook-pack-pipeline.md`, `06d-runtime-resource-resolution.md`, `05-scene-world.md`, `scene-identity-prefab.md`, `03c-rendering-scene.md`, `03d-gpu-upload.md`, `16-post-processing.md`, `24-camera.md`, `vfx-particles.md` |
 | Phase 3 Gameplay | `07-physics.md`, `08-animation.md`, `09-audio.md`, `13-runtime-ui.md`, `25-save-system.md` |
 | Phase 4 Editor And Scripting | `11-editor.md`, `10-scripting.md`, `29-tools-cli.md`, `30-debugging.md` |

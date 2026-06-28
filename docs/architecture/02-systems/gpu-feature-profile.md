@@ -23,7 +23,7 @@ standards:
 ## 依赖
 
 - `03a-rendering-rhi.md` (L2a-RHI) — Vulkan 扩展使用、Dynamic Rendering、Bindless 描述符、Timeline Semaphore
-- `03b-gpu-resource-bridge.md` (L2b-GPU Bridge) — Bindless 纹理表、上传队列、GPU 资源生命周期
+- `03b-gpu-runtime.md` (L2b-GPU Runtime) — Bindless 纹理表、上传队列、GPU 资源生命周期
 - `03c-rendering-scene.md` (L5-Scene Renderer) — Mesh Shading、GPU-Driven 管线、Visibility Buffer
 - `28-testing.md` (Testing) — CI/CD 集成、Golden Image 测试
 - `15-build-system.md` (Build) — 编译器/平台要求、CMake 配置
@@ -773,7 +773,7 @@ base, and single unified memory architecture.
 ## 被依赖
 
 - `03a-rendering-rhi.md` (L2a-RHI) — RHI 初始化时查询 `GPUFeatureProfile` 决定启用哪些特性
-- `03b-gpu-resource-bridge.md` (L2b-GPU Bridge) — Bindless 表大小由 `maxBindlessSlots` 决定
+- `03b-gpu-runtime.md` (L2b-GPU Runtime) — Bindless 表大小由 `maxBindlessSlots` 决定
 - `03c-rendering-scene.md` (L5-Scene Renderer) — 几何管线路径由 `meshShading` 标志决定
 - `28-testing.md` (Testing) — CI 矩阵和 GPU 要求由本文档定义
 - `12-application.md` (L12-Application) — 启动时设备选择逻辑参考 `DetectGPUFeatureProfile`

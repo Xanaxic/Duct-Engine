@@ -7,7 +7,7 @@ group: renderer
 path: engine/rendering/shader_system/
 cmake_targets: [duct_shader_system]
 depends_on: [core, rendering-rhi]
-depends_on_planned: [descriptor-bindless, gpu-feature-profile, gpu-resource-bridge]
+depends_on_planned: [descriptor-bindless, gpu-feature-profile, gpu-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -89,7 +89,7 @@ Pipeline cache 文件必须有独立 header：
 ### 3. 创建与查找流程
 
 1. 调用方提交 `GraphicsPipelineDesc` 或未来 `ComputePipelineDesc`。
-2. RHI/GPU Bridge 计算 deterministic key。
+2. RHI/GPU Runtime 计算 deterministic key。
 3. 查找内存 cache；命中则返回现有 runtime pipeline handle。
 4. 未命中则创建 backend pipeline，并把结果注册到 runtime registry。
 5. 如果 backend 提供 driver pipeline cache blob，shutdown 或明确 flush 时写入 versioned cache 文件。
@@ -123,6 +123,6 @@ Pipeline cache 文件必须有独立 header：
 
 ## 被依赖
 
-- `03b-gpu-resource-bridge.md` — 未来承载 cache manager、prewarm 与 stats。
+- `03b-gpu-runtime.md` — 未来承载 cache manager、prewarm 与 stats。
 - `03c-rendering-scene.md` — PBR、post-process、GPU-driven path 的 pipeline 创建依赖本合约。
 - `30-debugging.md` — cache hit/miss、prewarm、compile stall 诊断依赖本合约。

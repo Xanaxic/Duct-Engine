@@ -475,7 +475,7 @@ Release 构建中 Tracy 标记禁用（零开销）。
 |------|-----------|---------|---------|---------|---------|
 | **Platform (L0)** | `Result::Err` + `LOG_WARN` | N/A | `Fatal()` | N/A | `DUCT_ASSERT` |
 | **RHI (L2a)** | N/A | `Result::Err`（可恢复）或 `Fatal()`（Device Lost） | `Result::Err` | N/A | `DUCT_ASSERT` |
-| **GPU Bridge (L2b)** | N/A | `Result::Err` | `Result::Err`（触发淘汰） | N/A | `DUCT_ASSERT` |
+| **GPU Runtime (L2b)** | N/A | `Result::Err` | `Result::Err`（触发淘汰） | N/A | `DUCT_ASSERT` |
 | **ECS (L3)** | N/A | N/A | `DUCT_ASSERT`（组件存储分配） | N/A | `DUCT_ASSERT`（类型不匹配） |
 | **Serialization (L3)** | `Result::Err` | N/A | `Result::Err` | N/A | `Result::Err` + 跳过 |
 | **Resource (L4)** | `Result::Err` + 品红占位纹理 | `Result::Err` | `Result::Err` | `Result::Err` + 占位资源 | `Result::Err` + 跳过 |

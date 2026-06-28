@@ -37,7 +37,7 @@ shader library、material/mesh schema、Forward pipeline、render runtime compos
 - `duct_frame_graph`：只用于 public `FrameGraph` / `ResourceHandle` 合同占位。
 
 **禁止依赖**：`application`、`editor-app`、`scene`、`scene-renderer`、`post-processing`、
-`gpu-upload`、`gpu-resource-bridge`、`vulkan`、`d3d12`、`platform`。这些边界由
+`gpu-upload`、`gpu-runtime`、`vulkan`、`d3d12`、`platform`。这些边界由
 `tools/check_include_boundaries.py` 覆盖。
 
 ## 模块划分

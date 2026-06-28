@@ -26,7 +26,7 @@ scene identity, GPU memory/sync, frame resources, testing gates, and current-vs-
 | Resource pipeline | AssetId, manifest v2, importer-side asset DB, mount/load chain exist | No project asset DB, import graph, cook/pack, hot reload, migration policy | `engine/resource/*`, `tools/asset_database/*`, `tools/asset_importer/*`, `tools/asset_manifest_io/*` |
 | ECS | `World`, `System::OnUpdate`, ECB v0, pure data components exist; `duct_jobs` exists separately and is Application-owned | No scheduler DAG, sync stages, ECS job integration, or thread ownership guards | `engine/ecs/world.h`, `engine/ecs/system.h`, `engine/ecs/ecb.cpp`, `engine/jobs/job_system.h` |
 | Scene persistence | Scene serializer v5, `SceneEntityId`, `SceneId`, and SceneWorld remap now exist | Prefab override/save-delta/cross-scene upper formats still need explicit schemas | `engine/scene/scene_serializer.cpp`, `docs/architecture/02-systems/25-save-system.md`, `docs/architecture/02-systems/scene-identity-prefab.md` |
-| Rendering | Vulkan 1.3, swapchain, dynamic rendering, Sync2, descriptors v0, depth v0 exist | No GPU allocator/VMA contract, FrameGraph compiler/barriers/aliasing, pipeline cache, shader reflection, frame resource lifetime | `engine/rendering/**`, `docs/architecture/01-core/03a-rendering-rhi.md`, `docs/architecture/01-core/03b-gpu-resource-bridge.md` |
+| Rendering | Vulkan 1.3, swapchain, dynamic rendering, Sync2, descriptors v0, depth v0 exist | No GPU allocator/VMA contract, FrameGraph compiler/barriers/aliasing, pipeline cache, shader reflection, frame resource lifetime | `engine/rendering/**`, `docs/architecture/01-core/03a-rendering-rhi.md`, `docs/architecture/01-core/03b-gpu-runtime.md` |
 | Testing | Many unit/integration/GPU labels exist | Testing doc count is stale; no golden image/perf baseline gate | `tests/**/CMakeLists.txt`, `.github/workflows/ci.yml`, `docs/architecture/05-infrastructure/28-testing.md` |
 
 ## P0 - Must Fix Before More Feature Architecture
@@ -150,7 +150,7 @@ frame pools, synchronous upload, no pipeline cache, no shader reflection.
 
 Required docs/updates:
 - update `docs/architecture/01-core/03a-rendering-rhi.md`
-- split `docs/architecture/01-core/03b-gpu-resource-bridge.md`
+- split `docs/architecture/01-core/03b-gpu-runtime.md`
 - expand `docs/architecture/01-core/03d-gpu-upload.md`
 - add `docs/architecture/01-core/03e-descriptor-bindless.md`
 - add `docs/architecture/01-core/03f-pipeline-cache.md`
@@ -199,7 +199,7 @@ baseline artifacts and thresholds.
 | `01-core/02-core-foundation.md` | Too broad; mixes v0 and future systems | Compact index done | Remaining targeted cleanup only as follow-up foundation docs evolve |
 | `01-core/04-ecs.md` | Mixes ECS storage, scheduler, ECB, prefab | Compact index done | Remaining targeted cleanup for scheduler/ECB/prefab references |
 | `02-systems/06-resource.md` | Mixes runtime resource, importer, cook, pack, hot reload | Compact index done | Remaining targeted cleanup for status wording and cross-links |
-| `01-core/03b-gpu-resource-bridge.md` | Mixes upload, descriptor, bindless, memory, pipeline cache | Compact index done | Remaining targeted cleanup for concrete GPU topic links |
+| `01-core/03b-gpu-runtime.md` | Mixes upload, descriptor, bindless, memory, pipeline cache | Compact index done | Remaining targeted cleanup for concrete GPU topic links |
 | `01-core/threading-model.md` | Tries to specify every subsystem's threading model | Not yet converted | Keep ownership matrix; link JobSystem/ECS/RHI/resource async docs |
 | `05-infrastructure/28-testing.md` | Stale counts and overbroad planned gates | Compact index done | Remaining targeted cleanup for exact gates and CI matrix truthing |
 | `05-infrastructure/29-tools-cli.md` | Mixes implemented importer with future cook/pack/project generator | Not yet converted | Split implemented tools from planned cook/pack flow |
@@ -222,7 +222,7 @@ baseline artifacts and thresholds.
 | B | Resource pipeline docs | Compact index done; remaining targeted cleanup | 06a-06d docs, stale serialization/resource handle text fixed |
 | C | ECS execution docs | Compact index done; remaining targeted cleanup | `job-system.md`, `ecs-scheduler.md`, `ecs-command-buffer.md` |
 | D | Scene identity docs | Skeleton added | `scene-identity-prefab.md`, save/prefab boundary clarified |
-| E | Rendering GPU docs | Compact index done; remaining targeted cleanup | RHI/GPU Bridge split, frame resource/sync docs, GPU feature profile truthing |
+| E | Rendering GPU docs | Compact index done; remaining targeted cleanup | RHI/GPU Runtime split, frame resource/sync docs, GPU feature profile truthing |
 | F | Testing docs | Compact index done; remaining targeted cleanup | `testing-gates.md`, stale test counts/CI matrix corrected |
 | G | Index cleanup | Partially done | Remaining targeted cleanup for docs not yet converted; update ArchMap front-matter, regenerate outputs when appropriate |
 

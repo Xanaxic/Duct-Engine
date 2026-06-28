@@ -5,7 +5,7 @@ title: VFX Particles
 status: planned
 group: renderer
 cmake_targets: []
-depends_on: [rendering-rhi, gpu-resource-bridge, ecs, resource, scene]
+depends_on: [rendering-rhi, gpu-runtime, ecs, resource, scene]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -20,14 +20,14 @@ standards:
 
 GPU 驱动的粒子模拟与渲染系统。提供 Compute Shader 为主路径的大规模粒子仿真（10M+ 粒子 @ 60fps），CPU 回退路径用于 CI 测试（SwiftShader 有限 Compute 支持）和低粒子数场景。ParticleEmitter 作为 ECS Component 挂载于任意 Entity，ParticleSystem 作为 Resource 资产定义粒子外观与行为。通过 Scene 的空间查询实现发射器级视锥剔除，通过 Scene Renderer 的粒子渲染 Pass 输出绘制命令。
 
-**不包含**：RHI 缓冲区/纹理类型定义（见 `03a-rendering-rhi.md`）、GPU 资源生命周期管理（见 `03b-gpu-resource-bridge.md`）、ECS 核心机制（见 `04-ecs.md`）、资产管线通用机制（见 `06-resource.md`）、场景空间结构（见 `05-scene-world.md`）、PBR 光照计算（见 `03c-rendering-scene.md`）。
+**不包含**：RHI 缓冲区/纹理类型定义（见 `03a-rendering-rhi.md`）、GPU 资源生命周期管理（见 `03b-gpu-runtime.md`）、ECS 核心机制（见 `04-ecs.md`）、资产管线通用机制（见 `06-resource.md`）、场景空间结构（见 `05-scene-world.md`）、PBR 光照计算（见 `03c-rendering-scene.md`）。
 
 ---
 
 ## 依赖
 
 - `03a-rendering-rhi.md` (L2a-RHI & Frame Graph) — Compute Shader dispatch、粒子渲染 Pass 声明、Command Buffer 录制、RHIBuffer/RHIPipeline 创建
-- `03b-gpu-resource-bridge.md` (L2b-GPU Resource Bridge) — 粒子缓冲区上传、Bindless 描述符访问纹理图集、Upload Ring Buffer
+- `03b-gpu-runtime.md` (L2b-GPU Runtime) — 粒子缓冲区上传、Bindless 描述符访问纹理图集、Upload Ring Buffer
 - `04-ecs.md` (L3-ECS) — ParticleEmitter Component 注册、Query 查询、System DAG 调度、ECB 延迟修改
 - `06-resource.md` (L4-Resource) — ParticleSystem 资产加载/卸载、ResourceHandle<ParticleSystem>、纹理图集资源、Mesh 资源（网格粒子）
 - `05-scene-world.md` (L5-Scene) — Transform 层级（发射器世界位置）、Loose Octree 空间查询（发射器视锥剔除）、VisibilityState
@@ -300,7 +300,7 @@ Dispatch(maxParticles / 64)
 
 #### 发射器参数上传
 
-每帧通过 Upload Ring Buffer（见 `03b-gpu-resource-bridge.md`）上传所有活跃发射器的参数：
+每帧通过 Upload Ring Buffer（见 `03b-gpu-runtime.md`）上传所有活跃发射器的参数：
 
 ```
 struct GPUEmitterParams:
@@ -480,7 +480,7 @@ class VFXWorld {
 public:
     // 生命周期
     static auto Init(ecs::World& world,
-                     gpu::GPUResourceBridge& gpuBridge,
+                     gpu::GpuRuntime& gpuBridge,
                      rhi::RHIDevice& device) -> Result<VFXWorld>;
     static auto Shutdown() -> void;
 
@@ -566,7 +566,7 @@ local count = entity:get_particle_emitter():get_active_count()
 **关键约束**：
 - GPU 粒子模拟和渲染全部在 Render 线程执行（Compute dispatch + Graphics draw）
 - CPU 粒子更新在 Main 线程的 ECS System 中执行（可并行到 Job Workers）
-- 粒子缓冲区创建/销毁通过 GPU Resource Bridge 提交到 Render 线程
+- 粒子缓冲区创建/销毁通过 GPU Runtime 提交到 Render 线程
 - 不在 Job Worker 中直接调用 Vulkan 函数
 
 ---

@@ -48,7 +48,7 @@ Duct Engine/
 │   │   ├── d3d12/                        ← L2a: D3D12 backend impl (duct_rhi_d3d12, Windows-only)
 │   │   ├── rhi_dispatch/                 ← L2a: Public backend dispatch (duct_rhi_dispatch)
 │   │   ├── frame_graph/                  ← L2a: Frame Graph (duct_frame_graph)
-│   │   └── gpu_bridge/                   ← L2b: GPU Resource Bridge (duct_gpu_bridge)
+│   │   └── gpu_runtime/                   ← L2b: GPU Runtime (duct_gpu_runtime)
 │   ├── ecs/                              ← L3: ECS Core (duct_ecs)
 │   ├── scene/                            ← L5: Scene & World (duct_scene)
 │   ├── resource/                         ← L4: Resource Management (future)
@@ -83,7 +83,7 @@ Duct Engine/
 │   │   ├── core/                         ← Unit tests for duct_core
 │   │   ├── math/                         ← Unit tests for math types
 │   │   ├── platform/                     ← Unit tests for duct_platform
-│   │   ├── rendering/                    ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_bridge
+│   │   ├── rendering/                    ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_runtime
 │   │   ├── ecs/                          ← Unit tests for duct_ecs
 │   │   ├── serialization/                ← Unit tests for duct_serialization
 │   │   └── scene/                        ← Unit tests for duct_scene
@@ -164,7 +164,7 @@ duct_frame_graph  (L2a: Frame Graph)
   |-- duct_core
   |-- duct_rhi
 
-duct_gpu_bridge  (L2b: GPU Resource Bridge)
+duct_gpu_runtime  (L2b: GPU Runtime)
   |-- duct_core
   |-- duct_rhi
 
@@ -196,7 +196,7 @@ duct_editor  (executable: editor mode, no headless yet)
 Key architectural points:
 - `duct_core` has no dependencies on any other engine module.
 - `duct_rhi` (L2a) and `duct_ecs` (L3) are **independent** -- no dependency between them.
-- `duct_frame_graph` and `duct_gpu_bridge` each depend on `duct_rhi` but not on each other.
+- `duct_frame_graph` and `duct_gpu_runtime` each depend on `duct_rhi` but not on each other.
 - `duct_scene` depends on `duct_ecs` and `duct_serialization`, and has no rendering/platform dependency.
 - `duct_application` links `duct_core`, `duct_platform`, `duct_rhi`, and `duct_rhi_dispatch` -- it is the common shell for both editor and runtime. It must not link a concrete backend only to obtain the public factory.
 - All targets are `STATIC` libraries except the two executables (`duct_runtime`, `duct_editor`).
@@ -594,17 +594,26 @@ target_link_libraries(duct_frame_graph PUBLIC duct_core duct_rhi)
 duct_set_target_warnings(duct_frame_graph)
 ```
 
-#### duct_gpu_bridge (L2b: GPU Resource Bridge)
+#### duct_gpu_runtime (L2b: GPU Runtime)
 
 ```cmake
-add_library(duct_gpu_bridge STATIC
-    gpu_resource_bridge.h gpu_resource_bridge.cpp
+add_library(duct_gpu_runtime STATIC
+    gpu_runtime.h
+    gpu_runtime_internal.h
+    gpu_runtime.cpp
+    gpu_runtime_descriptor.cpp
+    gpu_runtime_diagnostics.cpp
+    gpu_runtime_memory.cpp
+    gpu_runtime_readback.cpp
+    gpu_runtime_retirement.cpp
+    gpu_runtime_sampler.cpp
+    gpu_runtime_upload.cpp
 )
 
-target_include_directories(duct_gpu_bridge PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_features(duct_gpu_bridge PUBLIC cxx_std_20)
-target_link_libraries(duct_gpu_bridge PUBLIC duct_core duct_rhi)
-duct_set_target_warnings(duct_gpu_bridge)
+target_include_directories(duct_gpu_runtime PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_gpu_runtime PUBLIC cxx_std_20)
+target_link_libraries(duct_gpu_runtime PUBLIC duct_core duct_rhi)
+duct_set_target_warnings(duct_gpu_runtime)
 ```
 
 #### duct_application (L12: Application Shell)
@@ -1002,7 +1011,7 @@ tests/
 │   ├── core/                ← Tests for duct_core (Result<T>, assert, log, allocators, CVar, VFS, type registry, profiler, engine config)
 │   ├── math/                ← Tests for math types (Vec2/3/4, Mat3/4, Quat, geometry, SIMD, swizzle, curves, noise, random, picking, culling, BVH, etc.)
 │   ├── platform/            ← Tests for duct_platform (timer, platform types, event queue, input snapshot)
-│   └── rendering/           ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_bridge (types, resource descriptors, frame graph logic)
+│   └── rendering/           ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_runtime (types, resource descriptors, frame graph logic)
 ├── integration/
 │   └── rendering/           ← GPU integration tests (D3D12/Vulkan clear, triangle via frame graph)
 └── benchmark/
@@ -1272,7 +1281,7 @@ CI runners are headless. GPU tests run on demand on developer machines with
 
 | Layer | Content | Maintained By |
 |-------|---------|--------------|
-| Engine core (L0-L3) | Platform, core, rendering RHI/GPU Bridge, ECS, serialization | Engine development |
+| Engine core (L0-L3) | Platform, core, rendering RHI/GPU Runtime, ECS, serialization | Engine development |
 | Engine features (L4-L12) | Resources, scene rendering, scene, physics, animation, audio, UI, scripting, editor | Engine development |
 | Game-specific Systems | Custom ECS Systems | Game development |
 | Game-specific Components | Custom data structures | Game development |
@@ -1352,7 +1361,7 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_rhi_d3d12` -- L2a Windows D3D12 backend clear-present slice (DXGI adapter enumeration/presentation query, ResourceState mapper, DXIL reflection seam, D1 descriptor/root-signature/PSO proof, device-lost/debug helper, public clear-only swapchain gate)
 - `duct_rhi_dispatch` -- L2a public RHI factory/adapter dispatch
 - `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
-- `duct_gpu_bridge` -- L2b GPU resource bridge (typed GPU resource descriptors)
+- `duct_gpu_runtime` -- L2b GPU Runtime (lifecycle, descriptor, upload/readback ticket, retirement, diagnostics)
 - `duct_ecs` -- L3 ECS core (EnTT-backed World, System, ECB, component traits)
 - `duct_serialization` -- L3 reflection and binary/schema serialization
 - `duct_scene` -- L5 Scene v0 (Transform hierarchy, SceneWorld, SceneSerializer)

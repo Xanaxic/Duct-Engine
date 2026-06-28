@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/postprocess/
 group: renderer
 cmake_targets: [duct_postprocess]
-depends_on: [core, rendering-rhi]
+depends_on: [core, rendering-rhi, gpu-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -45,13 +45,16 @@ standards:
 
 ## 模块划分
 
-### 当前 v0 实现边界（2026-05-25）
+### 当前 v0 实现边界（2026-06-29）
 
 `duct_postprocess` 当前落地了 texture-backed tonemap pass：
 
 - 输入 `PostProcessImage` 必须包含有效 `rhi::TextureHandle`、非零尺寸和已定义 HDR format。
 - 输出 `PostProcessImage` 描述目标尺寸与格式；tonemap pass 通过 graphics pipeline
   采样 HDR SceneColor，并以 fullscreen triangle 写出 LDR 结果。
+- `CreateTonemapPassResources()` / `BindTonemapPassInput()` 接收 `GpuRuntime&`。tonemap 的
+  bind group、descriptor slot 和 sampler cache lifetime 全部由 GPU Runtime 管理；postprocess
+  只保留 shader/pipeline handles 和 FrameGraph pass 描述。
 - tonemap pass 支持两种输出目标，由 `desc.ldrOutput.texture` 是否有效决定（`AddTonemapPass`）：
   - **swapchain 直出**（`ldrOutput.texture` 无效）：`colorAttachment.target.kind = Swapchain`、
     `finalState = ResourceState::Present`。runtime-app 的 "scene" 模式走此路径，行为保持不变。
@@ -62,7 +65,8 @@ standards:
     UI 永远不直接采样未 tonemap 的 HDR `SceneColor`。
 - `TonemapPassResources` 持有 shader modules、bind group layout/group、sampler、pipeline layout
   和 pipeline；其 `outputFormat` 必须与 `ldrOutput.format` 匹配（swapchain format 或
-  `ViewportColor` format）。创建/销毁由调用方显式管理；输入 texture descriptor 必须在 pass
+  `ViewportColor` format）。销毁通过 completed `GpuRetirementToken` 释放 runtime-owned
+  descriptor/sampler，再销毁 layout/shader/pipeline handles；输入 texture descriptor 必须在 pass
   注册/执行前绑定，pass 执行时只录制 rendering、push exposure、set bind group 和 draw。
 - v0 不提供 bloom/TAA/SSR/DOF、post-process volume、Frame Graph transient allocation 或
   自动资源别名化；这些仍是后续目标能力。

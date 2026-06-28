@@ -6,7 +6,7 @@ status: planned
 group: renderer
 cmake_targets: []
 depends_on: [core, rendering-rhi, gpu-feature-profile]
-depends_on_planned: [descriptor-bindless, gpu-memory, gpu-resource-bridge]
+depends_on_planned: [descriptor-bindless, gpu-memory, gpu-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -185,7 +185,7 @@ Direct-write 到 `DeviceLocalHostVisible` 资源只有在初始 upload 或目标
 
 ## 被依赖
 
-- `03b-gpu-resource-bridge.md` — upload queue、descriptor allocator、pipeline destruction 都依赖 frame retirement。
+- `03b-gpu-runtime.md` — upload queue、descriptor allocator、pipeline destruction 都依赖 frame retirement。
 - `03d-gpu-upload.md` — CPU resource 到 GPU buffer/texture 上传需要 `WaitingForGpuUpload` 与 retirement。
 - `03c-rendering-scene.md` — scene renderer 的 per-frame constants、render targets 和 material bind groups 依赖本合约。
 - `28-testing.md` / future `testing-gates.md` — GPU/window tests 需要验证 resize、abort frame、upload retirement 和 frame reuse。

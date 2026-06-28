@@ -6,7 +6,7 @@ status: v0
 group: infrastructure
 cmake_targets: [duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer]
 depends_on: [core, resource]
-depends_on_planned: [asset-identity-database, import-graph, runtime-resource-resolution, serialization, cook-pack-pipeline, gpu-resource-bridge]
+depends_on_planned: [asset-identity-database, import-graph, runtime-resource-resolution, serialization, cook-pack-pipeline, gpu-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements

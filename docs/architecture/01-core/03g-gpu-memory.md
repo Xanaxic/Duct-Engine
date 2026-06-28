@@ -6,7 +6,7 @@ status: planned
 group: renderer
 cmake_targets: []
 depends_on: [core, rendering-rhi, gpu-feature-profile]
-depends_on_planned: [gpu-resource-bridge]
+depends_on_planned: [gpu-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -26,7 +26,7 @@ standards:
 ## 依赖
 
 - `03a-rendering-rhi.md` — 提供 buffer/texture 创建、memory usage hint 和 resource state。
-- `03b-gpu-resource-bridge.md` — 未来承载 GPU memory tracker 与上层驱逐信号。
+- `03b-gpu-runtime.md` — 未来承载 GPU memory tracker 与上层驱逐信号。
 - `gpu-feature-profile.md` — 提供 memory budget extension、heap 分类和 Tier 预算约束。
 
 ---
@@ -47,7 +47,7 @@ standards:
 | Backend allocator diagnostics | `VulkanGpuAllocator` 记录 live allocation count、live bytes、按 domain 聚合的 live bytes、budget class、VMA heap budget/usage 采样、非首选 heap placement diagnostic 和 pressure escalation；当 `VK_EXT_memory_budget` 可用时通过 VMA 采样 heap budget/usage，缺失时返回显式 unsupported diagnostic，不伪造 zero budget。`D3D12GpuAllocator` 在当前 clear-present slice 中记录 D3D12MA metadata/budget capability 与 residency-risk placement diagnostics；public resource path 仍按 unsupported gate 关闭。 |
 | Owner/reset contract | `VulkanGpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
 | Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
-| Upload staging | `duct_gpu_runtime` 已拥有 RF-10.6 固定容量 staging ring 合同：alignment、in-flight bytes、retire records、ring-full retry diagnostics、direct-write last-use retired gate，以及 non-coherent flush/invalidate range 计算。旧 `GPUResourceBridge` helper 仍使用同步 RHI copy；backend-executed async copy queue 尚未闭合。 |
+| Upload staging | `duct_gpu_runtime` 已拥有 RF-10.6 固定容量 staging ring 合同：alignment、in-flight bytes、retire records、ring-full retry diagnostics、direct-write last-use retired gate、non-coherent flush/invalidate range 计算、padded rowPitch copy execution 和 resident ticket consume contract。当前 Vulkan copy 仍使用同步 RHI submit+wait 后产生完成 token；backend-executed async copy queue 尚未闭合。 |
 
 ---
 
@@ -57,9 +57,9 @@ standards:
 
 | Domain | 用途 | Owner | 回收时机 |
 |--------|------|-------|----------|
-| DeviceLocal | 长生命周期 GPU-only buffer/texture | RHI/GPU Bridge registry | 显式销毁后延迟到 GPU retired。 |
-| Upload | CPU-to-GPU staging ring/chunks | GPU Upload / GPU Bridge | timeline/fence retired 后复用。 |
-| Readback | GPU-to-CPU readback buffers | RHI/GPU Bridge | caller consumed + GPU retired 后复用。 |
+| DeviceLocal | 长生命周期 GPU-only buffer/texture | RHI / GPU Runtime registry | 显式销毁后延迟到 GPU retired。 |
+| Upload | CPU-to-GPU staging ring/chunks | GPU Runtime | timeline/fence retired 后复用。 |
+| Readback | GPU-to-CPU readback buffers | RHI / GPU Runtime | caller consumed + GPU retired 后复用。 |
 | TransientFrame | Frame Graph 临时 render targets/buffers | Frame Graph compiler + GPU allocator | 单帧生命周期，retired 后可 alias/reuse。 |
 | BackendPrivate | swapchain、backend scratch、driver-required objects | Vulkan/D3D12 backend | backend shutdown 或 swapchain rebuild。 |
 | AccelerationStructure | BLAS/TLAS storage | RHI backend allocation owner + render residency record owner | 显式销毁后延迟到 GPU retired；compaction metadata 只记录可观测状态。 |
@@ -150,7 +150,7 @@ Frame Graph aliasing 只有在以下能力存在后才能启用：
 
 ## 被依赖
 
-- `03b-gpu-resource-bridge.md` — 上传、descriptor、bindless、pipeline cache 都依赖统一 retirement 与 budget。
+- `03b-gpu-runtime.md` — 上传、descriptor、bindless、pipeline cache 都依赖统一 retirement 与 budget。
 - `03h-frame-resources-sync.md` — frame resources 的复用条件依赖本 memory retirement 规则。
 - `03c-rendering-scene.md` — render target、GBuffer、shadow atlas、streamed mesh/texture memory 依赖本合约。
 - `06-resource.md` — 上层资源 streaming/eviction 监听 memory pressure，但不反向进入 L2。

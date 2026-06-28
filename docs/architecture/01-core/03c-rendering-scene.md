@@ -41,7 +41,7 @@ RF-00 ownership lock：当前 `SceneRenderer` 是后续 `RenderItemBatch` / scen
 `duct_render_residency` 拥有；application-owned pass glue 仍是迁移对象；不能把
 `SceneRenderer` 包一层薄 wrapper 后声明为工业化 pipeline。
 
-**不包含**：RHI 核心抽象（见 03a-rendering-rhi.md）、Frame Graph 核心机制（见 03a-rendering-rhi.md）、GPU 资源生命周期管理（见 03b-gpu-resource-bridge.md）、Entity/Component 类型定义（见 04-ecs.md）、Mesh/Texture/Material 资产格式定义（见 06-resource.md）。
+**不包含**：RHI 核心抽象（见 03a-rendering-rhi.md）、Frame Graph 核心机制（见 03a-rendering-rhi.md）、GPU 资源生命周期管理（见 03b-gpu-runtime.md）、Entity/Component 类型定义（见 04-ecs.md）、Mesh/Texture/Material 资产格式定义（见 06-resource.md）。
 
 ### v0/v1 能力边界（2026-05-25）
 
@@ -78,7 +78,7 @@ Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene:
 ### 当前 ownership 边界（2026-05-10）
 
 `duct_scene_renderer` 不再拥有 application preview path。示例 scene bootstrap、app-owned
-`EngineContext`、`GPUResourceBridge`、`ResourceRegistry`、`World`、`SceneWorld` 和
+`EngineContext`、`GpuRuntime`、`ResourceRegistry`、`World`、`SceneWorld` 和
 `CameraSystem` 位于 `duct_application`。`duct_scene_renderer` 保留 reusable renderer core：
 `SceneRenderer`、`RenderCameraSystem`、`RenderLightingSystem`、`RenderEnvironmentSystem`、
 `RenderViewData`、`RenderLightingData`、`RenderEnvironmentData`、`SceneFrameUniforms`、
@@ -121,8 +121,8 @@ ViewportColor）跟随编辑器 Viewport 面板尺寸而非 swapchain extent；`
 store = DontCare）。当 `RenderEnvironmentData` 表示 active environment 且 GPU environment bind group
 解析成功时，scene pass 先绘制 fullscreen triangle skybox，再绘制 scene draw commands；无 active
 environment 时是否允许绑定 inert descriptor 由 runtime environment policy 决定，产品默认不允许。Scene Renderer 仍只负责生成 scene draw data 和执行 scene draw；
-tonemap shader、descriptor/sampler、输出目标由 `duct_postprocess` 和 application
-render path 组合负责。Tonemap pass 保持 color-only，不受 depth 影响。
+`duct_postprocess` 描述 tonemap pass，Forward/Application 选择输出目标，tonemap bind group
+和 sampler lifetime 经由 `GpuRuntime`。Tonemap pass 保持 color-only，不受 depth 影响。
 Runtime preview sample 不再创建默认 `EnvironmentComponent`，也不是 IBL 验证路径；只有显式
 `AllowNoEnvironment` 的 editor/test 路径可在没有 active environment 时绑定 inert set=2 descriptor 维持 shader ABI，`environmentFlags.x` 保持关闭。
 如果 scene/editor world 显式提供 active `EnvironmentComponent`，preview path 仍按上述
@@ -181,11 +181,11 @@ ECS、ResourceRegistry 或 RHI。`SceneRenderer` 通过 generation 字段验证 
 ## 依赖
 
 - `03a-rendering-rhi.md` (L2a-RHI & Frame Graph) — 提供 RHI 设备、命令录制、Frame Graph 编排与执行、Pass 声明机制
-- `03b-gpu-resource-bridge.md` (L2b-GPU Resource Bridge) — 提供 GPU 缓冲区/纹理分配、上传环形缓冲区、Bindless 描述符管理、管线缓存
+- `03b-gpu-runtime.md` (L2b-GPU Runtime) — 提供 GPU 缓冲区/纹理创建与退休、上传环形缓冲区、upload ticket、descriptor/bindless/sampler runtime 管理
 - `04-ecs.md` (L3-ECS) — 提供 World、View/Group (ECS Query) 迭代，读取 MeshRenderer/Light/Camera/Transform 等组件，并存放 renderer-owned `RenderVisibility`
 - `01-core/job-system.md` (L1-Job System) — `CullingSystem` 使用 `ParallelFor` 对收集后的 AABB 数组并行剔除
 - `14-serialization.md` (L3-Serialization) — 材质参数的序列化与反序列化（TOML 格式）
-- `06-resource.md` (L4-Resource) — 提供 Mesh、Texture、Material 资产的加载与句柄，通过 GPU Resource Bridge 创建 GPU 资源
+- `06-resource.md` (L4-Resource) — 提供 Mesh、Texture、Material 资产的加载与句柄，通过 GPU Runtime 创建 GPU 资源
 - `05-scene-world.md` (L5-Scene，同层单向依赖) — 提供 Transform、MeshRenderer、Light 等 Scene components；Scene-owned `VisibilityState`、LOD 和空间查询仍是 future 方向
 
 **不依赖**：L6-Physics、L7-Audio、L8-Animation、L9-AI/Nav、L10-Scripting、L11-Editor 等上层模块。
@@ -218,7 +218,7 @@ ECS、ResourceRegistry 或 RHI。`SceneRenderer` 通过 generation 字段验证 
 #### 1.2 材质解析与纹理数组
 
 - **Bindless 访问**：
-    - 解析 Pass 绑定一个包含所有纹理的全局 Bind Group（由 GPU Resource Bridge 管理，见 03b-gpu-resource-bridge.md）。
+    - 解析 Pass 绑定一个包含所有纹理的全局 Bind Group（由 GPU Runtime 管理，见 03b-gpu-runtime.md）。
     - 通过 `MaterialID` 索引到纹理索引表，再通过索引采样。
 - **纹理过滤**：
     - 支持各向异性过滤和高质量 Mipmap 采样。
@@ -399,7 +399,7 @@ struct GPU_MaterialData {
     - Future Scene path：Scene 模块（L5，同层，见 05-scene-world.md）的 `CullObjects` / LOD 系统将写入 Scene-owned `VisibilityState` / `SelectedLOD`，Renderer 再消费这些结果。
     - 提取光源信息（Directional, Point, Spot）。
 2. **GPU 剔除 (GPU Culling)**：
-    - 将可见列表上传至 GPU（通过 GPU Resource Bridge 的上传环形缓冲区，见 03b-gpu-resource-bridge.md）。
+    - 将可见列表上传至 GPU（通过 GPU Runtime 的上传环形缓冲区，见 03b-gpu-runtime.md）。
     - 运行 Compute Shader 进行 H-Z 遮挡剔除。
     - 生成 `IndirectDrawCommands`。
 3. **几何阶段 (Geometry Pass)**：
@@ -501,7 +501,7 @@ struct ShadowAtlasSlot {
 
 ### 11. GPU 剔除算法步骤 (GPU Culling Algorithm)
 
-1. **Instance 上传**：CPU 将所有潜在可见物体的 AABB 和 Transform 上传至 GPU Storage Buffer（通过 GPU Resource Bridge，见 03b-gpu-resource-bridge.md）。
+1. **Instance 上传**：CPU 将所有潜在可见物体的 AABB 和 Transform 上传至 GPU Storage Buffer（通过 GPU Runtime，见 03b-gpu-runtime.md）。
 2. **视锥体剔除**：Compute Shader 对每个 Instance 进行视锥体碰撞检测。
 3. **遮挡剔除**：
     - 读取上一帧生成的 H-Z Buffer。
@@ -532,7 +532,7 @@ void main() {
     vec3 normal = interpolate(v0.normal, v1.normal, v2.normal, bary);
     vec2 texCoord = interpolate(v0.uv, v1.uv, v2.uv, bary);
     
-    // 采样材质（通过 Bindless 纹理索引，由 GPU Resource Bridge 管理）
+    // 采样材质（通过 Bindless 纹理索引，由 GPU Runtime 管理）
     uint materialID = instanceData[instanceID].materialID;
     vec4 albedo = sampleBindless(materialData[materialID].albedoIdx, texCoord);
     
@@ -549,7 +549,7 @@ void main() {
 | **帧率** | 60+ FPS | 4K 分辨率，主流显卡 |
 | **显存占用** | < 4GB | 基础场景 |
 | **Draw Calls** | < 100 | 依靠 GPU-Driven 间接绘制 |
-| **Shader 编译** | < 1s | 依靠 Pipeline Cache（见 03b-gpu-resource-bridge.md） |
+| **Shader 编译** | < 1s | 依靠 Pipeline Cache（见 03b-gpu-runtime.md） |
 
 ---
 
@@ -559,7 +559,7 @@ Scene Renderer 深度集成 **Tracy Profiler**（由 Core Foundation L1 提供�
 
 - **CPU 标记**：使用 `ZoneScoped` 标记每个渲染阶段的耗时（场景采集、GPU 剔除、Pass 录制等）。
 - **GPU 标记**：使用 `TracyVkContext` 和 `TracyVkCollect` 收集 GPU 时间戳。
-- **内存跟踪**：监控 GPU Resource Bridge 的分配和释放。
+- **内存跟踪**：监控 GPU Runtime 的分配和释放。
 
 ---
 
@@ -697,7 +697,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 |------|------|
 | **GPU-Driven Pipeline** | 现代渲染趋势，极大提升海量物体渲染效率。CPU 仅上传场景数据，剔除和绘制由 GPU 自主完成。 |
 | **Visibility Buffer** | 相比 G-Buffer 显著降低带宽压力，适合高分辨率渲染。材质计算推迟到解析阶段，减少 Overdraw。 |
-| **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Resource Bridge（L2b）管理全局纹理表。 |
+| **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Runtime（L2b）管理全局纹理表。 |
 | **Renderer-owned culling state** | `SceneRenderer` 对 Scene-owned Transform/MeshRenderer/Light 保持只读；`CullingSystem` 只写 transient `RenderVisibility` / `CullingFrameState`，并通过 generation 让 stale 或缺失数据保守可见，避免把 v0 renderer 剔除状态误当作持久 Scene 状态。 |
 | **RenderItemBatch as public extraction output** | RF-04 将 SceneRenderer public output 收口到 backend-neutral render items 和 visibility snapshot。RHI handles、descriptor lifetime、pipeline state 和 backend draw/dispatch command 不进入 `RenderItem` 合同。 |
 | **Backend-local draw payload** | RF-05 Forward pipeline 在 `TraditionalGeometryBackend` 内部从 `RenderItemBatch` 生成 RHI draw payload；SceneRenderer 不再暴露迁移 draw command accessor。 |

@@ -7,7 +7,7 @@ path: engine/resource/
 group: runtime
 cmake_targets: [duct_resource]
 depends_on: [core]
-depends_on_planned: [ecs, gpu-resource-bridge, serialization]
+depends_on_planned: [ecs, gpu-runtime, serialization]
 standards:
   layer-discipline: implements
   result-error-handling: implements

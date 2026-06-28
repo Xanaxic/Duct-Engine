@@ -6,7 +6,7 @@ status: planned
 group: tooling
 cmake_targets: []
 depends_on: [core, resource, asset-identity-database, import-graph]
-depends_on_planned: [gpu-resource-bridge, serialization]
+depends_on_planned: [gpu-runtime, serialization]
 standards:
   layer-discipline: implements
   result-error-handling: implements

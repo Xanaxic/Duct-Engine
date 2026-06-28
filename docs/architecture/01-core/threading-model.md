@@ -32,7 +32,7 @@ standards:
 - `01-core/foundation-lifetime.md` - 服务 owner、borrowed context、shutdown 和 GPU retirement 规则。
 - `01-core/job-system.md` - current worker pool、job counter、`ParallelFor`、shutdown contract。
 - `01-core/ecs-scheduler.md` - planned ECS stage DAG、access metadata、ECB sync point contract。
-- `03a-rendering-rhi.md` / `03b-gpu-resource-bridge.md` - RHI/GPU bridge ownership and synchronization.
+- `03a-rendering-rhi.md` / `03b-gpu-runtime.md` - RHI/GPU Runtime ownership and synchronization.
 - `05-infrastructure/12-application.md` - 当前 v0 runtime owner 和 game loop。
 - Audio、physics、networking、resource docs - 模块级线程需求；落地前必须回链本文和上述 planned contracts。
 
@@ -46,7 +46,7 @@ standards:
 | Resource loading | 当前 runtime state 拥有 VFS、AssetRegistry、ResourceRegistry；异步加载线程 contract 仍未落地。 | 不能声称资源加载已运行在 workers 或 fiber 上。 |
 | CVar config | `duct::config::CVarRegistry` is owner-thread only; workers read immutable `CVarSnapshot` values acquired from `CVarSnapshotStore`. | 不能让 worker 直接读 live CVar 或缓存 `CVarBase&` / `CVar<T>&` across frames. |
 | Logging async sink | `duct::log::AsyncLogSink` owns a private worker thread for draining copied log entries to its wrapped sink. | 不能把 logging worker 当作 JobSystem worker、general task runner、resource async substrate, or detached fire-and-forget thread. |
-| GPU work | RHI device、GPUResourceBridge、render path 由 Application 拥有/借用；关闭路径使用 `WaitIdle()` 作为 v0 简化。 | 不能把 `WaitIdle()` 当作长期每帧释放策略。 |
+| GPU work | RHI device、GpuRuntime、render path 由 Application 拥有/借用；关闭路径使用 `WaitIdle()` 作为 v0 简化。 | 不能把 `WaitIdle()` 当作长期每帧释放策略。 |
 | Audio/Network/Physics | 模块线程模型是后续 contract。 | 不能声称已有 engine-owned audio/network/physics threads。 |
 
 ## 当前 v0 线程所有权
@@ -54,7 +54,7 @@ standards:
 | Object / Service | Owner thread | Access rule | Notes |
 |---|---|---|---|
 | `Application::Impl` | Main | Main only | 当前最外层 runtime owner。 |
-| `ApplicationRuntimeState` | Main | Main only | 拥有 JobSystem、VFS、asset/resource registries、ECS World、SceneWorld、CameraSystem、GPUResourceBridge。 |
+| `ApplicationRuntimeState` | Main | Main only | 拥有 JobSystem、VFS、asset/resource registries、ECS World、SceneWorld、CameraSystem、GpuRuntime。 |
 | `EngineContext` | Main callback scope | Borrowed only | 只在 `Tick()`、`BuildFrameGraph()`、resize callback、`Shutdown()` 调用期间有效；不得缓存 context 指针。 |
 | Platform / Window / Input / Timer | Main | Main only | 事件和输入快照由 game loop 顺序更新。 |
 | JobSystem | Main owner; workers execute submitted jobs | Owner thread initializes, pumps main-thread jobs, waits at explicit sync points, and calls `Shutdown()` | Current runtime consumer is scene preview culling; worker jobs must not touch ECS/resource/RHI directly unless a module contract says so. |
@@ -62,7 +62,7 @@ standards:
 | Logging facade / sinks | Caller-owned; async sink owns its worker | `Init` / `AddSink` / `Flush` / `Shutdown` are synchronized; sink implementations must copy entries crossing thread boundaries | `AsyncLogSink` drains through explicit `Flush` / `Shutdown`; `EmergencyFlush()` is the crash path and must not rely only on the worker. |
 | ECS World / SceneWorld | Main | Main only | scheduler 顺序执行已落地但仍单线程；parallel scheduler 之前不提供跨线程 component access contract。 |
 | RHI Device | Main in v0 | Access through Application/render path call sequence | 当前没有独立 Render 线程；GPU backend-private 对象仍只能通过 RHI API 管理。 |
-| GPUResourceBridge | Main in v0 | Borrowed by render paths through `EngineContext` | 销毁前必须满足 GPU work 已完成；v0 关闭路径使用 `RHIDevice::WaitIdle()`。 |
+| GpuRuntime | Main in v0 | Borrowed by render paths through `EngineContext` | 销毁前必须满足 GPU work 已完成；v0 关闭路径使用 `RHIDevice::WaitIdle()`。 |
 | Render path | Main | Called by game loop | Render path owns its own RHI-facing resources and must release them in `Shutdown()` or destructor. |
 
 ## Planned 线程索引
@@ -74,7 +74,7 @@ standards:
 | Job Workers | v0 Application-owned substrate | `job-system.md` + `12-application.md` | `duct_jobs` can create worker threads and is owned by Application; scene preview culling uses `ParallelFor`. ECS scheduler/resource consumers remain future. |
 | Logging async worker | v0 Core-owned sink worker | `02-core-foundation.md` + this document | Optional per-sink drain worker for copied log entries only; not a general engine execution domain. |
 | ECS Scheduler buckets | sequential (parallel planned) | `ecs-scheduler.md` | 顺序版已落地：确定性 stage DAG 执行 + ECB sync point 所有权。parallel bucket dispatch 仍是 planned。 |
-| Transfer / upload | planned | GPU bridge/upload docs | Future upload queue and GPU resource transfer coordination. |
+| Transfer / upload | planned | GPU Runtime/upload docs | Future upload queue and GPU resource transfer coordination. |
 | Audio realtime callback | planned module contract | Audio docs | OS/device callback with no locks, no allocation, no blocking. |
 | Network | planned module contract | Networking docs | Packet I/O and replicated-state handoff to Main. |
 | Physics dedicated thread | planned optional mode | Physics docs | Later high-load fixed-step simulation; v0/future initial mode remains inline. |
@@ -162,7 +162,7 @@ This planned diagram is valid only after ECS Scheduler and render-thread ownersh
 | Worker 直接读 live CVar registry | live registry owns mutable pointers and unregisters on CVar destruction; references can race or dangle. | Main/owner publishes `CVarSnapshot`; workers acquire and read immutable copied values. |
 | 把 logging async worker 当作通用后台线程 | 它只服务一个 sink 的 copied log queue，shutdown/error reporting contract 与 JobSystem 不同。 | 需要通用并发时使用/扩展 JobSystem 或对应模块 contract。 |
 | 用 `std::thread` 临时补一个 subsystem worker | 绕过 JobSystem shutdown、diagnostics、deterministic test mode。 | 先实现或计划 JobSystem 前置能力。 |
-| Worker 直接创建/销毁 GPU backend object | 破坏 RHI/GPU bridge ownership and retirement rules。 | 通过 render/upload owner 域提交。 |
+| Worker 直接创建/销毁 GPU backend object | 破坏 RHI/GPU Runtime ownership and retirement rules。 | 通过 render/upload owner 域提交。 |
 | 关闭时只依赖析构成员顺序表达跨模块 contract | public contract 不可依赖偶然布局。 | 在 Application/foundation lifetime 文档和 API 中声明 shutdown order。 |
 
 ## 设计决策
