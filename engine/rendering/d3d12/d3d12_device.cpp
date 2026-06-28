@@ -4,6 +4,7 @@
 #include "d3d12_debug.h"
 #include "d3d12_device_lost.h"
 #include "d3d12_frame_fence.h"
+#include "d3d12_gpu_allocator.h"
 #include "d3d12_window.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
@@ -44,7 +45,7 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 [[nodiscard]] auto D3D12Unsupported(const char* operation) -> std::string {
     std::string message = "D3D12 RHIDevice ";
     message += operation;
-    message += " is not implemented before the D3D12 resource/command path";
+    message += " is not implemented until RF-11 D3D12 resource/command parity";
     return message;
 }
 
@@ -140,6 +141,13 @@ struct D3D12Device::Impl {
         swapchain_.Reset();
         commandQueue_.Reset();
         fence_.Reset();
+        auto allocatorReset = gpuAllocator_.Reset();
+        if (allocatorReset.IsErr()) {
+            DUCT_LOG_ERROR(log::Category{"D3D12"},
+                           "D3D12MA GPU allocator reset failed during shutdown: %.*s",
+                           static_cast<int>(allocatorReset.GetMessage().size()),
+                           allocatorReset.GetMessage().data());
+        }
         device_.Reset();
         adapter_.Reset();
         factory_.Reset();
@@ -411,6 +419,7 @@ struct D3D12Device::Impl {
     GpuProgressValue lastSubmittedGpuProgress_{};
     GpuProgressValue completedGpuProgress_{};
     UINT rtvDescriptorSize_ = 0;
+    D3D12GpuAllocator gpuAllocator_{};
 
     bool enableDebugLabels_ = true;
     bool frameInProgress_ = false;
@@ -506,6 +515,17 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
                                                          std::string(infoQueueResult.GetMessage()));
     }
     SetD3D12ObjectName(*impl->device_.Get(), "Duct D3D12 device", config.enableDebugLabels);
+
+    auto allocatorInitResult = impl->gpuAllocator_.Init(D3D12GpuAllocatorInitInfo{
+        .adapter = impl->adapter_.Get(),
+        .device = impl->device_.Get(),
+        .enableDebugLabels = config.enableDebugLabels,
+        .enableGpuVirtualAddress = true,
+    });
+    if (allocatorInitResult.IsErr()) {
+        return Result<std::unique_ptr<D3D12Device>>::Err(
+            allocatorInitResult.GetError(), std::string(allocatorInitResult.GetMessage()));
+    }
 
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -907,9 +927,18 @@ auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<RhiBackingBlockHandle>::Err(validation.GetError(),
-                                                 std::string(validation.GetMessage()));
+                                                  std::string(validation.GetMessage()));
     }
-    return UnsupportedResult<RhiBackingBlockHandle>("AllocateBackingBlock");
+    if (!impl_ || !impl_->gpuAllocator_.IsInitialized()) {
+        return Result<RhiBackingBlockHandle>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 AllocateBackingBlock requires initialized backend-private D3D12MA allocator");
+    }
+    return Result<RhiBackingBlockHandle>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 AllocateBackingBlock is intentionally unsupported until RF-11 public resource "
+        "parity; D3D12MA allocator setup is initialized but no public D3D12 placed-resource path "
+        "is exposed");
 }
 
 void D3D12Device::ReleaseBackingBlock(RhiBackingBlockHandle /*handle*/) noexcept {}

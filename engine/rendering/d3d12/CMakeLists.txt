@@ -15,6 +15,8 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_factory.cpp
     d3d12_frame_fence.h
     d3d12_frame_fence.cpp
+    d3d12_gpu_allocator.h
+    d3d12_gpu_allocator.cpp
     d3d12_pipeline.h
     d3d12_pipeline.cpp
     d3d12_resource_state.h
@@ -28,6 +30,7 @@ add_library(duct_rhi_d3d12 STATIC
 )
 
 find_package(SDL3 CONFIG REQUIRED)
+find_package(D3D12MemoryAllocator CONFIG REQUIRED)
 
 target_include_directories(duct_rhi_d3d12 PUBLIC
     ${PROJECT_SOURCE_DIR}
@@ -42,6 +45,7 @@ target_link_libraries(duct_rhi_d3d12 PUBLIC
 
 target_link_libraries(duct_rhi_d3d12 PRIVATE
     SDL3::SDL3
+    GPUOpen::D3D12MemoryAllocator
     d3d12.lib
     dxgi.lib
     dxguid.lib
@@ -67,6 +71,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_factory.cpp
     d3d12_frame_fence.h
     d3d12_frame_fence.cpp
+    d3d12_gpu_allocator.h
+    d3d12_gpu_allocator.cpp
     d3d12_pipeline.h
     d3d12_pipeline.cpp
     d3d12_resource_state.h

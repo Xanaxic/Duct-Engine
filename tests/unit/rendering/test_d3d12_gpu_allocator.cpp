@@ -1,0 +1,125 @@
+#include "engine/rendering/d3d12/d3d12_device.h"
+#include "engine/rendering/d3d12/d3d12_gpu_allocator.h"
+
+#include <gtest/gtest.h>
+
+#include <string>
+
+using duct::rhi::BufferDesc;
+using duct::rhi::BufferUsage;
+using duct::rhi::GpuMappingCoherency;
+using duct::rhi::GpuMemoryBudgetClass;
+using duct::rhi::GpuMemoryDomain;
+using duct::rhi::MemoryUsage;
+using duct::rhi::RhiBackingBlockDesc;
+using duct::rhi::RhiPlacedResourceKind;
+using duct::rhi::d3d12::BuildD3D12GpuAllocationPolicy;
+using duct::rhi::d3d12::D3D12Device;
+using duct::rhi::d3d12::D3D12GpuAllocationDomain;
+using duct::rhi::d3d12::D3D12GpuAllocationResourceKind;
+using duct::rhi::d3d12::D3D12GpuAllocator;
+using duct::rhi::d3d12::DomainForGpuMemoryDomain;
+using duct::rhi::d3d12::DomainForMemoryUsage;
+using duct::rhi::d3d12::MakeD3D12BackingAllocationCreateInfo;
+using duct::rhi::d3d12::RequiresD3D12GpuVirtualAddress;
+
+TEST(D3D12GpuAllocator, MapsRf10DomainsToD3D12Policies) {
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuOnly), D3D12GpuAllocationDomain::DeviceLocal);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::CpuToGpu), D3D12GpuAllocationDomain::Upload);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuToCpu), D3D12GpuAllocationDomain::Readback);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::DeviceLocalHostVisible),
+              D3D12GpuAllocationDomain::DeviceLocalHostVisible);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::TransientFrame),
+              D3D12GpuAllocationDomain::TransientFrame);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::AccelerationStructureScratch),
+              D3D12GpuAllocationDomain::DeviceLocal);
+
+    const auto uploadPolicy = BuildD3D12GpuAllocationPolicy(D3D12GpuAllocationDomain::Upload);
+    EXPECT_EQ(uploadPolicy.heapType, D3D12_HEAP_TYPE_UPLOAD);
+    EXPECT_TRUE(uploadPolicy.cpuVisible);
+
+    const auto readbackPolicy = BuildD3D12GpuAllocationPolicy(D3D12GpuAllocationDomain::Readback);
+    EXPECT_EQ(readbackPolicy.heapType, D3D12_HEAP_TYPE_READBACK);
+    EXPECT_TRUE(readbackPolicy.cpuVisible);
+
+    const auto deviceLocalPolicy =
+        BuildD3D12GpuAllocationPolicy(D3D12GpuAllocationDomain::DeviceLocal);
+    EXPECT_EQ(deviceLocalPolicy.heapType, D3D12_HEAP_TYPE_DEFAULT);
+    EXPECT_FALSE(deviceLocalPolicy.cpuVisible);
+}
+
+TEST(D3D12GpuAllocator, BackingBlockMetadataPreservesRf10AllocationContract) {
+    const RhiBackingBlockDesc desc{
+        .size = 4096,
+        .alignment = 256,
+        .domain = GpuMemoryDomain::DeviceLocalHostVisible,
+        .allowedResourceKinds = RhiPlacedResourceKind::Buffer | RhiPlacedResourceKind::Texture,
+        .mappingCoherency = GpuMappingCoherency::PersistentMapped,
+        .budgetClass = GpuMemoryBudgetClass::Streaming,
+        .debugName = "rf10 d3d12 backing",
+    };
+
+    auto infoResult = MakeD3D12BackingAllocationCreateInfo(desc);
+    ASSERT_TRUE(infoResult.IsOk()) << std::string(infoResult.GetMessage());
+
+    const auto info = infoResult.Unwrap();
+    EXPECT_EQ(info.size, 4096u);
+    EXPECT_EQ(info.alignment, 256u);
+    EXPECT_EQ(info.domain, D3D12GpuAllocationDomain::DeviceLocalHostVisible);
+    EXPECT_EQ(info.resourceKind, D3D12GpuAllocationResourceKind::BackendPrivate);
+    EXPECT_EQ(info.budgetClass, GpuMemoryBudgetClass::Streaming);
+    EXPECT_STREQ(info.debugName, "rf10 d3d12 backing");
+}
+
+TEST(D3D12GpuAllocator, DeviceAddressableBuffersRequireGpuVirtualAddressCapability) {
+    const BufferDesc deviceAddressable{
+        .size = 1024,
+        .usage = BufferUsage::Storage | BufferUsage::DeviceAddressable,
+        .memoryUsage = MemoryUsage::GpuOnly,
+        .debugName = "gpuva buffer",
+    };
+    const BufferDesc ordinary{
+        .size = 1024,
+        .usage = BufferUsage::Vertex,
+        .memoryUsage = MemoryUsage::GpuOnly,
+        .debugName = "ordinary buffer",
+    };
+
+    EXPECT_TRUE(RequiresD3D12GpuVirtualAddress(deviceAddressable));
+    EXPECT_FALSE(RequiresD3D12GpuVirtualAddress(ordinary));
+}
+
+TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
+    D3D12GpuAllocator allocator;
+    const RhiBackingBlockDesc desc{
+        .size = 4096,
+        .alignment = 256,
+        .domain = GpuMemoryDomain::DeviceLocal,
+        .allowedResourceKinds = RhiPlacedResourceKind::Buffer,
+        .mappingCoherency = GpuMappingCoherency::NonMappable,
+        .budgetClass = GpuMemoryBudgetClass::Default,
+        .debugName = "uninitialized backing",
+    };
+
+    auto result = allocator.AllocateBackingBlock(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("D3D12MA"), std::string::npos);
+}
+
+TEST(D3D12Device, PublicResourcePathRemainsExplicitlyUnsupportedUntilRF11) {
+    D3D12Device device;
+    const BufferDesc desc{
+        .size = 256,
+        .usage = BufferUsage::Vertex,
+        .memoryUsage = MemoryUsage::GpuOnly,
+        .debugName = "rf11 public resource gate",
+    };
+
+    auto result = device.CreateBuffer(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("RF-11"), std::string::npos);
+}

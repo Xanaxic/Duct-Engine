@@ -109,6 +109,17 @@ else()
             dxguid.lib
         LABELS "unit;d3d12"
     )
+
+    duct_add_gtest(duct_test_d3d12_gpu_allocator
+        SOURCES test_d3d12_gpu_allocator.cpp
+        LIBS
+            duct_core
+            duct_rhi_d3d12
+            d3d12.lib
+            dxgi.lib
+            dxguid.lib
+        LABELS "unit;d3d12"
+    )
 endif()
 
 duct_add_gtest(duct_test_rhi_resource_desc
@@ -528,6 +539,7 @@ if(DUCT_RHI_ENABLE_D3D12)
         duct_test_d3d12_frame_fence
         duct_test_d3d12_descriptor_pipeline
         duct_test_d3d12_device_lost_debug
+        duct_test_d3d12_gpu_allocator
     )
 endif()
 

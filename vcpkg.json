@@ -16,6 +16,10 @@
     },
     "vulkan-headers",
     "vulkan-memory-allocator",
+    {
+      "name": "d3d12-memory-allocator",
+      "platform": "windows"
+    },
     "fmt",
     "gtest",
     "tracy",
