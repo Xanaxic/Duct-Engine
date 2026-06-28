@@ -21,8 +21,9 @@ standards:
 
 `duct_render_assets` owns renderer-facing asset schemas and policy validation that sit between
 persistent `duct_resource` formats and runtime GPU residency. `duct_render_residency` is the RF-10
-compile-only residency target that will own runtime residency state above GPU runtime/upload and
-render assets. It is the home for material, geometry, texture, residency, and environment render
+typed render residency owner above GPU runtime/upload and render assets. It owns mesh, texture,
+material, and environment runtime residency records while `duct_render_assets` remains the
+CPU/cook-facing policy layer. It is the home for material, geometry, texture, residency, and environment render
 contracts that must not be hidden inside scene renderer GPU caches or pipeline-private shader path
 logic.
 
@@ -41,7 +42,7 @@ RF-06 covered the material slice and RF-07 adds the geometry slice:
 
 - `duct_core` for `Result<T>` and error codes.
 - `duct_resource` for persistent material and texture resource types.
-- `duct_rhi`, `duct_gpu_runtime`, and `duct_gpu_upload` for the compile-only RF-10 residency seam.
+- `duct_rhi`, `duct_gpu_runtime`, and `duct_gpu_upload` for RF-10 typed residency ownership.
 
 `duct_render_assets` itself stays CPU/cook-facing. `duct_render_residency` may depend on RHI,
 GPU runtime, GPU upload, Resource, and Render Assets, but must not depend on FrameGraph, scene
@@ -55,11 +56,11 @@ into persistent render asset schemas.
 |------|-------|----------|
 | Material policy | `engine/rendering/render_assets/material/standard_pbr_material.*` | StandardPBR schema policy, explicit nullable-texture fallback resources, current Forward capability validation. |
 | Geometry policy | `engine/rendering/render_assets/geometry/geometry_asset.*` | Mesh schema validation and selected-backend compatibility checks for current geometry paths. |
-| Residency skeleton | `engine/rendering/render_residency/render_residency_*` | Compile-only typed residency state and metrics seam; no descriptor allocator, upload queue, eviction policy, or backend allocator ownership yet. |
+| Typed residency owner | `engine/rendering/render_residency/render_residency_*` | Runtime mesh buffer, texture/sampler, material key/policy, and environment cubemap/irradiance/prefilter/BRDF LUT residency records; tracks resident bytes, failed uploads, device-lost invalidation, and shutdown destroy order. |
 
-RF-07 geometry data stays CPU/cook-facing. Future RF-10 residency-facing descriptors may build on
-the validated geometry contract, but runtime GPU handles, bindless slots, descriptor allocations,
-and backend allocator handles remain outside the persistent render asset contract.
+RF-07 geometry data stays CPU/cook-facing. RF-10 residency records build on the validated geometry
+contract, but runtime GPU handles, bindless slots, descriptor allocations, and backend allocator
+handles remain outside the persistent render asset contract.
 
 ## 接口
 
@@ -75,7 +76,19 @@ and backend allocator handles remain outside the persistent render asset contrac
 - `ForwardTraditionalGeometrySupport()` describes the current Forward indexed StaticPBR path:
   static PBR streams are supported; skinning, morph/deformer execution, and meshlets are explicit
   unsupported diagnostics.
-- `RenderResidencyManager::Metrics()` exposes compile-only counters for the future residency owner.
+- `RenderResidencyManager` owns typed mesh, texture, material, and environment residency records.
+- Mesh residency consumes RF-07 geometry compatibility validation and preserves submesh metadata,
+  bounds, RHI buffer handles, and resident byte metrics.
+- Texture residency consumes persistent texture schema plus render-assets color-space policy and
+  records texture/sampler handles, descriptor/bindless ownership shape, mip/layer readiness, resident
+  bytes, and failed upload accounting.
+- Material residency keys include material identity plus selected texture residency handles/policy.
+  StandardPBR nullable texture fallback remains caller/render-assets policy; null, missing, corrupt,
+  or unsupported materials remain hard errors.
+- Environment residency owns cubemap, irradiance, prefilter, BRDF LUT, params buffer, sampler, and
+  bind group records. Inert environment records can only be requested by an explicit
+  forward/runtime `AllowNoEnvironment` policy.
+- `RenderResidencyManager::Metrics()` exposes typed residency counters and resident bytes.
 - `render_residency::ToString()` maps typed residency states to stable diagnostic names.
 
 ## 设计决策
@@ -83,7 +96,7 @@ and backend allocator handles remain outside the persistent render asset contrac
 | Decision | Rationale |
 |----------|-----------|
 | Resource owns persistence, render-assets owns render policy | `.ductmaterial` schema validation belongs in `duct_resource`; pipeline capability and nullable-texture fallback policy belong in renderer-facing contracts. Missing material is a hard scene/render diagnostic, not a fallback policy. |
-| GPU caches consume explicit policy entries only | `GpuTextureCache` and `GpuMaterialCache` no longer define fallback semantics. They only upload/reuse entries requested by a caller-owned policy key. |
-| Geometry compatibility is not upload policy | `.ductmesh` stream/index/submesh/LOD validation belongs to `duct_resource`; selected backend support/rejection belongs here; `GpuMeshCache` only caches uploaded buffers. |
+| Typed residency consumes explicit policy entries only | Texture/material residency does not define fallback semantics. It only uploads/reuses entries requested by a caller-owned policy key. |
+| Geometry compatibility is not upload policy | `.ductmesh` stream/index/submesh/LOD validation belongs to `duct_resource`; selected backend support/rejection belongs here; render residency only uploads validated geometry and records the resulting typed buffer residency. |
 | No backend handles in render assets | Render assets are stable CPU/cook contracts. RHI handles, descriptor slots, and residency records are runtime state owned by RF-10 systems. |
 | Residency is a separate runtime target | Runtime residency can depend on GPU runtime/upload/resource/render-assets without pulling those dependencies into persistent render asset schemas. |

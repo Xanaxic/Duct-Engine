@@ -1,7 +1,5 @@
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/scene_renderer/culling_types.h"
-#include "engine/rendering/scene_renderer/gpu_material_cache.h"
-#include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
-#include "engine/rendering/scene_renderer/gpu_texture_cache.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 
@@ -29,6 +27,7 @@
 
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -60,14 +59,20 @@ struct SceneRendererVisFixture {
     MockDevice device;
     std::unique_ptr<duct::gpu::GPUResourceBridge> bridge =
         std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache{device, *bridge};
-    duct::scene_renderer::GpuTextureCache textureCache{device, *bridge};
-    duct::rhi::BindGroupLayoutHandle materialLayout = CreateMockMaterialBindGroupLayout(device);
-    duct::scene_renderer::GpuMaterialCache materialCache{device, *bridge, materialLayout};
+    std::unique_ptr<duct::render_residency::RenderResidencyManager> residency;
 
     duct::ecs::EntityHandle entity;
 
     SceneRendererVisFixture() {
+        device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
+        auto materialLayout = CreateMockMaterialBindGroupLayout(device);
+        auto environmentLayout =
+            duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(
+                device);
+        EXPECT_TRUE(environmentLayout.IsOk());
+        residency = std::make_unique<duct::render_residency::RenderResidencyManager>(
+            device, *bridge, materialLayout, environmentLayout.Unwrap());
+
         const std::string path = "/meshes/vis_test";
         (void)resources.RegisterLoaded<MeshResource>(path, MakeSingleSubmeshMesh());
         duct::core::AssetId id{42, 0};
@@ -75,14 +80,13 @@ struct SceneRendererVisFixture {
         const std::string materialPath = "/materials/vis_default";
         duct::core::AssetId materialId{43, 0};
         duct::resource::MaterialTextureSlots slots;
-        duct::resource::MaterialResource material(
-            duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F, 0.5F, 1.0F,
-            duct::math::float3{0.0F, 0.0F, 0.0F}, slots);
+        duct::resource::MaterialResource material(duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F,
+                                                  0.5F, 1.0F, duct::math::float3{0.0F, 0.0F, 0.0F},
+                                                  slots);
         (void)resources.RegisterLoaded<duct::resource::MaterialResource>(materialPath,
                                                                          std::move(material));
-        (void)assets.RegisterAsset(
-            materialId, materialPath,
-            ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+        (void)assets.RegisterAsset(materialId, materialPath,
+                                   ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
 
         entity = world.CreateEntity();
         world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
@@ -123,8 +127,7 @@ TEST(SceneRendererVisibility, RenderVisibilityFalseSkipsRenderItem) {
     // Simulate CullingSystem stamping entity as invisible with a fresh generation.
     StampCullingGeneration(f.world, f.entity, /*visibleThisFrame=*/false);
 
-    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
-                                                 f.textureCache, f.materialCache);
+    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, *f.residency);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
     EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 0u);
 
@@ -140,8 +143,7 @@ TEST(SceneRendererVisibility, MissingRenderVisibilityRendersByDefault) {
     SceneRendererVisFixture f;
     // No RenderVisibility component at all: renderer must conservatively render the entity.
 
-    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
-                                                 f.textureCache, f.materialCache);
+    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, *f.residency);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
     EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 1u);
     EXPECT_EQ(renderer.GetFrameMetrics().visibleEntityCount, 1U);
@@ -157,8 +159,7 @@ TEST(SceneRendererVisibility, StaleRenderVisibilityRendersByDefault) {
     f.world.SetSingleton<duct::scene_renderer::CullingFrameState>(
         duct::scene_renderer::CullingFrameState{.currentGeneration = 2});
 
-    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
-                                                 f.textureCache, f.materialCache);
+    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, *f.residency);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
     EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(),
               1u); // Stale = conservative = render.
@@ -171,8 +172,7 @@ TEST(SceneRendererVisibility, MeshRendererVisibleFalseStillSkips) {
     f.world.GetComponent<duct::scene::MeshRenderer>(f.entity).Unwrap().get().visible = false;
     StampCullingGeneration(f.world, f.entity, /*visibleThisFrame=*/true);
 
-    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
-                                                 f.textureCache, f.materialCache);
+    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, *f.residency);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
     EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 0u);
     EXPECT_EQ(renderer.GetFrameMetrics().hiddenEntityCount, 1U);

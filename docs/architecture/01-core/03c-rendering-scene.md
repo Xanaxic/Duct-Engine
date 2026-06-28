@@ -6,7 +6,7 @@ status: v1
 path: engine/rendering/scene_renderer/
 group: renderer
 cmake_targets: [duct_scene_renderer]
-depends_on: [core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, render-assets, scene]
+depends_on: [core, rendering-rhi, ecs, job-system, resource, render-assets, scene]
 depends_on_planned: [serialization]
 standards:
   layer-discipline: implements
@@ -37,8 +37,8 @@ PBR v0/v1 绑定数据和 frame metrics；RHI handle 级 draw payload 只属于�
 RF-00 ownership lock：当前 `SceneRenderer` 是后续 `RenderItemBatch` / scene extraction 的迁移源，
 不是最终 render pipeline owner。产品 scene rendering 的目标入口必须是
 `RenderSetup` / `RenderFrameLifecycle`，renderer 内部主抽象必须是
-`IRenderPipeline` / `RenderPipelineInstance`。GPU material/mesh/texture/environment caches 和
-application-owned pass glue 都是迁移对象；不能把
+`IRenderPipeline` / `RenderPipelineInstance`。RF-10.7 后 typed render residency records 由
+`duct_render_residency` 拥有；application-owned pass glue 仍是迁移对象；不能把
 `SceneRenderer` 包一层薄 wrapper 后声明为工业化 pipeline。
 
 **不包含**：RHI 核心抽象（见 03a-rendering-rhi.md）、Frame Graph 核心机制（见 03a-rendering-rhi.md）、GPU 资源生命周期管理（见 03b-gpu-resource-bridge.md）、Entity/Component 类型定义（见 04-ecs.md）、Mesh/Texture/Material 资产格式定义（见 06-resource.md）。
@@ -64,9 +64,9 @@ Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene:
   `render_assets/material` 声明的 explicit texture fallback policy：base color 白色、normal 平法线、
   metallic-roughness 默认非金属粗糙、emissive 黑色。非空 texture 引用解析失败、类型错误、损坏引用和
   GPU/descriptor 失败必须作为错误返回，不能由 GPU cache 私自替换。
-- 材质缓存身份必须同时包含 material 资源身份和实际选中的四类 texture 身份。GPU material/texture
-  cache 只消费已验证 schema 与调用方传入的 explicit policy resource，不拥有 fallback、color-space
-  或 material model support 语义。
+- 材质 residency 身份必须同时包含 material 资源身份和实际选中的四类 texture residency/policy
+  身份。Typed material/texture residency 只消费已验证 schema 与调用方传入的 explicit policy
+  resource，不拥有 fallback、color-space 或 material model support 语义。
 - `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
 - `RenderEnvironmentSystem` 只读 ECS `EnvironmentComponent`，写入 renderer-owned singleton `RenderEnvironmentData`；没有 active environment 只是一种 extracted 状态，是否允许由 Forward/runtime 的显式 environment policy 决定。产品默认 `RequireActiveEnvironment` 会返回错误；editor/test 可显式选择 `AllowNoEnvironment`，此时才允许绑定 inert descriptor 维持 set=2 ABI，并通过 `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount` 记录 policy 使用。多 active environment 或 active 空 `ResourceRef` 必须显式诊断并让渲染路径返回错误，而不是隐式选第一个或绑定默认环境。
 - `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：主线程收集 `MeshRenderer` + `LocalToWorld` + loaded mesh bounds，通过 `JobSystem::ParallelFor` 并行测试 AABB，随后只在主线程写回 `RenderVisibility`。没有 active camera、mesh 尚未加载或 stale generation 时保持 visible conservative policy。
@@ -82,19 +82,21 @@ Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene:
 `CameraSystem` 位于 `duct_application`。`duct_scene_renderer` 保留 reusable renderer core：
 `SceneRenderer`、`RenderCameraSystem`、`RenderLightingSystem`、`RenderEnvironmentSystem`、
 `RenderViewData`、`RenderLightingData`、`RenderEnvironmentData`、`SceneFrameUniforms`、
-`RenderItem` / `RenderItemBatch` / `VisibilitySet`、`RenderMetrics` 和
-GPU mesh/texture/material/environment cache 类型。
+`RenderItem` / `RenderItemBatch` / `VisibilitySet`、`RenderMetrics`，并借用外部
+`render_residency::RenderResidencyManager`。
 
-RF-04 boundary：`RenderItemBatch` 已是 public scene extraction 输出；draw command 和 GPU cache 类型是当前
-Vulkan-forward 路径的可迁移实现细节。draw/dispatch command 生成属于 selected geometry backend /
-pipeline 内部结果，GPU residency/cache owner 必须迁到 GPU upload/residency/render asset 边界。
-`SceneRenderer` 不拥有 descriptor lifetime policy、residency/cache policy 或 RF-10 resource eviction
-决策。
+RF-04/RF-10.7 boundary：`RenderItemBatch` 已是 public scene extraction 输出；draw command 和
+typed GPU residency records 都不是 `SceneRenderer` public output。draw/dispatch command 生成属于
+selected geometry backend / pipeline 内部结果；mesh/texture/material/environment residency records
+由 `duct_render_residency` 拥有。`SceneRenderer` 不拥有 descriptor lifetime policy、
+residency/cache policy 或 RF-10 resource eviction 决策，也不 include scene_renderer 旧 GPU cache
+headers。
 RF-07 boundary：`.ductmesh` stream/index/submesh/LOD/schema validation 属于 Resource /
 Render Assets；Forward traditional backend 在 setup/consumption path 显式调用 geometry
 compatibility validation，并对 skinning、morph/deformer、meshlet execution 返回 unsupported
-diagnostic。`GpuMeshCache` 只缓存 `UploadMeshBuffers()` 产生的 GPU buffer container，不再计算
-mesh schema byte size、维护 mesh budget policy 或定义 geometry residency contract。
+diagnostic。Mesh residency 先消费 RF-07 geometry compatibility validation，再记录
+`UploadMeshBuffers()` 产生的 vertex/index buffer、submesh metadata、bounds 和 resident bytes；
+mesh schema byte size、budget policy 和 eviction 仍不属于 `SceneRenderer`。
 
 当前产品 scene rendering 由 `render_runtime::RenderRuntimeInstance` 组装
 `render_pipeline_forward::ForwardRenderPipelineInstance`。该 forward pipeline 通过
@@ -124,7 +126,7 @@ render path 组合负责。Tonemap pass 保持 color-only，不受 depth 影响�
 Runtime preview sample 不再创建默认 `EnvironmentComponent`，也不是 IBL 验证路径；只有显式
 `AllowNoEnvironment` 的 editor/test 路径可在没有 active environment 时绑定 inert set=2 descriptor 维持 shader ABI，`environmentFlags.x` 保持关闭。
 如果 scene/editor world 显式提供 active `EnvironmentComponent`，preview path 仍按上述
-`RenderEnvironmentData` -> ResourceRef -> GPU environment cache 路径解析并绘制 skybox/IBL。内置
+`RenderEnvironmentData` -> ResourceRef -> render residency environment record 路径解析并绘制 skybox/IBL。内置
 environment `resources/engine/kiara_1_dawn.ductenv` 由 Poly Haven Kiara 1 Dawn HDRI 经
 `tools/generate_ductenv_from_hdr.py` 的 diffuse convolution + GGX prefilter 生成，并通过 `/engine`
 built-in asset 注册；prefilter cubemap sampler 的 `maxLod` 必须覆盖 resource 声明的 prefilter
@@ -605,11 +607,11 @@ namespace duct::renderer {
 
 class SceneRenderer {
 public:
-    // 初始化：绑定 RHI 设备、ECS 世界、资源注册表、GPU 资源桥
-    static auto Init(RHI::Device& device,
-                     ECS::World& world,
-                     Resource::AssetRegistry& assets,
-                     GPUResourceBridge& gpuBridge) -> Result<SceneRenderer>;
+    // 初始化：绑定 ECS 世界、资源注册表和外部 typed render residency owner
+    SceneRenderer(ECS::World& world,
+                  Resource::ResourceRegistry& resources,
+                  Resource::AssetRegistry& assets,
+                  render_residency::RenderResidencyManager& residency);
 
     // Legacy/current API sketch only. RF-00 target routes product scene rendering
     // through RenderSetup / RenderFrameLifecycle and IRenderPipeline.

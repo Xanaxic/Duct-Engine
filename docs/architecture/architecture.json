@@ -694,8 +694,6 @@
       "depends_on": [
         "core",
         "rendering-rhi",
-        "gpu-resource-bridge",
-        "gpu-upload",
         "ecs",
         "job-system",
         "resource",
@@ -828,7 +826,6 @@
         "scene",
         "camera",
         "gpu-resource-bridge",
-        "gpu-upload",
         "ecs",
         "job-system",
         "resource"
@@ -2108,16 +2105,6 @@
     },
     {
       "from": "scene-renderer",
-      "to": "gpu-resource-bridge",
-      "kind": "depends_on"
-    },
-    {
-      "from": "scene-renderer",
-      "to": "gpu-upload",
-      "kind": "depends_on"
-    },
-    {
-      "from": "scene-renderer",
       "to": "ecs",
       "kind": "depends_on"
     },
@@ -2274,11 +2261,6 @@
     {
       "from": "render-pipeline-forward",
       "to": "gpu-resource-bridge",
-      "kind": "depends_on"
-    },
-    {
-      "from": "render-pipeline-forward",
-      "to": "gpu-upload",
       "kind": "depends_on"
     },
     {

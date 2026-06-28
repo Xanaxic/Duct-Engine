@@ -184,8 +184,6 @@ flowchart TB
   m_scene_identity_prefab --> m_resource
   m_scene_renderer --> m_core
   m_scene_renderer --> m_rendering_rhi
-  m_scene_renderer --> m_gpu_resource_bridge
-  m_scene_renderer --> m_gpu_upload
   m_scene_renderer --> m_ecs
   m_scene_renderer --> m_job_system
   m_scene_renderer --> m_resource
@@ -218,7 +216,6 @@ flowchart TB
   m_render_pipeline_forward --> m_scene
   m_render_pipeline_forward --> m_camera
   m_render_pipeline_forward --> m_gpu_resource_bridge
-  m_render_pipeline_forward --> m_gpu_upload
   m_render_pipeline_forward --> m_ecs
   m_render_pipeline_forward --> m_job_system
   m_render_pipeline_forward --> m_resource
@@ -547,12 +544,12 @@ flowchart TB
 | render-assets | L5 | Render Assets | v0 | duct_render_assets, duct_render_residency | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource, rendering-rhi, gpu-resource-bridge, gpu-upload |
 | scene | L5 | Scene World | v0 | duct_scene | [02-systems/05-scene-world.md](02-systems/05-scene-world.md) | ecs, serialization, resource |
 | scene-identity-prefab | L5 | Scene Identity And Prefab Boundary | v0 |  | [02-systems/scene-identity-prefab.md](02-systems/scene-identity-prefab.md) | scene, ecs, serialization, resource |
-| scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, render-assets, scene |
+| scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, ecs, job-system, resource, render-assets, scene |
 | vfx | L5 | VFX Particles | planned |  | [02-systems/vfx-particles.md](02-systems/vfx-particles.md) | rendering-rhi, gpu-resource-bridge, ecs, resource, scene |
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
-| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource |
+| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-resource-bridge, ecs, job-system, resource |
 | render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, render-pipeline-forward, scene |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |

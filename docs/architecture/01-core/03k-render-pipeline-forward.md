@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/pipelines/forward/
 group: renderer
 cmake_targets: [duct_render_pipeline_forward]
-depends_on: [core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource]
+depends_on: [core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-resource-bridge, ecs, job-system, resource]
 depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
@@ -49,8 +49,8 @@ texture references are hard errors rather than cache-owned fallback.
   reflection-owned pipeline layout descriptor and pipeline cache key compatibility schema.
 - `platform`：current traditional backend still needs borrowed window/swapchain extent access for
   swapchain output.
-- `gpu-resource-bridge` / `gpu-upload` / `resource`：current GPU mesh/material/texture/environment
-  residency path used by the traditional backend.
+- `gpu-resource-bridge` / `render-assets` / `resource`：current typed
+  mesh/material/texture/environment residency path used by the traditional backend.
 - `ecs` / `job-system` / `scene` / `camera`：render-time extraction scheduling and camera source
   selection.
 

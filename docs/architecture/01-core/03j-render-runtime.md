@@ -29,8 +29,9 @@ controls are reached through a runtime-owned explicit control interface.
 
 Application and editor code may adapt their `EngineContext` into `RenderRuntimeContext`, but they
 do not own scene shader modules, bind group layouts, scene pipelines, skybox pass construction,
-tonemap composition, or scene renderer GPU caches. Those details are contained below the runtime
-composition boundary in `duct_render_pipeline_forward`.
+tonemap composition, or typed render residency records. Forward creates/borrows the residency owner
+below the runtime composition boundary, while mesh/texture/material/environment record ownership
+lives in `duct_render_residency`.
 
 RF-06 material closure: render runtime only consumes material resources that have already passed the
 current material schema and Forward pipeline capability validation. Legacy `.ductmaterial` schemas
@@ -84,7 +85,7 @@ count, and frame serial acquired by the real product frame owner.
 | 决策 | 理由 |
 |---|---|
 | Runtime composes the forward pipeline through RF-01 contracts | Product scene rendering now enters `RenderFrameLifecycle` and `RenderPipelineInstance` instead of an app-owned or migration-only preview owner. |
-| Keep shader/layout/fixed-vertex details below the pipeline boundary | RF-05 still uses the traditional Vulkan geometry backend until RF-07/RF-08/RF-10, but these details remain internal to `duct_render_pipeline_forward` and do not appear in the public forward contract. |
+| Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | RF-05 still uses the traditional Vulkan geometry backend until RF-10.8/RF-11 follow-up cleanup, but these details remain internal to `duct_render_pipeline_forward` and do not appear in the public forward contract. |
 | Keep application/editor adapters thin | They translate context and lifecycle only. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
 | Product runtime does not bootstrap sample scene by default | A missing real scene/camera/environment is a product content or policy error, not a reason to create preview mesh/light/camera behind the caller's back. |
 | Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`, which binds inert set=2 ABI resources only under that declared policy and records the use through `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount`. |

@@ -1151,7 +1151,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
          .type = duct::rhi::BindingType::CombinedImageSampler,
          .stages = duct::rhi::ShaderStageMask::Fragment},
     }};
-    duct::rhi::BindGroupLayoutDesc desc;
+    duct::rhi::BindGroupLayoutDesc desc{};
     desc.bindings = bindings;
     auto result = device.CreateBindGroupLayout(desc);
     assert(result.IsOk());
@@ -1159,7 +1159,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
 }
 
 [[nodiscard]] inline auto CreateMockSampledTexture(MockDevice& device) -> duct::rhi::TextureHandle {
-    duct::rhi::TextureDesc desc;
+    duct::rhi::TextureDesc desc{};
     desc.width = 1;
     desc.height = 1;
     desc.format = duct::rhi::Format::R8G8B8A8_UNorm;

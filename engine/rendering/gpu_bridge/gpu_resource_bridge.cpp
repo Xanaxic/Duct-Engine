@@ -101,7 +101,7 @@ auto GPUResourceBridge::UploadBuffer(const UploadRequest& request) -> Result<voi
 
     if (info.memoryUsage == rhi::MemoryUsage::GpuOnly) {
         // Staging upload: create CPU-visible staging buffer, write, copy to GPU-only.
-        rhi::BufferDesc stagingDesc;
+        rhi::BufferDesc stagingDesc{};
         stagingDesc.size = request.data.size();
         stagingDesc.usage = rhi::BufferUsage::TransferSrc;
         stagingDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;

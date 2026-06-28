@@ -16,10 +16,9 @@
 #include "engine/ecs/world.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
-#include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
-#include "engine/rendering/render_assets/geometry/geometry_asset.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -31,10 +30,6 @@
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/culling_system.h"
-#include "engine/rendering/scene_renderer/gpu_environment_cache.h"
-#include "engine/rendering/scene_renderer/gpu_material_cache.h"
-#include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
-#include "engine/rendering/scene_renderer/gpu_texture_cache.h"
 #include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
 #include "engine/rendering/scene_renderer/loaded_resource_policy.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
@@ -230,10 +225,7 @@ struct TraditionalGeometryBackend::Impl {
     std::unique_ptr<scene_renderer::RenderCameraSystem> renderCameraSystem;
     std::unique_ptr<scene_renderer::CullingSystem> cullingSystem;
     std::unique_ptr<scene_renderer::SceneRenderer> sceneRenderer;
-    std::unique_ptr<scene_renderer::GpuEnvironmentCache> environmentCache;
-    std::unique_ptr<scene_renderer::GpuMaterialCache> materialCache;
-    std::unique_ptr<scene_renderer::GpuMeshCache> meshCache;
-    std::unique_ptr<scene_renderer::GpuTextureCache> textureCache;
+    std::unique_ptr<render_residency::RenderResidencyManager> residency;
     std::unique_ptr<scene_renderer::RenderEnvironmentSystem> renderEnvironmentSystem;
     std::unique_ptr<scene_renderer::RenderLightingSystem> renderLightingSystem;
     std::vector<ForwardDrawCommand> frameDrawCommands;
@@ -408,7 +400,8 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
         }
 
         ++impl.frameDiagnostics.allowedNoEnvironmentUseCount;
-        auto inertResult = impl.environmentCache->GetInertEntry();
+        auto inertResult = impl.residency->GetInertEnvironment(
+            render_residency::EnvironmentResidencyPolicy::AllowNoEnvironment);
         if (inertResult.IsErr()) {
             return Result<void>::Err(
                 inertResult.GetError(),
@@ -450,8 +443,12 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
                                      std::string(brdfResourceResult.GetMessage()));
     }
 
-    auto brdfTextureResult =
-        impl.textureCache->GetOrUpload(brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap());
+    auto brdfTextureResult = impl.residency->GetOrUploadTexture(
+        brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap(),
+        render_residency::TextureResidencyPolicy{
+            .slot = resource::MaterialTextureSlot::MetallicRoughness,
+            .colorSpace = resource::MaterialColorSpace::Linear,
+        });
     if (brdfTextureResult.IsErr()) {
         return Result<void>::Err(
             brdfTextureResult.GetError(),
@@ -459,8 +456,8 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
                 std::string(brdfTextureResult.GetMessage()));
     }
 
-    auto environmentEntryResult = impl.environmentCache->GetOrUpload(
-        environmentHandle, environmentResult.Unwrap(), brdfTextureResult.Unwrap());
+    auto environmentEntryResult = impl.residency->GetOrUploadEnvironment(
+        environmentHandle, environmentResult.Unwrap().get(), brdfTextureResult.Unwrap().get());
     if (environmentEntryResult.IsErr()) {
         return Result<void>::Err(
             environmentEntryResult.GetError(),
@@ -474,16 +471,17 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
 
 auto ResolveForwardTexture(auto& impl,
                            const resource::ResourceRef<resource::TextureResource>& textureRef,
-                           const scene_renderer::GpuTextureEntry& fallbackEntry, const char* role)
-    -> Result<const scene_renderer::GpuTextureEntry*> {
+                           const render_residency::TextureResidencyRecord& fallbackEntry,
+                           resource::MaterialTextureSlot slot, const char* role)
+    -> Result<const render_residency::TextureResidencyRecord*> {
     if (textureRef.IsNull()) {
-        return Result<const scene_renderer::GpuTextureEntry*>::Ok(&fallbackEntry);
+        return Result<const render_residency::TextureResidencyRecord*>::Ok(&fallbackEntry);
     }
 
     auto textureHandleResult = scene_renderer::FindLoadedResourceRef<resource::TextureResource>(
         textureRef, *impl.assetRegistry, *impl.resourceRegistry);
     if (textureHandleResult.IsErr()) {
-        return Result<const scene_renderer::GpuTextureEntry*>::Err(
+        return Result<const render_residency::TextureResidencyRecord*>::Err(
             textureHandleResult.GetError(),
             "Forward traditional geometry backend " + std::string(role) +
                 " texture resolve failed: " + std::string(textureHandleResult.GetMessage()));
@@ -493,30 +491,45 @@ auto ResolveForwardTexture(auto& impl,
     auto textureResult =
         impl.resourceRegistry->template Get<resource::TextureResource>(textureHandle);
     if (textureResult.IsErr()) {
-        return Result<const scene_renderer::GpuTextureEntry*>::Err(
+        return Result<const render_residency::TextureResidencyRecord*>::Err(
             textureResult.GetError(),
             "Forward traditional geometry backend " + std::string(role) +
                 " texture lookup failed: " + std::string(textureResult.GetMessage()));
     }
 
-    auto uploadResult = impl.textureCache->GetOrUpload(textureHandle, textureResult.Unwrap().get());
+    auto colorSpaceResult = render_assets::material::ExpectedStandardPBRTextureColorSpace(slot);
+    if (colorSpaceResult.IsErr()) {
+        return Result<const render_residency::TextureResidencyRecord*>::Err(
+            colorSpaceResult.GetError(),
+            "Forward traditional geometry backend " + std::string(role) +
+                " texture policy failed: " + std::string(colorSpaceResult.GetMessage()));
+    }
+
+    auto uploadResult =
+        impl.residency->GetOrUploadTexture(textureHandle, textureResult.Unwrap().get(),
+                                           render_residency::TextureResidencyPolicy{
+                                               .slot = slot,
+                                               .colorSpace = colorSpaceResult.Unwrap(),
+                                           });
     if (uploadResult.IsErr()) {
-        return Result<const scene_renderer::GpuTextureEntry*>::Err(
+        return Result<const render_residency::TextureResidencyRecord*>::Err(
             uploadResult.GetError(),
             "Forward traditional geometry backend " + std::string(role) +
                 " texture upload failed: " + std::string(uploadResult.GetMessage()));
     }
-    return Result<const scene_renderer::GpuTextureEntry*>::Ok(&uploadResult.Unwrap().get());
+    return Result<const render_residency::TextureResidencyRecord*>::Ok(
+        &uploadResult.Unwrap().get());
 }
 
-auto ResolveForwardMaterial(auto& impl, const scene_renderer::RenderItem& item,
-                            const scene_renderer::GpuTextureEntry& fallbackAlbedo,
-                            const scene_renderer::GpuTextureEntry& fallbackNormal,
-                            const scene_renderer::GpuTextureEntry& fallbackMetallicRoughness,
-                            const scene_renderer::GpuTextureEntry& fallbackEmissive)
-    -> Result<const scene_renderer::GpuMaterialEntry*> {
+auto ResolveForwardMaterial(
+    auto& impl, const scene_renderer::RenderItem& item,
+    const render_residency::TextureResidencyRecord& fallbackAlbedo,
+    const render_residency::TextureResidencyRecord& fallbackNormal,
+    const render_residency::TextureResidencyRecord& fallbackMetallicRoughness,
+    const render_residency::TextureResidencyRecord& fallbackEmissive)
+    -> Result<const render_residency::MaterialResidencyRecord*> {
     if (item.resolvedMaterial.IsNull()) {
-        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+        return Result<const render_residency::MaterialResidencyRecord*>::Err(
             ErrorCode::InvalidData,
             "Forward traditional geometry backend RenderItem is missing resolvedMaterial");
     }
@@ -524,7 +537,7 @@ auto ResolveForwardMaterial(auto& impl, const scene_renderer::RenderItem& item,
     auto materialResult =
         impl.resourceRegistry->template Get<resource::MaterialResource>(item.resolvedMaterial);
     if (materialResult.IsErr()) {
-        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+        return Result<const render_residency::MaterialResidencyRecord*>::Err(
             materialResult.GetError(),
             "Forward traditional geometry backend material lookup failed for RenderItem: " +
                 std::string(materialResult.GetMessage()));
@@ -532,45 +545,49 @@ auto ResolveForwardMaterial(auto& impl, const scene_renderer::RenderItem& item,
     const auto& material = materialResult.Unwrap().get();
     auto materialValidation = render_assets::material::ValidateForwardStandardPBRMaterial(material);
     if (materialValidation.IsErr()) {
-        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+        return Result<const render_residency::MaterialResidencyRecord*>::Err(
             materialValidation.GetError(),
             "Forward traditional geometry backend material validation failed: " +
                 std::string(materialValidation.GetMessage()));
     }
 
-    auto albedo = ResolveForwardTexture(impl, material.GetAlbedoMap(), fallbackAlbedo, "albedo");
+    auto albedo = ResolveForwardTexture(impl, material.GetAlbedoMap(), fallbackAlbedo,
+                                        resource::MaterialTextureSlot::BaseColor, "albedo");
     if (albedo.IsErr()) {
-        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+        return Result<const render_residency::MaterialResidencyRecord*>::Err(
             albedo.GetError(), std::string(albedo.GetMessage()));
     }
-    auto normal = ResolveForwardTexture(impl, material.GetNormalMap(), fallbackNormal, "normal");
+    auto normal = ResolveForwardTexture(impl, material.GetNormalMap(), fallbackNormal,
+                                        resource::MaterialTextureSlot::Normal, "normal");
     if (normal.IsErr()) {
-        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+        return Result<const render_residency::MaterialResidencyRecord*>::Err(
             normal.GetError(), std::string(normal.GetMessage()));
     }
-    auto metallicRoughness = ResolveForwardTexture(impl, material.GetMetallicRoughnessMap(),
-                                                   fallbackMetallicRoughness, "metallic-roughness");
+    auto metallicRoughness = ResolveForwardTexture(
+        impl, material.GetMetallicRoughnessMap(), fallbackMetallicRoughness,
+        resource::MaterialTextureSlot::MetallicRoughness, "metallic-roughness");
     if (metallicRoughness.IsErr()) {
-        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+        return Result<const render_residency::MaterialResidencyRecord*>::Err(
             metallicRoughness.GetError(), std::string(metallicRoughness.GetMessage()));
     }
-    auto emissive =
-        ResolveForwardTexture(impl, material.GetEmissiveMap(), fallbackEmissive, "emissive");
+    auto emissive = ResolveForwardTexture(impl, material.GetEmissiveMap(), fallbackEmissive,
+                                          resource::MaterialTextureSlot::Emissive, "emissive");
     if (emissive.IsErr()) {
-        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+        return Result<const render_residency::MaterialResidencyRecord*>::Err(
             emissive.GetError(), std::string(emissive.GetMessage()));
     }
 
-    auto uploadResult = impl.materialCache->GetOrUpload(
+    auto uploadResult = impl.residency->GetOrUploadMaterial(
         item.resolvedMaterial, material, *albedo.Unwrap(), *normal.Unwrap(),
         *metallicRoughness.Unwrap(), *emissive.Unwrap());
     if (uploadResult.IsErr()) {
-        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+        return Result<const render_residency::MaterialResidencyRecord*>::Err(
             uploadResult.GetError(),
             "Forward traditional geometry backend material upload failed: " +
                 std::string(uploadResult.GetMessage()));
     }
-    return Result<const scene_renderer::GpuMaterialEntry*>::Ok(&uploadResult.Unwrap().get());
+    return Result<const render_residency::MaterialResidencyRecord*>::Ok(
+        &uploadResult.Unwrap().get());
 }
 
 auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
@@ -607,8 +624,9 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
                                  std::string(fallbackEmissiveResource.GetMessage()));
     }
 
-    auto fallbackAlbedoResult = impl.textureCache->CreateExplicitTextureEntry(
-        fallbackAlbedoResource.Unwrap(), "forward_standard_pbr_fallback_base_color");
+    auto fallbackAlbedoResult = impl.residency->CreateExplicitTextureEntry(
+        fallbackAlbedoResource.Unwrap(), "forward_standard_pbr_fallback_base_color",
+        resource::MaterialTextureSlot::BaseColor);
     if (fallbackAlbedoResult.IsErr()) {
         return Result<void>::Err(
             fallbackAlbedoResult.GetError(),
@@ -617,8 +635,9 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
     }
     const auto& fallbackAlbedo = fallbackAlbedoResult.Unwrap().get();
 
-    auto fallbackNormalResult = impl.textureCache->CreateExplicitTextureEntry(
-        fallbackNormalResource.Unwrap(), "forward_standard_pbr_fallback_normal");
+    auto fallbackNormalResult = impl.residency->CreateExplicitTextureEntry(
+        fallbackNormalResource.Unwrap(), "forward_standard_pbr_fallback_normal",
+        resource::MaterialTextureSlot::Normal);
     if (fallbackNormalResult.IsErr()) {
         return Result<void>::Err(
             fallbackNormalResult.GetError(),
@@ -627,8 +646,9 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
     }
     const auto& fallbackNormal = fallbackNormalResult.Unwrap().get();
 
-    auto fallbackMrResult = impl.textureCache->CreateExplicitTextureEntry(
-        fallbackMrResource.Unwrap(), "forward_standard_pbr_fallback_metallic_roughness");
+    auto fallbackMrResult = impl.residency->CreateExplicitTextureEntry(
+        fallbackMrResource.Unwrap(), "forward_standard_pbr_fallback_metallic_roughness",
+        resource::MaterialTextureSlot::MetallicRoughness);
     if (fallbackMrResult.IsErr()) {
         return Result<void>::Err(
             fallbackMrResult.GetError(),
@@ -637,8 +657,9 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
     }
     const auto& fallbackMetallicRoughness = fallbackMrResult.Unwrap().get();
 
-    auto fallbackEmissiveResult = impl.textureCache->CreateExplicitTextureEntry(
-        fallbackEmissiveResource.Unwrap(), "forward_standard_pbr_fallback_emissive");
+    auto fallbackEmissiveResult = impl.residency->CreateExplicitTextureEntry(
+        fallbackEmissiveResource.Unwrap(), "forward_standard_pbr_fallback_emissive",
+        resource::MaterialTextureSlot::Emissive);
     if (fallbackEmissiveResult.IsErr()) {
         return Result<void>::Err(
             fallbackEmissiveResult.GetError(),
@@ -679,15 +700,7 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
                     std::string(meshResult.GetMessage()));
         }
         const auto& mesh = meshResult.Unwrap().get();
-        auto geometryValidation =
-            render_assets::geometry::ValidateGeometryBackendCompatibility(mesh);
-        if (geometryValidation.IsErr()) {
-            return Result<void>::Err(
-                geometryValidation.GetError(),
-                "Forward traditional geometry backend rejected mesh geometry: " +
-                    std::string(geometryValidation.GetMessage()));
-        }
-        auto meshGpuResult = impl.meshCache->GetOrUpload(item.resolvedMesh, mesh);
+        auto meshGpuResult = impl.residency->GetOrUploadMesh(item.resolvedMesh, mesh);
         if (meshGpuResult.IsErr()) {
             return Result<void>::Err(
                 meshGpuResult.GetError(),
@@ -1321,20 +1334,15 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
         return fail(tonemapInput.GetError(), std::string(tonemapInput.GetMessage()));
     }
 
-    impl->textureCache = std::make_unique<scene_renderer::GpuTextureCache>(device, *impl->bridge);
-    impl->meshCache = std::make_unique<scene_renderer::GpuMeshCache>(device, *impl->bridge);
-    impl->materialCache = std::make_unique<scene_renderer::GpuMaterialCache>(
-        device, *impl->bridge, impl->materialBindGroupLayout);
-    impl->environmentCache = std::make_unique<scene_renderer::GpuEnvironmentCache>(
-        device, *impl->bridge, impl->environmentBindGroupLayout);
+    impl->residency = std::make_unique<render_residency::RenderResidencyManager>(
+        device, *impl->bridge, impl->materialBindGroupLayout, impl->environmentBindGroupLayout);
     impl->renderCameraSystem = std::make_unique<scene_renderer::RenderCameraSystem>(*impl->world);
     impl->renderLightingSystem =
         std::make_unique<scene_renderer::RenderLightingSystem>(*impl->world);
     impl->renderEnvironmentSystem =
         std::make_unique<scene_renderer::RenderEnvironmentSystem>(*impl->world);
     impl->sceneRenderer = std::make_unique<scene_renderer::SceneRenderer>(
-        *impl->world, *impl->resourceRegistry, *impl->assetRegistry, *impl->meshCache,
-        *impl->textureCache, *impl->materialCache);
+        *impl->world, *impl->resourceRegistry, *impl->assetRegistry, *impl->residency);
     impl->cullingSystem = std::make_unique<scene_renderer::CullingSystem>(
         *impl->world, *impl->assetRegistry, *impl->resourceRegistry, *impl->jobSystem);
 
@@ -1419,13 +1427,10 @@ void TraditionalGeometryBackend::DestroyImpl() noexcept {
     device->WaitIdle();
     impl_->sceneRenderer.reset();
     impl_->cullingSystem.reset();
-    impl_->environmentCache.reset();
     impl_->renderLightingSystem.reset();
     impl_->renderEnvironmentSystem.reset();
     impl_->renderCameraSystem.reset();
-    impl_->materialCache.reset();
-    impl_->meshCache.reset();
-    impl_->textureCache.reset();
+    impl_->residency.reset();
     DestroyPreviewSceneEntities(*impl_);
 
     if (impl_->resourceRegistry) {

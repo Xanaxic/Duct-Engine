@@ -1,9 +1,6 @@
 #include "scene_renderer.h"
 
 #include "culling_types.h"
-#include "gpu_material_cache.h"
-#include "gpu_mesh_cache.h"
-#include "gpu_texture_cache.h"
 #include "loaded_mesh_resolver.h"
 #include "loaded_resource_policy.h"
 #include "render_camera.h"
@@ -11,6 +8,7 @@
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
@@ -32,10 +30,9 @@ static constexpr duct::log::Category kLogCategory{"SceneRenderer"};
 SceneRenderer::SceneRenderer(duct::ecs::World& world,
                              duct::resource::ResourceRegistry& resourceRegistry,
                              const duct::resource::AssetRegistry& assetRegistry,
-                             GpuMeshCache& meshCache, GpuTextureCache& textureCache,
-                             GpuMaterialCache& materialCache)
+                             duct::render_residency::RenderResidencyManager& residency)
     : world_(&world), resourceRegistry_(&resourceRegistry), assetRegistry_(&assetRegistry),
-      meshCache_(&meshCache), textureCache_(&textureCache), materialCache_(&materialCache) {}
+      residency_(&residency) {}
 
 auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     renderItemBatch_.Clear();
@@ -43,8 +40,9 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     metrics_.Reset();
 
     auto captureMaterialMetrics = [&]() noexcept {
-        metrics_.CaptureMaterialCacheSnapshot(materialCache_->GetEntryCount(),
-                                              materialCache_->GetResidentBytes());
+        const auto& residencyMetrics = residency_->Metrics();
+        metrics_.CaptureMaterialCacheSnapshot(residencyMetrics.residentMaterialCount,
+                                              residencyMetrics.residentMaterialBytes);
     };
     auto failGpu = [&](duct::ErrorCode code, std::string message) -> duct::Result<void> {
         ++metrics_.hardGpuErrorCount;
@@ -90,31 +88,35 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                        std::string(fallbackEmissiveResource.GetMessage()));
     }
 
-    auto fallbackAlbedoResult = textureCache_->CreateExplicitTextureEntry(
-        fallbackAlbedoResource.Unwrap(), "standard_pbr_policy_fallback_base_color");
+    auto fallbackAlbedoResult = residency_->CreateExplicitTextureEntry(
+        fallbackAlbedoResource.Unwrap(), "standard_pbr_policy_fallback_base_color",
+        duct::resource::MaterialTextureSlot::BaseColor);
     if (fallbackAlbedoResult.IsErr()) {
         return failGpu(fallbackAlbedoResult.GetError(),
                        std::string(fallbackAlbedoResult.GetMessage()));
     }
     const auto& fallbackAlbedoEntry = fallbackAlbedoResult.Unwrap().get();
 
-    auto fallbackNormalResult = textureCache_->CreateExplicitTextureEntry(
-        fallbackNormalResource.Unwrap(), "standard_pbr_policy_fallback_normal");
+    auto fallbackNormalResult = residency_->CreateExplicitTextureEntry(
+        fallbackNormalResource.Unwrap(), "standard_pbr_policy_fallback_normal",
+        duct::resource::MaterialTextureSlot::Normal);
     if (fallbackNormalResult.IsErr()) {
         return failGpu(fallbackNormalResult.GetError(),
                        std::string(fallbackNormalResult.GetMessage()));
     }
     const auto& fallbackNormalEntry = fallbackNormalResult.Unwrap().get();
 
-    auto fallbackMrResult = textureCache_->CreateExplicitTextureEntry(
-        fallbackMrResource.Unwrap(), "standard_pbr_policy_fallback_metallic_roughness");
+    auto fallbackMrResult = residency_->CreateExplicitTextureEntry(
+        fallbackMrResource.Unwrap(), "standard_pbr_policy_fallback_metallic_roughness",
+        duct::resource::MaterialTextureSlot::MetallicRoughness);
     if (fallbackMrResult.IsErr()) {
         return failGpu(fallbackMrResult.GetError(), std::string(fallbackMrResult.GetMessage()));
     }
     const auto& fallbackMrEntry = fallbackMrResult.Unwrap().get();
 
-    auto fallbackEmissiveResult = textureCache_->CreateExplicitTextureEntry(
-        fallbackEmissiveResource.Unwrap(), "standard_pbr_policy_fallback_emissive");
+    auto fallbackEmissiveResult = residency_->CreateExplicitTextureEntry(
+        fallbackEmissiveResource.Unwrap(), "standard_pbr_policy_fallback_emissive",
+        duct::resource::MaterialTextureSlot::Emissive);
     if (fallbackEmissiveResult.IsErr()) {
         return failGpu(fallbackEmissiveResult.GetError(),
                        std::string(fallbackEmissiveResult.GetMessage()));
@@ -139,7 +141,9 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
     auto resolveTexture =
         [&](const duct::resource::ResourceRef<duct::resource::TextureResource>& textureRef,
-            const GpuTextureEntry& fallbackEntry, const char* role) -> const GpuTextureEntry* {
+            const duct::render_residency::TextureResidencyRecord& fallbackEntry,
+            duct::resource::MaterialTextureSlot slot,
+            const char* role) -> const duct::render_residency::TextureResidencyRecord* {
         if (textureRef.IsNull()) {
             ++metrics_.fallbackTextureUseCount;
             return &fallbackEntry;
@@ -166,7 +170,22 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
         }
 
         auto& texture = texGetResult.Unwrap().get();
-        auto uploadResult = textureCache_->GetOrUpload(texHandle, texture);
+        auto colorSpaceResult =
+            duct::render_assets::material::ExpectedStandardPBRTextureColorSpace(slot);
+        if (colorSpaceResult.IsErr()) {
+            ++metrics_.hardResourceErrorCount;
+            gpuError = duct::Result<void>::Err(colorSpaceResult.GetError(),
+                                               std::string(role) + " texture policy failed: " +
+                                                   std::string(colorSpaceResult.GetMessage()));
+            return nullptr;
+        }
+
+        auto uploadResult =
+            residency_->GetOrUploadTexture(texHandle, texture,
+                                           duct::render_residency::TextureResidencyPolicy{
+                                               .slot = slot,
+                                               .colorSpace = colorSpaceResult.Unwrap(),
+                                           });
         if (uploadResult.IsErr()) {
             ++metrics_.hardGpuErrorCount;
             gpuError = duct::Result<void>::Err(uploadResult.GetError(),
@@ -277,7 +296,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             }
             auto& mesh = meshGetResult.Unwrap().get();
 
-            auto buffersResult = meshCache_->GetOrUpload(meshHandle, mesh);
+            auto buffersResult = residency_->GetOrUploadMesh(meshHandle, mesh);
             if (buffersResult.IsErr()) {
                 ++metrics_.hardGpuErrorCount;
                 gpuError = duct::Result<void>::Err(buffersResult.GetError(),
@@ -326,29 +345,31 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
             // Optional material maps get role-specific fallback textures. Type
             // mismatches and corrupted loaded resources remain hard errors.
-            const GpuTextureEntry* albedoEntry =
-                resolveTexture(material->GetAlbedoMap(), fallbackAlbedoEntry, "Albedo");
+            const auto* albedoEntry =
+                resolveTexture(material->GetAlbedoMap(), fallbackAlbedoEntry,
+                               duct::resource::MaterialTextureSlot::BaseColor, "Albedo");
             if (!albedoEntry)
                 return;
-            const GpuTextureEntry* normalEntry =
-                resolveTexture(material->GetNormalMap(), fallbackNormalEntry, "Normal");
+            const auto* normalEntry =
+                resolveTexture(material->GetNormalMap(), fallbackNormalEntry,
+                               duct::resource::MaterialTextureSlot::Normal, "Normal");
             if (!normalEntry)
                 return;
-            const GpuTextureEntry* mrEntry =
-                resolveTexture(material->GetMetallicRoughnessMap(), fallbackMrEntry,
-                               "Metallic-roughness");
+            const auto* mrEntry = resolveTexture(
+                material->GetMetallicRoughnessMap(), fallbackMrEntry,
+                duct::resource::MaterialTextureSlot::MetallicRoughness, "Metallic-roughness");
             if (!mrEntry)
                 return;
-            const GpuTextureEntry* emissiveEntry =
-                resolveTexture(material->GetEmissiveMap(), fallbackEmissiveEntry, "Emissive");
+            const auto* emissiveEntry =
+                resolveTexture(material->GetEmissiveMap(), fallbackEmissiveEntry,
+                               duct::resource::MaterialTextureSlot::Emissive, "Emissive");
             if (!emissiveEntry)
                 return;
 
             // ── Build material GPU entry ───────────
 
-            auto matUploadResult =
-                materialCache_->GetOrUpload(matHandle, *material, *albedoEntry, *normalEntry,
-                                            *mrEntry, *emissiveEntry);
+            auto matUploadResult = residency_->GetOrUploadMaterial(
+                matHandle, *material, *albedoEntry, *normalEntry, *mrEntry, *emissiveEntry);
             if (matUploadResult.IsErr()) {
                 ++metrics_.hardGpuErrorCount;
                 gpuError = duct::Result<void>::Err(matUploadResult.GetError(),

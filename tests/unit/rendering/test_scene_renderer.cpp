@@ -1,6 +1,4 @@
-#include "engine/rendering/scene_renderer/gpu_material_cache.h"
-#include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
-#include "engine/rendering/scene_renderer/gpu_texture_cache.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 
@@ -9,7 +7,6 @@
 #include "engine/core/math/mat4.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
-#include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -33,6 +30,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <memory>
 #include <span>
 #include <string>
 #include <utility>
@@ -65,6 +63,17 @@ struct MaterialUniformsForTest {
 
 static_assert(sizeof(MaterialUniformsForTest) == 48);
 static_assert(alignof(MaterialUniformsForTest) == 16);
+
+[[nodiscard]] auto CreateResidency(MockDevice& device, duct::gpu::GPUResourceBridge& bridge)
+    -> std::unique_ptr<duct::render_residency::RenderResidencyManager> {
+    device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
+    auto materialLayout = CreateMockMaterialBindGroupLayout(device);
+    auto environmentLayout =
+        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
+    EXPECT_TRUE(environmentLayout.IsOk());
+    return std::make_unique<duct::render_residency::RenderResidencyManager>(
+        device, bridge, materialLayout, environmentLayout.Unwrap());
+}
 
 // ===========================================================================
 // Helper: create a triangle mesh with submeshes
@@ -145,19 +154,17 @@ void ExpectLastMaterialUniforms(MockDevice& device, const duct::math::float4& ba
 }
 
 void RegisterDefaultMaterial(duct::resource::ResourceRegistry& resources,
-                             duct::resource::AssetRegistry& assets,
-                             const std::string& path,
+                             duct::resource::AssetRegistry& assets, const std::string& path,
                              const duct::core::AssetId& assetId) {
     duct::resource::MaterialTextureSlots slots;
-    duct::resource::MaterialResource material(
-        duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F, 0.5F, 1.0F,
-        duct::math::float3{0.0F, 0.0F, 0.0F}, slots);
+    duct::resource::MaterialResource material(duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F,
+                                              0.5F, 1.0F, duct::math::float3{0.0F, 0.0F, 0.0F},
+                                              slots);
     auto materialRegResult =
         resources.RegisterLoaded<duct::resource::MaterialResource>(path, std::move(material));
     EXPECT_TRUE(materialRegResult.IsOk());
-    auto materialAssetResult =
-        assets.RegisterAsset(assetId, path,
-                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    auto materialAssetResult = assets.RegisterAsset(
+        assetId, path, ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(materialAssetResult.IsOk());
 }
 
@@ -237,13 +244,9 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     // Mock device + bridge + cache
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
@@ -313,13 +316,9 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
@@ -369,13 +368,9 @@ TEST(SceneRenderer, EntityMissingLocalToWorldNotIterated) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
@@ -420,13 +415,9 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
@@ -486,17 +477,13 @@ TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    EXPECT_EQ(std::string(result.GetMessage()), "MeshUpload: SubMesh 0 has zero index count");
+    EXPECT_EQ(std::string(result.GetMessage()), "SubMesh 0 has zero index count");
 
     EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
 
@@ -552,13 +539,9 @@ TEST(SceneRenderer, MissingRenderViewDataNoRenderItems) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     // Should return Ok() even without RenderViewData
     EXPECT_TRUE(result.IsOk());
@@ -615,13 +598,9 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
@@ -697,13 +676,9 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
@@ -763,13 +738,9 @@ TEST(SceneRenderer, MissingMaterialRefReturnsError) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     ASSERT_TRUE(result.IsErr());
 
@@ -822,13 +793,9 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::ResourceTypeMismatch);
@@ -879,13 +846,9 @@ TEST(SceneRenderer, FallbackTextureUploadFailureCountsHardGpuError) {
     MockDevice device;
     device.SetFailNextCreateTexture(true);
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     ASSERT_TRUE(result.IsErr());
 
@@ -990,13 +953,9 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
@@ -1023,13 +982,9 @@ TEST(SceneRenderer, SceneRendererFreshRenderItems) {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
+    auto residency = CreateResidency(device, *bridge);
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
     EXPECT_TRUE(renderItems.size() == 0);
 }

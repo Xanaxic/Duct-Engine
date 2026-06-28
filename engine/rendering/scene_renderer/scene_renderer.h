@@ -16,17 +16,16 @@ class MaterialResource;
 class MeshResource;
 class TextureResource;
 } // namespace duct::resource
+namespace duct::render_residency {
+class RenderResidencyManager;
+}
 namespace duct::scene_renderer {
-
-class GpuMeshCache;
-class GpuTextureCache;
-class GpuMaterialCache;
 
 class SceneRenderer {
   public:
     SceneRenderer(duct::ecs::World& world, duct::resource::ResourceRegistry& resourceRegistry,
-                  const duct::resource::AssetRegistry& assetRegistry, GpuMeshCache& meshCache,
-                  GpuTextureCache& textureCache, GpuMaterialCache& materialCache);
+                  const duct::resource::AssetRegistry& assetRegistry,
+                  duct::render_residency::RenderResidencyManager& residency);
 
     auto OnUpdate() -> duct::Result<void>;
 
@@ -39,9 +38,7 @@ class SceneRenderer {
     duct::ecs::World* world_ = nullptr;
     duct::resource::ResourceRegistry* resourceRegistry_ = nullptr;
     const duct::resource::AssetRegistry* assetRegistry_ = nullptr;
-    GpuMeshCache* meshCache_ = nullptr;
-    GpuTextureCache* textureCache_ = nullptr;
-    GpuMaterialCache* materialCache_ = nullptr;
+    duct::render_residency::RenderResidencyManager* residency_ = nullptr;
     RenderItemBatch renderItemBatch_;
     std::uint64_t extractionFrameSerial_ = 0;
     RenderMetrics metrics_{};

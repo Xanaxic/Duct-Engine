@@ -367,53 +367,6 @@ duct_add_gtest(duct_test_render_environment_system
     LABELS unit
 )
 
-duct_add_gtest(duct_test_gpu_mesh_cache
-    SOURCES test_gpu_mesh_cache.cpp
-    LIBS
-        duct_core
-        duct_resource
-        duct_rhi
-        duct_gpu_bridge
-        duct_gpu_upload
-        duct_scene_renderer
-    LABELS unit
-)
-
-duct_add_gtest(duct_test_gpu_texture_cache
-    SOURCES test_gpu_texture_cache.cpp
-    LIBS
-        duct_core
-        duct_resource
-        duct_rhi
-        duct_gpu_bridge
-        duct_render_assets
-        duct_scene_renderer
-    LABELS unit
-)
-
-duct_add_gtest(duct_test_gpu_material_cache
-    SOURCES test_gpu_material_cache.cpp
-    LIBS
-        duct_core
-        duct_resource
-        duct_rhi
-        duct_gpu_bridge
-        duct_render_assets
-        duct_scene_renderer
-    LABELS unit
-)
-
-duct_add_gtest(duct_test_gpu_environment_cache
-    SOURCES test_gpu_environment_cache.cpp
-    LIBS
-        duct_core
-        duct_resource
-        duct_rhi
-        duct_gpu_bridge
-        duct_scene_renderer
-    LABELS unit
-)
-
 duct_add_gtest(duct_test_postprocess
     SOURCES test_postprocess.cpp
     LIBS
@@ -431,7 +384,7 @@ duct_add_gtest(duct_test_scene_renderer_unit
         duct_resource
         duct_rhi
         duct_gpu_bridge
-        duct_gpu_upload
+        duct_render_residency
         duct_ecs
         duct_scene
         duct_scene_renderer
@@ -468,7 +421,7 @@ duct_add_gtest(duct_test_scene_renderer_visibility
         duct_resource
         duct_rhi
         duct_gpu_bridge
-        duct_gpu_upload
+        duct_render_residency
         duct_ecs
         duct_scene
         duct_scene_renderer
@@ -512,8 +465,24 @@ duct_add_gtest(duct_test_gpu_runtime
     LABELS unit
 )
 
+duct_add_gtest(duct_test_render_residency_unit
+    SOURCES test_render_residency.cpp
+    LIBS
+        duct_core
+        duct_resource
+        duct_rhi
+        duct_gpu_bridge
+        duct_gpu_upload
+        duct_render_assets
+        duct_render_residency
+        duct_test_shared
+    LABELS "unit;render_residency"
+)
+
 add_custom_target(duct_test_render_residency
-    DEPENDS duct_test_gpu_runtime
+    DEPENDS
+        duct_test_gpu_runtime
+        duct_test_render_residency_unit
 )
 
 set(DUCT_TEST_RHI_TARGETS
