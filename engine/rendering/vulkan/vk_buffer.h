@@ -26,6 +26,9 @@ class VulkanBuffer {
     // Create buffer from RHI descriptor.
     static auto Create(VulkanGpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
         -> Result<VulkanBuffer>;
+    static auto CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
+                             VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
+                             const BufferDesc& desc) -> Result<VulkanBuffer>;
 
     // Map CPU-visible memory. Returns pointer valid until Unmap().
     auto Map() -> Result<void*>;

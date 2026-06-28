@@ -88,7 +88,8 @@ template <std::size_t Size>
     return required.empty();
 }
 
-[[nodiscard]] auto FindGraphicsQueueFamily(VkPhysicalDevice device) -> std::optional<std::uint32_t> {
+[[nodiscard]] auto FindGraphicsQueueFamily(VkPhysicalDevice device)
+    -> std::optional<std::uint32_t> {
     std::uint32_t queueFamilyCount = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, nullptr);
 
@@ -153,6 +154,20 @@ template <std::size_t Size>
     return features13;
 }
 
+[[nodiscard]] auto GetVulkan12Features(VkPhysicalDevice device)
+    -> VkPhysicalDeviceVulkan12Features {
+    VkPhysicalDeviceVulkan12Features features12{};
+    features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+
+    VkPhysicalDeviceFeatures2 features2{};
+    features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    features2.pNext = &features12;
+
+    vkGetPhysicalDeviceFeatures2(device, &features2);
+
+    return features12;
+}
+
 [[nodiscard]] auto GetDedicatedMemoryBytes(VkPhysicalDevice device) noexcept -> std::uint64_t {
     VkPhysicalDeviceMemoryProperties memoryProperties{};
     vkGetPhysicalDeviceMemoryProperties(device, &memoryProperties);
@@ -167,8 +182,7 @@ template <std::size_t Size>
 }
 
 [[nodiscard]] auto SupportsRequiredDeviceFeatures(VkPhysicalDevice device,
-                                                  const VkPhysicalDeviceProperties& props)
-    -> bool {
+                                                  const VkPhysicalDeviceProperties& props) -> bool {
     if (props.apiVersion < VK_API_VERSION_1_3) {
         return false;
     }
@@ -188,8 +202,7 @@ template <std::size_t Size>
     return features13.dynamicRendering == VK_TRUE && features13.synchronization2 == VK_TRUE;
 }
 
-[[nodiscard]] auto BuildAdapterInfo(VkPhysicalDevice device, std::uint32_t ordinal)
-    -> AdapterInfo {
+[[nodiscard]] auto BuildAdapterInfo(VkPhysicalDevice device, std::uint32_t ordinal) -> AdapterInfo {
     VkPhysicalDeviceProperties2 props2{};
     props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 
@@ -253,8 +266,7 @@ auto EnumeratePhysicalDevices(VkInstance instance) -> Result<std::vector<VkPhysi
     }
 
     std::vector<VkPhysicalDevice> devices(deviceCount);
-    const VkResult fillResult =
-        vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
+    const VkResult fillResult = vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
     if (fillResult != VK_SUCCESS) {
         return Result<std::vector<VkPhysicalDevice>>::Err(
             VkResultToErrorCode(fillResult),
@@ -281,6 +293,7 @@ auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
     info.device = device;
     info.properties = props;
     vkGetPhysicalDeviceFeatures(device, &info.features);
+    info.features12 = GetVulkan12Features(device);
     info.features13 = GetVulkan13Features(device);
     info.graphicsQueueFamily = queues->first;
     info.presentQueueFamily = queues->second;
@@ -288,9 +301,8 @@ auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
     info.supportsDynamicRendering = (info.features13.dynamicRendering == VK_TRUE);
     info.supportsSynchronization2 = (info.features13.synchronization2 == VK_TRUE);
 
-    info.preferredDepthFormat = SelectDepthFormat([device](Format format) {
-        return detail::ProbeDepthAttachmentSupport(device, format);
-    });
+    info.preferredDepthFormat = SelectDepthFormat(
+        [device](Format format) { return detail::ProbeDepthAttachmentSupport(device, format); });
     if (info.preferredDepthFormat == Format::Undefined) {
         DUCT_LOG_WARN(log::Category{"Vulkan"},
                       "Device '%s' supports no preferred depth attachment format; "
@@ -350,8 +362,7 @@ auto PhysicalDeviceSupportsPresentation(VkInstance instance, VkSurfaceKHR surfac
 
     auto devicesResult = EnumeratePhysicalDevices(instance);
     if (devicesResult.IsErr()) {
-        return Result<bool>::Err(devicesResult.GetError(),
-                                 std::string(devicesResult.GetMessage()));
+        return Result<bool>::Err(devicesResult.GetError(), std::string(devicesResult.GetMessage()));
     }
 
     const auto& devices = devicesResult.Unwrap();
@@ -373,8 +384,8 @@ auto PhysicalDeviceSupportsPresentation(VkInstance instance, VkSurfaceKHR surfac
 auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const AdapterInfo& adapter)
     -> Result<PhysicalDeviceInfo> {
     if (adapter.backend != Backend::Vulkan) {
-        return Result<PhysicalDeviceInfo>::Err(ErrorCode::InvalidData,
-                                               "Vulkan device creation received a non-Vulkan adapter");
+        return Result<PhysicalDeviceInfo>::Err(
+            ErrorCode::InvalidData, "Vulkan device creation received a non-Vulkan adapter");
     }
 
     auto devicesResult = EnumeratePhysicalDevices(instance);
@@ -398,15 +409,13 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const Adapt
         }
 
         const int score = ScorePhysicalDevice(physicalInfo->properties);
-        DUCT_LOG_INFO(log::Category{"Vulkan"},
-                      "Selected device: '%s' (score=%d, ordinal=%u)",
+        DUCT_LOG_INFO(log::Category{"Vulkan"}, "Selected device: '%s' (score=%d, ordinal=%u)",
                       physicalInfo->properties.deviceName, score, ordinal);
         return Result<PhysicalDeviceInfo>::Ok(*physicalInfo);
     }
 
     return Result<PhysicalDeviceInfo>::Err(
-        ErrorCode::InvalidData,
-        "Selected Vulkan adapter was not found during device creation");
+        ErrorCode::InvalidData, "Selected Vulkan adapter was not found during device creation");
 }
 
 auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<PhysicalDeviceInfo> {

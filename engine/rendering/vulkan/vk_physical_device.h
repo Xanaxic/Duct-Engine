@@ -17,6 +17,7 @@ struct PhysicalDeviceInfo {
     VkPhysicalDevice device = VK_NULL_HANDLE;
     VkPhysicalDeviceProperties properties{};
     VkPhysicalDeviceFeatures features{};
+    VkPhysicalDeviceVulkan12Features features12{};
     VkPhysicalDeviceVulkan13Features features13{};
 
     // Queue family indices.
@@ -41,8 +42,8 @@ namespace detail {
 
 // True if the format-feature flags include depth-stencil attachment support.
 // Format-agnostic: the caller selects which format's properties to pass.
-[[nodiscard]] inline auto SupportsDepthStencilAttachment(
-    VkFormatFeatureFlags optimalTilingFeatures) noexcept -> bool {
+[[nodiscard]] inline auto
+SupportsDepthStencilAttachment(VkFormatFeatureFlags optimalTilingFeatures) noexcept -> bool {
     return (optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
 }
 

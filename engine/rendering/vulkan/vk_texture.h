@@ -26,6 +26,9 @@ class VulkanTexture {
     // Create texture from RHI descriptor.
     static auto Create(VulkanGpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
         -> Result<VulkanTexture>;
+    static auto CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
+                             VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
+                             const TextureDesc& desc) -> Result<VulkanTexture>;
 
     // Accessors
     [[nodiscard]] VkImage GetVkImage() const noexcept { return image_; }

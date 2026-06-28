@@ -35,13 +35,13 @@ standards:
 
 | 范围 | 当前事实 |
 |------|----------|
-| Buffer memory | Vulkan buffer wrapper 通过 backend-private `VulkanGpuAllocator` 申请/释放 memory；`MemoryUsage` 映射到 DeviceLocal / Upload / Readback domain。allocator 内部仍使用 raw Vulkan allocation。 |
-| Texture memory | Vulkan texture wrapper 通过 `VulkanGpuAllocator` 申请/释放 DeviceLocal allocation；当前 texture image 仍直接绑定独立 allocation。 |
-| VMA | 未集成 VMA；Vulkan raw allocation 是迁移期当前事实，不是 RF 完成态。 |
+| Buffer memory | Vulkan buffer wrapper 通过 backend-private `VulkanGpuAllocator` 申请/释放 VMA-backed allocation；`MemoryUsage` 映射到 DeviceLocal / DeviceLocalHostVisible / Upload / Readback domain。 |
+| Texture memory | Vulkan texture wrapper 通过 `VulkanGpuAllocator` 申请/释放 VMA-backed DeviceLocal allocation，并由 allocator 统一 bind。 |
+| VMA | Vulkan production buffer/texture allocation 已接入 backend-private VMA wrapper；VMA header、target 与 allocation object 不进入 public RHI、`duct_gpu_runtime` 或更高层。 |
 | D3D12MA | 未集成 D3D12MA；D3D12 backend 尚未拥有 production GPU memory allocator。 |
-| Backing/placed seam | Public RHI 已定义 backend-neutral backing block 与 placed buffer/texture seam，并保留 RHI 作为唯一 native allocator owner；上层只能请求 RHI backing block/placed resource，不能直接持有或分配 native allocator object。当前 Vulkan/D3D12 production creation 仍显式 unsupported，mock device 用于合同测试。 |
+| Backing/placed seam | Public RHI 已定义 backend-neutral backing block 与 placed buffer/texture seam，并保留 RHI 作为唯一 native allocator owner；上层只能请求 RHI backing block/placed resource，不能直接持有或分配 native allocator object。Vulkan production backend 已通过 VMA backing allocation + aliasing buffer/image 支持该 seam；D3D12 仍显式 unsupported，mock device 用于合同测试。 |
 | GPU Runtime ledger | `duct_gpu_runtime` 已定义 runtime-only allocation domain/usage/resource-kind vocabulary、generation-safe `GpuAllocationHandle`、`GpuAllocationDesc` 和 deterministic `GpuRuntimeLedgerSnapshot`。该 ledger 只统计 runtime-controlled records（pools/descriptors/tickets/staging/readback/placed-transient suballocation intent），不 mirror 每个 committed RHI buffer/texture。 |
-| Budget tracking | `VulkanGpuAllocator` 记录 live allocation count、live bytes 和按 domain 聚合的 live bytes；未实现 per-heap budget query、pressure level 或 eviction signal。 |
+| Budget tracking | `VulkanGpuAllocator` 记录 live allocation count、live bytes、按 domain 聚合的 live bytes、budget class 和非首选 heap placement 计数；当 `VK_EXT_memory_budget` 可用时通过 VMA 采样 heap budget/usage，缺失时返回显式 unsupported diagnostic，不伪造 zero budget。 |
 | Owner/reset contract | `VulkanGpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
 | Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
 | Upload staging | GPU Bridge v0 每次上传创建临时 staging buffer，同步 copy 后立即销毁。 |
@@ -70,7 +70,7 @@ VMA 和 D3D12MA 是 backend-private allocator dependency，不进入 RHI public 
 - D3D12 backend 将 `MemoryUsage` 和 domain 映射到 D3D12MA allocation desc、heap properties、resource flags 和 residency/debug metadata。
 - 每个 allocation 必须记录 debug name、size、domain、heap type、resource handle、creation frame。
 - Dedicated allocation 只用于 backend 判断为必要或显著收益的资源；默认走 pool/suballocation。
-- Vulkan RF-complete production path 必须通过 VMA-backed backend wrapper；raw `vkAllocateMemory` / `vkFreeMemory` allocation policy 只能存在于当前迁移实现、测试夹具或 third-party allocator 内部。
+- Vulkan production path 必须通过 VMA-backed backend wrapper；raw `vkAllocateMemory` / `vkFreeMemory` allocation policy 只能存在于测试夹具、显式迁移代码或 third-party allocator 内部。
 - D3D12 RF-complete production path 必须通过 D3D12MA-backed backend wrapper；手写 D3D12 heap/suballocation manager 只能存在于当前迁移实现或测试夹具，不能作为最终 allocator。
 - 如果 VMA 或 D3D12MA 因 license/build/platform blocker 无法使用，必须先更新计划并获得维护者批准同级成熟替代方案；不得由执行者静默改成自研 allocator。
 

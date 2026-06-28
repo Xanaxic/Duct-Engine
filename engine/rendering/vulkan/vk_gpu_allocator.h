@@ -11,10 +11,16 @@
 #include <cstdint>
 #include <string>
 
+struct VmaAllocator_T;
+using VmaAllocator = VmaAllocator_T*;
+struct VmaAllocation_T;
+using VmaAllocation = VmaAllocation_T*;
+
 namespace duct::rhi::vulkan {
 
 enum class VulkanGpuAllocationDomain : std::uint8_t {
     DeviceLocal,
+    DeviceLocalHostVisible,
     Upload,
     Readback,
     TransientFrame,
@@ -34,9 +40,20 @@ constexpr auto kVulkanGpuAllocationDomainCount =
 [[nodiscard]] auto ToString(VulkanGpuAllocationDomain domain) noexcept -> const char*;
 [[nodiscard]] auto ToString(VulkanGpuAllocationResourceKind kind) noexcept -> const char*;
 [[nodiscard]] auto DomainForMemoryUsage(MemoryUsage usage) noexcept -> VulkanGpuAllocationDomain;
+[[nodiscard]] auto DomainForGpuMemoryDomain(GpuMemoryDomain domain) noexcept
+    -> VulkanGpuAllocationDomain;
 [[nodiscard]] auto MemoryPropertyFlagsForDomain(VulkanGpuAllocationDomain domain) noexcept
     -> VkMemoryPropertyFlags;
 [[nodiscard]] auto IsMappableDomain(VulkanGpuAllocationDomain domain) noexcept -> bool;
+
+struct VulkanGpuAllocationPolicy {
+    VkMemoryPropertyFlags requiredFlags = 0;
+    VkMemoryPropertyFlags preferredFlags = 0;
+    bool mappable = false;
+};
+
+[[nodiscard]] auto BuildVulkanGpuAllocationPolicy(VulkanGpuAllocationDomain domain) noexcept
+    -> VulkanGpuAllocationPolicy;
 
 [[nodiscard]] auto SelectVulkanMemoryType(const VkPhysicalDeviceMemoryProperties& properties,
                                           std::uint32_t memoryTypeBits,
@@ -45,6 +62,7 @@ constexpr auto kVulkanGpuAllocationDomainCount =
 
 struct VulkanGpuAllocatorStats {
     std::uint32_t liveAllocationCount = 0;
+    std::uint32_t nonPreferredHeapPlacementCount = 0;
     VkDeviceSize liveBytes = 0;
     std::array<VkDeviceSize, kVulkanGpuAllocationDomainCount> liveBytesByDomain{};
 
@@ -60,16 +78,29 @@ struct VulkanGpuAllocationCreateInfo {
     VulkanGpuAllocationDomain domain = VulkanGpuAllocationDomain::DeviceLocal;
     VulkanGpuAllocationResourceKind resourceKind = VulkanGpuAllocationResourceKind::Buffer;
     const char* debugName = nullptr;
+    GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
 };
 
-struct VulkanGpuAllocatorCallbacks {
-    PFN_vkGetPhysicalDeviceMemoryProperties getPhysicalDeviceMemoryProperties = nullptr;
-    PFN_vkAllocateMemory allocateMemory = nullptr;
-    PFN_vkFreeMemory freeMemory = nullptr;
+struct VulkanGpuAllocatorInitInfo {
+    VkInstance instance = VK_NULL_HANDLE;
+    VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    VkDevice device = VK_NULL_HANDLE;
+    std::uint32_t vulkanApiVersion = VK_API_VERSION_1_3;
+    bool enableMemoryBudget = false;
+    bool enableBufferDeviceAddress = false;
+};
+
+struct VulkanGpuBudgetSnapshot {
+    bool supported = false;
+    std::uint32_t heapCount = 0;
+    std::array<VkDeviceSize, VK_MAX_MEMORY_HEAPS> heapUsage{};
+    std::array<VkDeviceSize, VK_MAX_MEMORY_HEAPS> heapBudget{};
+    std::string diagnostic;
 };
 
 // Move-only allocation token. A valid token must be released through VulkanGpuAllocator before it
-// is overwritten or discarded; debug/development builds assert if a valid token reaches destruction.
+// is overwritten or discarded; debug/development builds assert if a valid token reaches
+// destruction.
 class VulkanGpuAllocation {
   public:
     VulkanGpuAllocation() noexcept = default;
@@ -82,8 +113,9 @@ class VulkanGpuAllocation {
     VulkanGpuAllocation(VulkanGpuAllocation&& other) noexcept;
     auto operator=(VulkanGpuAllocation&& other) noexcept -> VulkanGpuAllocation&;
 
-    [[nodiscard]] auto IsValid() const noexcept -> bool { return memory_ != VK_NULL_HANDLE; }
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return allocation_ != nullptr; }
     [[nodiscard]] auto GetMemory() const noexcept -> VkDeviceMemory { return memory_; }
+    [[nodiscard]] auto GetVmaAllocation() const noexcept -> VmaAllocation { return allocation_; }
     [[nodiscard]] auto GetSize() const noexcept -> VkDeviceSize { return size_; }
     [[nodiscard]] auto GetMemoryTypeIndex() const noexcept -> std::uint32_t {
         return memoryTypeIndex_;
@@ -95,19 +127,24 @@ class VulkanGpuAllocation {
     [[nodiscard]] auto GetCreationSerial() const noexcept -> std::uint64_t {
         return creationSerial_;
     }
+    [[nodiscard]] auto GetBudgetClass() const noexcept -> GpuMemoryBudgetClass {
+        return budgetClass_;
+    }
     [[nodiscard]] auto IsMappable() const noexcept -> bool { return mappable_; }
     [[nodiscard]] auto GetDebugName() const noexcept -> const std::string& { return debugName_; }
 
   private:
     friend class VulkanGpuAllocator;
 
-    VulkanGpuAllocation(VkDeviceMemory memory, VkDeviceSize size, std::uint32_t memoryTypeIndex,
-                        VulkanGpuAllocationDomain domain,
+    VulkanGpuAllocation(VmaAllocation allocation, VkDeviceMemory memory, VkDeviceSize size,
+                        std::uint32_t memoryTypeIndex, VulkanGpuAllocationDomain domain,
                         VulkanGpuAllocationResourceKind resourceKind, std::string debugName,
-                        std::uint64_t creationSerial, bool mappable);
+                        std::uint64_t creationSerial, GpuMemoryBudgetClass budgetClass,
+                        bool mappable);
 
     void ResetNoFree() noexcept;
 
+    VmaAllocation allocation_ = nullptr;
     VkDeviceMemory memory_ = VK_NULL_HANDLE;
     VkDeviceSize size_ = 0;
     std::uint32_t memoryTypeIndex_ = 0;
@@ -115,32 +152,66 @@ class VulkanGpuAllocation {
     VulkanGpuAllocationResourceKind resourceKind_ = VulkanGpuAllocationResourceKind::Buffer;
     std::string debugName_;
     std::uint64_t creationSerial_ = 0;
+    GpuMemoryBudgetClass budgetClass_ = GpuMemoryBudgetClass::Default;
     bool mappable_ = false;
 };
 
 class VulkanGpuAllocator {
   public:
     VulkanGpuAllocator() noexcept = default;
-    VulkanGpuAllocator(VkPhysicalDevice physicalDevice, VkDevice device) noexcept;
 
-    void Init(VkPhysicalDevice physicalDevice, VkDevice device,
-              VulkanGpuAllocatorCallbacks callbacks = {}) noexcept;
+    [[nodiscard]] auto Init(const VulkanGpuAllocatorInitInfo& initInfo) noexcept -> Result<void>;
     [[nodiscard]] auto Reset() -> Result<void>;
 
-    [[nodiscard]] auto Allocate(const VulkanGpuAllocationCreateInfo& createInfo)
+    [[nodiscard]] auto AllocateForBuffer(VkBuffer buffer,
+                                         const VulkanGpuAllocationCreateInfo& createInfo)
+        -> Result<VulkanGpuAllocation>;
+    [[nodiscard]] auto AllocateForImage(VkImage image,
+                                        const VulkanGpuAllocationCreateInfo& createInfo)
+        -> Result<VulkanGpuAllocation>;
+    [[nodiscard]] auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<VulkanGpuAllocation>;
     void Release(VulkanGpuAllocation& allocation) noexcept;
+    [[nodiscard]] auto BindBufferMemory(VulkanGpuAllocation& allocation, VkBuffer buffer)
+        -> Result<void>;
+    [[nodiscard]] auto BindImageMemory(VulkanGpuAllocation& allocation, VkImage image)
+        -> Result<void>;
+    [[nodiscard]] auto Map(VulkanGpuAllocation& allocation) -> Result<void*>;
+    void Unmap(VulkanGpuAllocation& allocation) noexcept;
+    [[nodiscard]] auto CreateAliasingBuffer(VulkanGpuAllocation& allocation, VkDeviceSize offset,
+                                            const VkBufferCreateInfo& bufferInfo)
+        -> Result<VkBuffer>;
+    [[nodiscard]] auto CreateAliasingImage(VulkanGpuAllocation& allocation, VkDeviceSize offset,
+                                           const VkImageCreateInfo& imageInfo) -> Result<VkImage>;
+    [[nodiscard]] auto SampleBudget() const -> VulkanGpuBudgetSnapshot;
 
     [[nodiscard]] auto GetStats() const noexcept -> const VulkanGpuAllocatorStats& {
         return stats_;
     }
+    [[nodiscard]] auto SupportsDeviceLocalHostVisible() const noexcept -> bool {
+        return supportsDeviceLocalHostVisible_;
+    }
+    [[nodiscard]] auto SupportsBufferDeviceAddress() const noexcept -> bool {
+        return supportsBufferDeviceAddress_;
+    }
+    [[nodiscard]] auto SupportsMemoryBudget() const noexcept -> bool {
+        return supportsMemoryBudget_;
+    }
 
   private:
+    [[nodiscard]] auto Allocate(const VkMemoryRequirements& requirements,
+                                const VulkanGpuAllocationCreateInfo& createInfo)
+        -> Result<VulkanGpuAllocation>;
+
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;
-    VulkanGpuAllocatorCallbacks callbacks_{};
+    VmaAllocator allocator_ = nullptr;
+    VkPhysicalDeviceMemoryProperties memoryProperties_{};
     VulkanGpuAllocatorStats stats_{};
     std::uint64_t nextCreationSerial_ = 1;
+    bool supportsDeviceLocalHostVisible_ = false;
+    bool supportsBufferDeviceAddress_ = false;
+    bool supportsMemoryBudget_ = false;
 };
 
 } // namespace duct::rhi::vulkan

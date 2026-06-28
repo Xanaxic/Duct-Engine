@@ -33,6 +33,27 @@
 
 namespace duct::rhi::vulkan {
 
+namespace {
+
+[[nodiscard]] auto VulkanDeviceExtensionSupported(VkPhysicalDevice device,
+                                                  const char* extensionName) -> bool {
+    std::uint32_t extensionCount = 0;
+    const VkResult countResult =
+        vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
+    if (countResult != VK_SUCCESS) {
+        return false;
+    }
+    std::vector<VkExtensionProperties> extensions(extensionCount);
+    const VkResult fillResult =
+        vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, extensions.data());
+    if (fillResult != VK_SUCCESS) {
+        return false;
+    }
+    return std::any_of(extensions.begin(), extensions.end(), [extensionName](const auto& ext) {
+        return std::strcmp(ext.extensionName, extensionName) == 0;
+    });
+}
+
 [[nodiscard]] auto FromVkSwapchainFormat(VkFormat format) noexcept -> Format {
     switch (format) {
     case VK_FORMAT_B8G8R8A8_UNORM:
@@ -119,6 +140,8 @@ namespace duct::rhi::vulkan {
     }
     return nullptr;
 }
+
+} // namespace
 
 // ── Vulkan RHISwapchain wrapper (maps to VulkanSwapchain) ──────
 
@@ -216,6 +239,15 @@ struct VulkanDevice::Impl {
         }
         textures_.clear();
         freeTextureIndices_.clear();
+        for (auto& entry : backingBlocks_) {
+            if (entry.inUse) {
+                gpuAllocator_.Release(entry.allocation);
+                entry.inUse = false;
+                entry.livePlacedResourceCount = 0;
+            }
+        }
+        backingBlocks_.clear();
+        freeBackingBlockIndices_.clear();
         auto allocatorReset = gpuAllocator_.Reset();
         if (allocatorReset.IsErr()) {
             DUCT_LOG_ERROR(log::Category{"Vulkan"},
@@ -276,6 +308,7 @@ struct VulkanDevice::Impl {
         VulkanBuffer buffer;
         std::uint32_t generation = 0;
         BufferDesc desc;
+        RhiBackingBlockHandle backingBlock{};
         bool inUse = false;
         bool retiring = false;
     };
@@ -313,12 +346,24 @@ struct VulkanDevice::Impl {
         std::uint32_t generation = 0;
         TextureDesc desc;
         std::string debugName;
+        RhiBackingBlockHandle backingBlock{};
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
         bool inUse = false;
         bool retiring = false;
     };
     std::vector<TextureEntry> textures_;
     std::vector<std::uint32_t> freeTextureIndices_;
+
+    struct BackingBlockEntry {
+        VulkanGpuAllocation allocation;
+        RhiBackingBlockDesc desc;
+        std::string debugName;
+        std::uint32_t generation = 0;
+        std::uint32_t livePlacedResourceCount = 0;
+        bool inUse = false;
+    };
+    std::vector<BackingBlockEntry> backingBlocks_;
+    std::vector<std::uint32_t> freeBackingBlockIndices_;
 
     // Sampler registry
     struct SamplerEntry {
@@ -519,6 +564,13 @@ struct VulkanDevice::Impl {
 
         entry.buffer = VulkanBuffer{};
         entry.desc = BufferDesc{};
+        if (entry.backingBlock.IsValid() && entry.backingBlock.index < backingBlocks_.size()) {
+            auto& backing = backingBlocks_[entry.backingBlock.index];
+            if (backing.livePlacedResourceCount > 0) {
+                --backing.livePlacedResourceCount;
+            }
+        }
+        entry.backingBlock = RhiBackingBlockHandle{};
         entry.inUse = false;
         entry.retiring = false;
         freeBufferIndices_.push_back(index);
@@ -537,6 +589,13 @@ struct VulkanDevice::Impl {
         entry.texture = VulkanTexture{};
         entry.desc = TextureDesc{};
         entry.debugName.clear();
+        if (entry.backingBlock.IsValid() && entry.backingBlock.index < backingBlocks_.size()) {
+            auto& backing = backingBlocks_[entry.backingBlock.index];
+            if (backing.livePlacedResourceCount > 0) {
+                --backing.livePlacedResourceCount;
+            }
+        }
+        entry.backingBlock = RhiBackingBlockHandle{};
         entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
         entry.inUse = false;
         entry.retiring = false;
@@ -712,6 +771,9 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->graphicsQueueFamily_ = physicalInfo.graphicsQueueFamily;
     impl->presentQueueFamily_ = physicalInfo.presentQueueFamily;
     impl->preferredDepthFormat_ = physicalInfo.preferredDepthFormat;
+    const bool supportsMemoryBudget =
+        VulkanDeviceExtensionSupported(impl->physicalDevice_, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    const bool supportsBufferDeviceAddress = physicalInfo.features12.bufferDeviceAddress == VK_TRUE;
     impl->featureProfile_ = RHIFeatureProfile{
         .backend = Backend::Vulkan,
         .maxPushConstantBytes = physicalInfo.properties.limits.maxPushConstantsSize,
@@ -720,6 +782,9 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         .supportsCombinedImageSampler = true,
         .supportsDedicatedCopyQueue = false,
         .supportsBindless = false,
+        .supportsDeviceLocalHostVisibleMemory = false,
+        .supportsBufferDeviceAddress = supportsBufferDeviceAddress,
+        .supportsMemoryBudget = supportsMemoryBudget,
     };
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},
@@ -754,11 +819,18 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     synchronization2Feature.synchronization2 = VK_TRUE;
     synchronization2Feature.pNext = &dynamicRenderingFeature;
 
+    VkPhysicalDeviceBufferDeviceAddressFeatures bufferDeviceAddressFeature{};
+    bufferDeviceAddressFeature.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
+    bufferDeviceAddressFeature.bufferDeviceAddress =
+        supportsBufferDeviceAddress ? VK_TRUE : VK_FALSE;
+    bufferDeviceAddressFeature.pNext = &synchronization2Feature;
+
     VkPhysicalDeviceFeatures deviceFeatures{};
 
     VkDeviceCreateInfo deviceCreateInfo{};
     deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    deviceCreateInfo.pNext = &synchronization2Feature;
+    deviceCreateInfo.pNext = &bufferDeviceAddressFeature;
     deviceCreateInfo.queueCreateInfoCount = static_cast<std::uint32_t>(queueCreateInfos.size());
     deviceCreateInfo.pQueueCreateInfos = queueCreateInfos.data();
     deviceCreateInfo.pEnabledFeatures = &deviceFeatures;
@@ -767,6 +839,9 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     std::vector<const char*> deviceExtensions = {
         VK_KHR_SWAPCHAIN_EXTENSION_NAME,
     };
+    if (supportsMemoryBudget) {
+        deviceExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    }
 
     deviceCreateInfo.enabledExtensionCount = static_cast<std::uint32_t>(deviceExtensions.size());
     deviceCreateInfo.ppEnabledExtensionNames = deviceExtensions.data();
@@ -779,7 +854,20 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
             ErrorCode::PipelineCreationFailed, BuildVkErrorMessage("vkCreateDevice", deviceResult));
     }
     impl->device_ = logicalDevice;
-    impl->gpuAllocator_.Init(impl->physicalDevice_, impl->device_);
+    auto allocatorInit = impl->gpuAllocator_.Init(VulkanGpuAllocatorInitInfo{
+        .instance = impl->instance_.Get(),
+        .physicalDevice = impl->physicalDevice_,
+        .device = impl->device_,
+        .vulkanApiVersion = VK_API_VERSION_1_3,
+        .enableMemoryBudget = supportsMemoryBudget,
+        .enableBufferDeviceAddress = supportsBufferDeviceAddress,
+    });
+    if (allocatorInit.IsErr()) {
+        return Result<std::unique_ptr<VulkanDevice>>::Err(allocatorInit.GetError(),
+                                                          std::string(allocatorInit.GetMessage()));
+    }
+    impl->featureProfile_.supportsDeviceLocalHostVisibleMemory =
+        impl->gpuAllocator_.SupportsDeviceLocalHostVisible();
 
     // ── Get queues ──────────────────────────────────────────────
     vkGetDeviceQueue(impl->device_, impl->graphicsQueueFamily_, 0, &impl->graphicsQueue_);
@@ -1449,12 +1537,14 @@ auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
         generation = ++impl_->buffers_[index].generation;
         impl_->buffers_[index].buffer = std::move(buffer);
         impl_->buffers_[index].desc = desc;
+        impl_->buffers_[index].backingBlock = RhiBackingBlockHandle{};
         impl_->buffers_[index].inUse = true;
         impl_->buffers_[index].retiring = false;
     } else {
         index = static_cast<std::uint32_t>(impl_->buffers_.size());
         generation = 0;
-        impl_->buffers_.push_back({std::move(buffer), generation, desc, true, false});
+        impl_->buffers_.push_back(
+            {std::move(buffer), generation, desc, RhiBackingBlockHandle{}, true, false});
     }
 
     return Result<BufferHandle>::Ok(BufferHandle(index, generation));
@@ -1462,32 +1552,169 @@ auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
 
 auto VulkanDevice::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<RhiBackingBlockHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<RhiBackingBlockHandle>::Err(validation.GetError(),
-                                                 std::string(validation.GetMessage()));
+                                                  std::string(validation.GetMessage()));
     }
-    return Result<RhiBackingBlockHandle>::Err(
-        ErrorCode::InvalidData,
-        "AllocateBackingBlock: Vulkan placed-resource backing blocks require the RF-10 VMA-backed "
-        "allocator scope and are unsupported in the current raw-allocation backend");
+    auto allocationResult = impl_->gpuAllocator_.AllocateBackingBlock(desc);
+    if (allocationResult.IsErr()) {
+        return Result<RhiBackingBlockHandle>::Err(allocationResult.GetError(),
+                                                  std::string(allocationResult.GetMessage()));
+    }
+
+    Impl::BackingBlockEntry entry;
+    entry.allocation = std::move(allocationResult).Unwrap();
+    entry.desc = desc;
+    entry.debugName = desc.debugName != nullptr ? desc.debugName : "";
+    entry.inUse = true;
+
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+    if (!impl_->freeBackingBlockIndices_.empty()) {
+        index = impl_->freeBackingBlockIndices_.back();
+        impl_->freeBackingBlockIndices_.pop_back();
+        generation = ++impl_->backingBlocks_[index].generation;
+        entry.generation = generation;
+        impl_->backingBlocks_[index] = std::move(entry);
+    } else {
+        index = static_cast<std::uint32_t>(impl_->backingBlocks_.size());
+        entry.generation = generation;
+        impl_->backingBlocks_.push_back(std::move(entry));
+    }
+    return Result<RhiBackingBlockHandle>::Ok(RhiBackingBlockHandle(index, generation));
 }
 
-void VulkanDevice::ReleaseBackingBlock(RhiBackingBlockHandle /*handle*/) noexcept {}
-
-auto VulkanDevice::CreatePlacedBuffer(const RhiPlacedBufferDesc& /*desc*/) -> Result<BufferHandle> {
-    return Result<BufferHandle>::Err(
-        ErrorCode::InvalidData,
-        "CreatePlacedBuffer: Vulkan placed resources require the RF-10 VMA-backed allocator scope "
-        "and are unsupported in the current raw-allocation backend");
+void VulkanDevice::ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid() || handle.index >= impl_->backingBlocks_.size()) {
+        return;
+    }
+    auto& entry = impl_->backingBlocks_[handle.index];
+    if (!entry.inUse || entry.generation != handle.generation) {
+        return;
+    }
+    if (entry.livePlacedResourceCount != 0) {
+        DUCT_LOG_ERROR(log::Category{"Vulkan"},
+                       "ReleaseBackingBlock rejected backing block with %u live placed resources: "
+                       "name=%s",
+                       entry.livePlacedResourceCount,
+                       entry.debugName.empty() ? "(unnamed)" : entry.debugName.c_str());
+        return;
+    }
+    impl_->gpuAllocator_.Release(entry.allocation);
+    entry.desc = RhiBackingBlockDesc{};
+    entry.debugName.clear();
+    entry.inUse = false;
+    ++entry.generation;
+    impl_->freeBackingBlockIndices_.push_back(handle.index);
 }
 
-auto VulkanDevice::CreatePlacedTexture(const RhiPlacedTextureDesc& /*desc*/)
-    -> Result<TextureHandle> {
-    return Result<TextureHandle>::Err(
-        ErrorCode::InvalidData,
-        "CreatePlacedTexture: Vulkan placed resources require the RF-10 VMA-backed allocator scope "
-        "and are unsupported in the current raw-allocation backend");
+auto VulkanDevice::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= impl_->backingBlocks_.size()) {
+        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
+                                         "CreatePlacedBuffer: backing block handle is invalid");
+    }
+    auto& backing = impl_->backingBlocks_[desc.backingBlock.index];
+    if (!backing.inUse || backing.generation != desc.backingBlock.generation) {
+        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
+                                         "CreatePlacedBuffer: backing block handle is stale");
+    }
+    auto validation = Validate(desc, backing.desc);
+    if (validation.IsErr()) {
+        return Result<BufferHandle>::Err(validation.GetError(),
+                                         std::string(validation.GetMessage()));
+    }
+
+    auto bufferResult = VulkanBuffer::CreatePlaced(impl_->gpuAllocator_, impl_->device_,
+                                                   backing.allocation, desc.offset, desc.buffer);
+    if (bufferResult.IsErr()) {
+        return Result<BufferHandle>::Err(bufferResult.GetError(),
+                                         std::string(bufferResult.GetMessage()));
+    }
+
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+    if (!impl_->freeBufferIndices_.empty()) {
+        index = impl_->freeBufferIndices_.back();
+        impl_->freeBufferIndices_.pop_back();
+        generation = ++impl_->buffers_[index].generation;
+        impl_->buffers_[index].buffer = std::move(bufferResult).Unwrap();
+        impl_->buffers_[index].desc = desc.buffer;
+        impl_->buffers_[index].backingBlock = desc.backingBlock;
+        impl_->buffers_[index].inUse = true;
+        impl_->buffers_[index].retiring = false;
+    } else {
+        index = static_cast<std::uint32_t>(impl_->buffers_.size());
+        impl_->buffers_.push_back({std::move(bufferResult).Unwrap(), generation, desc.buffer,
+                                   desc.backingBlock, true, false});
+    }
+    ++backing.livePlacedResourceCount;
+    return Result<BufferHandle>::Ok(BufferHandle(index, generation));
+}
+
+auto VulkanDevice::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Result<TextureHandle> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= impl_->backingBlocks_.size()) {
+        return Result<TextureHandle>::Err(ErrorCode::InvalidData,
+                                          "CreatePlacedTexture: backing block handle is invalid");
+    }
+    auto& backing = impl_->backingBlocks_[desc.backingBlock.index];
+    if (!backing.inUse || backing.generation != desc.backingBlock.generation) {
+        return Result<TextureHandle>::Err(ErrorCode::InvalidData,
+                                          "CreatePlacedTexture: backing block handle is stale");
+    }
+    auto validation = Validate(desc, backing.desc);
+    if (validation.IsErr()) {
+        return Result<TextureHandle>::Err(validation.GetError(),
+                                          std::string(validation.GetMessage()));
+    }
+
+    auto textureResult = VulkanTexture::CreatePlaced(impl_->gpuAllocator_, impl_->device_,
+                                                     backing.allocation, desc.offset, desc.texture);
+    if (textureResult.IsErr()) {
+        return Result<TextureHandle>::Err(textureResult.GetError(),
+                                          std::string(textureResult.GetMessage()));
+    }
+
+    TextureDesc storedDesc = desc.texture;
+    storedDesc.debugName = nullptr;
+    const std::string debugName = desc.texture.debugName ? desc.texture.debugName : "";
+
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+    if (!impl_->freeTextureIndices_.empty()) {
+        index = impl_->freeTextureIndices_.back();
+        impl_->freeTextureIndices_.pop_back();
+        generation = ++impl_->textures_[index].generation;
+        impl_->textures_[index].texture = std::move(textureResult).Unwrap();
+        impl_->textures_[index].desc = storedDesc;
+        impl_->textures_[index].debugName = debugName;
+        impl_->textures_[index].backingBlock = desc.backingBlock;
+        impl_->textures_[index].layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        impl_->textures_[index].inUse = true;
+        impl_->textures_[index].retiring = false;
+    } else {
+        index = static_cast<std::uint32_t>(impl_->textures_.size());
+        Impl::TextureEntry entry;
+        entry.texture = std::move(textureResult).Unwrap();
+        entry.generation = generation;
+        entry.desc = storedDesc;
+        entry.debugName = debugName;
+        entry.backingBlock = desc.backingBlock;
+        entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        entry.inUse = true;
+        impl_->textures_.push_back(std::move(entry));
+    }
+    ++backing.livePlacedResourceCount;
+    return Result<TextureHandle>::Ok(TextureHandle(index, generation));
 }
 
 void VulkanDevice::DestroyBuffer(BufferHandle handle) noexcept {
@@ -2729,6 +2956,7 @@ auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandl
         impl_->textures_[index].texture = std::move(texture);
         impl_->textures_[index].desc = storedDesc;
         impl_->textures_[index].debugName = debugName;
+        impl_->textures_[index].backingBlock = RhiBackingBlockHandle{};
         impl_->textures_[index].layout = VK_IMAGE_LAYOUT_UNDEFINED;
         impl_->textures_[index].inUse = true;
         impl_->textures_[index].retiring = false;
@@ -2740,6 +2968,7 @@ auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandl
         entry.generation = generation;
         entry.desc = storedDesc;
         entry.debugName = debugName;
+        entry.backingBlock = RhiBackingBlockHandle{};
         entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
         entry.inUse = true;
         impl_->textures_.push_back(std::move(entry));

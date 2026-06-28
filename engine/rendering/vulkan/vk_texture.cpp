@@ -160,18 +160,15 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
     VkImage image = VK_NULL_HANDLE;
     DUCT_VK_CHECK_RET(vkCreateImage(device, &imageInfo, nullptr, &image), VulkanTexture);
 
-    // 7. Query memory requirements
-    VkMemoryRequirements memReqs{};
-    vkGetImageMemoryRequirements(device, image, &memReqs);
-
-    // 8. Allocate memory through the backend allocator boundary.
-    auto allocationResult = allocator.Allocate({
-        .size = memReqs.size,
-        .memoryTypeBits = memReqs.memoryTypeBits,
-        .domain = VulkanGpuAllocationDomain::DeviceLocal,
-        .resourceKind = VulkanGpuAllocationResourceKind::Texture,
-        .debugName = desc.debugName,
-    });
+    // 7. Allocate and bind memory through the backend allocator boundary.
+    auto allocationResult = allocator.AllocateForImage(
+        image, {
+                   .size = 0,
+                   .domain = VulkanGpuAllocationDomain::DeviceLocal,
+                   .resourceKind = VulkanGpuAllocationResourceKind::Texture,
+                   .debugName = desc.debugName,
+                   .budgetClass = GpuMemoryBudgetClass::Default,
+               });
     if (allocationResult.IsErr()) {
         vkDestroyImage(device, image, nullptr);
         return Result<VulkanTexture>::Err(allocationResult.GetError(),
@@ -179,18 +176,15 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
     }
     auto allocation = std::move(allocationResult).Unwrap();
 
-    // 9. Bind image to memory
-    {
-        const VkResult bindResult = vkBindImageMemory(device, image, allocation.GetMemory(), 0);
-        if (bindResult != VK_SUCCESS) {
-            allocator.Release(allocation);
-            vkDestroyImage(device, image, nullptr);
-            return Result<VulkanTexture>::Err(VkResultToErrorCode(bindResult),
-                                              BuildVkErrorMessage("vkBindImageMemory", bindResult));
-        }
+    auto bindResult = allocator.BindImageMemory(allocation, image);
+    if (bindResult.IsErr()) {
+        allocator.Release(allocation);
+        vkDestroyImage(device, image, nullptr);
+        return Result<VulkanTexture>::Err(bindResult.GetError(),
+                                          std::string(bindResult.GetMessage()));
     }
 
-    // 10. Create image view
+    // 8. Create image view
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = image;
@@ -215,7 +209,7 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
         }
     }
 
-    // 11. Debug naming (best-effort, failures must not affect result)
+    // 9. Debug naming (best-effort, failures must not affect result)
     if (desc.debugName) {
         SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(image),
                            desc.debugName);
@@ -229,6 +223,101 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
 
     return Result<VulkanTexture>::Ok(
         VulkanTexture(device, &allocator, image, std::move(allocation), imageView, vkFormat,
+                      desc.width, desc.height, desc.mipLevels, desc.arrayLayers, desc.dimension));
+}
+
+auto VulkanTexture::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
+                                 VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
+                                 const TextureDesc& desc) -> Result<VulkanTexture> {
+    auto validateResult = rhi::Validate(desc);
+    if (validateResult.IsErr()) {
+        return Result<VulkanTexture>::Err(validateResult.GetError(),
+                                          std::string(validateResult.GetMessage()));
+    }
+    if (desc.dimension != TextureDimension::Texture2D &&
+        desc.dimension != TextureDimension::TextureCube) {
+        return Result<VulkanTexture>::Err(
+            ErrorCode::InvalidData, "VulkanTexture: only Texture2D and TextureCube are supported");
+    }
+    if (desc.samples != 1) {
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: samples must be 1");
+    }
+
+    VkFormat vkFormat = ConvertTextureFormat(desc.format);
+    if (vkFormat == VK_FORMAT_UNDEFINED) {
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: unsupported format");
+    }
+
+    const auto supportedUsage = TextureUsage::Sampled | TextureUsage::TransferDst |
+                                TextureUsage::TransferSrc | TextureUsage::ColorAttachment |
+                                TextureUsage::DepthStencilAttachment;
+    if ((desc.usage & ~supportedUsage) != TextureUsage::None) {
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: unsupported texture usage");
+    }
+    VkImageUsageFlags vkUsage = ConvertTextureUsage(desc.usage);
+    if (vkUsage == 0) {
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: usage must not be None");
+    }
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = vkFormat;
+    imageInfo.extent.width = desc.width;
+    imageInfo.extent.height = desc.height;
+    imageInfo.extent.depth = 1;
+    imageInfo.mipLevels = desc.mipLevels;
+    imageInfo.arrayLayers = desc.arrayLayers;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = vkUsage;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (desc.dimension == TextureDimension::TextureCube) {
+        imageInfo.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+    }
+
+    auto imageResult = allocator.CreateAliasingImage(backingAllocation, offset, imageInfo);
+    if (imageResult.IsErr()) {
+        return Result<VulkanTexture>::Err(imageResult.GetError(),
+                                          std::string(imageResult.GetMessage()));
+    }
+    VkImage image = imageResult.Unwrap();
+
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = image;
+    viewInfo.viewType = desc.dimension == TextureDimension::TextureCube ? VK_IMAGE_VIEW_TYPE_CUBE
+                                                                        : VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = vkFormat;
+    viewInfo.subresourceRange.aspectMask =
+        IsDepthFormat(desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    viewInfo.subresourceRange.baseMipLevel = 0;
+    viewInfo.subresourceRange.levelCount = desc.mipLevels;
+    viewInfo.subresourceRange.baseArrayLayer = 0;
+    viewInfo.subresourceRange.layerCount = desc.arrayLayers;
+
+    VkImageView imageView = VK_NULL_HANDLE;
+    const VkResult viewResult = vkCreateImageView(device, &viewInfo, nullptr, &imageView);
+    if (viewResult != VK_SUCCESS) {
+        vkDestroyImage(device, image, nullptr);
+        return Result<VulkanTexture>::Err(VkResultToErrorCode(viewResult),
+                                          BuildVkErrorMessage("vkCreateImageView", viewResult));
+    }
+
+    if (desc.debugName) {
+        SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(image),
+                           desc.debugName);
+        SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE_VIEW,
+                           reinterpret_cast<std::uint64_t>(imageView), desc.debugName);
+    }
+
+    return Result<VulkanTexture>::Ok(
+        VulkanTexture(device, &allocator, image, VulkanGpuAllocation{}, imageView, vkFormat,
                       desc.width, desc.height, desc.mipLevels, desc.arrayLayers, desc.dimension));
 }
 

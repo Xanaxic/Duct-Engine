@@ -25,6 +25,7 @@ enum class BufferUsage : std::uint32_t {
     Indirect = 1 << 4,
     TransferSrc = 1 << 5,
     TransferDst = 1 << 6,
+    DeviceAddressable = 1 << 7,
 };
 
 [[nodiscard]] constexpr BufferUsage operator|(BufferUsage a, BufferUsage b) noexcept {
@@ -89,15 +90,13 @@ enum class RhiPlacedResourceKind : std::uint32_t {
     Texture = 1 << 1,
 };
 
-[[nodiscard]] constexpr auto operator|(RhiPlacedResourceKind a,
-                                       RhiPlacedResourceKind b) noexcept
+[[nodiscard]] constexpr auto operator|(RhiPlacedResourceKind a, RhiPlacedResourceKind b) noexcept
     -> RhiPlacedResourceKind {
     return static_cast<RhiPlacedResourceKind>(static_cast<std::uint32_t>(a) |
                                               static_cast<std::uint32_t>(b));
 }
 
-[[nodiscard]] constexpr auto operator&(RhiPlacedResourceKind a,
-                                       RhiPlacedResourceKind b) noexcept
+[[nodiscard]] constexpr auto operator&(RhiPlacedResourceKind a, RhiPlacedResourceKind b) noexcept
     -> RhiPlacedResourceKind {
     return static_cast<RhiPlacedResourceKind>(static_cast<std::uint32_t>(a) &
                                               static_cast<std::uint32_t>(b));
@@ -163,8 +162,7 @@ struct RhiPlacedBufferDesc {
     std::uint64_t offset = 0;
     BufferDesc buffer{};
     ResourceState initialState = ResourceState::Undefined;
-    RhiPlacedResourceInitialization initialization =
-        RhiPlacedResourceInitialization::Uninitialized;
+    RhiPlacedResourceInitialization initialization = RhiPlacedResourceInitialization::Uninitialized;
     bool physicalAliasingEnabled = false;
 };
 
@@ -231,8 +229,7 @@ struct RhiPlacedTextureDesc {
     std::uint64_t offset = 0;
     TextureDesc texture{};
     ResourceState initialState = ResourceState::Undefined;
-    RhiPlacedResourceInitialization initialization =
-        RhiPlacedResourceInitialization::Uninitialized;
+    RhiPlacedResourceInitialization initialization = RhiPlacedResourceInitialization::Uninitialized;
     bool physicalAliasingEnabled = false;
 };
 
@@ -350,8 +347,7 @@ struct BufferTextureCopyRegion {
 
 [[nodiscard]] inline auto Validate(const RhiBackingBlockDesc& desc) -> Result<void> {
     if (desc.size == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiBackingBlockDesc: size must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "RhiBackingBlockDesc: size must be > 0");
     }
     if (!IsPowerOfTwo(desc.alignment)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -442,13 +438,11 @@ struct BufferTextureCopyRegion {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto ValidatePlacedCommon(RhiBackingBlockHandle backingBlock,
-                                               std::uint64_t offset,
-                                               RhiPlacedResourceInitialization initialization,
-                                               bool physicalAliasingEnabled,
-                                               const RhiBackingBlockDesc& backingDesc,
-                                               RhiPlacedResourceKind requiredKind,
-                                               const char* label) -> Result<void> {
+[[nodiscard]] inline auto
+ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
+                     RhiPlacedResourceInitialization initialization, bool physicalAliasingEnabled,
+                     const RhiBackingBlockDesc& backingDesc, RhiPlacedResourceKind requiredKind,
+                     const char* label) -> Result<void> {
     auto backingValidation = Validate(backingDesc);
     if (backingValidation.IsErr()) {
         return backingValidation;

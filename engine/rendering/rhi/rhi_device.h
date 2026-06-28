@@ -36,6 +36,9 @@ struct RHIFeatureProfile {
     bool supportsCombinedImageSampler = true;
     bool supportsDedicatedCopyQueue = false;
     bool supportsBindless = false;
+    bool supportsDeviceLocalHostVisibleMemory = false;
+    bool supportsBufferDeviceAddress = false;
+    bool supportsMemoryBudget = false;
 };
 
 // Frame-resource context: plain-value token valid only between a successful BeginFrame()
@@ -91,9 +94,7 @@ struct GpuRetirementToken {
     GpuProgressValue progress{};
     std::uint64_t frameSerial = 0;
 
-    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return progress.IsValid();
-    }
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return progress.IsValid(); }
 };
 
 class RHIDevice {
@@ -149,8 +150,7 @@ class RHIDevice {
     // RF-10.0 allows existing single-queue frame fences to feed this value. Backends that do not
     // yet expose timeline-semaphore precision must still return a monotonic value and keep
     // async/multi-queue retirement unsupported until timeline precision is implemented.
-    [[nodiscard]] virtual auto GetLastSubmittedGpuProgress() const noexcept
-        -> GpuProgressValue = 0;
+    [[nodiscard]] virtual auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue = 0;
     [[nodiscard]] virtual auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue = 0;
     [[nodiscard]] virtual auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
         -> bool = 0;

@@ -29,6 +29,8 @@ namespace duct::rhi::vulkan {
         flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     if (HasAnyFlag(usage, BufferUsage::TransferDst))
         flags |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (HasAnyFlag(usage, BufferUsage::DeviceAddressable))
+        flags |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     return flags;
 }
 
@@ -88,6 +90,12 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
         return Result<VulkanBuffer>::Err(validateResult.GetError(),
                                          std::string(validateResult.GetMessage()));
     }
+    if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
+        !allocator.SupportsBufferDeviceAddress()) {
+        return Result<VulkanBuffer>::Err(
+            ErrorCode::InvalidData,
+            "VulkanBuffer: DeviceAddressable usage requires bufferDeviceAddress support");
+    }
 
     // 2. Create VkBuffer
     VkBufferCreateInfo bufferInfo{};
@@ -99,18 +107,15 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
     VkBuffer buffer = VK_NULL_HANDLE;
     DUCT_VK_CHECK_RET(vkCreateBuffer(device, &bufferInfo, nullptr, &buffer), VulkanBuffer);
 
-    // 3. Query memory requirements
-    VkMemoryRequirements memReqs{};
-    vkGetBufferMemoryRequirements(device, buffer, &memReqs);
-
-    // 4. Allocate memory through the backend allocator boundary.
-    auto allocationResult = allocator.Allocate({
-        .size = memReqs.size,
-        .memoryTypeBits = memReqs.memoryTypeBits,
-        .domain = DomainForMemoryUsage(desc.memoryUsage),
-        .resourceKind = VulkanGpuAllocationResourceKind::Buffer,
-        .debugName = desc.debugName,
-    });
+    // 3. Allocate and bind memory through the backend allocator boundary.
+    auto allocationResult = allocator.AllocateForBuffer(
+        buffer, {
+                    .size = static_cast<VkDeviceSize>(desc.size),
+                    .domain = DomainForMemoryUsage(desc.memoryUsage),
+                    .resourceKind = VulkanGpuAllocationResourceKind::Buffer,
+                    .debugName = desc.debugName,
+                    .budgetClass = GpuMemoryBudgetClass::Default,
+                });
     if (allocationResult.IsErr()) {
         vkDestroyBuffer(device, buffer, nullptr);
         return Result<VulkanBuffer>::Err(allocationResult.GetError(),
@@ -118,18 +123,15 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
     }
     auto allocation = std::move(allocationResult).Unwrap();
 
-    // 5. Bind buffer to memory
-    {
-        const VkResult bindResult = vkBindBufferMemory(device, buffer, allocation.GetMemory(), 0);
-        if (bindResult != VK_SUCCESS) {
-            allocator.Release(allocation);
-            vkDestroyBuffer(device, buffer, nullptr);
-            return Result<VulkanBuffer>::Err(VkResultToErrorCode(bindResult),
-                                             BuildVkErrorMessage("vkBindBufferMemory", bindResult));
-        }
+    auto bindResult = allocator.BindBufferMemory(allocation, buffer);
+    if (bindResult.IsErr()) {
+        allocator.Release(allocation);
+        vkDestroyBuffer(device, buffer, nullptr);
+        return Result<VulkanBuffer>::Err(bindResult.GetError(),
+                                         std::string(bindResult.GetMessage()));
     }
 
-    // 6. Debug naming (best-effort)
+    // 4. Debug naming (best-effort)
     if (desc.debugName) {
         SetDebugObjectName(device, VK_OBJECT_TYPE_BUFFER, reinterpret_cast<std::uint64_t>(buffer),
                            desc.debugName);
@@ -139,8 +141,44 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
                    static_cast<unsigned long long>(desc.size), allocation.IsMappable() ? 1 : 0,
                    desc.debugName ? desc.debugName : "(unnamed)");
 
-    return Result<VulkanBuffer>::Ok(VulkanBuffer(
-        device, &allocator, buffer, std::move(allocation), static_cast<VkDeviceSize>(desc.size)));
+    return Result<VulkanBuffer>::Ok(VulkanBuffer(device, &allocator, buffer, std::move(allocation),
+                                                 static_cast<VkDeviceSize>(desc.size)));
+}
+
+auto VulkanBuffer::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
+                                VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
+                                const BufferDesc& desc) -> Result<VulkanBuffer> {
+    auto validateResult = Validate(desc);
+    if (validateResult.IsErr()) {
+        return Result<VulkanBuffer>::Err(validateResult.GetError(),
+                                         std::string(validateResult.GetMessage()));
+    }
+    if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
+        !allocator.SupportsBufferDeviceAddress()) {
+        return Result<VulkanBuffer>::Err(
+            ErrorCode::InvalidData,
+            "VulkanBuffer: DeviceAddressable usage requires bufferDeviceAddress support");
+    }
+
+    VkBufferCreateInfo bufferInfo{};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = static_cast<VkDeviceSize>(desc.size);
+    bufferInfo.usage = ConvertBufferUsage(desc.usage);
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    auto bufferResult = allocator.CreateAliasingBuffer(backingAllocation, offset, bufferInfo);
+    if (bufferResult.IsErr()) {
+        return Result<VulkanBuffer>::Err(bufferResult.GetError(),
+                                         std::string(bufferResult.GetMessage()));
+    }
+    VkBuffer buffer = bufferResult.Unwrap();
+    if (desc.debugName) {
+        SetDebugObjectName(device, VK_OBJECT_TYPE_BUFFER, reinterpret_cast<std::uint64_t>(buffer),
+                           desc.debugName);
+    }
+
+    return Result<VulkanBuffer>::Ok(VulkanBuffer(device, &allocator, buffer, VulkanGpuAllocation{},
+                                                 static_cast<VkDeviceSize>(desc.size)));
 }
 
 // ── Map / Unmap ──────────────────────────────────────────────────
@@ -153,20 +191,18 @@ auto VulkanBuffer::Map() -> Result<void*> {
         return Result<void*>::Ok(mappedPtr_);
     }
 
-    void* pData = nullptr;
-    const VkResult result = vkMapMemory(device_, allocation_.GetMemory(), 0, size_, 0, &pData);
-    if (result != VK_SUCCESS) {
-        return Result<void*>::Err(VkResultToErrorCode(result),
-                                  BuildVkErrorMessage("vkMapMemory", result));
+    auto mapResult = allocator_->Map(allocation_);
+    if (mapResult.IsErr()) {
+        return Result<void*>::Err(mapResult.GetError(), std::string(mapResult.GetMessage()));
     }
-    mappedPtr_ = pData;
+    mappedPtr_ = mapResult.Unwrap();
     mapped_ = true;
-    return Result<void*>::Ok(pData);
+    return Result<void*>::Ok(mappedPtr_);
 }
 
 void VulkanBuffer::Unmap() noexcept {
     if (mapped_ && device_ != VK_NULL_HANDLE && allocation_.IsValid()) {
-        vkUnmapMemory(device_, allocation_.GetMemory());
+        allocator_->Unmap(allocation_);
         mappedPtr_ = nullptr;
         mapped_ = false;
     }

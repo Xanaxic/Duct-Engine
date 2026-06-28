@@ -62,7 +62,7 @@ standards:
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；D3D12 backend 已有 D1 minimal bounded descriptor storage 与 root signature table 映射 proof，但未接 public device/draw path；`duct_gpu_runtime` 已定义 backend-neutral descriptor/bindless runtime handle、固定容量记录、stale-safety、write-token 和 retirement data model；shader-visible bindless table、per-frame backend pool reset 和 reflection-owned layout 尚未接入。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
-| GPU memory | 公共 RHI 已有 backend-neutral `GpuProgressValue` 查询、`RhiBackingBlockHandle`、backing block desc 与 placed buffer/texture desc seam；该 seam 不暴露 VMA、D3D12MA、`VkDeviceMemory`、`ID3D12Heap` 或 native allocation object。`duct_gpu_runtime` 已定义 runtime-only allocation tracking、usage/domain vocabulary、ledger snapshots 和 upload/readback retirement contracts，但不 mirror committed RHI resources。当前 Vulkan/D3D12 backend 只接通 frame/fence-granular GPU progress bridge；placed backing creation 在 production allocator 批次前返回显式 unsupported。Vulkan 仍通过 backend-private `VulkanGpuAllocator` 处理现有 buffer/texture allocation，且 allocator 内部仍使用 raw Vulkan allocation；未集成 VMA、D3D12MA、per-heap budget pressure、timeline retirement 或 alias allocator。 | `03g-gpu-memory.md` |
+| GPU memory | 公共 RHI 已有 backend-neutral `GpuProgressValue` 查询、`RhiBackingBlockHandle`、backing block desc 与 placed buffer/texture desc seam；该 seam 不暴露 VMA、D3D12MA、`VkDeviceMemory`、`ID3D12Heap` 或 native allocation object。`duct_gpu_runtime` 已定义 runtime-only allocation tracking、usage/domain vocabulary、ledger snapshots 和 upload/readback retirement contracts，但不 mirror committed RHI resources。Vulkan backend 已通过 backend-private `VulkanGpuAllocator` 接入 VMA-backed production allocation、VMA budget sampling diagnostic、非首选 heap placement diagnostic、DeviceLocalHostVisible heap capability 和 buffer-device-address feature gate，并支持 backing/placed buffer/texture seam。D3D12MA、完整 timeline retirement、上传 ring/residency 和跨后端 alias allocator 仍属后续批次。 | `03g-gpu-memory.md` |
 | Shader system | 公共 `ShaderModuleDesc` 显式声明 `ShaderBytecodeFormat`、`bytecode` 和 `entryPoint`；Vulkan backend 当前只接受 SPIR-V；D3D12 backend-private DXIL module seam 会校验 `DXBC` 容器，把 bytecode 复制进 backend-owned `IDxcBlob`，并用动态加载的 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource metadata 与 VS input signature，用于 root signature / PSO proof。完整 reflection-owned layout contract、热重载和 variant 编译仍是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
 
 ### 1. RHI (Rendering Hardware Interface)
@@ -74,7 +74,7 @@ standards:
 | RHI 概念 | 设计 | 当前 Vulkan 映射 |
 |----------|------|----------------|
 | `RHIDevice` | 物理设备、逻辑设备、queue family、backend feature profile | VkPhysicalDevice + VkDevice |
-| `RHIBuffer` | 线性数据缓冲区（含 staging） | VkBuffer + backend allocation；VMA 为计划迁移目标 |
+| `RHIBuffer` | 线性数据缓冲区（含 staging） | VkBuffer + backend-private VMA-backed allocation |
 | `RHITexture` | 1D/2D/3D/Cube 纹理（含 image view） | VkImage + VkImageView + backend allocation |
 | `RHISampler` | 采样器状态 | VkSampler |
 | `RHIShader` | 编译后的着色器模块，输入格式由 `ShaderBytecodeFormat` 指定 | VkShaderModule，当前仅接受 SPIR-V |
@@ -539,7 +539,7 @@ struct ColorBlendState {
 
 ### 11. 内存管理策略 (Memory Management)
 
-Duct Engine 的长期目标是使用 **Vulkan Memory Allocator (VMA)** 进行显存管理；当前 Vulkan backend 仍是 raw allocation v0。VMA、budget tracking、pressure signal、deferred destruction 和 transient aliasing 的权威合约见 `03g-gpu-memory.md`。
+Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-private **Vulkan Memory Allocator (VMA)** wrapper。VMA object/header 不进入 public RHI 或 GPU runtime；budget tracking、pressure signal、deferred destruction 和 transient aliasing 的权威合约见 `03g-gpu-memory.md`。
 
 #### 1.1 内存池划分
 - **Default Pool**：用于长生命周期的资源（如持久纹理、缓冲区）.

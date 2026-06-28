@@ -40,6 +40,7 @@ add_library(duct_rhi_vulkan STATIC
 )
 
 find_package(Vulkan REQUIRED)
+find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 
 target_include_directories(duct_rhi_vulkan PUBLIC
     ${PROJECT_SOURCE_DIR}
@@ -51,6 +52,7 @@ target_link_libraries(duct_rhi_vulkan PUBLIC
     duct_rhi
     duct_platform
     Vulkan::Vulkan
+    GPUOpen::VulkanMemoryAllocator
 )
 
 duct_set_target_warnings(duct_rhi_vulkan)
