@@ -25,6 +25,20 @@ namespace duct::rhi {
 
 class RHISwapchain;
 
+// Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
+// contracts. Backends must fill these from the real device/API limits instead of hardcoding
+// upload/readback alignment policy in higher layers.
+struct RHIDeviceLimits {
+    std::uint64_t nonCoherentAtomSize = 1;
+    std::uint64_t dynamicUniformBufferOffsetAlignment = 1;
+    std::uint64_t dynamicStorageBufferOffsetAlignment = 1;
+    std::uint64_t bufferCopyOffsetAlignment = 4;
+    std::uint64_t bufferCopyRowPitchAlignment = 1;
+    std::uint64_t placedBufferAlignment = 1;
+    std::uint64_t placedTextureAlignment = 1;
+    std::uint64_t backingBlockAlignment = 1;
+};
+
 // Backend-neutral capability contract for features exposed through the public RHI API.
 // Values describe what this RHIDevice implementation can actually execute, not every physical
 // API/GPU capability discovered during backend probing.
@@ -39,6 +53,7 @@ struct RHIFeatureProfile {
     bool supportsDeviceLocalHostVisibleMemory = false;
     bool supportsBufferDeviceAddress = false;
     bool supportsMemoryBudget = false;
+    RHIDeviceLimits limits{};
 };
 
 // Frame-resource context: plain-value token valid only between a successful BeginFrame()

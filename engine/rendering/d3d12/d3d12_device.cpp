@@ -60,6 +60,18 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
         .supportsCombinedImageSampler = false,
         .supportsDedicatedCopyQueue = false,
         .supportsBindless = false,
+        .limits =
+            RHIDeviceLimits{
+                .nonCoherentAtomSize = 1,
+                .dynamicUniformBufferOffsetAlignment =
+                    D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT,
+                .dynamicStorageBufferOffsetAlignment = 1,
+                .bufferCopyOffsetAlignment = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT,
+                .bufferCopyRowPitchAlignment = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT,
+                .placedBufferAlignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
+                .placedTextureAlignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
+                .backingBlockAlignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
+            },
     };
 }
 

@@ -3,8 +3,10 @@
 #include "engine/core/error/error_code.h"
 
 #include <algorithm>
+#include <limits>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace duct::gpu_runtime {
@@ -41,6 +43,52 @@ enum class SamplerCacheRecordState : std::uint8_t {
 
 [[nodiscard]] auto IsPowerOfTwo(std::uint64_t value) noexcept -> bool {
     return value != 0 && (value & (value - 1U)) == 0;
+}
+
+[[nodiscard]] auto AlignDown(std::uint64_t value, std::uint64_t alignment) noexcept
+    -> std::uint64_t {
+    return alignment <= 1 ? value : value - (value % alignment);
+}
+
+[[nodiscard]] auto AlignUp(std::uint64_t value, std::uint64_t alignment) noexcept -> std::uint64_t {
+    if (alignment <= 1) {
+        return value;
+    }
+    const std::uint64_t remainder = value % alignment;
+    if (remainder == 0) {
+        return value;
+    }
+    return value + (alignment - remainder);
+}
+
+[[nodiscard]] auto ComputeVisibilityRange(std::uint64_t offset, std::uint64_t size,
+                                          std::uint64_t atomSize) noexcept
+    -> std::pair<std::uint64_t, std::uint64_t> {
+    const std::uint64_t alignment = atomSize == 0 ? 1 : atomSize;
+    const std::uint64_t alignedOffset = AlignDown(offset, alignment);
+    const std::uint64_t alignedEnd = AlignUp(offset + size, alignment);
+    return {alignedOffset, alignedEnd - alignedOffset};
+}
+
+[[nodiscard]] auto UploadBytesPerPixel(rhi::Format format) -> Result<std::uint32_t> {
+    switch (format) {
+    case rhi::Format::B8G8R8A8_UNorm:
+    case rhi::Format::R8G8B8A8_UNorm:
+    case rhi::Format::B8G8R8A8_SRGB:
+    case rhi::Format::R8G8B8A8_SRGB:
+    case rhi::Format::R16G16_SFloat:
+        return Result<std::uint32_t>::Ok(4);
+    case rhi::Format::R16G16B16A16_SFloat:
+        return Result<std::uint32_t>::Ok(8);
+    case rhi::Format::D32_SFloat:
+    case rhi::Format::D16_UNorm:
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: depth/stencil upload is unsupported");
+    case rhi::Format::Undefined:
+        break;
+    }
+    return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                      "GpuTextureUploadLayout: format is unsupported");
 }
 
 [[nodiscard]] auto DescriptorScopeName(DescriptorScope scope) noexcept -> const char* {
@@ -180,6 +228,14 @@ void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessResourceKi
            ", highWater=" + std::to_string(highWater);
 }
 
+[[nodiscard]] auto StagingRingFullMessage(std::uint64_t capacity, std::uint64_t inFlight,
+                                          std::uint64_t requested, rhi::GpuProgressValue retryAfter)
+    -> std::string {
+    return "GpuRuntime staging ring full: capacity=" + std::to_string(capacity) +
+           ", inFlight=" + std::to_string(inFlight) + ", requested=" + std::to_string(requested) +
+           ", retryAfterProgress=" + std::to_string(retryAfter.value);
+}
+
 [[nodiscard]] auto SamplerDescEqual(const rhi::SamplerDesc& lhs,
                                     const rhi::SamplerDesc& rhs) noexcept -> bool {
     return lhs.minFilter == rhs.minFilter && lhs.magFilter == rhs.magFilter &&
@@ -227,7 +283,16 @@ struct GpuRuntime::State {
         UploadPath path = UploadPath::StagingCopy;
         GpuTicketState state = GpuTicketState::Staged;
         rhi::GpuRetirementToken retireToken{};
+        GpuResourceSubrange target{};
         std::uint64_t size = 0;
+        std::uint64_t stagingOffset = 0;
+        std::uint64_t stagingAllocatedBytes = 0;
+        bool ownsStagingBytes = false;
+        bool flushRequired = false;
+        std::uint64_t flushOffset = 0;
+        std::uint64_t flushSize = 0;
+        bool targetResidencyPublished = false;
+        QueueOwnershipTransfer ownershipTransfer{};
         const char* debugName = nullptr;
     };
 
@@ -236,7 +301,21 @@ struct GpuRuntime::State {
         GpuTicketState state = GpuTicketState::Staged;
         rhi::GpuRetirementToken retireToken{};
         std::uint64_t size = 0;
+        std::uint64_t byteOffset = 0;
+        bool invalidateRequired = false;
+        std::uint64_t invalidateOffset = 0;
+        std::uint64_t invalidateSize = 0;
+        std::uint32_t mappingGeneration = 0;
         const char* debugName = nullptr;
+    };
+
+    struct StagingRingRecord {
+        GpuUploadTicket ticket{};
+        std::uint64_t offset = 0;
+        std::uint64_t size = 0;
+        rhi::GpuRetirementToken retireToken{};
+        bool submitted = false;
+        bool active = false;
     };
 
     rhi::RHIDevice* device = nullptr;
@@ -245,6 +324,9 @@ struct GpuRuntime::State {
     DescriptorPoolCapacities descriptorHighWaterMarks{};
     BindlessTableCapacities bindlessCapacities{};
     BindlessTableCapacities bindlessHighWaterMarks{};
+    std::uint64_t stagingRingCapacityBytes = 0;
+    std::uint64_t stagingRingAlignment = 1;
+    std::uint64_t readbackQueueCapacityBytes = 0;
     GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
 
     mutable std::mutex mutex;
@@ -254,13 +336,123 @@ struct GpuRuntime::State {
     std::vector<SamplerCacheRecord> samplers;
     std::vector<UploadRecord> uploads;
     std::vector<ReadbackRecord> readbacks;
+    std::vector<StagingRingRecord> stagingRingRecords;
 };
+
+[[nodiscard]] auto StagingRingInFlightBytes(const auto& state) noexcept -> std::uint64_t {
+    std::uint64_t inFlight = 0;
+    for (const auto& record : state.stagingRingRecords) {
+        if (record.active) {
+            inFlight += record.size;
+        }
+    }
+    return inFlight;
+}
+
+[[nodiscard]] auto ReadbackQueueInFlightBytes(const auto& state) noexcept -> std::uint64_t {
+    std::uint64_t inFlight = 0;
+    for (const auto& record : state.readbacks) {
+        if (record.state != GpuTicketState::Consumed && record.state != GpuTicketState::Failed) {
+            inFlight += record.size;
+        }
+    }
+    return inFlight;
+}
+
+[[nodiscard]] auto EarliestActiveStagingProgress(const auto& state) noexcept
+    -> rhi::GpuProgressValue {
+    rhi::GpuProgressValue earliest{};
+    for (const auto& record : state.stagingRingRecords) {
+        if (!record.active || !record.submitted || !record.retireToken.IsValid()) {
+            continue;
+        }
+        if (!earliest.IsValid() || record.retireToken.progress < earliest) {
+            earliest = record.retireToken.progress;
+        }
+    }
+    return earliest;
+}
+
+[[nodiscard]] auto RangesOverlap(std::uint64_t aOffset, std::uint64_t aSize, std::uint64_t bOffset,
+                                 std::uint64_t bSize) noexcept -> bool {
+    return aOffset < bOffset + bSize && bOffset < aOffset + aSize;
+}
+
+[[nodiscard]] auto TryAllocateStagingRingRange(const auto& state, std::uint64_t alignedSize)
+    -> Result<std::uint64_t> {
+    if (alignedSize > state.stagingRingCapacityBytes) {
+        return Result<std::uint64_t>::Err(
+            ErrorCode::OutOfMemory,
+            StagingRingFullMessage(state.stagingRingCapacityBytes, StagingRingInFlightBytes(state),
+                                   alignedSize, EarliestActiveStagingProgress(state)));
+    }
+
+    const std::uint64_t inFlight = StagingRingInFlightBytes(state);
+    if (alignedSize > state.stagingRingCapacityBytes - inFlight) {
+        return Result<std::uint64_t>::Err(
+            ErrorCode::OutOfMemory,
+            StagingRingFullMessage(state.stagingRingCapacityBytes, inFlight, alignedSize,
+                                   EarliestActiveStagingProgress(state)));
+    }
+
+    for (std::uint64_t candidate = 0; candidate + alignedSize <= state.stagingRingCapacityBytes;
+         candidate += state.stagingRingAlignment) {
+        bool overlaps = false;
+        for (const auto& record : state.stagingRingRecords) {
+            if (record.active &&
+                RangesOverlap(candidate, alignedSize, record.offset, record.size)) {
+                overlaps = true;
+                break;
+            }
+        }
+        if (!overlaps) {
+            return Result<std::uint64_t>::Ok(candidate);
+        }
+    }
+
+    return Result<std::uint64_t>::Err(ErrorCode::OutOfMemory,
+                                      StagingRingFullMessage(state.stagingRingCapacityBytes,
+                                                             inFlight, alignedSize,
+                                                             EarliestActiveStagingProgress(state)));
+}
+
+[[nodiscard]] auto ValidateUploadTarget(const GpuUploadDesc& desc) -> Result<void> {
+    if (desc.size == 0) {
+        return MakeInvalidData("GpuUploadTicket: size must be > 0");
+    }
+    if (!IsPowerOfTwo(desc.alignment)) {
+        return MakeInvalidData("GpuUploadTicket: alignment must be a power of two");
+    }
+    if (desc.target.byteSize != 0 && desc.size > desc.target.byteSize) {
+        return MakeInvalidData("GpuUploadTicket: upload size exceeds target subrange");
+    }
+    if (desc.target.kind == GpuUploadResourceKind::Texture) {
+        auto textureValidation = rhi::Validate(desc.target.textureDesc);
+        if (textureValidation.IsErr()) {
+            return Result<void>::Err(textureValidation.GetError(),
+                                     std::string(textureValidation.GetMessage()));
+        }
+        if (rhi::IsDepthFormat(desc.target.textureDesc.format)) {
+            return MakeInvalidData("GpuUploadTicket: depth/stencil texture upload is unsupported");
+        }
+        if (desc.target.subresource.mipLevel >= desc.target.textureDesc.mipLevels) {
+            return MakeInvalidData("GpuUploadTicket: texture mipLevel exceeds mipLevels");
+        }
+        if (desc.target.subresource.arrayLayer >= desc.target.textureDesc.arrayLayers) {
+            return MakeInvalidData("GpuUploadTicket: texture arrayLayer exceeds arrayLayers");
+        }
+    }
+    return Result<void>::Ok();
+}
 
 GpuRuntime::GpuRuntime(const GpuRuntimeCreateDesc& desc) : state_(std::make_shared<State>()) {
     state_->device = desc.device;
     state_->debugName = desc.debugName;
     state_->descriptorCapacities = desc.descriptorPools;
     state_->bindlessCapacities = desc.bindlessTables;
+    state_->stagingRingCapacityBytes = desc.stagingRingCapacityBytes;
+    state_->stagingRingAlignment = desc.stagingRingAlignment;
+    state_->readbackQueueCapacityBytes = desc.readbackQueueCapacityBytes;
     state_->pressureLevel = desc.deterministicPressureLevel;
 }
 
@@ -278,6 +470,15 @@ auto GpuRuntime::Create(const GpuRuntimeCreateDesc& desc) -> Result<GpuRuntime> 
         desc.bindlessTables.buffers == 0 || desc.bindlessTables.samplers == 0) {
         return Result<GpuRuntime>::Err(
             ErrorCode::InvalidData, "GpuRuntimeCreateDesc: bindless table capacities must be > 0");
+    }
+    if (desc.stagingRingCapacityBytes == 0 || !IsPowerOfTwo(desc.stagingRingAlignment)) {
+        return Result<GpuRuntime>::Err(
+            ErrorCode::InvalidData,
+            "GpuRuntimeCreateDesc: staging ring capacity and alignment must be valid");
+    }
+    if (desc.readbackQueueCapacityBytes == 0) {
+        return Result<GpuRuntime>::Err(ErrorCode::InvalidData,
+                                       "GpuRuntimeCreateDesc: readback queue capacity must be > 0");
     }
     return Result<GpuRuntime>::Ok(GpuRuntime(desc));
 }
@@ -580,23 +781,81 @@ auto GpuRuntime::ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementTok
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::StageUpload(UploadPath path, std::uint64_t size, const char* debugName)
-    -> Result<GpuUploadTicket> {
-    if (size == 0) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuUploadTicket: size must be > 0");
+auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket> {
+    auto targetValidation = ValidateUploadTarget(desc);
+    if (targetValidation.IsErr()) {
+        return Result<GpuUploadTicket>::Err(targetValidation.GetError(),
+                                            std::string(targetValidation.GetMessage()));
     }
 
     std::lock_guard lock(state_->mutex);
+    if (desc.path == UploadPath::DirectWriteDeviceLocalHostVisible && desc.target.resident &&
+        desc.target.lastUseProgress.IsValid() &&
+        !state_->device->IsGpuProgressRetired(desc.target.lastUseProgress)) {
+        return Result<GpuUploadTicket>::Err(
+            ErrorCode::InvalidData,
+            "GpuUploadTicket: direct-write update requires retired last-use progress; use "
+            "StagingCopy or a per-frame/ring-buffered update path");
+    }
+
+    std::uint64_t stagingOffset = 0;
+    std::uint64_t stagingAllocatedBytes = 0;
+    bool ownsStagingBytes = false;
+    if (desc.path == UploadPath::StagingCopy) {
+        const std::uint64_t alignment = (std::max)(state_->stagingRingAlignment, desc.alignment);
+        stagingAllocatedBytes = AlignUp(desc.size, alignment);
+        auto offsetResult = TryAllocateStagingRingRange(*state_, stagingAllocatedBytes);
+        if (offsetResult.IsErr()) {
+            return Result<GpuUploadTicket>::Err(offsetResult.GetError(),
+                                                std::string(offsetResult.GetMessage()));
+        }
+        stagingOffset = offsetResult.Unwrap();
+        ownsStagingBytes = true;
+    }
+
     const auto index = static_cast<std::uint32_t>(state_->uploads.size());
     State::UploadRecord record;
     record.ticket = GpuUploadTicket{.index = index, .generation = 1};
-    record.path = path;
+    record.path = desc.path;
     record.state = GpuTicketState::Staged;
-    record.size = size;
-    record.debugName = debugName;
+    record.target = desc.target;
+    record.size = desc.size;
+    record.stagingOffset = stagingOffset;
+    record.stagingAllocatedBytes = stagingAllocatedBytes;
+    record.ownsStagingBytes = ownsStagingBytes;
+    record.ownershipTransfer = desc.ownershipTransfer;
+    record.debugName = desc.debugName;
+
+    if (desc.path == UploadPath::DirectWriteDeviceLocalHostVisible &&
+        desc.mappingCoherency == rhi::GpuMappingCoherency::ExplicitFlushRequired) {
+        const auto [flushOffset, flushSize] =
+            ComputeVisibilityRange(desc.target.byteOffset, desc.size,
+                                   state_->device->GetFeatureProfile().limits.nonCoherentAtomSize);
+        record.flushRequired = true;
+        record.flushOffset = flushOffset;
+        record.flushSize = flushSize;
+    }
+
     state_->uploads.push_back(record);
+    if (ownsStagingBytes) {
+        State::StagingRingRecord ringRecord;
+        ringRecord.ticket = record.ticket;
+        ringRecord.offset = stagingOffset;
+        ringRecord.size = stagingAllocatedBytes;
+        ringRecord.active = true;
+        state_->stagingRingRecords.push_back(ringRecord);
+    }
     return Result<GpuUploadTicket>::Ok(record.ticket);
+}
+
+auto GpuRuntime::StageUpload(UploadPath path, std::uint64_t size, const char* debugName)
+    -> Result<GpuUploadTicket> {
+    return StageUpload(GpuUploadDesc{
+        .path = path,
+        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = size},
+        .size = size,
+        .debugName = debugName,
+    });
 }
 
 auto GpuRuntime::AdvanceUploadSubmittedFromWorker(GpuUploadTicket /*ticket*/,
@@ -624,6 +883,13 @@ auto GpuRuntime::AdvanceUploadSubmittedByRenderOwner(GpuUploadTicket ticket,
 
     record.retireToken = token;
     record.state = GpuTicketState::Submitted;
+    for (auto& ringRecord : state_->stagingRingRecords) {
+        if (ringRecord.active && ringRecord.ticket == ticket) {
+            ringRecord.retireToken = token;
+            ringRecord.submitted = true;
+            break;
+        }
+    }
     return Result<void>::Ok();
 }
 
@@ -635,6 +901,12 @@ auto GpuRuntime::MarkUploadResident(GpuUploadTicket ticket) -> Result<void> {
     auto& record = state_->uploads[ticket.index];
     if (!(record.ticket == ticket)) {
         return MakeInvalidDataHandle("GpuUploadTicket");
+    }
+    if (record.path == UploadPath::DirectWriteDeviceLocalHostVisible &&
+        record.state == GpuTicketState::Staged) {
+        record.state = GpuTicketState::Resident;
+        record.targetResidencyPublished = true;
+        return Result<void>::Ok();
     }
     if (record.state != GpuTicketState::Submitted &&
         record.state != GpuTicketState::WaitingForGpu) {
@@ -648,6 +920,7 @@ auto GpuRuntime::MarkUploadResident(GpuUploadTicket ticket) -> Result<void> {
     }
 
     record.state = GpuTicketState::Resident;
+    record.targetResidencyPublished = true;
     return Result<void>::Ok();
 }
 
@@ -665,22 +938,91 @@ auto GpuRuntime::GetUploadState(GpuUploadTicket ticket) const -> Result<GpuTicke
     return Result<GpuTicketState>::Ok(record.state);
 }
 
-auto GpuRuntime::EnqueueReadback(std::uint64_t size, const char* debugName)
-    -> Result<GpuReadbackTicket> {
-    if (size == 0) {
+auto GpuRuntime::GetUploadInfo(GpuUploadTicket ticket) const -> Result<GpuUploadTicketInfo> {
+    std::lock_guard lock(state_->mutex);
+    if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
+        return Result<GpuUploadTicketInfo>::Err(ErrorCode::InvalidData,
+                                                "GpuUploadTicket: stale or invalid handle");
+    }
+    const auto& record = state_->uploads[ticket.index];
+    if (!(record.ticket == ticket)) {
+        return Result<GpuUploadTicketInfo>::Err(ErrorCode::InvalidData,
+                                                "GpuUploadTicket: stale or invalid handle");
+    }
+    return Result<GpuUploadTicketInfo>::Ok(GpuUploadTicketInfo{
+        .ticket = record.ticket,
+        .path = record.path,
+        .state = record.state,
+        .target = record.target,
+        .size = record.size,
+        .stagingOffset = record.stagingOffset,
+        .stagingAllocatedBytes = record.stagingAllocatedBytes,
+        .flushRequired = record.flushRequired,
+        .flushOffset = record.flushOffset,
+        .flushSize = record.flushSize,
+        .targetResidencyPublished = record.targetResidencyPublished,
+        .ownershipTransfer = record.ownershipTransfer,
+    });
+}
+
+auto GpuRuntime::FailUpload(GpuUploadTicket ticket) -> Result<void> {
+    std::lock_guard lock(state_->mutex);
+    if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
+        return MakeInvalidDataHandle("GpuUploadTicket");
+    }
+    auto& record = state_->uploads[ticket.index];
+    if (!(record.ticket == ticket)) {
+        return MakeInvalidDataHandle("GpuUploadTicket");
+    }
+    record.state = GpuTicketState::Failed;
+    record.targetResidencyPublished = false;
+    for (auto& ringRecord : state_->stagingRingRecords) {
+        if (ringRecord.active && ringRecord.ticket == ticket) {
+            ringRecord.active = false;
+            break;
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto GpuRuntime::EnqueueReadback(const GpuReadbackDesc& desc) -> Result<GpuReadbackTicket> {
+    if (desc.size == 0) {
         return Result<GpuReadbackTicket>::Err(ErrorCode::InvalidData,
                                               "GpuReadbackTicket: size must be > 0");
     }
 
     std::lock_guard lock(state_->mutex);
+    const std::uint64_t inFlight = ReadbackQueueInFlightBytes(*state_);
+    if (desc.size > state_->readbackQueueCapacityBytes - inFlight) {
+        return Result<GpuReadbackTicket>::Err(
+            ErrorCode::OutOfMemory, "GpuRuntime readback queue full: capacity=" +
+                                        std::to_string(state_->readbackQueueCapacityBytes) +
+                                        ", inFlight=" + std::to_string(inFlight) +
+                                        ", requested=" + std::to_string(desc.size));
+    }
+
     const auto index = static_cast<std::uint32_t>(state_->readbacks.size());
     State::ReadbackRecord record;
     record.ticket = GpuReadbackTicket{.index = index, .generation = 1};
     record.state = GpuTicketState::Staged;
-    record.size = size;
-    record.debugName = debugName;
+    record.size = desc.size;
+    record.byteOffset = desc.byteOffset;
+    record.debugName = desc.debugName;
+    if (desc.mappingCoherency == rhi::GpuMappingCoherency::ExplicitInvalidateRequired) {
+        const auto [invalidateOffset, invalidateSize] =
+            ComputeVisibilityRange(desc.byteOffset, desc.size,
+                                   state_->device->GetFeatureProfile().limits.nonCoherentAtomSize);
+        record.invalidateRequired = true;
+        record.invalidateOffset = invalidateOffset;
+        record.invalidateSize = invalidateSize;
+    }
     state_->readbacks.push_back(record);
     return Result<GpuReadbackTicket>::Ok(record.ticket);
+}
+
+auto GpuRuntime::EnqueueReadback(std::uint64_t size, const char* debugName)
+    -> Result<GpuReadbackTicket> {
+    return EnqueueReadback(GpuReadbackDesc{.size = size, .debugName = debugName});
 }
 
 auto GpuRuntime::SubmitReadback(GpuReadbackTicket ticket, rhi::GpuRetirementToken token)
@@ -725,6 +1067,48 @@ auto GpuRuntime::MarkReadbackReady(GpuReadbackTicket ticket) -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto GpuRuntime::BeginReadbackAccess(GpuReadbackTicket ticket) -> Result<GpuReadbackLease> {
+    std::lock_guard lock(state_->mutex);
+    if (!ticket.IsValid() || ticket.index >= state_->readbacks.size()) {
+        return Result<GpuReadbackLease>::Err(ErrorCode::InvalidData,
+                                             "GpuReadbackTicket: stale or invalid handle");
+    }
+    auto& record = state_->readbacks[ticket.index];
+    if (!(record.ticket == ticket)) {
+        return Result<GpuReadbackLease>::Err(ErrorCode::InvalidData,
+                                             "GpuReadbackTicket: stale or invalid handle");
+    }
+    if (record.state != GpuTicketState::Ready) {
+        return Result<GpuReadbackLease>::Err(
+            ErrorCode::InvalidData, "GpuReadbackTicket: readback must be Ready before mapping");
+    }
+    record.state = GpuTicketState::Mapped;
+    ++record.mappingGeneration;
+    return Result<GpuReadbackLease>::Ok(GpuReadbackLease{
+        .ticket = ticket,
+        .generation = record.mappingGeneration,
+        .size = record.size,
+        .invalidateRequired = record.invalidateRequired,
+        .invalidateOffset = record.invalidateOffset,
+        .invalidateSize = record.invalidateSize,
+    });
+}
+
+auto GpuRuntime::EndReadbackAccess(GpuReadbackLease lease) -> Result<void> {
+    std::lock_guard lock(state_->mutex);
+    const auto ticket = lease.ticket;
+    if (!ticket.IsValid() || ticket.index >= state_->readbacks.size()) {
+        return MakeInvalidDataHandle("GpuReadbackTicket");
+    }
+    auto& record = state_->readbacks[ticket.index];
+    if (!(record.ticket == ticket) || record.state != GpuTicketState::Mapped ||
+        record.mappingGeneration != lease.generation) {
+        return MakeInvalidData("GpuReadbackTicket: invalid or expired readback mapping lease");
+    }
+    record.state = GpuTicketState::Consumed;
+    return Result<void>::Ok();
+}
+
 auto GpuRuntime::ConsumeReadback(GpuReadbackTicket ticket) -> Result<void> {
     std::lock_guard lock(state_->mutex);
     if (!ticket.IsValid() || ticket.index >= state_->readbacks.size()) {
@@ -739,6 +1123,67 @@ auto GpuRuntime::ConsumeReadback(GpuReadbackTicket ticket) -> Result<void> {
     }
     record.state = GpuTicketState::Consumed;
     return Result<void>::Ok();
+}
+
+auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& desc) const
+    -> Result<GpuTextureUploadLayoutInfo> {
+    if (desc.width == 0 || desc.height == 0 || desc.depth == 0) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: width/height/depth must be > 0");
+    }
+    if (desc.blockCompressed) {
+        if (desc.blockWidth == 0 || desc.blockHeight == 0 || desc.bytesPerBlock == 0) {
+            return Result<GpuTextureUploadLayoutInfo>::Err(
+                ErrorCode::InvalidData,
+                "GpuTextureUploadLayout: block-compressed metadata is incomplete");
+        }
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData,
+            "GpuTextureUploadLayout: block-compressed uploads are unsupported in RF-10.6");
+    }
+
+    auto bppResult = UploadBytesPerPixel(desc.format);
+    if (bppResult.IsErr()) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(bppResult.GetError(),
+                                                       std::string(bppResult.GetMessage()));
+    }
+    const std::uint64_t bytesPerPixel = bppResult.Unwrap();
+    if (desc.width > (std::numeric_limits<std::uint64_t>::max)() / bytesPerPixel) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: row pitch overflow");
+    }
+
+    const auto& limits = state_->device->GetFeatureProfile().limits;
+    const std::uint64_t tightRowPitch = static_cast<std::uint64_t>(desc.width) * bytesPerPixel;
+    const std::uint64_t rowPitch = desc.rowPitch == 0 ? tightRowPitch : desc.rowPitch;
+    if (rowPitch < tightRowPitch) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: rowPitch is smaller than tight row");
+    }
+    if (rowPitch % limits.bufferCopyRowPitchAlignment != 0) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData,
+            "GpuTextureUploadLayout: rowPitch violates RHI buffer copy row alignment");
+    }
+    if (rowPitch > (std::numeric_limits<std::uint64_t>::max)() / desc.height) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: slice pitch overflow");
+    }
+    const std::uint64_t tightSlicePitch = rowPitch * desc.height;
+    const std::uint64_t slicePitch = desc.slicePitch == 0 ? tightSlicePitch : desc.slicePitch;
+    if (slicePitch < tightSlicePitch) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: slicePitch is smaller than rows");
+    }
+    if (slicePitch > (std::numeric_limits<std::uint64_t>::max)() / desc.depth) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: required size overflow");
+    }
+    return Result<GpuTextureUploadLayoutInfo>::Ok(GpuTextureUploadLayoutInfo{
+        .rowPitch = rowPitch,
+        .slicePitch = slicePitch,
+        .requiredBytes = slicePitch * desc.depth,
+    });
 }
 
 void GpuRuntime::CollectRetired() {
@@ -779,6 +1224,13 @@ void GpuRuntime::CollectRetired() {
             record.state == GpuTicketState::WaitingForGpu) {
             if (state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
                 record.state = GpuTicketState::Resident;
+                record.targetResidencyPublished = true;
+                for (auto& ringRecord : state_->stagingRingRecords) {
+                    if (ringRecord.active && ringRecord.ticket == record.ticket) {
+                        ringRecord.active = false;
+                        break;
+                    }
+                }
             } else if (record.state == GpuTicketState::Submitted) {
                 record.state = GpuTicketState::WaitingForGpu;
             }
@@ -804,6 +1256,9 @@ auto GpuRuntime::CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot {
     snapshot.descriptorHighWaterMarks = state_->descriptorHighWaterMarks;
     snapshot.bindlessCapacities = state_->bindlessCapacities;
     snapshot.bindlessHighWaterMarks = state_->bindlessHighWaterMarks;
+    snapshot.stagingRingCapacityBytes = state_->stagingRingCapacityBytes;
+    snapshot.stagingRingInFlightBytes = StagingRingInFlightBytes(*state_);
+    snapshot.readbackQueueInFlightBytes = ReadbackQueueInFlightBytes(*state_);
     snapshot.pressureLevel = state_->pressureLevel;
 
     for (const auto& record : state_->allocations) {

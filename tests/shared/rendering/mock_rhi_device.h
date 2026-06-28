@@ -160,9 +160,7 @@ class MockSwapchain final : public duct::rhi::RHISwapchain {
     }
     [[nodiscard]] auto GetWidth() const noexcept -> std::uint32_t override { return width_; }
     [[nodiscard]] auto GetHeight() const noexcept -> std::uint32_t override { return height_; }
-    [[nodiscard]] auto GetFormat() const noexcept -> duct::rhi::Format override {
-        return format_;
-    }
+    [[nodiscard]] auto GetFormat() const noexcept -> duct::rhi::Format override { return format_; }
     [[nodiscard]] auto GetPresentMode() const noexcept -> duct::rhi::PresentMode override {
         return presentMode_;
     }
@@ -239,6 +237,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
                                std::vector<duct::rhi::Format> supported) {
         preferredDepthFormat_ = preferred;
         supportedDepthFormats_ = std::move(supported);
+    }
+
+    void SetDeviceLimits(duct::rhi::RHIDeviceLimits limits) noexcept {
+        featureProfile_.limits = limits;
     }
 
     auto BeginFrame() -> duct::Result<void> override {
@@ -327,10 +329,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (index >= buffers_.size()) {
             buffers_.resize(index + 1);
         }
-        buffers_[index] = MockBuffer{.desc = desc,
-                                     .storage = std::vector<std::byte>(
-                                         static_cast<std::size_t>(desc.size)),
-                                     .destroyed = false};
+        buffers_[index] =
+            MockBuffer{.desc = desc,
+                       .storage = std::vector<std::byte>(static_cast<std::size_t>(desc.size)),
+                       .destroyed = false};
         return duct::Result<duct::rhi::BufferHandle>::Ok(duct::rhi::BufferHandle(index, 1));
     }
 
@@ -373,8 +375,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
         auto validation = duct::rhi::Validate(desc, backingBlocks_[desc.backingBlock.index].desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::BufferHandle>::Err(
-                validation.GetError(), std::string(validation.GetMessage()));
+            return duct::Result<duct::rhi::BufferHandle>::Err(validation.GetError(),
+                                                              std::string(validation.GetMessage()));
         }
 
         auto bufferResult = CreateBuffer(desc.buffer);
@@ -1043,7 +1045,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         completedGpuProgress_ = value;
     }
 
-    void SetSwapchain(std::uint32_t width, std::uint32_t height, duct::rhi::Format format) noexcept {
+    void SetSwapchain(std::uint32_t width, std::uint32_t height,
+                      duct::rhi::Format format) noexcept {
         swapchain_.Set(width, height, format);
         hasSwapchain_ = true;
     }

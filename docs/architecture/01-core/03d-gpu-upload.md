@@ -29,3 +29,10 @@ The broader GPU resource lifecycle design remains in
 [`03b-gpu-resource-bridge.md`](03b-gpu-resource-bridge.md). This node exists so
 ArchMap can model the current `duct_gpu_upload` target without forcing the lower
 L2 GPU Bridge module to depend on the L4 Resource module.
+
+RF-10.6 boundary: core upload/readback lifecycle semantics now live in `duct_gpu_runtime`
+(`GpuUploadTicket`, `GpuReadbackTicket`, staging ring records, direct-write retired gate,
+non-coherent visibility ranges, row/slice layout validation, and queue-family ownership-transfer
+fields). `duct_gpu_upload` may use those contracts when converting CPU resources, but it must not
+hide cross-pass barrier policy, silently publish resident resources before GPU retirement, or
+reintroduce immediate-upload glue as the authoritative lifecycle owner.

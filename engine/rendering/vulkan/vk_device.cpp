@@ -843,6 +843,21 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         .supportsDeviceLocalHostVisibleMemory = false,
         .supportsBufferDeviceAddress = supportsBufferDeviceAddress,
         .supportsMemoryBudget = supportsMemoryBudget,
+        .limits =
+            RHIDeviceLimits{
+                .nonCoherentAtomSize = physicalInfo.properties.limits.nonCoherentAtomSize,
+                .dynamicUniformBufferOffsetAlignment =
+                    physicalInfo.properties.limits.minUniformBufferOffsetAlignment,
+                .dynamicStorageBufferOffsetAlignment =
+                    physicalInfo.properties.limits.minStorageBufferOffsetAlignment,
+                .bufferCopyOffsetAlignment =
+                    physicalInfo.properties.limits.optimalBufferCopyOffsetAlignment,
+                .bufferCopyRowPitchAlignment =
+                    physicalInfo.properties.limits.optimalBufferCopyRowPitchAlignment,
+                .placedBufferAlignment = physicalInfo.properties.limits.bufferImageGranularity,
+                .placedTextureAlignment = physicalInfo.properties.limits.bufferImageGranularity,
+                .backingBlockAlignment = physicalInfo.properties.limits.bufferImageGranularity,
+            },
     };
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},

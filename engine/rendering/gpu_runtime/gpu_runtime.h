@@ -84,6 +84,7 @@ enum class GpuTicketState : std::uint8_t {
     WaitingForGpu,
     Resident,
     Ready,
+    Mapped,
     Consumed,
     Failed,
 };
@@ -93,6 +94,19 @@ enum class GpuMemoryPressureLevel : std::uint8_t {
     Warning,
     Critical,
     OutOfBudget,
+};
+
+enum class GpuUploadResourceKind : std::uint8_t {
+    Buffer,
+    Texture,
+};
+
+struct QueueOwnershipTransfer {
+    bool required = false;
+    rhi::GpuQueueClass sourceQueue = rhi::GpuQueueClass::Copy;
+    rhi::GpuQueueClass destinationQueue = rhi::GpuQueueClass::Graphics;
+    std::uint32_t sourceFamilyIndex = 0;
+    std::uint32_t destinationFamilyIndex = 0;
 };
 
 struct GpuAllocationHandle {
@@ -165,6 +179,78 @@ struct GpuReadbackTicket {
     }
 };
 
+struct GpuResourceSubrange {
+    GpuUploadResourceKind kind = GpuUploadResourceKind::Buffer;
+    rhi::BufferHandle buffer{};
+    rhi::TextureHandle texture{};
+    rhi::TextureDesc textureDesc{};
+    rhi::TextureSubresource subresource{};
+    std::uint64_t byteOffset = 0;
+    std::uint64_t byteSize = 0;
+    rhi::GpuProgressValue lastUseProgress{};
+    bool resident = false;
+};
+
+struct GpuUploadDesc {
+    UploadPath path = UploadPath::StagingCopy;
+    GpuResourceSubrange target{};
+    std::uint64_t size = 0;
+    std::uint64_t alignment = 1;
+    rhi::GpuMappingCoherency mappingCoherency = rhi::GpuMappingCoherency::PersistentMapped;
+    QueueOwnershipTransfer ownershipTransfer{};
+    const char* debugName = nullptr;
+};
+
+struct GpuUploadTicketInfo {
+    GpuUploadTicket ticket{};
+    UploadPath path = UploadPath::StagingCopy;
+    GpuTicketState state = GpuTicketState::Staged;
+    GpuResourceSubrange target{};
+    std::uint64_t size = 0;
+    std::uint64_t stagingOffset = 0;
+    std::uint64_t stagingAllocatedBytes = 0;
+    bool flushRequired = false;
+    std::uint64_t flushOffset = 0;
+    std::uint64_t flushSize = 0;
+    bool targetResidencyPublished = false;
+    QueueOwnershipTransfer ownershipTransfer{};
+};
+
+struct GpuReadbackDesc {
+    std::uint64_t size = 0;
+    std::uint64_t byteOffset = 0;
+    rhi::GpuMappingCoherency mappingCoherency = rhi::GpuMappingCoherency::PersistentMapped;
+    const char* debugName = nullptr;
+};
+
+struct GpuReadbackLease {
+    GpuReadbackTicket ticket{};
+    std::uint32_t generation = 0;
+    std::uint64_t size = 0;
+    bool invalidateRequired = false;
+    std::uint64_t invalidateOffset = 0;
+    std::uint64_t invalidateSize = 0;
+};
+
+struct GpuTextureUploadLayoutDesc {
+    rhi::Format format = rhi::Format::Undefined;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t depth = 1;
+    std::uint64_t rowPitch = 0;
+    std::uint64_t slicePitch = 0;
+    bool blockCompressed = false;
+    std::uint32_t blockWidth = 0;
+    std::uint32_t blockHeight = 0;
+    std::uint32_t bytesPerBlock = 0;
+};
+
+struct GpuTextureUploadLayoutInfo {
+    std::uint64_t rowPitch = 0;
+    std::uint64_t slicePitch = 0;
+    std::uint64_t requiredBytes = 0;
+};
+
 struct DescriptorWriteToken {
     DescriptorAllocation allocation{};
     std::uint32_t writeGeneration = 0;
@@ -220,6 +306,9 @@ struct GpuRuntimeLedgerSnapshot {
     BindlessTableCapacities bindlessHighWaterMarks{};
     std::uint32_t uploadTicketCount = 0;
     std::uint32_t readbackTicketCount = 0;
+    std::uint64_t stagingRingCapacityBytes = 0;
+    std::uint64_t stagingRingInFlightBytes = 0;
+    std::uint64_t readbackQueueInFlightBytes = 0;
     GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
 };
 
@@ -228,6 +317,9 @@ struct GpuRuntimeCreateDesc {
     const char* debugName = nullptr;
     DescriptorPoolCapacities descriptorPools{};
     BindlessTableCapacities bindlessTables{};
+    std::uint64_t stagingRingCapacityBytes = 64u * 1024u * 1024u;
+    std::uint64_t stagingRingAlignment = 256;
+    std::uint64_t readbackQueueCapacityBytes = 16u * 1024u * 1024u;
     GpuMemoryPressureLevel deterministicPressureLevel = GpuMemoryPressureLevel::Normal;
 };
 
@@ -266,6 +358,7 @@ class GpuRuntime {
     [[nodiscard]] auto ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementToken token)
         -> Result<void>;
 
+    [[nodiscard]] auto StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket>;
     [[nodiscard]] auto StageUpload(UploadPath path, std::uint64_t size, const char* debugName)
         -> Result<GpuUploadTicket>;
     [[nodiscard]] auto AdvanceUploadSubmittedFromWorker(GpuUploadTicket ticket,
@@ -276,13 +369,20 @@ class GpuRuntime {
         -> Result<void>;
     [[nodiscard]] auto MarkUploadResident(GpuUploadTicket ticket) -> Result<void>;
     [[nodiscard]] auto GetUploadState(GpuUploadTicket ticket) const -> Result<GpuTicketState>;
+    [[nodiscard]] auto GetUploadInfo(GpuUploadTicket ticket) const -> Result<GpuUploadTicketInfo>;
+    [[nodiscard]] auto FailUpload(GpuUploadTicket ticket) -> Result<void>;
 
+    [[nodiscard]] auto EnqueueReadback(const GpuReadbackDesc& desc) -> Result<GpuReadbackTicket>;
     [[nodiscard]] auto EnqueueReadback(std::uint64_t size, const char* debugName)
         -> Result<GpuReadbackTicket>;
     [[nodiscard]] auto SubmitReadback(GpuReadbackTicket ticket, rhi::GpuRetirementToken token)
         -> Result<void>;
     [[nodiscard]] auto MarkReadbackReady(GpuReadbackTicket ticket) -> Result<void>;
+    [[nodiscard]] auto BeginReadbackAccess(GpuReadbackTicket ticket) -> Result<GpuReadbackLease>;
+    [[nodiscard]] auto EndReadbackAccess(GpuReadbackLease lease) -> Result<void>;
     [[nodiscard]] auto ConsumeReadback(GpuReadbackTicket ticket) -> Result<void>;
+    [[nodiscard]] auto ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& desc) const
+        -> Result<GpuTextureUploadLayoutInfo>;
 
     void CollectRetired();
 

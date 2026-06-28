@@ -42,9 +42,9 @@ standards:
 | Submit/present | 当前使用 fence 等待 frame slot，binary semaphores 做 acquire/present，同步提交使用 synchronization2；`VK_SUBOPTIMAL_KHR` 允许当前帧继续并在下一帧边界重建 swapchain，`VK_ERROR_OUT_OF_DATE_KHR` 请求重建。 |
 | Timeline semaphore | feature profile 要求 Vulkan 1.3 timeline，但当前 frame lifecycle 仍以 fences/binary semaphores 为主。 |
 | GPU progress seam | Public RHI 已暴露 backend-neutral `GpuProgressValue` 与 `GpuRetirementToken`。当前 Vulkan/D3D12 将其桥接到 frame-slot fence progress：值单调递增/前进，但粒度仍是 frame/fence，不是完整多队列 timeline semaphore retirement。 |
-| GPU Runtime ticket seam | `duct_gpu_runtime` 已实现 backend-neutral upload/readback ticket records：worker-safe staging/enqueue、render-owner-only submitted advancement、GPU progress retirement、illegal transition rejection，以及 readback consume lifetime。它不提交 GPU copy command，也不实现 staging ring GPU execution。 |
+| GPU Runtime ticket seam | `duct_gpu_runtime` 已实现 backend-neutral upload/readback ticket records：worker-safe staging/enqueue、render-owner-only submitted advancement、GPU progress retirement、illegal transition rejection、fixed-capacity staging ring allocation/retry diagnostics、direct-write last-use retired gate、RHI device-limit driven non-coherent flush/invalidate ranges、queue-family ownership-transfer fields，以及 readback mapping lease lifetime。它不提交 GPU copy command，也不实现 backend copy queue execution。 |
 | Transient copy | `CopyBuffer` / `CopyBufferToTexture` 使用 transient command buffer + transient fence，并同步等待完成。 |
-| Frame pools | 当前已有基于 per-frame fence 的最小 deferred destruction queue（buffer / texture / sampler）；submit 失败且 fence 未交给 GPU 时会恢复 signaled fence，避免帧槽卡死；但仍没有 per-frame descriptor reset、dynamic UBO ring 或 upload chunk ring。 |
+| Frame pools | 当前已有基于 per-frame fence 的最小 deferred destruction queue（buffer / texture / sampler）；submit 失败且 fence 未交给 GPU 时会恢复 signaled fence，避免帧槽卡死；`duct_gpu_runtime` 拥有独立 upload staging ring 合同；但仍没有 per-frame descriptor reset、dynamic UBO ring 或 backend-executed async copy queue。 |
 | D3D12 clear-present slice | 当前 public D3D12 backend 只承诺 clear-present gate；它使用 per-frame command allocator 与 per-frame fence slot。`maxFramesInFlight = 0` 归一为 1，超过 D3D12 flip-model 交换链上限 8 时返回显式 `InvalidData`。`ClearAndPresent()` 在 `ExecuteCommandLists()` 后立即 signal 并记录当前 slot fence，signal 失败会强制记录 device lost，因为 GPU work 已提交但 slot lifetime 无法再可靠追踪；`Present()` 失败也保留该 fence 并推进已提交 frame slot；下一次 `BeginFrame()` 复用该 slot 时才等待。`ID3D12CommandAllocator::Reset()`、`ID3D12GraphicsCommandList::Reset()`、非提交后 frame-signal 的 `ID3D12CommandQueue::Signal()` 和 `ID3D12Fence::SetEventOnCompletion()` 失败按 `deviceRemoved ? DeviceLost : InvalidData` 分类，普通 API/state failure 不伪装成 device lost。`ID3D12GraphicsCommandList::Close()` 失败会丢弃并重建 command list，避免复用不可再 reset 的对象。resize、`WaitIdle()` 与 teardown 仍执行全队列 fence flush。 |
 
 ---
@@ -162,11 +162,12 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 | Failed | upload 或 barrier 失败；上层收到 `Result` 错误。 |
 
 禁止在 upload 未 retired 时把资源标为 resident 或写入长期 bindless slot。
+Direct-write 到 `DeviceLocalHostVisible` 资源只有在初始 upload 或目标 subrange 的 last-use progress 已 retired 时才能发布 `Resident`；未 retired 的 resident subrange 必须走 `StagingCopy` 或 per-frame/ring-buffered update 语义。非 coherent mapped upload/readback 必须按 `RHIDeviceLimits::nonCoherentAtomSize` 计算 flush/invalidate range。
 
 ### 5. Barrier 与 Queue Ownership
 
 - synchronization2 helper 可以保留为 backend-private；public docs/API 只描述 RHI resource states。
-- Queue ownership transfer 必须由 future Frame Graph compiler 或 upload scheduler 显式产生 release/acquire。
+- Queue ownership transfer 字段已存在于 upload ticket contract；执行可保持 single-queue copy，直到 Frame Graph compiler 或 upload scheduler 统一产生 release/acquire 并由 backend 消费。
 - 手写/local barrier 只能用于 v0 RHI helper 和测试路径；进入 Frame Graph 后应由 compiler 统一生成。
 
 ---

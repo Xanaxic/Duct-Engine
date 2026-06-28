@@ -22,9 +22,15 @@ using duct::gpu_runtime::DescriptorSlotDesc;
 using duct::gpu_runtime::GpuAllocationDesc;
 using duct::gpu_runtime::GpuAllocationResourceKind;
 using duct::gpu_runtime::GpuAllocationUsage;
+using duct::gpu_runtime::GpuReadbackDesc;
+using duct::gpu_runtime::GpuResourceSubrange;
 using duct::gpu_runtime::GpuRuntime;
 using duct::gpu_runtime::GpuRuntimeCreateDesc;
+using duct::gpu_runtime::GpuTextureUploadLayoutDesc;
 using duct::gpu_runtime::GpuTicketState;
+using duct::gpu_runtime::GpuUploadDesc;
+using duct::gpu_runtime::GpuUploadResourceKind;
+using duct::gpu_runtime::QueueOwnershipTransfer;
 using duct::gpu_runtime::UploadPath;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::GpuProgressValue;
@@ -347,6 +353,288 @@ TEST(GpuRuntimeContracts, UploadReadbackAndRetirementStateMachinesRejectIllegalT
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{4});
     runtime.CollectRetired();
     EXPECT_TRUE(runtime.ConsumeReadback(readback.Unwrap()).IsOk());
+}
+
+TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRetirement) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+        .device = &device,
+        .stagingRingCapacityBytes = 64,
+        .stagingRingAlignment = 16,
+    });
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto first = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::StagingCopy,
+        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 32},
+        .size = 32,
+        .debugName = "first staging chunk",
+    });
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    auto firstInfo = runtime.GetUploadInfo(first.Unwrap());
+    ASSERT_TRUE(firstInfo.IsOk()) << firstInfo.GetMessage();
+    EXPECT_EQ(firstInfo.Unwrap().stagingOffset, 0u);
+    EXPECT_EQ(firstInfo.Unwrap().stagingAllocatedBytes, 32u);
+
+    EXPECT_TRUE(runtime
+                    .AdvanceUploadSubmittedByRenderOwner(first.Unwrap(),
+                                                         GpuRetirementToken{
+                                                             .queue = GpuQueueClass::Copy,
+                                                             .progress = GpuProgressValue{10},
+                                                             .frameSerial = 1,
+                                                         })
+                    .IsOk());
+
+    auto second = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::StagingCopy,
+        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 48},
+        .size = 48,
+        .debugName = "second staging chunk",
+    });
+    ASSERT_TRUE(second.IsErr());
+    EXPECT_EQ(second.GetError(), duct::ErrorCode::OutOfMemory);
+    const std::string diagnostic{second.GetMessage()};
+    EXPECT_NE(diagnostic.find("staging ring full"), std::string::npos);
+    EXPECT_NE(diagnostic.find("capacity=64"), std::string::npos);
+    EXPECT_NE(diagnostic.find("inFlight=32"), std::string::npos);
+    EXPECT_NE(diagnostic.find("retryAfterProgress=10"), std::string::npos);
+
+    device.MarkCompletedGpuProgressForTest(GpuProgressValue{10});
+    runtime.CollectRetired();
+    second = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::StagingCopy,
+        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 48},
+        .size = 48,
+        .debugName = "second staging chunk after retire",
+    });
+    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    auto snapshot = runtime.CaptureLedgerSnapshot();
+    EXPECT_EQ(snapshot.stagingRingCapacityBytes, 64u);
+    EXPECT_EQ(snapshot.stagingRingInFlightBytes, 48u);
+}
+
+TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoherentFlushRange) {
+    MockDevice device;
+    device.SetDeviceLimits(duct::rhi::RHIDeviceLimits{
+        .nonCoherentAtomSize = 64,
+        .bufferCopyOffsetAlignment = 4,
+        .bufferCopyRowPitchAlignment = 16,
+    });
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto directBlocked = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::DirectWriteDeviceLocalHostVisible,
+        .target =
+            GpuResourceSubrange{
+                .kind = GpuUploadResourceKind::Buffer,
+                .byteOffset = 3,
+                .byteSize = 17,
+                .lastUseProgress = GpuProgressValue{12},
+                .resident = true,
+            },
+        .size = 17,
+        .mappingCoherency = duct::rhi::GpuMappingCoherency::ExplicitFlushRequired,
+        .debugName = "blocked direct write",
+    });
+    ASSERT_TRUE(directBlocked.IsErr());
+    EXPECT_NE(std::string{directBlocked.GetMessage()}.find("direct-write update requires retired"),
+              std::string::npos);
+
+    auto stagingFallback = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::StagingCopy,
+        .target =
+            GpuResourceSubrange{
+                .kind = GpuUploadResourceKind::Buffer,
+                .byteOffset = 3,
+                .byteSize = 17,
+                .lastUseProgress = GpuProgressValue{12},
+                .resident = true,
+            },
+        .size = 17,
+        .debugName = "staging fallback",
+    });
+    EXPECT_TRUE(stagingFallback.IsOk()) << stagingFallback.GetMessage();
+
+    device.MarkCompletedGpuProgressForTest(GpuProgressValue{12});
+    auto direct = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::DirectWriteDeviceLocalHostVisible,
+        .target =
+            GpuResourceSubrange{
+                .kind = GpuUploadResourceKind::Buffer,
+                .byteOffset = 3,
+                .byteSize = 17,
+                .lastUseProgress = GpuProgressValue{12},
+                .resident = true,
+            },
+        .size = 17,
+        .mappingCoherency = duct::rhi::GpuMappingCoherency::ExplicitFlushRequired,
+        .debugName = "retired direct write",
+    });
+    ASSERT_TRUE(direct.IsOk()) << direct.GetMessage();
+    auto info = runtime.GetUploadInfo(direct.Unwrap());
+    ASSERT_TRUE(info.IsOk()) << info.GetMessage();
+    EXPECT_TRUE(info.Unwrap().flushRequired);
+    EXPECT_EQ(info.Unwrap().flushOffset, 0u);
+    EXPECT_EQ(info.Unwrap().flushSize, 64u);
+}
+
+TEST(GpuRuntimeContracts, ReadbackLeaseOwnsMappedLifetimeAndInvalidatesNonCoherentRange) {
+    MockDevice device;
+    device.SetDeviceLimits(duct::rhi::RHIDeviceLimits{.nonCoherentAtomSize = 128});
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto readback = runtime.EnqueueReadback(GpuReadbackDesc{
+        .size = 96,
+        .mappingCoherency = duct::rhi::GpuMappingCoherency::ExplicitInvalidateRequired,
+        .debugName = "readback",
+    });
+    ASSERT_TRUE(readback.IsOk()) << readback.GetMessage();
+    EXPECT_TRUE(runtime.BeginReadbackAccess(readback.Unwrap()).IsErr());
+
+    EXPECT_TRUE(runtime
+                    .SubmitReadback(readback.Unwrap(),
+                                    GpuRetirementToken{
+                                        .queue = GpuQueueClass::Copy,
+                                        .progress = GpuProgressValue{4},
+                                        .frameSerial = 2,
+                                    })
+                    .IsOk());
+    device.MarkCompletedGpuProgressForTest(GpuProgressValue{4});
+    runtime.CollectRetired();
+
+    auto lease = runtime.BeginReadbackAccess(readback.Unwrap());
+    ASSERT_TRUE(lease.IsOk()) << lease.GetMessage();
+    EXPECT_TRUE(lease.Unwrap().invalidateRequired);
+    EXPECT_EQ(lease.Unwrap().invalidateOffset, 0u);
+    EXPECT_EQ(lease.Unwrap().invalidateSize, 128u);
+    EXPECT_TRUE(runtime.ConsumeReadback(readback.Unwrap()).IsErr());
+    EXPECT_TRUE(runtime.EndReadbackAccess(lease.Unwrap()).IsOk());
+    EXPECT_TRUE(runtime.EndReadbackAccess(lease.Unwrap()).IsErr());
+}
+
+TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExplicit) {
+    MockDevice device;
+    device.SetDeviceLimits(duct::rhi::RHIDeviceLimits{
+        .bufferCopyOffsetAlignment = 4,
+        .bufferCopyRowPitchAlignment = 16,
+    });
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto padded = runtime.ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .width = 3,
+        .height = 2,
+        .rowPitch = 16,
+        .slicePitch = 32,
+    });
+    ASSERT_TRUE(padded.IsOk()) << padded.GetMessage();
+    EXPECT_EQ(padded.Unwrap().rowPitch, 16u);
+    EXPECT_EQ(padded.Unwrap().slicePitch, 32u);
+
+    auto depth = runtime.ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+        .format = duct::rhi::Format::D32_SFloat,
+        .width = 1,
+        .height = 1,
+    });
+    ASSERT_TRUE(depth.IsErr());
+    EXPECT_NE(std::string{depth.GetMessage()}.find("depth/stencil"), std::string::npos);
+
+    auto compressed = runtime.ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .width = 4,
+        .height = 4,
+        .blockCompressed = true,
+        .blockWidth = 4,
+        .blockHeight = 4,
+        .bytesPerBlock = 16,
+    });
+    ASSERT_TRUE(compressed.IsErr());
+    EXPECT_NE(std::string{compressed.GetMessage()}.find("block-compressed"), std::string::npos);
+
+    auto textureUpload = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::StagingCopy,
+        .target =
+            GpuResourceSubrange{
+                .kind = GpuUploadResourceKind::Texture,
+                .textureDesc =
+                    duct::rhi::TextureDesc{
+                        .width = 8,
+                        .height = 8,
+                        .mipLevels = 4,
+                        .arrayLayers = 6,
+                        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+                        .dimension = duct::rhi::TextureDimension::TextureCube,
+                        .usage =
+                            duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst,
+                    },
+                .subresource = duct::rhi::TextureSubresource{.mipLevel = 2, .arrayLayer = 5},
+                .byteSize = 64,
+            },
+        .size = 64,
+        .ownershipTransfer =
+            QueueOwnershipTransfer{
+                .required = true,
+                .sourceQueue = GpuQueueClass::Copy,
+                .destinationQueue = GpuQueueClass::Graphics,
+                .sourceFamilyIndex = 2,
+                .destinationFamilyIndex = 0,
+            },
+        .debugName = "cube mip upload",
+    });
+    ASSERT_TRUE(textureUpload.IsOk()) << textureUpload.GetMessage();
+    auto info = runtime.GetUploadInfo(textureUpload.Unwrap());
+    ASSERT_TRUE(info.IsOk()) << info.GetMessage();
+    EXPECT_TRUE(info.Unwrap().ownershipTransfer.required);
+    EXPECT_EQ(info.Unwrap().ownershipTransfer.sourceFamilyIndex, 2u);
+    EXPECT_EQ(info.Unwrap().ownershipTransfer.destinationFamilyIndex, 0u);
+}
+
+TEST(GpuRuntimeContracts, FailedUploadDoesNotPublishTargetResidencyAndReleasesStagingRecord) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+        .device = &device,
+        .descriptorPools =
+            DescriptorPoolCapacities{
+                .global = 128,
+                .frame = 128,
+                .transient = 128,
+            },
+        .bindlessTables =
+            BindlessTableCapacities{
+                .sampledTextures = 128,
+                .storageTextures = 128,
+                .buffers = 128,
+                .samplers = 128,
+            },
+        .stagingRingCapacityBytes = 64,
+        .stagingRingAlignment = 16,
+    });
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto upload = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::StagingCopy,
+        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 32},
+        .size = 32,
+        .debugName = "rollback",
+    });
+    ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRingInFlightBytes, 32u);
+
+    ASSERT_TRUE(runtime.FailUpload(upload.Unwrap()).IsOk());
+    auto info = runtime.GetUploadInfo(upload.Unwrap());
+    ASSERT_TRUE(info.IsOk()) << info.GetMessage();
+    EXPECT_EQ(info.Unwrap().state, GpuTicketState::Failed);
+    EXPECT_FALSE(info.Unwrap().targetResidencyPublished);
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRingInFlightBytes, 0u);
+    EXPECT_TRUE(runtime.MarkUploadResident(upload.Unwrap()).IsErr());
 }
 
 TEST(GpuRuntimeContracts, PublicEntryPointsAreThreadSafe) {

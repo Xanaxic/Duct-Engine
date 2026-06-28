@@ -44,7 +44,7 @@ standards:
 | Budget tracking | `VulkanGpuAllocator` 记录 live allocation count、live bytes、按 domain 聚合的 live bytes、budget class 和非首选 heap placement 计数；当 `VK_EXT_memory_budget` 可用时通过 VMA 采样 heap budget/usage，缺失时返回显式 unsupported diagnostic，不伪造 zero budget。 |
 | Owner/reset contract | `VulkanGpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
 | Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
-| Upload staging | GPU Bridge v0 每次上传创建临时 staging buffer，同步 copy 后立即销毁。 |
+| Upload staging | `duct_gpu_runtime` 已拥有 RF-10.6 固定容量 staging ring 合同：alignment、in-flight bytes、retire records、ring-full retry diagnostics、direct-write last-use retired gate，以及 non-coherent flush/invalidate range 计算。旧 `GPUResourceBridge` helper 仍使用同步 RHI copy；backend-executed async copy queue 尚未闭合。 |
 
 ---
 
@@ -93,6 +93,9 @@ GPU resource CPU-side destroy 不得立即释放仍可能被 GPU 使用的 memor
 
 - 每个待释放 allocation 记录 retire fence/timeline value。
 - GPU retired 后，allocator 才能释放或复用 memory。
+- Staging ring chunk 复用同样必须等对应 `GpuRetirementToken` retired；ring full 默认返回包含
+  capacity、in-flight bytes、requested bytes 和 retry progress 的诊断，不允许 worker thread
+  等 GPU retirement，也不允许静默增长。
 - swapchain resize、texture reload、bindless slot recycle 都必须走相同退休规则。
 - `WaitIdle()` 可作为 shutdown 或少数 resize/debug 路径的强同步手段，不能作为常规资源生命周期策略。
 
