@@ -57,6 +57,15 @@ using duct::tests::rendering::CreateMockMaterialBindGroupLayout;
 using duct::tests::rendering::MockDevice;
 using duct::tests::scene::AddTransformDirty;
 
+struct MaterialUniformsForTest {
+    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    duct::math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
+    duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
+};
+
+static_assert(sizeof(MaterialUniformsForTest) == 48);
+static_assert(alignof(MaterialUniformsForTest) == 16);
+
 // ===========================================================================
 // Helper: create a triangle mesh with submeshes
 // ===========================================================================
@@ -104,6 +113,35 @@ using duct::tests::scene::AddTransformDirty;
     pixels[3] = static_cast<std::byte>(255);
     return duct::resource::TextureResource(1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm,
                                            std::move(pixels));
+}
+
+void ExpectLastMaterialUniforms(MockDevice& device, const duct::math::float4& baseColorFactor,
+                                const duct::math::float3& emissiveFactor, float normalScale,
+                                float metallicFactor, float roughnessFactor) {
+    const auto bindGroup = device.GetLastAllocatedBindGroup();
+    ASSERT_TRUE(bindGroup.IsValid());
+    const auto& writes = device.GetBindGroupWrites(bindGroup);
+    const duct::rhi::BindGroupWrite* uniformWrite = nullptr;
+    for (const auto& write : writes) {
+        if (write.binding == 0 && write.type == duct::rhi::BindingType::UniformBuffer) {
+            uniformWrite = &write;
+            break;
+        }
+    }
+    ASSERT_TRUE(uniformWrite != nullptr);
+
+    const auto& buffer = device.GetMockBuffer(uniformWrite->buffer.buffer);
+    ASSERT_EQ(buffer.storage.size(), sizeof(MaterialUniformsForTest));
+    MaterialUniformsForTest uniforms;
+    std::memcpy(&uniforms, buffer.storage.data(), sizeof(uniforms));
+
+    EXPECT_TRUE(uniforms.baseColorFactor == baseColorFactor);
+    EXPECT_EQ(uniforms.emissiveAndNormalScale.x, emissiveFactor.x);
+    EXPECT_EQ(uniforms.emissiveAndNormalScale.y, emissiveFactor.y);
+    EXPECT_EQ(uniforms.emissiveAndNormalScale.z, emissiveFactor.z);
+    EXPECT_EQ(uniforms.emissiveAndNormalScale.w, normalScale);
+    EXPECT_EQ(uniforms.metallicRoughnessPadding.x, metallicFactor);
+    EXPECT_EQ(uniforms.metallicRoughnessPadding.y, roughnessFactor);
 }
 
 void RegisterDefaultMaterial(duct::resource::ResourceRegistry& resources,
@@ -221,7 +259,6 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     EXPECT_EQ(metrics.culledEntityCount, 0U);
     EXPECT_EQ(metrics.skippedNullMeshCount, 0U);
     EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
-    EXPECT_EQ(metrics.migrationDrawCommandCount, 1U);
     EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
     EXPECT_EQ(metrics.hardGpuErrorCount, 0U);
     EXPECT_EQ(metrics.materialEntryCount, 1U);
@@ -462,7 +499,6 @@ TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
     EXPECT_EQ(std::string(result.GetMessage()), "MeshUpload: SubMesh 0 has zero index count");
 
     EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
-    EXPECT_TRUE(renderer.GetMigrationDrawCommands().empty());
 
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.visibleEntityCount, 1U);
@@ -473,10 +509,10 @@ TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
 }
 
 // ===========================================================================
-// Missing RenderViewData singleton produces zero draw commands, no crash
+// Missing RenderViewData singleton produces zero render items, no crash
 // ===========================================================================
 
-TEST(SceneRenderer, MissingRenderViewDataNoDrawCommands) {
+TEST(SceneRenderer, MissingRenderViewDataNoRenderItems) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -675,21 +711,11 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     EXPECT_TRUE(renderItems.size() == 1);
     EXPECT_EQ(renderItems[0].materialAssetId, materialAssetId);
 
-    const auto& migrationDrawCommands = renderer.GetMigrationDrawCommands();
-    EXPECT_TRUE(migrationDrawCommands.size() == 1);
-    EXPECT_TRUE(migrationDrawCommands[0].materialBindGroup.IsValid());
-    EXPECT_TRUE(
-        (migrationDrawCommands[0].baseColorFactor == duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}));
-    EXPECT_TRUE(migrationDrawCommands[0].metallicFactor == 0.2f);
-    EXPECT_TRUE(migrationDrawCommands[0].roughnessFactor == 0.8f);
-    EXPECT_TRUE(migrationDrawCommands[0].normalScale == 1.25f);
-    EXPECT_TRUE(migrationDrawCommands[0].emissiveFactor.x == 0.1f);
-    EXPECT_TRUE(migrationDrawCommands[0].emissiveFactor.y == 0.2f);
-    EXPECT_TRUE(migrationDrawCommands[0].emissiveFactor.z == 0.3f);
+    ExpectLastMaterialUniforms(device, duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f},
+                               duct::math::float3{0.1f, 0.2f, 0.3f}, 1.25f, 0.2f, 0.8f);
 
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
-    EXPECT_EQ(metrics.migrationDrawCommandCount, 1U);
     EXPECT_EQ(metrics.materialEntryCount, 1U);
     EXPECT_EQ(metrics.materialBindGroupCount, 1U);
 }
@@ -978,14 +1004,8 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
     EXPECT_TRUE(renderItems.size() == 1);
     EXPECT_EQ(renderItems[0].materialAssetId, materialAssetId);
 
-    const auto& migrationDrawCommands = renderer.GetMigrationDrawCommands();
-    EXPECT_TRUE(migrationDrawCommands.size() == 1);
-    EXPECT_TRUE(migrationDrawCommands[0].materialBindGroup.IsValid());
-    EXPECT_TRUE(
-        (migrationDrawCommands[0].baseColorFactor == duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}));
-    EXPECT_TRUE(migrationDrawCommands[0].metallicFactor == 0.4f);
-    EXPECT_TRUE(migrationDrawCommands[0].roughnessFactor == 0.6f);
-    EXPECT_TRUE(migrationDrawCommands[0].normalScale == 1.5f);
+    ExpectLastMaterialUniforms(device, duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f},
+                               duct::math::float3{0.2f, 0.1f, 0.0f}, 1.5f, 0.4f, 0.6f);
 
     RemoveTempDir(tempDir);
 }

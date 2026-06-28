@@ -1,6 +1,6 @@
 // Integration test: Real-content rendering E2E — import a downloaded glTF model
 // through the asset importer, round-trip it as .ductmesh via ResourceRegistry,
-// upload to a real Vulkan GPU, feed into SceneRenderer, verify draw commands,
+// upload to a real Vulkan GPU, feed into SceneRenderer, verify render items,
 // and present the imported model to the swapchain.
 //
 // This is the first test that runs real 3D content (not hand-built triangles)
@@ -38,7 +38,6 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
-#include "engine/rendering/scene_renderer/draw_command.h"
 #include "engine/rendering/scene_renderer/gpu_environment_cache.h"
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
@@ -679,6 +678,28 @@ struct SceneSwapchainRenderResources {
     std::uint32_t renderHeight = 0;
 };
 
+// float4x4 has alignas(16); containing struct padding is benign by design.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
+struct RealModelDrawPayload {
+    duct::rhi::BufferHandle vertexBuffer{};
+    duct::rhi::BufferHandle indexBuffer{};
+    duct::rhi::BindGroupHandle materialBindGroup{};
+    duct::math::float4x4 model = duct::math::float4x4::Identity();
+    std::uint32_t firstIndex = 0;
+    std::uint32_t indexCount = 0;
+    std::int32_t vertexOffset = 0;
+    std::uint32_t materialSlot = 0;
+    float metallicFactor = 0.0F;
+    float roughnessFactor = 0.5F;
+    float normalScale = 1.0F;
+};
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
 auto PrefixError(std::string_view step, const duct::Result<void>& result) -> duct::Result<void> {
     return duct::Result<void>::Err(result.GetError(),
                                    std::string(step) + ": " + std::string(result.GetMessage()));
@@ -688,6 +709,75 @@ template <typename T>
 auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::Result<void> {
     return duct::Result<void>::Err(result.GetError(),
                                    std::string(step) + ": " + std::string(result.GetMessage()));
+}
+
+auto BuildRealModelDrawPayloads(
+    const duct::scene_renderer::SceneRenderer& sceneRenderer,
+    duct::resource::ResourceRegistry& registry, duct::scene_renderer::GpuMeshCache& meshCache,
+    duct::scene_renderer::GpuMaterialCache& materialCache,
+    duct::resource::ResourceHandle<duct::resource::MaterialResource> materialHandle,
+    const duct::resource::MaterialResource& material,
+    const duct::scene_renderer::GpuTextureEntry& albedoTexture,
+    const duct::scene_renderer::GpuTextureEntry& normalTexture,
+    const duct::scene_renderer::GpuTextureEntry& metallicRoughnessTexture,
+    const duct::scene_renderer::GpuTextureEntry& emissiveTexture)
+    -> duct::Result<std::vector<RealModelDrawPayload>> {
+    const auto& renderItems = sceneRenderer.GetRenderItemBatch().GetItems();
+    std::vector<RealModelDrawPayload> drawPayloads;
+    drawPayloads.reserve(renderItems.size());
+
+    for (const auto& item : renderItems) {
+        if (item.kind != duct::scene_renderer::RenderItemKind::StaticMesh) {
+            return duct::Result<std::vector<RealModelDrawPayload>>::Err(
+                ErrorCode::InvalidData, "Real-model render item is not a static mesh");
+        }
+        if (item.resolvedMesh.IsNull() || item.resolvedMaterial.IsNull()) {
+            return duct::Result<std::vector<RealModelDrawPayload>>::Err(
+                ErrorCode::InvalidData, "Real-model render item has unresolved resources");
+        }
+        if (item.resolvedMaterial != materialHandle) {
+            return duct::Result<std::vector<RealModelDrawPayload>>::Err(
+                ErrorCode::InvalidData, "Real-model render item resolved an unexpected material");
+        }
+
+        auto meshResult = registry.Get<duct::resource::MeshResource>(item.resolvedMesh);
+        if (meshResult.IsErr()) {
+            return duct::Result<std::vector<RealModelDrawPayload>>::Err(
+                meshResult.GetError(), std::string(meshResult.GetMessage()));
+        }
+        auto meshUploadResult = meshCache.GetOrUpload(item.resolvedMesh, meshResult.Unwrap());
+        if (meshUploadResult.IsErr()) {
+            return duct::Result<std::vector<RealModelDrawPayload>>::Err(
+                meshUploadResult.GetError(), std::string(meshUploadResult.GetMessage()));
+        }
+
+        auto materialUploadResult =
+            materialCache.GetOrUpload(materialHandle, material, albedoTexture, normalTexture,
+                                      metallicRoughnessTexture, emissiveTexture);
+        if (materialUploadResult.IsErr()) {
+            return duct::Result<std::vector<RealModelDrawPayload>>::Err(
+                materialUploadResult.GetError(),
+                std::string(materialUploadResult.GetMessage()));
+        }
+
+        const auto& meshBuffers = meshUploadResult.Unwrap().get();
+        const auto& materialEntry = materialUploadResult.Unwrap().get();
+        drawPayloads.push_back(RealModelDrawPayload{
+            .vertexBuffer = meshBuffers.vertexBuffer,
+            .indexBuffer = meshBuffers.indexBuffer,
+            .materialBindGroup = materialEntry.bindGroup,
+            .model = item.worldFromLocal,
+            .firstIndex = item.firstIndex,
+            .indexCount = item.indexCount,
+            .vertexOffset = 0,
+            .materialSlot = item.materialSlot,
+            .metallicFactor = materialEntry.metallicFactor,
+            .roughnessFactor = materialEntry.roughnessFactor,
+            .normalScale = materialEntry.normalScale,
+        });
+    }
+
+    return duct::Result<std::vector<RealModelDrawPayload>>::Ok(std::move(drawPayloads));
 }
 
 [[nodiscard]] auto AbsDiffInt(int lhs, int rhs) noexcept -> int {
@@ -1561,6 +1651,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
                           duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
                           duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
                           duct::scene_renderer::SceneRenderer& sceneRenderer,
+                          std::span<const RealModelDrawPayload> drawPayloads,
                           SceneSwapchainRenderResources& resources,
                           const RealModelRenderTarget* requestedTarget = nullptr,
                           bool enableMaterialEnvironmentLighting = true,
@@ -1732,8 +1823,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return failInPass("SetPipeline(scene)", pipelineSet);
     }
 
-    const auto& drawCommands = sceneRenderer.GetMigrationDrawCommands();
-    for (const auto& draw : drawCommands) {
+    for (const auto& draw : drawPayloads) {
         auto vertexBufferSet = commandList->SetVertexBuffer(draw.vertexBuffer);
         if (vertexBufferSet.IsErr()) {
             return failInPass("SetVertexBuffer", vertexBufferSet);
@@ -1852,7 +1942,8 @@ auto RenderRealModelCaptureFrame(
     duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
     duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
     duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
-    duct::scene_renderer::SceneRenderer& sceneRenderer, SceneSwapchainRenderResources& resources,
+    duct::scene_renderer::SceneRenderer& sceneRenderer,
+    std::span<const RealModelDrawPayload> drawPayloads, SceneSwapchainRenderResources& resources,
     bool enableMaterialEnvironmentLighting,
     duct::rhi::BindGroupHandle materialBindGroupOverride = {})
     -> duct::Result<RealModelCaptureImage> {
@@ -1865,8 +1956,9 @@ auto RenderRealModelCaptureFrame(
     const auto captureTarget = MakeRealModelCaptureTarget(resources);
     auto renderResult =
         RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem, renderLightingSystem,
-                             renderEnvironmentSystem, sceneRenderer, resources, &captureTarget,
-                             enableMaterialEnvironmentLighting, materialBindGroupOverride);
+                             renderEnvironmentSystem, sceneRenderer, drawPayloads, resources,
+                             &captureTarget, enableMaterialEnvironmentLighting,
+                             materialBindGroupOverride);
     if (renderResult.IsErr()) {
         return duct::Result<RealModelCaptureImage>::Err(renderResult.GetError(),
                                                         std::string(renderResult.GetMessage()));
@@ -1882,6 +1974,7 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
                            duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
                            duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
                            duct::scene_renderer::SceneRenderer& sceneRenderer,
+                           std::span<const RealModelDrawPayload> drawPayloads,
                            SceneSwapchainRenderResources& resources) -> duct::Result<void> {
     const int targetFrames = ReadEnvInt("DUCT_REAL_MODEL_RENDER_FRAMES", 3, 1, 60000);
     const int holdMs = ReadEnvInt("DUCT_REAL_MODEL_HOLD_MS", 0, 0, 600000);
@@ -1903,7 +1996,7 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
 
         auto frameResult = RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem,
                                                 renderLightingSystem, renderEnvironmentSystem,
-                                                sceneRenderer, resources);
+                                                sceneRenderer, drawPayloads, resources);
         if (frameResult.IsErr()) {
             return frameResult;
         }
@@ -1928,7 +2021,7 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
 
         auto frameResult = RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem,
                                                 renderLightingSystem, renderEnvironmentSystem,
-                                                sceneRenderer, resources);
+                                                sceneRenderer, drawPayloads, resources);
         if (frameResult.IsErr()) {
             return frameResult;
         }
@@ -2438,8 +2531,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto materialLoad = LoadRegisteredAsset<duct::resource::MaterialResource>(
         assetRegistry, registry, materialInfo->assetId);
     ASSERT_TRUE(materialLoad.IsOk()) << materialLoad.GetMessage();
-    auto materialGet =
-        registry.Get<duct::resource::MaterialResource>(std::move(materialLoad).Unwrap());
+    auto materialHandle = std::move(materialLoad).Unwrap();
+    auto materialGet = registry.Get<duct::resource::MaterialResource>(materialHandle);
     ASSERT_TRUE(materialGet.IsOk()) << materialGet.GetMessage();
     const auto& loadedMaterial = materialGet.Unwrap().get();
     EXPECT_TRUE(loadedMaterial.GetAlbedoMap().assetId == albedoInfo->assetId);
@@ -2577,41 +2670,21 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto updateResult = sceneRenderer.OnUpdate();
     EXPECT_TRUE(updateResult.IsOk());
 
-    // 5. Verify draw commands: one per submesh of a real model, all valid.
-    const auto& drawCommands = sceneRenderer.GetMigrationDrawCommands();
-    EXPECT_FALSE(drawCommands.empty());
-    EXPECT_EQ(drawCommands.size(), loadedMesh.GetSubMeshes().size());
-    EXPECT_EQ(materialCache.GetResidentCount(), 1u);
-    EXPECT_GT(materialCache.GetResidentBytes(), 0u);
-    EXPECT_EQ(textureCache.GetResidentCount(), 5u);
-    EXPECT_GT(textureCache.GetResidentBytes(), 0u);
+    // 5. Verify scene extraction: one render item per submesh of a real model.
+    const auto& renderItems = sceneRenderer.GetRenderItemBatch().GetItems();
+    EXPECT_FALSE(renderItems.empty());
+    EXPECT_EQ(renderItems.size(), loadedMesh.GetSubMeshes().size());
 
-    std::uint32_t drawnIndices = 0;
-    for (const auto& cmd : drawCommands) {
-        EXPECT_TRUE(cmd.vertexBuffer.IsValid());
-        EXPECT_TRUE(cmd.indexBuffer.IsValid());
-        EXPECT_TRUE(cmd.materialBindGroup.IsValid());
-        EXPECT_GT(cmd.indexCount, 0u);
-        EXPECT_EQ(cmd.indexCount % 3u, 0u);
-        EXPECT_FLOAT_EQ(cmd.metallicFactor, loadedMaterial.GetMetallicFactor());
-        EXPECT_FLOAT_EQ(cmd.roughnessFactor, loadedMaterial.GetRoughnessFactor());
-        EXPECT_FLOAT_EQ(cmd.normalScale, loadedMaterial.GetNormalScale());
-        drawnIndices += cmd.indexCount;
+    std::uint32_t extractedIndices = 0;
+    for (const auto& item : renderItems) {
+        EXPECT_TRUE(!item.resolvedMesh.IsNull());
+        EXPECT_TRUE(!item.resolvedMaterial.IsNull());
+        EXPECT_TRUE(item.resolvedMaterial == materialHandle);
+        EXPECT_GT(item.indexCount, 0u);
+        EXPECT_EQ(item.indexCount % 3u, 0u);
+        extractedIndices += item.indexCount;
     }
-    // All loaded indices are accounted for across the generated commands.
-    EXPECT_EQ(drawnIndices, importedIndices);
-
-    // 6. Metrics agree with the draw output and report no hard errors.
-    const auto& metrics = sceneRenderer.GetFrameMetrics();
-    EXPECT_TRUE(metrics.hasActiveCamera);
-    EXPECT_EQ(metrics.generatedDrawCommandCount, drawCommands.size());
-    EXPECT_EQ(metrics.visibleEntityCount, 1u);
-    EXPECT_EQ(metrics.culledEntityCount, 0u);
-    EXPECT_EQ(metrics.fallbackTextureUseCount, 0u);
-    EXPECT_EQ(metrics.hardResourceErrorCount, 0u);
-    EXPECT_EQ(metrics.hardGpuErrorCount, 0u);
-    EXPECT_GE(metrics.materialEntryCount, 1u);
-    EXPECT_GT(metrics.materialResidentBytes, 0u);
+    EXPECT_EQ(extractedIndices, importedIndices);
 
     auto uploadTextureEntry = [&](const duct::core::AssetId& assetId, std::string_view label)
         -> duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>> {
@@ -2650,6 +2723,44 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto emissiveGpuResult = uploadTextureEntry(emissiveInfo->assetId, "emissive");
     ASSERT_TRUE(emissiveGpuResult.IsOk()) << emissiveGpuResult.GetMessage();
 
+    auto drawPayloadResult = BuildRealModelDrawPayloads(
+        sceneRenderer, registry, meshCache, materialCache, materialHandle, loadedMaterial,
+        albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
+        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get());
+    ASSERT_TRUE(drawPayloadResult.IsOk()) << drawPayloadResult.GetMessage();
+    auto drawPayloads = std::move(drawPayloadResult).Unwrap();
+    EXPECT_EQ(drawPayloads.size(), loadedMesh.GetSubMeshes().size());
+    EXPECT_EQ(materialCache.GetResidentCount(), 1u);
+    EXPECT_GT(materialCache.GetResidentBytes(), 0u);
+    EXPECT_EQ(textureCache.GetResidentCount(), 5u);
+    EXPECT_GT(textureCache.GetResidentBytes(), 0u);
+
+    std::uint32_t drawnIndices = 0;
+    for (const auto& cmd : drawPayloads) {
+        EXPECT_TRUE(cmd.vertexBuffer.IsValid());
+        EXPECT_TRUE(cmd.indexBuffer.IsValid());
+        EXPECT_TRUE(cmd.materialBindGroup.IsValid());
+        EXPECT_GT(cmd.indexCount, 0u);
+        EXPECT_EQ(cmd.indexCount % 3u, 0u);
+        EXPECT_FLOAT_EQ(cmd.metallicFactor, loadedMaterial.GetMetallicFactor());
+        EXPECT_FLOAT_EQ(cmd.roughnessFactor, loadedMaterial.GetRoughnessFactor());
+        EXPECT_FLOAT_EQ(cmd.normalScale, loadedMaterial.GetNormalScale());
+        drawnIndices += cmd.indexCount;
+    }
+    EXPECT_EQ(drawnIndices, importedIndices);
+
+    // 6. Metrics agree with scene extraction and report no hard errors.
+    const auto& metrics = sceneRenderer.GetFrameMetrics();
+    EXPECT_TRUE(metrics.hasActiveCamera);
+    EXPECT_EQ(metrics.generatedRenderItemCount, drawPayloads.size());
+    EXPECT_EQ(metrics.visibleEntityCount, 1u);
+    EXPECT_EQ(metrics.culledEntityCount, 0u);
+    EXPECT_EQ(metrics.fallbackTextureUseCount, 0u);
+    EXPECT_EQ(metrics.hardResourceErrorCount, 0u);
+    EXPECT_EQ(metrics.hardGpuErrorCount, 0u);
+    EXPECT_GE(metrics.materialEntryCount, 1u);
+    EXPECT_GT(metrics.materialResidentBytes, 0u);
+
     auto lowRoughnessOverrideResult = CreateRealModelMaterialOverride(
         device, bridge, renderResources.materialBindGroupLayout, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
@@ -2668,22 +2779,24 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto environmentCaptureResult =
         RenderRealModelCaptureFrame(device, world, camSys, renderCamSys, renderLightingSys,
-                                    renderEnvironmentSys, sceneRenderer, renderResources, true);
+                                    renderEnvironmentSys, sceneRenderer, drawPayloads,
+                                    renderResources, true);
     ASSERT_TRUE(environmentCaptureResult.IsOk()) << environmentCaptureResult.GetMessage();
 
     auto directOnlyCaptureResult =
         RenderRealModelCaptureFrame(device, world, camSys, renderCamSys, renderLightingSys,
-                                    renderEnvironmentSys, sceneRenderer, renderResources, false);
+                                    renderEnvironmentSys, sceneRenderer, drawPayloads,
+                                    renderResources, false);
     ASSERT_TRUE(directOnlyCaptureResult.IsOk()) << directOnlyCaptureResult.GetMessage();
 
     auto lowRoughnessCaptureResult = RenderRealModelCaptureFrame(
         device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
-        renderResources, true, lowRoughnessOverride.bindGroup);
+        drawPayloads, renderResources, true, lowRoughnessOverride.bindGroup);
     ASSERT_TRUE(lowRoughnessCaptureResult.IsOk()) << lowRoughnessCaptureResult.GetMessage();
 
     auto highRoughnessCaptureResult = RenderRealModelCaptureFrame(
         device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
-        renderResources, true, highRoughnessOverride.bindGroup);
+        drawPayloads, renderResources, true, highRoughnessOverride.bindGroup);
     ASSERT_TRUE(highRoughnessCaptureResult.IsOk()) << highRoughnessCaptureResult.GetMessage();
 
     auto environmentGoldenResult = ValidateRealModelEnvironmentGolden(
@@ -2693,7 +2806,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto presentResult =
         RenderRealModelFrames(platform, device, world, camSys, renderCamSys, renderLightingSys,
-                              renderEnvironmentSys, sceneRenderer, renderResources);
+                              renderEnvironmentSys, sceneRenderer, drawPayloads, renderResources);
     ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
 
     device.WaitIdle();
@@ -2704,9 +2817,9 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     meshCache.DestroyAll();
     renderResources.Destroy();
     if (!::testing::Test::HasFailure()) {
-        std::printf("[PASS] Rendered and presented imported model (%zu draw command(s), %u "
+        std::printf("[PASS] Rendered and presented imported model (%zu draw payload(s), %u "
                     "indices)\n",
-                    drawCommands.size(), drawnIndices);
+                    drawPayloads.size(), drawnIndices);
     }
 #endif
 }

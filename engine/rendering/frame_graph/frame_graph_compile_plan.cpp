@@ -2,6 +2,7 @@
 
 #include "engine/rendering/frame_graph/frame_graph.h"
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -258,24 +259,31 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FindResource(FrameGraphCompilePlan& plan, ResourceHandle handle)
-    -> FrameGraphResourceRecord* {
-    for (auto& resource : plan.resources) {
-        if (resource.handle == handle) {
-            return &resource;
-        }
-    }
-    return nullptr;
-}
-
-[[nodiscard]] auto FindResource(const FrameGraphCompilePlan& plan, ResourceHandle handle)
-    -> const FrameGraphResourceRecord* {
+void RebuildResourceIndex(FrameGraphCompilePlan& plan) {
+    plan.resourceIndexByHandle.clear();
+    ResourceHandle maxHandle = 0;
+    bool hasResource = false;
     for (const auto& resource : plan.resources) {
-        if (resource.handle == handle) {
-            return &resource;
+        if (resource.handle == kInvalidResourceHandle) {
+            continue;
+        }
+        maxHandle = hasResource ? (std::max)(maxHandle, resource.handle) : resource.handle;
+        hasResource = true;
+    }
+    if (!hasResource) {
+        return;
+    }
+
+    plan.resourceIndexByHandle.assign(static_cast<std::size_t>(maxHandle) + 1U,
+                                      kInvalidResourceIndex);
+    for (std::size_t index = 0; index < plan.resources.size(); ++index) {
+        const auto handle = plan.resources[index].handle;
+        if (handle != kInvalidResourceHandle &&
+            static_cast<std::size_t>(handle) < plan.resourceIndexByHandle.size()) {
+            plan.resourceIndexByHandle[static_cast<std::size_t>(handle)] =
+                static_cast<std::uint32_t>(index);
         }
     }
-    return nullptr;
 }
 
 [[nodiscard]] auto IsImportedResource(const FrameGraphResourceRecord& resource) noexcept -> bool {
@@ -303,7 +311,7 @@ namespace {
 }
 
 void NoteReader(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_t passIndex) {
-    if (auto* resource = FindResource(plan, handle)) {
+    if (auto* resource = FindResourceRecord(plan, handle)) {
         resource->lastReaderPassIndex = passIndex;
         if (resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
             resource->lifetimeInterval.firstUsePassIndex = passIndex;
@@ -313,7 +321,7 @@ void NoteReader(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_
 }
 
 void NoteWriter(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_t passIndex) {
-    if (auto* resource = FindResource(plan, handle)) {
+    if (auto* resource = FindResourceRecord(plan, handle)) {
         if (resource->firstWriterPassIndex == kInvalidPassIndex) {
             resource->firstWriterPassIndex = passIndex;
         }
@@ -402,7 +410,7 @@ void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
         if (!IsWriteUse(use.kind)) {
             continue;
         }
-        const auto* resource = FindResource(plan, use.resource);
+        const auto* resource = FindResourceRecord(plan, use.resource);
         if (resource != nullptr && IsImportedResource(*resource) &&
             resource->outputKind != FrameOutputKind::None) {
             return true;
@@ -417,7 +425,7 @@ void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
         if (!IsWriteUse(use.kind)) {
             continue;
         }
-        const auto* resource = FindResource(plan, use.resource);
+        const auto* resource = FindResourceRecord(plan, use.resource);
         if (resource != nullptr && (resource->outputKind == FrameOutputKind::Swapchain ||
                                     resource->outputPolicy == FrameOutputPolicy::DirectPresent)) {
             return true;
@@ -512,7 +520,7 @@ void AnalyzePassCulling(FrameGraphCompilePlan& plan) {
     std::unordered_set<ResourceHandle> written;
     for (const auto& pass : plan.passes) {
         for (const auto& use : pass.uses) {
-            const auto* resource = FindResource(plan, use.resource);
+            const auto* resource = FindResourceRecord(plan, use.resource);
             if (resource == nullptr) {
                 continue;
             }
@@ -663,7 +671,7 @@ void AnalyzeAliasPlan(FrameGraphCompilePlan& plan) {
         for (const auto& use : pass.uses) {
             if (use.kind == FrameGraphUseKind::AccelerationStructureBuild ||
                 use.kind == FrameGraphUseKind::AccelerationStructureUpdate) {
-                const auto* accelerationStructure = FindResource(plan, use.resource);
+                const auto* accelerationStructure = FindResourceRecord(plan, use.resource);
                 if (accelerationStructure == nullptr ||
                     accelerationStructure->kind != FrameGraphResourceKind::AccelerationStructure) {
                     return Result<void>::Err(
@@ -671,7 +679,7 @@ void AnalyzeAliasPlan(FrameGraphCompilePlan& plan) {
                         "FrameGraph::Compile: acceleration structure pass '" + pass.name +
                             "' must target an acceleration-structure resource");
                 }
-                auto* scratch = FindResource(plan, use.scratch);
+                auto* scratch = FindResourceRecord(plan, use.scratch);
                 if (scratch == nullptr || !IsScratchResource(*scratch)) {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "FrameGraph::Compile: acceleration structure pass '" +
@@ -686,7 +694,7 @@ void AnalyzeAliasPlan(FrameGraphCompilePlan& plan) {
                 };
             }
             if (use.kind == FrameGraphUseKind::AccelerationStructureRead) {
-                const auto* accelerationStructure = FindResource(plan, use.resource);
+                const auto* accelerationStructure = FindResourceRecord(plan, use.resource);
                 if (accelerationStructure == nullptr ||
                     accelerationStructure->kind != FrameGraphResourceKind::AccelerationStructure) {
                     return Result<void>::Err(ErrorCode::InvalidData,
@@ -706,6 +714,34 @@ void AnalyzeAliasPlan(FrameGraphCompilePlan& plan) {
 }
 
 } // namespace
+
+auto FindResourceRecord(FrameGraphCompilePlan& plan, ResourceHandle resource)
+    -> FrameGraphResourceRecord* {
+    if (resource == kInvalidResourceHandle ||
+        static_cast<std::size_t>(resource) >= plan.resourceIndexByHandle.size()) {
+        return nullptr;
+    }
+    const auto index = plan.resourceIndexByHandle[static_cast<std::size_t>(resource)];
+    if (index == kInvalidResourceIndex ||
+        static_cast<std::size_t>(index) >= plan.resources.size()) {
+        return nullptr;
+    }
+    return &plan.resources[static_cast<std::size_t>(index)];
+}
+
+auto FindResourceRecord(const FrameGraphCompilePlan& plan, ResourceHandle resource)
+    -> const FrameGraphResourceRecord* {
+    if (resource == kInvalidResourceHandle ||
+        static_cast<std::size_t>(resource) >= plan.resourceIndexByHandle.size()) {
+        return nullptr;
+    }
+    const auto index = plan.resourceIndexByHandle[static_cast<std::size_t>(resource)];
+    if (index == kInvalidResourceIndex ||
+        static_cast<std::size_t>(index) >= plan.resources.size()) {
+        return nullptr;
+    }
+    return &plan.resources[static_cast<std::size_t>(index)];
+}
 
 auto ToFrameResourceState(rhi::ResourceState state) noexcept -> FrameResourceState {
     switch (state) {
@@ -952,6 +988,7 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             .historyLastProducedExtentSerial = resource.historyDesc.lastProducedExtentSerial,
         });
     }
+    RebuildResourceIndex(plan);
 
     std::unordered_set<std::string> passNames;
     const auto& declarations = builder.GetDeclarations();

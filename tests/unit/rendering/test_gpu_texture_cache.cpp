@@ -17,6 +17,7 @@
 #include <cstring>
 #include <gtest/gtest.h>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -85,6 +86,26 @@ TEST(GpuTextureCache, UploadValidTexture) {
     EXPECT_TRUE(cache.GetEntryCount() == 1);
     EXPECT_TRUE(cache.GetResidentCount() == 1);
     EXPECT_TRUE(cache.GetResidentBytes() == TextureResidentBytes(tex));
+}
+
+TEST(GpuTextureCache, MockTextureCreateDoesNotPersistBorrowedDebugNamePointer) {
+    MockDevice device;
+
+    duct::rhi::TextureDesc desc;
+    desc.width = 1;
+    desc.height = 1;
+    desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    desc.usage = duct::rhi::TextureUsage::Sampled;
+
+    std::string debugName = "temporary_texture_debug_name";
+    desc.debugName = debugName.c_str();
+    auto result = device.CreateTexture(desc);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto handle = result.Unwrap();
+
+    debugName.assign("mutated_after_create");
+    EXPECT_TRUE(device.GetTextureDesc(handle).debugName == nullptr);
+    EXPECT_TRUE(device.GetTextureDebugName(handle) == "temporary_texture_debug_name");
 }
 
 // ===========================================================================

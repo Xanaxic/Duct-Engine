@@ -35,6 +35,7 @@ struct MockBuffer {
 
 struct MockTexture {
     duct::rhi::TextureDesc desc{};
+    std::string debugName{};
     std::vector<std::byte> storage{};
     bool destroyed = false;
     std::uint32_t destroyCount = 0;
@@ -591,7 +592,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (index >= textures_.size()) {
             textures_.resize(index + 1);
         }
-        textures_[index] = MockTexture{desc, {}, false};
+        duct::rhi::TextureDesc storedDesc = desc;
+        storedDesc.debugName = nullptr;
+        MockTexture texture;
+        texture.desc = storedDesc;
+        texture.debugName = desc.debugName ? desc.debugName : "";
+        textures_[index] = std::move(texture);
         return duct::Result<duct::rhi::TextureHandle>::Ok(duct::rhi::TextureHandle(index, 1));
     }
 
@@ -854,6 +860,13 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return index < bindGroups_.size() && bindGroups_[index].freed;
     }
 
+    [[nodiscard]] auto GetLastAllocatedBindGroup() const -> duct::rhi::BindGroupHandle {
+        if (nextBindGroupIndex_ <= 1U) {
+            return {};
+        }
+        return duct::rhi::BindGroupHandle(nextBindGroupIndex_ - 1U, 1);
+    }
+
     [[nodiscard]] auto GetBindGroupWrites(duct::rhi::BindGroupHandle set) const
         -> const std::vector<duct::rhi::BindGroupWrite>& {
         assert(set.IsValid());
@@ -867,6 +880,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto GetTextureDestroyCount(std::uint32_t index) const -> std::uint32_t {
         return index < textures_.size() ? textures_[index].destroyCount : 0U;
+    }
+
+    [[nodiscard]] auto GetTextureDesc(duct::rhi::TextureHandle handle) const
+        -> const duct::rhi::TextureDesc& {
+        assert(handle.IsValid());
+        assert(handle.index < textures_.size());
+        return textures_[handle.index].desc;
+    }
+
+    [[nodiscard]] auto GetTextureDebugName(duct::rhi::TextureHandle handle) const
+        -> const std::string& {
+        assert(handle.IsValid());
+        assert(handle.index < textures_.size());
+        return textures_[handle.index].debugName;
     }
 
     [[nodiscard]] auto GetSamplerDestroyed(std::uint32_t index) const -> bool {

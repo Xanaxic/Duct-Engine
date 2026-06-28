@@ -20,6 +20,7 @@ add_library(duct_resource STATIC
     resource_registry.h
     resource_registry.cpp
     resource_traits.h
+    resource_types/resource_binary_io.h
     resource_types/material_resource.h
     resource_types/material_resource.cpp
     resource_types/environment_resource.h
@@ -79,6 +80,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     resource_registry.h
     resource_registry.cpp
     resource_traits.h
+    resource_types/resource_binary_io.h
     resource_types/material_resource.h
     resource_types/material_resource.cpp
     resource_types/environment_resource.h

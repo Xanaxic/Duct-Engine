@@ -26,7 +26,6 @@ add_library(duct_scene_renderer STATIC
     render_item_batch.cpp
     scene_frame_uniforms.h
     scene_frame_uniforms.cpp
-    draw_command.h
     loaded_mesh_resolver.h
     loaded_resource_policy.h
     culling_types.h
@@ -86,7 +85,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_item_batch.cpp
     scene_frame_uniforms.h
     scene_frame_uniforms.cpp
-    draw_command.h
     loaded_mesh_resolver.h
     loaded_resource_policy.h
     culling_types.h

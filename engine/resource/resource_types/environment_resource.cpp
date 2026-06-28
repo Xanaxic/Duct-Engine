@@ -1,11 +1,11 @@
 #include "engine/resource/resource_types/environment_resource.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/resource/resource_types/resource_binary_io.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <optional>
 #include <string>
@@ -13,26 +13,13 @@
 
 namespace {
 
-static_assert(std::endian::native == std::endian::little,
-              "ductenv v1 requires little-endian platform");
+using duct::resource::detail::ReadU32LE;
+using duct::resource::detail::WriteU32LE;
 
 constexpr std::uint32_t kMagicDENV = 0x564E4544; // "DENV" in little-endian
 constexpr std::uint32_t kVersionV1 = 1;
 constexpr std::size_t kHeaderSize = 52;
 constexpr std::size_t kRgba16fBytesPerTexel = 8;
-
-void WriteU32LE(std::vector<std::byte>& out, std::uint32_t value) {
-    out.push_back(static_cast<std::byte>(value & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 8U) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 16U) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
-}
-
-[[nodiscard]] auto ReadU32LE(const std::byte* data) noexcept -> std::uint32_t {
-    return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8U) |
-           (static_cast<std::uint32_t>(data[2]) << 16U) |
-           (static_cast<std::uint32_t>(data[3]) << 24U);
-}
 
 [[nodiscard]] auto CheckedMul(std::size_t lhs, std::size_t rhs) noexcept
     -> std::optional<std::size_t> {

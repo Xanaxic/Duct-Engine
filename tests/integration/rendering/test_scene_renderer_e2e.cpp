@@ -1,5 +1,5 @@
 // Integration test: Scene Renderer E2E — load .ductmesh from VFS through ResourceRegistry,
-// upload to GPU, feed into SceneRenderer, verify draw commands.
+// upload to GPU, feed into SceneRenderer, verify render items.
 //
 // Requires a Vulkan-capable GPU and a display. Skips gracefully if none is available.
 //
@@ -25,7 +25,6 @@
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/scene_renderer/draw_command.h"
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
@@ -384,15 +383,15 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     auto updateResult = sceneRenderer.OnUpdate();
     EXPECT_TRUE(updateResult.IsOk());
 
-    // Verify draw commands.
-    const auto& drawCommands = sceneRenderer.GetMigrationDrawCommands();
-    EXPECT_TRUE(!drawCommands.empty());
+    // Verify scene extraction output.
+    const auto& renderItems = sceneRenderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(!renderItems.empty());
 
-    for (const auto& cmd : drawCommands) {
-        EXPECT_TRUE(cmd.vertexBuffer.IsValid());
-        EXPECT_TRUE(cmd.indexBuffer.IsValid());
-        EXPECT_TRUE(cmd.indexCount > 0);
-        EXPECT_TRUE(cmd.indexCount % 3 == 0);
+    for (const auto& item : renderItems) {
+        EXPECT_TRUE(!item.resolvedMesh.IsNull());
+        EXPECT_TRUE(!item.resolvedMaterial.IsNull());
+        EXPECT_TRUE(item.indexCount > 0);
+        EXPECT_TRUE(item.indexCount % 3 == 0);
     }
 
     materialCache.DestroyAll();
@@ -400,15 +399,15 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     meshCache.DestroyAll();
     device.DestroyBindGroupLayout(materialLayout);
 
-    std::printf("[PASS] C2: SceneRendererFromLoadedMesh (%zu draw command(s))\n",
-                drawCommands.size());
+    std::printf("[PASS] C2: SceneRendererFromLoadedMesh (%zu render item(s))\n",
+                renderItems.size());
 }
 
-// ── Test C3: DrawCommandMaterialSlot ───────────────────────────────
+// ── Test C3: RenderItemMaterialSlot ────────────────────────────────
 
-void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
-                                 duct::gpu::GPUResourceBridge& bridge) {
-    std::printf("[TEST] C3: DrawCommandMaterialSlot\n");
+void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
+                                duct::gpu::GPUResourceBridge& bridge) {
+    std::printf("[TEST] C3: RenderItemMaterialSlot\n");
 
     auto mesh = MakeTwoSubMeshMesh();
     LoadedMesh loaded(mesh, "c3_mesh.ductmesh");
@@ -531,22 +530,22 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     auto updateResult = sceneRenderer.OnUpdate();
     EXPECT_TRUE(updateResult.IsOk());
 
-    // Verify draw commands.
-    const auto& drawCommands = sceneRenderer.GetMigrationDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 2);
+    // Verify render items.
+    const auto& renderItems = sceneRenderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 2);
 
-    // First draw command should have materialSlot 0.
-    EXPECT_TRUE(drawCommands[0].materialSlot == 0);
+    // First render item should have materialSlot 0.
+    EXPECT_TRUE(renderItems[0].materialSlot == 0);
 
-    // Second draw command should have materialSlot 1.
-    EXPECT_TRUE(drawCommands[1].materialSlot == 1);
+    // Second render item should have materialSlot 1.
+    EXPECT_TRUE(renderItems[1].materialSlot == 1);
 
-    // Both draw commands should have valid buffer handles.
-    for (const auto& cmd : drawCommands) {
-        EXPECT_TRUE(cmd.vertexBuffer.IsValid());
-        EXPECT_TRUE(cmd.indexBuffer.IsValid());
-        EXPECT_TRUE(cmd.indexCount > 0);
-        EXPECT_TRUE(cmd.indexCount % 3 == 0);
+    // Both render items should resolve scene resources and indexed geometry.
+    for (const auto& item : renderItems) {
+        EXPECT_TRUE(!item.resolvedMesh.IsNull());
+        EXPECT_TRUE(!item.resolvedMaterial.IsNull());
+        EXPECT_TRUE(item.indexCount > 0);
+        EXPECT_TRUE(item.indexCount % 3 == 0);
     }
 
     materialCache.DestroyAll();
@@ -554,7 +553,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     meshCache.DestroyAll();
     device.DestroyBindGroupLayout(materialLayout);
 
-    std::printf("[PASS] C3: DrawCommandMaterialSlot (%zu draw commands)\n", drawCommands.size());
+    std::printf("[PASS] C3: RenderItemMaterialSlot (%zu render item(s))\n", renderItems.size());
 }
 
 } // namespace
@@ -597,7 +596,7 @@ auto RunSceneRendererE2EIntegration() -> int {
     // ── Run tests ───────────────────────────────────────────────────
     TestUploadFromLoadedMesh(device, bridge);
     TestSceneRendererFromLoadedMesh(device, bridge);
-    TestDrawCommandMaterialSlot(device, bridge);
+    TestRenderItemMaterialSlot(device, bridge);
 
     if (::testing::Test::HasFailure()) {
         std::printf("[FAIL] Scene renderer E2E helper reported a test failure.\n");

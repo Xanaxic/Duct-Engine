@@ -285,7 +285,8 @@ void TestAssetToFrameCpuE2E() {
 
     auto loadedMaterial = resources.Get<MaterialResource>(loaded.material);
     ASSERT_TRUE(loadedMaterial.IsOk());
-    EXPECT_TRUE(loadedMaterial.Unwrap().get().GetAlbedoMap().assetId == textureId);
+    const auto& loadedMaterialResource = loadedMaterial.Unwrap().get();
+    EXPECT_TRUE(loadedMaterialResource.GetAlbedoMap().assetId == textureId);
 
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
@@ -333,12 +334,14 @@ void TestAssetToFrameCpuE2E() {
 
     auto renderResult = renderer.OnUpdate();
     EXPECT_TRUE(renderResult.IsOk());
-    const auto& drawCommands = renderer.GetMigrationDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 1);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 1);
     auto loadedMesh = resources.Get<MeshResource>(loaded.mesh);
     ASSERT_TRUE(loadedMesh.IsOk());
-    EXPECT_TRUE(drawCommands[0].indexCount == loadedMesh.Unwrap().get().GetIndexCount());
-    EXPECT_TRUE((drawCommands[0].baseColorFactor == expectedBaseColor));
+    EXPECT_TRUE(renderItems[0].indexCount == loadedMesh.Unwrap().get().GetIndexCount());
+    EXPECT_TRUE(renderItems[0].materialAssetId == materialId);
+    EXPECT_TRUE(renderItems[0].resolvedMaterial == loaded.material);
+    EXPECT_TRUE((loadedMaterialResource.GetAlbedoFactor() == expectedBaseColor));
 
     camera.active = false;
     computeTransforms.OnUpdate();
@@ -349,7 +352,7 @@ void TestAssetToFrameCpuE2E() {
     renderCameraSystem.OnUpdate();
     auto noCameraRenderResult = renderer.OnUpdate();
     EXPECT_TRUE(noCameraRenderResult.IsOk());
-    EXPECT_TRUE(renderer.GetMigrationDrawCommands().empty());
+    EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
 
     auto remountResult = duct::resource::MountAssetManifest(
         manifest, assets, duct::resource::ManifestMountDesc{.virtualRoot = "/asset_to_frame"});

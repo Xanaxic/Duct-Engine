@@ -312,6 +312,7 @@ struct VulkanDevice::Impl {
         VulkanTexture texture;
         std::uint32_t generation = 0;
         TextureDesc desc;
+        std::string debugName;
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
         bool inUse = false;
         bool retiring = false;
@@ -531,6 +532,7 @@ struct VulkanDevice::Impl {
 
         entry.texture = VulkanTexture{};
         entry.desc = TextureDesc{};
+        entry.debugName.clear();
         entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
         entry.inUse = false;
         entry.retiring = false;
@@ -2631,6 +2633,9 @@ auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandl
     }
 
     auto texture = std::move(textureResult).Unwrap();
+    TextureDesc storedDesc = desc;
+    storedDesc.debugName = nullptr;
+    const std::string debugName = desc.debugName ? desc.debugName : "";
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
@@ -2640,15 +2645,22 @@ auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandl
         impl_->freeTextureIndices_.pop_back();
         generation = ++impl_->textures_[index].generation;
         impl_->textures_[index].texture = std::move(texture);
-        impl_->textures_[index].desc = desc;
+        impl_->textures_[index].desc = storedDesc;
+        impl_->textures_[index].debugName = debugName;
         impl_->textures_[index].layout = VK_IMAGE_LAYOUT_UNDEFINED;
         impl_->textures_[index].inUse = true;
         impl_->textures_[index].retiring = false;
     } else {
         index = static_cast<std::uint32_t>(impl_->textures_.size());
         generation = 0;
-        impl_->textures_.push_back(
-            {std::move(texture), generation, desc, VK_IMAGE_LAYOUT_UNDEFINED, true, false});
+        Impl::TextureEntry entry;
+        entry.texture = std::move(texture);
+        entry.generation = generation;
+        entry.desc = storedDesc;
+        entry.debugName = debugName;
+        entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        entry.inUse = true;
+        impl_->textures_.push_back(std::move(entry));
     }
 
     return Result<TextureHandle>::Ok(TextureHandle(index, generation));

@@ -1,32 +1,13 @@
 #include "engine/rendering/shader_system/shader_types.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/hash/fnv1a.h"
 
 #include <algorithm>
 
 namespace duct::shader {
 
 namespace {
-
-constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
-constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
-
-[[nodiscard]] auto HashAppend(std::uint64_t hash, std::uint64_t value) noexcept -> std::uint64_t {
-    for (std::uint32_t shift = 0; shift < 64; shift += 8) {
-        hash ^= (value >> shift) & 0xffU;
-        hash *= kFnvPrime;
-    }
-    return hash;
-}
-
-[[nodiscard]] auto HashAppendString(std::uint64_t hash, const std::string& value) noexcept
-    -> std::uint64_t {
-    for (const char c : value) {
-        hash ^= static_cast<unsigned char>(c);
-        hash *= kFnvPrime;
-    }
-    return HashAppend(hash, value.size());
-}
 
 [[nodiscard]] auto IsRayTracingStage(RayTracingStageKind stage,
                                      RayTracingStageKind expected) noexcept -> bool {
@@ -75,59 +56,54 @@ auto ToRhiShaderStageMask(ShaderStage stage) noexcept -> rhi::ShaderStageMask {
 }
 
 auto HashBytes(std::span<const std::byte> bytes) noexcept -> std::uint64_t {
-    std::uint64_t hash = kFnvOffsetBasis;
-    for (const std::byte byte : bytes) {
-        hash ^= static_cast<std::uint8_t>(byte);
-        hash *= kFnvPrime;
-    }
-    return hash;
+    return core::Fnv1a64HashBytes(bytes);
 }
 
 auto HashReflection(const ShaderReflection& reflection) noexcept -> std::uint64_t {
-    std::uint64_t hash = kFnvOffsetBasis;
+    std::uint64_t hash = core::Fnv1a64Init();
     for (const ShaderResourceBinding& resource : reflection.resources) {
-        hash = HashAppendString(hash, resource.group.value);
-        hash = HashAppendString(hash, resource.name);
-        hash = HashAppend(hash, resource.slot);
-        hash = HashAppend(hash, static_cast<std::uint64_t>(resource.type));
-        hash = HashAppend(hash, static_cast<std::uint64_t>(resource.stages));
-        hash = HashAppend(hash, resource.count);
+        hash = core::Fnv1a64AppendLengthPrefixedString(hash, resource.group.value);
+        hash = core::Fnv1a64AppendLengthPrefixedString(hash, resource.name);
+        hash = core::Fnv1a64AppendU64LE(hash, resource.slot);
+        hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.type));
+        hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.stages));
+        hash = core::Fnv1a64AppendU64LE(hash, resource.count);
     }
     for (const ShaderPushConstantRange& range : reflection.pushConstants) {
-        hash = HashAppendString(hash, range.name);
-        hash = HashAppend(hash, static_cast<std::uint64_t>(range.stages));
-        hash = HashAppend(hash, range.offset);
-        hash = HashAppend(hash, range.size);
+        hash = core::Fnv1a64AppendLengthPrefixedString(hash, range.name);
+        hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(range.stages));
+        hash = core::Fnv1a64AppendU64LE(hash, range.offset);
+        hash = core::Fnv1a64AppendU64LE(hash, range.size);
     }
     for (const ShaderVertexAttribute& attribute : reflection.vertexInput.attributes) {
-        hash = HashAppendString(hash, attribute.semantic);
-        hash = HashAppend(hash, attribute.location);
-        hash = HashAppend(hash, static_cast<std::uint64_t>(attribute.format));
-        hash = HashAppend(hash, attribute.offset);
+        hash = core::Fnv1a64AppendLengthPrefixedString(hash, attribute.semantic);
+        hash = core::Fnv1a64AppendU64LE(hash, attribute.location);
+        hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(attribute.format));
+        hash = core::Fnv1a64AppendU64LE(hash, attribute.offset);
     }
-    hash = HashAppend(hash, reflection.vertexInput.binding);
-    hash = HashAppend(hash, reflection.vertexInput.stride);
+    hash = core::Fnv1a64AppendU64LE(hash, reflection.vertexInput.binding);
+    hash = core::Fnv1a64AppendU64LE(hash, reflection.vertexInput.stride);
     return hash;
 }
 
 auto HashPipelineLayoutDescriptor(const PipelineLayoutDescriptor& layout) noexcept
     -> std::uint64_t {
-    std::uint64_t hash = kFnvOffsetBasis;
+    std::uint64_t hash = core::Fnv1a64Init();
     for (const PipelineLayoutGroup& group : layout.groups) {
-        hash = HashAppendString(hash, group.group.value);
+        hash = core::Fnv1a64AppendLengthPrefixedString(hash, group.group.value);
         for (const ShaderResourceBinding& resource : group.resources) {
-            hash = HashAppendString(hash, resource.name);
-            hash = HashAppend(hash, resource.slot);
-            hash = HashAppend(hash, static_cast<std::uint64_t>(resource.type));
-            hash = HashAppend(hash, static_cast<std::uint64_t>(resource.stages));
-            hash = HashAppend(hash, resource.count);
+            hash = core::Fnv1a64AppendLengthPrefixedString(hash, resource.name);
+            hash = core::Fnv1a64AppendU64LE(hash, resource.slot);
+            hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.type));
+            hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.stages));
+            hash = core::Fnv1a64AppendU64LE(hash, resource.count);
         }
     }
     for (const ShaderPushConstantRange& range : layout.pushConstants) {
-        hash = HashAppendString(hash, range.name);
-        hash = HashAppend(hash, static_cast<std::uint64_t>(range.stages));
-        hash = HashAppend(hash, range.offset);
-        hash = HashAppend(hash, range.size);
+        hash = core::Fnv1a64AppendLengthPrefixedString(hash, range.name);
+        hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(range.stages));
+        hash = core::Fnv1a64AppendU64LE(hash, range.offset);
+        hash = core::Fnv1a64AppendU64LE(hash, range.size);
     }
     return hash;
 }

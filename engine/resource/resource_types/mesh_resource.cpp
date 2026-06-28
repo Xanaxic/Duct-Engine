@@ -2,8 +2,8 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result.h"
+#include "engine/resource/resource_types/resource_binary_io.h"
 
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -12,63 +12,16 @@
 
 namespace {
 
-static_assert(std::endian::native == std::endian::little,
-              "ductmesh requires a little-endian platform");
-
-void WriteU32LE(std::vector<std::byte>& out, std::uint32_t value) {
-    out.push_back(static_cast<std::byte>(value & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 8U) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 16U) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
-}
-
-void WriteU64LE(std::vector<std::byte>& out, std::uint64_t value) {
-    WriteU32LE(out, static_cast<std::uint32_t>(value & 0xFFFF'FFFFULL));
-    WriteU32LE(out, static_cast<std::uint32_t>(value >> 32U));
-}
-
-void WriteFloatLE(std::vector<std::byte>& out, float value) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    WriteU32LE(out, bits);
-}
-
-void WriteFloat3LE(std::vector<std::byte>& out, const duct::math::float3& v) {
-    WriteFloatLE(out, v.x);
-    WriteFloatLE(out, v.y);
-    WriteFloatLE(out, v.z);
-}
-
-std::uint32_t ReadU32LE(const std::byte* data) {
-    return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8U) |
-           (static_cast<std::uint32_t>(data[2]) << 16U) |
-           (static_cast<std::uint32_t>(data[3]) << 24U);
-}
-
-std::uint64_t ReadU64LE(const std::byte* data) {
-    return static_cast<std::uint64_t>(ReadU32LE(data)) |
-           (static_cast<std::uint64_t>(ReadU32LE(data + 4)) << 32U);
-}
-
-float ReadFloatLE(const std::byte* data) {
-    const std::uint32_t bits = ReadU32LE(data);
-    float value = 0.0f;
-    std::memcpy(&value, &bits, sizeof(value));
-    return value;
-}
-
-duct::math::float2 ReadFloat2LE(const std::byte* data) {
-    return {ReadFloatLE(data), ReadFloatLE(data + 4)};
-}
-
-duct::math::float3 ReadFloat3LE(const std::byte* data) {
-    return {ReadFloatLE(data), ReadFloatLE(data + 4), ReadFloatLE(data + 8)};
-}
-
-duct::math::float4 ReadFloat4LE(const std::byte* data) {
-    return {ReadFloatLE(data), ReadFloatLE(data + 4), ReadFloatLE(data + 8),
-            ReadFloatLE(data + 12)};
-}
+using duct::resource::detail::ReadFloat2LE;
+using duct::resource::detail::ReadFloat3LE;
+using duct::resource::detail::ReadFloat4LE;
+using duct::resource::detail::ReadFloatLE;
+using duct::resource::detail::ReadU32LE;
+using duct::resource::detail::ReadU64LE;
+using duct::resource::detail::WriteFloat3LE;
+using duct::resource::detail::WriteFloatLE;
+using duct::resource::detail::WriteU32LE;
+using duct::resource::detail::WriteU64LE;
 
 bool VertexFieldsFinite(const duct::resource::StaticMeshVertex& v) {
     return std::isfinite(v.position.x) && std::isfinite(v.position.y) &&

@@ -24,6 +24,7 @@ using FrameResourceId = ResourceHandle;
 constexpr ResourceHandle kInvalidResourceHandle = 0xFFFFFFFF;
 constexpr std::uint32_t kInvalidPassIndex = 0xFFFFFFFF;
 constexpr std::uint32_t kInvalidFrameSlot = 0xFFFFFFFF;
+constexpr std::uint32_t kInvalidResourceIndex = 0xFFFFFFFF;
 
 enum class FrameAccessIntent : std::uint8_t {
     Read,
@@ -314,6 +315,7 @@ struct FrameGraphDebugDump {
 struct FrameGraphCompilePlan {
     std::vector<FrameGraphPassRecord> passes;
     std::vector<FrameGraphResourceRecord> resources;
+    std::vector<std::uint32_t> resourceIndexByHandle;
     FrameGraphExecutionPlan execution;
     FrameGraphQueuePlan queuePlan;
     FrameGraphAliasPlan aliasPlan;
@@ -333,6 +335,10 @@ struct FrameGraphCompilePlan {
 
 [[nodiscard]] auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
     -> Result<FrameGraphCompilePlan>;
+[[nodiscard]] auto FindResourceRecord(FrameGraphCompilePlan& plan, ResourceHandle resource)
+    -> FrameGraphResourceRecord*;
+[[nodiscard]] auto FindResourceRecord(const FrameGraphCompilePlan& plan, ResourceHandle resource)
+    -> const FrameGraphResourceRecord*;
 
 [[nodiscard]] auto GetReads(const FrameGraphPassRecord& pass) -> std::vector<FrameGraphResourceUse>;
 [[nodiscard]] auto GetWrites(const FrameGraphPassRecord& pass)

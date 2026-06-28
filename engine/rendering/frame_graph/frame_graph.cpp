@@ -40,22 +40,19 @@ auto ExecuteContext::ResolveTexture(ResourceHandle resource, FrameAccessIntent i
                                                    "' attempted undeclared resource access " +
                                                    std::to_string(resource));
     }
-    for (const auto& record : plan.resources) {
-        if (record.handle != resource) {
-            continue;
-        }
-        if (record.kind == FrameGraphResourceKind::ImportedBackbuffer) {
+    if (const auto* record = FindResourceRecord(plan, resource)) {
+        if (record->kind == FrameGraphResourceKind::ImportedBackbuffer) {
             return Result<rhi::TextureHandle>::Err(
                 ErrorCode::InvalidData,
                 "FrameGraph ExecuteContext: swapchain resource has no persistent texture handle");
         }
-        if (!record.texture.IsValid()) {
+        if (!record->texture.IsValid()) {
             return Result<rhi::TextureHandle>::Err(ErrorCode::InvalidData,
                                                    "FrameGraph ExecuteContext: resource " +
                                                        std::to_string(resource) +
                                                        " has no valid imported texture");
         }
-        return Result<rhi::TextureHandle>::Ok(record.texture);
+        return Result<rhi::TextureHandle>::Ok(record->texture);
     }
     return Result<rhi::TextureHandle>::Err(
         ErrorCode::InvalidData, "FrameGraph ExecuteContext: resource " + std::to_string(resource) +
@@ -80,24 +77,21 @@ auto ExecuteContext::ResolveBuffer(ResourceHandle resource, FrameAccessIntent in
                                                   "' attempted undeclared buffer access " +
                                                   std::to_string(resource));
     }
-    for (const auto& record : plan.resources) {
-        if (record.handle != resource) {
-            continue;
-        }
-        if (record.kind != FrameGraphResourceKind::ImportedBuffer &&
-            record.kind != FrameGraphResourceKind::TransientBuffer &&
-            record.kind != FrameGraphResourceKind::HistoryBuffer) {
+    if (const auto* record = FindResourceRecord(plan, resource)) {
+        if (record->kind != FrameGraphResourceKind::ImportedBuffer &&
+            record->kind != FrameGraphResourceKind::TransientBuffer &&
+            record->kind != FrameGraphResourceKind::HistoryBuffer) {
             return Result<rhi::BufferHandle>::Err(
                 ErrorCode::InvalidData, "FrameGraph ExecuteContext: resource " +
                                             std::to_string(resource) + " is not a buffer");
         }
-        if (!record.buffer.IsValid()) {
+        if (!record->buffer.IsValid()) {
             return Result<rhi::BufferHandle>::Err(ErrorCode::InvalidData,
                                                   "FrameGraph ExecuteContext: resource " +
                                                       std::to_string(resource) +
                                                       " has no valid imported buffer");
         }
-        return Result<rhi::BufferHandle>::Ok(record.buffer);
+        return Result<rhi::BufferHandle>::Ok(record->buffer);
     }
     return Result<rhi::BufferHandle>::Err(
         ErrorCode::InvalidData, "FrameGraph ExecuteContext: resource " + std::to_string(resource) +
@@ -129,10 +123,9 @@ auto ExecuteContext::ResolveAttachmentFinalState(ResourceHandle resource) const
         }
     }
 
-    for (const auto& record : plan.resources) {
-        if (record.handle == resource && record.finalState != FrameResourceState::Undefined) {
-            return Result<rhi::ResourceState>::Ok(ToRhiResourceState(record.finalState));
-        }
+    if (const auto* record = FindResourceRecord(plan, resource);
+        record != nullptr && record->finalState != FrameResourceState::Undefined) {
+        return Result<rhi::ResourceState>::Ok(ToRhiResourceState(record->finalState));
     }
 
     return Result<rhi::ResourceState>::Ok(ToRhiResourceState(currentUse->state));

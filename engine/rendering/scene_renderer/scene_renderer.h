@@ -1,13 +1,10 @@
 #pragma once
 
-#include "draw_command.h"
 #include "render_item_batch.h"
 #include "render_metrics.h"
 
 #include "engine/core/error/result.h"
 #include "engine/resource/resource_handle.h"
-
-#include <vector>
 
 namespace duct::ecs {
 class World;
@@ -36,10 +33,6 @@ class SceneRenderer {
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
     [[nodiscard]] auto GetVisibilitySet() const -> const VisibilitySet&;
 
-    // Migration-only observation accessor for old tests and metrics. Product RF-05+
-    // pipelines consume GetRenderItemBatch()/GetVisibilitySet() instead.
-    [[nodiscard]] auto GetMigrationDrawCommands() const -> const std::vector<DrawCommand>&;
-
     [[nodiscard]] auto GetFrameMetrics() const -> const RenderMetrics&;
 
   private:
@@ -50,7 +43,6 @@ class SceneRenderer {
     GpuTextureCache* textureCache_ = nullptr;
     GpuMaterialCache* materialCache_ = nullptr;
     RenderItemBatch renderItemBatch_;
-    std::vector<DrawCommand> drawCommands_;
     std::uint64_t extractionFrameSerial_ = 0;
     RenderMetrics metrics_{};
 };

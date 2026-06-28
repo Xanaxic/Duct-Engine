@@ -19,7 +19,7 @@
 ## 3. 当前 repo 事实
 
 - `engine/rendering/scene_renderer/scene_renderer.*` currently performs ECS draw collection.
-- `engine/rendering/scene_renderer/draw_command.h` exists as current draw command model.
+- 旧 public draw-command header/API has been removed; backend-local draw payload now belongs to the selected geometry backend or test-private render path.
 - `SceneRenderer` currently owns/uses `GpuMeshCache`, `GpuMaterialCache`, `GpuTextureCache`, `GpuEnvironmentCache`, `RenderEnvironmentSystem`, `RenderLightingSystem`, and metrics.
 - `docs/architecture/01-core/03c-rendering-scene.md` says current renderer outputs draw data and has CPU culling v0; GPU-driven visibility and mesh shader path are future.
 
@@ -48,7 +48,6 @@ Update or create:
 - `engine/rendering/scene_renderer/render_item.h`
 - `engine/rendering/scene_renderer/render_item_batch.h`
 - `engine/rendering/scene_renderer/visibility/**`
-- `engine/rendering/scene_renderer/draw_command.h`
 - `engine/rendering/scene_renderer/scene_renderer.h`
 - `engine/rendering/scene_renderer/scene_renderer.cpp`
 - `engine/rendering/scene_renderer/CMakeLists.txt`

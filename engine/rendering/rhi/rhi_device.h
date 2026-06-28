@@ -98,7 +98,9 @@ class RHIDevice {
     // SubmitAndPresent() makes a frame visible to the GPU; this call is the corresponding
     // backend-neutral proof that the frame slot's submitted work has completed and per-frame
     // resources for that context may be retired/reused. If the frame was already retired by an
-    // earlier wait or slot reuse, this returns Ok.
+    // earlier wait or slot reuse, this returns Ok. Current backends accept only contexts produced
+    // by their present-capable frame ring; headless/no-swapchain frame completion is not part of
+    // this contract yet.
     [[nodiscard]] virtual auto WaitForFrameCompletion(FrameResourceContext context)
         -> Result<void> = 0;
 

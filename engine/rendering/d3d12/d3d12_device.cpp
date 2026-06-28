@@ -780,7 +780,7 @@ void D3D12Device::OnFramebufferResize(std::uint32_t width, std::uint32_t height)
 }
 
 auto D3D12Device::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
-    if (!impl_) {
+    if (!impl_ || !impl_->swapchain_) {
         return Result<void>::Err(ErrorCode::Unknown, "D3D12 device not initialized");
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {

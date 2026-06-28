@@ -1,7 +1,6 @@
 #include "scene_renderer.h"
 
 #include "culling_types.h"
-#include "draw_command.h"
 #include "gpu_material_cache.h"
 #include "gpu_mesh_cache.h"
 #include "gpu_texture_cache.h"
@@ -30,57 +29,6 @@ namespace duct::scene_renderer {
 
 static constexpr duct::log::Category kLogCategory{"SceneRenderer"};
 
-#if defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4324) // internal migration payload contains aligned math values
-#endif
-
-struct RenderItemDrawCommandPayload {
-    duct::rhi::BufferHandle vertexBuffer{};
-    duct::rhi::BufferHandle indexBuffer{};
-    duct::rhi::BindGroupHandle materialBindGroup{};
-    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
-    duct::math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
-    float normalScale = 1.0f;
-    float metallicFactor = 0.0f;
-    float roughnessFactor = 0.5f;
-};
-
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-
-[[nodiscard]] auto ConvertRenderItemToDrawCommand(const RenderItem& item,
-                                                  const RenderItemDrawCommandPayload& payload)
-    -> duct::Result<DrawCommand> {
-    if (item.kind != RenderItemKind::StaticMesh) {
-        return duct::Result<DrawCommand>::Err(duct::ErrorCode::InvalidData,
-                                              "Only static mesh render items are supported by the "
-                                              "RF-04 migration draw-command converter");
-    }
-    if (item.indexCount == 0) {
-        return duct::Result<DrawCommand>::Err(
-            duct::ErrorCode::InvalidData,
-            "RenderItem indexCount must be non-zero for draw-command conversion");
-    }
-
-    DrawCommand cmd;
-    cmd.vertexBuffer = payload.vertexBuffer;
-    cmd.indexBuffer = payload.indexBuffer;
-    cmd.firstIndex = item.firstIndex;
-    cmd.indexCount = item.indexCount;
-    cmd.vertexOffset = 0;
-    cmd.model = item.worldFromLocal;
-    cmd.materialSlot = item.materialSlot;
-    cmd.materialBindGroup = payload.materialBindGroup;
-    cmd.baseColorFactor = payload.baseColorFactor;
-    cmd.emissiveFactor = payload.emissiveFactor;
-    cmd.normalScale = payload.normalScale;
-    cmd.metallicFactor = payload.metallicFactor;
-    cmd.roughnessFactor = payload.roughnessFactor;
-    return duct::Result<DrawCommand>::Ok(cmd);
-}
-
 SceneRenderer::SceneRenderer(duct::ecs::World& world,
                              duct::resource::ResourceRegistry& resourceRegistry,
                              const duct::resource::AssetRegistry& assetRegistry,
@@ -90,11 +38,9 @@ SceneRenderer::SceneRenderer(duct::ecs::World& world,
       meshCache_(&meshCache), textureCache_(&textureCache), materialCache_(&materialCache) {}
 
 auto SceneRenderer::OnUpdate() -> duct::Result<void> {
-    drawCommands_.clear();
     renderItemBatch_.Clear();
     renderItemBatch_.SetFrameSerial(++extractionFrameSerial_);
     metrics_.Reset();
-    std::vector<RenderItemDrawCommandPayload> conversionPayloads;
 
     auto captureMaterialMetrics = [&]() noexcept {
         metrics_.CaptureMaterialCacheSnapshot(materialCache_->GetEntryCount(),
@@ -338,11 +284,10 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                                                    std::string(buffersResult.GetMessage()));
                 return;
             }
-            const auto& buffers = buffersResult.Unwrap().get();
+            (void)buffersResult.Unwrap().get();
 
             // ── Resolve material ────────────────────────────────
 
-            const GpuMaterialEntry* materialEntry = nullptr;
             const duct::resource::MaterialResource* material = nullptr;
             duct::resource::ResourceHandle<duct::resource::MaterialResource> materialHandle{};
 
@@ -410,9 +355,9 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                                                    std::string(matUploadResult.GetMessage()));
                 return;
             }
-            materialEntry = &matUploadResult.Unwrap().get();
+            (void)matUploadResult.Unwrap().get();
 
-            // ── Generate draw commands ──────────────────────────
+            // ── Generate scene extraction render items ──────────
 
             const auto modelMatrix = ltw.matrix;
             std::uint32_t submeshIndex = 0;
@@ -450,30 +395,6 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
                 renderItemBatch_.AddStaticMeshItem(item);
                 ++metrics_.generatedRenderItemCount;
-
-                conversionPayloads.push_back(RenderItemDrawCommandPayload{
-                    .vertexBuffer = buffers.vertexBuffer,
-                    .indexBuffer = buffers.indexBuffer,
-                    .materialBindGroup = materialEntry->bindGroup,
-                    .baseColorFactor = materialEntry->baseColorFactor,
-                    .emissiveFactor = materialEntry->emissiveFactor,
-                    .normalScale = materialEntry->normalScale,
-                    .metallicFactor = materialEntry->metallicFactor,
-                    .roughnessFactor = materialEntry->roughnessFactor,
-                });
-
-                const auto convertResult = ConvertRenderItemToDrawCommand(
-                    renderItemBatch_.GetItems().back(), conversionPayloads.back());
-                if (convertResult.IsErr()) {
-                    ++metrics_.conversionErrorCount;
-                    ++renderItemBatch_.GetDiagnostics().conversionErrorCount;
-                    gpuError = duct::Result<void>::Err(convertResult.GetError(),
-                                                       std::string(convertResult.GetMessage()));
-                    return;
-                }
-                drawCommands_.push_back(std::move(convertResult).Unwrap());
-                ++metrics_.generatedDrawCommandCount;
-                ++metrics_.migrationDrawCommandCount;
                 emittedVisibility = true;
                 ++submeshIndex;
             }
@@ -498,10 +419,6 @@ auto SceneRenderer::GetRenderItemBatch() const -> const RenderItemBatch& {
 
 auto SceneRenderer::GetVisibilitySet() const -> const VisibilitySet& {
     return renderItemBatch_.GetVisibilitySet();
-}
-
-auto SceneRenderer::GetMigrationDrawCommands() const -> const std::vector<DrawCommand>& {
-    return drawCommands_;
 }
 
 auto SceneRenderer::GetFrameMetrics() const -> const RenderMetrics& {

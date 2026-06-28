@@ -2,10 +2,9 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result.h"
+#include "engine/resource/resource_types/resource_binary_io.h"
 
-#include <bit>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <optional>
 #include <string>
@@ -13,25 +12,8 @@
 
 namespace {
 
-static_assert(std::endian::native == std::endian::little,
-              "ducttexture v0 requires little-endian platform");
-
-// --- Little-endian write helpers ---
-
-void WriteU32LE(std::vector<std::byte>& out, std::uint32_t value) {
-    out.push_back(static_cast<std::byte>(value & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 8) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 16) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 24) & 0xFFU));
-}
-
-// --- Little-endian read helpers ---
-
-std::uint32_t ReadU32LE(const std::byte* data) {
-    return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8) |
-           (static_cast<std::uint32_t>(data[2]) << 16) |
-           (static_cast<std::uint32_t>(data[3]) << 24);
-}
+using duct::resource::detail::ReadU32LE;
+using duct::resource::detail::WriteU32LE;
 
 // --- Validation helpers ---
 

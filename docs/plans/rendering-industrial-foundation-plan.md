@@ -1188,7 +1188,6 @@ git diff --check
 
 ### 文件范围
 
-- `engine/rendering/scene_renderer/draw_command.h`
 - `engine/rendering/scene_renderer/scene_renderer.h`
 - `engine/rendering/scene_renderer/scene_renderer.cpp`
 - `engine/rendering/scene_renderer/render_item.h`

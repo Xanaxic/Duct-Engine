@@ -15,8 +15,6 @@ struct RenderMetrics {
     std::size_t skippedInvalidResourceCount = 0;
     std::size_t skippedMissingResourceCount = 0;
     std::size_t generatedRenderItemCount = 0;
-    std::size_t generatedDrawCommandCount = 0;
-    std::size_t migrationDrawCommandCount = 0;
     std::size_t conversionErrorCount = 0;
     std::size_t fallbackTextureUseCount = 0;
     std::size_t hardResourceErrorCount = 0;

@@ -1,6 +1,6 @@
 // Integration test: Textured Material Draw — programmatic TextureResource + MaterialResource
-// registered, resolved, and consumed by SceneRenderer to produce draw commands with
-// material bind groups.
+// registered, resolved, and consumed by SceneRenderer into render items with
+// resident material bind groups.
 //
 // Requires Vulkan-capable GPU + display. Skips gracefully if unavailable.
 // Exit codes: 0 = pass (or skip), 1 = engine logic failure.
@@ -21,7 +21,6 @@
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/scene_renderer/draw_command.h"
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
@@ -318,10 +317,10 @@ void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.hardResourceErrorCount, 1u);
-    EXPECT_EQ(metrics.generatedDrawCommandCount, 0u);
+    EXPECT_EQ(metrics.generatedRenderItemCount, 0u);
 
-    const auto& cmds = renderer.GetMigrationDrawCommands();
-    EXPECT_TRUE(cmds.empty());
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.empty());
 
     // Destroy in order: material cache first (refs texture), then texture.
     matCache.DestroyAll();
@@ -332,13 +331,13 @@ void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
     std::printf("[PASS] T4: NullMaterialRefReturnsError\n");
 }
 
-// ── Test T5: Registered material + albedo texture reaches draw command ─────
+// ── Test T5: Registered material + albedo texture reaches material cache ───
 
-void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
-                                    duct::gpu::GPUResourceBridge& bridge,
-                                    duct::resource::ResourceRegistry& registry,
-                                    duct::resource::AssetRegistry& assetRegistry) {
-    std::printf("[TEST] T5: AlbedoTextureInDrawCommand\n");
+void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
+                                      duct::gpu::GPUResourceBridge& bridge,
+                                      duct::resource::ResourceRegistry& registry,
+                                      duct::resource::AssetRegistry& assetRegistry) {
+    std::printf("[TEST] T5: AlbedoTextureInMaterialCache\n");
 
     std::vector<duct::resource::StaticMeshVertex> verts = {
         {{-0.5f, -0.5f, 0.0f}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
@@ -467,17 +466,20 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& cmds = renderer.GetMigrationDrawCommands();
-    EXPECT_TRUE(cmds.size() == 1);
-    EXPECT_TRUE(cmds[0].materialBindGroup.IsValid());
-    EXPECT_TRUE((cmds[0].baseColorFactor == float4{0.25f, 0.5f, 0.75f, 1.0f}));
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 1);
+    EXPECT_TRUE(!renderItems[0].resolvedMaterial.IsNull());
+    EXPECT_TRUE(renderItems[0].materialAssetId == materialAssetId);
+    EXPECT_EQ(renderItems[0].indexCount, 3u);
+    EXPECT_EQ(matCache.GetResidentCount(), 1u);
+    EXPECT_GT(matCache.GetResidentBytes(), 0u);
 
     matCache.DestroyAll();
     texCache.DestroyAll();
     meshCache.DestroyAll();
     device.DestroyBindGroupLayout(matLayout);
 
-    std::printf("[PASS] T5: AlbedoTextureInDrawCommand\n");
+    std::printf("[PASS] T5: AlbedoTextureInMaterialCache\n");
 }
 
 // ── Test T6: Multiple materials produce distinct draw material data ─────────
@@ -612,17 +614,19 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     auto result = renderer.OnUpdate();
     EXPECT_TRUE(result.IsOk());
 
-    const auto& cmds = renderer.GetMigrationDrawCommands();
-    EXPECT_TRUE(cmds.size() == 2);
-    EXPECT_TRUE(cmds[0].materialBindGroup.IsValid());
-    EXPECT_TRUE(cmds[1].materialBindGroup.IsValid());
-    EXPECT_TRUE(cmds[0].materialBindGroup != cmds[1].materialBindGroup);
+    const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+    EXPECT_TRUE(renderItems.size() == 2);
+    EXPECT_EQ(matCache.GetResidentCount(), 2u);
+    EXPECT_GT(matCache.GetResidentBytes(), 0u);
 
     bool sawRed = false;
     bool sawGreen = false;
-    for (const auto& cmd : cmds) {
-        sawRed = sawRed || (cmd.baseColorFactor == float4{1.0f, 0.0f, 0.0f, 1.0f});
-        sawGreen = sawGreen || (cmd.baseColorFactor == float4{0.0f, 1.0f, 0.0f, 1.0f});
+    for (const auto& item : renderItems) {
+        EXPECT_TRUE(!item.resolvedMesh.IsNull());
+        EXPECT_TRUE(!item.resolvedMaterial.IsNull());
+        EXPECT_EQ(item.indexCount, 3u);
+        sawRed = sawRed || (item.materialAssetId == redMaterialAssetId);
+        sawGreen = sawGreen || (item.materialAssetId == greenMaterialAssetId);
     }
     EXPECT_TRUE(sawRed);
     EXPECT_TRUE(sawGreen);
@@ -718,7 +722,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
 
     // ── Run Test ────────────────────────────────────────────────────
     TestNullMaterialRefReturnsError(*device, *bridge, registry, assetRegistry);
-    TestAlbedoTextureInDrawCommand(*device, *bridge, registry, assetRegistry);
+    TestAlbedoTextureInMaterialCache(*device, *bridge, registry, assetRegistry);
     TestMultiMaterialDraw(*device, *bridge, registry, assetRegistry);
 
     // ── Cleanup ─────────────────────────────────────────────────────

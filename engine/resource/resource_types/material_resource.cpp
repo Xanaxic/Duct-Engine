@@ -2,12 +2,11 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/resource/resource_types/resource_binary_io.h"
 
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -15,75 +14,21 @@
 
 namespace {
 
-static_assert(std::endian::native == std::endian::little,
-              "ductmaterial requires little-endian platform");
-
-// --- Little-endian write helpers ---
+using duct::resource::detail::ReadFloat3LE;
+using duct::resource::detail::ReadFloat4LE;
+using duct::resource::detail::ReadFloatLE;
+using duct::resource::detail::ReadU32LE;
+using duct::resource::detail::ReadU64LE;
+using duct::resource::detail::WriteFloat3LE;
+using duct::resource::detail::WriteFloat4LE;
+using duct::resource::detail::WriteFloatLE;
+using duct::resource::detail::WriteU32LE;
+using duct::resource::detail::WriteU64LE;
 
 [[nodiscard]] auto HexU32(std::uint32_t value) -> std::string {
     std::ostringstream oss;
     oss << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << value;
     return oss.str();
-}
-
-void WriteU32LE(std::vector<std::byte>& out, std::uint32_t value) {
-    out.push_back(static_cast<std::byte>(value & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 8) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 16) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 24) & 0xFFU));
-}
-
-void WriteFloatLE(std::vector<std::byte>& out, float value) {
-    std::uint32_t bits;
-    std::memcpy(&bits, &value, sizeof(bits));
-    WriteU32LE(out, bits);
-}
-
-void WriteFloat4LE(std::vector<std::byte>& out, const duct::math::float4& v) {
-    WriteFloatLE(out, v.x);
-    WriteFloatLE(out, v.y);
-    WriteFloatLE(out, v.z);
-    WriteFloatLE(out, v.w);
-}
-
-void WriteFloat3LE(std::vector<std::byte>& out, const duct::math::float3& v) {
-    WriteFloatLE(out, v.x);
-    WriteFloatLE(out, v.y);
-    WriteFloatLE(out, v.z);
-}
-
-void WriteU64LE(std::vector<std::byte>& out, std::uint64_t value) {
-    WriteU32LE(out, static_cast<std::uint32_t>(value & 0xFFFFFFFFULL));
-    WriteU32LE(out, static_cast<std::uint32_t>((value >> 32) & 0xFFFFFFFFULL));
-}
-
-// --- Little-endian read helpers ---
-
-std::uint32_t ReadU32LE(const std::byte* data) {
-    return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8) |
-           (static_cast<std::uint32_t>(data[2]) << 16) |
-           (static_cast<std::uint32_t>(data[3]) << 24);
-}
-
-float ReadFloatLE(const std::byte* data) {
-    std::uint32_t bits = ReadU32LE(data);
-    float value;
-    std::memcpy(&value, &bits, sizeof(value));
-    return value;
-}
-
-duct::math::float4 ReadFloat4LE(const std::byte* data) {
-    return {ReadFloatLE(data), ReadFloatLE(data + 4), ReadFloatLE(data + 8),
-            ReadFloatLE(data + 12)};
-}
-
-duct::math::float3 ReadFloat3LE(const std::byte* data) {
-    return {ReadFloatLE(data), ReadFloatLE(data + 4), ReadFloatLE(data + 8)};
-}
-
-std::uint64_t ReadU64LE(const std::byte* data) {
-    return static_cast<std::uint64_t>(ReadU32LE(data)) |
-           (static_cast<std::uint64_t>(ReadU32LE(data + 4)) << 32);
 }
 
 } // namespace
