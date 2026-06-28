@@ -11,9 +11,16 @@ namespace duct::render {
 
 class FrameToken;
 
+class RenderPipelineAssemblyServices {
+  public:
+    virtual ~RenderPipelineAssemblyServices() = default;
+    [[nodiscard]] virtual auto PipelineId() const noexcept -> RenderPipelineId = 0;
+};
+
 struct RenderPipelineCreateContext {
     RenderPipelineId pipelineId;
     RenderCapabilityReport capabilities;
+    const RenderPipelineAssemblyServices* assemblyServices = nullptr;
 };
 
 struct RenderExtractContext {

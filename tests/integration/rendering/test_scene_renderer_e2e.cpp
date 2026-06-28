@@ -36,6 +36,7 @@
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/hierarchy.h"
@@ -201,6 +202,23 @@ struct LoadedMesh {
     auto operator=(const LoadedMesh&) -> LoadedMesh& = delete;
 };
 
+void RegisterDefaultMaterial(duct::resource::ResourceRegistry& registry,
+                             duct::resource::AssetRegistry& assetRegistry,
+                             const duct::core::AssetId& materialAssetId,
+                             const std::string& materialPath) {
+    duct::resource::MaterialTextureSlots slots;
+    duct::resource::MaterialResource material(float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F, 0.5F,
+                                              1.0F, float3{0.0F, 0.0F, 0.0F}, slots);
+    auto materialResult =
+        registry.RegisterLoaded<duct::resource::MaterialResource>(materialPath,
+                                                                  std::move(material));
+    ASSERT_TRUE(materialResult.IsOk());
+    auto assetResult = assetRegistry.RegisterAsset(
+        materialAssetId, materialPath,
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    ASSERT_TRUE(assetResult.IsOk());
+}
+
 // ── Test C1: UploadFromLoadedMesh ──────────────────────────────────
 
 void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge) {
@@ -264,6 +282,9 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         assetId, vfsPath,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
+    const duct::core::AssetId materialAssetId{101, 0};
+    RegisterDefaultMaterial(loaded.registry, assetRegistry, materialAssetId,
+                            "/test/c2_default.ductmaterial");
 
     // Create ECS World.
     duct::ecs::World world;
@@ -290,6 +311,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     {
         duct::scene::MeshRenderer meshRenderer;
         meshRenderer.meshRef.assetId = assetId;
+        meshRenderer.materialRef.assetId = materialAssetId;
         meshRenderer.visible = true;
         auto addResult =
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer);
@@ -408,6 +430,9 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
         assetId, vfsPath,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
+    const duct::core::AssetId materialAssetId{102, 0};
+    RegisterDefaultMaterial(loaded.registry, assetRegistry, materialAssetId,
+                            "/test/c3_default.ductmaterial");
 
     // Create ECS World.
     duct::ecs::World world;
@@ -433,6 +458,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     {
         duct::scene::MeshRenderer meshRenderer;
         meshRenderer.meshRef.assetId = assetId;
+        meshRenderer.materialRef.assetId = materialAssetId;
         meshRenderer.visible = true;
         auto addResult =
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer);

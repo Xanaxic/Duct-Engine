@@ -1,15 +1,41 @@
+#include "engine/rendering/pipelines/forward/forward_pipeline_frame_state.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
+
+#include "engine/camera/camera_system.h"
+#include "engine/core/io/vfs.h"
+#include "engine/ecs/world.h"
+#include "engine/jobs/job_system.h"
+#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/shader_system/shader_library.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#ifndef DUCT_SHADER_PACKAGE_ROOT
+#define DUCT_SHADER_PACKAGE_ROOT "../../../../shaders"
+#endif
+
 namespace {
+
+[[nodiscard]] auto TestWindow() noexcept -> duct::platform::Window* {
+    return reinterpret_cast<duct::platform::Window*>(static_cast<std::uintptr_t>(1U));
+}
 
 TEST(ForwardRenderPipeline, ExposesStablePipelineId) {
     duct::render_pipeline_forward::ForwardRenderPipeline pipeline;
     EXPECT_EQ(pipeline.PipelineId().value, "duct.forward");
 }
 
-TEST(ForwardRenderPipeline, RejectsGenericCreateWithoutRuntimeAssemblyServices) {
+TEST(ForwardRenderPipeline, RejectsCreateWithoutForwardAssemblyServices) {
     duct::render_pipeline_forward::ForwardRenderPipeline pipeline;
     duct::render::RenderPipelineCreateContext context{
         .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
@@ -20,6 +46,92 @@ TEST(ForwardRenderPipeline, RejectsGenericCreateWithoutRuntimeAssemblyServices) 
 
     EXPECT_TRUE(instance.IsErr());
     EXPECT_EQ(instance.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineContract) {
+    duct::tests::rendering::MockDevice device;
+    device.SetSwapchain(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    duct::camera::CameraSystem cameraSystem(world);
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
+    auto bridge = duct::gpu::GPUResourceBridge::Create(device);
+    ASSERT_TRUE(bridge.IsOk());
+    auto gpuBridge = std::move(bridge).Unwrap();
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
+    auto library = std::move(shaderLibrary).Unwrap();
+
+    duct::render_pipeline_forward::ForwardSceneRuntimeContext runtime{
+        .window = TestWindow(),
+        .rhiDevice = &device,
+        .gpuBridge = gpuBridge.get(),
+        .vfs = &vfs,
+        .assetRegistry = &assets,
+        .resourceRegistry = &resources,
+        .world = &world,
+        .sceneWorld = &sceneWorld,
+        .computeWorldTransforms = &transforms,
+        .cameraSystem = &cameraSystem,
+        .jobSystem = &jobs,
+    };
+    duct::render_pipeline_forward::ForwardRenderPipelineAssemblyServices services{
+        duct::render_pipeline_forward::ForwardRenderPipelineCreateDesc{
+            .runtime = runtime,
+            .shaderLibrary = &library,
+            .options = {},
+        }};
+    duct::render_pipeline_forward::ForwardRenderPipeline pipeline;
+
+    auto instance = pipeline.CreateInstance(duct::render::RenderPipelineCreateContext{
+        .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
+        .capabilities = {},
+        .assemblyServices = &services,
+    });
+
+    ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
+    auto pipelineInstance = std::move(instance).Unwrap();
+    EXPECT_NE(dynamic_cast<duct::render_pipeline_forward::ForwardRuntimeControls*>(
+                  pipelineInstance.get()),
+              nullptr);
+    dynamic_cast<duct::render_pipeline_forward::ForwardRuntimeControls&>(*pipelineInstance)
+        .Shutdown();
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST(ForwardPipelineFrameStateMachine, AcceptsExactFrameSequence) {
+    duct::render_pipeline_forward::ForwardPipelineFrameStateMachine state;
+
+    EXPECT_TRUE(state.BeginFrame().IsOk());
+    EXPECT_TRUE(state.BeginExtract().IsOk());
+    EXPECT_TRUE(state.CompleteExtract().IsOk());
+    EXPECT_TRUE(state.BeginBuildGraph().IsOk());
+    EXPECT_TRUE(state.CompleteBuildGraph().IsOk());
+    EXPECT_TRUE(state.EndFrame(true).IsOk());
+    EXPECT_EQ(state.State(), duct::render_pipeline_forward::ForwardPipelineFrameState::Ready);
+}
+
+TEST(ForwardPipelineFrameStateMachine, RejectsIllegalOrderAndShutdownUse) {
+    duct::render_pipeline_forward::ForwardPipelineFrameStateMachine state;
+
+    EXPECT_TRUE(state.BeginExtract().IsErr());
+    EXPECT_TRUE(state.BeginBuildGraph().IsErr());
+    EXPECT_TRUE(state.EndFrame(true).IsErr());
+    EXPECT_TRUE(state.BeginFrame().IsOk());
+    EXPECT_TRUE(state.EndFrame(true).IsErr());
+    EXPECT_TRUE(state.EndFrame(false).IsOk());
+    EXPECT_TRUE(state.BeginFrame().IsOk());
+    EXPECT_TRUE(state.BeginExtract().IsOk());
+    EXPECT_TRUE(state.CompleteExtract().IsOk());
+    EXPECT_TRUE(state.EndFrame(false).IsOk());
+    state.Shutdown();
+    EXPECT_TRUE(state.BeginFrame().IsErr());
+    EXPECT_TRUE(state.BeginExtract().IsErr());
 }
 
 } // namespace

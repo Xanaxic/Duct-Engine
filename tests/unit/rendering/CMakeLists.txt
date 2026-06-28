@@ -134,12 +134,6 @@ duct_add_gtest(duct_test_frame_graph
         duct_frame_graph
     LABELS unit
 )
-add_test(NAME duct_test_frame_graph
-    COMMAND $<TARGET_FILE:duct_test_frame_graph>
-)
-set_tests_properties(duct_test_frame_graph PROPERTIES
-    LABELS unit
-)
 
 duct_add_gtest(duct_test_render_core
     SOURCES render_core/test_render_core.cpp
@@ -159,13 +153,18 @@ duct_add_gtest(duct_test_forward_pipeline
         duct_frame_graph
         duct_render_core
         duct_render_pipeline_forward
+        duct_shader_system
+        duct_gpu_bridge
+        duct_resource
+        duct_ecs
+        duct_scene
+        duct_camera
+        duct_jobs
+        duct_test_shared
     LABELS unit
 )
-add_test(NAME duct_test_forward_pipeline
-    COMMAND $<TARGET_FILE:duct_test_forward_pipeline>
-)
-set_tests_properties(duct_test_forward_pipeline PROPERTIES
-    LABELS unit
+target_compile_definitions(duct_test_forward_pipeline PRIVATE
+    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
 
 duct_add_gtest(duct_test_material
@@ -174,12 +173,6 @@ duct_add_gtest(duct_test_material
         duct_core
         duct_resource
         duct_render_assets
-    LABELS "unit;material"
-)
-add_test(NAME duct_test_material
-    COMMAND $<TARGET_FILE:duct_test_material>
-)
-set_tests_properties(duct_test_material PROPERTIES
     LABELS "unit;material"
 )
 
@@ -197,12 +190,6 @@ duct_add_gtest(duct_test_shader
 target_compile_definitions(duct_test_shader PRIVATE
     DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
-add_test(NAME duct_test_shader
-    COMMAND $<TARGET_FILE:duct_test_shader>
-)
-set_tests_properties(duct_test_shader PROPERTIES
-    LABELS "unit;shader;material"
-)
 
 duct_add_gtest(duct_test_pipeline_cache
     SOURCES test_pipeline_cache.cpp
@@ -210,12 +197,6 @@ duct_add_gtest(duct_test_pipeline_cache
         duct_core
         duct_rhi
         duct_shader_system
-    LABELS "unit;shader;pipeline-cache"
-)
-add_test(NAME duct_test_pipeline_cache
-    COMMAND $<TARGET_FILE:duct_test_pipeline_cache>
-)
-set_tests_properties(duct_test_pipeline_cache PROPERTIES
     LABELS "unit;shader;pipeline-cache"
 )
 
@@ -230,12 +211,6 @@ duct_add_gtest(duct_test_d3d12_forward_pipeline
 target_compile_definitions(duct_test_d3d12_forward_pipeline PRIVATE
     DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
-add_test(NAME duct_test_d3d12_forward_pipeline
-    COMMAND $<TARGET_FILE:duct_test_d3d12_forward_pipeline>
-)
-set_tests_properties(duct_test_d3d12_forward_pipeline PROPERTIES
-    LABELS "unit;shader;d3d12;forward"
-)
 
 duct_add_gtest(duct_test_geometry
     SOURCES test_geometry_asset.cpp
@@ -245,24 +220,12 @@ duct_add_gtest(duct_test_geometry
         duct_render_assets
     LABELS "unit;geometry"
 )
-add_test(NAME duct_test_geometry
-    COMMAND $<TARGET_FILE:duct_test_geometry>
-)
-set_tests_properties(duct_test_geometry PROPERTIES
-    LABELS "unit;geometry"
-)
 
 duct_add_gtest(duct_test_geometry_golden
     SOURCES test_geometry_golden.cpp
     LIBS
         duct_core
         duct_resource
-    LABELS "unit;gpu;geometry;golden"
-)
-add_test(NAME duct_test_geometry_golden
-    COMMAND $<TARGET_FILE:duct_test_geometry_golden>
-)
-set_tests_properties(duct_test_geometry_golden PROPERTIES
     LABELS "unit;gpu;geometry;golden"
 )
 
@@ -275,13 +238,18 @@ duct_add_gtest(duct_test_render_runtime
         duct_render_core
         duct_render_pipeline_forward
         duct_render_runtime
+        duct_shader_system
+        duct_gpu_bridge
+        duct_resource
+        duct_ecs
+        duct_scene
+        duct_camera
+        duct_jobs
+        duct_test_shared
     LABELS unit
 )
-add_test(NAME duct_test_render_runtime
-    COMMAND $<TARGET_FILE:duct_test_render_runtime>
-)
-set_tests_properties(duct_test_render_runtime PROPERTIES
-    LABELS unit
+target_compile_definitions(duct_test_render_runtime PRIVATE
+    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
 
 duct_add_gtest(duct_test_rhi_shader_pipeline
@@ -330,12 +298,6 @@ duct_add_gtest(duct_test_gpu_mesh_upload
 )
 add_custom_target(duct_test_gpu_upload
     DEPENDS duct_test_gpu_mesh_upload
-)
-add_test(NAME duct_test_gpu_upload
-    COMMAND $<TARGET_FILE:duct_test_gpu_mesh_upload>
-)
-set_tests_properties(duct_test_gpu_upload PROPERTIES
-    LABELS "unit;gpu-upload"
 )
 
 duct_add_gtest(duct_test_rhi_indexed_draw
@@ -450,12 +412,6 @@ duct_add_gtest(duct_test_postprocess
         duct_postprocess
     LABELS unit
 )
-add_test(NAME duct_test_postprocess
-    COMMAND $<TARGET_FILE:duct_test_postprocess>
-)
-set_tests_properties(duct_test_postprocess PROPERTIES
-    LABELS unit
-)
 
 duct_add_gtest(duct_test_scene_renderer_unit
     SOURCES test_scene_renderer.cpp
@@ -472,12 +428,6 @@ duct_add_gtest(duct_test_scene_renderer_unit
 )
 add_custom_target(duct_test_scene_renderer
     DEPENDS duct_test_scene_renderer_unit
-)
-add_test(NAME duct_test_scene_renderer
-    COMMAND $<TARGET_FILE:duct_test_scene_renderer_unit>
-)
-set_tests_properties(duct_test_scene_renderer PROPERTIES
-    LABELS unit
 )
 
 duct_add_gtest(duct_test_depth_format_selection
@@ -548,15 +498,4 @@ endif()
 
 add_custom_target(duct_test_rhi
     DEPENDS ${DUCT_TEST_RHI_TARGETS}
-)
-
-string(JOIN "|" DUCT_TEST_RHI_CTEST_REGEX ${DUCT_TEST_RHI_TARGETS})
-add_test(NAME duct_test_rhi
-    COMMAND ${CMAKE_CTEST_COMMAND}
-        --test-dir ${CMAKE_BINARY_DIR}
-        --output-on-failure
-        -R "^(${DUCT_TEST_RHI_CTEST_REGEX})$"
-)
-set_tests_properties(duct_test_rhi PROPERTIES
-    LABELS "unit;rhi"
 )

@@ -7,7 +7,7 @@ path: engine/rendering/render_runtime/
 group: renderer
 cmake_targets: [duct_render_runtime]
 depends_on: [core, rendering-rhi, render-core, render-pipeline-forward, scene]
-depends_on_planned: [gpu-memory, pipeline-cache, descriptor-bindless]
+depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -23,7 +23,9 @@ standards:
 `duct_render_runtime` is the engine-layer owner for product scene rendering composition. Its
 production-facing class, `render_runtime::RenderRuntimeInstance`, assembles the current forward
 scene runtime and drives it through the RF-01 `IRenderPipeline` / `RenderPipelineInstance` frame
-contract.
+contract. The runtime creates the concrete instance through `IRenderPipeline::CreateInstance()` and
+stores only the neutral `RenderPipelineInstance`; forward-specific viewport and external-camera
+controls are reached through a runtime-owned explicit control interface.
 
 Application and editor code may adapt their `EngineContext` into `RenderRuntimeContext`, but they
 do not own scene shader modules, bind group layouts, scene pipelines, skybox pass construction,
@@ -35,6 +37,11 @@ current material schema and Forward pipeline capability validation. Legacy `.duc
 must be migrated/cooked before runtime load; runtime composition does not provide dual-read legacy
 compatibility or hidden material/texture fallback.
 
+RF-08 shader closure: `RenderRuntimeCreateDesc` does not expose raw shader directory strings as the
+renderer public contract. Application/editor may resolve a configured shader package root, but before
+entering render runtime they must load it into `shader::ShaderLibrary` or an equivalent shader
+package service. Missing shader service/package/layout data is an explicit creation error.
+
 ## 依赖
 
 - `core`：`Result<T>`、错误码、日志、数学类型。
@@ -42,13 +49,16 @@ compatibility or hidden material/texture fallback.
 - `render-core`：render setup identity, frame lifecycle snapshot/token and pipeline instance
   contexts.
 - `render-pipeline-forward`：current Forward PBR / sky / tonemap scene pipeline implementation.
+- Shader package service：runtime assembly consumes a caller-supplied loaded shader library/service,
+  not a raw filesystem path. The direct CMake linkage stays with the application/editor entry and
+  the concrete forward pipeline target that validate and consume the service.
 - `scene`：external editor camera view and scene-facing context types.
 
 ## 模块划分
 
 | 文件 | 职责 |
 |---|---|
-| `render_runtime_instance.h/.cpp` | RF-05 product scene runtime composition. Creates the forward pipeline instance, forwards begin/extract/build/end calls, and exposes viewport texture/external camera controls needed by runtime/editor adapters. |
+| `render_runtime_instance.h/.cpp` | RF-05 product scene runtime composition. Validates shader service input, creates the forward pipeline instance through `IRenderPipeline::CreateInstance()`, forwards begin/extract/build/end calls, and exposes viewport texture/external camera controls needed by runtime/editor adapters. |
 
 ## 接口
 
@@ -75,4 +85,6 @@ count, and frame serial acquired by the real product frame owner.
 | Runtime composes the forward pipeline through RF-01 contracts | Product scene rendering now enters `RenderFrameLifecycle` and `RenderPipelineInstance` instead of an app-owned or migration-only preview owner. |
 | Keep shader/layout/fixed-vertex details below the pipeline boundary | RF-05 still uses the traditional Vulkan geometry backend until RF-07/RF-08/RF-10, but these details remain internal to `duct_render_pipeline_forward` and do not appear in the public forward contract. |
 | Keep application/editor adapters thin | They translate context and lifecycle only. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
+| Product runtime does not bootstrap sample scene by default | A missing real scene/camera/environment is a product content or policy error, not a reason to create preview mesh/light/camera behind the caller's back. |
+| Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`, which binds inert set=2 ABI resources only under that declared policy and records the use through `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount`. |
 | D3D12 forward draw is explicitly unsupported until RF-11 | The runtime must return a visible error for non-Vulkan draw backends instead of falling back to another backend or a clear-only path. |

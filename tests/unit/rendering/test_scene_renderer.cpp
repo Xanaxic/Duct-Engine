@@ -106,6 +106,23 @@ using duct::tests::scene::AddTransformDirty;
                                            std::move(pixels));
 }
 
+void RegisterDefaultMaterial(duct::resource::ResourceRegistry& resources,
+                             duct::resource::AssetRegistry& assets,
+                             const std::string& path,
+                             const duct::core::AssetId& assetId) {
+    duct::resource::MaterialTextureSlots slots;
+    duct::resource::MaterialResource material(
+        duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F, 0.5F, 1.0F,
+        duct::math::float3{0.0F, 0.0F, 0.0F}, slots);
+    auto materialRegResult =
+        resources.RegisterLoaded<duct::resource::MaterialResource>(path, std::move(material));
+    EXPECT_TRUE(materialRegResult.IsOk());
+    auto materialAssetResult =
+        assets.RegisterAsset(assetId, path,
+                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    EXPECT_TRUE(materialAssetResult.IsOk());
+}
+
 [[nodiscard]] auto CreateTempDir() -> std::filesystem::path {
     static std::uint32_t counter = 0;
     auto dir = std::filesystem::temp_directory_path() /
@@ -151,6 +168,8 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     auto assetRegResult =
         assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
+    const auto materialAssetId = duct::core::AssetId{2, 0};
+    RegisterDefaultMaterial(resources, assets, "/materials/default", materialAssetId);
 
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
@@ -167,6 +186,7 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
+    mr.materialRef.assetId = materialAssetId;
 
     // Compute world transforms to get LocalToWorld
     duct::scene::ComputeWorldTransforms cwt(world);
@@ -202,8 +222,6 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     EXPECT_EQ(metrics.skippedNullMeshCount, 0U);
     EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
     EXPECT_EQ(metrics.migrationDrawCommandCount, 1U);
-    EXPECT_EQ(metrics.fallbackMaterialUseCount, 1U);
-    EXPECT_EQ(metrics.missingMaterialFallbackCount, 0U);
     EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
     EXPECT_EQ(metrics.hardGpuErrorCount, 0U);
     EXPECT_EQ(metrics.materialEntryCount, 1U);
@@ -230,6 +248,8 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
     auto assetRegResult =
         assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
+    const auto materialAssetId = duct::core::AssetId{2, 0};
+    RegisterDefaultMaterial(resources, assets, "/materials/default_multi", materialAssetId);
 
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
@@ -531,6 +551,8 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
     auto assetRegResult =
         assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
+    const auto materialAssetId = duct::core::AssetId{2, 0};
+    RegisterDefaultMaterial(resources, assets, "/materials/multi_submesh", materialAssetId);
 
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
@@ -547,6 +569,7 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
+    mr.materialRef.assetId = materialAssetId;
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -667,10 +690,8 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
     EXPECT_EQ(metrics.migrationDrawCommandCount, 1U);
-    EXPECT_EQ(metrics.fallbackMaterialUseCount, 0U);
-    EXPECT_EQ(metrics.missingMaterialFallbackCount, 0U);
-    EXPECT_EQ(metrics.materialEntryCount, 2U);
-    EXPECT_EQ(metrics.materialBindGroupCount, 2U);
+    EXPECT_EQ(metrics.materialEntryCount, 1U);
+    EXPECT_EQ(metrics.materialBindGroupCount, 1U);
 }
 
 // ===========================================================================
@@ -729,8 +750,6 @@ TEST(SceneRenderer, MissingMaterialRefReturnsError) {
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.visibleEntityCount, 1U);
     EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
-    EXPECT_EQ(metrics.fallbackMaterialUseCount, 0U);
-    EXPECT_EQ(metrics.missingMaterialFallbackCount, 0U);
     EXPECT_EQ(metrics.hardResourceErrorCount, 1U);
 }
 
@@ -803,6 +822,30 @@ TEST(SceneRenderer, FallbackTextureUploadFailureCountsHardGpuError) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
+
+    const auto meshPath = std::string{"/meshes/fallback_texture_upload"};
+    auto meshRegResult = resources.RegisterLoaded<MeshResource>(meshPath, MakeSingleSubmeshMesh());
+    EXPECT_TRUE(meshRegResult.IsOk());
+    const auto meshAssetId = duct::core::AssetId{20, 0};
+    auto meshAssetResult =
+        assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
+    EXPECT_TRUE(meshAssetResult.IsOk());
+    const auto materialAssetId = duct::core::AssetId{21, 0};
+    RegisterDefaultMaterial(resources, assets, "/materials/fallback_texture_upload",
+                            materialAssetId);
+
+    auto entity = world.CreateEntity();
+    world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
+        float3{0.0f, 0.0f, 0.0f};
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
+    auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    meshRenderer.visible = true;
+    meshRenderer.meshRef.assetId = meshAssetId;
+    meshRenderer.materialRef.assetId = materialAssetId;
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});

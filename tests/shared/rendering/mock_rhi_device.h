@@ -143,6 +143,38 @@ struct MockBindGroup {
     bool freed = false;
 };
 
+class MockSwapchain final : public duct::rhi::RHISwapchain {
+  public:
+    [[nodiscard]] auto GetImageCount() const noexcept -> std::uint32_t override {
+        return imageCount_;
+    }
+    [[nodiscard]] auto GetWidth() const noexcept -> std::uint32_t override { return width_; }
+    [[nodiscard]] auto GetHeight() const noexcept -> std::uint32_t override { return height_; }
+    [[nodiscard]] auto GetFormat() const noexcept -> duct::rhi::Format override {
+        return format_;
+    }
+    [[nodiscard]] auto GetPresentMode() const noexcept -> duct::rhi::PresentMode override {
+        return presentMode_;
+    }
+
+    void Set(std::uint32_t width, std::uint32_t height, duct::rhi::Format format,
+             std::uint32_t imageCount = 2,
+             duct::rhi::PresentMode presentMode = duct::rhi::PresentMode::Fifo) noexcept {
+        width_ = width;
+        height_ = height;
+        format_ = format;
+        imageCount_ = imageCount;
+        presentMode_ = presentMode;
+    }
+
+  private:
+    std::uint32_t imageCount_ = 2;
+    std::uint32_t width_ = 1280;
+    std::uint32_t height_ = 720;
+    duct::rhi::Format format_ = duct::rhi::Format::B8G8R8A8_UNorm;
+    duct::rhi::PresentMode presentMode_ = duct::rhi::PresentMode::Fifo;
+};
+
 class MockDevice final : public duct::rhi::RHIDevice {
   public:
     MockDevice() {
@@ -226,6 +258,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto GetSwapchain() const
         -> duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>> override {
+        if (hasSwapchain_) {
+            return duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>>::Ok(
+                std::cref(swapchain_));
+        }
         return duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>>::Err(
             duct::ErrorCode::InvalidData, "mock: no swapchain");
     }
@@ -870,6 +906,11 @@ class MockDevice final : public duct::rhi::RHIDevice {
         currentFrameSlot_ = currentFrameSlot;
     }
 
+    void SetSwapchain(std::uint32_t width, std::uint32_t height, duct::rhi::Format format) noexcept {
+        swapchain_.Set(width, height, format);
+        hasSwapchain_ = true;
+    }
+
   private:
     std::vector<MockBuffer> buffers_{};
     std::vector<MockTexture> textures_{};
@@ -925,6 +966,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t allocateBindGroupCount_ = 0;
     std::size_t waitForFrameCompletionCount_ = 0;
     duct::rhi::FrameResourceContext lastWaitForFrameCompletionContext_{};
+    MockSwapchain swapchain_{};
+    bool hasSwapchain_ = false;
 
     // Frame-resource tracking — used by GetFrameResourceContext().
     bool frameInProgress_ = false;

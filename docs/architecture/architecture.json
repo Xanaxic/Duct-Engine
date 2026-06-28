@@ -861,7 +861,6 @@
       ],
       "depends_on_planned": [
         "gpu-memory",
-        "pipeline-cache",
         "descriptor-bindless"
       ],
       "peer_of": [],
@@ -1410,6 +1409,7 @@
         "rendering-rhi",
         "render-core",
         "render-runtime",
+        "pipeline-cache",
         "gpu-resource-bridge",
         "job-system",
         "resource",
@@ -1485,6 +1485,7 @@
         "core",
         "application",
         "render-runtime",
+        "pipeline-cache",
         "editor",
         "editor-framework",
         "editor-tools",
@@ -2329,11 +2330,6 @@
     },
     {
       "from": "render-runtime",
-      "to": "pipeline-cache",
-      "kind": "depends_on_planned"
-    },
-    {
-      "from": "render-runtime",
       "to": "descriptor-bindless",
       "kind": "depends_on_planned"
     },
@@ -2779,6 +2775,11 @@
     },
     {
       "from": "application",
+      "to": "pipeline-cache",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
       "to": "gpu-resource-bridge",
       "kind": "depends_on"
     },
@@ -2855,6 +2856,11 @@
     {
       "from": "editor-app",
       "to": "render-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "pipeline-cache",
       "kind": "depends_on"
     },
     {

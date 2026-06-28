@@ -1,21 +1,34 @@
 #pragma once
 
+#include "engine/rendering/pipelines/forward/forward_pipeline_frame_state.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/traditional_geometry_backend.h"
+#include "engine/rendering/shader_system/shader_library.h"
 
 #include <memory>
 #include <optional>
-#include <string>
 
 namespace duct::render_pipeline_forward {
 
 struct ForwardRenderPipelineCreateDesc {
     ForwardSceneRuntimeContext runtime;
-    std::string shaderDir;
+    const shader::ShaderLibrary* shaderLibrary = nullptr;
     ForwardPipelineCreateOptions options;
 };
 
-class ForwardRenderPipelineInstance final : public render::RenderPipelineInstance {
+class ForwardRenderPipelineAssemblyServices final : public render::RenderPipelineAssemblyServices {
+  public:
+    explicit ForwardRenderPipelineAssemblyServices(ForwardRenderPipelineCreateDesc desc) noexcept;
+
+    [[nodiscard]] auto PipelineId() const noexcept -> render::RenderPipelineId override;
+    [[nodiscard]] auto Desc() const noexcept -> const ForwardRenderPipelineCreateDesc&;
+
+  private:
+    ForwardRenderPipelineCreateDesc desc_;
+};
+
+class ForwardRenderPipelineInstance final : public render::RenderPipelineInstance,
+                                            public ForwardRuntimeControls {
   public:
     static auto Create(ForwardRenderPipelineCreateDesc desc)
         -> Result<std::unique_ptr<ForwardRenderPipelineInstance>>;
@@ -34,21 +47,24 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     [[nodiscard]] auto EndFrame(const render::RenderFrameEndContext& context)
         -> Result<void> override;
 
-    void SetFrameResourceContext(std::optional<rhi::FrameResourceContext> context) noexcept;
-    void OnFramebufferResized(std::uint32_t width, std::uint32_t height);
-    void Shutdown();
+    void SetFrameResourceContext(std::optional<rhi::FrameResourceContext> context) noexcept override;
+    void OnFramebufferResized(std::uint32_t width, std::uint32_t height) override;
+    void Shutdown() override;
 
-    [[nodiscard]] auto GetViewportColor() const noexcept -> rhi::TextureHandle;
-    [[nodiscard]] auto GetViewportColorWidth() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto GetViewportColorHeight() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format;
+    [[nodiscard]] auto GetViewportColor() const noexcept -> rhi::TextureHandle override;
+    [[nodiscard]] auto GetViewportColorWidth() const noexcept -> std::uint32_t override;
+    [[nodiscard]] auto GetViewportColorHeight() const noexcept -> std::uint32_t override;
+    [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format override;
     [[nodiscard]] auto GetViewportColorFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle;
+        -> frame_graph::ResourceHandle override;
+    [[nodiscard]] auto GetFrameDiagnostics() const noexcept
+        -> ForwardPipelineFrameDiagnostics override;
 
     [[nodiscard]] auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
-        -> Result<void>;
-    [[nodiscard]] auto SetExternalCameraView(const scene::SceneCameraView& view) -> Result<void>;
-    void ClearViewportRenderSize() noexcept;
+        -> Result<void> override;
+    [[nodiscard]] auto SetExternalCameraView(const scene::SceneCameraView& view)
+        -> Result<void> override;
+    void ClearViewportRenderSize() noexcept override;
 
   private:
     ForwardRenderPipelineInstance(ForwardSceneRuntimeContext runtime,
@@ -57,12 +73,7 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     ForwardSceneRuntimeContext runtime_;
     std::unique_ptr<TraditionalGeometryBackend> backend_;
     std::optional<rhi::FrameResourceContext> frameResource_;
-    bool extractedThisFrame_ = false;
-    bool graphBuiltThisFrame_ = false;
-    bool shutdown_ = false;
+    ForwardPipelineFrameStateMachine frameState_;
 };
-
-[[nodiscard]] auto CreateForwardRenderPipelineInstance(ForwardRenderPipelineCreateDesc desc)
-    -> Result<std::unique_ptr<ForwardRenderPipelineInstance>>;
 
 } // namespace duct::render_pipeline_forward

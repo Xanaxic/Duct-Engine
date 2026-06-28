@@ -23,6 +23,7 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
@@ -364,11 +365,20 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     sceneOptions.output = render_runtime::RuntimeViewportOutput::ViewportTexture;
     sceneOptions.bootstrapSampleScene = false;
     sceneOptions.cameraSource = render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
+    sceneOptions.environmentPolicy = render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+    auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
+    if (shaderLibrary.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            shaderLibrary.GetError(), "EditorRenderPath shader library load failed: " +
+                                          std::string(shaderLibrary.GetMessage()));
+    }
+    auto shaderService = std::move(shaderLibrary).Unwrap();
+
     auto runtimeContext = ToRenderRuntimeContext(context);
     auto sceneResult =
         render_runtime::RenderRuntimeInstance::Create(render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderDir = shaderDir,
+            .shaderLibrary = &shaderService,
             .options = sceneOptions,
         });
     if (sceneResult.IsErr()) {

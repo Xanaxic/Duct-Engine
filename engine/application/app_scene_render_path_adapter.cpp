@@ -5,6 +5,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 
@@ -152,11 +153,19 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
                                             std::string(setupValidation.GetMessage()));
     }
 
+    auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
+    if (shaderLibrary.IsErr()) {
+        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
+            shaderLibrary.GetError(), "Scene product shader library load failed: " +
+                                          std::string(shaderLibrary.GetMessage()));
+    }
+    auto shaderService = std::move(shaderLibrary).Unwrap();
+
     auto runtimeContext = ToRenderRuntimeContext(context);
     auto sceneResult =
         render_runtime::RenderRuntimeInstance::Create(render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderDir = shaderDir,
+            .shaderLibrary = &shaderService,
             .options = render_runtime::RenderRuntimeCreateOptions{},
         });
     if (sceneResult.IsErr()) {

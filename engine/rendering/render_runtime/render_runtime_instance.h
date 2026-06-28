@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <string>
 
 namespace duct::camera {
 class CameraSystem;
@@ -38,10 +37,6 @@ namespace duct::jobs {
 class JobSystem;
 } // namespace duct::jobs
 
-namespace duct::render_pipeline_forward {
-class ForwardRenderPipelineInstance;
-} // namespace duct::render_pipeline_forward
-
 namespace duct::platform {
 class Window;
 } // namespace duct::platform
@@ -55,6 +50,10 @@ namespace duct::scene {
 class ComputeWorldTransforms;
 class SceneWorld;
 } // namespace duct::scene
+
+namespace duct::shader {
+class ShaderLibrary;
+} // namespace duct::shader
 
 namespace duct::render_runtime {
 
@@ -82,15 +81,21 @@ enum class RuntimeCameraSource : std::uint8_t {
     ExternalSceneCameraView,
 };
 
+enum class RuntimeEnvironmentPolicy : std::uint8_t {
+    RequireActiveEnvironment = 0,
+    AllowNoEnvironment,
+};
+
 struct RenderRuntimeCreateOptions {
     RuntimeViewportOutput output = RuntimeViewportOutput::Swapchain;
-    bool bootstrapSampleScene = true;
+    bool bootstrapSampleScene = false;
     RuntimeCameraSource cameraSource = RuntimeCameraSource::EcsWorldCamera;
+    RuntimeEnvironmentPolicy environmentPolicy = RuntimeEnvironmentPolicy::RequireActiveEnvironment;
 };
 
 struct RenderRuntimeCreateDesc {
     RenderRuntimeContext context;
-    std::string shaderDir;
+    const shader::ShaderLibrary* shaderLibrary = nullptr;
     RenderRuntimeCreateOptions options;
 };
 
@@ -128,6 +133,8 @@ class RenderRuntimeInstance final {
     [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format;
     [[nodiscard]] auto GetViewportColorFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto GetFrameDiagnostics() const noexcept
+        -> render_pipeline_forward::ForwardPipelineFrameDiagnostics;
 
     [[nodiscard]] auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
         -> Result<void>;
@@ -135,10 +142,11 @@ class RenderRuntimeInstance final {
     void ClearViewportRenderSize() noexcept;
 
   private:
-    explicit RenderRuntimeInstance(
-        std::unique_ptr<render_pipeline_forward::ForwardRenderPipelineInstance> instance) noexcept;
+    RenderRuntimeInstance(std::unique_ptr<render::RenderPipelineInstance> instance,
+                          render_pipeline_forward::ForwardRuntimeControls& controls) noexcept;
 
-    std::unique_ptr<render_pipeline_forward::ForwardRenderPipelineInstance> instance_;
+    std::unique_ptr<render::RenderPipelineInstance> instance_;
+    render_pipeline_forward::ForwardRuntimeControls* forwardControls_ = nullptr;
 };
 
 } // namespace duct::render_runtime

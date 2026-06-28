@@ -7,9 +7,8 @@ void RenderMetrics::Reset() noexcept {
 }
 
 void RenderMetrics::CaptureMaterialCacheSnapshot(std::size_t cachedMaterialEntries,
-                                                 bool fallbackMaterialReady,
                                                  std::size_t residentBytes) noexcept {
-    materialEntryCount = cachedMaterialEntries + (fallbackMaterialReady ? 1U : 0U);
+    materialEntryCount = cachedMaterialEntries;
     materialBindGroupCount = materialEntryCount;
     materialResidentBytes = residentBytes;
 }

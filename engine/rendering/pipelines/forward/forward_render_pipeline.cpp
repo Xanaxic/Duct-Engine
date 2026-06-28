@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -21,14 +22,28 @@ namespace {
             ErrorCode::InvalidData,
             "ForwardRenderPipeline draw path is unsupported on the selected backend until RF-11");
     }
-    if (desc.shaderDir.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "ForwardRenderPipeline requires an explicit shader directory");
+    if (desc.shaderLibrary == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ForwardRenderPipeline requires a ShaderLibrary service");
     }
     return Result<void>::Ok();
 }
 
 } // namespace
+
+ForwardRenderPipelineAssemblyServices::ForwardRenderPipelineAssemblyServices(
+    ForwardRenderPipelineCreateDesc desc) noexcept
+    : desc_(std::move(desc)) {}
+
+auto ForwardRenderPipelineAssemblyServices::PipelineId() const noexcept
+    -> render::RenderPipelineId {
+    return kForwardRenderPipelineId;
+}
+
+auto ForwardRenderPipelineAssemblyServices::Desc() const noexcept
+    -> const ForwardRenderPipelineCreateDesc& {
+    return desc_;
+}
 
 ForwardRenderPipelineInstance::ForwardRenderPipelineInstance(
     ForwardSceneRuntimeContext runtime,
@@ -43,7 +58,8 @@ auto ForwardRenderPipelineInstance::Create(ForwardRenderPipelineCreateDesc desc)
             validation.GetError(), std::string(validation.GetMessage()));
     }
 
-    auto backend = TraditionalGeometryBackend::Create(desc.runtime, desc.shaderDir, desc.options);
+    auto backend =
+        TraditionalGeometryBackend::Create(desc.runtime, *desc.shaderLibrary, desc.options);
     if (backend.IsErr()) {
         return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Err(
             backend.GetError(), "Forward traditional geometry backend creation failed: " +
@@ -61,38 +77,27 @@ ForwardRenderPipelineInstance::~ForwardRenderPipelineInstance() {
 
 auto ForwardRenderPipelineInstance::BeginFrame(const render::RenderFrameBeginContext&)
     -> Result<void> {
-    if (shutdown_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipelineInstance is shut down");
-    }
-    extractedThisFrame_ = false;
-    graphBuiltThisFrame_ = false;
-    return Result<void>::Ok();
+    return frameState_.BeginFrame();
 }
 
 auto ForwardRenderPipelineInstance::Extract(const render::RenderExtractContext&) -> Result<void> {
-    if (shutdown_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipelineInstance is shut down");
+    auto beginExtract = frameState_.BeginExtract();
+    if (beginExtract.IsErr()) {
+        return beginExtract;
     }
     auto tick = backend_->Tick(runtime_);
     if (tick.IsErr()) {
         return Result<void>::Err(tick.GetError(), "ForwardRenderPipeline extraction failed: " +
                                                       std::string(tick.GetMessage()));
     }
-    extractedThisFrame_ = true;
-    return Result<void>::Ok();
+    return frameState_.CompleteExtract();
 }
 
 auto ForwardRenderPipelineInstance::BuildGraph(const render::RenderGraphBuildContext& context)
     -> Result<void> {
-    if (shutdown_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipelineInstance is shut down");
-    }
-    if (!extractedThisFrame_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipeline BuildGraph called before Extract");
+    auto beginBuild = frameState_.BeginBuildGraph();
+    if (beginBuild.IsErr()) {
+        return beginBuild;
     }
 
     ForwardFrameGraphContext graphContext{
@@ -105,21 +110,12 @@ auto ForwardRenderPipelineInstance::BuildGraph(const render::RenderGraphBuildCon
         return Result<void>::Err(build.GetError(), "ForwardRenderPipeline graph build failed: " +
                                                        std::string(build.GetMessage()));
     }
-    graphBuiltThisFrame_ = true;
-    return Result<void>::Ok();
+    return frameState_.CompleteBuildGraph();
 }
 
 auto ForwardRenderPipelineInstance::EndFrame(const render::RenderFrameEndContext& context)
     -> Result<void> {
-    if (shutdown_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipelineInstance is shut down");
-    }
-    if (context.submitted && !graphBuiltThisFrame_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipeline submitted without BuildGraph");
-    }
-    return Result<void>::Ok();
+    return frameState_.EndFrame(context.submitted);
 }
 
 void ForwardRenderPipelineInstance::SetFrameResourceContext(
@@ -129,20 +125,20 @@ void ForwardRenderPipelineInstance::SetFrameResourceContext(
 
 void ForwardRenderPipelineInstance::OnFramebufferResized(std::uint32_t width,
                                                          std::uint32_t height) {
-    if (!shutdown_) {
+    if (frameState_.State() != ForwardPipelineFrameState::ShutDown) {
         backend_->OnFramebufferResized(runtime_, width, height);
     }
 }
 
 void ForwardRenderPipelineInstance::Shutdown() {
-    if (shutdown_) {
+    if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return;
     }
     if (backend_) {
         backend_->Shutdown(runtime_);
         backend_.reset();
     }
-    shutdown_ = true;
+    frameState_.Shutdown();
 }
 
 auto ForwardRenderPipelineInstance::GetViewportColor() const noexcept -> rhi::TextureHandle {
@@ -167,9 +163,14 @@ auto ForwardRenderPipelineInstance::GetViewportColorFrameGraphResource() const n
                     : frame_graph::kInvalidResourceHandle;
 }
 
+auto ForwardRenderPipelineInstance::GetFrameDiagnostics() const noexcept
+    -> ForwardPipelineFrameDiagnostics {
+    return backend_ ? backend_->GetFrameDiagnostics() : ForwardPipelineFrameDiagnostics{};
+}
+
 auto ForwardRenderPipelineInstance::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
-    if (shutdown_) {
+    if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardRenderPipelineInstance is shut down");
     }
@@ -178,7 +179,7 @@ auto ForwardRenderPipelineInstance::SetViewportRenderSize(std::uint32_t width, s
 
 auto ForwardRenderPipelineInstance::SetExternalCameraView(const scene::SceneCameraView& view)
     -> Result<void> {
-    if (shutdown_) {
+    if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardRenderPipelineInstance is shut down");
     }
@@ -186,7 +187,7 @@ auto ForwardRenderPipelineInstance::SetExternalCameraView(const scene::SceneCame
 }
 
 void ForwardRenderPipelineInstance::ClearViewportRenderSize() noexcept {
-    if (!shutdown_ && backend_) {
+    if (frameState_.State() != ForwardPipelineFrameState::ShutDown && backend_) {
         backend_->ClearViewportRenderSize();
     }
 }
@@ -195,17 +196,38 @@ auto ForwardRenderPipeline::PipelineId() const noexcept -> render::RenderPipelin
     return kForwardRenderPipelineId;
 }
 
-auto ForwardRenderPipeline::CreateInstance(const render::RenderPipelineCreateContext&)
+auto ForwardRenderPipeline::CreateInstance(const render::RenderPipelineCreateContext& context)
     -> Result<std::unique_ptr<render::RenderPipelineInstance>> {
-    return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
-        ErrorCode::InvalidData,
-        "ForwardRenderPipeline requires render_runtime assembly services; use "
-        "CreateForwardInstance");
-}
+    if (context.pipelineId != kForwardRenderPipelineId) {
+        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline CreateInstance received a mismatched pipeline id");
+    }
+    if (context.assemblyServices == nullptr) {
+        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline requires ForwardRenderPipelineAssemblyServices");
+    }
+    if (context.assemblyServices->PipelineId() != kForwardRenderPipelineId) {
+        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline assembly services target a different pipeline");
+    }
+    const auto* services =
+        dynamic_cast<const ForwardRenderPipelineAssemblyServices*>(context.assemblyServices);
+    if (services == nullptr) {
+        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline requires typed forward assembly services");
+    }
 
-auto CreateForwardRenderPipelineInstance(ForwardRenderPipelineCreateDesc desc)
-    -> Result<std::unique_ptr<ForwardRenderPipelineInstance>> {
-    return ForwardRenderPipelineInstance::Create(std::move(desc));
+    auto instance = ForwardRenderPipelineInstance::Create(services->Desc());
+    if (instance.IsErr()) {
+        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+            instance.GetError(), std::string(instance.GetMessage()));
+    }
+    std::unique_ptr<render::RenderPipelineInstance> base = std::move(instance).Unwrap();
+    return Result<std::unique_ptr<render::RenderPipelineInstance>>::Ok(std::move(base));
 }
 
 } // namespace duct::render_pipeline_forward

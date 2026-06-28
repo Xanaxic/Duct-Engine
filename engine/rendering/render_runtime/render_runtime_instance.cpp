@@ -1,7 +1,9 @@
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
 
+#include <string>
 #include <utility>
 
 namespace duct::render_runtime {
@@ -35,31 +37,55 @@ namespace {
         .cameraSource = options.cameraSource == RuntimeCameraSource::ExternalSceneCameraView
                             ? render_pipeline_forward::ForwardCameraSource::ExternalSceneCameraView
                             : render_pipeline_forward::ForwardCameraSource::EcsWorldCamera,
+        .environmentPolicy =
+            options.environmentPolicy == RuntimeEnvironmentPolicy::AllowNoEnvironment
+                ? render_pipeline_forward::ForwardEnvironmentPolicy::AllowNoEnvironment
+                : render_pipeline_forward::ForwardEnvironmentPolicy::RequireActiveEnvironment,
     };
 }
 
 } // namespace
 
 RenderRuntimeInstance::RenderRuntimeInstance(
-    std::unique_ptr<render_pipeline_forward::ForwardRenderPipelineInstance> instance) noexcept
-    : instance_(std::move(instance)) {}
+    std::unique_ptr<render::RenderPipelineInstance> instance,
+    render_pipeline_forward::ForwardRuntimeControls& controls) noexcept
+    : instance_(std::move(instance)), forwardControls_(&controls) {}
 
 auto RenderRuntimeInstance::Create(RenderRuntimeCreateDesc desc)
     -> Result<std::unique_ptr<RenderRuntimeInstance>> {
-    auto instance = render_pipeline_forward::CreateForwardRenderPipelineInstance(
+    if (desc.shaderLibrary == nullptr) {
+        return Result<std::unique_ptr<RenderRuntimeInstance>>::Err(
+            ErrorCode::InvalidData, "RenderRuntimeInstance requires a ShaderLibrary service");
+    }
+
+    render_pipeline_forward::ForwardRenderPipeline pipeline;
+    render_pipeline_forward::ForwardRenderPipelineAssemblyServices assemblyServices{
         render_pipeline_forward::ForwardRenderPipelineCreateDesc{
             .runtime = ToForwardRuntimeContext(desc.context),
-            .shaderDir = std::move(desc.shaderDir),
+            .shaderLibrary = desc.shaderLibrary,
             .options = ToForwardOptions(desc.options),
-        });
+        }};
+    auto instance = pipeline.CreateInstance(render::RenderPipelineCreateContext{
+        .pipelineId = render_pipeline_forward::kForwardRenderPipelineId,
+        .capabilities = {},
+        .assemblyServices = &assemblyServices,
+    });
     if (instance.IsErr()) {
         return Result<std::unique_ptr<RenderRuntimeInstance>>::Err(
-            instance.GetError(), "RenderRuntimeInstance forward pipeline creation failed: " +
+            instance.GetError(), "RenderRuntimeInstance IRenderPipeline creation failed: " +
                                      std::string(instance.GetMessage()));
+    }
+    auto baseInstance = std::move(instance).Unwrap();
+    auto* controls =
+        dynamic_cast<render_pipeline_forward::ForwardRuntimeControls*>(baseInstance.get());
+    if (controls == nullptr) {
+        return Result<std::unique_ptr<RenderRuntimeInstance>>::Err(
+            ErrorCode::InvalidData,
+            "RenderRuntimeInstance forward pipeline did not expose runtime controls");
     }
     return Result<std::unique_ptr<RenderRuntimeInstance>>::Ok(
         std::unique_ptr<RenderRuntimeInstance>(
-            new RenderRuntimeInstance(std::move(instance).Unwrap())));
+            new RenderRuntimeInstance(std::move(baseInstance), *controls)));
 }
 
 RenderRuntimeInstance::~RenderRuntimeInstance() {
@@ -90,7 +116,7 @@ auto RenderRuntimeInstance::BuildFrameGraph(const render::RenderFrameSnapshot& s
                                             render::FrameContext& frameContext,
                                             RenderRuntimeFrameGraphContext context)
     -> Result<void> {
-    instance_->SetFrameResourceContext(context.frameResource);
+    forwardControls_->SetFrameResourceContext(context.frameResource);
     return instance_->BuildGraph(render::RenderGraphBuildContext{
         .snapshot = snapshot,
         .frameGraph = context.frameGraph,
@@ -107,50 +133,56 @@ auto RenderRuntimeInstance::EndFrame(render::RenderFrameSerial serial, bool subm
 }
 
 void RenderRuntimeInstance::OnFramebufferResized(std::uint32_t width, std::uint32_t height) {
-    instance_->OnFramebufferResized(width, height);
+    forwardControls_->OnFramebufferResized(width, height);
 }
 
 void RenderRuntimeInstance::Shutdown() {
     if (instance_) {
-        instance_->Shutdown();
+        forwardControls_->Shutdown();
     }
 }
 
 auto RenderRuntimeInstance::GetViewportColor() const noexcept -> rhi::TextureHandle {
-    return instance_ ? instance_->GetViewportColor() : rhi::TextureHandle{};
+    return forwardControls_ ? forwardControls_->GetViewportColor() : rhi::TextureHandle{};
 }
 
 auto RenderRuntimeInstance::GetViewportColorWidth() const noexcept -> std::uint32_t {
-    return instance_ ? instance_->GetViewportColorWidth() : 0U;
+    return forwardControls_ ? forwardControls_->GetViewportColorWidth() : 0U;
 }
 
 auto RenderRuntimeInstance::GetViewportColorHeight() const noexcept -> std::uint32_t {
-    return instance_ ? instance_->GetViewportColorHeight() : 0U;
+    return forwardControls_ ? forwardControls_->GetViewportColorHeight() : 0U;
 }
 
 auto RenderRuntimeInstance::GetViewportColorFormat() const noexcept -> rhi::Format {
-    return instance_ ? instance_->GetViewportColorFormat() : rhi::Format::Undefined;
+    return forwardControls_ ? forwardControls_->GetViewportColorFormat() : rhi::Format::Undefined;
 }
 
 auto RenderRuntimeInstance::GetViewportColorFrameGraphResource() const noexcept
     -> frame_graph::ResourceHandle {
-    return instance_ ? instance_->GetViewportColorFrameGraphResource()
-                     : frame_graph::kInvalidResourceHandle;
+    return forwardControls_ ? forwardControls_->GetViewportColorFrameGraphResource()
+                            : frame_graph::kInvalidResourceHandle;
+}
+
+auto RenderRuntimeInstance::GetFrameDiagnostics() const noexcept
+    -> render_pipeline_forward::ForwardPipelineFrameDiagnostics {
+    return forwardControls_ ? forwardControls_->GetFrameDiagnostics()
+                            : render_pipeline_forward::ForwardPipelineFrameDiagnostics{};
 }
 
 auto RenderRuntimeInstance::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
-    return instance_->SetViewportRenderSize(width, height);
+    return forwardControls_->SetViewportRenderSize(width, height);
 }
 
 auto RenderRuntimeInstance::SetExternalCameraView(const scene::SceneCameraView& view)
     -> Result<void> {
-    return instance_->SetExternalCameraView(view);
+    return forwardControls_->SetExternalCameraView(view);
 }
 
 void RenderRuntimeInstance::ClearViewportRenderSize() noexcept {
-    if (instance_) {
-        instance_->ClearViewportRenderSize();
+    if (forwardControls_) {
+        forwardControls_->ClearViewportRenderSize();
     }
 }
 

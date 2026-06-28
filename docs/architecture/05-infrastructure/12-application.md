@@ -6,7 +6,7 @@ status: v0
 path: engine/application/
 group: infrastructure
 cmake_targets: [duct_application]
-depends_on: [core, platform, rendering-rhi, render-core, render-runtime, gpu-resource-bridge, job-system, resource, ecs, scene, camera]
+depends_on: [core, platform, rendering-rhi, render-core, render-runtime, pipeline-cache, gpu-resource-bridge, job-system, resource, ecs, scene, camera]
 depends_on_planned: [foundation-lifetime, threading-model, ecs-scheduler]
 standards:
   layer-discipline: implements
@@ -55,7 +55,8 @@ Application
 ├── duct_ecs         -> app-owned World
 ├── duct_scene       -> SceneWorld, ComputeWorldTransforms, SceneCameraView
 ├── duct_camera      -> CameraSystem
-└── duct_render_runtime -> RF-05 product scene runtime composition
+├── duct_render_runtime -> RF-05 product scene runtime composition
+└── duct_shader_system -> shader package root loading before render runtime creation
 ```
 
 ### Contract references
@@ -165,23 +166,23 @@ The built-in factory is also accessible for testing via `engine/application/crea
 
 `render_runtime::RenderRuntimeInstance::Create` is the RF-05 product scene rendering entry. Runtime
 `"scene"` no longer creates or owns renderer technique details directly; `AppSceneRenderPathAdapter`
-creates the render-runtime owner after RenderSetup validation and delegates Forward PBR / sky / IBL /
-tonemap composition through the render-runtime pipeline instance path. `RenderRuntimeCreateOptions`
-still controls editor preview details:
-runtime `"scene"` uses the default `EcsWorldCamera` source and sample bootstrap. Because `"scene"` declares `/engine` as required,
+loads the configured shader package root into `ShaderLibrary`, creates the render-runtime owner after
+RenderSetup validation, and delegates Forward PBR / sky / IBL / tonemap composition through the
+render-runtime pipeline instance path. Runtime `"scene"` uses the default `EcsWorldCamera` source,
+`bootstrapSampleScene=false`, and product `RequireActiveEnvironment` policy. Because `"scene"` declares `/engine` as required,
 Application mounts the configured engine resource root at `/engine` and registers the built-in BRDF
 LUT, `kiara_1_dawn.ductenv` default environment, and checked-in preview mesh/texture/material before
-creating render paths. The preview sample bootstrap loads only the sample mesh/material and does not
-create a default `EnvironmentComponent`; it is not the IBL validation scene. When a scene/editor
-world explicitly provides an active `EnvironmentComponent`, the forward runtime still resolves
+creating render paths. Built-in resource registration makes assets addressable; it does not create
+sample scene entities or a default `EnvironmentComponent`. When a scene/editor
+world explicitly provides an active `EnvironmentComponent`, the forward runtime resolves
 the referenced environment and BRDF LUT through the normal VFS/AssetRegistry/ResourceRegistry path.
 Missing required `/engine` resources make creation or frame update fail explicitly.
 Real-content IBL validation lives in the DamagedHelmet GPU E2E path.
 Editor preview declares the same requirement through `ApplicationDesc::renderPathRequiresEngineResources`
 and uses `ExternalSceneCameraView` plus
 `bootstrapSampleScene=false`. External camera mode is an explicit per-frame input contract: callers must
-submit `SceneCameraView` via `SetExternalCameraView` before extraction; if they do not, the path writes an
-inactive camera view instead of letting `RenderCameraSystem` synthesize an identity fallback.
+submit `SceneCameraView` via `SetExternalCameraView` before extraction; if they do not, extraction returns
+`Err` instead of writing an inactive camera view or letting `RenderCameraSystem` synthesize an identity fallback.
 
 ### IRenderPath and EventRouteResult
 

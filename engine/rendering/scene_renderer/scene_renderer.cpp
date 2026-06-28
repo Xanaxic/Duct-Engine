@@ -96,10 +96,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     metrics_.Reset();
     std::vector<RenderItemDrawCommandPayload> conversionPayloads;
 
-    bool fallbackMaterialReady = false;
     auto captureMaterialMetrics = [&]() noexcept {
         metrics_.CaptureMaterialCacheSnapshot(materialCache_->GetEntryCount(),
-                                              fallbackMaterialReady,
                                               materialCache_->GetResidentBytes());
     };
     auto failGpu = [&](duct::ErrorCode code, std::string message) -> duct::Result<void> {
@@ -176,17 +174,6 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                        std::string(fallbackEmissiveResult.GetMessage()));
     }
     const auto& fallbackEmissiveEntry = fallbackEmissiveResult.Unwrap().get();
-
-    const auto fallbackMaterialResource =
-        duct::render_assets::material::MakeStandardPBRFallbackMaterial();
-    auto fallbackMatResult = materialCache_->CreateExplicitMaterialEntry(
-        "scene_renderer_standard_pbr_fallback_material", fallbackMaterialResource,
-        fallbackAlbedoEntry, fallbackNormalEntry, fallbackMrEntry, fallbackEmissiveEntry);
-    if (fallbackMatResult.IsErr()) {
-        return failGpu(fallbackMatResult.GetError(), std::string(fallbackMatResult.GetMessage()));
-    }
-    const auto& fallbackMatEntry = fallbackMatResult.Unwrap().get();
-    fallbackMaterialReady = true;
 
     // Read the current culling generation so we can validate RenderVisibility freshness.
     // If the singleton is absent (culling never ran), currentCullingGen stays 0 and all
@@ -355,76 +342,75 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
             // ── Resolve material ────────────────────────────────
 
-            const GpuMaterialEntry* materialEntry = &fallbackMatEntry;
+            const GpuMaterialEntry* materialEntry = nullptr;
             const duct::resource::MaterialResource* material = nullptr;
             duct::resource::ResourceHandle<duct::resource::MaterialResource> materialHandle{};
-            bool usingFallbackMaterial = true;
 
-            if (!meshRenderer.materialRef.IsNull()) {
-                auto matResolve = FindLoadedResourceRef<duct::resource::MaterialResource>(
-                    meshRenderer.materialRef, *assetRegistry_, *resourceRegistry_);
-                if (matResolve.IsOk()) {
-                    auto matHandle = std::move(matResolve).Unwrap();
-                    materialHandle = matHandle;
-                    auto matGetResult =
-                        resourceRegistry_->Get<duct::resource::MaterialResource>(matHandle);
-                    if (matGetResult.IsOk()) {
-                        material = &matGetResult.Unwrap().get();
-
-                        // Optional material maps get role-specific fallback textures. Type
-                        // mismatches and corrupted loaded resources remain hard errors.
-                        const GpuTextureEntry* albedoEntry =
-                            resolveTexture(material->GetAlbedoMap(), fallbackAlbedoEntry, "Albedo");
-                        if (!albedoEntry)
-                            return;
-                        const GpuTextureEntry* normalEntry =
-                            resolveTexture(material->GetNormalMap(), fallbackNormalEntry, "Normal");
-                        if (!normalEntry)
-                            return;
-                        const GpuTextureEntry* mrEntry =
-                            resolveTexture(material->GetMetallicRoughnessMap(), fallbackMrEntry,
-                                           "Metallic-roughness");
-                        if (!mrEntry)
-                            return;
-                        const GpuTextureEntry* emissiveEntry = resolveTexture(
-                            material->GetEmissiveMap(), fallbackEmissiveEntry, "Emissive");
-                        if (!emissiveEntry)
-                            return;
-
-                        // ── Build material GPU entry ───────────
-
-                        auto matUploadResult =
-                            materialCache_->GetOrUpload(matHandle, *material, *albedoEntry,
-                                                        *normalEntry, *mrEntry, *emissiveEntry);
-                        if (matUploadResult.IsErr()) {
-                            ++metrics_.hardGpuErrorCount;
-                            gpuError =
-                                duct::Result<void>::Err(matUploadResult.GetError(),
-                                                        std::string(matUploadResult.GetMessage()));
-                            return;
-                        }
-                        materialEntry = &matUploadResult.Unwrap().get();
-                        usingFallbackMaterial = false;
-                    } else {
-                        ++metrics_.hardResourceErrorCount;
-                        gpuError = duct::Result<void>::Err(matGetResult.GetError(),
-                                                           std::string(matGetResult.GetMessage()));
-                        addVisibility(VisibilityClassification::SkippedInvalidResource,
-                                      VisibilityReason::InvalidResource);
-                        return;
-                    }
-                } else {
-                    ++metrics_.hardResourceErrorCount;
-                    gpuError = duct::Result<void>::Err(matResolve.GetError(),
-                                                       std::string(matResolve.GetMessage()));
-                    addVisibility(VisibilityClassification::SkippedInvalidResource,
-                                  VisibilityReason::InvalidResource);
-                    return;
-                }
+            if (meshRenderer.materialRef.IsNull()) {
+                ++metrics_.hardResourceErrorCount;
+                gpuError = duct::Result<void>::Err(
+                    duct::ErrorCode::InvalidData,
+                    "MeshRenderer materialRef is null; renderer requires an explicit material");
+                addVisibility(VisibilityClassification::SkippedInvalidResource,
+                              VisibilityReason::InvalidResource);
+                return;
             }
-            if (usingFallbackMaterial) {
-                ++metrics_.fallbackMaterialUseCount;
+
+            auto matResolve = FindLoadedResourceRef<duct::resource::MaterialResource>(
+                meshRenderer.materialRef, *assetRegistry_, *resourceRegistry_);
+            if (matResolve.IsErr()) {
+                ++metrics_.hardResourceErrorCount;
+                gpuError = duct::Result<void>::Err(matResolve.GetError(),
+                                                   std::string(matResolve.GetMessage()));
+                addVisibility(VisibilityClassification::SkippedInvalidResource,
+                              VisibilityReason::InvalidResource);
+                return;
             }
+            auto matHandle = std::move(matResolve).Unwrap();
+            materialHandle = matHandle;
+            auto matGetResult = resourceRegistry_->Get<duct::resource::MaterialResource>(matHandle);
+            if (matGetResult.IsErr()) {
+                ++metrics_.hardResourceErrorCount;
+                gpuError = duct::Result<void>::Err(matGetResult.GetError(),
+                                                   std::string(matGetResult.GetMessage()));
+                addVisibility(VisibilityClassification::SkippedInvalidResource,
+                              VisibilityReason::InvalidResource);
+                return;
+            }
+            material = &matGetResult.Unwrap().get();
+
+            // Optional material maps get role-specific fallback textures. Type
+            // mismatches and corrupted loaded resources remain hard errors.
+            const GpuTextureEntry* albedoEntry =
+                resolveTexture(material->GetAlbedoMap(), fallbackAlbedoEntry, "Albedo");
+            if (!albedoEntry)
+                return;
+            const GpuTextureEntry* normalEntry =
+                resolveTexture(material->GetNormalMap(), fallbackNormalEntry, "Normal");
+            if (!normalEntry)
+                return;
+            const GpuTextureEntry* mrEntry =
+                resolveTexture(material->GetMetallicRoughnessMap(), fallbackMrEntry,
+                               "Metallic-roughness");
+            if (!mrEntry)
+                return;
+            const GpuTextureEntry* emissiveEntry =
+                resolveTexture(material->GetEmissiveMap(), fallbackEmissiveEntry, "Emissive");
+            if (!emissiveEntry)
+                return;
+
+            // ── Build material GPU entry ───────────
+
+            auto matUploadResult =
+                materialCache_->GetOrUpload(matHandle, *material, *albedoEntry, *normalEntry,
+                                            *mrEntry, *emissiveEntry);
+            if (matUploadResult.IsErr()) {
+                ++metrics_.hardGpuErrorCount;
+                gpuError = duct::Result<void>::Err(matUploadResult.GetError(),
+                                                   std::string(matUploadResult.GetMessage()));
+                return;
+            }
+            materialEntry = &matUploadResult.Unwrap().get();
 
             // ── Generate draw commands ──────────────────────────
 

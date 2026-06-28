@@ -220,8 +220,8 @@ struct TraditionalGeometryBackend::Impl {
 
     ForwardViewportOutput output = ForwardViewportOutput::Swapchain;
     ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
+    ForwardEnvironmentPolicy environmentPolicy = ForwardEnvironmentPolicy::RequireActiveEnvironment;
     std::optional<scene::SceneCameraView> pendingExternalCameraView;
-    bool externalCameraMissingLogged = false;
     rhi::TextureHandle viewportColor;
     frame_graph::ResourceHandle viewportColorResource = frame_graph::kInvalidResourceHandle;
     std::uint32_t viewportColorWidth = 0;
@@ -239,6 +239,7 @@ struct TraditionalGeometryBackend::Impl {
     std::vector<ForwardDrawCommand> frameDrawCommands;
     rhi::BindGroupHandle currentEnvironmentBindGroup;
     bool currentFrameHasEnvironment = false;
+    ForwardPipelineFrameDiagnostics frameDiagnostics;
 
     ecs::EntityHandle previewMeshEntity = ecs::EntityHandle::Null();
     ecs::EntityHandle previewCameraEntity = ecs::EntityHandle::Null();
@@ -400,6 +401,13 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
                                      "inconsistent with the environment status");
         }
 
+        if (impl.environmentPolicy == ForwardEnvironmentPolicy::RequireActiveEnvironment) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Forward traditional geometry backend requires an active EnvironmentComponent");
+        }
+
+        ++impl.frameDiagnostics.allowedNoEnvironmentUseCount;
         auto inertResult = impl.environmentCache->GetInertEntry();
         if (inertResult.IsErr()) {
             return Result<void>::Err(
@@ -502,14 +510,15 @@ auto ResolveForwardTexture(auto& impl,
 }
 
 auto ResolveForwardMaterial(auto& impl, const scene_renderer::RenderItem& item,
-                            const scene_renderer::GpuMaterialEntry& fallbackMaterial,
                             const scene_renderer::GpuTextureEntry& fallbackAlbedo,
                             const scene_renderer::GpuTextureEntry& fallbackNormal,
                             const scene_renderer::GpuTextureEntry& fallbackMetallicRoughness,
                             const scene_renderer::GpuTextureEntry& fallbackEmissive)
     -> Result<const scene_renderer::GpuMaterialEntry*> {
     if (item.resolvedMaterial.IsNull()) {
-        return Result<const scene_renderer::GpuMaterialEntry*>::Ok(&fallbackMaterial);
+        return Result<const scene_renderer::GpuMaterialEntry*>::Err(
+            ErrorCode::InvalidData,
+            "Forward traditional geometry backend RenderItem is missing resolvedMaterial");
     }
 
     auto materialResult =
@@ -638,18 +647,6 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
     }
     const auto& fallbackEmissive = fallbackEmissiveResult.Unwrap().get();
 
-    const auto fallbackMaterialResource =
-        render_assets::material::MakeStandardPBRFallbackMaterial();
-    auto fallbackMaterialResult = impl.materialCache->CreateExplicitMaterialEntry(
-        "forward_standard_pbr_fallback_material", fallbackMaterialResource, fallbackAlbedo,
-        fallbackNormal, fallbackMetallicRoughness, fallbackEmissive);
-    if (fallbackMaterialResult.IsErr()) {
-        return Result<void>::Err(fallbackMaterialResult.GetError(),
-                                 "Forward traditional geometry backend fallback material failed: " +
-                                     std::string(fallbackMaterialResult.GetMessage()));
-    }
-    const auto& fallbackMaterial = fallbackMaterialResult.Unwrap().get();
-
     impl.frameDrawCommands.reserve(items.size());
     for (const auto& item : items) {
         if (item.kind != scene_renderer::RenderItemKind::StaticMesh) {
@@ -699,9 +696,8 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
         }
         const auto& meshGpu = meshGpuResult.Unwrap().get();
 
-        auto materialResult =
-            ResolveForwardMaterial(impl, item, fallbackMaterial, fallbackAlbedo, fallbackNormal,
-                                   fallbackMetallicRoughness, fallbackEmissive);
+        auto materialResult = ResolveForwardMaterial(impl, item, fallbackAlbedo, fallbackNormal,
+                                                     fallbackMetallicRoughness, fallbackEmissive);
         if (materialResult.IsErr()) {
             return Result<void>::Err(materialResult.GetError(),
                                      std::string(materialResult.GetMessage()));
@@ -1015,7 +1011,7 @@ auto ValidateTraditionalGeometryContext(const ForwardSceneRuntimeContext& contex
 }
 
 auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
-                                        const std::string& shaderDir,
+                                        const shader::ShaderLibrary& library,
                                         ForwardPipelineCreateOptions options)
     -> Result<std::unique_ptr<TraditionalGeometryBackend>> {
     auto contextResult = ValidateTraditionalGeometryContext(context, options.cameraSource);
@@ -1037,6 +1033,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     impl->computeWorldTransforms = context.computeWorldTransforms;
     impl->output = options.output;
     impl->cameraSource = options.cameraSource;
+    impl->environmentPolicy = options.environmentPolicy;
 
     auto fail =
         [&path, &impl](ErrorCode error,
@@ -1057,12 +1054,6 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
                     "supports none of the preferred depth formats");
     }
 
-    auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
-    if (shaderLibrary.IsErr()) {
-        return fail(shaderLibrary.GetError(), "Forward shader library load failed: " +
-                                                  std::string(shaderLibrary.GetMessage()));
-    }
-    shader::ShaderLibrary library = std::move(shaderLibrary).Unwrap();
     const rhi::Backend backend = device.GetBackend();
 
     shader::ShaderVariantKey sceneKey{
@@ -1506,6 +1497,8 @@ auto TraditionalGeometryBackend::Name() const noexcept -> std::string_view {
 }
 
 auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Result<void> {
+    impl_->frameDiagnostics = {};
+
     auto contextResult = ValidateTraditionalGeometryContext(engine, impl_->cameraSource);
     if (contextResult.IsErr()) {
         return contextResult;
@@ -1569,12 +1562,9 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
             impl_->world->SetSingleton<scene::SceneCameraView>(*impl_->pendingExternalCameraView);
             impl_->pendingExternalCameraView.reset();
         } else {
-            if (!impl_->externalCameraMissingLogged) {
-                DUCT_LOG_WARN(kLogCategory, "ExternalSceneCameraView mode ticked without "
-                                            "SetExternalCameraView; writing inactive camera view");
-                impl_->externalCameraMissingLogged = true;
-            }
-            impl_->world->SetSingleton<scene::SceneCameraView>(scene::SceneCameraView{});
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ExternalSceneCameraView mode requires SetExternalCameraView before Extract");
         }
     }
 
@@ -1917,6 +1907,12 @@ auto TraditionalGeometryBackend::GetViewportColorFormat() const noexcept -> rhi:
 auto TraditionalGeometryBackend::GetViewportColorFrameGraphResource() const noexcept
     -> frame_graph::ResourceHandle {
     return impl_ ? impl_->viewportColorResource : frame_graph::kInvalidResourceHandle;
+}
+
+auto TraditionalGeometryBackend::GetFrameDiagnostics() const noexcept
+    -> const ForwardPipelineFrameDiagnostics& {
+    static const ForwardPipelineFrameDiagnostics kEmptyDiagnostics{};
+    return impl_ ? impl_->frameDiagnostics : kEmptyDiagnostics;
 }
 
 auto TraditionalGeometryBackend::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)

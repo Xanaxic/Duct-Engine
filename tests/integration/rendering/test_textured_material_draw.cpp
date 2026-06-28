@@ -212,13 +212,13 @@ void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity
     }
 }
 
-// ── Test T4: Fallback material on null materialRef ──────────────────
+// ── Test T4: Null materialRef is a hard renderer error ──────────────
 
-void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
-                                   duct::gpu::GPUResourceBridge& bridge,
-                                   duct::resource::ResourceRegistry& registry,
-                                   duct::resource::AssetRegistry& assetRegistry) {
-    std::printf("[TEST] T4: FallbackMaterialOnNullRef\n");
+void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
+                                     duct::gpu::GPUResourceBridge& bridge,
+                                     duct::resource::ResourceRegistry& registry,
+                                     duct::resource::AssetRegistry& assetRegistry) {
+    std::printf("[TEST] T4: NullMaterialRefReturnsError\n");
 
     // Create a mesh.
     std::vector<duct::resource::StaticMeshVertex> verts = {
@@ -257,7 +257,7 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
 
     duct::scene::MeshRenderer mr;
     mr.meshRef.assetId = meshAssetId;
-    // materialRef left null — test fallback.
+    // materialRef left null — product renderer must surface this as a hard error.
     mr.visible = true;
     auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
     EXPECT_TRUE(meshRendererResult.IsOk());
@@ -314,14 +314,14 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
                                                  texCache, matCache);
 
     auto result = renderer.OnUpdate();
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    const auto& metrics = renderer.GetFrameMetrics();
+    EXPECT_EQ(metrics.hardResourceErrorCount, 1u);
+    EXPECT_EQ(metrics.generatedDrawCommandCount, 0u);
 
     const auto& cmds = renderer.GetMigrationDrawCommands();
-    EXPECT_TRUE(!cmds.empty());
-
-    // The draw command should use fallback material bind group.
-    EXPECT_TRUE(cmds[0].materialBindGroup.IsValid());
-    EXPECT_TRUE((cmds[0].baseColorFactor == float4{1, 1, 1, 1}));
+    EXPECT_TRUE(cmds.empty());
 
     // Destroy in order: material cache first (refs texture), then texture.
     matCache.DestroyAll();
@@ -329,7 +329,7 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     meshCache.DestroyAll();
     device.DestroyBindGroupLayout(matLayout);
 
-    std::printf("[PASS] T4: FallbackMaterialOnNullRef\n");
+    std::printf("[PASS] T4: NullMaterialRefReturnsError\n");
 }
 
 // ── Test T5: Registered material + albedo texture reaches draw command ─────
@@ -717,7 +717,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     duct::resource::ResourceRegistry registry(vfs);
 
     // ── Run Test ────────────────────────────────────────────────────
-    TestFallbackMaterialOnNullRef(*device, *bridge, registry, assetRegistry);
+    TestNullMaterialRefReturnsError(*device, *bridge, registry, assetRegistry);
     TestAlbedoTextureInDrawCommand(*device, *bridge, registry, assetRegistry);
     TestMultiMaterialDraw(*device, *bridge, registry, assetRegistry);
 

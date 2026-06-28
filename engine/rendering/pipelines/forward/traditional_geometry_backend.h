@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -35,6 +36,10 @@ class VFS;
 namespace duct::jobs {
 class JobSystem;
 } // namespace duct::jobs
+
+namespace duct::shader {
+class ShaderLibrary;
+} // namespace duct::shader
 
 namespace duct::platform {
 class Window;
@@ -85,10 +90,16 @@ enum class ForwardCameraSource : std::uint8_t {
     ExternalSceneCameraView,
 };
 
+enum class ForwardEnvironmentPolicy : std::uint8_t {
+    RequireActiveEnvironment = 0,
+    AllowNoEnvironment,
+};
+
 struct ForwardPipelineCreateOptions {
     ForwardViewportOutput output = ForwardViewportOutput::Swapchain;
-    bool bootstrapSampleScene = true;
+    bool bootstrapSampleScene = false;
     ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
+    ForwardEnvironmentPolicy environmentPolicy = ForwardEnvironmentPolicy::RequireActiveEnvironment;
 };
 
 // Internal bridge for the current traditional forward geometry submission path.
@@ -97,7 +108,8 @@ struct ForwardPipelineCreateOptions {
 // submission until later RF batches replace that backend-local path.
 class TraditionalGeometryBackend final {
   public:
-    static auto Create(ForwardSceneRuntimeContext& context, const std::string& shaderDir,
+    static auto Create(ForwardSceneRuntimeContext& context,
+                       const shader::ShaderLibrary& shaderLibrary,
                        ForwardPipelineCreateOptions options = {})
         -> Result<std::unique_ptr<TraditionalGeometryBackend>>;
 
@@ -123,6 +135,8 @@ class TraditionalGeometryBackend final {
     [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format;
     [[nodiscard]] auto GetViewportColorFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto GetFrameDiagnostics() const noexcept
+        -> const ForwardPipelineFrameDiagnostics&;
 
     /// Override the offscreen render resolution (SceneColor / SceneDepth /
     /// ViewportColor) so it follows an editor viewport panel instead of the

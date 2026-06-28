@@ -27,7 +27,9 @@ or pipeline-private shader path logic.
 RF-06 covered the material slice and RF-07 adds the geometry slice:
 
 - StandardPBR texture slot color-space policy.
-- StandardPBR explicit fallback material/texture resources.
+- StandardPBR explicit texture fallback resources for nullable texture slots.
+- StandardPBR fallback material construction remains a caller-owned policy/test fixture helper; it
+  is not a product policy for missing or null `MeshRenderer::materialRef`.
 - Forward pipeline material capability validation for the current opaque, single-sided path.
 - Mesh/geometry backend compatibility validation for the current Forward traditional StaticPBR path.
 - Explicit rejection diagnostics for skinned, morph/deformer, and meshlet execution on backends that
@@ -46,7 +48,7 @@ responsibilities and must not be added here as runtime state.
 
 | Area | Files | Contract |
 |------|-------|----------|
-| Material policy | `engine/rendering/render_assets/material/standard_pbr_material.*` | StandardPBR schema policy, explicit fallback resources, current Forward capability validation. |
+| Material policy | `engine/rendering/render_assets/material/standard_pbr_material.*` | StandardPBR schema policy, explicit nullable-texture fallback resources, current Forward capability validation. |
 | Geometry policy | `engine/rendering/render_assets/geometry/geometry_asset.*` | Mesh schema validation and selected-backend compatibility checks for current geometry paths. |
 
 RF-07 geometry data stays CPU/cook-facing. Future RF-10 residency-facing descriptors may build on
@@ -58,7 +60,9 @@ and backend allocator handles remain outside the persistent render asset contrac
 - `ExpectedStandardPBRTextureColorSpace()` maps material texture slots to declared color-space roles.
 - `MakeStandardPBRFallbackTexture()` creates explicit policy fallback textures for caller-owned
   render paths.
-- `MakeStandardPBRFallbackMaterial()` creates the explicit StandardPBR fallback material.
+- `MakeStandardPBRFallbackMaterial()` creates an explicit StandardPBR policy fixture material for
+  tests/caller-owned policy entries. It must not be used as a silent replacement for missing or null
+  scene material references.
 - `ValidateForwardStandardPBRMaterial()` checks the current Forward pipeline capability profile.
 - `ValidateGeometryBackendCompatibility()` checks `.ductmesh` geometry schema against the selected
   backend support profile.
@@ -70,7 +74,7 @@ and backend allocator handles remain outside the persistent render asset contrac
 
 | Decision | Rationale |
 |----------|-----------|
-| Resource owns persistence, render-assets owns render policy | `.ductmaterial` schema validation belongs in `duct_resource`; pipeline capability and fallback policy belong in renderer-facing contracts. |
+| Resource owns persistence, render-assets owns render policy | `.ductmaterial` schema validation belongs in `duct_resource`; pipeline capability and nullable-texture fallback policy belong in renderer-facing contracts. Missing material is a hard scene/render diagnostic, not a fallback policy. |
 | GPU caches consume explicit policy entries only | `GpuTextureCache` and `GpuMaterialCache` no longer define fallback semantics. They only upload/reuse entries requested by a caller-owned policy key. |
 | Geometry compatibility is not upload policy | `.ductmesh` stream/index/submesh/LOD validation belongs to `duct_resource`; selected backend support/rejection belongs here; `GpuMeshCache` only caches uploaded buffers. |
 | No backend handles in render assets | Render assets are stable CPU/cook contracts. RHI handles, descriptor slots, and residency records are runtime state owned by RF-10 systems. |

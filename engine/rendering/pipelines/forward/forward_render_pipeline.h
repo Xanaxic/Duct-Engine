@@ -1,12 +1,45 @@
 #pragma once
 
+#include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
+#include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/render_core/render_pipeline.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_types.h"
+#include "engine/scene/components/camera_view.h"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 
 namespace duct::render_pipeline_forward {
 
 inline const render::RenderPipelineId kForwardRenderPipelineId{"duct.forward"};
+
+class ForwardRuntimeControls {
+  public:
+    virtual ~ForwardRuntimeControls() = default;
+
+    virtual void SetFrameResourceContext(
+        std::optional<rhi::FrameResourceContext> context) noexcept = 0;
+    virtual void OnFramebufferResized(std::uint32_t width, std::uint32_t height) = 0;
+    virtual void Shutdown() = 0;
+
+    [[nodiscard]] virtual auto GetViewportColor() const noexcept -> rhi::TextureHandle = 0;
+    [[nodiscard]] virtual auto GetViewportColorWidth() const noexcept -> std::uint32_t = 0;
+    [[nodiscard]] virtual auto GetViewportColorHeight() const noexcept -> std::uint32_t = 0;
+    [[nodiscard]] virtual auto GetViewportColorFormat() const noexcept -> rhi::Format = 0;
+    [[nodiscard]] virtual auto GetViewportColorFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle = 0;
+    [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept
+        -> ForwardPipelineFrameDiagnostics = 0;
+
+    [[nodiscard]] virtual auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto SetExternalCameraView(const scene::SceneCameraView& view)
+        -> Result<void> = 0;
+    virtual void ClearViewportRenderSize() noexcept = 0;
+};
 
 class ForwardRenderPipeline final : public render::IRenderPipeline {
   public:

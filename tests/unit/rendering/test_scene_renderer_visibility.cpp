@@ -8,6 +8,7 @@
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
+#include "engine/core/math/vec4.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -16,6 +17,7 @@
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -27,6 +29,7 @@
 
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -69,6 +72,17 @@ struct SceneRendererVisFixture {
         (void)resources.RegisterLoaded<MeshResource>(path, MakeSingleSubmeshMesh());
         duct::core::AssetId id{42, 0};
         (void)assets.RegisterAsset(id, path, ResourceTraits<MeshResource>::GetTypeHash());
+        const std::string materialPath = "/materials/vis_default";
+        duct::core::AssetId materialId{43, 0};
+        duct::resource::MaterialTextureSlots slots;
+        duct::resource::MaterialResource material(
+            duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F, 0.5F, 1.0F,
+            duct::math::float3{0.0F, 0.0F, 0.0F}, slots);
+        (void)resources.RegisterLoaded<duct::resource::MaterialResource>(materialPath,
+                                                                         std::move(material));
+        (void)assets.RegisterAsset(
+            materialId, materialPath,
+            ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
 
         entity = world.CreateEntity();
         world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
@@ -78,6 +92,7 @@ struct SceneRendererVisFixture {
         auto& mr = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
         mr.visible = true;
         mr.meshRef.assetId = id;
+        mr.materialRef.assetId = materialId;
 
         duct::scene::ComputeWorldTransforms cwt(world);
         cwt.OnUpdate();

@@ -22,6 +22,7 @@
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_environment.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
@@ -405,12 +406,20 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     options.output = duct::render_runtime::RuntimeViewportOutput::Swapchain;
     options.bootstrapSampleScene = false;
     options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
+    options.environmentPolicy = duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
+    if (shaderLibrary.IsErr()) {
+        PrintResultError("ShaderLibrary::LoadFromPackageRoot external", shaderLibrary);
+        return IsShaderConfigError(shaderLibrary.GetError()) ? 2 : 1;
+    }
+    auto shaderService = std::move(shaderLibrary).Unwrap();
 
     auto runtimeContext = ToRenderRuntimeContext(context);
     auto scenePathResult = duct::render_runtime::RenderRuntimeInstance::Create(
         duct::render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderDir = shaderDir,
+            .shaderLibrary = &shaderService,
             .options = options,
         });
     if (scenePathResult.IsErr()) {
@@ -456,6 +465,11 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         scenePath->Shutdown();
         return 1;
     }
+    if (scenePath->GetFrameDiagnostics().allowedNoEnvironmentUseCount != 1U) {
+        std::printf("[FAIL] AllowNoEnvironment must record the inert environment policy use\n");
+        scenePath->Shutdown();
+        return 1;
+    }
     auto activeEnd = AbortTestRuntimeFrame(*scenePath, activeFrame);
     if (activeEnd.IsErr()) {
         PrintResultError("AbortTestRuntimeFrame external active", activeEnd);
@@ -483,8 +497,8 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         return 1;
     }
     auto missingTick = scenePath->Extract(missingFrame.snapshot, missingFrame.frameContext);
-    if (missingTick.IsErr()) {
-        PrintResultError("RenderRuntimeInstance::Tick external missing input", missingTick);
+    if (missingTick.IsOk()) {
+        std::printf("[FAIL] Missing external camera input must fail Extract\n");
         scenePath->Shutdown();
         return 1;
     }
@@ -494,20 +508,6 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         scenePath->Shutdown();
         return 1;
     }
-    auto sceneCamera = world.GetSingleton<duct::scene::SceneCameraView>();
-    if (sceneCamera.IsErr() || sceneCamera.Unwrap().get().hasActiveCamera) {
-        std::printf(
-            "[FAIL] Missing external camera input must write an inactive SceneCameraView\n");
-        scenePath->Shutdown();
-        return 1;
-    }
-    auto inactiveRenderView = world.GetSingleton<duct::scene_renderer::RenderViewData>();
-    if (inactiveRenderView.IsErr() || inactiveRenderView.Unwrap().get().hasActiveCamera) {
-        std::printf("[FAIL] Missing external camera input must render with no active camera\n");
-        scenePath->Shutdown();
-        return 1;
-    }
-
     scenePath->Shutdown();
     return 0;
 }
@@ -600,12 +600,26 @@ auto RunSceneRendererIntegration() -> int {
         return externalCameraResult;
     }
 
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    if (shaderLibrary.IsErr()) {
+        PrintResultError("ShaderLibrary::LoadFromPackageRoot", shaderLibrary);
+        const int exitCode = IsShaderConfigError(shaderLibrary.GetError()) ? 2 : 1;
+        (void)duct::log::Shutdown();
+        return exitCode;
+    }
+    auto shaderService = std::move(shaderLibrary).Unwrap();
+
+    duct::render_runtime::RenderRuntimeCreateOptions sampleBootstrapOptions;
+    sampleBootstrapOptions.bootstrapSampleScene = true;
+    sampleBootstrapOptions.environmentPolicy =
+        duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+
     auto runtimeContext = ToRenderRuntimeContext(context);
     auto scenePathResult = duct::render_runtime::RenderRuntimeInstance::Create(
         duct::render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderDir = DUCT_SHADER_DIR,
-            .options = duct::render_runtime::RenderRuntimeCreateOptions{},
+            .shaderLibrary = &shaderService,
+            .options = sampleBootstrapOptions,
         });
     if (scenePathResult.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Create", scenePathResult);
@@ -717,6 +731,13 @@ auto RunSceneRendererIntegration() -> int {
         if (noDefaultEnvironmentResult.IsErr()) {
             PrintResultError("Scene preview default environment validation",
                              noDefaultEnvironmentResult);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        if (scenePath->GetFrameDiagnostics().allowedNoEnvironmentUseCount != 1U) {
+            std::printf("[FAIL] AllowNoEnvironment must record the inert environment policy use\n");
             device->AbortFrame();
             scenePath.reset();
             (void)duct::log::Shutdown();

@@ -51,6 +51,7 @@
 #include "engine/rendering/scene_renderer/render_metrics.h"
 #include "engine/rendering/scene_renderer/scene_frame_uniforms.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
@@ -1977,10 +1978,20 @@ auto RenderForwardRealModelGoldenFrames(
     options.bootstrapSampleScene = false;
     options.cameraSource = duct::render_runtime::RuntimeCameraSource::EcsWorldCamera;
 
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    if (shaderLibrary.IsErr()) {
+        auto shutdown = jobSystem.Shutdown();
+        (void)shutdown;
+        return duct::Result<void>::Err(shaderLibrary.GetError(),
+                                       "Forward golden shader library load failed: " +
+                                           std::string(shaderLibrary.GetMessage()));
+    }
+    auto shaderService = std::move(shaderLibrary).Unwrap();
+
     auto runtimeResult = duct::render_runtime::RenderRuntimeInstance::Create(
         duct::render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderDir = DUCT_SHADER_DIR,
+            .shaderLibrary = &shaderService,
             .options = options,
         });
     if (runtimeResult.IsErr()) {
@@ -2596,8 +2607,6 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_EQ(metrics.generatedDrawCommandCount, drawCommands.size());
     EXPECT_EQ(metrics.visibleEntityCount, 1u);
     EXPECT_EQ(metrics.culledEntityCount, 0u);
-    EXPECT_EQ(metrics.fallbackMaterialUseCount, 0u);
-    EXPECT_EQ(metrics.missingMaterialFallbackCount, 0u);
     EXPECT_EQ(metrics.fallbackTextureUseCount, 0u);
     EXPECT_EQ(metrics.hardResourceErrorCount, 0u);
     EXPECT_EQ(metrics.hardGpuErrorCount, 0u);

@@ -24,7 +24,7 @@ standards:
 `RenderSetupDesc` validation、capability negotiation、diagnostics、output/view policy、
 `RenderFrameLifecycle`、`FrameToken`、owner-thread policy、frames-in-flight back-pressure、
 `FrameContext` 声明访问、plugin-aware registry descriptor，以及
-`IRenderPipeline` / `RenderPipelineInstance` 接口。
+`IRenderPipeline` / `RenderPipelineInstance` / pipeline assembly service 接口。
 
 本模块只提供 RF-02+ 可消费的合同和测试，不拥有 application game loop、scene preview path、
 shader library、material/mesh schema、Forward pipeline、render runtime composition 或具体 backend
@@ -52,7 +52,7 @@ shader library、material/mesh schema、Forward pipeline、render runtime compos
 | `render_frame_lifecycle.*` | Frame state machine、`FrameToken` lifetime、owner-thread check、slot reuse/back-pressure。 |
 | `render_registry.*` | Plugin-aware descriptor version/domain/module/plugin/lifecycle validation and duplicate rejection。 |
 | `frame_context.*` | RF-03 frame resource declaration/access gate：按 `FrameGraph` resource handle 声明 state/access/texture 或 buffer view，拒绝未声明或错误 intent 的访问。 |
-| `render_pipeline.h` | `IRenderPipeline`、`RenderPipelineInstance` and begin/extract/build/end contexts。 |
+| `render_pipeline.h` | `IRenderPipeline`、`RenderPipelineInstance`、runtime assembly service and begin/extract/build/end contexts。 |
 
 ## 接口
 
@@ -83,6 +83,12 @@ state、access intent、resource kind 必须明确；texture 和 buffer 必须�
 intent 必须与 `ResourceState` 兼容。缺失 kind、同时声明 texture+buffer、`Undefined` state 或
 read/write state mismatch 都返回 `Err`，不得把不完整声明留给 pipeline 后续消费。
 
+`IRenderPipeline::CreateInstance()` 是产品 renderer instance 的唯一抽象入口。
+`RenderPipelineCreateContext` 可携带 runtime-owned `RenderPipelineAssemblyServices`，用于把已验证的
+runtime service bundle、shader package service 和 pipeline options 传给具体 pipeline。Runtime 不得
+绕过该入口直接构造 concrete pipeline instance；application/editor 也不得 include pipeline internal
+assembly header。
+
 `RenderFrameKind::SceneWithUiComposite` 固定 phase order：
 
 ```text
@@ -101,6 +107,7 @@ draw，而不是通过 ImGui/layout side channel 隐式传递尺寸。
 | XRViewArray 在 RF-01 保留输出合同 | RF-01 不执行 XR，但必须提前阻止非 XR 路径把 multi-view 输出误当单 swapchain/viewport。 |
 | `FrameToken` 由 lifecycle mint/expire | 防止 frame slot/serial/resource identity 在 submit/abort/retire 后被继续使用。 |
 | Registry descriptor 从第一版就带 plugin identity | RF-17 可扩展 lifecycle/extension registry，不需要替换 registry 形状。 |
+| Pipeline instance 必须经 `IRenderPipeline::CreateInstance()` 创建 | 防止 runtime/application 直接 new concrete pipeline，避免 RF-01 抽象变成名义接口。 |
 
 ## 被依赖
 
