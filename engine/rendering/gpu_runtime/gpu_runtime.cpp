@@ -378,7 +378,8 @@ struct GpuRuntime::State {
     return aOffset < bOffset + bSize && bOffset < aOffset + aSize;
 }
 
-[[nodiscard]] auto TryAllocateStagingRingRange(const auto& state, std::uint64_t alignedSize)
+[[nodiscard]] auto TryAllocateStagingRingRange(const auto& state, std::uint64_t alignedSize,
+                                               std::uint64_t requiredAlignment)
     -> Result<std::uint64_t> {
     if (alignedSize > state.stagingRingCapacityBytes) {
         return Result<std::uint64_t>::Err(
@@ -396,7 +397,7 @@ struct GpuRuntime::State {
     }
 
     for (std::uint64_t candidate = 0; candidate + alignedSize <= state.stagingRingCapacityBytes;
-         candidate += state.stagingRingAlignment) {
+         candidate += requiredAlignment) {
         bool overlaps = false;
         for (const auto& record : state.stagingRingRecords) {
             if (record.active &&
@@ -789,13 +790,19 @@ auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicke
     }
 
     std::lock_guard lock(state_->mutex);
-    if (desc.path == UploadPath::DirectWriteDeviceLocalHostVisible && desc.target.resident &&
-        desc.target.lastUseProgress.IsValid() &&
-        !state_->device->IsGpuProgressRetired(desc.target.lastUseProgress)) {
-        return Result<GpuUploadTicket>::Err(
-            ErrorCode::InvalidData,
-            "GpuUploadTicket: direct-write update requires retired last-use progress; use "
-            "StagingCopy or a per-frame/ring-buffered update path");
+    if (desc.path == UploadPath::DirectWriteDeviceLocalHostVisible && desc.target.resident) {
+        if (!desc.target.lastUseProgress.IsValid()) {
+            return Result<GpuUploadTicket>::Err(
+                ErrorCode::InvalidData,
+                "GpuUploadTicket: direct-write update requires explicit last-use progress; use "
+                "StagingCopy or a per-frame/ring-buffered update path");
+        }
+        if (!state_->device->IsGpuProgressRetired(desc.target.lastUseProgress)) {
+            return Result<GpuUploadTicket>::Err(
+                ErrorCode::InvalidData,
+                "GpuUploadTicket: direct-write update requires retired last-use progress; use "
+                "StagingCopy or a per-frame/ring-buffered update path");
+        }
     }
 
     std::uint64_t stagingOffset = 0;
@@ -804,7 +811,8 @@ auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicke
     if (desc.path == UploadPath::StagingCopy) {
         const std::uint64_t alignment = (std::max)(state_->stagingRingAlignment, desc.alignment);
         stagingAllocatedBytes = AlignUp(desc.size, alignment);
-        auto offsetResult = TryAllocateStagingRingRange(*state_, stagingAllocatedBytes);
+        auto offsetResult =
+            TryAllocateStagingRingRange(*state_, stagingAllocatedBytes, alignment);
         if (offsetResult.IsErr()) {
             return Result<GpuUploadTicket>::Err(offsetResult.GetError(),
                                                 std::string(offsetResult.GetMessage()));
@@ -974,11 +982,16 @@ auto GpuRuntime::FailUpload(GpuUploadTicket ticket) -> Result<void> {
     if (!(record.ticket == ticket)) {
         return MakeInvalidDataHandle("GpuUploadTicket");
     }
+    if (record.state == GpuTicketState::Resident || record.targetResidencyPublished) {
+        return MakeInvalidData("GpuUploadTicket: resident upload cannot be failed");
+    }
     record.state = GpuTicketState::Failed;
     record.targetResidencyPublished = false;
     for (auto& ringRecord : state_->stagingRingRecords) {
         if (ringRecord.active && ringRecord.ticket == ticket) {
-            ringRecord.active = false;
+            if (!ringRecord.submitted || !ringRecord.retireToken.IsValid()) {
+                ringRecord.active = false;
+            }
             break;
         }
     }
@@ -1234,6 +1247,12 @@ void GpuRuntime::CollectRetired() {
             } else if (record.state == GpuTicketState::Submitted) {
                 record.state = GpuTicketState::WaitingForGpu;
             }
+        }
+    }
+    for (auto& ringRecord : state_->stagingRingRecords) {
+        if (ringRecord.active && ringRecord.submitted &&
+            state_->device->IsGpuProgressRetired(ringRecord.retireToken.progress)) {
+            ringRecord.active = false;
         }
     }
 

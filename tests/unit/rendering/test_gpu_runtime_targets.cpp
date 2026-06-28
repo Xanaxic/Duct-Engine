@@ -412,6 +412,33 @@ TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRet
     auto snapshot = runtime.CaptureLedgerSnapshot();
     EXPECT_EQ(snapshot.stagingRingCapacityBytes, 64u);
     EXPECT_EQ(snapshot.stagingRingInFlightBytes, 48u);
+
+    auto alignedRuntimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+        .device = &device,
+        .stagingRingCapacityBytes = 128,
+        .stagingRingAlignment = 16,
+    });
+    ASSERT_TRUE(alignedRuntimeResult.IsOk()) << alignedRuntimeResult.GetMessage();
+    auto& alignedRuntime = alignedRuntimeResult.Unwrap();
+    auto small = alignedRuntime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::StagingCopy,
+        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 16},
+        .size = 16,
+        .alignment = 16,
+        .debugName = "small staging chunk",
+    });
+    ASSERT_TRUE(small.IsOk()) << small.GetMessage();
+    auto aligned = alignedRuntime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::StagingCopy,
+        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 16},
+        .size = 16,
+        .alignment = 64,
+        .debugName = "aligned staging chunk",
+    });
+    ASSERT_TRUE(aligned.IsOk()) << aligned.GetMessage();
+    auto alignedInfo = alignedRuntime.GetUploadInfo(aligned.Unwrap());
+    ASSERT_TRUE(alignedInfo.IsOk()) << alignedInfo.GetMessage();
+    EXPECT_EQ(alignedInfo.Unwrap().stagingOffset % 64u, 0u);
 }
 
 TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoherentFlushRange) {
@@ -424,6 +451,23 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
     auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
     auto& runtime = runtimeResult.Unwrap();
+
+    auto directWithoutLastUse = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::DirectWriteDeviceLocalHostVisible,
+        .target =
+            GpuResourceSubrange{
+                .kind = GpuUploadResourceKind::Buffer,
+                .byteOffset = 3,
+                .byteSize = 17,
+                .resident = true,
+            },
+        .size = 17,
+        .mappingCoherency = duct::rhi::GpuMappingCoherency::ExplicitFlushRequired,
+        .debugName = "resident direct write without last-use",
+    });
+    ASSERT_TRUE(directWithoutLastUse.IsErr());
+    EXPECT_NE(std::string{directWithoutLastUse.GetMessage()}.find("explicit last-use progress"),
+              std::string::npos);
 
     auto directBlocked = runtime.StageUpload(GpuUploadDesc{
         .path = UploadPath::DirectWriteDeviceLocalHostVisible,
@@ -635,6 +679,28 @@ TEST(GpuRuntimeContracts, FailedUploadDoesNotPublishTargetResidencyAndReleasesSt
     EXPECT_FALSE(info.Unwrap().targetResidencyPublished);
     EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRingInFlightBytes, 0u);
     EXPECT_TRUE(runtime.MarkUploadResident(upload.Unwrap()).IsErr());
+
+    auto submitted = runtime.StageUpload(GpuUploadDesc{
+        .path = UploadPath::StagingCopy,
+        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 32},
+        .size = 32,
+        .debugName = "submitted rollback",
+    });
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetMessage();
+    ASSERT_TRUE(runtime
+                    .AdvanceUploadSubmittedByRenderOwner(submitted.Unwrap(),
+                                                         GpuRetirementToken{
+                                                             .queue = GpuQueueClass::Copy,
+                                                             .progress = GpuProgressValue{20},
+                                                             .frameSerial = 2,
+                                                         })
+                    .IsOk());
+    ASSERT_TRUE(runtime.FailUpload(submitted.Unwrap()).IsOk());
+    EXPECT_FALSE(runtime.GetUploadInfo(submitted.Unwrap()).Unwrap().targetResidencyPublished);
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRingInFlightBytes, 32u);
+    device.MarkCompletedGpuProgressForTest(GpuProgressValue{20});
+    runtime.CollectRetired();
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRingInFlightBytes, 0u);
 }
 
 TEST(GpuRuntimeContracts, PublicEntryPointsAreThreadSafe) {
