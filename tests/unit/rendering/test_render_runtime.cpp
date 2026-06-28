@@ -64,7 +64,7 @@ TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
     auto library = std::move(shaderLibrary).Unwrap();
 
-    duct::render_runtime::RenderRuntimeCreateDesc desc;
+    duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
     desc.context.gpuBridge = gpuBridge.get();
@@ -76,7 +76,6 @@ TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
     desc.context.computeWorldTransforms = &transforms;
     desc.context.cameraSystem = &cameraSystem;
     desc.context.jobSystem = &jobs;
-    desc.shaderLibrary = &library;
 
     auto instance = duct::render_runtime::RenderRuntimeInstance::Create(std::move(desc));
 
@@ -105,7 +104,7 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
     auto library = std::move(shaderLibrary).Unwrap();
 
-    duct::render_runtime::RenderRuntimeCreateDesc desc;
+    duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
     desc.context.gpuBridge = gpuBridge.get();
@@ -117,7 +116,6 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
     desc.context.computeWorldTransforms = &transforms;
     desc.context.cameraSystem = &cameraSystem;
     desc.context.jobSystem = &jobs;
-    desc.shaderLibrary = &library;
     auto instance = duct::render_runtime::RenderRuntimeInstance::Create(std::move(desc));
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
     auto runtime = std::move(instance).Unwrap();
@@ -178,7 +176,7 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
     auto library = std::move(shaderLibrary).Unwrap();
 
-    duct::render_runtime::RenderRuntimeCreateDesc desc;
+    duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
     desc.context.gpuBridge = gpuBridge.get();
@@ -190,7 +188,6 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     desc.context.computeWorldTransforms = &transforms;
     desc.context.cameraSystem = &cameraSystem;
     desc.context.jobSystem = &jobs;
-    desc.shaderLibrary = &library;
     desc.options.environmentPolicy =
         duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
     auto instance = duct::render_runtime::RenderRuntimeInstance::Create(std::move(desc));
@@ -232,21 +229,11 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
-TEST(RenderRuntimeInstance, RejectsMissingShaderService) {
-    duct::render_runtime::RenderRuntimeCreateDesc desc;
-
-    auto instance = duct::render_runtime::RenderRuntimeInstance::Create(std::move(desc));
-
-    EXPECT_TRUE(instance.IsErr());
-    EXPECT_EQ(instance.GetError(), duct::ErrorCode::InvalidData);
-}
-
-TEST(RenderRuntimeInstance, RejectsMissingRhiDeviceAfterShaderServiceValidation) {
+TEST(RenderRuntimeInstance, RejectsMissingRhiDevice) {
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
     auto library = std::move(shaderLibrary).Unwrap();
-    duct::render_runtime::RenderRuntimeCreateDesc desc;
-    desc.shaderLibrary = &library;
+    duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
     desc.options.output = duct::render_runtime::RuntimeViewportOutput::ViewportTexture;
     desc.options.bootstrapSampleScene = false;
     desc.options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;

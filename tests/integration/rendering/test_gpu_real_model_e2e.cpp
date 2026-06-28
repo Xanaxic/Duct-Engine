@@ -1991,7 +1991,7 @@ auto RenderForwardRealModelGoldenFrames(
     auto runtimeResult = duct::render_runtime::RenderRuntimeInstance::Create(
         duct::render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderLibrary = &shaderService,
+            .shaderLibrary = shaderService,
             .options = options,
         });
     if (runtimeResult.IsErr()) {

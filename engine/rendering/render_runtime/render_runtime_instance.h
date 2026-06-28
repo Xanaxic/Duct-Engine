@@ -95,7 +95,7 @@ struct RenderRuntimeCreateOptions {
 
 struct RenderRuntimeCreateDesc {
     RenderRuntimeContext context;
-    const shader::ShaderLibrary* shaderLibrary = nullptr;
+    const shader::ShaderLibrary& shaderLibrary;
     RenderRuntimeCreateOptions options;
 };
 

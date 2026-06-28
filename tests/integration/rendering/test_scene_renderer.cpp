@@ -419,7 +419,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     auto scenePathResult = duct::render_runtime::RenderRuntimeInstance::Create(
         duct::render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderLibrary = &shaderService,
+            .shaderLibrary = shaderService,
             .options = options,
         });
     if (scenePathResult.IsErr()) {
@@ -618,7 +618,7 @@ auto RunSceneRendererIntegration() -> int {
     auto scenePathResult = duct::render_runtime::RenderRuntimeInstance::Create(
         duct::render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderLibrary = &shaderService,
+            .shaderLibrary = shaderService,
             .options = sampleBootstrapOptions,
         });
     if (scenePathResult.IsErr()) {

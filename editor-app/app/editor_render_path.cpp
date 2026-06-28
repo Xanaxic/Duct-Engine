@@ -378,7 +378,7 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     auto sceneResult =
         render_runtime::RenderRuntimeInstance::Create(render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderLibrary = &shaderService,
+            .shaderLibrary = shaderService,
             .options = sceneOptions,
         });
     if (sceneResult.IsErr()) {

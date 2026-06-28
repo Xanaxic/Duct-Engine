@@ -12,7 +12,7 @@ namespace duct::render_pipeline_forward {
 
 struct ForwardRenderPipelineCreateDesc {
     ForwardSceneRuntimeContext runtime;
-    const shader::ShaderLibrary* shaderLibrary = nullptr;
+    const shader::ShaderLibrary& shaderLibrary;
     ForwardPipelineCreateOptions options;
 };
 

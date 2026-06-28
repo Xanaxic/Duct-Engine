@@ -22,10 +22,6 @@ namespace {
             ErrorCode::InvalidData,
             "ForwardRenderPipeline draw path is unsupported on the selected backend until RF-11");
     }
-    if (desc.shaderLibrary == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipeline requires a ShaderLibrary service");
-    }
     return Result<void>::Ok();
 }
 
@@ -58,8 +54,7 @@ auto ForwardRenderPipelineInstance::Create(ForwardRenderPipelineCreateDesc desc)
             validation.GetError(), std::string(validation.GetMessage()));
     }
 
-    auto backend =
-        TraditionalGeometryBackend::Create(desc.runtime, *desc.shaderLibrary, desc.options);
+    auto backend = TraditionalGeometryBackend::Create(desc.runtime, desc.shaderLibrary, desc.options);
     if (backend.IsErr()) {
         return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Err(
             backend.GetError(), "Forward traditional geometry backend creation failed: " +

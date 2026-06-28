@@ -82,9 +82,9 @@ The public forward contract is the pipeline id plus the neutral `RenderPipelineI
 input; application/editor code reaches it only through `RenderRuntimeInstance`, not by including
 forward internal headers.
 
-The runtime-only assembly header carries loaded `ShaderLibrary` service, runtime service pointers
-and explicit options required by the internal backend. It does not carry raw shader directory strings.
-Product application/editor code must not include that internal header.
+The runtime-only assembly header carries a required non-null create-only `ShaderLibrary` borrow,
+runtime service pointers, and explicit options required by the internal backend. It does not carry
+raw shader directory strings. Product application/editor code must not include that internal header.
 
 `ForwardRenderPipelineInstance` rejects illegal lifecycle order: Extract before BeginFrame, BuildGraph
 before Extract, submitted EndFrame before BuildGraph, repeated Extract/Build after EndFrame, and any

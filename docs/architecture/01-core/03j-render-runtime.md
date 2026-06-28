@@ -40,7 +40,8 @@ compatibility or hidden material/texture fallback.
 RF-08 shader closure: `RenderRuntimeCreateDesc` does not expose raw shader directory strings as the
 renderer public contract. Application/editor may resolve a configured shader package root, but before
 entering render runtime they must load it into `shader::ShaderLibrary` or an equivalent shader
-package service. Missing shader service/package/layout data is an explicit creation error.
+package service. The create desc takes the shader library as a required non-null create-only borrow;
+missing package/layout data remains an explicit creation error.
 
 ## 依赖
 
@@ -58,7 +59,7 @@ package service. Missing shader service/package/layout data is an explicit creat
 
 | 文件 | 职责 |
 |---|---|
-| `render_runtime_instance.h/.cpp` | RF-05 product scene runtime composition. Validates shader service input, creates the forward pipeline instance through `IRenderPipeline::CreateInstance()`, forwards begin/extract/build/end calls, and exposes viewport texture/external camera controls needed by runtime/editor adapters. |
+| `render_runtime_instance.h/.cpp` | RF-05 product scene runtime composition. Requires a loaded shader service by type, creates the forward pipeline instance through `IRenderPipeline::CreateInstance()`, forwards begin/extract/build/end calls, and exposes viewport texture/external camera controls needed by runtime/editor adapters. |
 
 ## 接口
 

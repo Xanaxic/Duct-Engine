@@ -53,11 +53,6 @@ RenderRuntimeInstance::RenderRuntimeInstance(
 
 auto RenderRuntimeInstance::Create(RenderRuntimeCreateDesc desc)
     -> Result<std::unique_ptr<RenderRuntimeInstance>> {
-    if (desc.shaderLibrary == nullptr) {
-        return Result<std::unique_ptr<RenderRuntimeInstance>>::Err(
-            ErrorCode::InvalidData, "RenderRuntimeInstance requires a ShaderLibrary service");
-    }
-
     render_pipeline_forward::ForwardRenderPipeline pipeline;
     render_pipeline_forward::ForwardRenderPipelineAssemblyServices assemblyServices{
         render_pipeline_forward::ForwardRenderPipelineCreateDesc{

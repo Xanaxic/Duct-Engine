@@ -83,7 +83,7 @@ TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineC
     duct::render_pipeline_forward::ForwardRenderPipelineAssemblyServices services{
         duct::render_pipeline_forward::ForwardRenderPipelineCreateDesc{
             .runtime = runtime,
-            .shaderLibrary = &library,
+            .shaderLibrary = library,
             .options = {},
         }};
     duct::render_pipeline_forward::ForwardRenderPipeline pipeline;

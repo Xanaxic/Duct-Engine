@@ -165,7 +165,7 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
     auto sceneResult =
         render_runtime::RenderRuntimeInstance::Create(render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
-            .shaderLibrary = &shaderService,
+            .shaderLibrary = shaderService,
             .options = render_runtime::RenderRuntimeCreateOptions{},
         });
     if (sceneResult.IsErr()) {
