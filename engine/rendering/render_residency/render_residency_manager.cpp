@@ -277,6 +277,14 @@ auto RenderResidencyManager::MaterialKeyHash::operator()(const MaterialKey& key)
     return hash;
 }
 
+auto RenderResidencyManager::TextureKeyHash::operator()(const TextureKey& key) const noexcept
+    -> std::size_t {
+    std::size_t hash = resource::ResourceHandle<resource::TextureResource>::Hash{}(key.resource);
+    hash = CombineHash(hash, static_cast<std::size_t>(key.policy.slot));
+    hash = CombineHash(hash, static_cast<std::size_t>(key.policy.colorSpace));
+    return hash;
+}
+
 RenderResidencyManager::RenderResidencyManager(
     rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
     rhi::BindGroupLayoutHandle materialBindGroupLayout,
@@ -367,11 +375,10 @@ auto RenderResidencyManager::GetOrUploadMesh(
         std::cref(emplacedIt->second));
 }
 
-auto RenderResidencyManager::CreateTextureRecord(TextureKey handle,
-                                                 const resource::TextureResource& texture,
-                                                 std::string_view debugName,
-                                                 TextureResidencyPolicy policy)
-    -> Result<TextureResidencyRecord> {
+auto RenderResidencyManager::CreateTextureRecord(
+    resource::ResourceHandle<resource::TextureResource> handle,
+    const resource::TextureResource& texture, std::string_view debugName,
+    TextureResidencyPolicy policy) -> Result<TextureResidencyRecord> {
     auto rhiFormat = TextureFormatToRhi(texture.GetFormat());
     if (rhiFormat.IsErr()) {
         return Result<TextureResidencyRecord>::Err(rhiFormat.GetError(),
@@ -440,7 +447,8 @@ auto RenderResidencyManager::GetOrUploadTexture(
             ErrorCode::DeviceLost,
             "RenderResidency: device is not available for texture residency");
     }
-    auto it = textures_.find(handle);
+    const TextureKey key{.resource = handle, .policy = policy};
+    auto it = textures_.find(key);
     if (it != textures_.end()) {
         return Result<std::reference_wrapper<const TextureResidencyRecord>>::Ok(
             std::cref(it->second));
@@ -452,7 +460,7 @@ auto RenderResidencyManager::GetOrUploadTexture(
         return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(
             record.GetError(), std::string(record.GetMessage()));
     }
-    auto [emplacedIt, emplaced] = textures_.emplace(handle, std::move(record).Unwrap());
+    auto [emplacedIt, emplaced] = textures_.emplace(key, std::move(record).Unwrap());
     (void)emplaced;
     RecomputeMetrics();
     return Result<std::reference_wrapper<const TextureResidencyRecord>>::Ok(
@@ -498,6 +506,7 @@ auto RenderResidencyManager::CreateExplicitTextureEntry(const resource::TextureR
     value.explicitPolicyKey = key;
     auto [emplacedIt, emplaced] = explicitTextures_.emplace(key, std::move(value));
     (void)emplaced;
+    RecomputeMetrics();
     return Result<std::reference_wrapper<const TextureResidencyRecord>>::Ok(
         std::cref(emplacedIt->second));
 }
@@ -693,6 +702,7 @@ auto RenderResidencyManager::CreateExplicitMaterialEntry(
     }
     auto [emplacedIt, emplaced] = explicitMaterials_.emplace(key, std::move(record).Unwrap());
     (void)emplaced;
+    RecomputeMetrics();
     return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Ok(
         std::cref(emplacedIt->second));
 }
@@ -961,9 +971,10 @@ auto RenderResidencyManager::GetMesh(resource::ResourceHandle<resource::MeshReso
     return it == meshes_.end() ? nullptr : &it->second;
 }
 
-auto RenderResidencyManager::GetTexture(resource::ResourceHandle<resource::TextureResource> handle)
-    const -> const TextureResidencyRecord* {
-    auto it = textures_.find(handle);
+auto RenderResidencyManager::GetTexture(resource::ResourceHandle<resource::TextureResource> handle,
+                                        TextureResidencyPolicy policy) const
+    -> const TextureResidencyRecord* {
+    auto it = textures_.find(TextureKey{.resource = handle, .policy = policy});
     return it == textures_.end() ? nullptr : &it->second;
 }
 
@@ -1148,7 +1159,21 @@ void RenderResidencyManager::RecomputeMetrics() noexcept {
             metrics_.residentTextureBytes += record.residentByteSize;
         }
     }
+    for (const auto& [key, record] : explicitTextures_) {
+        (void)key;
+        if (record.state == RenderResidencyState::Resident) {
+            ++metrics_.residentTextureCount;
+            metrics_.residentTextureBytes += record.residentByteSize;
+        }
+    }
     for (const auto& [key, record] : materials_) {
+        (void)key;
+        if (record.state == RenderResidencyState::Resident) {
+            ++metrics_.residentMaterialCount;
+            metrics_.residentMaterialBytes += record.residentByteSize;
+        }
+    }
+    for (const auto& [key, record] : explicitMaterials_) {
         (void)key;
         if (record.state == RenderResidencyState::Resident) {
             ++metrics_.residentMaterialCount;

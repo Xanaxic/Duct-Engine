@@ -38,11 +38,14 @@ target_link_libraries(duct_scene_renderer PUBLIC
     duct_rhi
     duct_frame_graph
     duct_render_assets
-    duct_render_residency
     duct_ecs
     duct_jobs
     duct_resource
     duct_scene
+)
+
+target_link_libraries(duct_scene_renderer PRIVATE
+    duct_render_residency
 )
 
 duct_set_target_warnings(duct_scene_renderer)

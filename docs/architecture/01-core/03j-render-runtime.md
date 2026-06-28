@@ -85,7 +85,7 @@ count, and frame serial acquired by the real product frame owner.
 | 决策 | 理由 |
 |---|---|
 | Runtime composes the forward pipeline through RF-01 contracts | Product scene rendering now enters `RenderFrameLifecycle` and `RenderPipelineInstance` instead of an app-owned or migration-only preview owner. |
-| Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | RF-05 still uses the traditional Vulkan geometry backend until RF-10.8/RF-11 follow-up cleanup, but these details remain internal to `duct_render_pipeline_forward` and do not appear in the public forward contract. |
+| Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | The traditional Vulkan geometry backend now consumes `duct_render_residency::RenderResidencyManager` as the typed GPU residency owner; fixed-vertex draw details remain internal to `duct_render_pipeline_forward` until the RF-11 backend parity work and do not appear in the public forward contract. |
 | Keep application/editor adapters thin | They translate context and lifecycle only. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
 | Product runtime does not bootstrap sample scene by default | A missing real scene/camera/environment is a product content or policy error, not a reason to create preview mesh/light/camera behind the caller's back. |
 | Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`, which binds inert set=2 ABI resources only under that declared policy and records the use through `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount`. |

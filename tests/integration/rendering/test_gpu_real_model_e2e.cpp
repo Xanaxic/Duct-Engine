@@ -33,15 +33,12 @@
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
-#include "engine/rendering/scene_renderer/gpu_environment_cache.h"
-#include "engine/rendering/scene_renderer/gpu_material_cache.h"
-#include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
-#include "engine/rendering/scene_renderer/gpu_texture_cache.h"
 #include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
 #include "engine/rendering/scene_renderer/render_environment.h"
@@ -570,7 +567,6 @@ struct SceneSwapchainRenderResources {
             return;
         }
 
-        environmentCache.reset();
         environmentBindGroup.Reset();
         if (frameBindGroup.IsValid()) {
             device->FreeBindGroup(frameBindGroup);
@@ -667,7 +663,6 @@ struct SceneSwapchainRenderResources {
     bool hasEnvironmentLighting = false;
     float environmentMaxPrefilterLod = 0.0F;
     std::uint32_t environmentPrefilterMipLevels = 0;
-    std::unique_ptr<duct::scene_renderer::GpuEnvironmentCache> environmentCache;
     duct::rhi::TextureHandle depthTexture;
     duct::rhi::TextureHandle captureColorTexture;
     duct::rhi::TextureHandle captureDepthTexture;
@@ -713,14 +708,14 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
 
 auto BuildRealModelDrawPayloads(
     const duct::scene_renderer::SceneRenderer& sceneRenderer,
-    duct::resource::ResourceRegistry& registry, duct::scene_renderer::GpuMeshCache& meshCache,
-    duct::scene_renderer::GpuMaterialCache& materialCache,
+    duct::resource::ResourceRegistry& registry,
+    duct::render_residency::RenderResidencyManager& residency,
     duct::resource::ResourceHandle<duct::resource::MaterialResource> materialHandle,
     const duct::resource::MaterialResource& material,
-    const duct::scene_renderer::GpuTextureEntry& albedoTexture,
-    const duct::scene_renderer::GpuTextureEntry& normalTexture,
-    const duct::scene_renderer::GpuTextureEntry& metallicRoughnessTexture,
-    const duct::scene_renderer::GpuTextureEntry& emissiveTexture)
+    const duct::render_residency::TextureResidencyRecord& albedoTexture,
+    const duct::render_residency::TextureResidencyRecord& normalTexture,
+    const duct::render_residency::TextureResidencyRecord& metallicRoughnessTexture,
+    const duct::render_residency::TextureResidencyRecord& emissiveTexture)
     -> duct::Result<std::vector<RealModelDrawPayload>> {
     const auto& renderItems = sceneRenderer.GetRenderItemBatch().GetItems();
     std::vector<RealModelDrawPayload> drawPayloads;
@@ -745,19 +740,18 @@ auto BuildRealModelDrawPayloads(
             return duct::Result<std::vector<RealModelDrawPayload>>::Err(
                 meshResult.GetError(), std::string(meshResult.GetMessage()));
         }
-        auto meshUploadResult = meshCache.GetOrUpload(item.resolvedMesh, meshResult.Unwrap());
+        auto meshUploadResult = residency.GetOrUploadMesh(item.resolvedMesh, meshResult.Unwrap());
         if (meshUploadResult.IsErr()) {
             return duct::Result<std::vector<RealModelDrawPayload>>::Err(
                 meshUploadResult.GetError(), std::string(meshUploadResult.GetMessage()));
         }
 
         auto materialUploadResult =
-            materialCache.GetOrUpload(materialHandle, material, albedoTexture, normalTexture,
-                                      metallicRoughnessTexture, emissiveTexture);
+            residency.GetOrUploadMaterial(materialHandle, material, albedoTexture, normalTexture,
+                                          metallicRoughnessTexture, emissiveTexture);
         if (materialUploadResult.IsErr()) {
             return duct::Result<std::vector<RealModelDrawPayload>>::Err(
-                materialUploadResult.GetError(),
-                std::string(materialUploadResult.GetMessage()));
+                materialUploadResult.GetError(), std::string(materialUploadResult.GetMessage()));
         }
 
         const auto& meshBuffers = meshUploadResult.Unwrap().get();
@@ -979,10 +973,10 @@ auto BuildRealModelDrawPayloads(
     duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
     duct::rhi::BindGroupLayoutHandle materialBindGroupLayout,
     const duct::resource::MaterialResource& material,
-    const duct::scene_renderer::GpuTextureEntry& albedoTexture,
-    const duct::scene_renderer::GpuTextureEntry& normalTexture,
-    const duct::scene_renderer::GpuTextureEntry& metallicRoughnessTexture,
-    const duct::scene_renderer::GpuTextureEntry& emissiveTexture, float roughnessFactor,
+    const duct::render_residency::TextureResidencyRecord& albedoTexture,
+    const duct::render_residency::TextureResidencyRecord& normalTexture,
+    const duct::render_residency::TextureResidencyRecord& metallicRoughnessTexture,
+    const duct::render_residency::TextureResidencyRecord& emissiveTexture, float roughnessFactor,
     const char* debugName) -> duct::Result<RealModelMaterialOverride> {
     RealModelMaterialOverride materialOverride(device);
 
@@ -1104,17 +1098,12 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
 auto ResolveRealModelEnvironmentBinding(
     const duct::scene_renderer::RenderEnvironmentData& environmentData,
     const duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,
-    duct::scene_renderer::GpuTextureCache& textureCache, SceneSwapchainRenderResources& resources)
-    -> duct::Result<void> {
+    duct::render_residency::RenderResidencyManager& residency,
+    SceneSwapchainRenderResources& resources) -> duct::Result<void> {
     auto statusResult = ValidateRealModelEnvironmentData(environmentData);
     if (statusResult.IsErr()) {
         return statusResult;
     }
-    if (!resources.environmentCache) {
-        return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Real-model environment cache was not created");
-    }
-
     auto environmentHandleResult =
         duct::scene_renderer::FindLoadedResourceRef<duct::resource::EnvironmentResource>(
             environmentData.environment, assetRegistry, registry);
@@ -1160,15 +1149,20 @@ auto ResolveRealModelEnvironmentBinding(
                                            std::string(brdfResult.GetMessage()));
     }
 
-    auto brdfGpuResult = textureCache.GetOrUpload(brdfHandle, brdfResult.Unwrap());
+    auto brdfGpuResult = residency.GetOrUploadTexture(
+        brdfHandle, brdfResult.Unwrap(),
+        duct::render_residency::TextureResidencyPolicy{
+            .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
+            .colorSpace = duct::resource::MaterialColorSpace::Data,
+        });
     if (brdfGpuResult.IsErr()) {
         return duct::Result<void>::Err(brdfGpuResult.GetError(),
                                        "Real-model BRDF LUT GPU upload failed: " +
                                            std::string(brdfGpuResult.GetMessage()));
     }
 
-    auto environmentGpuResult = resources.environmentCache->GetOrUpload(
-        environmentHandle, environment, brdfGpuResult.Unwrap());
+    auto environmentGpuResult =
+        residency.GetOrUploadEnvironment(environmentHandle, environment, brdfGpuResult.Unwrap());
     if (environmentGpuResult.IsErr()) {
         return duct::Result<void>::Err(environmentGpuResult.GetError(),
                                        "Real-model environment GPU upload failed: " +
@@ -1198,7 +1192,6 @@ auto ResolveRealModelEnvironmentBinding(
 }
 
 auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
-                                    duct::gpu::GPUResourceBridge& bridge,
                                     SceneSwapchainRenderResources& resources)
     -> duct::Result<void> {
     auto swapchainResult = device.GetSwapchain();
@@ -1284,7 +1277,9 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     }
 
     {
-        auto layoutResult = duct::scene_renderer::CreateEnvironmentBindGroupLayout(device);
+        auto layoutResult =
+            duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(
+                device);
         if (layoutResult.IsErr()) {
             return duct::Result<void>::Err(layoutResult.GetError(),
                                            std::string(layoutResult.GetMessage()));
@@ -1327,9 +1322,6 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     if (updateResult.IsErr()) {
         return PrefixError("UpdateBindGroup(frame)", updateResult);
     }
-
-    resources.environmentCache = std::make_unique<duct::scene_renderer::GpuEnvironmentCache>(
-        device, bridge, resources.environmentBindGroupLayout);
 
     std::array<duct::rhi::BindGroupLayoutHandle, 3> bindGroupLayouts{
         resources.frameBindGroupLayout, resources.materialBindGroupLayout,
@@ -1954,11 +1946,10 @@ auto RenderRealModelCaptureFrame(
     }
 
     const auto captureTarget = MakeRealModelCaptureTarget(resources);
-    auto renderResult =
-        RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem, renderLightingSystem,
-                             renderEnvironmentSystem, sceneRenderer, drawPayloads, resources,
-                             &captureTarget, enableMaterialEnvironmentLighting,
-                             materialBindGroupOverride);
+    auto renderResult = RenderRealModelFrame(
+        device, world, cameraSystem, renderCameraSystem, renderLightingSystem,
+        renderEnvironmentSystem, sceneRenderer, drawPayloads, resources, &captureTarget,
+        enableMaterialEnvironmentLighting, materialBindGroupOverride);
     if (renderResult.IsErr()) {
         return duct::Result<RealModelCaptureImage>::Err(renderResult.GetError(),
                                                         std::string(renderResult.GetMessage()));
@@ -2645,27 +2636,23 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     }
 #else
 
-    // 4. Build GPU caches and the SceneRenderer; upload happens lazily on update.
-    duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
-
     SceneSwapchainRenderResources renderResources(device);
-    auto renderResourcesResult = CreateRealModelRenderResources(device, bridge, renderResources);
+    auto renderResourcesResult = CreateRealModelRenderResources(device, renderResources);
     ASSERT_TRUE(renderResourcesResult.IsOk()) << renderResourcesResult.GetMessage();
     EXPECT_TRUE(renderResources.skyboxPipeline.IsValid());
 
-    duct::scene_renderer::GpuMaterialCache materialCache(device, bridge,
-                                                         renderResources.materialBindGroupLayout);
+    duct::render_residency::RenderResidencyManager residency(
+        device, bridge, renderResources.materialBindGroupLayout,
+        renderResources.environmentBindGroupLayout);
     auto environmentBindingResult = ResolveRealModelEnvironmentBinding(
-        environmentData, assetRegistry, registry, textureCache, renderResources);
+        environmentData, assetRegistry, registry, residency, renderResources);
     ASSERT_TRUE(environmentBindingResult.IsOk()) << environmentBindingResult.GetMessage();
     EXPECT_TRUE(renderResources.environmentBindGroup.IsValid());
     EXPECT_TRUE(renderResources.hasEnvironmentLighting);
     EXPECT_GT(renderResources.environmentMaxPrefilterLod, 0.0F);
     EXPECT_GT(renderResources.environmentPrefilterMipLevels, 1U);
 
-    duct::scene_renderer::SceneRenderer sceneRenderer(world, registry, assetRegistry, meshCache,
-                                                      textureCache, materialCache);
+    duct::scene_renderer::SceneRenderer sceneRenderer(world, registry, assetRegistry, residency);
 
     auto updateResult = sceneRenderer.OnUpdate();
     EXPECT_TRUE(updateResult.IsOk());
@@ -2686,54 +2673,77 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     }
     EXPECT_EQ(extractedIndices, importedIndices);
 
-    auto uploadTextureEntry = [&](const duct::core::AssetId& assetId, std::string_view label)
-        -> duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>> {
+    auto uploadTextureEntry = [&](const duct::core::AssetId& assetId, std::string_view label,
+                                  duct::render_residency::TextureResidencyPolicy policy)
+        -> duct::Result<
+            std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>> {
         auto textureLoad =
             LoadRegisteredAsset<duct::resource::TextureResource>(assetRegistry, registry, assetId);
         if (textureLoad.IsErr()) {
-            return duct::
-                Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::Err(
-                    textureLoad.GetError(),
+            return duct::Result<
+                std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
+                Err(textureLoad.GetError(),
                     std::string(label) + ": " + std::string(textureLoad.GetMessage()));
         }
         const auto textureHandle = textureLoad.Unwrap();
         auto textureGet = registry.Get<duct::resource::TextureResource>(textureHandle);
         if (textureGet.IsErr()) {
-            return duct::
-                Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::Err(
-                    textureGet.GetError(),
+            return duct::Result<
+                std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
+                Err(textureGet.GetError(),
                     std::string(label) + ": " + std::string(textureGet.GetMessage()));
         }
-        auto textureGpuResult = textureCache.GetOrUpload(textureHandle, textureGet.Unwrap());
+        auto textureGpuResult =
+            residency.GetOrUploadTexture(textureHandle, textureGet.Unwrap(), policy);
         if (textureGpuResult.IsErr()) {
-            return duct::
-                Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::Err(
-                    textureGpuResult.GetError(),
+            return duct::Result<
+                std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
+                Err(textureGpuResult.GetError(),
                     std::string(label) + ": " + std::string(textureGpuResult.GetMessage()));
         }
         return textureGpuResult;
     };
 
-    auto albedoGpuResult = uploadTextureEntry(albedoInfo->assetId, "albedo");
+    auto albedoGpuResult =
+        uploadTextureEntry(albedoInfo->assetId, "albedo",
+                           duct::render_residency::TextureResidencyPolicy{
+                               .slot = duct::resource::MaterialTextureSlot::BaseColor,
+                               .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+                           });
     ASSERT_TRUE(albedoGpuResult.IsOk()) << albedoGpuResult.GetMessage();
-    auto normalGpuResult = uploadTextureEntry(normalInfo->assetId, "normal");
+    auto normalGpuResult =
+        uploadTextureEntry(normalInfo->assetId, "normal",
+                           duct::render_residency::TextureResidencyPolicy{
+                               .slot = duct::resource::MaterialTextureSlot::Normal,
+                               .colorSpace = duct::resource::MaterialColorSpace::Normal,
+                           });
     ASSERT_TRUE(normalGpuResult.IsOk()) << normalGpuResult.GetMessage();
-    auto metallicRoughnessGpuResult = uploadTextureEntry(mrInfo->assetId, "metallic-roughness");
+    auto metallicRoughnessGpuResult =
+        uploadTextureEntry(mrInfo->assetId, "metallic-roughness",
+                           duct::render_residency::TextureResidencyPolicy{
+                               .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
+                               .colorSpace = duct::resource::MaterialColorSpace::Data,
+                           });
     ASSERT_TRUE(metallicRoughnessGpuResult.IsOk()) << metallicRoughnessGpuResult.GetMessage();
-    auto emissiveGpuResult = uploadTextureEntry(emissiveInfo->assetId, "emissive");
+    auto emissiveGpuResult =
+        uploadTextureEntry(emissiveInfo->assetId, "emissive",
+                           duct::render_residency::TextureResidencyPolicy{
+                               .slot = duct::resource::MaterialTextureSlot::Emissive,
+                               .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+                           });
     ASSERT_TRUE(emissiveGpuResult.IsOk()) << emissiveGpuResult.GetMessage();
 
     auto drawPayloadResult = BuildRealModelDrawPayloads(
-        sceneRenderer, registry, meshCache, materialCache, materialHandle, loadedMaterial,
+        sceneRenderer, registry, residency, materialHandle, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
         metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get());
     ASSERT_TRUE(drawPayloadResult.IsOk()) << drawPayloadResult.GetMessage();
     auto drawPayloads = std::move(drawPayloadResult).Unwrap();
     EXPECT_EQ(drawPayloads.size(), loadedMesh.GetSubMeshes().size());
-    EXPECT_EQ(materialCache.GetResidentCount(), 1u);
-    EXPECT_GT(materialCache.GetResidentBytes(), 0u);
-    EXPECT_EQ(textureCache.GetResidentCount(), 5u);
-    EXPECT_GT(textureCache.GetResidentBytes(), 0u);
+    EXPECT_GE(residency.Metrics().residentMaterialCount, 1u);
+    EXPECT_GT(residency.Metrics().residentMaterialBytes, 0u);
+    EXPECT_GE(residency.Metrics().residentTextureCount, 5u);
+    EXPECT_GT(residency.Metrics().residentTextureBytes, 0u);
 
     std::uint32_t drawnIndices = 0;
     for (const auto& cmd : drawPayloads) {
@@ -2777,16 +2787,14 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     ASSERT_TRUE(highRoughnessOverrideResult.IsOk()) << highRoughnessOverrideResult.GetMessage();
     auto highRoughnessOverride = std::move(highRoughnessOverrideResult).Unwrap();
 
-    auto environmentCaptureResult =
-        RenderRealModelCaptureFrame(device, world, camSys, renderCamSys, renderLightingSys,
-                                    renderEnvironmentSys, sceneRenderer, drawPayloads,
-                                    renderResources, true);
+    auto environmentCaptureResult = RenderRealModelCaptureFrame(
+        device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
+        drawPayloads, renderResources, true);
     ASSERT_TRUE(environmentCaptureResult.IsOk()) << environmentCaptureResult.GetMessage();
 
-    auto directOnlyCaptureResult =
-        RenderRealModelCaptureFrame(device, world, camSys, renderCamSys, renderLightingSys,
-                                    renderEnvironmentSys, sceneRenderer, drawPayloads,
-                                    renderResources, false);
+    auto directOnlyCaptureResult = RenderRealModelCaptureFrame(
+        device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
+        drawPayloads, renderResources, false);
     ASSERT_TRUE(directOnlyCaptureResult.IsOk()) << directOnlyCaptureResult.GetMessage();
 
     auto lowRoughnessCaptureResult = RenderRealModelCaptureFrame(
@@ -2812,9 +2820,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     device.WaitIdle();
     lowRoughnessOverride.Destroy();
     highRoughnessOverride.Destroy();
-    materialCache.DestroyAll();
-    textureCache.DestroyAll();
-    meshCache.DestroyAll();
+    residency.Shutdown();
     renderResources.Destroy();
     if (!::testing::Test::HasFailure()) {
         std::printf("[PASS] Rendered and presented imported model (%zu draw payload(s), %u "

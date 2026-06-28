@@ -225,6 +225,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
     duct_resource
     duct_gpu_upload
     duct_scene_renderer
+    duct_render_residency
     duct_camera
     duct_test_shared
     LABELS "integration;vulkan;gpu;window"
@@ -243,6 +244,7 @@ duct_add_gtest(duct_test_textured_material_draw
     duct_gpu_bridge
     duct_resource
     duct_scene_renderer
+    duct_render_residency
     duct_camera
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
@@ -273,6 +275,7 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
     duct_ecs
     duct_scene
     duct_scene_renderer
+    duct_render_residency
     duct_camera
     duct_asset_importer_core
     duct_test_shared
@@ -302,6 +305,7 @@ duct_add_gtest(duct_test_forward_real_model_golden
     duct_ecs
     duct_scene
     duct_scene_renderer
+    duct_render_residency
     duct_camera
     duct_asset_importer_core
     duct_test_shared

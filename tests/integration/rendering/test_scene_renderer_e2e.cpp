@@ -23,11 +23,9 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/scene_renderer/gpu_material_cache.h"
-#include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
-#include "engine/rendering/scene_renderer/gpu_texture_cache.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
@@ -114,6 +112,20 @@ void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity
     if (queue.queued.insert(entity).second) {
         queue.entities.push_back(entity);
     }
+}
+
+auto CreateMaterialBindGroupLayout(duct::rhi::RHIDevice& device)
+    -> duct::Result<duct::rhi::BindGroupLayoutHandle> {
+    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    }};
+    duct::rhi::BindGroupLayoutDesc layoutDesc;
+    layoutDesc.bindings = bindings;
+    return device.CreateBindGroupLayout(layoutDesc);
 }
 
 void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
@@ -206,11 +218,10 @@ void RegisterDefaultMaterial(duct::resource::ResourceRegistry& registry,
                              const duct::core::AssetId& materialAssetId,
                              const std::string& materialPath) {
     duct::resource::MaterialTextureSlots slots;
-    duct::resource::MaterialResource material(float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F, 0.5F,
-                                              1.0F, float3{0.0F, 0.0F, 0.0F}, slots);
-    auto materialResult =
-        registry.RegisterLoaded<duct::resource::MaterialResource>(materialPath,
-                                                                  std::move(material));
+    duct::resource::MaterialResource material(float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F, 0.5F, 1.0F,
+                                              float3{0.0F, 0.0F, 0.0F}, slots);
+    auto materialResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
+        materialPath, std::move(material));
     ASSERT_TRUE(materialResult.IsOk());
     auto assetResult = assetRegistry.RegisterAsset(
         materialAssetId, materialPath,
@@ -359,26 +370,18 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     duct::scene_renderer::RenderCameraSystem renderCamSys(world);
     renderCamSys.OnUpdate();
 
-    // Create GpuMeshCache and SceneRenderer.
-    duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
-
-    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
-        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-    }};
-    duct::rhi::BindGroupLayoutDesc layoutDesc;
-    layoutDesc.bindings = bindings;
-    auto layoutResult = device.CreateBindGroupLayout(layoutDesc);
+    auto layoutResult = CreateMaterialBindGroupLayout(device);
     ASSERT_TRUE(layoutResult.IsOk());
     auto materialLayout = std::move(layoutResult).Unwrap();
+    auto environmentLayoutResult =
+        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
+    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
+    auto environmentLayout = environmentLayoutResult.Unwrap();
 
-    duct::scene_renderer::GpuMaterialCache materialCache(device, bridge, materialLayout);
+    duct::render_residency::RenderResidencyManager residency(device, bridge, materialLayout,
+                                                             environmentLayout);
     duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry,
-                                                      meshCache, textureCache, materialCache);
+                                                      residency);
 
     auto updateResult = sceneRenderer.OnUpdate();
     EXPECT_TRUE(updateResult.IsOk());
@@ -394,10 +397,9 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         EXPECT_TRUE(item.indexCount % 3 == 0);
     }
 
-    materialCache.DestroyAll();
-    textureCache.DestroyAll();
-    meshCache.DestroyAll();
+    residency.Shutdown();
     device.DestroyBindGroupLayout(materialLayout);
+    device.DestroyBindGroupLayout(environmentLayout);
 
     std::printf("[PASS] C2: SceneRendererFromLoadedMesh (%zu render item(s))\n",
                 renderItems.size());
@@ -506,26 +508,18 @@ void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
     duct::scene_renderer::RenderCameraSystem renderCamSys(world);
     renderCamSys.OnUpdate();
 
-    // Create GpuMeshCache and SceneRenderer.
-    duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
-
-    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
-        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-    }};
-    duct::rhi::BindGroupLayoutDesc layoutDesc;
-    layoutDesc.bindings = bindings;
-    auto layoutResult = device.CreateBindGroupLayout(layoutDesc);
+    auto layoutResult = CreateMaterialBindGroupLayout(device);
     ASSERT_TRUE(layoutResult.IsOk());
     auto materialLayout = std::move(layoutResult).Unwrap();
+    auto environmentLayoutResult =
+        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
+    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
+    auto environmentLayout = environmentLayoutResult.Unwrap();
 
-    duct::scene_renderer::GpuMaterialCache materialCache(device, bridge, materialLayout);
+    duct::render_residency::RenderResidencyManager residency(device, bridge, materialLayout,
+                                                             environmentLayout);
     duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry,
-                                                      meshCache, textureCache, materialCache);
+                                                      residency);
 
     auto updateResult = sceneRenderer.OnUpdate();
     EXPECT_TRUE(updateResult.IsOk());
@@ -548,10 +542,9 @@ void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
         EXPECT_TRUE(item.indexCount % 3 == 0);
     }
 
-    materialCache.DestroyAll();
-    textureCache.DestroyAll();
-    meshCache.DestroyAll();
+    residency.Shutdown();
     device.DestroyBindGroupLayout(materialLayout);
+    device.DestroyBindGroupLayout(environmentLayout);
 
     std::printf("[PASS] C3: RenderItemMaterialSlot (%zu render item(s))\n", renderItems.size());
 }

@@ -8,9 +8,7 @@
 #include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
-#include "engine/rendering/scene_renderer/gpu_material_cache.h"
-#include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
-#include "engine/rendering/scene_renderer/gpu_texture_cache.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 #include "engine/resource/asset_manifest.h"
@@ -324,13 +322,16 @@ void TestAssetToFrameCpuE2E() {
     renderCameraSystem.OnUpdate();
 
     MockDevice device;
+    device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
-    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         CreateMockMaterialBindGroupLayout(device));
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
-                                                 materialCache);
+    auto materialLayout = CreateMockMaterialBindGroupLayout(device);
+    auto environmentLayout =
+        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
+    ASSERT_TRUE(environmentLayout.IsOk()) << environmentLayout.GetMessage();
+    auto environmentLayoutHandle = environmentLayout.Unwrap();
+    duct::render_residency::RenderResidencyManager residency(device, *bridge, materialLayout,
+                                                             environmentLayoutHandle);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, residency);
 
     auto renderResult = renderer.OnUpdate();
     EXPECT_TRUE(renderResult.IsOk());
@@ -368,6 +369,10 @@ void TestAssetToFrameCpuE2E() {
     auto meshAfterSecondLoad = resources.Get<MeshResource>(loaded.mesh);
     ASSERT_TRUE(meshAfterSecondLoad.IsOk());
     EXPECT_TRUE(meshAfterSecondLoad.Unwrap().get().GetIndexCount() == mesh.GetIndexCount());
+
+    residency.Shutdown();
+    device.DestroyBindGroupLayout(materialLayout);
+    device.DestroyBindGroupLayout(environmentLayoutHandle);
 }
 
 } // namespace

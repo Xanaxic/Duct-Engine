@@ -53,6 +53,7 @@ struct TextureSubresourceReadiness {
 struct TextureResidencyPolicy {
     resource::MaterialTextureSlot slot = resource::MaterialTextureSlot::BaseColor;
     resource::MaterialColorSpace colorSpace = resource::MaterialColorSpace::SRGB;
+    bool operator==(const TextureResidencyPolicy&) const = default;
 };
 
 struct MeshResidencyRecord {
@@ -212,7 +213,8 @@ class RenderResidencyManager {
 
     [[nodiscard]] auto GetMesh(resource::ResourceHandle<resource::MeshResource> handle) const
         -> const MeshResidencyRecord*;
-    [[nodiscard]] auto GetTexture(resource::ResourceHandle<resource::TextureResource> handle) const
+    [[nodiscard]] auto GetTexture(resource::ResourceHandle<resource::TextureResource> handle,
+                                  TextureResidencyPolicy policy) const
         -> const TextureResidencyRecord*;
 
     void InvalidateForDeviceLost() noexcept;
@@ -224,8 +226,13 @@ class RenderResidencyManager {
 
   private:
     using MeshKey = resource::ResourceHandle<resource::MeshResource>;
-    using TextureKey = resource::ResourceHandle<resource::TextureResource>;
     using EnvironmentKey = resource::ResourceHandle<resource::EnvironmentResource>;
+
+    struct TextureKey {
+        resource::ResourceHandle<resource::TextureResource> resource{};
+        TextureResidencyPolicy policy{};
+        bool operator==(const TextureKey&) const = default;
+    };
 
     struct MeshKeyHash {
         std::size_t operator()(const MeshKey& key) const noexcept {
@@ -234,9 +241,7 @@ class RenderResidencyManager {
     };
 
     struct TextureKeyHash {
-        std::size_t operator()(const TextureKey& key) const noexcept {
-            return typename TextureKey::Hash{}(key);
-        }
+        std::size_t operator()(const TextureKey& key) const noexcept;
     };
 
     struct EnvironmentKeyHash {
@@ -259,9 +264,9 @@ class RenderResidencyManager {
     };
 
     [[nodiscard]] auto
-    CreateTextureRecord(TextureKey handle, const resource::TextureResource& texture,
-                        std::string_view debugName, TextureResidencyPolicy policy)
-        -> Result<TextureResidencyRecord>;
+    CreateTextureRecord(resource::ResourceHandle<resource::TextureResource> handle,
+                        const resource::TextureResource& texture, std::string_view debugName,
+                        TextureResidencyPolicy policy) -> Result<TextureResidencyRecord>;
     [[nodiscard]] auto CreateMaterialRecord(const resource::MaterialResource& material,
                                             const TextureResidencyRecord& albedoTexture,
                                             const TextureResidencyRecord& normalTexture,

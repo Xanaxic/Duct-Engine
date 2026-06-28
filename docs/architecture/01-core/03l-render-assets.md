@@ -77,6 +77,9 @@ handles remain outside the persistent render asset contract.
   static PBR streams are supported; skinning, morph/deformer execution, and meshlets are explicit
   unsupported diagnostics.
 - `RenderResidencyManager` owns typed mesh, texture, material, and environment residency records.
+  Texture residency identity is the pair of resource handle and explicit slot/color-space policy;
+  reusing the same texture asset as albedo, normal, data, or emissive input must produce distinct
+  texture residency handles when the policy differs.
 - Mesh residency consumes RF-07 geometry compatibility validation and preserves submesh metadata,
   bounds, RHI buffer handles, and resident byte metrics.
 - Texture residency consumes persistent texture schema plus render-assets color-space policy and
