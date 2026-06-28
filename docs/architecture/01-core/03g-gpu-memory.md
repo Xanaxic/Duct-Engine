@@ -40,6 +40,7 @@ standards:
 | VMA | 未集成 VMA；Vulkan raw allocation 是迁移期当前事实，不是 RF 完成态。 |
 | D3D12MA | 未集成 D3D12MA；D3D12 backend 尚未拥有 production GPU memory allocator。 |
 | Backing/placed seam | Public RHI 已定义 backend-neutral backing block 与 placed buffer/texture seam，并保留 RHI 作为唯一 native allocator owner；上层只能请求 RHI backing block/placed resource，不能直接持有或分配 native allocator object。当前 Vulkan/D3D12 production creation 仍显式 unsupported，mock device 用于合同测试。 |
+| GPU Runtime ledger | `duct_gpu_runtime` 已定义 runtime-only allocation domain/usage/resource-kind vocabulary、generation-safe `GpuAllocationHandle`、`GpuAllocationDesc` 和 deterministic `GpuRuntimeLedgerSnapshot`。该 ledger 只统计 runtime-controlled records（pools/descriptors/tickets/staging/readback/placed-transient suballocation intent），不 mirror 每个 committed RHI buffer/texture。 |
 | Budget tracking | `VulkanGpuAllocator` 记录 live allocation count、live bytes 和按 domain 聚合的 live bytes；未实现 per-heap budget query、pressure level 或 eviction signal。 |
 | Owner/reset contract | `VulkanGpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
 | Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |

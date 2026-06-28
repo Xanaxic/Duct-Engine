@@ -22,8 +22,8 @@ standards:
 `duct_gpu_bridge` owns GPU-side resource upload/lifetime glue above RHI and below Resource/Scene.
 It manages GPU objects and upload operations; it does not know asset GUIDs, `.ductbundle` files,
 ECS components, materials, or scene entities. `duct_gpu_runtime` is the RF-10 L2 runtime seam for
-future descriptor/upload/residency orchestration; it is intentionally compile-only for now and only
-borrows `rhi::RHIDevice`.
+backend-neutral allocation tracking, descriptor/bindless runtime handles, upload/readback tickets,
+retirement, and diagnostics. It only borrows `rhi::RHIDevice`.
 
 本文是 GPU bridge 总入口。Descriptor/bindless、pipeline cache、GPU memory、frame resource sync、
 CPU resource upload glue 已拆到专门文档。
@@ -48,7 +48,12 @@ Current `engine/rendering/gpu_bridge/` scope:
 | Owner | Created from an `RHIDevice&`; bridge does not own the device. |
 | Buffer upload | `UploadBuffer` supports CPU-visible write and GPU-only staging/copy paths. |
 | Texture upload | `UploadTexture2D` supports explicit-format, tightly packed staging uploads for RGBA8/RGBA16F/R16G16F texture subresources; padded `rowPitch` is rejected until `bufferRowLength` plumbing is owned end to end. |
-| Runtime seam | `GpuRuntime::Create()` accepts an explicit borrowed `RHIDevice*` and rejects null devices; no Resource, Scene, ECS, Application, Editor, backend-private, descriptor allocator, or upload queue dependency is permitted in L2 runtime. |
+| Runtime seam | `GpuRuntime::Create()` accepts an explicit borrowed `RHIDevice*` and rejects null devices; no Resource, Scene, ECS, Application, Editor, backend-private, descriptor allocator backend, or upload queue execution dependency is permitted in L2 runtime. |
+| Runtime handles | `duct_gpu_runtime` defines generation-safe runtime-only handles for allocation tracking, descriptor allocation, bindless slots, upload tickets, and readback tickets. They are not persistent identity and are not serialized. |
+| Runtime allocation ledger | `GpuAllocationDesc` / `GpuAllocationHandle` / ledger snapshots describe runtime-controlled pools, staging/readback/tickets, descriptors, bindless slots, and placed/transient suballocation intent. They do not mirror every committed RHI buffer/texture. |
+| Descriptor/bindless v0 | The runtime owns fixed-capacity global/frame/transient descriptor records and fixed-capacity bindless slot records with index+generation+kind, stale-handle rejection, retirement by `rhi::GpuProgressValue`, and exhaustion diagnostics. Backend descriptor heap/set integration remains later RF-10 work. |
+| Upload/readback v0 | Upload/readback tickets expose explicit `Staged -> Submitted -> WaitingForGpu -> Resident/Ready` retirement by `rhi::GpuRetirementToken`. Worker entry points may stage/enqueue, while Submitted advancement remains render-owner-only. |
+| Concurrency | Public allocation, descriptor/bindless, upload, and readback entry points are thread-safe through a v0 coarse mutex. Same-slot descriptor writes require a runtime-issued write token; concurrent same-slot writes are rejected instead of racing silently. |
 | Error policy | Invalid device/resource/data/copy failures return `Result<T>`/`Result<void>` errors. |
 | Layer boundary | No dependency on Resource, Scene, ECS, importer, JSON, or Vulkan-native app code. |
 

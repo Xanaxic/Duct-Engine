@@ -40,8 +40,9 @@ standards:
 | Vulkan backend | 使用 device-owned bounded growable explicit-set pools；默认每池 64 sets / 64 uniform buffers / 64 combined image samplers，默认最多 8 池，达到总预算后返回带预算细节的 `DescriptorPoolExhausted`。 |
 | D3D12 backend | D1 minimal bounded descriptor storage 已实现 backend-private CBV/SRV/UAV heap 与 SAMPLER heap，固定预算、free-list、generation、non-zero fence retirement 和耗尽错误；`UniformBuffer` 映射为 CBV table，`CombinedImageSampler` 拆成 SRV table + sampler table。它只服务 D1 root-signature/PSO construction proof，还不是完整 03e allocator，也不让 clear-only public `RHIFeatureProfile` 宣称 bind group / sampler 可执行能力。 |
 | handle 安全 | `BindGroupLayoutHandle` 与 `BindGroupHandle` 是 index + generation 运行时 handle，stale handle 查询返回 `Result` 错误。 |
-| pool 生命周期 | 当前没有 global/transient/frame pool 拆分，也没有 per-frame reset。 |
-| bindless | 未实现 bindless table、slot allocator、update-after-bind 或 partially-bound 语义。 |
+| GPU Runtime v0 | `duct_gpu_runtime` 已定义 backend-neutral global/frame/transient descriptor records、固定容量 bindless slot records、index+generation+kind handle、stale-handle rejection、same-slot write token、exhaustion diagnostics 和 GPU progress retirement。 |
+| backend pool 生命周期 | RHI backend 尚未接入统一 global/transient/frame descriptor allocator，也没有 per-frame reset。 |
+| bindless backend integration | `duct_gpu_runtime` 已有 slot allocator/data model；Vulkan/D3D12 shader-visible bindless table、update-after-bind、partially-bound 与 ShaderSystem layout validation 尚未接入。 |
 | shader layout | 当前运行时 Vulkan 路径加载已提交 `.spv`，bind group layout 由调用方显式传入；D3D12 D1 proof 会用 DXIL reflection 验证 backend-private root signature / PSO construction，但 reflection 尚未成为 public runtime layout owner。 |
 
 ---
