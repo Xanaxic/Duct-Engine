@@ -84,6 +84,27 @@ enum class GpuMemoryBudgetClass : std::uint8_t {
     BackendPrivate,
 };
 
+struct GpuVirtualAddress {
+    std::uint64_t value = 0;
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0; }
+};
+
+enum class TextureCompressionProfile : std::uint8_t {
+    Uncompressed,
+    BC,
+    ETC2,
+    ASTC,
+};
+
+struct TextureBlockLayout {
+    bool compressed = false;
+    std::uint32_t blockWidth = 1;
+    std::uint32_t blockHeight = 1;
+    std::uint32_t blockDepth = 1;
+    std::uint32_t bytesPerBlock = 0;
+};
+
 enum class RhiPlacedResourceKind : std::uint32_t {
     None = 0,
     Buffer = 1 << 0,

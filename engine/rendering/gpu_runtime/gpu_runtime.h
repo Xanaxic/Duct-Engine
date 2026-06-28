@@ -23,6 +23,12 @@ enum class GpuAllocationResourceKind : std::uint8_t {
     VirtualTexture,
 };
 
+enum class GpuAllocationStrategy : std::uint8_t {
+    CommittedResource,
+    BackingBlockPlaced,
+    SparseTiledBinding,
+};
+
 enum class GpuAllocationUsage : std::uint32_t {
     None = 0,
     ShaderRead = 1 << 0,
@@ -93,6 +99,22 @@ enum class GpuTicketState : std::uint8_t {
 };
 
 using GpuMemoryPressureLevel = rhi::GpuMemoryPressureLevel;
+
+enum class GpuRuntimeSetupFeature : std::uint8_t {
+    BufferDeviceAddress,
+    AccelerationStructure,
+    SparseTiledBinding,
+    TextureCompression,
+    DefragRelocation,
+};
+
+struct GpuRuntimeSetupDiagnostic {
+    GpuRuntimeSetupFeature feature = GpuRuntimeSetupFeature::BufferDeviceAddress;
+    bool supported = false;
+    rhi::GpuDiagnosticSeverity severity = rhi::GpuDiagnosticSeverity::Warning;
+    std::string owner{};
+    std::string message{};
+};
 
 enum class GpuUploadResourceKind : std::uint8_t {
     Buffer,
@@ -260,6 +282,7 @@ struct GpuAllocationDesc {
     rhi::GpuMemoryDomain domain = rhi::GpuMemoryDomain::DeviceLocal;
     GpuAllocationUsage usage = GpuAllocationUsage::None;
     GpuAllocationResourceKind resourceKind = GpuAllocationResourceKind::Unknown;
+    GpuAllocationStrategy allocationStrategy = GpuAllocationStrategy::CommittedResource;
     rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Default;
     rhi::RhiBackingBlockHandle backingBlock{};
     std::uint64_t backingOffset = 0;
@@ -420,6 +443,7 @@ class GpuRuntime {
     [[nodiscard]] auto CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot;
     [[nodiscard]] auto CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnostics;
     [[nodiscard]] auto CaptureLeakReport() const -> GpuRuntimeLeakReport;
+    [[nodiscard]] auto CaptureSetupDiagnostics() const -> std::vector<GpuRuntimeSetupDiagnostic>;
 
   private:
     struct State;

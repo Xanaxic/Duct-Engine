@@ -79,22 +79,20 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
-    auto Draw(std::uint32_t vertexCount, std::uint32_t instanceCount = 1,
-              std::uint32_t = 0, std::uint32_t = 0) -> duct::Result<void> override {
+    auto Draw(std::uint32_t vertexCount, std::uint32_t instanceCount = 1, std::uint32_t = 0,
+              std::uint32_t = 0) -> duct::Result<void> override {
         if (vertexCount == 0 || instanceCount == 0) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "mock: draw count must be non-zero");
         }
         return duct::Result<void>::Ok();
     }
-    auto DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount = 1,
-                     std::uint32_t = 0, std::int32_t = 0, std::uint32_t = 0)
-        -> duct::Result<void> override {
+    auto DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount = 1, std::uint32_t = 0,
+                     std::int32_t = 0, std::uint32_t = 0) -> duct::Result<void> override {
         return duct::rhi::ValidateDrawIndexedArgs(indexCount, instanceCount);
     }
-    auto PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask,
-                       std::uint32_t, std::span<const std::byte>)
-        -> duct::Result<void> override {
+    auto PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask, std::uint32_t,
+                       std::span<const std::byte>) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
 };
@@ -292,6 +290,26 @@ class MockDevice final : public duct::rhi::RHIDevice {
         featureProfile_.limits = limits;
     }
 
+    void SetBufferDeviceAddressSupport(bool value) noexcept {
+        featureProfile_.supportsBufferDeviceAddress = value;
+    }
+
+    void SetAccelerationStructureSupport(bool value) noexcept {
+        featureProfile_.supportsAccelerationStructures = value;
+    }
+
+    void SetSparseTiledResourceSupport(bool value) noexcept {
+        featureProfile_.supportsSparseTiledResources = value;
+    }
+
+    void SetTextureCompressionSupport(bool value) noexcept {
+        featureProfile_.supportsTextureCompression = value;
+    }
+
+    void SetDefragRelocationSupport(bool value) noexcept {
+        featureProfile_.supportsDefragRelocation = value;
+    }
+
     auto BeginFrame() -> duct::Result<void> override {
         frameInProgress_ = true;
         ++frameSerial_;
@@ -371,8 +389,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
             report.backingResources.push_back(duct::rhi::RhiLiveResourceRecord{
                 .owner = "RHI",
                 .handleKind = "BackingBlock",
-                .debugName = backing.desc.debugName == nullptr ? std::string{}
-                                                               : std::string(backing.desc.debugName),
+                .debugName = backing.desc.debugName == nullptr
+                                 ? std::string{}
+                                 : std::string(backing.desc.debugName),
                 .bytes = backing.desc.size,
                 .handleIndex = index,
                 .handleGeneration = 1,

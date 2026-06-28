@@ -285,6 +285,28 @@ void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessResourceKi
            lhs.compareOp == rhs.compareOp && lhs.enableCompare == rhs.enableCompare;
 }
 
+[[nodiscard]] auto MakeSetupDiagnostic(GpuRuntimeSetupFeature feature, bool supported,
+                                       std::string owner, std::string message)
+    -> GpuRuntimeSetupDiagnostic {
+    return GpuRuntimeSetupDiagnostic{
+        .feature = feature,
+        .supported = supported,
+        .severity =
+            supported ? rhi::GpuDiagnosticSeverity::Info : rhi::GpuDiagnosticSeverity::Warning,
+        .owner = std::move(owner),
+        .message = std::move(message),
+    };
+}
+
+[[nodiscard]] auto RequiresAccelerationStructureFeature(const GpuAllocationDesc& desc) noexcept
+    -> bool {
+    return desc.resourceKind == GpuAllocationResourceKind::AccelerationStructure ||
+           desc.resourceKind == GpuAllocationResourceKind::AccelerationStructureScratch ||
+           HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureInput) ||
+           HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureScratch) ||
+           HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureOutput);
+}
+
 } // namespace
 
 struct GpuRuntime::State {
@@ -549,6 +571,32 @@ auto GpuRuntime::TrackAllocation(const GpuAllocationDesc& desc) -> Result<GpuAll
     if (desc.resourceKind == GpuAllocationResourceKind::Unknown) {
         return Result<GpuAllocationHandle>::Err(ErrorCode::InvalidData,
                                                 "GpuAllocationDesc: resource kind must be known");
+    }
+    const auto& profile = state_->device->GetFeatureProfile();
+    if (HasAnyFlag(desc.usage, GpuAllocationUsage::DeviceAddressable) &&
+        !profile.supportsBufferDeviceAddress) {
+        return Result<GpuAllocationHandle>::Err(
+            ErrorCode::InvalidData,
+            "GpuAllocationDesc: DeviceAddressable usage requires named buffer-device-address / GPU "
+            "virtual address capability");
+    }
+    if (RequiresAccelerationStructureFeature(desc) && !profile.supportsAccelerationStructures) {
+        return Result<GpuAllocationHandle>::Err(
+            ErrorCode::InvalidData,
+            "GpuAllocationDesc: acceleration-structure memory requires setup-time AS support");
+    }
+    if (desc.allocationStrategy == GpuAllocationStrategy::SparseTiledBinding) {
+        if (desc.resourceKind != GpuAllocationResourceKind::TiledTexture &&
+            desc.resourceKind != GpuAllocationResourceKind::VirtualTexture) {
+            return Result<GpuAllocationHandle>::Err(
+                ErrorCode::InvalidData,
+                "GpuAllocationDesc: sparse/tiled allocation strategy is only valid for tiled or "
+                "virtual textures");
+        }
+        return Result<GpuAllocationHandle>::Err(
+            ErrorCode::InvalidData,
+            "GpuAllocationDesc: sparse/tiled binding is an independent future allocation strategy "
+            "and is unsupported by current backend setup");
     }
 
     std::lock_guard lock(state_->mutex);
@@ -852,8 +900,7 @@ auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicke
     if (desc.path == UploadPath::StagingCopy) {
         const std::uint64_t alignment = (std::max)(state_->stagingRingAlignment, desc.alignment);
         stagingAllocatedBytes = AlignUp(desc.size, alignment);
-        auto offsetResult =
-            TryAllocateStagingRingRange(*state_, stagingAllocatedBytes, alignment);
+        auto offsetResult = TryAllocateStagingRingRange(*state_, stagingAllocatedBytes, alignment);
         if (offsetResult.IsErr()) {
             return Result<GpuUploadTicket>::Err(offsetResult.GetError(),
                                                 std::string(offsetResult.GetMessage()));
@@ -1399,10 +1446,10 @@ auto GpuRuntime::CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnos
         const bool critical = live >= capacity;
         diagnostics.descriptorDiagnostics.push_back(rhi::GpuPressureDiagnostic{
             .kind = rhi::GpuPressureDiagnosticKind::Descriptor,
-            .severity = critical ? rhi::GpuDiagnosticSeverity::Error
-                                 : rhi::GpuDiagnosticSeverity::Warning,
-            .pressureLevel = critical ? GpuMemoryPressureLevel::Critical
-                                      : GpuMemoryPressureLevel::Warning,
+            .severity =
+                critical ? rhi::GpuDiagnosticSeverity::Error : rhi::GpuDiagnosticSeverity::Warning,
+            .pressureLevel =
+                critical ? GpuMemoryPressureLevel::Critical : GpuMemoryPressureLevel::Warning,
             .owner = "GpuRuntime",
             .handleKind = "DescriptorPool",
             .debugName = DescriptorScopeName(scope),
@@ -1442,10 +1489,10 @@ auto GpuRuntime::CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnos
         const bool critical = stagingInFlight >= state_->stagingRingCapacityBytes;
         diagnostics.uploadDiagnostics.push_back(rhi::GpuPressureDiagnostic{
             .kind = rhi::GpuPressureDiagnosticKind::Upload,
-            .severity = critical ? rhi::GpuDiagnosticSeverity::Error
-                                 : rhi::GpuDiagnosticSeverity::Warning,
-            .pressureLevel = critical ? GpuMemoryPressureLevel::Critical
-                                      : GpuMemoryPressureLevel::Warning,
+            .severity =
+                critical ? rhi::GpuDiagnosticSeverity::Error : rhi::GpuDiagnosticSeverity::Warning,
+            .pressureLevel =
+                critical ? GpuMemoryPressureLevel::Critical : GpuMemoryPressureLevel::Warning,
             .owner = "GpuRuntime",
             .handleKind = "StagingRing",
             .debugName = "upload staging ring",
@@ -1453,6 +1500,45 @@ auto GpuRuntime::CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnos
             .bytes = stagingInFlight,
         });
     }
+    return diagnostics;
+}
+
+auto GpuRuntime::CaptureSetupDiagnostics() const -> std::vector<GpuRuntimeSetupDiagnostic> {
+    const auto& profile = state_->device->GetFeatureProfile();
+    const std::string owner = std::string("GpuRuntime/") + rhi::BackendName(profile.backend);
+
+    std::vector<GpuRuntimeSetupDiagnostic> diagnostics;
+    diagnostics.push_back(MakeSetupDiagnostic(
+        GpuRuntimeSetupFeature::BufferDeviceAddress, profile.supportsBufferDeviceAddress, owner,
+        profile.supportsBufferDeviceAddress
+            ? "buffer-device-address / GPU virtual address capability is available"
+            : "DeviceAddressable buffers require buffer-device-address / GPU virtual address "
+              "capability; current backend setup reports unsupported"));
+    diagnostics.push_back(MakeSetupDiagnostic(
+        GpuRuntimeSetupFeature::AccelerationStructure, profile.supportsAccelerationStructures,
+        owner,
+        profile.supportsAccelerationStructures
+            ? "acceleration-structure allocation domains are available"
+            : "acceleration-structure BLAS/TLAS and scratch paths are unsupported by current "
+              "backend setup"));
+    diagnostics.push_back(MakeSetupDiagnostic(
+        GpuRuntimeSetupFeature::SparseTiledBinding, profile.supportsSparseTiledResources, owner,
+        profile.supportsSparseTiledResources
+            ? "sparse/tiled texture binding is available as an independent allocation strategy"
+            : "sparse/tiled binding remains an independent allocation strategy and is unsupported "
+              "by current backend setup"));
+    diagnostics.push_back(MakeSetupDiagnostic(
+        GpuRuntimeSetupFeature::TextureCompression, profile.supportsTextureCompression, owner,
+        profile.supportsTextureCompression
+            ? "texture compression profile/block layout capability is available"
+            : "compressed texture residency requires explicit texture compression profile and "
+              "block layout support; current backend setup reports unsupported"));
+    diagnostics.push_back(MakeSetupDiagnostic(
+        GpuRuntimeSetupFeature::DefragRelocation, profile.supportsDefragRelocation, owner,
+        profile.supportsDefragRelocation
+            ? "backing-block defrag relocation with descriptor rebind is available"
+            : "backing-block relocation/descriptor-rebind defrag seam is defined but unsupported "
+              "by current backend setup"));
     return diagnostics;
 }
 

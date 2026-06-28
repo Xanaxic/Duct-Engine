@@ -695,7 +695,7 @@ public:
 
 ### 26. GPU 显存预算管理 (GPU Memory Budgeting)
 
-RF-10.9 后公共 RHI 暴露 backend-neutral `GpuMemoryBudgetSnapshot`、heap budget、
+RF-10.10 后公共 RHI 暴露 backend-neutral `GpuMemoryBudgetSnapshot`、heap budget、
 pressure level、pressure diagnostic 和 split RHI leak report 类型。Vulkan allocator 可通过
 VMA budget stats 形成 heap budget/usage sample，D3D12 allocator 在当前 clear-present slice 中
 报告 D3D12MA metadata/budget capability 与 residency-risk placement diagnostics。L2 GPU
@@ -704,15 +704,27 @@ descriptor/upload pressure；它不选择要卸载的资产。Render residency �
 owner-visible eviction request signal 与 candidates，具体驱逐仍由 Resource/Scene/renderer
 上层策略决定。
 
+RF-10.10 还把未来 GPU residency/memory seams 命名为 public contract：`GpuVirtualAddress`
+和 `DeviceAddressable` usage 必须由 buffer-device-address/GPU virtual-address capability
+支持；texture compression profile/block layout、acceleration-structure domains、BLAS/TLAS
+residency records、scratch allocation、compaction/readback metadata、virtual/tiled texture
+handles、streaming mip range、sparse/tiled binding strategy 和 defrag relocation record 都是
+backend-neutral shape。当前 slice 不执行 ray tracing、live sparse/tiled binding、virtual texture
+streaming 或 live defrag relocation。
+
 - **预算查询**：backend 可通过 allocator budget API 或 deterministic provider 填充
   `GpuMemoryBudgetSnapshot`，缺失能力必须输出 unsupported diagnostic，不伪造 zero budget。
 - **压力诊断**：descriptor pool、upload staging ring、non-preferred heap placement 和
   residency-risk placement 必须作为 diagnostics 可见，不能作为静默成功隐藏。
+- **Setup-time unsupported diagnostics**：buffer-device-address/GPU virtual-address、
+  acceleration structure、sparse/tiled binding、texture compression 和 defrag relocation
+  缺失必须在 setup diagnostics 中可见；不得用 silent fallback 或普通 placed resource 路径掩盖。
 - **泄漏报告**：RHI committed/backing resource ledger 与 GPU Runtime
   pool/descriptor/ticket/transient-suballocation ledger 分开报告，并携带 owner、handle kind、
   debug name、bytes 和 generation。
-- **碎片整理**：VMA defragmentation、跨后端 alias allocator 和资产 streaming eviction policy
-  仍是后续批次；RF-10.9 只闭合 pressure/diagnostic/signal 合同。
+- **碎片整理**：RF-10.10 已定义 backing-block relocation record 与 descriptor rebind required
+  seam；VMA/D3D12MA live relocation execution、跨后端 alias allocator 和资产 streaming eviction
+  policy 仍是后续批次。
 
 ---
 

@@ -5,8 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <future>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -21,11 +23,14 @@ using duct::gpu_runtime::DescriptorScope;
 using duct::gpu_runtime::DescriptorSlotDesc;
 using duct::gpu_runtime::GpuAllocationDesc;
 using duct::gpu_runtime::GpuAllocationResourceKind;
+using duct::gpu_runtime::GpuAllocationStrategy;
 using duct::gpu_runtime::GpuAllocationUsage;
 using duct::gpu_runtime::GpuReadbackDesc;
 using duct::gpu_runtime::GpuResourceSubrange;
 using duct::gpu_runtime::GpuRuntime;
 using duct::gpu_runtime::GpuRuntimeCreateDesc;
+using duct::gpu_runtime::GpuRuntimeSetupDiagnostic;
+using duct::gpu_runtime::GpuRuntimeSetupFeature;
 using duct::gpu_runtime::GpuTextureUploadLayoutDesc;
 using duct::gpu_runtime::GpuTicketState;
 using duct::gpu_runtime::GpuUploadDesc;
@@ -63,6 +68,8 @@ TEST(GpuRuntimeTargets, RenderResidencySkeletonExposesTypedRuntimeState) {
 
 TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirrorCommittedRhi) {
     MockDevice device;
+    device.SetBufferDeviceAddressSupport(true);
+    device.SetAccelerationStructureSupport(true);
     auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
     auto& runtime = runtimeResult.Unwrap();
@@ -107,6 +114,120 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirr
 
     auto staleRelease = runtime.ReleaseAllocation(first.Unwrap());
     EXPECT_TRUE(staleRelease.IsErr());
+}
+
+TEST(GpuRuntimeContracts, DeviceAddressableAllocationsRequireNamedGpuVaCapability) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    const auto unsupported = runtime.TrackAllocation(GpuAllocationDesc{
+        .size = 256,
+        .alignment = 64,
+        .domain = GpuMemoryDomain::DeviceLocal,
+        .usage = GpuAllocationUsage::ShaderRead | GpuAllocationUsage::DeviceAddressable,
+        .resourceKind = GpuAllocationResourceKind::PlacedTransientBuffer,
+        .debugName = "gpu-va-required",
+    });
+    ASSERT_TRUE(unsupported.IsErr());
+    EXPECT_NE(std::string(unsupported.GetMessage()).find("DeviceAddressable"), std::string::npos);
+
+    const auto setupDiagnostics = runtime.CaptureSetupDiagnostics();
+    const auto bdaDiagnostic =
+        std::find_if(setupDiagnostics.begin(), setupDiagnostics.end(), [](const auto& diagnostic) {
+            return diagnostic.feature == GpuRuntimeSetupFeature::BufferDeviceAddress &&
+                   !diagnostic.supported;
+        });
+    ASSERT_NE(bdaDiagnostic, setupDiagnostics.end());
+    EXPECT_NE(bdaDiagnostic->message.find("GPU virtual address"), std::string::npos);
+
+    MockDevice supportedDevice;
+    supportedDevice.SetBufferDeviceAddressSupport(true);
+    auto supportedRuntimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+        .device = &supportedDevice,
+    });
+    ASSERT_TRUE(supportedRuntimeResult.IsOk()) << supportedRuntimeResult.GetMessage();
+    auto supported = supportedRuntimeResult.Unwrap().TrackAllocation(GpuAllocationDesc{
+        .size = 256,
+        .alignment = 64,
+        .domain = GpuMemoryDomain::DeviceLocal,
+        .usage = GpuAllocationUsage::ShaderRead | GpuAllocationUsage::DeviceAddressable,
+        .resourceKind = GpuAllocationResourceKind::PlacedTransientBuffer,
+        .debugName = "gpu-va-supported",
+    });
+    EXPECT_TRUE(supported.IsOk()) << supported.GetMessage();
+}
+
+TEST(GpuRuntimeContracts, SparseTiledBindingIsIndependentUnsupportedFutureStrategy) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    static_assert(GpuAllocationStrategy::SparseTiledBinding !=
+                  GpuAllocationStrategy::BackingBlockPlaced);
+
+    auto unsupported = runtime.TrackAllocation(GpuAllocationDesc{
+        .size = 64 * 1024,
+        .alignment = 4096,
+        .domain = GpuMemoryDomain::DeviceLocal,
+        .usage = GpuAllocationUsage::ShaderRead,
+        .resourceKind = GpuAllocationResourceKind::TiledTexture,
+        .allocationStrategy = GpuAllocationStrategy::SparseTiledBinding,
+        .debugName = "future tiled texture pages",
+    });
+    ASSERT_TRUE(unsupported.IsErr());
+    EXPECT_NE(std::string(unsupported.GetMessage()).find("sparse/tiled"), std::string::npos);
+
+    const auto setupDiagnostics = runtime.CaptureSetupDiagnostics();
+    const auto sparseDiagnostic =
+        std::find_if(setupDiagnostics.begin(), setupDiagnostics.end(), [](const auto& diagnostic) {
+            return diagnostic.feature == GpuRuntimeSetupFeature::SparseTiledBinding &&
+                   !diagnostic.supported;
+        });
+    ASSERT_NE(sparseDiagnostic, setupDiagnostics.end());
+    EXPECT_NE(sparseDiagnostic->message.find("independent allocation strategy"), std::string::npos);
+}
+
+TEST(GpuRuntimeContracts, SetupDiagnosticsExposeFutureUnsupportedFeatureTiers) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto unsupportedAs = runtime.TrackAllocation(GpuAllocationDesc{
+        .size = 4096,
+        .alignment = 256,
+        .domain = GpuMemoryDomain::AccelerationStructure,
+        .usage = GpuAllocationUsage::AccelerationStructureOutput,
+        .resourceKind = GpuAllocationResourceKind::AccelerationStructure,
+        .debugName = "future blas",
+    });
+    ASSERT_TRUE(unsupportedAs.IsErr());
+    EXPECT_NE(std::string(unsupportedAs.GetMessage()).find("acceleration-structure"),
+              std::string::npos);
+
+    const auto diagnostics = runtime.CaptureSetupDiagnostics();
+    const auto unsupportedFeature = [&diagnostics](GpuRuntimeSetupFeature feature) {
+        return std::find_if(diagnostics.begin(), diagnostics.end(),
+                            [feature](const GpuRuntimeSetupDiagnostic& diagnostic) {
+                                return diagnostic.feature == feature && !diagnostic.supported;
+                            });
+    };
+
+    const auto asDiagnostic = unsupportedFeature(GpuRuntimeSetupFeature::AccelerationStructure);
+    ASSERT_NE(asDiagnostic, diagnostics.end());
+    EXPECT_NE(asDiagnostic->message.find("BLAS/TLAS"), std::string::npos);
+
+    const auto compressionDiagnostic =
+        unsupportedFeature(GpuRuntimeSetupFeature::TextureCompression);
+    ASSERT_NE(compressionDiagnostic, diagnostics.end());
+    EXPECT_NE(compressionDiagnostic->message.find("block layout"), std::string::npos);
+
+    const auto defragDiagnostic = unsupportedFeature(GpuRuntimeSetupFeature::DefragRelocation);
+    ASSERT_NE(defragDiagnostic, diagnostics.end());
+    EXPECT_NE(defragDiagnostic->message.find("descriptor-rebind"), std::string::npos);
 }
 
 TEST(GpuRuntimeContracts, MemoryBudgetProviderEvaluatesPressureWithoutAssetEvictionPolicy) {

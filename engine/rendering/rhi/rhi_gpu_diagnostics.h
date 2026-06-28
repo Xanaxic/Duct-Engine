@@ -29,6 +29,8 @@ enum class GpuPressureDiagnosticKind : std::uint8_t {
     Leak,
     LateDestroy,
     EvictionRequest,
+    UnsupportedFeature,
+    DefragRelocation,
 };
 
 struct GpuPressureDiagnostic {
@@ -88,15 +90,28 @@ struct RhiResourceLeakReport {
     }
 };
 
+struct GpuDefragRelocationRecord {
+    RhiBackingBlockHandle oldBackingBlock{};
+    RhiBackingBlockHandle newBackingBlock{};
+    std::uint64_t oldOffset = 0;
+    std::uint64_t newOffset = 0;
+    std::uint64_t bytes = 0;
+    std::uint32_t oldGeneration = 0;
+    std::uint32_t newGeneration = 0;
+    bool descriptorRebindRequired = false;
+    std::string debugName{};
+};
+
 [[nodiscard]] constexpr auto MaxPressure(GpuMemoryPressureLevel lhs,
                                          GpuMemoryPressureLevel rhs) noexcept
     -> GpuMemoryPressureLevel {
     return static_cast<std::uint8_t>(lhs) >= static_cast<std::uint8_t>(rhs) ? lhs : rhs;
 }
 
-[[nodiscard]] inline auto EvaluateGpuMemoryPressure(
-    std::uint64_t usageBytes, std::uint64_t budgetBytes,
-    GpuMemoryBudgetThresholds thresholds = {}) noexcept -> GpuMemoryPressureLevel {
+[[nodiscard]] inline auto
+EvaluateGpuMemoryPressure(std::uint64_t usageBytes, std::uint64_t budgetBytes,
+                          GpuMemoryBudgetThresholds thresholds = {}) noexcept
+    -> GpuMemoryPressureLevel {
     if (budgetBytes == 0) {
         return GpuMemoryPressureLevel::Normal;
     }
@@ -120,8 +135,7 @@ inline void FinalizeBudgetSnapshot(GpuMemoryBudgetSnapshot& snapshot) {
     for (auto& heap : snapshot.heaps) {
         if (heap.budgetSupported) {
             if (heap.pressureLevel == GpuMemoryPressureLevel::Normal) {
-                heap.pressureLevel =
-                    EvaluateGpuMemoryPressure(heap.usageBytes, heap.budgetBytes);
+                heap.pressureLevel = EvaluateGpuMemoryPressure(heap.usageBytes, heap.budgetBytes);
             }
             snapshot.totalUsageBytes += heap.usageBytes;
             snapshot.totalBudgetBytes += heap.budgetBytes;

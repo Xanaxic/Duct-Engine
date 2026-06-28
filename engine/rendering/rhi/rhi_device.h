@@ -53,6 +53,10 @@ struct RHIFeatureProfile {
     bool supportsBindless = false;
     bool supportsDeviceLocalHostVisibleMemory = false;
     bool supportsBufferDeviceAddress = false;
+    bool supportsAccelerationStructures = false;
+    bool supportsSparseTiledResources = false;
+    bool supportsTextureCompression = false;
+    bool supportsDefragRelocation = false;
     bool supportsMemoryBudget = false;
     RHIDeviceLimits limits{};
 };

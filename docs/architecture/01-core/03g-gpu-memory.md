@@ -41,6 +41,7 @@ standards:
 | D3D12MA | D3D12 backend 已拥有 backend-private `D3D12GpuAllocator` wrapper，并在 D3D12 device setup 后初始化 D3D12MA allocator。wrapper 记录 debug name、size、domain、resource kind、creation serial、budget class、UMA/GPU upload/direct-write capability、GPU virtual-address setup capability、budget sampling 和 residency-risk diagnostics。D3D12MA headers/targets 只属于 `duct_rhi_d3d12` private implementation，不进入 public RHI、GPU Runtime、Vulkan 或更高层。 |
 | Backing/placed seam | Public RHI 已定义 backend-neutral backing block 与 placed buffer/texture seam，并保留 RHI 作为唯一 native allocator owner；上层只能请求 RHI backing block/placed resource，不能直接持有或分配 native allocator object。Vulkan production backend 已通过 VMA backing allocation + aliasing buffer/image 支持该 seam；D3D12 已完成 D3D12MA allocator setup/metadata 边界，但由于当前 public backend 仍是 clear-present slice，public backing/placed buffer/texture path 继续显式 unsupported until RF-11，mock device 用于合同测试。 |
 | GPU Runtime ledger | `duct_gpu_runtime` 已定义 runtime-only allocation domain/usage/resource-kind vocabulary、generation-safe `GpuAllocationHandle`、`GpuAllocationDesc`、deterministic `GpuRuntimeLedgerSnapshot` 和 split `GpuRuntimeLeakReport`。该 ledger 只统计 runtime-controlled records（pool allocations、descriptor allocations、bindless slots、upload/readback tickets、staging/readback occupancy、transient suballocations），不 mirror 每个 committed RHI buffer/texture。 |
+| Future allocation seams | Public RHI/GPU Runtime 已命名 RF-10.10 future seams：acceleration-structure 与 scratch memory domains/resource kinds、DeviceAddressable usage + buffer-device-address/GPU virtual-address capability、texture compression profile/block layout metadata、sparse/tiled binding 作为独立 allocation strategy、以及 defrag relocation record（backing block relocation + descriptor rebind required）。这些是 setup-time observable contracts；RT execution、live sparse binding、virtual texture streaming 和 live defrag execution 仍未实现。 |
 | Budget/pressure diagnostics | Public RHI 拥有 backend-neutral `GpuMemoryBudgetSnapshot`、heap budget、pressure level 和 diagnostic record 类型。`duct_gpu_runtime` 可消费 deterministic fake budget provider，在无真实 GPU 时测试 pressure levels，并产出 memory budget、descriptor pool、upload staging ring pressure diagnostics；`duct_render_residency` 将 budget pressure 转成 owner-visible eviction request signal 和 candidate list，但不执行资产驱逐决策。 |
 | RHI leak diagnostics | `RHIDevice::CaptureResourceLeakReport()` 分开报告 committed buffer/texture resource ledger 与 backing block ledger；记录 owner、handle kind、debug name、bytes、handle generation 和 late-destroy 标志。GPU Runtime 的 pool/descriptor/ticket/transient ledger 与 RHI committed/backing ledger 是两个独立报告，不能互相 mirror。 |
 | Backend allocator diagnostics | `VulkanGpuAllocator` 记录 live allocation count、live bytes、按 domain 聚合的 live bytes、budget class、VMA heap budget/usage 采样、非首选 heap placement diagnostic 和 pressure escalation；当 `VK_EXT_memory_budget` 可用时通过 VMA 采样 heap budget/usage，缺失时返回显式 unsupported diagnostic，不伪造 zero budget。`D3D12GpuAllocator` 在当前 clear-present slice 中记录 D3D12MA metadata/budget capability 与 residency-risk placement diagnostics；public resource path 仍按 unsupported gate 关闭。 |
@@ -61,6 +62,8 @@ standards:
 | Readback | GPU-to-CPU readback buffers | RHI/GPU Bridge | caller consumed + GPU retired 后复用。 |
 | TransientFrame | Frame Graph 临时 render targets/buffers | Frame Graph compiler + GPU allocator | 单帧生命周期，retired 后可 alias/reuse。 |
 | BackendPrivate | swapchain、backend scratch、driver-required objects | Vulkan/D3D12 backend | backend shutdown 或 swapchain rebuild。 |
+| AccelerationStructure | BLAS/TLAS storage | RHI backend allocation owner + render residency record owner | 显式销毁后延迟到 GPU retired；compaction metadata 只记录可观测状态。 |
+| AccelerationStructureScratch | AS build/update scratch buffer | RHI backend allocation owner + AS build owner | build/update work retired 后复用或释放。 |
 
 ### 2. Mature Backend Allocator 迁移目标
 
@@ -92,6 +95,11 @@ L2 只发出 memory pressure/diagnostic/eviction-request signal，不选择要�
 具体资源驱逐由 Resource/Scene/renderer 上层根据稳定资产身份和可见性决定。
 Descriptor pool、upload staging ring 和 backend non-preferred/residency-risk placement 都必须作为
 diagnostic 可观测，不能作为静默成功隐藏。
+
+Setup-time unsupported diagnostics 也属于 pressure/diagnostic surface：buffer-device-address/GPU
+virtual-address、acceleration structure、texture compression、sparse/tiled binding 和 defrag
+relocation capability 缺失必须在 `GpuRuntime::CaptureSetupDiagnostics()` 或等价 backend setup
+诊断中可见，不能通过默认资源、placed-resource fallback 或静默禁用隐藏。
 
 ### 4. Destroy 与 GPU Retirement
 
@@ -127,6 +135,14 @@ Frame Graph aliasing 只有在以下能力存在后才能启用：
 - 不得在资源 destroy 时直接释放 GPU memory，除非已证明 GPU 不可能再访问。
 - 不得在仍有 live allocation 时 reset allocator，或在 allocator device 已失效后把 valid allocation 静默标记为 released。
 - 不得让 L2 allocator 直接卸载资产或理解 `AssetId`；驱逐只能通过信号交给上层。
+- 不得把 sparse/tiled binding 表达成 placed-resource variant；它是独立 future allocation strategy，
+  当前只允许 shape 与 setup-time unsupported diagnostics。
+- 不得使用 `DeviceAddressable` usage，除非 backend feature profile 明确报告
+  buffer-device-address/GPU virtual-address capability。
+- 不得把 acceleration-structure residency 简化为普通 buffer cache；BLAS/TLAS、scratch、
+  compaction/readback metadata 必须在 typed residency record 中可区分。
+- 不得执行 backing-block defrag relocation，除非 descriptor rebind 和 handle generation 更新有
+  显式 relocation record 与 backend support。
 - 不得启用 Frame Graph aliasing，直到 hazard model、lifetime analysis 和 allocator metadata 同时存在。
 - 不得用 `WaitIdle()` 作为常规 streaming/upload/destruction 的同步方案。
 

@@ -4,6 +4,7 @@
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/render_residency/render_residency_state.h"
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
@@ -57,6 +58,93 @@ struct TextureResidencyPolicy {
     bool operator==(const TextureResidencyPolicy&) const = default;
 };
 
+struct TextureCompressionResidencyMetadata {
+    rhi::TextureCompressionProfile profile = rhi::TextureCompressionProfile::Uncompressed;
+    rhi::TextureBlockLayout blockLayout{};
+};
+
+struct TextureStreamingMipRange {
+    std::uint32_t residentBaseMip = 0;
+    std::uint32_t residentMipCount = 0;
+    std::uint32_t requestedBaseMip = 0;
+    std::uint32_t requestedMipCount = 0;
+};
+
+struct VirtualTextureResidencyHandle {
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return index != 0 && generation != 0; }
+    bool operator==(const VirtualTextureResidencyHandle&) const = default;
+};
+
+struct TiledTextureResidencyHandle {
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return index != 0 && generation != 0; }
+    bool operator==(const TiledTextureResidencyHandle&) const = default;
+};
+
+struct SparseTiledTextureBindingRecord {
+    gpu_runtime::GpuAllocationStrategy strategy =
+        gpu_runtime::GpuAllocationStrategy::SparseTiledBinding;
+    std::uint32_t pageWidth = 0;
+    std::uint32_t pageHeight = 0;
+    std::uint32_t pageDepth = 1;
+    std::uint32_t residentPageCount = 0;
+};
+
+struct AccelerationStructureResidencyHandle {
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return index != 0 && generation != 0; }
+    bool operator==(const AccelerationStructureResidencyHandle&) const = default;
+};
+
+enum class AccelerationStructureResidencyKind : std::uint8_t {
+    BottomLevel,
+    TopLevel,
+};
+
+enum class AccelerationStructureCompactionState : std::uint8_t {
+    NotRequested,
+    ReadbackPending,
+    MetadataReady,
+    Compacted,
+    Failed,
+};
+
+struct AccelerationStructureScratchResidency {
+    rhi::GpuMemoryDomain domain = rhi::GpuMemoryDomain::AccelerationStructureScratch;
+    rhi::BufferHandle buffer{};
+    gpu_runtime::GpuAllocationHandle allocation{};
+    std::uint64_t sizeBytes = 0;
+};
+
+struct AccelerationStructureCompactionMetadata {
+    AccelerationStructureCompactionState state = AccelerationStructureCompactionState::NotRequested;
+    rhi::BufferHandle readbackBuffer{};
+    gpu_runtime::GpuReadbackTicket readbackTicket{};
+    std::uint64_t uncompactedSizeBytes = 0;
+    std::uint64_t compactedSizeBytes = 0;
+};
+
+struct AccelerationStructureResidencyRecord {
+    AccelerationStructureResidencyHandle handle{};
+    AccelerationStructureResidencyKind kind = AccelerationStructureResidencyKind::BottomLevel;
+    RenderResidencyState state = RenderResidencyState::Missing;
+    rhi::GpuMemoryDomain memoryDomain = rhi::GpuMemoryDomain::AccelerationStructure;
+    rhi::BufferHandle buffer{};
+    gpu_runtime::GpuAllocationHandle allocation{};
+    AccelerationStructureScratchResidency scratch{};
+    AccelerationStructureCompactionMetadata compaction{};
+    rhi::GpuVirtualAddress gpuVirtualAddress{};
+    std::uint64_t residentByteSize = 0;
+    std::string debugName{};
+};
+
 struct MeshResidencyRecord {
     RenderResidencyState state = RenderResidencyState::Missing;
     resource::ResourceHandle<resource::MeshResource> resourceHandle{};
@@ -83,6 +171,11 @@ struct TextureResidencyRecord {
     std::uint32_t mipLevels = 0;
     std::uint32_t arrayLayers = 0;
     std::size_t residentByteSize = 0;
+    TextureCompressionResidencyMetadata compression{};
+    TextureStreamingMipRange streamingMipRange{};
+    VirtualTextureResidencyHandle virtualTexture{};
+    TiledTextureResidencyHandle tiledTexture{};
+    SparseTiledTextureBindingRecord sparseBinding{};
     std::vector<TextureSubresourceReadiness> mipReadiness{};
     std::vector<TextureSubresourceReadiness> layerReadiness{};
 };

@@ -56,7 +56,7 @@ into persistent render asset schemas.
 |------|-------|----------|
 | Material policy | `engine/rendering/render_assets/material/standard_pbr_material.*` | StandardPBR schema policy, explicit nullable-texture fallback resources, current Forward capability validation. |
 | Geometry policy | `engine/rendering/render_assets/geometry/geometry_asset.*` | Mesh schema validation and selected-backend compatibility checks for current geometry paths. |
-| Typed residency owner | `engine/rendering/render_residency/render_residency_*` | Runtime mesh buffer, texture/sampler, material key/policy, and environment cubemap/irradiance/prefilter/BRDF LUT residency records; tracks resident bytes, failed uploads, device-lost invalidation, and shutdown destroy order. |
+| Typed residency owner | `engine/rendering/render_residency/render_residency_*` | Runtime mesh buffer, texture/sampler, material key/policy, environment cubemap/irradiance/prefilter/BRDF LUT, future BLAS/TLAS, compression, streaming mip, virtual/tiled texture, sparse binding, compaction, and defrag-facing residency record shapes; tracks resident bytes, failed uploads, device-lost invalidation, and shutdown destroy order. |
 
 RF-07 geometry data stays CPU/cook-facing. RF-10 residency records build on the validated geometry
 contract, but runtime GPU handles, bindless slots, descriptor allocations, and backend allocator
@@ -91,6 +91,12 @@ handles remain outside the persistent render asset contract.
 - Environment residency owns cubemap, irradiance, prefilter, BRDF LUT, params buffer, sampler, and
   bind group records. Inert environment records can only be requested by an explicit
   forward/runtime `AllowNoEnvironment` policy.
+- RF-10.10 future residency seams are typed data contracts only: BLAS/TLAS residency records carry
+  acceleration-structure memory domain, scratch allocation record, compaction/readback metadata,
+  GPU virtual address field, and resident bytes; texture residency records carry compression
+  profile/block layout metadata, streaming mip range, virtual/tiled residency handles, and sparse
+  binding shape. They do not execute ray tracing, choose streaming policy, perform live sparse
+  binding, or relocate backing blocks.
 - `RenderResidencyManager::Metrics()` exposes typed residency counters and resident bytes.
 - `RenderResidencyManager::CapturePressureSignal()` consumes a normalized GPU budget snapshot and
   exposes pressure level, diagnostics, eviction-request status, and owner-visible residency
@@ -107,3 +113,4 @@ handles remain outside the persistent render asset contract.
 | No backend handles in render assets | Render assets are stable CPU/cook contracts. RHI handles, descriptor slots, and residency records are runtime state owned by RF-10 systems. |
 | Residency is a separate runtime target | Runtime residency can depend on GPU runtime/upload/resource/render-assets without pulling those dependencies into persistent render asset schemas. |
 | Pressure signals are not policy | Render residency may report resident candidates and bytes under pressure, but asset streaming, visibility, and eviction policy remain upper-layer decisions. |
+| Future seams are observable contracts | Unsupported acceleration structures, DeviceAddressable GPU virtual addresses, sparse/tiled binding, compression, and defrag relocation must be visible through setup diagnostics; render residency records name the future shape without adding fallback resources or pipeline-private policy. |

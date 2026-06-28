@@ -51,6 +51,7 @@ Current `engine/rendering/gpu_bridge/` scope:
 | Runtime seam | `GpuRuntime::Create()` accepts an explicit borrowed `RHIDevice*` and rejects null devices; no Resource, Scene, ECS, Application, Editor, backend-private, descriptor allocator backend, or upload queue execution dependency is permitted in L2 runtime. |
 | Runtime handles | `duct_gpu_runtime` defines generation-safe runtime-only handles for allocation tracking, descriptor allocation, bindless slots, upload tickets, and readback tickets. They are not persistent identity and are not serialized. |
 | Runtime allocation ledger | `GpuAllocationDesc` / `GpuAllocationHandle` / ledger snapshots describe runtime-controlled pools, staging/readback/tickets, descriptors, bindless slots, staging ring occupancy, readback queue occupancy, and placed/transient suballocation intent. They do not mirror every committed RHI buffer/texture. |
+| Runtime setup diagnostics | `GpuRuntime::CaptureSetupDiagnostics()` reports setup-visible support/unsupported state for buffer-device-address/GPU virtual address, acceleration structures, sparse/tiled binding, texture compression, and defrag relocation. `DeviceAddressable` usage is rejected unless the borrowed RHI device advertises the named capability. Sparse/tiled binding is modeled as its own future allocation strategy, not as a placed-resource variant. |
 | Runtime pressure/leak diagnostics | `GpuRuntime::CaptureMemoryBudgetSnapshot()` consumes either a backend/provider budget snapshot or a deterministic fake provider for tests; `CapturePressureDiagnostics()` reports memory-budget, descriptor-pool, and upload-staging pressure while leaving asset eviction selection to upper layers; `CaptureLeakReport()` splits pool allocation, descriptor, bindless, upload/readback ticket, and transient-suballocation live records with owner, handle kind, debug name, bytes, and generation. |
 | Descriptor/bindless v0 | The runtime owns fixed-capacity global/frame/transient descriptor pools, fixed-capacity bindless slot tables, sampler cache lifetime, index+generation+kind handles, stale-handle rejection, retirement by `rhi::GpuProgressValue`, write-token validation, and scope/table/type/capacity/high-water exhaustion diagnostics. Backend descriptor heap/set integration remains later RF-10/product-path work. |
 | Upload/readback v0 | Upload/readback tickets expose explicit `Staged -> Submitted -> WaitingForGpu -> Resident/Ready` retirement by `rhi::GpuRetirementToken`. `GpuUploadDesc` supports `StagingCopy` and `DirectWriteDeviceLocalHostVisible` contract paths, fixed-capacity staging ring allocation, ring-full retry diagnostics, queue-family ownership-transfer fields, resource/subrange last-use progress gates for direct writes, non-coherent flush/invalidate ranges from RHI device limits, failure rollback via `Failed`, and readback mapping leases that own mapped lifetime. Worker entry points may stage/enqueue, while Submitted advancement remains render-owner-only. GPU copy command submission is still backend/RHI owner work; upload runtime does not hide cross-pass barrier policy. |
@@ -83,6 +84,9 @@ Adjacent but separate:
 5. Bridge must not silently fallback to default textures, buffers, or descriptors.
 6. GPU destruction must obey fence/timeline retirement or explicit shutdown `WaitIdle()` paths.
 7. Fixed pool growth is not a long-term scaling policy; descriptor and memory growth must be budgeted and observable.
+8. Future unsupported backend tiers must be observable during setup; acceleration-structure,
+   sparse/tiled, compression, DeviceAddressable, and defrag seams cannot silently fall back to
+   ordinary buffers, placed resources, or default descriptors.
 
 ## Planned Work
 
@@ -91,6 +95,9 @@ Adjacent but separate:
 - Pipeline cache integration after shader reflection owns layout/push-constant contracts.
 - Backend execution still needs to wire pressure/leak diagnostics into product debug views and streaming
   policy owners; L2 already reports signals but does not choose assets to evict.
+- Live ray-tracing execution, virtual texture streaming policy, sparse/tiled page binding, and
+  defrag relocation execution remain outside GPU Runtime; the runtime only exposes named capability,
+  allocation strategy, ledger, and diagnostic contracts.
 - Frame resource sync API that separates per-frame transient resources from long-lived GPU resources.
 
 ## 设计决策
