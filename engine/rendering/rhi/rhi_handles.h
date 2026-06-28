@@ -51,6 +51,7 @@ DUCT_RHI_HANDLE(PipelineHandle)
 DUCT_RHI_HANDLE(BindGroupHandle)
 DUCT_RHI_HANDLE(BindGroupLayoutHandle)
 DUCT_RHI_HANDLE(CommandListHandle)
+DUCT_RHI_HANDLE(RhiBackingBlockHandle)
 
 #undef DUCT_RHI_HANDLE
 

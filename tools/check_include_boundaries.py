@@ -9,6 +9,8 @@ Verifies that layer dependencies flow in the correct direction:
   engine/rendering/render_core -> (no application/editor/scene/backend implementation)
   engine/rendering/render_runtime -> (no application/editor/backend implementation)
   engine/rendering/gpu_bridge  -> (no Vulkan, ECS, Resource, Scene)
+  engine/rendering/gpu_runtime -> (core + RHI only; no backend/native allocator or higher layers)
+  engine/rendering/render_residency -> (no backend/platform/application/scene/ECS)
   engine/ecs               -> (no rendering/platform/application/SDL/Vulkan/EnTT)
   engine/scene             -> (no rendering/platform/application/SDL/Vulkan/EnTT)
   engine/serialization     -> (no ECS/rendering/platform/application/SDL/Vulkan/EnTT)
@@ -148,8 +150,34 @@ RULES: List[Rule] = [
             r"<vulkan/",
             r'"vulkan/',
             r'"engine/rendering/vulkan/',
+            r'"engine/rendering/gpu_runtime/',
+            r'"engine/rendering/render_residency/',
         ],
-        "engine/rendering/rhi public headers must not include SDL or Vulkan headers",
+        "engine/rendering/rhi public headers must not include SDL, Vulkan, gpu_runtime, or render_residency headers",
+    ),
+    (
+        "engine/rendering/rhi_dispatch/**",
+        [
+            r'"engine/rendering/gpu_runtime/',
+            r'"engine/rendering/render_residency/',
+        ],
+        "engine/rendering/rhi_dispatch must not include gpu_runtime or render_residency headers",
+    ),
+    (
+        "engine/rendering/vulkan/**",
+        [
+            r'"engine/rendering/gpu_runtime/',
+            r'"engine/rendering/render_residency/',
+        ],
+        "engine/rendering/vulkan must not include gpu_runtime or render_residency headers",
+    ),
+    (
+        "engine/rendering/d3d12/**",
+        [
+            r'"engine/rendering/gpu_runtime/',
+            r'"engine/rendering/render_residency/',
+        ],
+        "engine/rendering/d3d12 must not include gpu_runtime or render_residency headers",
     ),
     # frame_graph must remain backend-agnostic
     (
@@ -203,11 +231,41 @@ RULES: List[Rule] = [
             r"<vulkan/",
             r'"vulkan/',
             r'"engine/rendering/vulkan/',
+            r'"engine/rendering/d3d12/',
+            r'"engine/rendering/gpu_runtime/',
+            r'"engine/rendering/render_residency/',
             r'"engine/ecs/',
             r'"engine/resource/',
             r'"engine/scene/',
         ],
-        "engine/rendering/gpu_bridge must not include Vulkan or higher-level systems",
+        "engine/rendering/gpu_bridge must not include backend internals, gpu_runtime, render_residency, or higher-level systems",
+    ),
+    # gpu_runtime is the final L2 GPU lifecycle owner above RHI. It may use RHI and core only.
+    (
+        "engine/rendering/gpu_runtime/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/rendering/d3d12/',
+            r'"engine/rendering/rhi_dispatch/',
+            r'"engine/rendering/gpu_upload/',
+            r'"engine/rendering/render_residency/',
+            r'"engine/rendering/render_assets/',
+            r'"engine/rendering/scene_renderer/',
+            r'"engine/platform/',
+            r'"engine/application/',
+            r'"engine/ecs/',
+            r'"engine/resource/',
+            r'"engine/scene/',
+            r'"editor-app/',
+            r'"runtime-app/',
+            r"<D3D12MemAlloc",
+            r'"D3D12MemAlloc',
+            r"<vk_mem_alloc",
+            r'"vk_mem_alloc',
+        ],
+        "engine/rendering/gpu_runtime may depend only on core and RHI; no backend internals, native allocator headers, or higher layers",
     ),
     # gpu_upload must stay on top of RHI, GPU Bridge, and Resource; no Vulkan internals or higher systems
     (
@@ -216,12 +274,43 @@ RULES: List[Rule] = [
             r"<vulkan/",
             r'"vulkan/',
             r'"engine/rendering/vulkan/',
+            r'"engine/rendering/d3d12/',
+            r'"engine/rendering/gpu_runtime/',
+            r'"engine/rendering/render_residency/',
             r'"engine/platform/',
             r'"engine/ecs/',
             r'"engine/scene/',
             r'"engine/serialization/',
         ],
-        "engine/rendering/gpu_upload must not include Vulkan, platform, ECS, Scene, or Serialization headers",
+        "engine/rendering/gpu_upload must not include backend internals, gpu_runtime, render_residency, platform, ECS, Scene, or Serialization headers",
+    ),
+    (
+        "engine/rendering/render_assets/**",
+        [
+            r'"engine/rendering/gpu_runtime/',
+            r'"engine/rendering/render_residency/',
+        ],
+        "engine/rendering/render_assets must not include gpu_runtime or render_residency runtime state",
+    ),
+    # render_residency is L5 typed runtime GPU state. It may depend on resource/render_assets and
+    # GPU runtime/upload/RHI, but must not reach into backends, product adapters, Scene, or ECS.
+    (
+        "engine/rendering/render_residency/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/rendering/d3d12/',
+            r'"engine/rendering/rhi_dispatch/',
+            r'"engine/platform/',
+            r'"engine/application/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/serialization/',
+            r'"editor-app/',
+            r'"runtime-app/',
+        ],
+        "engine/rendering/render_residency must not include backend internals, platform/application, Scene, ECS, or Serialization headers",
     ),
     # scene_renderer must not include Vulkan backend, platform, application, or serialization
     (

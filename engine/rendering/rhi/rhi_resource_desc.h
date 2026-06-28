@@ -1,11 +1,14 @@
 #pragma once
 
+#include "rhi_handles.h"
 #include "rhi_types.h"
 
 #include "engine/core/error/result.h"
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <string>
 
 namespace duct::rhi {
 
@@ -51,6 +54,100 @@ enum class MemoryUsage : std::uint8_t {
 };
 
 // ---------------------------------------------------------------------------
+// GPU memory domain and RHI backing/placed-resource seam
+// ---------------------------------------------------------------------------
+
+enum class GpuMemoryDomain : std::uint8_t {
+    DeviceLocal,
+    DeviceLocalHostVisible,
+    Upload,
+    Readback,
+    TransientFrame,
+    BackendPrivate,
+    AccelerationStructure,
+    AccelerationStructureScratch,
+};
+
+enum class GpuMappingCoherency : std::uint8_t {
+    NonMappable,
+    PersistentMapped,
+    ExplicitFlushRequired,
+    ExplicitInvalidateRequired,
+};
+
+enum class GpuMemoryBudgetClass : std::uint8_t {
+    Default,
+    Transient,
+    Streaming,
+    Readback,
+    BackendPrivate,
+};
+
+enum class RhiPlacedResourceKind : std::uint32_t {
+    None = 0,
+    Buffer = 1 << 0,
+    Texture = 1 << 1,
+};
+
+[[nodiscard]] constexpr auto operator|(RhiPlacedResourceKind a,
+                                       RhiPlacedResourceKind b) noexcept
+    -> RhiPlacedResourceKind {
+    return static_cast<RhiPlacedResourceKind>(static_cast<std::uint32_t>(a) |
+                                              static_cast<std::uint32_t>(b));
+}
+
+[[nodiscard]] constexpr auto operator&(RhiPlacedResourceKind a,
+                                       RhiPlacedResourceKind b) noexcept
+    -> RhiPlacedResourceKind {
+    return static_cast<RhiPlacedResourceKind>(static_cast<std::uint32_t>(a) &
+                                              static_cast<std::uint32_t>(b));
+}
+
+[[nodiscard]] constexpr auto HasAnyFlag(RhiPlacedResourceKind value,
+                                        RhiPlacedResourceKind flag) noexcept -> bool {
+    return (value & flag) != RhiPlacedResourceKind::None;
+}
+
+enum class RhiPlacedResourceInitialization : std::uint8_t {
+    Uninitialized,
+    FullOverwrite,
+    Clear,
+    Discard,
+};
+
+// ---------------------------------------------------------------------------
+// Resource state (for barriers and Frame Graph access declarations)
+// ---------------------------------------------------------------------------
+
+enum class ResourceState : std::uint16_t {
+    Undefined,
+    Common,
+    Present,
+    CopySrc,
+    CopyDst,
+    VertexBuffer,
+    IndexBuffer,
+    UniformBuffer,
+    ShaderRead,
+    ShaderWrite,
+    ColorAttachment,
+    DepthWrite,
+    DepthRead,
+    ResolveSrc,
+    ResolveDst,
+};
+
+struct RhiBackingBlockDesc {
+    std::uint64_t size = 0;
+    std::uint64_t alignment = 1;
+    GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
+    RhiPlacedResourceKind allowedResourceKinds = RhiPlacedResourceKind::None;
+    GpuMappingCoherency mappingCoherency = GpuMappingCoherency::NonMappable;
+    GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
+    const char* debugName = nullptr;
+};
+
+// ---------------------------------------------------------------------------
 // Buffer descriptor
 // ---------------------------------------------------------------------------
 
@@ -59,6 +156,16 @@ struct BufferDesc {
     BufferUsage usage = BufferUsage::None;
     MemoryUsage memoryUsage = MemoryUsage::GpuOnly;
     const char* debugName = nullptr;
+};
+
+struct RhiPlacedBufferDesc {
+    RhiBackingBlockHandle backingBlock{};
+    std::uint64_t offset = 0;
+    BufferDesc buffer{};
+    ResourceState initialState = ResourceState::Undefined;
+    RhiPlacedResourceInitialization initialization =
+        RhiPlacedResourceInitialization::Uninitialized;
+    bool physicalAliasingEnabled = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -117,6 +224,16 @@ struct TextureDesc {
     TextureUsage usage = TextureUsage::Sampled;
     std::uint32_t samples = 1;
     const char* debugName = nullptr;
+};
+
+struct RhiPlacedTextureDesc {
+    RhiBackingBlockHandle backingBlock{};
+    std::uint64_t offset = 0;
+    TextureDesc texture{};
+    ResourceState initialState = ResourceState::Undefined;
+    RhiPlacedResourceInitialization initialization =
+        RhiPlacedResourceInitialization::Uninitialized;
+    bool physicalAliasingEnabled = false;
 };
 
 struct TextureInfo {
@@ -182,28 +299,6 @@ struct SamplerDesc {
 };
 
 // ---------------------------------------------------------------------------
-// Resource state (for barriers and Frame Graph access declarations)
-// ---------------------------------------------------------------------------
-
-enum class ResourceState : std::uint16_t {
-    Undefined,
-    Common,
-    Present,
-    CopySrc,
-    CopyDst,
-    VertexBuffer,
-    IndexBuffer,
-    UniformBuffer,
-    ShaderRead,
-    ShaderWrite,
-    ColorAttachment,
-    DepthWrite,
-    DepthRead,
-    ResolveSrc,
-    ResolveDst,
-};
-
-// ---------------------------------------------------------------------------
 // Buffer info (queried from device)
 // ---------------------------------------------------------------------------
 
@@ -245,6 +340,30 @@ struct BufferTextureCopyRegion {
     }
     if (desc.usage == BufferUsage::None) {
         return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: usage must not be None");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] constexpr auto IsPowerOfTwo(std::uint64_t value) noexcept -> bool {
+    return value != 0 && (value & (value - 1U)) == 0;
+}
+
+[[nodiscard]] inline auto Validate(const RhiBackingBlockDesc& desc) -> Result<void> {
+    if (desc.size == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiBackingBlockDesc: size must be > 0");
+    }
+    if (!IsPowerOfTwo(desc.alignment)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiBackingBlockDesc: alignment must be a power of two");
+    }
+    if (desc.allowedResourceKinds == RhiPlacedResourceKind::None) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiBackingBlockDesc: allowed resource kind must not be None");
+    }
+    if (desc.size > (std::numeric_limits<std::uint64_t>::max)() - desc.alignment) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiBackingBlockDesc: size/alignment range overflows");
     }
     return Result<void>::Ok();
 }
@@ -321,6 +440,75 @@ struct BufferTextureCopyRegion {
         }
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto ValidatePlacedCommon(RhiBackingBlockHandle backingBlock,
+                                               std::uint64_t offset,
+                                               RhiPlacedResourceInitialization initialization,
+                                               bool physicalAliasingEnabled,
+                                               const RhiBackingBlockDesc& backingDesc,
+                                               RhiPlacedResourceKind requiredKind,
+                                               const char* label) -> Result<void> {
+    auto backingValidation = Validate(backingDesc);
+    if (backingValidation.IsErr()) {
+        return backingValidation;
+    }
+    if (!backingBlock.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) + ": backing block handle is invalid");
+    }
+    if (!HasAnyFlag(backingDesc.allowedResourceKinds, requiredKind)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": backing block does not allow this resource kind");
+    }
+    if (offset % backingDesc.alignment != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": offset must satisfy backing block alignment");
+    }
+    if (offset >= backingDesc.size) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) + ": offset exceeds backing block size");
+    }
+    if (physicalAliasingEnabled &&
+        initialization == RhiPlacedResourceInitialization::Uninitialized) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string(label) +
+                ": physical aliasing requires FullOverwrite, Clear, or Discard initialization");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto Validate(const RhiPlacedBufferDesc& desc,
+                                   const RhiBackingBlockDesc& backingDesc) -> Result<void> {
+    auto common = ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.initialization,
+                                       desc.physicalAliasingEnabled, backingDesc,
+                                       RhiPlacedResourceKind::Buffer, "RhiPlacedBufferDesc");
+    if (common.IsErr()) {
+        return common;
+    }
+    auto bufferValidation = Validate(desc.buffer);
+    if (bufferValidation.IsErr()) {
+        return bufferValidation;
+    }
+    if (desc.buffer.size > backingDesc.size - desc.offset) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiPlacedBufferDesc: buffer exceeds backing block range");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto Validate(const RhiPlacedTextureDesc& desc,
+                                   const RhiBackingBlockDesc& backingDesc) -> Result<void> {
+    auto common = ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.initialization,
+                                       desc.physicalAliasingEnabled, backingDesc,
+                                       RhiPlacedResourceKind::Texture, "RhiPlacedTextureDesc");
+    if (common.IsErr()) {
+        return common;
+    }
+    return Validate(desc.texture);
 }
 
 [[nodiscard]] inline auto Validate(const SamplerDesc& desc) -> Result<void> {

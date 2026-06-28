@@ -39,6 +39,7 @@ standards:
 | Texture memory | Vulkan texture wrapper 通过 `VulkanGpuAllocator` 申请/释放 DeviceLocal allocation；当前 texture image 仍直接绑定独立 allocation。 |
 | VMA | 未集成 VMA；Vulkan raw allocation 是迁移期当前事实，不是 RF 完成态。 |
 | D3D12MA | 未集成 D3D12MA；D3D12 backend 尚未拥有 production GPU memory allocator。 |
+| Backing/placed seam | Public RHI 已定义 backend-neutral backing block 与 placed buffer/texture seam，并保留 RHI 作为唯一 native allocator owner；上层只能请求 RHI backing block/placed resource，不能直接持有或分配 native allocator object。当前 Vulkan/D3D12 production creation 仍显式 unsupported，mock device 用于合同测试。 |
 | Budget tracking | `VulkanGpuAllocator` 记录 live allocation count、live bytes 和按 domain 聚合的 live bytes；未实现 per-heap budget query、pressure level 或 eviction signal。 |
 | Owner/reset contract | `VulkanGpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
 | Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
@@ -63,6 +64,7 @@ standards:
 VMA 和 D3D12MA 是 backend-private allocator dependency，不进入 RHI public API。
 
 - Public RHI 继续使用 `BufferDesc`、`TextureDesc`、`MemoryUsage` 等 backend-neutral 类型。
+- Public RHI backing/placed APIs 只能使用 `RhiBackingBlockHandle`、domain、coherency、budget class、alignment、offset 和 resource desc 等 backend-neutral values。
 - Vulkan backend 将 `MemoryUsage` 和 domain 映射到 VMA usage、allocation flags 和 memory priority。
 - D3D12 backend 将 `MemoryUsage` 和 domain 映射到 D3D12MA allocation desc、heap properties、resource flags 和 residency/debug metadata。
 - 每个 allocation 必须记录 debug name、size、domain、heap type、resource handle、creation frame。
@@ -111,6 +113,7 @@ Frame Graph aliasing 只有在以下能力存在后才能启用：
 - 不得把 raw `vkAllocateMemory` / `vkFreeMemory` 路径包装成 Vulkan production allocator 完成态；Vulkan 最终 production allocator 必须是 VMA-backed。
 - 不得把手写 D3D12 heap/suballocation manager 包装成 D3D12 production allocator 完成态；D3D12 最终 production allocator 必须是 D3D12MA-backed 或维护者明确批准的同级成熟 allocator。
 - 不得让 VMA/D3D12MA handle、header 或 backend allocation object 泄漏到 public RHI、FrameGraph、render asset、scene renderer、application/editor/runtime-facing contract。
+- 不得让 GPU runtime、render residency、GPU upload 或 render assets 绕过 RHI 直接分配/绑定 native memory；backing block/placed resource 只能由 RHI backend 拥有和实现。
 - 不得在资源 destroy 时直接释放 GPU memory，除非已证明 GPU 不可能再访问。
 - 不得在仍有 live allocation 时 reset allocator，或在 allocator device 已失效后把 valid allocation 静默标记为 released。
 - 不得让 L2 allocator 直接卸载资产或理解 `AssetId`；驱逐只能通过信号交给上层。

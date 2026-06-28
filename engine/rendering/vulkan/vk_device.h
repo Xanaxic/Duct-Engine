@@ -80,6 +80,10 @@ class VulkanDevice final : public RHIDevice {
     void WaitIdle() noexcept override;
     [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context)
         -> Result<void> override;
+    [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue override;
+    [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue override;
+    [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
+        -> bool override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] auto GetSwapchain() const
         -> Result<std::reference_wrapper<const RHISwapchain>> override;
@@ -89,6 +93,11 @@ class VulkanDevice final : public RHIDevice {
     // ── Resource creation ────────────────────────────────────────
     auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
     void DestroyBuffer(BufferHandle handle) noexcept override;
+    auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
+        -> Result<RhiBackingBlockHandle> override;
+    void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept override;
+    auto CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle> override;
+    auto CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Result<TextureHandle> override;
     auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> override;
     auto WriteBuffer(BufferHandle handle, std::uint64_t offset, std::span<const std::byte> data)
         -> Result<void> override;

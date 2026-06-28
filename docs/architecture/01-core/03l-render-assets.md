@@ -4,9 +4,9 @@ layer: 5
 title: Render Assets
 status: v0
 group: renderer
-cmake_targets: [duct_render_assets]
-depends_on: [core, resource]
-depends_on_planned: [rendering-rhi, gpu-resource-bridge, gpu-memory]
+cmake_targets: [duct_render_assets, duct_render_residency]
+depends_on: [core, resource, rendering-rhi, gpu-resource-bridge, gpu-upload]
+depends_on_planned: [gpu-memory]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -20,9 +20,11 @@ standards:
 ## 职责
 
 `duct_render_assets` owns renderer-facing asset schemas and policy validation that sit between
-persistent `duct_resource` formats and runtime GPU residency. It is the home for material, geometry,
-texture, and environment render contracts that must not be hidden inside scene renderer GPU caches
-or pipeline-private shader path logic.
+persistent `duct_resource` formats and runtime GPU residency. `duct_render_residency` is the RF-10
+compile-only residency target that will own runtime residency state above GPU runtime/upload and
+render assets. It is the home for material, geometry, texture, residency, and environment render
+contracts that must not be hidden inside scene renderer GPU caches or pipeline-private shader path
+logic.
 
 RF-06 covered the material slice and RF-07 adds the geometry slice:
 
@@ -39,10 +41,13 @@ RF-06 covered the material slice and RF-07 adds the geometry slice:
 
 - `duct_core` for `Result<T>` and error codes.
 - `duct_resource` for persistent material and texture resource types.
+- `duct_rhi`, `duct_gpu_runtime`, and `duct_gpu_upload` for the compile-only RF-10 residency seam.
 
-It does not depend on RHI, FrameGraph, scene renderer, application, editor, or backend-private
-objects. GPU residency, descriptor lifetime, upload tickets, and memory retirement remain RF-10
-responsibilities and must not be added here as runtime state.
+`duct_render_assets` itself stays CPU/cook-facing. `duct_render_residency` may depend on RHI,
+GPU runtime, GPU upload, Resource, and Render Assets, but must not depend on FrameGraph, scene
+renderer, application, editor, ECS, Scene, or backend-private objects. GPU residency, descriptor
+lifetime, upload tickets, and memory retirement remain RF-10 responsibilities and must not leak
+into persistent render asset schemas.
 
 ## 模块划分
 
@@ -50,6 +55,7 @@ responsibilities and must not be added here as runtime state.
 |------|-------|----------|
 | Material policy | `engine/rendering/render_assets/material/standard_pbr_material.*` | StandardPBR schema policy, explicit nullable-texture fallback resources, current Forward capability validation. |
 | Geometry policy | `engine/rendering/render_assets/geometry/geometry_asset.*` | Mesh schema validation and selected-backend compatibility checks for current geometry paths. |
+| Residency skeleton | `engine/rendering/render_residency/render_residency_*` | Compile-only typed residency state and metrics seam; no descriptor allocator, upload queue, eviction policy, or backend allocator ownership yet. |
 
 RF-07 geometry data stays CPU/cook-facing. Future RF-10 residency-facing descriptors may build on
 the validated geometry contract, but runtime GPU handles, bindless slots, descriptor allocations,
@@ -69,6 +75,8 @@ and backend allocator handles remain outside the persistent render asset contrac
 - `ForwardTraditionalGeometrySupport()` describes the current Forward indexed StaticPBR path:
   static PBR streams are supported; skinning, morph/deformer execution, and meshlets are explicit
   unsupported diagnostics.
+- `RenderResidencyManager::Metrics()` exposes compile-only counters for the future residency owner.
+- `render_residency::ToString()` maps typed residency states to stable diagnostic names.
 
 ## 设计决策
 
@@ -78,3 +86,4 @@ and backend allocator handles remain outside the persistent render asset contrac
 | GPU caches consume explicit policy entries only | `GpuTextureCache` and `GpuMaterialCache` no longer define fallback semantics. They only upload/reuse entries requested by a caller-owned policy key. |
 | Geometry compatibility is not upload policy | `.ductmesh` stream/index/submesh/LOD validation belongs to `duct_resource`; selected backend support/rejection belongs here; `GpuMeshCache` only caches uploaded buffers. |
 | No backend handles in render assets | Render assets are stable CPU/cook contracts. RHI handles, descriptor slots, and residency records are runtime state owned by RF-10 systems. |
+| Residency is a separate runtime target | Runtime residency can depend on GPU runtime/upload/resource/render-assets without pulling those dependencies into persistent render asset schemas. |

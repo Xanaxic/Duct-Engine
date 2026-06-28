@@ -251,7 +251,8 @@
       "title": "GPU Resource Bridge",
       "status": "v0",
       "cmake_targets": [
-        "duct_gpu_bridge"
+        "duct_gpu_bridge",
+        "duct_gpu_runtime"
       ],
       "doc": "01-core/03b-gpu-resource-bridge.md",
       "depends_on": [
@@ -611,16 +612,18 @@
       "title": "Render Assets",
       "status": "v0",
       "cmake_targets": [
-        "duct_render_assets"
+        "duct_render_assets",
+        "duct_render_residency"
       ],
       "doc": "01-core/03l-render-assets.md",
       "depends_on": [
         "core",
-        "resource"
-      ],
-      "depends_on_planned": [
+        "resource",
         "rendering-rhi",
         "gpu-resource-bridge",
+        "gpu-upload"
+      ],
+      "depends_on_planned": [
         "gpu-memory"
       ],
       "peer_of": [],
@@ -2041,12 +2044,17 @@
     {
       "from": "render-assets",
       "to": "rendering-rhi",
-      "kind": "depends_on_planned"
+      "kind": "depends_on"
     },
     {
       "from": "render-assets",
       "to": "gpu-resource-bridge",
-      "kind": "depends_on_planned"
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-assets",
+      "to": "gpu-upload",
+      "kind": "depends_on"
     },
     {
       "from": "render-assets",

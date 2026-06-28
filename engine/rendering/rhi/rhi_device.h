@@ -56,6 +56,46 @@ struct FrameResourceContext {
     std::uint64_t frameSerial = 0;
 };
 
+struct GpuProgressValue {
+    std::uint64_t value = 0;
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0; }
+    [[nodiscard]] constexpr auto operator==(GpuProgressValue other) const noexcept -> bool {
+        return value == other.value;
+    }
+    [[nodiscard]] constexpr auto operator!=(GpuProgressValue other) const noexcept -> bool {
+        return !(*this == other);
+    }
+    [[nodiscard]] constexpr auto operator<(GpuProgressValue other) const noexcept -> bool {
+        return value < other.value;
+    }
+    [[nodiscard]] constexpr auto operator>(GpuProgressValue other) const noexcept -> bool {
+        return other < *this;
+    }
+    [[nodiscard]] constexpr auto operator<=(GpuProgressValue other) const noexcept -> bool {
+        return !(other < *this);
+    }
+    [[nodiscard]] constexpr auto operator>=(GpuProgressValue other) const noexcept -> bool {
+        return !(*this < other);
+    }
+};
+
+enum class GpuQueueClass : std::uint8_t {
+    Graphics,
+    Compute,
+    Copy,
+};
+
+struct GpuRetirementToken {
+    GpuQueueClass queue = GpuQueueClass::Graphics;
+    GpuProgressValue progress{};
+    std::uint64_t frameSerial = 0;
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
+        return progress.IsValid();
+    }
+};
+
 class RHIDevice {
   public:
     virtual ~RHIDevice() = default;
@@ -104,6 +144,17 @@ class RHIDevice {
     [[nodiscard]] virtual auto WaitForFrameCompletion(FrameResourceContext context)
         -> Result<void> = 0;
 
+    // Backend-neutral monotonic GPU progress bridge.
+    //
+    // RF-10.0 allows existing single-queue frame fences to feed this value. Backends that do not
+    // yet expose timeline-semaphore precision must still return a monotonic value and keep
+    // async/multi-queue retirement unsupported until timeline precision is implemented.
+    [[nodiscard]] virtual auto GetLastSubmittedGpuProgress() const noexcept
+        -> GpuProgressValue = 0;
+    [[nodiscard]] virtual auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue = 0;
+    [[nodiscard]] virtual auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
+        -> bool = 0;
+
     // Notify the device that the framebuffer has been resized.
     // Triggers swapchain recreation on next frame.
     virtual void OnFramebufferResize(std::uint32_t width, std::uint32_t height) = 0;
@@ -126,6 +177,14 @@ class RHIDevice {
 
     [[nodiscard]] virtual auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> = 0;
     virtual void DestroyBuffer(BufferHandle handle) noexcept = 0;
+
+    [[nodiscard]] virtual auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
+        -> Result<RhiBackingBlockHandle> = 0;
+    virtual void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept = 0;
+    [[nodiscard]] virtual auto CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
+        -> Result<BufferHandle> = 0;
+    [[nodiscard]] virtual auto CreatePlacedTexture(const RhiPlacedTextureDesc& desc)
+        -> Result<TextureHandle> = 0;
 
     // Query buffer info (size, usage, memory type).
     [[nodiscard]] virtual auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> = 0;

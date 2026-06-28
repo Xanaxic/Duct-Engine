@@ -472,6 +472,39 @@ duct_add_gtest(duct_test_rhi_frame_resource
     LABELS unit
 )
 
+duct_add_gtest(duct_test_gpu_progress
+    SOURCES test_gpu_progress.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_test_shared
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_rhi_backing
+    SOURCES test_rhi_backing.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_test_shared
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_gpu_runtime
+    SOURCES test_gpu_runtime_targets.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_gpu_runtime
+        duct_render_residency
+        duct_test_shared
+    LABELS unit
+)
+
+add_custom_target(duct_test_render_residency
+    DEPENDS duct_test_gpu_runtime
+)
+
 set(DUCT_TEST_RHI_TARGETS
     duct_test_rhi_types
     duct_test_rhi_adapter
@@ -482,6 +515,8 @@ set(DUCT_TEST_RHI_TARGETS
     duct_test_rhi_shader_pipeline
     duct_test_rhi_indexed_draw
     duct_test_rhi_frame_resource
+    duct_test_gpu_progress
+    duct_test_rhi_backing
 )
 
 if(DUCT_RHI_ENABLE_D3D12)

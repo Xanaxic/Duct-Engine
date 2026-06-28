@@ -29,12 +29,16 @@ namespace duct::tests::rendering {
 
 struct MockBuffer {
     duct::rhi::BufferDesc desc{};
+    duct::rhi::RhiBackingBlockHandle backingBlock{};
+    std::uint64_t backingOffset = 0;
     std::vector<std::byte> storage{};
     bool destroyed = false;
 };
 
 struct MockTexture {
     duct::rhi::TextureDesc desc{};
+    duct::rhi::RhiBackingBlockHandle backingBlock{};
+    std::uint64_t backingOffset = 0;
     std::string debugName{};
     std::vector<std::byte> storage{};
     bool destroyed = false;
@@ -142,6 +146,11 @@ struct MockBindGroup {
     duct::rhi::BindGroupLayoutHandle layout{};
     std::vector<duct::rhi::BindGroupWrite> writes{};
     bool freed = false;
+};
+
+struct MockBackingBlock {
+    duct::rhi::RhiBackingBlockDesc desc{};
+    bool released = false;
 };
 
 class MockSwapchain final : public duct::rhi::RHISwapchain {
@@ -255,6 +264,22 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         return duct::Result<void>::Ok();
     }
+
+    [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept
+        -> duct::rhi::GpuProgressValue override {
+        return lastSubmittedGpuProgress_;
+    }
+
+    [[nodiscard]] auto GetCompletedGpuProgress() const noexcept
+        -> duct::rhi::GpuProgressValue override {
+        return completedGpuProgress_;
+    }
+
+    [[nodiscard]] auto IsGpuProgressRetired(duct::rhi::GpuProgressValue value) const noexcept
+        -> bool override {
+        return value.value <= completedGpuProgress_.value;
+    }
+
     void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
 
     [[nodiscard]] auto GetSwapchain() const
@@ -302,8 +327,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (index >= buffers_.size()) {
             buffers_.resize(index + 1);
         }
-        buffers_[index] =
-            MockBuffer{desc, std::vector<std::byte>(static_cast<std::size_t>(desc.size)), false};
+        buffers_[index] = MockBuffer{.desc = desc,
+                                     .storage = std::vector<std::byte>(
+                                         static_cast<std::size_t>(desc.size)),
+                                     .destroyed = false};
         return duct::Result<duct::rhi::BufferHandle>::Ok(duct::rhi::BufferHandle(index, 1));
     }
 
@@ -311,6 +338,77 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (handle.IsValid() && handle.index < buffers_.size()) {
             buffers_[handle.index].destroyed = true;
         }
+    }
+
+    [[nodiscard]] auto AllocateBackingBlock(const duct::rhi::RhiBackingBlockDesc& desc)
+        -> duct::Result<duct::rhi::RhiBackingBlockHandle> override {
+        auto validation = duct::rhi::Validate(desc);
+        if (validation.IsErr()) {
+            return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
+                validation.GetError(), std::string(validation.GetMessage()));
+        }
+
+        const std::uint32_t index = nextBackingBlockIndex_++;
+        if (index >= backingBlocks_.size()) {
+            backingBlocks_.resize(index + 1);
+        }
+        backingBlocks_[index] = MockBackingBlock{.desc = desc, .released = false};
+        return duct::Result<duct::rhi::RhiBackingBlockHandle>::Ok(
+            duct::rhi::RhiBackingBlockHandle(index, 1));
+    }
+
+    void ReleaseBackingBlock(duct::rhi::RhiBackingBlockHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < backingBlocks_.size()) {
+            backingBlocks_[handle.index].released = true;
+        }
+    }
+
+    [[nodiscard]] auto CreatePlacedBuffer(const duct::rhi::RhiPlacedBufferDesc& desc)
+        -> duct::Result<duct::rhi::BufferHandle> override {
+        if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size() ||
+            backingBlocks_[desc.backingBlock.index].released) {
+            return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData,
+                                                              "mock: invalid backing block");
+        }
+
+        auto validation = duct::rhi::Validate(desc, backingBlocks_[desc.backingBlock.index].desc);
+        if (validation.IsErr()) {
+            return duct::Result<duct::rhi::BufferHandle>::Err(
+                validation.GetError(), std::string(validation.GetMessage()));
+        }
+
+        auto bufferResult = CreateBuffer(desc.buffer);
+        if (bufferResult.IsErr()) {
+            return bufferResult;
+        }
+        const auto handle = bufferResult.Unwrap();
+        buffers_[handle.index].backingBlock = desc.backingBlock;
+        buffers_[handle.index].backingOffset = desc.offset;
+        return duct::Result<duct::rhi::BufferHandle>::Ok(handle);
+    }
+
+    [[nodiscard]] auto CreatePlacedTexture(const duct::rhi::RhiPlacedTextureDesc& desc)
+        -> duct::Result<duct::rhi::TextureHandle> override {
+        if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size() ||
+            backingBlocks_[desc.backingBlock.index].released) {
+            return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData,
+                                                               "mock: invalid backing block");
+        }
+
+        auto validation = duct::rhi::Validate(desc, backingBlocks_[desc.backingBlock.index].desc);
+        if (validation.IsErr()) {
+            return duct::Result<duct::rhi::TextureHandle>::Err(
+                validation.GetError(), std::string(validation.GetMessage()));
+        }
+
+        auto textureResult = CreateTexture(desc.texture);
+        if (textureResult.IsErr()) {
+            return textureResult;
+        }
+        const auto handle = textureResult.Unwrap();
+        textures_[handle.index].backingBlock = desc.backingBlock;
+        textures_[handle.index].backingOffset = desc.offset;
+        return duct::Result<duct::rhi::TextureHandle>::Ok(handle);
     }
 
     [[nodiscard]] auto GetBufferInfo(duct::rhi::BufferHandle handle) const
@@ -805,6 +903,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&) -> duct::Result<void> override {
         frameInProgress_ = false;
+        lastSubmittedGpuProgress_ = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
     }
 
@@ -933,6 +1032,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
         currentFrameSlot_ = currentFrameSlot;
     }
 
+    void MarkSubmittedGpuProgressForTest(duct::rhi::GpuProgressValue value) noexcept {
+        lastSubmittedGpuProgress_ = value;
+        if (value.value > gpuProgressCounter_) {
+            gpuProgressCounter_ = value.value;
+        }
+    }
+
+    void MarkCompletedGpuProgressForTest(duct::rhi::GpuProgressValue value) noexcept {
+        completedGpuProgress_ = value;
+    }
+
     void SetSwapchain(std::uint32_t width, std::uint32_t height, duct::rhi::Format format) noexcept {
         swapchain_.Set(width, height, format);
         hasSwapchain_ = true;
@@ -944,6 +1054,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::vector<MockSampler> samplers_{};
     std::vector<MockBindGroupLayout> layouts_{};
     std::vector<MockBindGroup> bindGroups_{};
+    std::vector<MockBackingBlock> backingBlocks_{{}};
 
     std::uint32_t nextBufferIndex_ = 1;
     std::uint32_t nextTextureIndex_ = 1;
@@ -952,6 +1063,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::uint32_t nextBindGroupIndex_ = 1;
     std::uint32_t nextShaderIndex_ = 1;
     std::uint32_t nextPipelineIndex_ = 1;
+    std::uint32_t nextBackingBlockIndex_ = 1;
 
     bool failNextCreateBuffer_ = false;
     bool failNextWriteBuffer_ = false;
@@ -1001,6 +1113,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t framesInFlight_ = 2;
     std::uint64_t frameSerial_ = 0;
+    std::uint64_t gpuProgressCounter_ = 0;
+    duct::rhi::GpuProgressValue lastSubmittedGpuProgress_{};
+    duct::rhi::GpuProgressValue completedGpuProgress_{};
 
     [[nodiscard]] static auto
     FindBindingEntry(const std::vector<duct::rhi::BindGroupLayoutEntry>& bindings,

@@ -366,6 +366,10 @@ struct VulkanDevice::Impl {
     std::uint32_t lastSubmittedFrameSlot_ = 0;
     bool frameInProgress_ = false;
     std::vector<std::uint64_t> submittedFrameSerials_;
+    std::vector<GpuProgressValue> submittedFrameProgress_;
+    GpuProgressValue lastSubmittedGpuProgress_{};
+    GpuProgressValue completedGpuProgress_{};
+    std::uint64_t gpuProgressCounter_ = 0;
     // Monotonically increasing counter. Incremented on each successful BeginFrame().
     // Never reset; wraps at 2^64 (no practical concern).
     std::uint64_t frameSerial_ = 0;
@@ -806,6 +810,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->maxFramesInFlight_ = impl->swapchain_->GetMaxFramesInFlight();
     impl->retirementBuckets_.assign(impl->maxFramesInFlight_, {});
     impl->submittedFrameSerials_.assign(impl->maxFramesInFlight_, 0);
+    impl->submittedFrameProgress_.assign(impl->maxFramesInFlight_, {});
     impl->rhiSwapchain_ = std::make_unique<VulkanRHISwapchain>(*impl->swapchain_);
 
     // ── Build the device ────────────────────────────────────────
@@ -861,6 +866,7 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
         impl_->maxFramesInFlight_ = swapchain.GetMaxFramesInFlight();
         impl_->retirementBuckets_.assign(impl_->maxFramesInFlight_, {});
         impl_->submittedFrameSerials_.assign(impl_->maxFramesInFlight_, 0);
+        impl_->submittedFrameProgress_.assign(impl_->maxFramesInFlight_, {});
         impl_->framebufferResized_ = false;
         impl_->pendingWidth_ = 0;
         impl_->pendingHeight_ = 0;
@@ -878,6 +884,13 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
                                  BuildVkErrorMessage("vkWaitForFences", waitResult));
     }
     impl_->FlushRetirementBucket(impl_->currentFrameSlot_);
+    if (impl_->currentFrameSlot_ < impl_->submittedFrameProgress_.size()) {
+        const auto submittedProgress = impl_->submittedFrameProgress_[impl_->currentFrameSlot_];
+        if (submittedProgress.value > impl_->completedGpuProgress_.value) {
+            impl_->completedGpuProgress_ = submittedProgress;
+        }
+        impl_->submittedFrameProgress_[impl_->currentFrameSlot_] = {};
+    }
     if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
         impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = 0;
     }
@@ -1012,6 +1025,11 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
         return;
     }
     impl_->gpuIdle_ = false;
+    const auto submittedProgress = GpuProgressValue{++impl_->gpuProgressCounter_};
+    impl_->lastSubmittedGpuProgress_ = submittedProgress;
+    if (impl_->currentFrameSlot_ < impl_->submittedFrameProgress_.size()) {
+        impl_->submittedFrameProgress_[impl_->currentFrameSlot_] = submittedProgress;
+    }
     if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
         impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = impl_->frameSerial_;
     }
@@ -1046,6 +1064,13 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
     impl_->currentCommandList_.reset();
     if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
         impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = 0;
+    }
+    if (impl_->currentFrameSlot_ < impl_->submittedFrameProgress_.size()) {
+        const auto progress = impl_->submittedFrameProgress_[impl_->currentFrameSlot_];
+        if (progress.value > impl_->completedGpuProgress_.value) {
+            impl_->completedGpuProgress_ = progress;
+        }
+        impl_->submittedFrameProgress_[impl_->currentFrameSlot_] = {};
     }
     impl_->FlushRetirementBucket(impl_->currentFrameSlot_);
     impl_->UpdateGpuIdleFromSubmittedFrames();
@@ -1174,6 +1199,11 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
                                  BuildVkErrorMessage("vkQueueSubmit2", submitResult));
     }
     impl_->gpuIdle_ = false;
+    const auto submittedProgress = GpuProgressValue{++impl_->gpuProgressCounter_};
+    impl_->lastSubmittedGpuProgress_ = submittedProgress;
+    if (impl_->currentFrameSlot_ < impl_->submittedFrameProgress_.size()) {
+        impl_->submittedFrameProgress_[impl_->currentFrameSlot_] = submittedProgress;
+    }
     if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
         impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = impl_->frameSerial_;
     }
@@ -1208,7 +1238,10 @@ void VulkanDevice::WaitIdle() noexcept {
         const VkResult waitResult = vkDeviceWaitIdle(impl_->device_);
         impl_->RecordVkFailure("vkDeviceWaitIdle", waitResult);
         impl_->gpuIdle_ = true;
+        impl_->completedGpuProgress_ = impl_->lastSubmittedGpuProgress_;
         std::fill(impl_->submittedFrameSerials_.begin(), impl_->submittedFrameSerials_.end(), 0);
+        std::fill(impl_->submittedFrameProgress_.begin(), impl_->submittedFrameProgress_.end(),
+                  GpuProgressValue{});
         impl_->FlushAllRetiredObjects();
     }
 }
@@ -1264,9 +1297,28 @@ auto VulkanDevice::WaitForFrameCompletion(FrameResourceContext context) -> Resul
     }
 
     impl_->FlushRetirementBucket(context.frameSlot);
+    if (context.frameSlot < impl_->submittedFrameProgress_.size()) {
+        const auto progress = impl_->submittedFrameProgress_[context.frameSlot];
+        if (progress.value > impl_->completedGpuProgress_.value) {
+            impl_->completedGpuProgress_ = progress;
+        }
+        impl_->submittedFrameProgress_[context.frameSlot] = {};
+    }
     impl_->submittedFrameSerials_[context.frameSlot] = 0;
     impl_->UpdateGpuIdleFromSubmittedFrames();
     return Result<void>::Ok();
+}
+
+auto VulkanDevice::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
+    return impl_ ? impl_->lastSubmittedGpuProgress_ : GpuProgressValue{};
+}
+
+auto VulkanDevice::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
+    return impl_ ? impl_->completedGpuProgress_ : GpuProgressValue{};
+}
+
+auto VulkanDevice::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
+    return value.value <= GetCompletedGpuProgress().value;
 }
 
 // ── OnFramebufferResize ─────────────────────────────────────────
@@ -1406,6 +1458,36 @@ auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
     }
 
     return Result<BufferHandle>::Ok(BufferHandle(index, generation));
+}
+
+auto VulkanDevice::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
+    -> Result<RhiBackingBlockHandle> {
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<RhiBackingBlockHandle>::Err(validation.GetError(),
+                                                 std::string(validation.GetMessage()));
+    }
+    return Result<RhiBackingBlockHandle>::Err(
+        ErrorCode::InvalidData,
+        "AllocateBackingBlock: Vulkan placed-resource backing blocks require the RF-10 VMA-backed "
+        "allocator scope and are unsupported in the current raw-allocation backend");
+}
+
+void VulkanDevice::ReleaseBackingBlock(RhiBackingBlockHandle /*handle*/) noexcept {}
+
+auto VulkanDevice::CreatePlacedBuffer(const RhiPlacedBufferDesc& /*desc*/) -> Result<BufferHandle> {
+    return Result<BufferHandle>::Err(
+        ErrorCode::InvalidData,
+        "CreatePlacedBuffer: Vulkan placed resources require the RF-10 VMA-backed allocator scope "
+        "and are unsupported in the current raw-allocation backend");
+}
+
+auto VulkanDevice::CreatePlacedTexture(const RhiPlacedTextureDesc& /*desc*/)
+    -> Result<TextureHandle> {
+    return Result<TextureHandle>::Err(
+        ErrorCode::InvalidData,
+        "CreatePlacedTexture: Vulkan placed resources require the RF-10 VMA-backed allocator scope "
+        "and are unsupported in the current raw-allocation backend");
 }
 
 void VulkanDevice::DestroyBuffer(BufferHandle handle) noexcept {

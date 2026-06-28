@@ -5,7 +5,7 @@ title: GPU Resource Bridge
 status: v0
 path: engine/rendering/gpu_bridge/
 group: renderer
-cmake_targets: [duct_gpu_bridge]
+cmake_targets: [duct_gpu_bridge, duct_gpu_runtime]
 depends_on: [core, rendering-rhi]
 standards:
   layer-discipline: implements
@@ -21,7 +21,9 @@ standards:
 
 `duct_gpu_bridge` owns GPU-side resource upload/lifetime glue above RHI and below Resource/Scene.
 It manages GPU objects and upload operations; it does not know asset GUIDs, `.ductbundle` files,
-ECS components, materials, or scene entities.
+ECS components, materials, or scene entities. `duct_gpu_runtime` is the RF-10 L2 runtime seam for
+future descriptor/upload/residency orchestration; it is intentionally compile-only for now and only
+borrows `rhi::RHIDevice`.
 
 本文是 GPU bridge 总入口。Descriptor/bindless、pipeline cache、GPU memory、frame resource sync、
 CPU resource upload glue 已拆到专门文档。
@@ -42,10 +44,11 @@ Current `engine/rendering/gpu_bridge/` scope:
 
 | Area | Current contract |
 |---|---|
-| Target | `duct_gpu_bridge`, depends on `duct_core` and `duct_rhi`. |
+| Targets | `duct_gpu_bridge` and `duct_gpu_runtime`, both depend only on `duct_core` and `duct_rhi`. |
 | Owner | Created from an `RHIDevice&`; bridge does not own the device. |
 | Buffer upload | `UploadBuffer` supports CPU-visible write and GPU-only staging/copy paths. |
 | Texture upload | `UploadTexture2D` supports explicit-format, tightly packed staging uploads for RGBA8/RGBA16F/R16G16F texture subresources; padded `rowPitch` is rejected until `bufferRowLength` plumbing is owned end to end. |
+| Runtime seam | `GpuRuntime::Create()` accepts an explicit borrowed `RHIDevice*` and rejects null devices; no Resource, Scene, ECS, Application, Editor, backend-private, descriptor allocator, or upload queue dependency is permitted in L2 runtime. |
 | Error policy | Invalid device/resource/data/copy failures return `Result<T>`/`Result<void>` errors. |
 | Layer boundary | No dependency on Resource, Scene, ECS, importer, JSON, or Vulkan-native app code. |
 

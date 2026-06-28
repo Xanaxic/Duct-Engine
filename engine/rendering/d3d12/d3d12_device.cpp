@@ -208,6 +208,9 @@ struct D3D12Device::Impl {
         if (markResult.IsErr()) {
             return markResult;
         }
+        if (pendingFence > completedGpuProgress_.value) {
+            completedGpuProgress_ = GpuProgressValue{pendingFence};
+        }
         if (frameSlot < submittedFrameSerials_.size()) {
             submittedFrameSerials_[frameSlot] = 0;
         }
@@ -230,6 +233,8 @@ struct D3D12Device::Impl {
         if (waitResult.IsErr()) {
             return waitResult;
         }
+        lastSubmittedGpuProgress_ = GpuProgressValue{signalResult.Unwrap()};
+        completedGpuProgress_ = lastSubmittedGpuProgress_;
         frameFences_.Clear();
         std::fill(submittedFrameSerials_.begin(), submittedFrameSerials_.end(), 0);
         return Result<void>::Ok();
@@ -403,6 +408,8 @@ struct D3D12Device::Impl {
     std::uint32_t currentImageIndex_ = 0;
     std::uint64_t frameSerial_ = 0;
     std::vector<std::uint64_t> submittedFrameSerials_;
+    GpuProgressValue lastSubmittedGpuProgress_{};
+    GpuProgressValue completedGpuProgress_{};
     UINT rtvDescriptorSize_ = 0;
 
     bool enableDebugLabels_ = true;
@@ -723,6 +730,7 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
                                                       signalResult.GetMessage());
     }
     const UINT64 submittedFence = signalResult.Unwrap();
+    impl_->lastSubmittedGpuProgress_ = GpuProgressValue{submittedFence};
 
     auto markResult = impl_->frameFences_.MarkSubmitted(impl_->currentFrameSlot_, submittedFence);
     if (markResult.IsErr()) {
@@ -825,8 +833,30 @@ auto D3D12Device::WaitForFrameCompletion(FrameResourceContext context) -> Result
     if (markResult.IsErr()) {
         return markResult;
     }
+    if (pendingFence > impl_->completedGpuProgress_.value) {
+        impl_->completedGpuProgress_ = GpuProgressValue{pendingFence};
+    }
     impl_->submittedFrameSerials_[context.frameSlot] = 0;
     return Result<void>::Ok();
+}
+
+auto D3D12Device::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
+    return impl_ ? impl_->lastSubmittedGpuProgress_ : GpuProgressValue{};
+}
+
+auto D3D12Device::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
+    if (!impl_ || impl_->fence_ == nullptr) {
+        return {};
+    }
+    const auto completed = impl_->fence_->GetCompletedValue();
+    if (completed > impl_->completedGpuProgress_.value) {
+        return GpuProgressValue{completed};
+    }
+    return impl_->completedGpuProgress_;
+}
+
+auto D3D12Device::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
+    return value.value <= GetCompletedGpuProgress().value;
 }
 
 auto D3D12Device::GetSwapchain() const -> Result<std::reference_wrapper<const RHISwapchain>> {
@@ -871,6 +901,27 @@ auto D3D12Device::CreateBuffer(const BufferDesc& /*desc*/) -> Result<BufferHandl
 }
 
 void D3D12Device::DestroyBuffer(BufferHandle /*handle*/) noexcept {}
+
+auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
+    -> Result<RhiBackingBlockHandle> {
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<RhiBackingBlockHandle>::Err(validation.GetError(),
+                                                 std::string(validation.GetMessage()));
+    }
+    return UnsupportedResult<RhiBackingBlockHandle>("AllocateBackingBlock");
+}
+
+void D3D12Device::ReleaseBackingBlock(RhiBackingBlockHandle /*handle*/) noexcept {}
+
+auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& /*desc*/) -> Result<BufferHandle> {
+    return UnsupportedResult<BufferHandle>("CreatePlacedBuffer");
+}
+
+auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& /*desc*/)
+    -> Result<TextureHandle> {
+    return UnsupportedResult<TextureHandle>("CreatePlacedTexture");
+}
 
 auto D3D12Device::GetBufferInfo(BufferHandle /*handle*/) const -> Result<BufferInfo> {
     return UnsupportedResult<BufferInfo>("GetBufferInfo");

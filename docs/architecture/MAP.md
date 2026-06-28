@@ -171,8 +171,9 @@ flowchart TB
   m_runtime_resource_resolution -. planned .-> m_cook_pack_pipeline
   m_render_assets --> m_core
   m_render_assets --> m_resource
-  m_render_assets -. planned .-> m_rendering_rhi
-  m_render_assets -. planned .-> m_gpu_resource_bridge
+  m_render_assets --> m_rendering_rhi
+  m_render_assets --> m_gpu_resource_bridge
+  m_render_assets --> m_gpu_upload
   m_render_assets -. planned .-> m_gpu_memory
   m_scene --> m_ecs
   m_scene --> m_serialization
@@ -528,7 +529,7 @@ flowchart TB
 | frame-resources-sync | L2 | Frame Resources And Sync | planned |  | [01-core/03h-frame-resources-sync.md](01-core/03h-frame-resources-sync.md) | core, rendering-rhi, gpu-feature-profile |
 | gpu-feature-profile | L2 | GPU Feature Profile | v0 |  | [02-systems/gpu-feature-profile.md](02-systems/gpu-feature-profile.md) | rendering-rhi |
 | gpu-memory | L2 | GPU Memory | planned |  | [01-core/03g-gpu-memory.md](01-core/03g-gpu-memory.md) | core, rendering-rhi, gpu-feature-profile |
-| gpu-resource-bridge | L2 | GPU Resource Bridge | v0 | duct_gpu_bridge | [01-core/03b-gpu-resource-bridge.md](01-core/03b-gpu-resource-bridge.md) | core, rendering-rhi |
+| gpu-resource-bridge | L2 | GPU Resource Bridge | v0 | duct_gpu_bridge, duct_gpu_runtime | [01-core/03b-gpu-resource-bridge.md](01-core/03b-gpu-resource-bridge.md) | core, rendering-rhi |
 | pipeline-cache | L2 | Pipeline Cache | v0 | duct_shader_system | [01-core/03f-pipeline-cache.md](01-core/03f-pipeline-cache.md) | core, rendering-rhi |
 | render-core | L2 | Render Core | v0 | duct_render_core | [01-core/03i-render-core.md](01-core/03i-render-core.md) | core, rendering-rhi |
 | rendering-rhi | L2 | Rendering RHI | v0 | duct_rhi, duct_rhi_vulkan, duct_rhi_d3d12, duct_rhi_dispatch, duct_frame_graph | [01-core/03a-rendering-rhi.md](01-core/03a-rendering-rhi.md) | core, platform |
@@ -543,7 +544,7 @@ flowchart TB
 | post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi |
 | resource | L4 | Resource | v0 | duct_resource | [02-systems/06-resource.md](02-systems/06-resource.md) | core |
 | runtime-resource-resolution | L4 | Runtime Resource Resolution | v0 |  | [02-systems/06d-runtime-resource-resolution.md](02-systems/06d-runtime-resource-resolution.md) | core, resource |
-| render-assets | L5 | Render Assets | v0 | duct_render_assets | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource |
+| render-assets | L5 | Render Assets | v0 | duct_render_assets, duct_render_residency | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource, rendering-rhi, gpu-resource-bridge, gpu-upload |
 | scene | L5 | Scene World | v0 | duct_scene | [02-systems/05-scene-world.md](02-systems/05-scene-world.md) | ecs, serialization, resource |
 | scene-identity-prefab | L5 | Scene Identity And Prefab Boundary | v0 |  | [02-systems/scene-identity-prefab.md](02-systems/scene-identity-prefab.md) | scene, ecs, serialization, resource |
 | scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, render-assets, scene |
