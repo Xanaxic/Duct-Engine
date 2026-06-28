@@ -64,6 +64,7 @@ using duct::rhi::d3d12::D3D12ShaderModule;
 using duct::rhi::d3d12::D3D12ShaderReflection;
 using duct::rhi::d3d12::D3D12ShaderResourceBinding;
 using duct::rhi::d3d12::D3D12ShaderResourceKind;
+using duct::rhi::d3d12::ValidateD3D12BindlessTier;
 using duct::rhi::d3d12::ValidateD3D12RootSignatureCompatibility;
 
 [[nodiscard]] auto HResultMessage(const char* operation, HRESULT result) -> std::string {
@@ -119,8 +120,8 @@ using duct::rhi::d3d12::ValidateD3D12RootSignatureCompatibility;
     ComPtr<IDXGIFactory6> factory;
     HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(factory.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<ComPtr<ID3D12Device>>::Err(
-            ErrorCode::InvalidData, HResultMessage("CreateDXGIFactory2", result));
+        return Result<ComPtr<ID3D12Device>>::Err(ErrorCode::InvalidData,
+                                                 HResultMessage("CreateDXGIFactory2", result));
     }
 
     ComPtr<IDXGIAdapter> adapter;
@@ -134,8 +135,8 @@ using duct::rhi::d3d12::ValidateD3D12RootSignatureCompatibility;
     result = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0,
                                IID_PPV_ARGS(device.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<ComPtr<ID3D12Device>>::Err(
-            ErrorCode::InvalidData, HResultMessage("D3D12CreateDevice(WARP)", result));
+        return Result<ComPtr<ID3D12Device>>::Err(ErrorCode::InvalidData,
+                                                 HResultMessage("D3D12CreateDevice(WARP)", result));
     }
     return Result<ComPtr<ID3D12Device>>::Ok(std::move(device));
 }
@@ -150,26 +151,25 @@ using duct::rhi::d3d12::ValidateD3D12RootSignatureCompatibility;
     return D3D12ShaderModule::Create(MakeShaderDesc(bytecode, stage, entryPoint));
 }
 
-[[nodiscard]] auto MakeFixtureLayoutEntries()
-    -> std::array<BindGroupLayoutEntry, 2> {
+[[nodiscard]] auto MakeFixtureLayoutEntries() -> std::array<BindGroupLayoutEntry, 2> {
     return {
         BindGroupLayoutEntry{0, BindingType::UniformBuffer, ShaderStageMask::Fragment, 1},
         BindGroupLayoutEntry{1, BindingType::CombinedImageSampler, ShaderStageMask::Fragment, 1},
     };
 }
 
-[[nodiscard]] auto FindTable(const D3D12RootSignaturePlan& plan,
-                             D3D12RootDescriptorTableKind kind, std::uint32_t binding)
-    -> const D3D12RootDescriptorTable* {
+[[nodiscard]] auto FindTable(const D3D12RootSignaturePlan& plan, D3D12RootDescriptorTableKind kind,
+                             std::uint32_t binding) -> const D3D12RootDescriptorTable* {
     const auto it = std::find_if(plan.tables.begin(), plan.tables.end(), [&](const auto& table) {
         return table.kind == kind && table.binding == binding;
     });
     return it == plan.tables.end() ? nullptr : &(*it);
 }
 
-[[nodiscard]] auto BuildFixtureRootSignatureDesc(
-    const BindGroupLayoutDesc& layout,
-    std::span<const D3D12ShaderReflection> reflections = {}) -> D3D12RootSignatureDesc {
+[[nodiscard]] auto
+BuildFixtureRootSignatureDesc(const BindGroupLayoutDesc& layout,
+                              std::span<const D3D12ShaderReflection> reflections = {})
+    -> D3D12RootSignatureDesc {
     D3D12RootSignatureDesc desc;
     desc.bindGroupLayouts = std::span<const BindGroupLayoutDesc>(&layout, 1);
     desc.shaderReflections = reflections;
@@ -274,17 +274,50 @@ TEST(D3D12DescriptorStorage, RejectsFenceValueZeroOnRetire) {
     EXPECT_TRUE(storage.IsLive(allocation));
 }
 
+TEST(D3D12DescriptorStorage, ExhaustionReportsHeapCapacityAndHighWater) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    auto storageResult =
+        D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 1});
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
+
+    ASSERT_TRUE(storage.Allocate(D3D12DescriptorHeapKind::View).IsOk());
+    auto exhausted = storage.Allocate(D3D12DescriptorHeapKind::View);
+
+    ASSERT_TRUE(exhausted.IsErr());
+    EXPECT_EQ(exhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
+    const std::string message{exhausted.GetMessage()};
+    EXPECT_NE(message.find("type=CBV/SRV/UAV"), std::string::npos);
+    EXPECT_NE(message.find("capacity=1"), std::string::npos);
+    EXPECT_NE(message.find("highWater=1"), std::string::npos);
+}
+
+TEST(D3D12DescriptorStorage, BindlessMaterialSceneTablesRequireResourceBindingTier3) {
+    auto result =
+        ValidateD3D12BindlessTier(D3D12_RESOURCE_BINDING_TIER_2, "BindlessSampledTextures");
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("Resource Binding Tier 3"), std::string_view::npos);
+    EXPECT_NE(result.GetMessage().find("BindlessSampledTextures"), std::string_view::npos);
+}
+
 TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
-    auto vertexShaderResult = LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex,
-                                         "VSMain");
+    auto vertexShaderResult =
+        LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
     if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
         GTEST_SKIP() << vertexShaderResult.GetMessage();
     }
     ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
     const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
 
-    auto pixelShaderResult = LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment,
-                                        "PSMain");
+    auto pixelShaderResult =
+        LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
     if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
         GTEST_SKIP() << pixelShaderResult.GetMessage();
     }
@@ -309,14 +342,12 @@ TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
     EXPECT_EQ(plan.maxBindGroups, 1u);
     EXPECT_EQ(plan.maxPushConstantBytes, 0u);
 
-    const D3D12RootDescriptorTable* cbv =
-        FindTable(plan, D3D12RootDescriptorTableKind::Cbv, 0);
+    const D3D12RootDescriptorTable* cbv = FindTable(plan, D3D12RootDescriptorTableKind::Cbv, 0);
     ASSERT_NE(cbv, nullptr);
     EXPECT_EQ(cbv->shaderRegister, 0u);
     EXPECT_EQ(cbv->registerSpace, 0u);
 
-    const D3D12RootDescriptorTable* srv =
-        FindTable(plan, D3D12RootDescriptorTableKind::Srv, 1);
+    const D3D12RootDescriptorTable* srv = FindTable(plan, D3D12RootDescriptorTableKind::Srv, 1);
     ASSERT_NE(srv, nullptr);
     EXPECT_EQ(srv->shaderRegister, 1u);
     EXPECT_EQ(srv->registerSpace, 0u);
@@ -329,8 +360,8 @@ TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
 }
 
 TEST(D3D12RootSignature, RejectsShaderRegisterMismatchBeforeDriverCall) {
-    auto pixelShaderResult = LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment,
-                                        "PSMain");
+    auto pixelShaderResult =
+        LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
     if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
         GTEST_SKIP() << pixelShaderResult.GetMessage();
     }
@@ -384,16 +415,16 @@ TEST(D3D12PipelineProof, CreatesRootSignatureAndGraphicsPsoOnWarp) {
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
-    auto vertexShaderResult = LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex,
-                                         "VSMain");
+    auto vertexShaderResult =
+        LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
     if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
         GTEST_SKIP() << vertexShaderResult.GetMessage();
     }
     ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
     const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
 
-    auto pixelShaderResult = LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment,
-                                        "PSMain");
+    auto pixelShaderResult =
+        LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
     if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
         GTEST_SKIP() << pixelShaderResult.GetMessage();
     }
@@ -444,16 +475,16 @@ TEST(D3D12PipelineProof, RejectsMissingShaderInputBeforePsoCreate) {
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
-    auto vertexShaderResult = LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex,
-                                         "VSMain");
+    auto vertexShaderResult =
+        LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
     if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
         GTEST_SKIP() << vertexShaderResult.GetMessage();
     }
     ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
     const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
 
-    auto pixelShaderResult = LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment,
-                                        "PSMain");
+    auto pixelShaderResult =
+        LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
     if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
         GTEST_SKIP() << pixelShaderResult.GetMessage();
     }
@@ -501,16 +532,16 @@ TEST(D3D12PipelineProof, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
-    auto vertexShaderResult = LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex,
-                                         "VSMain");
+    auto vertexShaderResult =
+        LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
     if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
         GTEST_SKIP() << vertexShaderResult.GetMessage();
     }
     ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
     const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
 
-    auto pixelShaderResult = LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment,
-                                        "PSMain");
+    auto pixelShaderResult =
+        LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
     if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
         GTEST_SKIP() << pixelShaderResult.GetMessage();
     }

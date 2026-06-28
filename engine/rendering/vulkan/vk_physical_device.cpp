@@ -168,6 +168,20 @@ template <std::size_t Size>
     return features12;
 }
 
+[[nodiscard]] auto GetDescriptorIndexingProperties(VkPhysicalDevice device)
+    -> VkPhysicalDeviceDescriptorIndexingProperties {
+    VkPhysicalDeviceDescriptorIndexingProperties properties{};
+    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES;
+
+    VkPhysicalDeviceProperties2 properties2{};
+    properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    properties2.pNext = &properties;
+
+    vkGetPhysicalDeviceProperties2(device, &properties2);
+
+    return properties;
+}
+
 [[nodiscard]] auto GetDedicatedMemoryBytes(VkPhysicalDevice device) noexcept -> std::uint64_t {
     VkPhysicalDeviceMemoryProperties memoryProperties{};
     vkGetPhysicalDeviceMemoryProperties(device, &memoryProperties);
@@ -295,6 +309,7 @@ auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
     vkGetPhysicalDeviceFeatures(device, &info.features);
     info.features12 = GetVulkan12Features(device);
     info.features13 = GetVulkan13Features(device);
+    info.descriptorIndexingProperties = GetDescriptorIndexingProperties(device);
     info.graphicsQueueFamily = queues->first;
     info.presentQueueFamily = queues->second;
     info.supportsSwapchain = true;

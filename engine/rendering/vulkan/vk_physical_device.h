@@ -19,6 +19,7 @@ struct PhysicalDeviceInfo {
     VkPhysicalDeviceFeatures features{};
     VkPhysicalDeviceVulkan12Features features12{};
     VkPhysicalDeviceVulkan13Features features13{};
+    VkPhysicalDeviceDescriptorIndexingProperties descriptorIndexingProperties{};
 
     // Queue family indices.
     std::uint32_t graphicsQueueFamily = 0;

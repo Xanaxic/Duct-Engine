@@ -37,13 +37,13 @@ standards:
 | 范围 | 当前事实 |
 |------|----------|
 | RHI bind group API | `BindingType` 仅支持 `UniformBuffer` 与 `CombinedImageSampler`；binding `count > 1` 会失败。 |
-| Vulkan backend | 使用 device-owned bounded growable explicit-set pools；默认每池 64 sets / 64 uniform buffers / 64 combined image samplers，默认最多 8 池，达到总预算后返回带预算细节的 `DescriptorPoolExhausted`。 |
-| D3D12 backend | D1 minimal bounded descriptor storage 已实现 backend-private CBV/SRV/UAV heap 与 SAMPLER heap，固定预算、free-list、generation、non-zero fence retirement 和耗尽错误；`UniformBuffer` 映射为 CBV table，`CombinedImageSampler` 拆成 SRV table + sampler table。它只服务 D1 root-signature/PSO construction proof，还不是完整 03e allocator，也不让 clear-only public `RHIFeatureProfile` 宣称 bind group / sampler 可执行能力。 |
+| Vulkan backend | 使用 device-owned bounded growable explicit-set pools；默认每池 64 sets / 64 uniform buffers / 64 combined image samplers，默认最多 8 池，达到总预算后返回带预算细节的 `DescriptorPoolExhausted`。Vulkan 设备探测会查询 descriptor-indexing features/properties；满足 sampled/storage/buffer/sampler bindless baseline 时才启用对应 Vulkan 1.2 features 并让 `RHIFeatureProfile::supportsBindless` 为 true。 |
+| D3D12 backend | D1 minimal bounded descriptor storage 已实现 backend-private CBV/SRV/UAV heap 与 SAMPLER heap，固定预算、free-list、generation、non-zero fence retirement、high-water exhaustion 诊断和 Resource Binding Tier 3 bindless material/scene gate；`UniformBuffer` 映射为 CBV table，`CombinedImageSampler` 拆成 SRV table + sampler table。它只服务 D1 root-signature/PSO construction proof 与 RF-10.5 迁移源，还不是完整 03e allocator，也不让 clear-only public `RHIFeatureProfile` 宣称 D3D12 bindless 可执行能力。 |
 | handle 安全 | `BindGroupLayoutHandle` 与 `BindGroupHandle` 是 index + generation 运行时 handle，stale handle 查询返回 `Result` 错误。 |
-| GPU Runtime v0 | `duct_gpu_runtime` 已定义 backend-neutral global/frame/transient descriptor records、固定容量 bindless slot records、index+generation+kind handle、stale-handle rejection、same-slot write token、exhaustion diagnostics 和 GPU progress retirement。 |
-| backend pool 生命周期 | RHI backend 尚未接入统一 global/transient/frame descriptor allocator，也没有 per-frame reset。 |
-| bindless backend integration | `duct_gpu_runtime` 已有 slot allocator/data model；Vulkan/D3D12 shader-visible bindless table、update-after-bind、partially-bound 与 ShaderSystem layout validation 尚未接入。 |
-| shader layout | 当前运行时 Vulkan 路径加载已提交 `.spv`，bind group layout 由调用方显式传入；D3D12 D1 proof 会用 DXIL reflection 验证 backend-private root signature / PSO construction，但 reflection 尚未成为 public runtime layout owner。 |
+| GPU Runtime v0 | `duct_gpu_runtime` 已定义 backend-neutral global/frame/transient descriptor records、per-scope fixed capacity/high-water diagnostics、fixed-capacity bindless slot tables、index+generation+kind handle、stale-handle rejection、same-slot write token、sampler cache 和 GPU progress retirement。 |
+| backend pool 生命周期 | GPU Runtime 已有 global/frame/transient 与 bindless table 语义；现有 RHI bind group allocation 仍走 backend explicit-set/heap 路径，尚未迁移到统一 descriptor allocator，也没有 backend per-frame pool reset。 |
+| bindless backend integration | `duct_gpu_runtime` 已有 slot allocator/data model；ShaderSystem 已定义命名 layout role/numbering validator；Vulkan/D3D12 已有 bindless-required feature/tier gate。实际 shader-visible bindless descriptor table allocation/update/binding 还未接入 product draw path。 |
+| shader layout | 当前运行时 Vulkan 路径加载已提交 `.spv`，bind group layout 由调用方显式传入；D3D12 D1 proof 会用 DXIL reflection 验证 backend-private root signature / PSO construction。ShaderSystem 已提供 `GlobalFrame`/`SamplerHeap`/`EditorOverlay` conventionally-bound role 与 `Bindless*` table role 的编号契约；reflection 尚未成为所有 public runtime layout 的唯一 owner。 |
 
 ---
 
@@ -68,7 +68,7 @@ root-signature/PSO proof 使用 throwaway heap，并验证 bounded budget、stal
 - **Global pool**：不可按帧 reset；用于 bindless table、长期材质 set、系统常驻 set。
 - **Frame pool**：每个 frame slot 一组；只服务 dynamic UBO、per-pass/per-frame 临时 set。
 - **Transient pool**：只在一次 command recording scope 内有效；必须在 frame retirement 后统一回收。
-- **Exhaustion policy**：descriptor pool 耗尽必须返回 `Result` 错误或触发有上限的 growable-pool 创建；禁止静默扩大固定池并掩盖预算问题。
+- **Exhaustion policy**：固定 global/frame/transient pool 与 bindless table 耗尽必须返回包含 scope/table/type/capacity/high-water 的 `Result` 错误。Growable strategy 只能在显式 safe-point rebuild/migration、generation bump 与诊断齐备时使用；禁止静默扩大固定池并掩盖预算问题。
 
 #### 2.1 ImGui backend descriptor 预算 (E1)
 

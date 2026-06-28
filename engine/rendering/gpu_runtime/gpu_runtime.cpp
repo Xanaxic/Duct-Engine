@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 
+#include <algorithm>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -25,6 +26,11 @@ enum class BindlessRecordState : std::uint8_t {
     Retired,
 };
 
+enum class SamplerCacheRecordState : std::uint8_t {
+    Live,
+    Retired,
+};
+
 [[nodiscard]] auto MakeInvalidData(std::string message) -> Result<void> {
     return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
 }
@@ -35,6 +41,153 @@ enum class BindlessRecordState : std::uint8_t {
 
 [[nodiscard]] auto IsPowerOfTwo(std::uint64_t value) noexcept -> bool {
     return value != 0 && (value & (value - 1U)) == 0;
+}
+
+[[nodiscard]] auto DescriptorScopeName(DescriptorScope scope) noexcept -> const char* {
+    switch (scope) {
+    case DescriptorScope::Global:
+        return "Global";
+    case DescriptorScope::Frame:
+        return "Frame";
+    case DescriptorScope::Transient:
+        return "Transient";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] auto DescriptorKindName(DescriptorKind kind) noexcept -> const char* {
+    switch (kind) {
+    case DescriptorKind::UniformBuffer:
+        return "UniformBuffer";
+    case DescriptorKind::StorageBuffer:
+        return "StorageBuffer";
+    case DescriptorKind::SampledTexture:
+        return "SampledTexture";
+    case DescriptorKind::StorageTexture:
+        return "StorageTexture";
+    case DescriptorKind::Sampler:
+        return "Sampler";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] auto BindlessKindName(BindlessResourceKind kind) noexcept -> const char* {
+    switch (kind) {
+    case BindlessResourceKind::SampledTexture:
+        return "SampledTexture";
+    case BindlessResourceKind::StorageTexture:
+        return "StorageTexture";
+    case BindlessResourceKind::Buffer:
+        return "Buffer";
+    case BindlessResourceKind::Sampler:
+        return "Sampler";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] auto BindlessTableName(BindlessResourceKind kind) noexcept -> const char* {
+    switch (kind) {
+    case BindlessResourceKind::SampledTexture:
+        return "BindlessSampledTextures";
+    case BindlessResourceKind::StorageTexture:
+        return "BindlessStorageTextures";
+    case BindlessResourceKind::Buffer:
+        return "BindlessBuffers";
+    case BindlessResourceKind::Sampler:
+        return "BindlessSamplers";
+    }
+    return "BindlessUnknown";
+}
+
+[[nodiscard]] auto DescriptorCapacityFor(const DescriptorPoolCapacities& capacities,
+                                         DescriptorScope scope) noexcept -> std::uint32_t {
+    switch (scope) {
+    case DescriptorScope::Global:
+        return capacities.global;
+    case DescriptorScope::Frame:
+        return capacities.frame;
+    case DescriptorScope::Transient:
+        return capacities.transient;
+    }
+    return 0;
+}
+
+[[nodiscard]] auto DescriptorHighWaterFor(const DescriptorPoolCapacities& highWater,
+                                          DescriptorScope scope) noexcept -> std::uint32_t {
+    return DescriptorCapacityFor(highWater, scope);
+}
+
+void SetDescriptorHighWater(DescriptorPoolCapacities& highWater, DescriptorScope scope,
+                            std::uint32_t value) noexcept {
+    switch (scope) {
+    case DescriptorScope::Global:
+        highWater.global = (std::max)(highWater.global, value);
+        break;
+    case DescriptorScope::Frame:
+        highWater.frame = (std::max)(highWater.frame, value);
+        break;
+    case DescriptorScope::Transient:
+        highWater.transient = (std::max)(highWater.transient, value);
+        break;
+    }
+}
+
+[[nodiscard]] auto BindlessCapacityFor(const BindlessTableCapacities& capacities,
+                                       BindlessResourceKind kind) noexcept -> std::uint32_t {
+    switch (kind) {
+    case BindlessResourceKind::SampledTexture:
+        return capacities.sampledTextures;
+    case BindlessResourceKind::StorageTexture:
+        return capacities.storageTextures;
+    case BindlessResourceKind::Buffer:
+        return capacities.buffers;
+    case BindlessResourceKind::Sampler:
+        return capacities.samplers;
+    }
+    return 0;
+}
+
+void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessResourceKind kind,
+                          std::uint32_t value) noexcept {
+    switch (kind) {
+    case BindlessResourceKind::SampledTexture:
+        highWater.sampledTextures = (std::max)(highWater.sampledTextures, value);
+        break;
+    case BindlessResourceKind::StorageTexture:
+        highWater.storageTextures = (std::max)(highWater.storageTextures, value);
+        break;
+    case BindlessResourceKind::Buffer:
+        highWater.buffers = (std::max)(highWater.buffers, value);
+        break;
+    case BindlessResourceKind::Sampler:
+        highWater.samplers = (std::max)(highWater.samplers, value);
+        break;
+    }
+}
+
+[[nodiscard]] auto DescriptorExhaustedMessage(DescriptorScope scope, DescriptorKind kind,
+                                              std::uint32_t capacity, std::uint32_t highWater)
+    -> std::string {
+    return std::string("GpuRuntime descriptor pool exhausted: scope=") +
+           DescriptorScopeName(scope) + ", type=" + DescriptorKindName(kind) +
+           ", capacity=" + std::to_string(capacity) + ", highWater=" + std::to_string(highWater);
+}
+
+[[nodiscard]] auto BindlessExhaustedMessage(BindlessResourceKind kind, std::uint32_t capacity,
+                                            std::uint32_t highWater) -> std::string {
+    return std::string("GpuRuntime bindless table exhausted: table=") + BindlessTableName(kind) +
+           ", type=" + BindlessKindName(kind) + ", capacity=" + std::to_string(capacity) +
+           ", highWater=" + std::to_string(highWater);
+}
+
+[[nodiscard]] auto SamplerDescEqual(const rhi::SamplerDesc& lhs,
+                                    const rhi::SamplerDesc& rhs) noexcept -> bool {
+    return lhs.minFilter == rhs.minFilter && lhs.magFilter == rhs.magFilter &&
+           lhs.mipFilter == rhs.mipFilter && lhs.addressU == rhs.addressU &&
+           lhs.addressV == rhs.addressV && lhs.addressW == rhs.addressW &&
+           lhs.mipLodBias == rhs.mipLodBias && lhs.minLod == rhs.minLod &&
+           lhs.maxLod == rhs.maxLod && lhs.maxAnisotropy == rhs.maxAnisotropy &&
+           lhs.compareOp == rhs.compareOp && lhs.enableCompare == rhs.enableCompare;
 }
 
 } // namespace
@@ -61,6 +214,14 @@ struct GpuRuntime::State {
         const char* debugName = nullptr;
     };
 
+    struct SamplerCacheRecord {
+        rhi::SamplerDesc desc{};
+        rhi::SamplerHandle handle{};
+        SamplerCacheRecordState state = SamplerCacheRecordState::Live;
+        std::uint32_t refCount = 0;
+        rhi::GpuRetirementToken retireToken{};
+    };
+
     struct UploadRecord {
         GpuUploadTicket ticket{};
         UploadPath path = UploadPath::StagingCopy;
@@ -80,14 +241,17 @@ struct GpuRuntime::State {
 
     rhi::RHIDevice* device = nullptr;
     const char* debugName = nullptr;
-    std::uint32_t descriptorCapacity = 0;
-    std::uint32_t bindlessCapacity = 0;
+    DescriptorPoolCapacities descriptorCapacities{};
+    DescriptorPoolCapacities descriptorHighWaterMarks{};
+    BindlessTableCapacities bindlessCapacities{};
+    BindlessTableCapacities bindlessHighWaterMarks{};
     GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
 
     mutable std::mutex mutex;
     std::vector<AllocationRecord> allocations;
     std::vector<DescriptorRecord> descriptors;
     std::vector<BindlessRecord> bindlessSlots;
+    std::vector<SamplerCacheRecord> samplers;
     std::vector<UploadRecord> uploads;
     std::vector<ReadbackRecord> readbacks;
 };
@@ -95,8 +259,8 @@ struct GpuRuntime::State {
 GpuRuntime::GpuRuntime(const GpuRuntimeCreateDesc& desc) : state_(std::make_shared<State>()) {
     state_->device = desc.device;
     state_->debugName = desc.debugName;
-    state_->descriptorCapacity = desc.descriptorCapacity;
-    state_->bindlessCapacity = desc.bindlessCapacity;
+    state_->descriptorCapacities = desc.descriptorPools;
+    state_->bindlessCapacities = desc.bindlessTables;
     state_->pressureLevel = desc.deterministicPressureLevel;
 }
 
@@ -105,13 +269,15 @@ auto GpuRuntime::Create(const GpuRuntimeCreateDesc& desc) -> Result<GpuRuntime> 
         return Result<GpuRuntime>::Err(ErrorCode::InvalidData,
                                        "GpuRuntimeCreateDesc: device must not be null");
     }
-    if (desc.descriptorCapacity == 0) {
-        return Result<GpuRuntime>::Err(ErrorCode::InvalidData,
-                                       "GpuRuntimeCreateDesc: descriptor capacity must be > 0");
+    if (desc.descriptorPools.global == 0 || desc.descriptorPools.frame == 0 ||
+        desc.descriptorPools.transient == 0) {
+        return Result<GpuRuntime>::Err(
+            ErrorCode::InvalidData, "GpuRuntimeCreateDesc: descriptor pool capacities must be > 0");
     }
-    if (desc.bindlessCapacity == 0) {
-        return Result<GpuRuntime>::Err(ErrorCode::InvalidData,
-                                       "GpuRuntimeCreateDesc: bindless capacity must be > 0");
+    if (desc.bindlessTables.sampledTextures == 0 || desc.bindlessTables.storageTextures == 0 ||
+        desc.bindlessTables.buffers == 0 || desc.bindlessTables.samplers == 0) {
+        return Result<GpuRuntime>::Err(
+            ErrorCode::InvalidData, "GpuRuntimeCreateDesc: bindless table capacities must be > 0");
     }
     return Result<GpuRuntime>::Ok(GpuRuntime(desc));
 }
@@ -182,6 +348,21 @@ auto GpuRuntime::ReleaseAllocation(GpuAllocationHandle handle) -> Result<void> {
 auto GpuRuntime::AllocateDescriptor(const DescriptorSlotDesc& desc)
     -> Result<DescriptorAllocation> {
     std::lock_guard lock(state_->mutex);
+    std::uint32_t activeInScope = 0;
+    for (const auto& record : state_->descriptors) {
+        if (record.state != DescriptorRecordState::Free && record.allocation.scope == desc.scope) {
+            ++activeInScope;
+        }
+    }
+    const std::uint32_t capacity = DescriptorCapacityFor(state_->descriptorCapacities, desc.scope);
+    if (activeInScope >= capacity) {
+        return Result<DescriptorAllocation>::Err(
+            ErrorCode::DescriptorPoolExhausted,
+            DescriptorExhaustedMessage(
+                desc.scope, desc.kind, capacity,
+                DescriptorHighWaterFor(state_->descriptorHighWaterMarks, desc.scope)));
+    }
+
     for (auto& record : state_->descriptors) {
         if (record.state == DescriptorRecordState::Free) {
             record.allocation.scope = desc.scope;
@@ -189,14 +370,9 @@ auto GpuRuntime::AllocateDescriptor(const DescriptorSlotDesc& desc)
             record.state = DescriptorRecordState::Allocated;
             record.debugName = desc.debugName;
             record.retireToken = {};
+            SetDescriptorHighWater(state_->descriptorHighWaterMarks, desc.scope, activeInScope + 1);
             return Result<DescriptorAllocation>::Ok(record.allocation);
         }
-    }
-
-    if (state_->descriptors.size() >= state_->descriptorCapacity) {
-        return Result<DescriptorAllocation>::Err(
-            ErrorCode::DescriptorPoolExhausted,
-            "GpuRuntime descriptor pool exhausted: fixed capacity reached");
     }
 
     const auto index = static_cast<std::uint32_t>(state_->descriptors.size());
@@ -210,6 +386,7 @@ auto GpuRuntime::AllocateDescriptor(const DescriptorSlotDesc& desc)
     record.state = DescriptorRecordState::Allocated;
     record.debugName = desc.debugName;
     state_->descriptors.push_back(record);
+    SetDescriptorHighWater(state_->descriptorHighWaterMarks, desc.scope, activeInScope + 1);
     return Result<DescriptorAllocation>::Ok(record.allocation);
 }
 
@@ -280,20 +457,30 @@ auto GpuRuntime::RetireDescriptor(DescriptorAllocation allocation, rhi::GpuRetir
 
 auto GpuRuntime::AllocateBindlessSlot(const BindlessSlotDesc& desc) -> Result<BindlessSlotHandle> {
     std::lock_guard lock(state_->mutex);
+    std::uint32_t activeInTable = 0;
+    for (const auto& record : state_->bindlessSlots) {
+        if (record.state != BindlessRecordState::Free && record.handle.kind == desc.kind) {
+            ++activeInTable;
+        }
+    }
+    const std::uint32_t capacity = BindlessCapacityFor(state_->bindlessCapacities, desc.kind);
+    if (activeInTable >= capacity) {
+        return Result<BindlessSlotHandle>::Err(
+            ErrorCode::DescriptorPoolExhausted,
+            BindlessExhaustedMessage(
+                desc.kind, capacity,
+                BindlessCapacityFor(state_->bindlessHighWaterMarks, desc.kind)));
+    }
+
     for (auto& record : state_->bindlessSlots) {
         if (record.state == BindlessRecordState::Free) {
             record.handle.kind = desc.kind;
             record.state = BindlessRecordState::Allocated;
             record.debugName = desc.debugName;
             record.retireToken = {};
+            SetBindlessHighWater(state_->bindlessHighWaterMarks, desc.kind, activeInTable + 1);
             return Result<BindlessSlotHandle>::Ok(record.handle);
         }
-    }
-
-    if (state_->bindlessSlots.size() >= state_->bindlessCapacity) {
-        return Result<BindlessSlotHandle>::Err(
-            ErrorCode::DescriptorPoolExhausted,
-            "GpuRuntime bindless table exhausted: fixed capacity reached");
     }
 
     const auto index = static_cast<std::uint32_t>(state_->bindlessSlots.size());
@@ -306,6 +493,7 @@ auto GpuRuntime::AllocateBindlessSlot(const BindlessSlotDesc& desc) -> Result<Bi
     record.state = BindlessRecordState::Allocated;
     record.debugName = desc.debugName;
     state_->bindlessSlots.push_back(record);
+    SetBindlessHighWater(state_->bindlessHighWaterMarks, desc.kind, activeInTable + 1);
     return Result<BindlessSlotHandle>::Ok(record.handle);
 }
 
@@ -340,6 +528,55 @@ auto GpuRuntime::FreeBindlessSlot(BindlessSlotHandle handle, rhi::GpuRetirementT
     }
     record.state = BindlessRecordState::Retired;
     record.retireToken = token;
+    return Result<void>::Ok();
+}
+
+auto GpuRuntime::AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::SamplerHandle> {
+    std::lock_guard lock(state_->mutex);
+    for (auto& record : state_->samplers) {
+        if (SamplerDescEqual(record.desc, desc)) {
+            record.state = SamplerCacheRecordState::Live;
+            record.retireToken = {};
+            ++record.refCount;
+            return Result<rhi::SamplerHandle>::Ok(record.handle);
+        }
+    }
+
+    auto createResult = state_->device->CreateSampler(desc);
+    if (createResult.IsErr()) {
+        return Result<rhi::SamplerHandle>::Err(createResult.GetError(),
+                                               std::string(createResult.GetMessage()));
+    }
+    State::SamplerCacheRecord record;
+    record.desc = desc;
+    record.handle = createResult.Unwrap();
+    record.refCount = 1;
+    state_->samplers.push_back(record);
+    return Result<rhi::SamplerHandle>::Ok(record.handle);
+}
+
+auto GpuRuntime::ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    if (!token.IsValid()) {
+        return MakeInvalidData("SamplerCache: retirement token must be valid");
+    }
+
+    std::lock_guard lock(state_->mutex);
+    auto recordIt = std::find_if(
+        state_->samplers.begin(), state_->samplers.end(),
+        [handle](const State::SamplerCacheRecord& record) { return record.handle == handle; });
+    if (recordIt == state_->samplers.end()) {
+        return MakeInvalidData("SamplerCache: stale or invalid sampler handle");
+    }
+    if (recordIt->refCount == 0) {
+        return MakeInvalidData("SamplerCache: sampler release already retired");
+    }
+
+    --recordIt->refCount;
+    if (recordIt->refCount == 0) {
+        recordIt->state = SamplerCacheRecordState::Retired;
+        recordIt->retireToken = token;
+    }
     return Result<void>::Ok();
 }
 
@@ -526,6 +763,17 @@ void GpuRuntime::CollectRetired() {
         }
     }
 
+    auto samplerIt = state_->samplers.begin();
+    while (samplerIt != state_->samplers.end()) {
+        if (samplerIt->state == SamplerCacheRecordState::Retired && samplerIt->refCount == 0 &&
+            state_->device->IsGpuProgressRetired(samplerIt->retireToken.progress)) {
+            state_->device->DestroySampler(samplerIt->handle);
+            samplerIt = state_->samplers.erase(samplerIt);
+        } else {
+            ++samplerIt;
+        }
+    }
+
     for (auto& record : state_->uploads) {
         if (record.state == GpuTicketState::Submitted ||
             record.state == GpuTicketState::WaitingForGpu) {
@@ -552,8 +800,10 @@ void GpuRuntime::CollectRetired() {
 auto GpuRuntime::CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot {
     std::lock_guard lock(state_->mutex);
     GpuRuntimeLedgerSnapshot snapshot;
-    snapshot.descriptorCapacity = state_->descriptorCapacity;
-    snapshot.bindlessCapacity = state_->bindlessCapacity;
+    snapshot.descriptorCapacities = state_->descriptorCapacities;
+    snapshot.descriptorHighWaterMarks = state_->descriptorHighWaterMarks;
+    snapshot.bindlessCapacities = state_->bindlessCapacities;
+    snapshot.bindlessHighWaterMarks = state_->bindlessHighWaterMarks;
     snapshot.pressureLevel = state_->pressureLevel;
 
     for (const auto& record : state_->allocations) {

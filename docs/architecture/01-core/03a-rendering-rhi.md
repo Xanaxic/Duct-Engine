@@ -162,11 +162,14 @@ standards:
       `groupIndex` 对应的 pipeline layout slot 与 bind group layout 相同。
     - Vulkan backend 使用 device-owned bounded growable explicit-set pools。每个 pool 保持小规模默认预算，
       pool 耗尽时在 `maxPools` 上限内创建下一池；达到上限后返回包含预算的 `DescriptorPoolExhausted`
-      诊断。当前仍没有 global/frame/transient pool 分层。
+      诊断。Vulkan device creation 会查询 descriptor-indexing features/properties，满足 RF-10.5
+      bindless baseline 时才启用对应 Vulkan 1.2 features 并声明 `supportsBindless`。当前 RHI bind
+      group 路径仍没有接入统一 global/frame/transient allocator。
     - D3D12 backend 已有 D1 minimal bounded descriptor storage：一个 shader-visible
       CBV/SRV/UAV heap + 一个 shader-visible SAMPLER heap，固定预算、free-list、generation 和
-      non-zero fence retirement，耗尽返回 `DescriptorPoolExhausted`。`UniformBuffer` 映射为 CBV table；
-      `CombinedImageSampler` 拆成 SRV table + sampler table；root signature / PSO proof 会用
+      non-zero fence retirement，耗尽返回包含 heap type/capacity/high-water 的
+      `DescriptorPoolExhausted`。Resource Binding Tier 3 是 bindless material/scene table 的显式 gate。
+      `UniformBuffer` 映射为 CBV table；`CombinedImageSampler` 拆成 SRV table + sampler table；root signature / PSO proof 会用
       DXIL reflection 校验 register/space/stage visibility 与 `BindGroupLayoutDesc` 一致；
       layout/table 的 stage mask 必须完整覆盖 shader resource 的 stage mask。
 - **计划目标**：

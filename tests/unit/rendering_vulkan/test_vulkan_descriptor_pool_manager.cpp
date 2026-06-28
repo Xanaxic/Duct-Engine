@@ -13,6 +13,10 @@ namespace {
 using duct::ErrorCode;
 using duct::rhi::vulkan::FormatDescriptorPoolBudget;
 using duct::rhi::vulkan::ValidateDescriptorPoolBudget;
+using duct::rhi::vulkan::ValidateVulkanBindlessBaseline;
+using duct::rhi::vulkan::VulkanBindlessFeatureSupport;
+using duct::rhi::vulkan::VulkanBindlessRequirement;
+using duct::rhi::vulkan::VulkanBindlessTableKind;
 using duct::rhi::vulkan::VulkanDescriptorPoolBudget;
 using duct::rhi::vulkan::VulkanDescriptorPoolCallbacks;
 using duct::rhi::vulkan::VulkanDescriptorPoolManager;
@@ -56,8 +60,9 @@ auto FakeCreatePool(void* context, VkDevice device, const VkDescriptorPoolCreate
     return VK_SUCCESS;
 }
 
-auto FakeAllocateSet(void* context, VkDevice device, const VkDescriptorSetAllocateInfo& allocateInfo,
-                     VkDescriptorSet* set) -> VkResult {
+auto FakeAllocateSet(void* context, VkDevice device,
+                     const VkDescriptorSetAllocateInfo& allocateInfo, VkDescriptorSet* set)
+    -> VkResult {
     auto& state = *static_cast<FakePoolState*>(context);
     EXPECT_EQ(device, kFakeDevice);
     EXPECT_EQ(allocateInfo.descriptorSetCount, 1U);
@@ -117,8 +122,7 @@ auto MakeCallbacks(FakePoolState& state) -> VulkanDescriptorPoolCallbacks {
     return callbacks;
 }
 
-auto MakeBudget(std::uint32_t maxPools, std::uint32_t setsPerPool)
-    -> VulkanDescriptorPoolBudget {
+auto MakeBudget(std::uint32_t maxPools, std::uint32_t setsPerPool) -> VulkanDescriptorPoolBudget {
     VulkanDescriptorPoolBudget budget{};
     budget.maxPools = maxPools;
     budget.setsPerPool = setsPerPool;
@@ -146,9 +150,8 @@ TEST(VulkanDescriptorPoolManager, RejectsZeroMaxPools) {
 }
 
 TEST(VulkanDescriptorPoolManager, RejectsZeroPerPoolDescriptorCounts) {
-    std::array<VulkanDescriptorPoolBudget, 3> budgets{VulkanDescriptorPoolBudget{},
-                                                      VulkanDescriptorPoolBudget{},
-                                                      VulkanDescriptorPoolBudget{}};
+    std::array<VulkanDescriptorPoolBudget, 3> budgets{
+        VulkanDescriptorPoolBudget{}, VulkanDescriptorPoolBudget{}, VulkanDescriptorPoolBudget{}};
     budgets[0].setsPerPool = 0;
     budgets[1].uniformBuffersPerPool = 0;
     budgets[2].combinedImageSamplersPerPool = 0;
@@ -240,6 +243,35 @@ TEST(VulkanDescriptorPoolManager, FreesDescriptorSetBackToOwningPool) {
 
     ASSERT_EQ(state.freedPools.size(), 1U);
     EXPECT_EQ(state.freedPools[0], MakePoolHandle(1));
+}
+
+TEST(VulkanDescriptorPoolManager, BindlessBaselineRequiresDescriptorIndexingFeatures) {
+    VulkanBindlessFeatureSupport support;
+    support.descriptorIndexingFeatureSet = true;
+    support.runtimeDescriptorArray = true;
+    support.descriptorBindingPartiallyBound = true;
+    support.descriptorBindingSampledImageUpdateAfterBind = false;
+    support.descriptorBindingVariableDescriptorCount = true;
+    support.descriptorBindingUpdateUnusedWhilePending = true;
+    support.shaderSampledImageArrayNonUniformIndexing = true;
+    support.maxUpdateAfterBindSampledImages = 32;
+
+    const VulkanBindlessRequirement requirement{
+        .tableRole = "BindlessSampledTextures",
+        .tableKind = VulkanBindlessTableKind::SampledImage,
+        .capacity = 64,
+    };
+
+    const auto result = ValidateVulkanBindlessBaseline(support, requirement);
+
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    const std::string message{result.GetMessage()};
+    EXPECT_NE(message.find("BindlessSampledTextures"), std::string::npos);
+    EXPECT_NE(message.find("SampledImage"), std::string::npos);
+    EXPECT_NE(message.find("descriptorBindingSampledImageUpdateAfterBind"), std::string::npos);
+    EXPECT_NE(message.find("capacity=64"), std::string::npos);
+    EXPECT_NE(message.find("maxUpdateAfterBindDescriptors=32"), std::string::npos);
 }
 
 } // namespace

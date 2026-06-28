@@ -173,6 +173,71 @@ TEST(ShaderReflection, RejectsPipelineLayoutMismatch) {
               std::string::npos);
 }
 
+TEST(ShaderReflection, ValidatesNamedBindlessLayoutRolesAndNumbering) {
+    PipelineLayoutDescriptor layout;
+    layout.groups.push_back(PipelineLayoutGroup{
+        .group = BindingGroupId{"GlobalFrame"},
+        .resources = {ShaderResourceBinding{
+            .group = BindingGroupId{"GlobalFrame"},
+            .name = "PerFrame",
+            .slot = 0,
+            .type = rhi::BindingType::UniformBuffer,
+            .stages = rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        }},
+    });
+    layout.groups.push_back(PipelineLayoutGroup{
+        .group = BindingGroupId{"BindlessSampledTextures"},
+        .resources = {ShaderResourceBinding{
+            .group = BindingGroupId{"BindlessSampledTextures"},
+            .name = "MaterialTextures",
+            .slot = 0,
+            .type = rhi::BindingType::CombinedImageSampler,
+            .stages = rhi::ShaderStageMask::Fragment,
+            .count = 4096,
+        }},
+    });
+
+    auto report = ValidatePipelineLayoutRoles(layout);
+    EXPECT_TRUE(report.compatible) << report.diagnostics.front();
+
+    auto globalNumbering =
+        ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole::GlobalFrame);
+    ASSERT_TRUE(globalNumbering.IsOk()) << globalNumbering.GetMessage();
+    EXPECT_EQ(globalNumbering.Unwrap().vulkanSet, 0u);
+    EXPECT_EQ(globalNumbering.Unwrap().d3d12RegisterSpace, 0u);
+    EXPECT_TRUE(globalNumbering.Unwrap().conventionallyBound);
+
+    auto bindlessNumbering =
+        ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole::BindlessSampledTextures);
+    ASSERT_TRUE(bindlessNumbering.IsOk()) << bindlessNumbering.GetMessage();
+    EXPECT_EQ(bindlessNumbering.Unwrap().vulkanSet, 4u);
+    EXPECT_EQ(bindlessNumbering.Unwrap().d3d12RegisterSpace, 4u);
+    EXPECT_TRUE(bindlessNumbering.Unwrap().bindlessTable);
+}
+
+TEST(ShaderReflection, RejectsMaterialSceneConventionalFallbackRoles) {
+    PipelineLayoutDescriptor layout;
+    layout.groups.push_back(PipelineLayoutGroup{
+        .group = BindingGroupId{"Material"},
+        .resources = {ShaderResourceBinding{
+            .group = BindingGroupId{"Material"},
+            .name = "Albedo",
+            .slot = 1,
+            .type = rhi::BindingType::CombinedImageSampler,
+            .stages = rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        }},
+    });
+
+    auto report = ValidatePipelineLayoutRoles(layout);
+
+    EXPECT_FALSE(report.compatible);
+    ASSERT_FALSE(report.diagnostics.empty());
+    EXPECT_NE(report.diagnostics.front().find("material/scene"), std::string::npos);
+    EXPECT_NE(report.diagnostics.front().find("bindless"), std::string::npos);
+}
+
 TEST(RayTracingShaderSchema, ValidatesStageAndUnsupportedBackendDiagnostics) {
     RayTracingPipelineDescriptor desc;
     desc.pipelineName = "rt_probe";

@@ -26,8 +26,7 @@ auto DefaultAllocateSet(void*, VkDevice device, const VkDescriptorSetAllocateInf
     return vkAllocateDescriptorSets(device, &allocateInfo, set);
 }
 
-auto DefaultFreeSet(void*, VkDevice device, VkDescriptorPool pool,
-                    std::uint32_t descriptorSetCount,
+auto DefaultFreeSet(void*, VkDevice device, VkDescriptorPool pool, std::uint32_t descriptorSetCount,
                     const VkDescriptorSet* sets) -> VkResult {
     return vkFreeDescriptorSets(device, pool, descriptorSetCount, sets);
 }
@@ -36,8 +35,8 @@ void DefaultDestroyPool(void*, VkDevice device, VkDescriptorPool pool) {
     vkDestroyDescriptorPool(device, pool, nullptr);
 }
 
-[[nodiscard]] auto ValidateDescriptorPoolCallbacks(
-    const VulkanDescriptorPoolCallbacks& callbacks) -> Result<void> {
+[[nodiscard]] auto ValidateDescriptorPoolCallbacks(const VulkanDescriptorPoolCallbacks& callbacks)
+    -> Result<void> {
     if (!callbacks.createPool || !callbacks.allocateSet || !callbacks.freeSet ||
         !callbacks.destroyPool) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -89,12 +88,125 @@ auto FormatDescriptorPoolBudget(const VulkanDescriptorPoolBudget& budget,
     return "pools=" + std::to_string(livePoolCount) + "/" + std::to_string(budget.maxPools) +
            ", setsPerPool=" + std::to_string(budget.setsPerPool) +
            ", uniformBuffersPerPool=" + std::to_string(budget.uniformBuffersPerPool) +
-           ", combinedImageSamplersPerPool=" +
-           std::to_string(budget.combinedImageSamplersPerPool);
+           ", combinedImageSamplersPerPool=" + std::to_string(budget.combinedImageSamplersPerPool);
 }
 
-VulkanDescriptorPoolManager::VulkanDescriptorPoolManager(
-    VkDevice device, VulkanDescriptorPoolBudget budget, VulkanDescriptorPoolCallbacks callbacks)
+auto VulkanBindlessTableKindName(VulkanBindlessTableKind kind) noexcept -> const char* {
+    switch (kind) {
+    case VulkanBindlessTableKind::SampledImage:
+        return "SampledImage";
+    case VulkanBindlessTableKind::StorageImage:
+        return "StorageImage";
+    case VulkanBindlessTableKind::StorageBuffer:
+        return "StorageBuffer";
+    case VulkanBindlessTableKind::Sampler:
+        return "Sampler";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] auto MaxDescriptorsFor(const VulkanBindlessFeatureSupport& support,
+                                     VulkanBindlessTableKind kind) noexcept -> std::uint32_t {
+    switch (kind) {
+    case VulkanBindlessTableKind::SampledImage:
+        return support.maxUpdateAfterBindSampledImages;
+    case VulkanBindlessTableKind::StorageImage:
+        return support.maxUpdateAfterBindStorageImages;
+    case VulkanBindlessTableKind::StorageBuffer:
+        return support.maxUpdateAfterBindStorageBuffers;
+    case VulkanBindlessTableKind::Sampler:
+        return support.maxUpdateAfterBindSamplers;
+    }
+    return 0;
+}
+
+void AppendTableSpecificMissing(const VulkanBindlessFeatureSupport& support,
+                                VulkanBindlessTableKind kind, std::vector<std::string>& missing) {
+    switch (kind) {
+    case VulkanBindlessTableKind::SampledImage:
+        if (!support.descriptorBindingSampledImageUpdateAfterBind) {
+            missing.push_back("descriptorBindingSampledImageUpdateAfterBind");
+        }
+        if (!support.shaderSampledImageArrayNonUniformIndexing) {
+            missing.push_back("shaderSampledImageArrayNonUniformIndexing");
+        }
+        break;
+    case VulkanBindlessTableKind::StorageImage:
+        if (!support.descriptorBindingStorageImageUpdateAfterBind) {
+            missing.push_back("descriptorBindingStorageImageUpdateAfterBind");
+        }
+        if (!support.shaderStorageImageArrayNonUniformIndexing) {
+            missing.push_back("shaderStorageImageArrayNonUniformIndexing");
+        }
+        break;
+    case VulkanBindlessTableKind::StorageBuffer:
+        if (!support.descriptorBindingStorageBufferUpdateAfterBind) {
+            missing.push_back("descriptorBindingStorageBufferUpdateAfterBind");
+        }
+        if (!support.shaderStorageBufferArrayNonUniformIndexing) {
+            missing.push_back("shaderStorageBufferArrayNonUniformIndexing");
+        }
+        break;
+    case VulkanBindlessTableKind::Sampler:
+        if (!support.descriptorBindingSampledImageUpdateAfterBind) {
+            missing.push_back("descriptorBindingSampledImageUpdateAfterBind");
+        }
+        break;
+    }
+}
+
+auto ValidateVulkanBindlessBaseline(const VulkanBindlessFeatureSupport& support,
+                                    const VulkanBindlessRequirement& requirement) -> Result<void> {
+    std::vector<std::string> missing;
+    if (!support.descriptorIndexingFeatureSet) {
+        missing.push_back("descriptorIndexingFeatureSet");
+    }
+    if (!support.runtimeDescriptorArray) {
+        missing.push_back("runtimeDescriptorArray");
+    }
+    if (!support.descriptorBindingPartiallyBound) {
+        missing.push_back("descriptorBindingPartiallyBound");
+    }
+    if (!support.descriptorBindingUpdateUnusedWhilePending) {
+        missing.push_back("descriptorBindingUpdateUnusedWhilePending");
+    }
+    if (!support.descriptorBindingVariableDescriptorCount) {
+        missing.push_back("descriptorBindingVariableDescriptorCount");
+    }
+    AppendTableSpecificMissing(support, requirement.tableKind, missing);
+
+    const std::uint32_t maxDescriptors = MaxDescriptorsFor(support, requirement.tableKind);
+    if (requirement.capacity == 0) {
+        missing.push_back("capacity>0");
+    }
+    if (maxDescriptors < requirement.capacity) {
+        missing.push_back("maxUpdateAfterBindDescriptors");
+    }
+
+    if (!missing.empty()) {
+        std::string message = "Vulkan bindless baseline unavailable";
+        message += ": table=";
+        message += requirement.tableRole ? requirement.tableRole : "<unnamed>";
+        message += ", type=";
+        message += VulkanBindlessTableKindName(requirement.tableKind);
+        message += ", capacity=" + std::to_string(requirement.capacity);
+        message += ", maxUpdateAfterBindDescriptors=" + std::to_string(maxDescriptors);
+        message += ", missing=";
+        for (std::size_t i = 0; i < missing.size(); ++i) {
+            if (i != 0) {
+                message += ",";
+            }
+            message += missing[i];
+        }
+        return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+    }
+
+    return Result<void>::Ok();
+}
+
+VulkanDescriptorPoolManager::VulkanDescriptorPoolManager(VkDevice device,
+                                                         VulkanDescriptorPoolBudget budget,
+                                                         VulkanDescriptorPoolCallbacks callbacks)
     : device_(device), budget_(budget), callbacks_(callbacks) {}
 
 VulkanDescriptorPoolManager::~VulkanDescriptorPoolManager() {
@@ -103,9 +215,7 @@ VulkanDescriptorPoolManager::~VulkanDescriptorPoolManager() {
 
 VulkanDescriptorPoolManager::VulkanDescriptorPoolManager(
     VulkanDescriptorPoolManager&& other) noexcept
-    : device_(other.device_),
-      budget_(other.budget_),
-      callbacks_(other.callbacks_),
+    : device_(other.device_), budget_(other.budget_), callbacks_(other.callbacks_),
       pools_(std::move(other.pools_)) {
     other.device_ = VK_NULL_HANDLE;
     other.pools_.clear();
@@ -135,14 +245,14 @@ auto VulkanDescriptorPoolManager::Create(VkDevice device, VulkanDescriptorPoolBu
 
     auto budgetResult = ValidateDescriptorPoolBudget(budget);
     if (budgetResult.IsErr()) {
-        return Result<VulkanDescriptorPoolManager>::Err(
-            budgetResult.GetError(), std::string(budgetResult.GetMessage()));
+        return Result<VulkanDescriptorPoolManager>::Err(budgetResult.GetError(),
+                                                        std::string(budgetResult.GetMessage()));
     }
 
     auto callbackResult = ValidateDescriptorPoolCallbacks(callbacks);
     if (callbackResult.IsErr()) {
-        return Result<VulkanDescriptorPoolManager>::Err(
-            callbackResult.GetError(), std::string(callbackResult.GetMessage()));
+        return Result<VulkanDescriptorPoolManager>::Err(callbackResult.GetError(),
+                                                        std::string(callbackResult.GetMessage()));
     }
 
     return Result<VulkanDescriptorPoolManager>::Ok(
@@ -179,10 +289,9 @@ auto VulkanDescriptorPoolManager::CreatePool() -> Result<void> {
     VkDescriptorPool pool = VK_NULL_HANDLE;
     const VkResult result = callbacks_.createPool(callbacks_.context, device_, createInfo, &pool);
     if (result != VK_SUCCESS) {
-        return Result<void>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkCreateDescriptorPool", result) + " (" +
-                FormatDescriptorPoolBudget(budget_, PoolCount()) + ")");
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkCreateDescriptorPool", result) + " (" +
+                                     FormatDescriptorPoolBudget(budget_, PoolCount()) + ")");
     }
     if (pool == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::Unknown, "vkCreateDescriptorPool returned null pool");
@@ -206,8 +315,7 @@ auto VulkanDescriptorPoolManager::Allocate(VkDescriptorSetLayout layout)
     std::uint32_t nextPoolIndex = 0;
     while (true) {
         const std::uint32_t existingPoolCount = PoolCount();
-        for (std::uint32_t poolIndex = nextPoolIndex; poolIndex < existingPoolCount;
-             ++poolIndex) {
+        for (std::uint32_t poolIndex = nextPoolIndex; poolIndex < existingPoolCount; ++poolIndex) {
             VkDescriptorSetAllocateInfo allocateInfo{};
             allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
             allocateInfo.descriptorPool = pools_[poolIndex].pool;

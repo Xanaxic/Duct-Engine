@@ -22,6 +22,37 @@ struct VulkanDescriptorSetAllocation {
     std::uint32_t poolIndex = 0;
 };
 
+struct VulkanBindlessFeatureSupport {
+    bool descriptorIndexingFeatureSet = false;
+    bool runtimeDescriptorArray = false;
+    bool descriptorBindingPartiallyBound = false;
+    bool descriptorBindingSampledImageUpdateAfterBind = false;
+    bool descriptorBindingStorageBufferUpdateAfterBind = false;
+    bool descriptorBindingStorageImageUpdateAfterBind = false;
+    bool descriptorBindingVariableDescriptorCount = false;
+    bool descriptorBindingUpdateUnusedWhilePending = false;
+    bool shaderSampledImageArrayNonUniformIndexing = false;
+    bool shaderStorageBufferArrayNonUniformIndexing = false;
+    bool shaderStorageImageArrayNonUniformIndexing = false;
+    std::uint32_t maxUpdateAfterBindSampledImages = 0;
+    std::uint32_t maxUpdateAfterBindStorageImages = 0;
+    std::uint32_t maxUpdateAfterBindStorageBuffers = 0;
+    std::uint32_t maxUpdateAfterBindSamplers = 0;
+};
+
+enum class VulkanBindlessTableKind : std::uint8_t {
+    SampledImage,
+    StorageImage,
+    StorageBuffer,
+    Sampler,
+};
+
+struct VulkanBindlessRequirement {
+    const char* tableRole = nullptr;
+    VulkanBindlessTableKind tableKind = VulkanBindlessTableKind::SampledImage;
+    std::uint32_t capacity = 0;
+};
+
 // Backend-private Vulkan call seam used by unit tests to exercise pool growth without a device.
 // Runtime code uses DefaultVulkanDescriptorPoolCallbacks().
 struct VulkanDescriptorPoolCallbacks {
@@ -33,8 +64,7 @@ struct VulkanDescriptorPoolCallbacks {
                             const VkDescriptorSetAllocateInfo& allocateInfo,
                             VkDescriptorSet* set) = nullptr;
     VkResult (*freeSet)(void* context, VkDevice device, VkDescriptorPool pool,
-                        std::uint32_t descriptorSetCount,
-                        const VkDescriptorSet* sets) = nullptr;
+                        std::uint32_t descriptorSetCount, const VkDescriptorSet* sets) = nullptr;
     void (*destroyPool)(void* context, VkDevice device, VkDescriptorPool pool) = nullptr;
 };
 
@@ -43,6 +73,11 @@ struct VulkanDescriptorPoolCallbacks {
     -> Result<void>;
 [[nodiscard]] auto FormatDescriptorPoolBudget(const VulkanDescriptorPoolBudget& budget,
                                               std::uint32_t livePoolCount) -> std::string;
+[[nodiscard]] auto VulkanBindlessTableKindName(VulkanBindlessTableKind kind) noexcept -> const
+    char*;
+[[nodiscard]] auto ValidateVulkanBindlessBaseline(const VulkanBindlessFeatureSupport& support,
+                                                  const VulkanBindlessRequirement& requirement)
+    -> Result<void>;
 
 class VulkanDescriptorPoolManager {
   public:
@@ -52,12 +87,11 @@ class VulkanDescriptorPoolManager {
     VulkanDescriptorPoolManager(const VulkanDescriptorPoolManager&) = delete;
     auto operator=(const VulkanDescriptorPoolManager&) -> VulkanDescriptorPoolManager& = delete;
     VulkanDescriptorPoolManager(VulkanDescriptorPoolManager&& other) noexcept;
-    auto operator=(VulkanDescriptorPoolManager&& other) noexcept
-        -> VulkanDescriptorPoolManager&;
+    auto operator=(VulkanDescriptorPoolManager&& other) noexcept -> VulkanDescriptorPoolManager&;
 
-    static auto Create(VkDevice device, VulkanDescriptorPoolBudget budget = {},
-                       VulkanDescriptorPoolCallbacks callbacks =
-                           DefaultVulkanDescriptorPoolCallbacks())
+    static auto
+    Create(VkDevice device, VulkanDescriptorPoolBudget budget = {},
+           VulkanDescriptorPoolCallbacks callbacks = DefaultVulkanDescriptorPoolCallbacks())
         -> Result<VulkanDescriptorPoolManager>;
 
     void Destroy() noexcept;

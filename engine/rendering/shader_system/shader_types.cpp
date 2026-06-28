@@ -14,6 +14,41 @@ namespace {
     return stage == expected;
 }
 
+[[nodiscard]] auto RoleName(PipelineLayoutGroupRole role) noexcept -> const char* {
+    switch (role) {
+    case PipelineLayoutGroupRole::GlobalFrame:
+        return "GlobalFrame";
+    case PipelineLayoutGroupRole::SamplerHeap:
+        return "SamplerHeap";
+    case PipelineLayoutGroupRole::EditorOverlay:
+        return "EditorOverlay";
+    case PipelineLayoutGroupRole::Material:
+        return "Material";
+    case PipelineLayoutGroupRole::Scene:
+        return "Scene";
+    case PipelineLayoutGroupRole::BindlessSampledTextures:
+        return "BindlessSampledTextures";
+    case PipelineLayoutGroupRole::BindlessStorageTextures:
+        return "BindlessStorageTextures";
+    case PipelineLayoutGroupRole::BindlessBuffers:
+        return "BindlessBuffers";
+    case PipelineLayoutGroupRole::BindlessSamplers:
+        return "BindlessSamplers";
+    }
+    return "Unknown";
+}
+
+[[nodiscard]] auto IsMaterialSceneFallbackRole(PipelineLayoutGroupRole role) noexcept -> bool {
+    return role == PipelineLayoutGroupRole::Material || role == PipelineLayoutGroupRole::Scene;
+}
+
+[[nodiscard]] auto IsBindlessRole(PipelineLayoutGroupRole role) noexcept -> bool {
+    return role == PipelineLayoutGroupRole::BindlessSampledTextures ||
+           role == PipelineLayoutGroupRole::BindlessStorageTextures ||
+           role == PipelineLayoutGroupRole::BindlessBuffers ||
+           role == PipelineLayoutGroupRole::BindlessSamplers;
+}
+
 } // namespace
 
 auto ToRhiShaderStage(ShaderStage stage) -> Result<rhi::ShaderStage> {
@@ -194,6 +229,183 @@ auto ValidatePipelineLayoutCompatibility(const ShaderReflection& reflection,
             !rhi::HasAllFlags(rangeIt->stages, reflected.stages)) {
             report.compatible = false;
             report.diagnostics.push_back("reflection/push constant mismatch: " + reflected.name);
+        }
+    }
+    return report;
+}
+
+auto ResolvePipelineLayoutGroupRole(const BindingGroupId& group)
+    -> Result<PipelineLayoutGroupRole> {
+    if (group.value == "GlobalFrame") {
+        return Result<PipelineLayoutGroupRole>::Ok(PipelineLayoutGroupRole::GlobalFrame);
+    }
+    if (group.value == "SamplerHeap") {
+        return Result<PipelineLayoutGroupRole>::Ok(PipelineLayoutGroupRole::SamplerHeap);
+    }
+    if (group.value == "EditorOverlay") {
+        return Result<PipelineLayoutGroupRole>::Ok(PipelineLayoutGroupRole::EditorOverlay);
+    }
+    if (group.value == "Material") {
+        return Result<PipelineLayoutGroupRole>::Ok(PipelineLayoutGroupRole::Material);
+    }
+    if (group.value == "Scene") {
+        return Result<PipelineLayoutGroupRole>::Ok(PipelineLayoutGroupRole::Scene);
+    }
+    if (group.value == "BindlessSampledTextures") {
+        return Result<PipelineLayoutGroupRole>::Ok(
+            PipelineLayoutGroupRole::BindlessSampledTextures);
+    }
+    if (group.value == "BindlessStorageTextures") {
+        return Result<PipelineLayoutGroupRole>::Ok(
+            PipelineLayoutGroupRole::BindlessStorageTextures);
+    }
+    if (group.value == "BindlessBuffers") {
+        return Result<PipelineLayoutGroupRole>::Ok(PipelineLayoutGroupRole::BindlessBuffers);
+    }
+    if (group.value == "BindlessSamplers") {
+        return Result<PipelineLayoutGroupRole>::Ok(PipelineLayoutGroupRole::BindlessSamplers);
+    }
+    return Result<PipelineLayoutGroupRole>::Err(
+        ErrorCode::InvalidData, "unknown pipeline layout group role: " + group.value);
+}
+
+auto ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole role)
+    -> Result<ShaderVisibleLayoutNumbering> {
+    switch (role) {
+    case PipelineLayoutGroupRole::GlobalFrame:
+        return Result<ShaderVisibleLayoutNumbering>::Ok(ShaderVisibleLayoutNumbering{
+            .role = role,
+            .group = BindingGroupId{"GlobalFrame"},
+            .vulkanSet = 0,
+            .binding = 0,
+            .d3d12RegisterSpace = 0,
+            .d3d12BaseRegister = 0,
+            .conventionallyBound = true,
+        });
+    case PipelineLayoutGroupRole::SamplerHeap:
+        return Result<ShaderVisibleLayoutNumbering>::Ok(ShaderVisibleLayoutNumbering{
+            .role = role,
+            .group = BindingGroupId{"SamplerHeap"},
+            .vulkanSet = 1,
+            .binding = 0,
+            .d3d12RegisterSpace = 1,
+            .d3d12BaseRegister = 0,
+            .conventionallyBound = true,
+        });
+    case PipelineLayoutGroupRole::EditorOverlay:
+        return Result<ShaderVisibleLayoutNumbering>::Ok(ShaderVisibleLayoutNumbering{
+            .role = role,
+            .group = BindingGroupId{"EditorOverlay"},
+            .vulkanSet = 2,
+            .binding = 0,
+            .d3d12RegisterSpace = 2,
+            .d3d12BaseRegister = 0,
+            .conventionallyBound = true,
+        });
+    case PipelineLayoutGroupRole::BindlessSampledTextures:
+        return Result<ShaderVisibleLayoutNumbering>::Ok(ShaderVisibleLayoutNumbering{
+            .role = role,
+            .group = BindingGroupId{"BindlessSampledTextures"},
+            .vulkanSet = 4,
+            .binding = 0,
+            .d3d12RegisterSpace = 4,
+            .d3d12BaseRegister = 0,
+            .bindlessTable = true,
+        });
+    case PipelineLayoutGroupRole::BindlessStorageTextures:
+        return Result<ShaderVisibleLayoutNumbering>::Ok(ShaderVisibleLayoutNumbering{
+            .role = role,
+            .group = BindingGroupId{"BindlessStorageTextures"},
+            .vulkanSet = 5,
+            .binding = 0,
+            .d3d12RegisterSpace = 5,
+            .d3d12BaseRegister = 0,
+            .bindlessTable = true,
+        });
+    case PipelineLayoutGroupRole::BindlessBuffers:
+        return Result<ShaderVisibleLayoutNumbering>::Ok(ShaderVisibleLayoutNumbering{
+            .role = role,
+            .group = BindingGroupId{"BindlessBuffers"},
+            .vulkanSet = 6,
+            .binding = 0,
+            .d3d12RegisterSpace = 6,
+            .d3d12BaseRegister = 0,
+            .bindlessTable = true,
+        });
+    case PipelineLayoutGroupRole::BindlessSamplers:
+        return Result<ShaderVisibleLayoutNumbering>::Ok(ShaderVisibleLayoutNumbering{
+            .role = role,
+            .group = BindingGroupId{"BindlessSamplers"},
+            .vulkanSet = 7,
+            .binding = 0,
+            .d3d12RegisterSpace = 7,
+            .d3d12BaseRegister = 0,
+            .bindlessTable = true,
+        });
+    case PipelineLayoutGroupRole::Material:
+    case PipelineLayoutGroupRole::Scene:
+        break;
+    }
+    return Result<ShaderVisibleLayoutNumbering>::Err(
+        ErrorCode::InvalidData,
+        std::string(RoleName(role)) +
+            " is a material/scene semantic role, not a shader-visible descriptor table");
+}
+
+auto ValidatePipelineLayoutRoles(const PipelineLayoutDescriptor& layout)
+    -> PipelineCacheCompatibilityReport {
+    PipelineCacheCompatibilityReport report;
+    std::vector<PipelineLayoutGroupRole> seenRoles;
+    for (const PipelineLayoutGroup& group : layout.groups) {
+        auto roleResult = ResolvePipelineLayoutGroupRole(group.group);
+        if (roleResult.IsErr()) {
+            report.compatible = false;
+            report.diagnostics.push_back(std::string(roleResult.GetMessage()));
+            continue;
+        }
+
+        const PipelineLayoutGroupRole role = roleResult.Unwrap();
+        if (std::find(seenRoles.begin(), seenRoles.end(), role) != seenRoles.end()) {
+            report.compatible = false;
+            report.diagnostics.push_back(std::string("duplicate pipeline layout role: ") +
+                                         RoleName(role));
+            continue;
+        }
+        seenRoles.push_back(role);
+
+        if (IsMaterialSceneFallbackRole(role)) {
+            report.compatible = false;
+            report.diagnostics.push_back(
+                "material/scene descriptor roles cannot use conventionally-bound fallback; use a "
+                "named bindless table role");
+            continue;
+        }
+
+        auto numbering = ResolveShaderVisibleLayoutNumbering(role);
+        if (numbering.IsErr()) {
+            report.compatible = false;
+            report.diagnostics.push_back(std::string(numbering.GetMessage()));
+            continue;
+        }
+        if (group.resources.empty()) {
+            report.compatible = false;
+            report.diagnostics.push_back(std::string("pipeline layout role has no resources: ") +
+                                         RoleName(role));
+            continue;
+        }
+
+        for (const ShaderResourceBinding& resource : group.resources) {
+            if (!(resource.group == group.group)) {
+                report.compatible = false;
+                report.diagnostics.push_back("pipeline layout resource group does not match role " +
+                                             group.group.value);
+            }
+            if (IsBindlessRole(role) && resource.count <= 1) {
+                report.compatible = false;
+                report.diagnostics.push_back(std::string("bindless table role requires fixed "
+                                                         "preallocated capacity > 1: ") +
+                                             RoleName(role));
+            }
         }
     }
     return report;

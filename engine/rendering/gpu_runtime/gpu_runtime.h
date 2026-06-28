@@ -193,16 +193,31 @@ struct BindlessSlotDesc {
     const char* debugName = nullptr;
 };
 
+struct DescriptorPoolCapacities {
+    std::uint32_t global = 1024;
+    std::uint32_t frame = 1024;
+    std::uint32_t transient = 1024;
+};
+
+struct BindlessTableCapacities {
+    std::uint32_t sampledTextures = 1024;
+    std::uint32_t storageTextures = 1024;
+    std::uint32_t buffers = 1024;
+    std::uint32_t samplers = 1024;
+};
+
 struct GpuRuntimeLedgerSnapshot {
     std::uint32_t runtimeAllocationCount = 0;
     std::uint32_t committedRhiResourceMirrorCount = 0;
     std::uint64_t liveRuntimeAllocationBytes = 0;
     std::uint32_t descriptorLiveCount = 0;
     std::uint32_t descriptorRetiredCount = 0;
-    std::uint32_t descriptorCapacity = 0;
+    DescriptorPoolCapacities descriptorCapacities{};
+    DescriptorPoolCapacities descriptorHighWaterMarks{};
     std::uint32_t bindlessLiveCount = 0;
     std::uint32_t bindlessRetiredCount = 0;
-    std::uint32_t bindlessCapacity = 0;
+    BindlessTableCapacities bindlessCapacities{};
+    BindlessTableCapacities bindlessHighWaterMarks{};
     std::uint32_t uploadTicketCount = 0;
     std::uint32_t readbackTicketCount = 0;
     GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
@@ -211,8 +226,8 @@ struct GpuRuntimeLedgerSnapshot {
 struct GpuRuntimeCreateDesc {
     rhi::RHIDevice* device = nullptr;
     const char* debugName = nullptr;
-    std::uint32_t descriptorCapacity = 1024;
-    std::uint32_t bindlessCapacity = 1024;
+    DescriptorPoolCapacities descriptorPools{};
+    BindlessTableCapacities bindlessTables{};
     GpuMemoryPressureLevel deterministicPressureLevel = GpuMemoryPressureLevel::Normal;
 };
 
@@ -245,6 +260,10 @@ class GpuRuntime {
         -> Result<BindlessSlotHandle>;
     [[nodiscard]] auto UpdateBindlessSlot(BindlessSlotHandle handle) -> Result<void>;
     [[nodiscard]] auto FreeBindlessSlot(BindlessSlotHandle handle, rhi::GpuRetirementToken token)
+        -> Result<void>;
+
+    [[nodiscard]] auto AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::SamplerHandle>;
+    [[nodiscard]] auto ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementToken token)
         -> Result<void>;
 
     [[nodiscard]] auto StageUpload(UploadPath path, std::uint64_t size, const char* debugName)

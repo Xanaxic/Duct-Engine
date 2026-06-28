@@ -23,6 +23,7 @@
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstring>
 #include <functional>
@@ -139,6 +140,61 @@ namespace {
         }
     }
     return nullptr;
+}
+
+[[nodiscard]] auto BuildBindlessFeatureSupport(const PhysicalDeviceInfo& info) noexcept
+    -> VulkanBindlessFeatureSupport {
+    const auto& features12 = info.features12;
+    const auto& properties = info.descriptorIndexingProperties;
+    return VulkanBindlessFeatureSupport{
+        .descriptorIndexingFeatureSet = info.properties.apiVersion >= VK_API_VERSION_1_2,
+        .runtimeDescriptorArray = features12.runtimeDescriptorArray == VK_TRUE,
+        .descriptorBindingPartiallyBound = features12.descriptorBindingPartiallyBound == VK_TRUE,
+        .descriptorBindingSampledImageUpdateAfterBind =
+            features12.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE,
+        .descriptorBindingStorageBufferUpdateAfterBind =
+            features12.descriptorBindingStorageBufferUpdateAfterBind == VK_TRUE,
+        .descriptorBindingStorageImageUpdateAfterBind =
+            features12.descriptorBindingStorageImageUpdateAfterBind == VK_TRUE,
+        .descriptorBindingVariableDescriptorCount =
+            features12.descriptorBindingVariableDescriptorCount == VK_TRUE,
+        .descriptorBindingUpdateUnusedWhilePending =
+            features12.descriptorBindingUpdateUnusedWhilePending == VK_TRUE,
+        .shaderSampledImageArrayNonUniformIndexing =
+            features12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE,
+        .shaderStorageBufferArrayNonUniformIndexing =
+            features12.shaderStorageBufferArrayNonUniformIndexing == VK_TRUE,
+        .shaderStorageImageArrayNonUniformIndexing =
+            features12.shaderStorageImageArrayNonUniformIndexing == VK_TRUE,
+        .maxUpdateAfterBindSampledImages = properties.maxDescriptorSetUpdateAfterBindSampledImages,
+        .maxUpdateAfterBindStorageImages = properties.maxDescriptorSetUpdateAfterBindStorageImages,
+        .maxUpdateAfterBindStorageBuffers =
+            properties.maxDescriptorSetUpdateAfterBindStorageBuffers,
+        .maxUpdateAfterBindSamplers = properties.maxDescriptorSetUpdateAfterBindSamplers,
+    };
+}
+
+[[nodiscard]] auto SupportsVulkanBindlessBaseline(const VulkanBindlessFeatureSupport& support)
+    -> bool {
+    constexpr std::array<VulkanBindlessRequirement, 4> kBaselineRequirements = {{
+        {.tableRole = "BindlessSampledTextures",
+         .tableKind = VulkanBindlessTableKind::SampledImage,
+         .capacity = 1},
+        {.tableRole = "BindlessStorageTextures",
+         .tableKind = VulkanBindlessTableKind::StorageImage,
+         .capacity = 1},
+        {.tableRole = "BindlessBuffers",
+         .tableKind = VulkanBindlessTableKind::StorageBuffer,
+         .capacity = 1},
+        {.tableRole = "BindlessSamplers",
+         .tableKind = VulkanBindlessTableKind::Sampler,
+         .capacity = 1},
+    }};
+
+    return std::all_of(kBaselineRequirements.begin(), kBaselineRequirements.end(),
+                       [&support](const VulkanBindlessRequirement& requirement) {
+                           return ValidateVulkanBindlessBaseline(support, requirement).IsOk();
+                       });
 }
 
 } // namespace
@@ -774,6 +830,8 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     const bool supportsMemoryBudget =
         VulkanDeviceExtensionSupported(impl->physicalDevice_, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     const bool supportsBufferDeviceAddress = physicalInfo.features12.bufferDeviceAddress == VK_TRUE;
+    const VulkanBindlessFeatureSupport bindlessSupport = BuildBindlessFeatureSupport(physicalInfo);
+    const bool supportsBindlessBaseline = SupportsVulkanBindlessBaseline(bindlessSupport);
     impl->featureProfile_ = RHIFeatureProfile{
         .backend = Backend::Vulkan,
         .maxPushConstantBytes = physicalInfo.properties.limits.maxPushConstantsSize,
@@ -781,7 +839,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         .supportsSeparateTextureSampler = false,
         .supportsCombinedImageSampler = true,
         .supportsDedicatedCopyQueue = false,
-        .supportsBindless = false,
+        .supportsBindless = supportsBindlessBaseline,
         .supportsDeviceLocalHostVisibleMemory = false,
         .supportsBufferDeviceAddress = supportsBufferDeviceAddress,
         .supportsMemoryBudget = supportsMemoryBudget,
@@ -819,18 +877,28 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     synchronization2Feature.synchronization2 = VK_TRUE;
     synchronization2Feature.pNext = &dynamicRenderingFeature;
 
-    VkPhysicalDeviceBufferDeviceAddressFeatures bufferDeviceAddressFeature{};
-    bufferDeviceAddressFeature.sType =
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
-    bufferDeviceAddressFeature.bufferDeviceAddress =
-        supportsBufferDeviceAddress ? VK_TRUE : VK_FALSE;
-    bufferDeviceAddressFeature.pNext = &synchronization2Feature;
+    VkPhysicalDeviceVulkan12Features vulkan12Feature{};
+    vulkan12Feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    vulkan12Feature.bufferDeviceAddress = supportsBufferDeviceAddress ? VK_TRUE : VK_FALSE;
+    if (supportsBindlessBaseline) {
+        vulkan12Feature.runtimeDescriptorArray = VK_TRUE;
+        vulkan12Feature.descriptorBindingPartiallyBound = VK_TRUE;
+        vulkan12Feature.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+        vulkan12Feature.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
+        vulkan12Feature.descriptorBindingStorageImageUpdateAfterBind = VK_TRUE;
+        vulkan12Feature.descriptorBindingVariableDescriptorCount = VK_TRUE;
+        vulkan12Feature.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+        vulkan12Feature.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+        vulkan12Feature.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
+        vulkan12Feature.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
+    }
+    vulkan12Feature.pNext = &synchronization2Feature;
 
     VkPhysicalDeviceFeatures deviceFeatures{};
 
     VkDeviceCreateInfo deviceCreateInfo{};
     deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    deviceCreateInfo.pNext = &bufferDeviceAddressFeature;
+    deviceCreateInfo.pNext = &vulkan12Feature;
     deviceCreateInfo.queueCreateInfoCount = static_cast<std::uint32_t>(queueCreateInfos.size());
     deviceCreateInfo.pQueueCreateInfos = queueCreateInfos.data();
     deviceCreateInfo.pEnabledFeatures = &deviceFeatures;
@@ -1556,8 +1624,8 @@ auto VulkanDevice::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         return Result<RhiBackingBlockHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
     if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<RhiBackingBlockHandle>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("AllocateBackingBlock"));
+        return Result<RhiBackingBlockHandle>::Err(ErrorCode::DeviceLost,
+                                                  impl_->DeviceLostMessage("AllocateBackingBlock"));
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {

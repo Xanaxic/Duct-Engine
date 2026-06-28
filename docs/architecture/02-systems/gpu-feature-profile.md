@@ -102,6 +102,13 @@ These features are REQUIRED at device creation. Engine does not start without th
 | `VK_EXT_descriptor_indexing` | Bindless textures: UPDATE_AFTER_BIND, PARTIALLY_BOUND | Skip L5 Scene Renderer entirely — Tier 0 only runs RHI unit tests |
 | `VK_EXT_scalar_block_layout` | Tighter GPU buffer layouts | Not used by RHI core tests |
 
+RF-10.5 current implementation note: Vulkan device creation queries Vulkan 1.2 descriptor-indexing
+features plus `VkPhysicalDeviceDescriptorIndexingProperties`. `RHIFeatureProfile::supportsBindless`
+is true only when the sampled texture, storage texture, storage buffer, and sampler bindless
+baseline gates pass. Non-bindless RHI/editor paths can still create a Vulkan device; a path that
+requires bindless material/scene tables must call the explicit bindless gate and fail setup with
+table/type/capacity diagnostics when the tier is insufficient.
+
 ### Vulkan 1.3 Feature Struct Enablement
 
 **全层级启用（Tier 0 + Tier 1）**：

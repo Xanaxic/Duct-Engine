@@ -35,6 +35,29 @@ struct BindingGroupId {
         -> bool = default;
 };
 
+enum class PipelineLayoutGroupRole : std::uint8_t {
+    GlobalFrame,
+    SamplerHeap,
+    EditorOverlay,
+    Material,
+    Scene,
+    BindlessSampledTextures,
+    BindlessStorageTextures,
+    BindlessBuffers,
+    BindlessSamplers,
+};
+
+struct ShaderVisibleLayoutNumbering {
+    PipelineLayoutGroupRole role = PipelineLayoutGroupRole::GlobalFrame;
+    BindingGroupId group;
+    std::uint32_t vulkanSet = 0;
+    std::uint32_t binding = 0;
+    std::uint32_t d3d12RegisterSpace = 0;
+    std::uint32_t d3d12BaseRegister = 0;
+    bool bindlessTable = false;
+    bool conventionallyBound = false;
+};
+
 struct ShaderPackageVersion {
     std::uint32_t major = 1;
     std::uint32_t minor = 0;
@@ -196,6 +219,12 @@ struct RayTracingPipelineDescriptor {
     -> PipelineLayoutDescriptor;
 [[nodiscard]] auto ValidatePipelineLayoutCompatibility(const ShaderReflection& reflection,
                                                        const PipelineLayoutDescriptor& layout)
+    -> PipelineCacheCompatibilityReport;
+[[nodiscard]] auto ResolvePipelineLayoutGroupRole(const BindingGroupId& group)
+    -> Result<PipelineLayoutGroupRole>;
+[[nodiscard]] auto ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole role)
+    -> Result<ShaderVisibleLayoutNumbering>;
+[[nodiscard]] auto ValidatePipelineLayoutRoles(const PipelineLayoutDescriptor& layout)
     -> PipelineCacheCompatibilityReport;
 [[nodiscard]] auto ValidateRayTracingPipelineSetup(const RayTracingPipelineDescriptor& desc,
                                                    rhi::Backend backend,

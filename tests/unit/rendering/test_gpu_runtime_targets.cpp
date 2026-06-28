@@ -14,7 +14,9 @@ namespace {
 
 using duct::gpu_runtime::BindlessResourceKind;
 using duct::gpu_runtime::BindlessSlotDesc;
+using duct::gpu_runtime::BindlessTableCapacities;
 using duct::gpu_runtime::DescriptorKind;
+using duct::gpu_runtime::DescriptorPoolCapacities;
 using duct::gpu_runtime::DescriptorScope;
 using duct::gpu_runtime::DescriptorSlotDesc;
 using duct::gpu_runtime::GpuAllocationDesc;
@@ -102,8 +104,19 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandl
     MockDevice device;
     auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
         .device = &device,
-        .descriptorCapacity = 1,
-        .bindlessCapacity = 1,
+        .descriptorPools =
+            DescriptorPoolCapacities{
+                .global = 1,
+                .frame = 1,
+                .transient = 1,
+            },
+        .bindlessTables =
+            BindlessTableCapacities{
+                .sampledTextures = 1,
+                .storageTextures = 1,
+                .buffers = 1,
+                .samplers = 1,
+            },
     });
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
     auto& runtime = runtimeResult.Unwrap();
@@ -120,6 +133,12 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandl
                         .kind = DescriptorKind::SampledTexture,
                     })
                     .IsErr());
+    auto frameDescriptor = runtime.AllocateDescriptor(DescriptorSlotDesc{
+        .scope = DescriptorScope::Frame,
+        .kind = DescriptorKind::UniformBuffer,
+        .debugName = "frame constants",
+    });
+    EXPECT_TRUE(frameDescriptor.IsOk()) << frameDescriptor.GetMessage();
 
     auto write = runtime.BeginDescriptorWrite(descriptor.Unwrap());
     ASSERT_TRUE(write.IsOk()) << write.GetMessage();
@@ -179,6 +198,105 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandl
                     .IsOk());
 }
 
+TEST(GpuRuntimeContracts, DescriptorAndBindlessExhaustionDiagnosticsNameScopeTypeAndHighWater) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+        .device = &device,
+        .descriptorPools =
+            DescriptorPoolCapacities{
+                .global = 1,
+                .frame = 2,
+                .transient = 3,
+            },
+        .bindlessTables =
+            BindlessTableCapacities{
+                .sampledTextures = 1,
+                .storageTextures = 2,
+                .buffers = 3,
+                .samplers = 4,
+            },
+    });
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    ASSERT_TRUE(runtime
+                    .AllocateDescriptor(DescriptorSlotDesc{
+                        .scope = DescriptorScope::Global,
+                        .kind = DescriptorKind::SampledTexture,
+                    })
+                    .IsOk());
+    auto descriptorExhausted = runtime.AllocateDescriptor(DescriptorSlotDesc{
+        .scope = DescriptorScope::Global,
+        .kind = DescriptorKind::SampledTexture,
+    });
+    ASSERT_TRUE(descriptorExhausted.IsErr());
+    EXPECT_EQ(descriptorExhausted.GetError(), duct::ErrorCode::DescriptorPoolExhausted);
+    const std::string descriptorMessage{descriptorExhausted.GetMessage()};
+    EXPECT_NE(descriptorMessage.find("scope=Global"), std::string::npos);
+    EXPECT_NE(descriptorMessage.find("type=SampledTexture"), std::string::npos);
+    EXPECT_NE(descriptorMessage.find("capacity=1"), std::string::npos);
+    EXPECT_NE(descriptorMessage.find("highWater=1"), std::string::npos);
+
+    ASSERT_TRUE(runtime
+                    .AllocateBindlessSlot(BindlessSlotDesc{
+                        .kind = BindlessResourceKind::SampledTexture,
+                    })
+                    .IsOk());
+    auto bindlessExhausted = runtime.AllocateBindlessSlot(BindlessSlotDesc{
+        .kind = BindlessResourceKind::SampledTexture,
+    });
+    ASSERT_TRUE(bindlessExhausted.IsErr());
+    EXPECT_EQ(bindlessExhausted.GetError(), duct::ErrorCode::DescriptorPoolExhausted);
+    const std::string bindlessMessage{bindlessExhausted.GetMessage()};
+    EXPECT_NE(bindlessMessage.find("table=BindlessSampledTextures"), std::string::npos);
+    EXPECT_NE(bindlessMessage.find("type=SampledTexture"), std::string::npos);
+    EXPECT_NE(bindlessMessage.find("capacity=1"), std::string::npos);
+    EXPECT_NE(bindlessMessage.find("highWater=1"), std::string::npos);
+}
+
+TEST(GpuRuntimeContracts, SamplerCacheReusesDescriptorsAndDestroysAfterRetirement) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    duct::rhi::SamplerDesc desc;
+    desc.minFilter = duct::rhi::FilterMode::Linear;
+    desc.magFilter = duct::rhi::FilterMode::Linear;
+    desc.maxLod = 8.0F;
+    desc.debugName = "linear repeat";
+
+    auto first = runtime.AcquireSampler(desc);
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    auto second = runtime.AcquireSampler(desc);
+    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    EXPECT_EQ(first.Unwrap(), second.Unwrap());
+    EXPECT_EQ(device.GetSamplerCreateCount(), 1u);
+
+    auto releaseFirst = runtime.ReleaseSampler(first.Unwrap(), GpuRetirementToken{
+                                                                   .queue = GpuQueueClass::Graphics,
+                                                                   .progress = GpuProgressValue{11},
+                                                                   .frameSerial = 4,
+                                                               });
+    EXPECT_TRUE(releaseFirst.IsOk()) << releaseFirst.GetMessage();
+    device.MarkCompletedGpuProgressForTest(GpuProgressValue{11});
+    runtime.CollectRetired();
+    EXPECT_FALSE(device.GetSamplerDestroyed(first.Unwrap().index));
+
+    auto releaseSecond =
+        runtime.ReleaseSampler(second.Unwrap(), GpuRetirementToken{
+                                                    .queue = GpuQueueClass::Graphics,
+                                                    .progress = GpuProgressValue{12},
+                                                    .frameSerial = 5,
+                                                });
+    EXPECT_TRUE(releaseSecond.IsOk()) << releaseSecond.GetMessage();
+    runtime.CollectRetired();
+    EXPECT_FALSE(device.GetSamplerDestroyed(first.Unwrap().index));
+    device.MarkCompletedGpuProgressForTest(GpuProgressValue{12});
+    runtime.CollectRetired();
+    EXPECT_TRUE(device.GetSamplerDestroyed(first.Unwrap().index));
+}
+
 TEST(GpuRuntimeContracts, UploadReadbackAndRetirementStateMachinesRejectIllegalTransitions) {
     MockDevice device;
     auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
@@ -235,8 +353,19 @@ TEST(GpuRuntimeContracts, PublicEntryPointsAreThreadSafe) {
     MockDevice device;
     auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
         .device = &device,
-        .descriptorCapacity = 128,
-        .bindlessCapacity = 128,
+        .descriptorPools =
+            DescriptorPoolCapacities{
+                .global = 128,
+                .frame = 128,
+                .transient = 128,
+            },
+        .bindlessTables =
+            BindlessTableCapacities{
+                .sampledTextures = 128,
+                .storageTextures = 128,
+                .buffers = 128,
+                .samplers = 128,
+            },
     });
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
     auto& runtime = runtimeResult.Unwrap();

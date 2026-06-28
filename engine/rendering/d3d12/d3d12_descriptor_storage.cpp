@@ -1,5 +1,6 @@
 #include "d3d12_descriptor_storage.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -47,22 +48,31 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ExhaustedMessage(D3D12DescriptorHeapKind kind, std::uint32_t capacity)
-    -> std::string {
-    return std::string("D3D12 ") + HeapName(kind) +
-           " descriptor heap exhausted; capacity=" + std::to_string(capacity);
+[[nodiscard]] auto ExhaustedMessage(D3D12DescriptorHeapKind kind, std::uint32_t capacity,
+                                    std::uint32_t highWater) -> std::string {
+    return std::string("D3D12 descriptor heap exhausted: type=") + HeapName(kind) +
+           ", capacity=" + std::to_string(capacity) + ", highWater=" + std::to_string(highWater);
 }
 
 } // namespace
 
+auto ValidateD3D12BindlessTier(D3D12_RESOURCE_BINDING_TIER tier, const char* tableRole)
+    -> Result<void> {
+    if (tier != D3D12_RESOURCE_BINDING_TIER_3) {
+        std::string message =
+            "D3D12 bindless material/scene table requires Resource Binding Tier 3";
+        message += ": table=";
+        message += tableRole ? tableRole : "<unnamed>";
+        return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+    }
+    return Result<void>::Ok();
+}
+
 D3D12DescriptorStorage::D3D12DescriptorStorage(D3D12DescriptorStorageBudget budget,
                                                HeapState viewHeap, HeapState samplerHeap)
-    : budget_(budget),
-      viewHeap_(std::move(viewHeap)),
-      samplerHeap_(std::move(samplerHeap)) {}
+    : budget_(budget), viewHeap_(std::move(viewHeap)), samplerHeap_(std::move(samplerHeap)) {}
 
-auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device,
-                                        D3D12DescriptorHeapKind kind,
+auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device, D3D12DescriptorHeapKind kind,
                                         std::uint32_t capacity) -> Result<HeapState> {
     D3D12_DESCRIPTOR_HEAP_DESC desc{};
     desc.Type = HeapType(kind);
@@ -73,8 +83,7 @@ auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device,
     const HRESULT result = device.CreateDescriptorHeap(&desc, IID_PPV_ARGS(heap.GetAddressOf()));
     if (FAILED(result)) {
         return Result<HeapState>::Err(ErrorCode::DescriptorPoolExhausted,
-                                      HResultMessage("ID3D12Device::CreateDescriptorHeap",
-                                                     result));
+                                      HResultMessage("ID3D12Device::CreateDescriptorHeap", result));
     }
 
     HeapState state;
@@ -88,8 +97,7 @@ auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device,
     return Result<HeapState>::Ok(std::move(state));
 }
 
-auto D3D12DescriptorStorage::Create(ID3D12Device& device,
-                                    D3D12DescriptorStorageBudget budget)
+auto D3D12DescriptorStorage::Create(ID3D12Device& device, D3D12DescriptorStorageBudget budget)
     -> Result<D3D12DescriptorStorage> {
     auto budgetResult = ValidateBudget(budget);
     if (budgetResult.IsErr()) {
@@ -97,8 +105,7 @@ auto D3D12DescriptorStorage::Create(ID3D12Device& device,
                                                    std::string(budgetResult.GetMessage()));
     }
 
-    auto viewHeapResult =
-        CreateHeap(device, D3D12DescriptorHeapKind::View, budget.viewDescriptors);
+    auto viewHeapResult = CreateHeap(device, D3D12DescriptorHeapKind::View, budget.viewDescriptors);
     if (viewHeapResult.IsErr()) {
         return Result<D3D12DescriptorStorage>::Err(viewHeapResult.GetError(),
                                                    std::string(viewHeapResult.GetMessage()));
@@ -111,9 +118,8 @@ auto D3D12DescriptorStorage::Create(ID3D12Device& device,
                                                    std::string(samplerHeapResult.GetMessage()));
     }
 
-    return Result<D3D12DescriptorStorage>::Ok(
-        D3D12DescriptorStorage(budget, std::move(viewHeapResult).Unwrap(),
-                               std::move(samplerHeapResult).Unwrap()));
+    return Result<D3D12DescriptorStorage>::Ok(D3D12DescriptorStorage(
+        budget, std::move(viewHeapResult).Unwrap(), std::move(samplerHeapResult).Unwrap()));
 }
 
 auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
@@ -122,7 +128,8 @@ auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
     if (heap.freeList.empty()) {
         return Result<D3D12DescriptorAllocation>::Err(
             ErrorCode::DescriptorPoolExhausted,
-            ExhaustedMessage(kind, static_cast<std::uint32_t>(heap.slots.size())));
+            ExhaustedMessage(kind, static_cast<std::uint32_t>(heap.slots.size()),
+                             heap.highWaterMark));
     }
 
     const std::uint32_t index = heap.freeList.back();
@@ -135,11 +142,12 @@ auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
     }
     slot.state = SlotState::Live;
     slot.retireFenceValue = 0;
+    heap.highWaterMark = (std::max)(heap.highWaterMark, LiveCount(kind));
     return Result<D3D12DescriptorAllocation>::Ok(HandleFor(kind, index));
 }
 
-auto D3D12DescriptorStorage::Retire(D3D12DescriptorAllocation allocation,
-                                    std::uint64_t fenceValue) -> Result<void> {
+auto D3D12DescriptorStorage::Retire(D3D12DescriptorAllocation allocation, std::uint64_t fenceValue)
+    -> Result<void> {
     if (fenceValue == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 descriptor retire requires a non-zero fence value");
@@ -172,8 +180,7 @@ void D3D12DescriptorStorage::ReleaseCompleted(std::uint64_t completedFenceValue)
         HeapState& heap = Heap(kind);
         for (std::uint32_t index = 0; index < heap.slots.size(); ++index) {
             Slot& slot = heap.slots[index];
-            if (slot.state == SlotState::Retired &&
-                slot.retireFenceValue <= completedFenceValue) {
+            if (slot.state == SlotState::Retired && slot.retireFenceValue <= completedFenceValue) {
                 ++slot.generation;
                 if (slot.generation == 0) {
                     ++slot.generation;
@@ -186,8 +193,7 @@ void D3D12DescriptorStorage::ReleaseCompleted(std::uint64_t completedFenceValue)
     }
 }
 
-auto D3D12DescriptorStorage::IsLive(D3D12DescriptorAllocation allocation) const noexcept
-    -> bool {
+auto D3D12DescriptorStorage::IsLive(D3D12DescriptorAllocation allocation) const noexcept -> bool {
     const HeapState& heap = Heap(allocation.kind);
     if (allocation.index >= heap.slots.size()) {
         return false;
@@ -213,17 +219,20 @@ auto D3D12DescriptorStorage::Capacity(D3D12DescriptorHeapKind kind) const noexce
     return static_cast<std::uint32_t>(Heap(kind).slots.size());
 }
 
+auto D3D12DescriptorStorage::HighWaterMark(D3D12DescriptorHeapKind kind) const noexcept
+    -> std::uint32_t {
+    return Heap(kind).highWaterMark;
+}
+
 auto D3D12DescriptorStorage::Heap(D3D12DescriptorHeapKind kind) noexcept -> HeapState& {
     return kind == D3D12DescriptorHeapKind::View ? viewHeap_ : samplerHeap_;
 }
 
-auto D3D12DescriptorStorage::Heap(D3D12DescriptorHeapKind kind) const noexcept
-    -> const HeapState& {
+auto D3D12DescriptorStorage::Heap(D3D12DescriptorHeapKind kind) const noexcept -> const HeapState& {
     return kind == D3D12DescriptorHeapKind::View ? viewHeap_ : samplerHeap_;
 }
 
-auto D3D12DescriptorStorage::HandleFor(D3D12DescriptorHeapKind kind,
-                                       std::uint32_t index) const
+auto D3D12DescriptorStorage::HandleFor(D3D12DescriptorHeapKind kind, std::uint32_t index) const
     -> D3D12DescriptorAllocation {
     const HeapState& heap = Heap(kind);
     D3D12DescriptorAllocation allocation;
