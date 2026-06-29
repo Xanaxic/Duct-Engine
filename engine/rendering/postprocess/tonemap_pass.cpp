@@ -140,7 +140,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
 
     auto fail = [&runtime, &device, &resources](
                     ErrorCode error, std::string message) -> Result<TonemapPassResources> {
-        auto token = device.IssueCompletedGpuRetirementToken(
+        auto token = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
             rhi::GpuQueueClass::Graphics, "tonemap_resource_create_failure");
         if (token.IsErr()) {
             return Result<TonemapPassResources>::Err(

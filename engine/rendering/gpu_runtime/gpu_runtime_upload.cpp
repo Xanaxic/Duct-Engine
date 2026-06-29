@@ -227,8 +227,8 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request)
     }
 
     auto tokenResult =
-        state_->device->IssueCompletedGpuRetirementToken(rhi::GpuQueueClass::Copy,
-                                                         request.debugName);
+        state_->device->IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+            rhi::GpuQueueClass::Copy, request.debugName);
     if (tokenResult.IsErr()) {
         (void)FailUpload(ticket);
         return Result<GpuUploadTicket>::Err(tokenResult.GetError(),
@@ -396,8 +396,8 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     }
 
     auto tokenResult =
-        state_->device->IssueCompletedGpuRetirementToken(rhi::GpuQueueClass::Copy,
-                                                         request.debugName);
+        state_->device->IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+            rhi::GpuQueueClass::Copy, request.debugName);
     if (tokenResult.IsErr()) {
         (void)FailUpload(ticket);
         return Result<GpuUploadTicket>::Err(tokenResult.GetError(),

@@ -1523,14 +1523,64 @@ auto VulkanDevice::IsGpuProgressRetired(GpuProgressValue value) const noexcept -
     return value.value <= GetCompletedGpuProgress().value;
 }
 
-auto VulkanDevice::IssueCompletedGpuRetirementToken(GpuQueueClass queue, const char* /*debugName*/)
-    -> Result<GpuRetirementToken> {
+auto VulkanDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<GpuRetirementToken>::Err(ErrorCode::Unknown, "Device not initialized");
     }
     if (impl_->deviceLostObservers_.HasDeviceLost()) {
         return Result<GpuRetirementToken>::Err(ErrorCode::DeviceLost,
                                                impl_->DeviceLostMessage("GpuRetirementToken"));
+    }
+    for (std::uint32_t frameSlot = 0;
+         frameSlot < impl_->submittedFrameSerials_.size() &&
+         frameSlot < impl_->submittedFrameProgress_.size();
+         ++frameSlot) {
+        if (impl_->submittedFrameSerials_[frameSlot] == 0) {
+            continue;
+        }
+        if (!impl_->swapchain_) {
+            return Result<GpuRetirementToken>::Err(
+                ErrorCode::InvalidData,
+                std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
+                    ": cannot validate submitted frame progress without a swapchain");
+        }
+        auto* frameData = impl_->swapchain_->GetFrame(frameSlot);
+        if (frameData == nullptr) {
+            return Result<GpuRetirementToken>::Err(
+                ErrorCode::InvalidData,
+                std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
+                    ": cannot validate submitted frame progress for an invalid frame slot");
+        }
+        const VkResult fenceStatus = vkGetFenceStatus(impl_->device_, frameData->inFlightFence);
+        if (fenceStatus == VK_NOT_READY) {
+            return Result<GpuRetirementToken>::Err(
+                ErrorCode::InvalidData,
+                std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
+                    ": cannot issue an already-completed retirement token while submitted GPU "
+                    "work is still in flight");
+        }
+        if (fenceStatus != VK_SUCCESS) {
+            impl_->RecordVkFailure("vkGetFenceStatus", fenceStatus);
+            return Result<GpuRetirementToken>::Err(VkResultToErrorCode(fenceStatus),
+                                                   BuildVkErrorMessage("vkGetFenceStatus",
+                                                                       fenceStatus));
+        }
+        const auto progress = impl_->submittedFrameProgress_[frameSlot];
+        if (progress.value > impl_->completedGpuProgress_.value) {
+            impl_->completedGpuProgress_ = progress;
+        }
+        impl_->submittedFrameSerials_[frameSlot] = 0;
+        impl_->submittedFrameProgress_[frameSlot] = {};
+        impl_->FlushRetirementBucket(frameSlot);
+    }
+    impl_->UpdateGpuIdleFromSubmittedFrames();
+    if (impl_->lastSubmittedGpuProgress_.value > impl_->completedGpuProgress_.value) {
+        return Result<GpuRetirementToken>::Err(
+            ErrorCode::InvalidData,
+            std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
+                ": cannot issue an already-completed retirement token while submitted GPU work "
+                "is still in flight");
     }
 
     const auto progress = GpuProgressValue{++impl_->gpuProgressCounter_};

@@ -200,8 +200,9 @@ class RecordingCommandList final : public RHICommandList {
 
 void DestroyResourcesForTest(duct::gpu_runtime::GpuRuntime& runtime,
                              TonemapPassResources& resources) {
-    auto token = runtime.GetDevice().IssueCompletedGpuRetirementToken(
-        duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
+    auto token = runtime.GetDevice()
+                     .IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+                         duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
     ASSERT_TRUE(token.IsOk()) << token.GetMessage();
     auto destroy = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
     EXPECT_TRUE(destroy.IsOk()) << destroy.GetMessage();

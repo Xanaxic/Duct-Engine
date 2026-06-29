@@ -259,27 +259,25 @@ struct TraditionalGeometryBackend::Impl {
     resource::ResourceHandle<resource::TextureResource> brdfLutHandle;
 };
 
-[[nodiscard]] auto IssueCompletedRuntimeToken(auto& impl, const char* debugName)
+[[nodiscard]] auto IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(
+    auto& impl, const char* debugName)
     -> Result<rhi::GpuRetirementToken> {
     if (impl.gpuRuntime == nullptr) {
         return Result<rhi::GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
             "Forward traditional geometry backend: missing GpuRuntime for resource retirement");
     }
-    return impl.gpuRuntime->GetDevice().IssueCompletedGpuRetirementToken(
-        rhi::GpuQueueClass::Graphics, debugName);
+    return impl.gpuRuntime->GetDevice()
+        .IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+            rhi::GpuQueueClass::Graphics, debugName);
 }
 
-[[nodiscard]] auto RetireTextureNow(auto& impl, rhi::TextureHandle handle,
-                                    const char* debugName) -> Result<void> {
+[[nodiscard]] auto RetireTextureWithToken(auto& impl, rhi::TextureHandle handle,
+                                          rhi::GpuRetirementToken token) -> Result<void> {
     if (!handle.IsValid()) {
         return Result<void>::Ok();
     }
-    auto token = IssueCompletedRuntimeToken(impl, debugName);
-    if (token.IsErr()) {
-        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
-    }
-    auto retired = impl.gpuRuntime->RetireTexture(handle, token.Unwrap());
+    auto retired = impl.gpuRuntime->RetireTexture(handle, token);
     if (retired.IsErr()) {
         return retired;
     }
@@ -287,16 +285,24 @@ struct TraditionalGeometryBackend::Impl {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto RetireBufferNow(auto& impl, rhi::BufferHandle handle,
-                                   const char* debugName) -> Result<void> {
+[[nodiscard]] auto RetireTextureAfterAlreadyCompletedWork(auto& impl, rhi::TextureHandle handle,
+                                                          const char* debugName) -> Result<void> {
     if (!handle.IsValid()) {
         return Result<void>::Ok();
     }
-    auto token = IssueCompletedRuntimeToken(impl, debugName);
+    auto token = IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(impl, debugName);
     if (token.IsErr()) {
         return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
     }
-    auto retired = impl.gpuRuntime->RetireBuffer(handle, token.Unwrap());
+    return RetireTextureWithToken(impl, handle, token.Unwrap());
+}
+
+[[nodiscard]] auto RetireBufferWithToken(auto& impl, rhi::BufferHandle handle,
+                                         rhi::GpuRetirementToken token) -> Result<void> {
+    if (!handle.IsValid()) {
+        return Result<void>::Ok();
+    }
+    auto retired = impl.gpuRuntime->RetireBuffer(handle, token);
     if (retired.IsErr()) {
         return retired;
     }
@@ -304,16 +310,24 @@ struct TraditionalGeometryBackend::Impl {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto RetireBindGroupNow(auto& impl, rhi::BindGroupHandle handle,
-                                      const char* debugName) -> Result<void> {
+[[nodiscard]] auto RetireBufferAfterAlreadyCompletedWork(auto& impl, rhi::BufferHandle handle,
+                                                         const char* debugName) -> Result<void> {
     if (!handle.IsValid()) {
         return Result<void>::Ok();
     }
-    auto token = IssueCompletedRuntimeToken(impl, debugName);
+    auto token = IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(impl, debugName);
     if (token.IsErr()) {
         return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
     }
-    auto retired = impl.gpuRuntime->RetireBindGroup(handle, token.Unwrap());
+    return RetireBufferWithToken(impl, handle, token.Unwrap());
+}
+
+[[nodiscard]] auto RetireBindGroupWithToken(auto& impl, rhi::BindGroupHandle handle,
+                                            rhi::GpuRetirementToken token) -> Result<void> {
+    if (!handle.IsValid()) {
+        return Result<void>::Ok();
+    }
+    auto retired = impl.gpuRuntime->RetireBindGroup(handle, token);
     if (retired.IsErr()) {
         return retired;
     }
@@ -321,29 +335,48 @@ struct TraditionalGeometryBackend::Impl {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto RetireTonemapResourcesNow(auto& impl, const char* debugName) -> Result<void> {
-    auto token = IssueCompletedRuntimeToken(impl, debugName);
+[[nodiscard]] auto RetireBindGroupAfterAlreadyCompletedWork(auto& impl,
+                                                            rhi::BindGroupHandle handle,
+                                                            const char* debugName) -> Result<void> {
+    if (!handle.IsValid()) {
+        return Result<void>::Ok();
+    }
+    auto token = IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(impl, debugName);
     if (token.IsErr()) {
         return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
     }
+    return RetireBindGroupWithToken(impl, handle, token.Unwrap());
+}
+
+[[nodiscard]] auto RetireTonemapResourcesWithToken(auto& impl, rhi::GpuRetirementToken token)
+    -> Result<void> {
     auto retired =
-        postprocess::DestroyTonemapPassResources(*impl.gpuRuntime, impl.tonemapResources,
-                                                 token.Unwrap());
+        postprocess::DestroyTonemapPassResources(*impl.gpuRuntime, impl.tonemapResources, token);
     if (retired.IsErr()) {
         return retired;
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto RetireTonemapResourcesAfterAlreadyCompletedWork(auto& impl,
+                                                                   const char* debugName)
+    -> Result<void> {
+    auto token = IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(impl, debugName);
+    if (token.IsErr()) {
+        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+    }
+    return RetireTonemapResourcesWithToken(impl, token.Unwrap());
 }
 
 void RetireTextureOrFatal(auto& impl, rhi::TextureHandle handle, const char* debugName) noexcept {
-    auto retired = RetireTextureNow(impl, handle, debugName);
+    auto retired = RetireTextureAfterAlreadyCompletedWork(impl, handle, debugName);
     if (retired.IsErr()) {
         Fatal("TraditionalGeometryBackend", retired.GetMessage());
     }
 }
 
 void RetireBufferOrFatal(auto& impl, rhi::BufferHandle handle, const char* debugName) noexcept {
-    auto retired = RetireBufferNow(impl, handle, debugName);
+    auto retired = RetireBufferAfterAlreadyCompletedWork(impl, handle, debugName);
     if (retired.IsErr()) {
         Fatal("TraditionalGeometryBackend", retired.GetMessage());
     }
@@ -351,14 +384,14 @@ void RetireBufferOrFatal(auto& impl, rhi::BufferHandle handle, const char* debug
 
 void RetireBindGroupOrFatal(auto& impl, rhi::BindGroupHandle handle,
                             const char* debugName) noexcept {
-    auto retired = RetireBindGroupNow(impl, handle, debugName);
+    auto retired = RetireBindGroupAfterAlreadyCompletedWork(impl, handle, debugName);
     if (retired.IsErr()) {
         Fatal("TraditionalGeometryBackend", retired.GetMessage());
     }
 }
 
 void RetireTonemapResourcesOrFatal(auto& impl, const char* debugName) noexcept {
-    auto retired = RetireTonemapResourcesNow(impl, debugName);
+    auto retired = RetireTonemapResourcesAfterAlreadyCompletedWork(impl, debugName);
     if (retired.IsErr()) {
         Fatal("TraditionalGeometryBackend", retired.GetMessage());
     }
@@ -1071,7 +1104,8 @@ auto RecreateTonemapResources(auto& impl) -> Result<void> {
     if (impl.tonemapResources.pipeline.IsValid()) {
         impl.device->WaitIdle();
     }
-    auto destroyResult = RetireTonemapResourcesNow(impl, "forward_tonemap_recreate");
+    auto destroyResult =
+        RetireTonemapResourcesAfterAlreadyCompletedWork(impl, "forward_tonemap_recreate");
     if (destroyResult.IsErr()) {
         return Result<void>::Err(destroyResult.GetError(),
                                  "Tonemap resource destroy: " +

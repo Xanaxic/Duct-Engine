@@ -39,6 +39,7 @@ enum class AllocationRecordState : std::uint8_t {
 
 enum class RuntimeRhiRecordState : std::uint8_t {
     Live,
+    Writing,
     Retiring,
 };
 
@@ -409,6 +410,7 @@ struct GpuRuntime::State {
         DescriptorAllocation descriptor{};
         RuntimeRhiRecordState state = RuntimeRhiRecordState::Live;
         rhi::GpuRetirementToken retireToken{};
+        std::uint32_t writeGeneration = 0;
         const char* debugName = nullptr;
     };
 

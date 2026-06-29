@@ -344,8 +344,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return completedGpuProgress_;
     }
 
-    [[nodiscard]] auto IssueCompletedGpuRetirementToken(duct::rhi::GpuQueueClass queue,
-                                                        const char* /*debugName*/)
+    [[nodiscard]] auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        duct::rhi::GpuQueueClass queue, const char* /*debugName*/)
         -> duct::Result<duct::rhi::GpuRetirementToken> override {
         const auto progress = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
         lastSubmittedGpuProgress_ = progress;
@@ -935,6 +935,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
     [[nodiscard]] auto UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite> writes)
         -> duct::Result<void> override {
         ++updateBindGroupCount_;
+        if (updateBindGroupCallback_) {
+            updateBindGroupCallback_();
+        }
         if (writes.empty()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "mock: bind group writes must not be empty");
@@ -1159,6 +1162,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailNextReadBuffer(bool value) { failNextReadBuffer_ = value; }
     void SetFailNextCopyTextureToBuffer(bool value) { failNextCopyTextureToBuffer_ = value; }
     void SetFailNextWaitForFrameCompletion(bool value) { failNextWaitForFrameCompletion_ = value; }
+    void SetUpdateBindGroupCallback(std::function<void()> callback) {
+        updateBindGroupCallback_ = std::move(callback);
+    }
     void SetFailCreateOnCall(std::size_t index) { failCreateOnCall_ = index; }
     void SetFailWriteOnCall(std::size_t index) { failWriteOnCall_ = index; }
     void SetFailCopyOnCall(std::size_t index) { failCopyOnCall_ = index; }
@@ -1243,6 +1249,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t updateBindGroupCount_ = 0;
     std::size_t allocateBindGroupCount_ = 0;
     std::size_t waitForFrameCompletionCount_ = 0;
+    std::function<void()> updateBindGroupCallback_{};
     duct::rhi::FrameResourceContext lastWaitForFrameCompletionContext_{};
     MockSwapchain swapchain_{};
     bool hasSwapchain_ = false;

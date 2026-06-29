@@ -310,6 +310,11 @@ struct DescriptorWriteToken {
     std::uint32_t writeGeneration = 0;
 };
 
+struct BindGroupWriteToken {
+    rhi::BindGroupHandle bindGroup{};
+    std::uint32_t writeGeneration = 0;
+};
+
 struct GpuAllocationDesc {
     std::uint64_t size = 0;
     std::uint64_t alignment = 1;
@@ -453,6 +458,9 @@ class GpuRuntime {
                                         rhi::GpuRetirementToken token) -> Result<void>;
     [[nodiscard]] auto AllocateBindGroup(const RuntimeBindGroupDesc& desc)
         -> Result<rhi::BindGroupHandle>;
+    [[nodiscard]] auto BeginBindGroupWrite(rhi::BindGroupHandle handle)
+        -> Result<BindGroupWriteToken>;
+    [[nodiscard]] auto CommitBindGroupWrite(BindGroupWriteToken token) -> Result<void>;
     [[nodiscard]] auto UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes)
         -> Result<void>;
     [[nodiscard]] auto RetireBindGroup(rhi::BindGroupHandle handle, rhi::GpuRetirementToken token)

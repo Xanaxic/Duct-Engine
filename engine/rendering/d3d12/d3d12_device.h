@@ -39,7 +39,9 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue override;
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
         -> bool override;
-    [[nodiscard]] auto IssueCompletedGpuRetirementToken(GpuQueueClass queue, const char* debugName)
+    [[nodiscard]] auto
+    IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(GpuQueueClass queue,
+                                                                     const char* debugName)
         -> Result<GpuRetirementToken> override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] auto GetSwapchain() const

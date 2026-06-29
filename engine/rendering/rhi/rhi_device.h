@@ -174,8 +174,12 @@ class RHIDevice {
     [[nodiscard]] virtual auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue = 0;
     [[nodiscard]] virtual auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
         -> bool = 0;
-    [[nodiscard]] virtual auto IssueCompletedGpuRetirementToken(GpuQueueClass queue,
-                                                                const char* debugName)
+    // Issue a completed retirement token only when the caller has explicit proof that all relevant
+    // GPU work is already complete: device idle, a synchronous path that already waited, or a test
+    // fake. This is not a substitute for real last-use frame/submit progress.
+    [[nodiscard]] virtual auto
+    IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(GpuQueueClass queue,
+                                                                     const char* debugName)
         -> Result<GpuRetirementToken> = 0;
     [[nodiscard]] virtual auto CaptureResourceLeakReport() const -> RhiResourceLeakReport {
         return {};

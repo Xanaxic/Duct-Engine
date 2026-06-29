@@ -47,7 +47,7 @@ standards:
 | Backend allocator diagnostics | `VulkanGpuAllocator` 记录 live allocation count、live bytes、按 domain 聚合的 live bytes、budget class、VMA heap budget/usage 采样、非首选 heap placement diagnostic 和 pressure escalation；当 `VK_EXT_memory_budget` 可用时通过 VMA 采样 heap budget/usage，缺失时返回显式 unsupported diagnostic，不伪造 zero budget。`D3D12GpuAllocator` 在当前 clear-present slice 中记录 D3D12MA metadata/budget capability 与 residency-risk placement diagnostics；public resource path 仍按 unsupported gate 关闭。 |
 | Owner/reset contract | `VulkanGpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
 | Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
-| Upload staging | `duct_gpu_runtime` 已拥有 RF-10.6 固定容量 staging ring 合同：alignment、in-flight bytes、retire records、ring-full retry diagnostics、direct-write last-use retired gate、non-coherent flush/invalidate range 计算、padded rowPitch copy execution 和 resident ticket consume contract。当前 Vulkan copy 仍使用同步 RHI submit+wait 后产生完成 token；backend-executed async copy queue 尚未闭合。 |
+| Upload staging | `duct_gpu_runtime` 已拥有 RF-10.6 固定容量 logical staging ring 合同：alignment、in-flight bytes、retire records、ring-full retry diagnostics、direct-write last-use retired gate、non-coherent flush/invalidate range 计算、padded rowPitch copy execution 和 resident ticket consume contract。当前物理上传仍是每次 upload 创建 RHI staging buffer、写入、同步 submit+wait 后释放；persistent mapped physical staging chunks / suballocation / flush-range reuse 仍未实现。 |
 
 ---
 
@@ -58,7 +58,7 @@ standards:
 | Domain | 用途 | Owner | 回收时机 |
 |--------|------|-------|----------|
 | DeviceLocal | 长生命周期 GPU-only buffer/texture | RHI / GPU Runtime registry | 显式销毁后延迟到 GPU retired。 |
-| Upload | CPU-to-GPU staging ring/chunks | GPU Runtime | timeline/fence retired 后复用。 |
+| Upload | CPU-to-GPU logical staging ring accounting; physical persistent chunks deferred | GPU Runtime | ticket progress retired 后释放 logical occupancy；当前物理 RHI staging buffer 每次 upload 同步释放。 |
 | Readback | GPU-to-CPU readback buffers | RHI / GPU Runtime | caller consumed + GPU retired 后复用。 |
 | TransientFrame | Frame Graph 临时 render targets/buffers | Frame Graph compiler + GPU allocator | 单帧生命周期，retired 后可 alias/reuse。 |
 | BackendPrivate | swapchain、backend scratch、driver-required objects | Vulkan/D3D12 backend | backend shutdown 或 swapchain rebuild。 |
@@ -107,9 +107,10 @@ GPU resource CPU-side destroy 不得立即释放仍可能被 GPU 使用的 memor
 
 - 每个待释放 allocation 记录 retire fence/timeline value。
 - GPU retired 后，allocator 才能释放或复用 memory。
-- Staging ring chunk 复用同样必须等对应 `GpuRetirementToken` retired；ring full 默认返回包含
+- Staging ring logical occupancy 复用同样必须等对应 `GpuRetirementToken` retired；ring full 默认返回包含
   capacity、in-flight bytes、requested bytes 和 retry progress 的诊断，不允许 worker thread
-  等 GPU retirement，也不允许静默增长。
+  等 GPU retirement，也不允许静默增长。当前物理 staging buffer 是同步 per-upload fallback；真正
+  persistent mapped chunk reuse 仍是后续 RF-10.x 工作。
 - swapchain resize、texture reload、bindless slot recycle 都必须走相同退休规则。
 - `WaitIdle()` 可作为 shutdown 或少数 resize/debug 路径的强同步手段，不能作为常规资源生命周期策略。
 

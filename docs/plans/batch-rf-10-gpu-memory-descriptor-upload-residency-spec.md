@@ -660,6 +660,11 @@ Acceptance:
 
 ### RF-10.6 — Staging ring, upload queue and readback queue
 
+Current RF-10 v0 closure accepts a logical staging-ring budget/retirement model backed by
+per-upload synchronous RHI staging buffers. Persistent mapped physical chunks, suballocation,
+flush-range reuse, debug-name tracing per chunk, and retire-driven chunk reuse remain RF-10.x
+follow-up work.
+
 1. Implement staging ring with alignment, capacity, in-flight byte tracking and retire records.
 2. Implement explicit over-budget behavior: fail-with-diagnostic/retry-later by default, no
    worker-thread blocking on GPU retirement and no silent ring growth.
@@ -687,7 +692,8 @@ Acceptance:
 Acceptance:
 
 - Upload ticket cannot be observed as ready before GPU completion.
-- Staging chunk reuse waits for fence/timeline retirement.
+- Logical staging occupancy reuse waits for fence/timeline retirement; physical persistent chunk
+  reuse is not claimed by RF-10 v0.
 - Staging ring full condition returns diagnostics and retry metadata; worker threads do not wait for
   GPU retirement to free space.
 - `DirectWriteDeviceLocalHostVisible` can publish `Resident` after CPU write + required
@@ -879,7 +885,8 @@ Cover:
 - bindless table fixed/preallocated capacity, exhaustion diagnostics and no silent growth;
 - bindless layout numbering compatibility with ShaderSystem reflection / `PipelineLayoutDescriptor`;
 - bindless slot index+generation lifecycle;
-- descriptor write concurrency for distinct slots vs same-slot/table-row updates;
+- descriptor write concurrency for distinct slots vs same-slot/table-row updates, plus bind group
+  update-vs-retire serialization for the same handle;
 - insufficient bindless tier setup failure with named missing features/capabilities;
 - descriptor retirement before recycle;
 - descriptor exhaustion by scope/type;

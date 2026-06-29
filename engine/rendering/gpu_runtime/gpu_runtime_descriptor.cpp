@@ -193,20 +193,109 @@ auto GpuRuntime::UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes) ->
     if (writes.empty()) {
         return MakeInvalidData("BindGroupWrite: writes must not be empty");
     }
+
+    std::vector<BindGroupWriteToken> tokens;
+    tokens.reserve(writes.size());
     {
         std::lock_guard lock(state_->mutex);
         for (const auto& write : writes) {
             const auto recordIt = std::find_if(
                 state_->bindGroups.begin(), state_->bindGroups.end(),
                 [handle = write.bindGroup](const State::BindGroupRecord& record) {
-                    return record.handle == handle && record.state == RuntimeRhiRecordState::Live;
+                    return record.handle == handle;
                 });
-            if (recordIt == state_->bindGroups.end()) {
+            if (recordIt == state_->bindGroups.end() ||
+                (recordIt->state != RuntimeRhiRecordState::Live &&
+                 recordIt->state != RuntimeRhiRecordState::Writing)) {
                 return MakeInvalidData("BindGroupWrite: bind group is not owned by this GpuRuntime");
             }
+            const auto existingToken = std::find_if(
+                tokens.begin(), tokens.end(), [handle = write.bindGroup](const auto& token) {
+                    return token.bindGroup == handle;
+                });
+            if (existingToken != tokens.end()) {
+                continue;
+            }
+            if (recordIt->state != RuntimeRhiRecordState::Live) {
+                return MakeInvalidData("BindGroupWrite: bind group is not owned by this GpuRuntime");
+            }
+            recordIt->state = RuntimeRhiRecordState::Writing;
+            ++recordIt->writeGeneration;
+            tokens.push_back(BindGroupWriteToken{
+                .bindGroup = write.bindGroup,
+                .writeGeneration = recordIt->writeGeneration,
+            });
         }
     }
-    return state_->device->UpdateBindGroup(writes);
+
+    auto updateResult = state_->device->UpdateBindGroup(writes);
+    Result<void> commitResult = Result<void>::Ok();
+    for (const auto& token : tokens) {
+        auto result = CommitBindGroupWrite(token);
+        if (result.IsErr() && commitResult.IsOk()) {
+            commitResult = Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+        }
+    }
+    if (updateResult.IsErr()) {
+        return updateResult;
+    }
+    return commitResult;
+}
+
+auto GpuRuntime::BeginBindGroupWrite(rhi::BindGroupHandle handle)
+    -> Result<BindGroupWriteToken> {
+    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::BeginBindGroupWrite");
+    if (stateValidation.IsErr()) {
+        return Result<BindGroupWriteToken>::Err(stateValidation.GetError(),
+                                                std::string(stateValidation.GetMessage()));
+    }
+    if (!handle.IsValid()) {
+        return Result<BindGroupWriteToken>::Err(ErrorCode::InvalidData,
+                                                "BindGroupHandle: stale or invalid handle");
+    }
+
+    std::lock_guard lock(state_->mutex);
+    auto recordIt = std::find_if(state_->bindGroups.begin(), state_->bindGroups.end(),
+                                 [handle](const State::BindGroupRecord& record) {
+                                     return record.handle == handle;
+                                 });
+    if (recordIt == state_->bindGroups.end() ||
+        recordIt->state != RuntimeRhiRecordState::Live) {
+        return Result<BindGroupWriteToken>::Err(
+            ErrorCode::InvalidData, "BindGroupHandle: handle is not owned by this GpuRuntime");
+    }
+
+    recordIt->state = RuntimeRhiRecordState::Writing;
+    ++recordIt->writeGeneration;
+    return Result<BindGroupWriteToken>::Ok(BindGroupWriteToken{
+        .bindGroup = handle,
+        .writeGeneration = recordIt->writeGeneration,
+    });
+}
+
+auto GpuRuntime::CommitBindGroupWrite(BindGroupWriteToken token) -> Result<void> {
+    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::CommitBindGroupWrite");
+    if (stateValidation.IsErr()) {
+        return stateValidation;
+    }
+    const auto handle = token.bindGroup;
+    if (!handle.IsValid()) {
+        return MakeInvalidDataHandle("BindGroupHandle");
+    }
+
+    std::lock_guard lock(state_->mutex);
+    auto recordIt = std::find_if(state_->bindGroups.begin(), state_->bindGroups.end(),
+                                 [handle](const State::BindGroupRecord& record) {
+                                     return record.handle == handle;
+                                 });
+    if (recordIt == state_->bindGroups.end() ||
+        recordIt->state != RuntimeRhiRecordState::Writing ||
+        recordIt->writeGeneration != token.writeGeneration) {
+        return MakeInvalidData("BindGroupHandle: invalid bind group write token");
+    }
+
+    recordIt->state = RuntimeRhiRecordState::Live;
+    return Result<void>::Ok();
 }
 
 auto GpuRuntime::RetireBindGroup(rhi::BindGroupHandle handle, rhi::GpuRetirementToken token)

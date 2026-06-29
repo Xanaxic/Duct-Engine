@@ -891,8 +891,8 @@ auto D3D12Device::IsGpuProgressRetired(GpuProgressValue value) const noexcept ->
     return value.value <= GetCompletedGpuProgress().value;
 }
 
-auto D3D12Device::IssueCompletedGpuRetirementToken(GpuQueueClass queue, const char* debugName)
-    -> Result<GpuRetirementToken> {
+auto D3D12Device::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (!impl_) {
         return Result<GpuRetirementToken>::Err(ErrorCode::InvalidData,
                                                D3D12Unsupported(debugName != nullptr ? debugName
