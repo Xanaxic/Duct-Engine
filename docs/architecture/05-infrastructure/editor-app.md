@@ -6,7 +6,7 @@ status: v0
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, application, render-runtime, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime]
+depends_on: [core, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -34,7 +34,7 @@ standards:
 
 `duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath` 或
 `ProjectLauncherRenderPath`。workspace editor render path
-只保留 RenderPath 边界：render_runtime::RenderRuntimeInstance(ViewportTexture + ExternalSceneCameraView)、ImGui backend、
+只保留 RenderPath 边界：render_runtime::RenderRuntimeInstance(ViewportTexture + ExternalSceneCameraView，显式注册 Forward provider)、ImGui backend、
 viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务已收进
 `EditorHost`：`EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
 writeable InspectorPanel、ProjectPanel、`EditorReflectionContext`、`EditContext` 命令栈、
@@ -91,8 +91,10 @@ repair/reset 流程（repair/reset UI 尚未实现）。
 dev-empty workspace 是 0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。
 编辑器相机不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。
 Workspace `EditorRenderPath` 从配置的 shader package root 加载 `ShaderLibrary` 后再创建
-`RenderRuntimeInstance`；它显式选择 `ExternalSceneCameraView`、`bootstrapSampleScene=false` 和
-`AllowNoEnvironment`，因此无环境 preview 是 editor policy，不是 product runtime fallback。
+`RenderRuntimeInstance`；它创建 runtime pipeline registry，注册内置 Forward provider，选择
+`kForwardRenderPipelineId`，并显式选择 `ExternalSceneCameraView`、`bootstrapSampleScene=false` 和
+`AllowNoEnvironment`。viewport texture、external camera 和 diagnostics 通过 runtime-neutral
+controls 暴露，因此无环境 preview 是 editor policy，不是 product runtime fallback。
 Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_editor_project` 的
 `ProjectIndex`、atomic IO 和 project template service，recent rows 以稳定 `ProjectId` 为身份；
 所有 recent row mutation 先写 draft index，atomic save 成功后才提交到 controller 内存状态。

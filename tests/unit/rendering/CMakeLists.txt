@@ -248,6 +248,7 @@ duct_add_gtest(duct_test_render_runtime
         duct_frame_graph
         duct_render_core
         duct_render_pipeline_forward
+        duct_render_pipeline_forward_runtime_provider
         duct_render_runtime
         duct_shader_system
         duct_gpu_runtime

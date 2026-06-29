@@ -21,9 +21,9 @@ class VulkanBuffer;
 
 namespace detail {
 
-[[nodiscard]] inline auto FindLatestPendingTextureLayout(
-    std::span<const std::pair<TextureHandle, VkImageLayout>> layouts,
-    TextureHandle texture) noexcept -> std::optional<VkImageLayout> {
+[[nodiscard]] inline auto
+FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageLayout>> layouts,
+                               TextureHandle texture) noexcept -> std::optional<VkImageLayout> {
     for (auto it = layouts.rbegin(); it != layouts.rend(); ++it) {
         if (it->first == texture) {
             return it->second;
@@ -108,19 +108,16 @@ namespace detail {
     }
     // Writable depth rendering requires a write-capable depth layout.
     if (info.depthAttachment.finalState != ResourceState::DepthWrite) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "BeginRendering: depth attachment finalState must be DepthWrite");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: depth attachment finalState must be DepthWrite");
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto ValidateRenderingPipelineCompatibility(
-    VkFormat renderingColorFormat,
-    bool renderingHasDepth,
-    VkFormat renderingDepthFormat,
-    VkFormat pipelineColorFormat,
-    VkFormat pipelineDepthFormat) -> Result<void> {
+[[nodiscard]] inline auto
+ValidateRenderingPipelineCompatibility(VkFormat renderingColorFormat, bool renderingHasDepth,
+                                       VkFormat renderingDepthFormat, VkFormat pipelineColorFormat,
+                                       VkFormat pipelineDepthFormat) -> Result<void> {
     if (renderingColorFormat != pipelineColorFormat) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -164,13 +161,14 @@ class VulkanCommandList final : public RHICommandList {
     auto End() -> Result<void> override;
     auto BeginRendering(const RenderingInfo& info) -> Result<void> override;
     auto EndRendering() -> Result<void> override;
+    auto TransitionTexture(const TextureTransitionDesc& desc) -> Result<void> override;
     auto SetPipeline(PipelineHandle pipeline) -> Result<void> override;
     auto SetViewport(const Viewport& viewport) -> Result<void> override;
     auto SetScissor(const ScissorRect& rect) -> Result<void> override;
     auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> override;
     auto SetIndexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> override;
     auto SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
-                       BindGroupHandle bindGroup) -> Result<void> override;
+                      BindGroupHandle bindGroup) -> Result<void> override;
     auto Draw(std::uint32_t vertexCount, std::uint32_t instanceCount = 1,
               std::uint32_t firstVertex = 0, std::uint32_t firstInstance = 0)
         -> Result<void> override;
@@ -217,6 +215,7 @@ class VulkanCommandList final : public RHICommandList {
     VkFormat boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     bool isRecording_ = false;
     bool isInRendering_ = false;
+    bool activeExternalTransitions_ = false;
 
     [[nodiscard]] auto ValidateBoundGraphicsPipelineForActiveRendering() const -> Result<void>;
 };

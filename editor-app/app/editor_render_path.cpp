@@ -15,6 +15,8 @@
 #include "engine/platform/input.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_core/render_setup.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
@@ -374,12 +376,23 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
 
+    auto pipelineProvider = render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
+    render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
+    auto providerRegistration = pipelineRegistry.Register(*pipelineProvider);
+    if (providerRegistration.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            providerRegistration.GetError(), "EditorRenderPath forward provider registration: " +
+                                                 std::string(providerRegistration.GetMessage()));
+    }
+
     auto runtimeContext = ToRenderRuntimeContext(context);
     auto sceneResult =
         render_runtime::RenderRuntimeInstance::Create(render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = sceneOptions,
+            .pipelineId = render_pipeline_forward::kForwardRenderPipelineId,
+            .pipelineRegistry = &pipelineRegistry,
         });
     if (sceneResult.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(

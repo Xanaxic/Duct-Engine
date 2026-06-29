@@ -6,7 +6,7 @@ status: v0
 path: engine/application/
 group: infrastructure
 cmake_targets: [duct_application]
-depends_on: [core, platform, rendering-rhi, render-core, render-runtime, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera]
+depends_on: [core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera]
 depends_on_planned: [foundation-lifetime, threading-model, ecs-scheduler]
 standards:
   layer-discipline: implements
@@ -56,6 +56,7 @@ Application
 ├── duct_scene       -> SceneWorld, ComputeWorldTransforms, SceneCameraView
 ├── duct_camera      -> CameraSystem
 ├── duct_render_runtime -> RF-05 product scene runtime composition
+├── duct_render_pipeline_forward_runtime_provider -> explicit built-in Forward provider registration
 └── duct_shader_system -> shader package root loading before render runtime creation
 ```
 
@@ -166,9 +167,10 @@ The built-in factory is also accessible for testing via `engine/application/crea
 
 `render_runtime::RenderRuntimeInstance::Create` is the RF-05 product scene rendering entry. Runtime
 `"scene"` no longer creates or owns renderer technique details directly; `AppSceneRenderPathAdapter`
-loads the configured shader package root into `ShaderLibrary`, creates the render-runtime owner after
-RenderSetup validation, and delegates Forward PBR / sky / IBL / tonemap composition through the
-render-runtime pipeline instance path. Runtime `"scene"` uses the default `EcsWorldCamera` source,
+loads the configured shader package root into `ShaderLibrary`, creates a runtime pipeline registry,
+registers the built-in Forward provider, selects `kForwardRenderPipelineId`, and creates the
+render-runtime owner after RenderSetup validation. Forward PBR / sky / IBL / tonemap composition
+then runs behind the render-runtime neutral pipeline instance/control path. Runtime `"scene"` uses the default `EcsWorldCamera` source,
 `bootstrapSampleScene=false`, and product `RequireActiveEnvironment` policy. Because `"scene"` declares `/engine` as required,
 Application mounts the configured engine resource root at `/engine` and registers the built-in BRDF
 LUT, `kiara_1_dawn.ductenv` default environment, and checked-in preview mesh/texture/material before

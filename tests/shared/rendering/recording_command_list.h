@@ -33,6 +33,11 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
         return duct::Result<void>::Ok();
     }
     auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto TransitionTexture(const duct::rhi::TextureTransitionDesc& desc)
+        -> duct::Result<void> override {
+        transitions.push_back(desc);
+        return duct::Result<void>::Ok();
+    }
 
     auto SetPipeline(duct::rhi::PipelineHandle pipeline) -> duct::Result<void> override {
         pipelines.push_back(pipeline);
@@ -57,7 +62,7 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
         return duct::Result<void>::Ok();
     }
     auto SetBindGroup(std::uint32_t groupIndex, duct::rhi::PipelineHandle,
-                       duct::rhi::BindGroupHandle bindGroup) -> duct::Result<void> override {
+                      duct::rhi::BindGroupHandle bindGroup) -> duct::Result<void> override {
         binds.push_back({groupIndex, bindGroup});
         return duct::Result<void>::Ok();
     }
@@ -65,9 +70,9 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
         -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
-    auto DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount, std::uint32_t firstIndex,
-                     std::int32_t vertexOffset, std::uint32_t firstInstance)
-        -> duct::Result<void> override {
+    auto DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount,
+                     std::uint32_t firstIndex, std::int32_t vertexOffset,
+                     std::uint32_t firstInstance) -> duct::Result<void> override {
         draws.push_back({indexCount, instanceCount, firstIndex, vertexOffset, firstInstance});
         return duct::Result<void>::Ok();
     }
@@ -85,6 +90,7 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
     std::vector<BindCall> binds;
     std::vector<DrawIndexedCall> draws;
     std::vector<std::byte> pushConstants;
+    std::vector<duct::rhi::TextureTransitionDesc> transitions;
 };
 
 } // namespace duct::tests::rendering

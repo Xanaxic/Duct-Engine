@@ -15,34 +15,29 @@ namespace duct::rhi {
 // Validation helpers (free functions, usable without a Vulkan device).
 
 [[nodiscard]] inline auto ValidateDrawIndexedArgs(std::uint32_t indexCount,
-                                                   std::uint32_t instanceCount) -> Result<void> {
+                                                  std::uint32_t instanceCount) -> Result<void> {
     if (indexCount == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawIndexed: indexCount must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawIndexed: indexCount must be > 0");
     }
     if (instanceCount == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawIndexed: instanceCount must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawIndexed: instanceCount must be > 0");
     }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] inline auto ValidatePushConstantsArgs(PipelineHandle pipelineLayout,
-                                                     ShaderStageMask stages,
-                                                     std::uint32_t offset,
-                                                     std::span<const std::byte> data,
-                                                     std::uint32_t maxBytes) -> Result<void> {
+                                                    ShaderStageMask stages, std::uint32_t offset,
+                                                    std::span<const std::byte> data,
+                                                    std::uint32_t maxBytes) -> Result<void> {
     if (!pipelineLayout.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "PushConstants: pipelineLayout must be valid");
     }
     if (stages == ShaderStageMask::None) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PushConstants: stages must not be None");
+        return Result<void>::Err(ErrorCode::InvalidData, "PushConstants: stages must not be None");
     }
     if (data.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PushConstants: data must not be empty");
+        return Result<void>::Err(ErrorCode::InvalidData, "PushConstants: data must not be empty");
     }
     if (offset % 4 != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -63,11 +58,10 @@ namespace duct::rhi {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto ValidateIndexBufferBinding(BufferHandle buffer,
-                                                      std::uint64_t offset) -> Result<void> {
+[[nodiscard]] inline auto ValidateIndexBufferBinding(BufferHandle buffer, std::uint64_t offset)
+    -> Result<void> {
     if (!buffer.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetIndexBuffer: buffer must be valid");
+        return Result<void>::Err(ErrorCode::InvalidData, "SetIndexBuffer: buffer must be valid");
     }
     if (offset % 4 != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -80,6 +74,8 @@ namespace duct::rhi {
 // Abstract command list interface.
 // Commands are recorded in-order. Lifecycle: Initial -> Recording -> Executable -> Submitted.
 // v0: single-threaded recording, primary command buffer only.
+// The frame owner owns thread access: command lists are recorded on the active render owner thread
+// unless a backend explicitly documents a wider contract.
 // The command list does NOT own the underlying command buffer — it borrows it from the
 // device/frame.
 class RHICommandList {
@@ -99,6 +95,13 @@ class RHICommandList {
     // End the current rendering pass.
     virtual auto EndRendering() -> Result<void> = 0;
 
+    // Transition a texture-like render target between backend-neutral resource states.
+    // FrameGraph-managed passes use RenderingTransitionPolicy::External so these transitions are
+    // owned by the compiled barrier plan. Non-FrameGraph/manual rendering may keep the default
+    // Automatic policy and let BeginRendering/EndRendering perform their legacy attachment
+    // transitions.
+    virtual auto TransitionTexture(const TextureTransitionDesc& desc) -> Result<void> = 0;
+
     // Bind a graphics pipeline.
     virtual auto SetPipeline(PipelineHandle pipeline) -> Result<void> = 0;
 
@@ -116,7 +119,7 @@ class RHICommandList {
 
     // Bind a bind group (v0: group index maps to the backend's layout slot).
     virtual auto SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
-                               BindGroupHandle bindGroup) -> Result<void> = 0;
+                              BindGroupHandle bindGroup) -> Result<void> = 0;
 
     // Draw primitives. v0: non-indexed draw of vertices.
     // vertexCount: number of vertices to draw
@@ -135,8 +138,8 @@ class RHICommandList {
 
     // Push constants to the pipeline. Valid while recording.
     virtual auto PushConstants(PipelineHandle pipelineLayout, ShaderStageMask stages,
-                               std::uint32_t offset,
-                               std::span<const std::byte> data) -> Result<void> = 0;
+                               std::uint32_t offset, std::span<const std::byte> data)
+        -> Result<void> = 0;
 };
 
 } // namespace duct::rhi

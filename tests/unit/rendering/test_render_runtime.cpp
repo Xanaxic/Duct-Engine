@@ -5,7 +5,10 @@
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
@@ -18,6 +21,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #ifndef DUCT_SHADER_PACKAGE_ROOT
@@ -27,6 +31,11 @@
 namespace {
 
 constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
+
+static_assert(
+    std::is_same_v<decltype(std::declval<const duct::render_runtime::RenderRuntimeInstance&>()
+                                .GetFrameDiagnostics()),
+                   duct::render_runtime::RenderRuntimeFrameDiagnostics>);
 
 [[nodiscard]] auto TestWindow() noexcept -> duct::platform::Window* {
     return reinterpret_cast<duct::platform::Window*>(static_cast<std::uintptr_t>(1U));
@@ -43,6 +52,67 @@ constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
         .extentPolicy = duct::render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
     });
     return outputSet;
+}
+
+struct RuntimePipelineRegistration {
+    std::unique_ptr<duct::render_runtime::RenderRuntimePipelineProvider> forwardProvider;
+    duct::render_runtime::RenderRuntimePipelineRegistry registry;
+};
+
+[[nodiscard]] auto CreateForwardPipelineRegistration()
+    -> duct::Result<RuntimePipelineRegistration> {
+    RuntimePipelineRegistration registration;
+    registration.forwardProvider =
+        duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
+    auto registerResult = registration.registry.Register(*registration.forwardProvider);
+    if (registerResult.IsErr()) {
+        return duct::Result<RuntimePipelineRegistration>::Err(
+            registerResult.GetError(), "forward runtime provider registration failed: " +
+                                           std::string(registerResult.GetMessage()));
+    }
+    return duct::Result<RuntimePipelineRegistration>::Ok(std::move(registration));
+}
+
+void SelectForwardPipeline(duct::render_runtime::RenderRuntimeCreateDesc& desc,
+                           const RuntimePipelineRegistration& registration) {
+    desc.pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId;
+    desc.pipelineRegistry = &registration.registry;
+}
+
+class MismatchedProvider final : public duct::render_runtime::RenderRuntimePipelineProvider {
+  public:
+    [[nodiscard]] auto PipelineId() const noexcept -> duct::render::RenderPipelineId override {
+        return duct::render::RenderPipelineId{"duct.mismatch"};
+    }
+
+    [[nodiscard]] auto Descriptor() const noexcept
+        -> const duct::render::RenderRegistryDescriptor& override {
+        return descriptor_;
+    }
+
+    [[nodiscard]] auto Create(const duct::render_runtime::RenderRuntimePipelineCreateRequest&) const
+        -> duct::Result<duct::render_runtime::RenderRuntimePipelineCreation> override {
+        return duct::Result<duct::render_runtime::RenderRuntimePipelineCreation>::Err(
+            duct::ErrorCode::InvalidData, "mismatched provider should not create");
+    }
+
+  private:
+    duct::render::RenderRegistryDescriptor descriptor_{
+        .entryId = duct::render::RenderRegistryEntryId{"duct.other"},
+        .extensionDomain = "render.pipeline",
+        .declaringModuleId = "duct_test_render_runtime",
+        .declaringPluginId = "duct.test",
+    };
+};
+
+TEST(RenderRuntimePipelineRegistry, RejectsProviderDescriptorEntryIdMismatch) {
+    duct::render_runtime::RenderRuntimePipelineRegistry registry;
+    MismatchedProvider provider;
+
+    auto result = registry.Register(provider);
+
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
 TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
@@ -64,8 +134,12 @@ TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
     auto library = std::move(shaderLibrary).Unwrap();
+    auto pipelines = CreateForwardPipelineRegistration();
+    ASSERT_TRUE(pipelines.IsOk()) << std::string(pipelines.GetMessage());
+    auto pipelineRegistration = std::move(pipelines).Unwrap();
 
     duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
+    SelectForwardPipeline(desc, pipelineRegistration);
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
     desc.context.gpuRuntime = &gpuRuntime;
@@ -81,6 +155,8 @@ TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
     auto instance = duct::render_runtime::RenderRuntimeInstance::Create(std::move(desc));
 
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
+    EXPECT_EQ(instance.Unwrap()->PipelineId(),
+              duct::render_pipeline_forward::kForwardRenderPipelineId);
     EXPECT_EQ(world.GetEntityCount(), 0U);
     instance.Unwrap()->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());
@@ -105,8 +181,12 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
     auto library = std::move(shaderLibrary).Unwrap();
+    auto pipelines = CreateForwardPipelineRegistration();
+    ASSERT_TRUE(pipelines.IsOk()) << std::string(pipelines.GetMessage());
+    auto pipelineRegistration = std::move(pipelines).Unwrap();
 
     duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
+    SelectForwardPipeline(desc, pipelineRegistration);
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
     desc.context.gpuRuntime = &gpuRuntime;
@@ -122,13 +202,14 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
     auto runtime = std::move(instance).Unwrap();
 
-    auto lifecycle = duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
-        .framesInFlight =
-            duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
-        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
-        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
-        .ownerToken = kTestRenderOwner,
-    });
+    auto lifecycle =
+        duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+            .framesInFlight =
+                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+            .ownerToken = kTestRenderOwner,
+        });
     ASSERT_TRUE(lifecycle.IsOk()) << std::string(lifecycle.GetMessage());
     auto frameLifecycle = std::move(lifecycle).Unwrap();
     auto outputSet = MakeOutputSet();
@@ -178,8 +259,12 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
     auto library = std::move(shaderLibrary).Unwrap();
+    auto pipelines = CreateForwardPipelineRegistration();
+    ASSERT_TRUE(pipelines.IsOk()) << std::string(pipelines.GetMessage());
+    auto pipelineRegistration = std::move(pipelines).Unwrap();
 
     duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
+    SelectForwardPipeline(desc, pipelineRegistration);
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
     desc.context.gpuRuntime = &gpuRuntime;
@@ -197,13 +282,14 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
     auto runtime = std::move(instance).Unwrap();
 
-    auto lifecycle = duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
-        .framesInFlight =
-            duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
-        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
-        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
-        .ownerToken = kTestRenderOwner,
-    });
+    auto lifecycle =
+        duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+            .framesInFlight =
+                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+            .ownerToken = kTestRenderOwner,
+        });
     ASSERT_TRUE(lifecycle.IsOk()) << std::string(lifecycle.GetMessage());
     auto frameLifecycle = std::move(lifecycle).Unwrap();
     auto outputSet = MakeOutputSet();
@@ -236,7 +322,11 @@ TEST(RenderRuntimeInstance, RejectsMissingRhiDevice) {
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
     auto library = std::move(shaderLibrary).Unwrap();
+    auto pipelines = CreateForwardPipelineRegistration();
+    ASSERT_TRUE(pipelines.IsOk()) << std::string(pipelines.GetMessage());
+    auto pipelineRegistration = std::move(pipelines).Unwrap();
     duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
+    SelectForwardPipeline(desc, pipelineRegistration);
     desc.options.output = duct::render_runtime::RuntimeViewportOutput::ViewportTexture;
     desc.options.bootstrapSampleScene = false;
     desc.options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;

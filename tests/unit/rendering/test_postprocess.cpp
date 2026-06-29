@@ -27,12 +27,12 @@ using duct::postprocess::TonemapPassResources;
 using duct::rhi::BindGroupHandle;
 using duct::rhi::Format;
 using duct::rhi::PipelineHandle;
+using duct::rhi::RenderingAttachmentTargetKind;
 using duct::rhi::RenderingInfo;
+using duct::rhi::ResourceState;
 using duct::rhi::RHICommandList;
 using duct::rhi::SamplerHandle;
 using duct::rhi::ShaderStageMask;
-using duct::rhi::RenderingAttachmentTargetKind;
-using duct::rhi::ResourceState;
 using duct::rhi::TextureHandle;
 using duct::tests::rendering::CreateMockSampledTexture;
 using duct::tests::rendering::MockDevice;
@@ -50,6 +50,10 @@ class RecordingCommandList final : public RHICommandList {
 
     auto EndRendering() -> duct::Result<void> override {
         ++endRenderingCount;
+        return duct::Result<void>::Ok();
+    }
+
+    auto TransitionTexture(const duct::rhi::TextureTransitionDesc&) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
 
@@ -81,7 +85,7 @@ class RecordingCommandList final : public RHICommandList {
     }
 
     auto SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
-                       BindGroupHandle bindGroup) -> duct::Result<void> override {
+                      BindGroupHandle bindGroup) -> duct::Result<void> override {
         lastBindGroupIndex = groupIndex;
         lastPipelineLayout = pipelineLayout;
         lastBindGroup = bindGroup;
@@ -200,9 +204,9 @@ class RecordingCommandList final : public RHICommandList {
 
 void DestroyResourcesForTest(duct::gpu_runtime::GpuRuntime& runtime,
                              TonemapPassResources& resources) {
-    auto token = runtime.GetDevice()
-                     .IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
-                         duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
+    auto token =
+        runtime.GetDevice().IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+            duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
     ASSERT_TRUE(token.IsOk()) << token.GetMessage();
     auto destroy = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
     EXPECT_TRUE(destroy.IsOk()) << destroy.GetMessage();
@@ -293,6 +297,8 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     EXPECT_TRUE(commandList.beginRenderingCount == 1);
     EXPECT_TRUE(commandList.endRenderingCount == 1);
     EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.format == desc.ldrOutput.format);
+    EXPECT_TRUE(commandList.lastRenderingInfo.transitionPolicy ==
+                duct::rhi::RenderingTransitionPolicy::External);
     EXPECT_TRUE(commandList.lastRenderingInfo.renderWidth == desc.ldrOutput.width);
     EXPECT_TRUE(commandList.lastRenderingInfo.renderHeight == desc.ldrOutput.height);
     EXPECT_TRUE(commandList.lastPipeline == resources.pipeline);
@@ -597,8 +603,7 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
 
     EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.target.kind ==
                 RenderingAttachmentTargetKind::Swapchain);
-    EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.finalState ==
-                ResourceState::Present);
+    EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.finalState == ResourceState::Present);
 
     DestroyResourcesForTest(runtime, resources);
 }

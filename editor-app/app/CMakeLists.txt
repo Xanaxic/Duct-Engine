@@ -51,6 +51,7 @@ target_link_libraries(duct_editor_app
             duct_dgui
             duct_imgui_theme
             duct_imgui_backend
+            duct_render_pipeline_forward_runtime_provider
             duct_ui_runtime
             duct_shader_system
 )

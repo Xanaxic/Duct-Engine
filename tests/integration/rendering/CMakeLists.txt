@@ -159,6 +159,7 @@ duct_add_gtest(duct_test_gpu_mesh_upload_integration
     duct_rhi
     duct_rhi_dispatch
     duct_gpu_runtime
+    duct_render_pipeline_forward_runtime_provider
     duct_resource
     duct_gpu_upload
     LABELS "integration;vulkan;gpu;window"
@@ -272,6 +273,7 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
     duct_gpu_upload
     duct_shader_system
     duct_application
+    duct_render_pipeline_forward_runtime_provider
     duct_ecs
     duct_scene
     duct_scene_renderer
@@ -301,6 +303,7 @@ duct_add_gtest(duct_test_forward_real_model_golden
     duct_gpu_upload
     duct_shader_system
     duct_application
+    duct_render_pipeline_forward_runtime_provider
     duct_ecs
     duct_scene
     duct_scene_renderer

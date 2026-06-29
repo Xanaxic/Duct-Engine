@@ -38,7 +38,7 @@
 - D3D12 是公开 backend participant 和长期 parity target，不是 proof-only backend；目前仅有
   clear-present/proof slice，resource/draw/readback 尚未达到 Vulkan parity，后续 shared RHI
   contract 验证必须给 D3D12 单独信号，不能用 Vulkan-only 成功替代。
-- `frame_graph` 当前是 v0 builder/compile/execution plan，尚未承担完整 barrier、aliasing、pass culling、async compute、imported resource lifetime 等工业职责。
+- `frame_graph` 在本计划起草时是 v0 builder/compile/execution plan；Pre-RF11 hardening 已让 FrameGraph 执行 backed texture/backbuffer/history/imported texture barrier，并对 unbacked transient barrier 与 queue sync point 显式失败。完整 transient physical allocation、physical aliasing、buffer/AS backend barriers、async compute 和 imported resource lifetime 仍是后续工业化职责。
 - `scene_renderer` 已能从 ECS 收集 draw command，支持 PBR v0、GPU mesh/material/texture/environment cache、skybox/IBL set=2、DamagedHelmet E2E；但缺少 LOD、instancing、GPU culling、scene-owned visibility、项目级 environment import/cook UI、更完整 golden/image diff、D3D12 parity。
 - `material_resource.h` 当前是固定 PBR 字段，缺少 material model id、schema version、参数块版本、显式迁移策略。
 - `mesh_resource.h` 当前只有 `StaticPbr` 顶点格式、vertices/indices/submeshes/bounds，缺少 mesh schema version、LOD、meshlet/cluster、streaming-friendly 表达。

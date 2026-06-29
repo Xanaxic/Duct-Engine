@@ -1,5 +1,5 @@
-#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
@@ -178,11 +178,16 @@ TEST(RhibindGroups, RenderingInfoDefaults) {
     const duct::rhi::RenderingInfo info;
     EXPECT_TRUE(info.renderWidth == 0);
     EXPECT_TRUE(info.renderHeight == 0);
+    EXPECT_TRUE(info.transitionPolicy == duct::rhi::RenderingTransitionPolicy::Automatic);
     EXPECT_TRUE(info.colorAttachment.target.kind ==
                 duct::rhi::RenderingAttachmentTargetKind::Swapchain);
     EXPECT_TRUE(!info.colorAttachment.target.texture.IsValid());
     EXPECT_TRUE(info.colorAttachment.format == duct::rhi::Format::Undefined);
     EXPECT_TRUE(info.colorAttachment.finalState == duct::rhi::ResourceState::Present);
+}
+
+TEST(RhibindGroups, RhiApiVersionIsExplicit) {
+    EXPECT_EQ(duct::rhi::kRhiApiVersion, 1U);
 }
 
 TEST(RhibindGroups, RenderingInfoCustom) {

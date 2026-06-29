@@ -3,6 +3,7 @@
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -18,6 +19,152 @@ namespace {
         }
     }
     return false;
+}
+
+[[nodiscard]] auto ValidateTransientTextureDesc(const FrameGraphTextureDesc& desc) -> Result<void> {
+    if (desc.width == 0 || desc.height == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::CreateTexture: extent must be non-zero");
+    }
+    if (desc.format == rhi::Format::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::CreateTexture: format must be defined");
+    }
+    if (desc.importedOwnership != ImportedResourceOwnership::Unknown) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::CreateTexture: transient texture cannot declare imported "
+            "ownership");
+    }
+    if (desc.lifetime != FrameResourceLifetime::Transient) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::CreateTexture: transient texture must use Transient lifetime");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateTransientBufferDesc(const FrameGraphBufferDesc& desc) -> Result<void> {
+    if (desc.sizeBytes == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::CreateBuffer: sizeBytes must be non-zero");
+    }
+    if (desc.usage == rhi::BufferUsage::None) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::CreateBuffer: usage must not be None");
+    }
+    if (desc.importedOwnership != ImportedResourceOwnership::Unknown) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::CreateBuffer: transient buffer cannot declare imported ownership");
+    }
+    if (desc.lifetime != FrameResourceLifetime::Transient) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::CreateBuffer: transient buffer must use Transient lifetime");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] bool IsTextureBarrierResource(FrameGraphResourceKind kind) noexcept {
+    switch (kind) {
+    case FrameGraphResourceKind::ImportedBackbuffer:
+    case FrameGraphResourceKind::ImportedTexture:
+    case FrameGraphResourceKind::TransientTexture:
+    case FrameGraphResourceKind::HistoryTexture:
+        return true;
+    case FrameGraphResourceKind::ImportedBuffer:
+    case FrameGraphResourceKind::TransientBuffer:
+    case FrameGraphResourceKind::HistoryBuffer:
+    case FrameGraphResourceKind::AccelerationStructure:
+    case FrameGraphResourceKind::ScratchBuffer:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] auto ResolveBarrierTarget(const FrameGraphCompilePlan& plan,
+                                        const FrameGraphBarrier& barrier)
+    -> Result<std::optional<rhi::RenderingAttachmentTarget>> {
+    const auto* record = FindResourceRecord(plan, barrier.resource);
+    if (record == nullptr) {
+        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Err(
+            ErrorCode::InvalidData, "FrameGraph::Execute: barrier references unknown resource " +
+                                        std::to_string(barrier.resource));
+    }
+    if (!IsTextureBarrierResource(record->kind)) {
+        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Ok(std::nullopt);
+    }
+    if (record->kind == FrameGraphResourceKind::ImportedBackbuffer) {
+        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Ok(
+            rhi::RenderingAttachmentTarget{
+                .kind = rhi::RenderingAttachmentTargetKind::Swapchain,
+            });
+    }
+    if (!record->texture.IsValid()) {
+        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Err(
+            ErrorCode::InvalidData, "FrameGraph::Execute: barrier for resource " +
+                                        std::to_string(barrier.resource) +
+                                        " requires a physical texture handle");
+    }
+    return Result<std::optional<rhi::RenderingAttachmentTarget>>::Ok(rhi::RenderingAttachmentTarget{
+        .kind = rhi::RenderingAttachmentTargetKind::Texture,
+        .texture = record->texture,
+    });
+}
+
+[[nodiscard]] auto ExecuteBarrier(const FrameGraphCompilePlan& plan,
+                                  rhi::RHICommandList& commandList,
+                                  const FrameGraphBarrier& barrier) -> Result<void> {
+    auto target = ResolveBarrierTarget(plan, barrier);
+    if (target.IsErr()) {
+        return Result<void>::Err(target.GetError(), std::string(target.GetMessage()));
+    }
+    if (!target.Unwrap().has_value()) {
+        return Result<void>::Ok();
+    }
+    auto transition = commandList.TransitionTexture(rhi::TextureTransitionDesc{
+        .target = *target.Unwrap(),
+        .before = ToRhiResourceState(barrier.srcState),
+        .after = ToRhiResourceState(barrier.dstState),
+        .debugName = barrier.reason.c_str(),
+    });
+    if (transition.IsErr()) {
+        return Result<void>::Err(transition.GetError(),
+                                 "FrameGraph::Execute: transition for resource " +
+                                     std::to_string(barrier.resource) +
+                                     " failed: " + std::string(transition.GetMessage()));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ExecuteBarriersBeforePass(const FrameGraphCompilePlan& plan,
+                                             rhi::RHICommandList& commandList,
+                                             std::uint32_t passIndex) -> Result<void> {
+    for (const auto& barrier : plan.barriers) {
+        if (barrier.beforePassIndex != passIndex) {
+            continue;
+        }
+        auto result = ExecuteBarrier(plan, commandList, barrier);
+        if (result.IsErr()) {
+            return result;
+        }
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ExecuteFinalBarriers(const FrameGraphCompilePlan& plan,
+                                        rhi::RHICommandList& commandList) -> Result<void> {
+    for (const auto& barrier : plan.barriers) {
+        if (barrier.beforePassIndex != kInvalidPassIndex) {
+            continue;
+        }
+        auto result = ExecuteBarrier(plan, commandList, barrier);
+        if (result.IsErr()) {
+            return result;
+        }
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -133,7 +280,12 @@ auto ExecuteContext::ResolveAttachmentFinalState(ResourceHandle resource) const
 
 // ── FrameGraphBuilder ─────────────────────────────────────────────
 
-auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle {
+auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Result<ResourceHandle> {
+    auto validation = ValidateTransientTextureDesc(desc);
+    if (validation.IsErr()) {
+        return Result<ResourceHandle>::Err(validation.GetError(),
+                                           std::string(validation.GetMessage()));
+    }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
@@ -142,10 +294,15 @@ auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Reso
         .desc = desc,
     });
     Touch();
-    return handle;
+    return Result<ResourceHandle>::Ok(handle);
 }
 
-auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> ResourceHandle {
+auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> Result<ResourceHandle> {
+    auto validation = ValidateTransientBufferDesc(desc);
+    if (validation.IsErr()) {
+        return Result<ResourceHandle>::Err(validation.GetError(),
+                                           std::string(validation.GetMessage()));
+    }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
@@ -154,11 +311,16 @@ auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> Resour
         .bufferDesc = desc,
     });
     Touch();
-    return handle;
+    return Result<ResourceHandle>::Ok(handle);
 }
 
 auto FrameGraphBuilder::CreateAccelerationStructure(const AccelerationStructureResourceDesc& desc)
-    -> ResourceHandle {
+    -> Result<ResourceHandle> {
+    if (desc.sizeBytes == 0) {
+        return Result<ResourceHandle>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::CreateAccelerationStructure: sizeBytes must be non-zero");
+    }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
@@ -167,10 +329,16 @@ auto FrameGraphBuilder::CreateAccelerationStructure(const AccelerationStructureR
         .accelerationStructureDesc = desc,
     });
     Touch();
-    return handle;
+    return Result<ResourceHandle>::Ok(handle);
 }
 
-auto FrameGraphBuilder::CreateScratchBuffer(const ScratchBufferLifetime& desc) -> ResourceHandle {
+auto FrameGraphBuilder::CreateScratchBuffer(const ScratchBufferLifetime& desc)
+    -> Result<ResourceHandle> {
+    if (desc.sizeBytes == 0) {
+        return Result<ResourceHandle>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::CreateScratchBuffer: sizeBytes must be non-zero");
+    }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
@@ -179,7 +347,7 @@ auto FrameGraphBuilder::CreateScratchBuffer(const ScratchBufferLifetime& desc) -
         .scratchDesc = desc,
     });
     Touch();
-    return handle;
+    return Result<ResourceHandle>::Ok(handle);
 }
 
 auto FrameGraphBuilder::ImportBackbuffer(const char* name, const FrameGraphTextureDesc& desc)
@@ -671,6 +839,12 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
     if (plan.passes.empty()) {
         return Result<void>::Ok();
     }
+    if (!plan.queuePlan.syncPoints.empty()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraph::Execute: queue sync plan requires an async queue consumer before "
+            "execution");
+    }
 
     const auto& declarations = builder_.GetDeclarations();
 
@@ -679,6 +853,11 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
         const auto& declaration = declarations[pass.declarationIndex];
         ExecuteContext ctx{device, commandList, plan, pass};
         DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", pass.name.c_str());
+
+        auto barriers = ExecuteBarriersBeforePass(plan, commandList, pass.passIndex);
+        if (barriers.IsErr()) {
+            return Result<void>::Err(barriers.GetError(), std::string(barriers.GetMessage()));
+        }
 
         auto result = declaration.execute(ctx);
         if (result.IsErr()) {
@@ -689,6 +868,11 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
                                      "FrameGraph: pass '" + pass.name +
                                          "' failed: " + std::string(result.GetMessage()));
         }
+    }
+
+    auto finalBarriers = ExecuteFinalBarriers(plan, commandList);
+    if (finalBarriers.IsErr()) {
+        return Result<void>::Err(finalBarriers.GetError(), std::string(finalBarriers.GetMessage()));
     }
 
     return Result<void>::Ok();

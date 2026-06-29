@@ -811,7 +811,8 @@
       "title": "Forward Render Pipeline",
       "status": "v0",
       "cmake_targets": [
-        "duct_render_pipeline_forward"
+        "duct_render_pipeline_forward",
+        "duct_render_pipeline_forward_runtime_provider"
       ],
       "doc": "01-core/03k-render-pipeline-forward.md",
       "depends_on": [
@@ -819,6 +820,7 @@
         "platform",
         "rendering-rhi",
         "render-core",
+        "render-runtime",
         "scene-renderer",
         "render-assets",
         "post-processing",
@@ -856,7 +858,6 @@
         "core",
         "rendering-rhi",
         "render-core",
-        "render-pipeline-forward",
         "scene"
       ],
       "depends_on_planned": [
@@ -1409,6 +1410,7 @@
         "rendering-rhi",
         "render-core",
         "render-runtime",
+        "render-pipeline-forward",
         "pipeline-cache",
         "gpu-runtime",
         "job-system",
@@ -1485,6 +1487,7 @@
         "core",
         "application",
         "render-runtime",
+        "render-pipeline-forward",
         "pipeline-cache",
         "editor",
         "editor-framework",
@@ -2235,6 +2238,11 @@
     },
     {
       "from": "render-pipeline-forward",
+      "to": "render-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
       "to": "scene-renderer",
       "kind": "depends_on"
     },
@@ -2306,11 +2314,6 @@
     {
       "from": "render-runtime",
       "to": "render-core",
-      "kind": "depends_on"
-    },
-    {
-      "from": "render-runtime",
-      "to": "render-pipeline-forward",
       "kind": "depends_on"
     },
     {
@@ -2770,6 +2773,11 @@
     },
     {
       "from": "application",
+      "to": "render-pipeline-forward",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
       "to": "pipeline-cache",
       "kind": "depends_on"
     },
@@ -2851,6 +2859,11 @@
     {
       "from": "editor-app",
       "to": "render-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "render-pipeline-forward",
       "kind": "depends_on"
     },
     {

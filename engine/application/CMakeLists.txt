@@ -54,6 +54,7 @@ target_link_libraries(duct_application PRIVATE
     duct_rhi_dispatch
     duct_frame_graph
     duct_gpu_runtime
+    duct_render_pipeline_forward_runtime_provider
     duct_shader_system
     duct_ecs
     duct_jobs

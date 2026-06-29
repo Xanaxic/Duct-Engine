@@ -19,6 +19,9 @@ class NullCommandList final : public duct::rhi::RHICommandList {
         return duct::Result<void>::Ok();
     }
     auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto TransitionTexture(const duct::rhi::TextureTransitionDesc&) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
@@ -34,8 +37,8 @@ class NullCommandList final : public duct::rhi::RHICommandList {
     auto SetIndexBuffer(duct::rhi::BufferHandle, std::uint64_t) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
-    auto SetBindGroup(std::uint32_t, duct::rhi::PipelineHandle,
-                           duct::rhi::BindGroupHandle) -> duct::Result<void> override {
+    auto SetBindGroup(std::uint32_t, duct::rhi::PipelineHandle, duct::rhi::BindGroupHandle)
+        -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
     auto Draw(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)

@@ -32,6 +32,8 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
@@ -2076,12 +2078,25 @@ auto RenderForwardRealModelGoldenFrames(
                                            std::string(shaderLibrary.GetMessage()));
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
+    auto pipelineProvider =
+        duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
+    duct::render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
+    auto providerRegistration = pipelineRegistry.Register(*pipelineProvider);
+    if (providerRegistration.IsErr()) {
+        auto shutdown = jobSystem.Shutdown();
+        (void)shutdown;
+        return duct::Result<void>::Err(providerRegistration.GetError(),
+                                       "Forward golden provider registration failed: " +
+                                           std::string(providerRegistration.GetMessage()));
+    }
 
     auto runtimeResult = duct::render_runtime::RenderRuntimeInstance::Create(
         duct::render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = options,
+            .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
+            .pipelineRegistry = &pipelineRegistry,
         });
     if (runtimeResult.IsErr()) {
         auto shutdown = jobSystem.Shutdown();

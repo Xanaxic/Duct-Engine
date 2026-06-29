@@ -5,9 +5,11 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
-#include "engine/rendering/shader_system/shader_library.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/rendering/shader_system/shader_library.h"
 
 #include <optional>
 #include <string>
@@ -156,10 +158,20 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
     auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
         return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            shaderLibrary.GetError(), "Scene product shader library load failed: " +
-                                          std::string(shaderLibrary.GetMessage()));
+            shaderLibrary.GetError(),
+            "Scene product shader library load failed: " + std::string(shaderLibrary.GetMessage()));
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
+
+    auto pipelineProvider = render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
+    render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
+    auto providerRegistration = pipelineRegistry.Register(*pipelineProvider);
+    if (providerRegistration.IsErr()) {
+        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
+            providerRegistration.GetError(),
+            "Scene product forward provider registration failed: " +
+                std::string(providerRegistration.GetMessage()));
+    }
 
     auto runtimeContext = ToRenderRuntimeContext(context);
     auto sceneResult =
@@ -167,6 +179,8 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = render_runtime::RenderRuntimeCreateOptions{},
+            .pipelineId = render_pipeline_forward::kForwardRenderPipelineId,
+            .pipelineRegistry = &pipelineRegistry,
         });
     if (sceneResult.IsErr()) {
         return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(

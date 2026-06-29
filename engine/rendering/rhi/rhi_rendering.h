@@ -36,6 +36,18 @@ struct RenderingAttachmentTarget {
     TextureHandle texture{};
 };
 
+enum class RenderingTransitionPolicy : std::uint8_t {
+    Automatic,
+    External,
+};
+
+struct TextureTransitionDesc {
+    RenderingAttachmentTarget target{};
+    ResourceState before = ResourceState::Undefined;
+    ResourceState after = ResourceState::Undefined;
+    const char* debugName = nullptr;
+};
+
 // Color attachment for dynamic rendering.
 struct RenderingColorAttachment {
     RenderingAttachmentTarget target{};
@@ -67,6 +79,7 @@ struct RenderingInfo {
     RenderingDepthAttachment depthAttachment{};
     std::uint32_t renderWidth = 0;
     std::uint32_t renderHeight = 0;
+    RenderingTransitionPolicy transitionPolicy = RenderingTransitionPolicy::Automatic;
 };
 
 } // namespace duct::rhi

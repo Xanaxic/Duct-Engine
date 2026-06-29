@@ -24,6 +24,8 @@ class Window;
 
 namespace duct::rhi {
 
+inline constexpr std::uint32_t kRhiApiVersion = 1;
+
 class RHISwapchain;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
@@ -117,6 +119,11 @@ struct GpuRetirementToken {
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return progress.IsValid(); }
 };
 
+// RHIDevice is owned by the render thread unless a backend explicitly documents stronger
+// guarantees. Frame lifecycle, command-list creation, resource creation/destruction, and transition
+// ownership must all be driven from that owner thread. Higher layers may move ownership by
+// serializing calls through their own scheduler, but the public RHI contract remains single-owner
+// until an async queue backend defines its synchronization surface.
 class RHIDevice {
   public:
     virtual ~RHIDevice() = default;

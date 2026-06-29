@@ -58,6 +58,9 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         return duct::Result<void>::Ok();
     }
     auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto TransitionTexture(const duct::rhi::TextureTransitionDesc&) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }

@@ -55,7 +55,7 @@
    texture readback/screenshot foundation 和 golden image 验收。多 active environment 或空 ResourceRef 必须显式诊断并使渲染路径失败，
    不得选第一个或绑定默认环境。
 8. **资源加载同步**：无异步加载、无热重载、无依赖卸载追踪。属 DEFER（未来方向）。
-9. **Frame Graph compile plan 仍非完整图编译器**：RF-09 已落地显式 compile plan、builder-only API、barrier/queue planning 和 mutation 错误；barrier/queue plan 尚未由后端执行，仍无真实 GPU allocator/residency/physical aliasing。属 DEFER（未来方向）。
+9. **Frame Graph compile plan 仍非完整图编译器**：RF-09 已落地显式 compile plan、builder-only API、barrier/queue planning 和 mutation 错误；当前执行路径会消费 backed texture/backbuffer/history/imported barriers，并对 unbacked transient texture barrier 或 queue sync point 显式失败。真实 GPU allocator/residency/physical aliasing、buffer/AS backend barriers 和 async queue execution 仍属 DEFER（未来方向）。
 10. **Depth attachment v0 限制**：depth 仅用于 attachment（`DepthStencilAttachment` usage），不支持 sampling（`ShaderRead`）、depth pre-pass、shadow maps、stencil、reverse-Z、MSAA depth 或 FrameGraph 管理的 depth 分配。这些均为有意推迟的未来方向。
 11. **Simulation execution domain 已落地**：`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、`ecs::SimulationDomain` 均已实现；`game_loop.cpp` fixed-step 循环通过 `SimulationDomain::Step(fixedDt,tick)` 驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 端到端测试验证 Transform → LocalToWorld 传播。后续 physics/gameplay/networking N2 simulation systems 须通过 `SimulationDomain::RegisterSystem` 注册。
 12. **Editor 写回与保存是 v0 闭环**：Inspector 已能通过 reflected mutable accessor 写回 ECS，Transform 写回会重新标记 dirty，File -> Save 在 project mode 下写 `Project.defaultScene` 相对 content root 的场景；无 project 时显式失败，不再静默写仓库固定路径。仍未实现 Undo/Redo、Open/SaveAs/file picker、多场景 tab、Gizmo、Asset Browser 和 editor world。

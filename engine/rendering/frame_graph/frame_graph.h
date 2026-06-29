@@ -41,11 +41,11 @@ class FrameGraphBuilder {
   public:
     // Create a transient texture declaration. C2 validates the descriptor and lifetime metadata;
     // physical allocation remains future FrameGraph/GPU allocator work.
-    auto CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle;
-    auto CreateBuffer(const FrameGraphBufferDesc& desc) -> ResourceHandle;
+    auto CreateTexture(const FrameGraphTextureDesc& desc) -> Result<ResourceHandle>;
+    auto CreateBuffer(const FrameGraphBufferDesc& desc) -> Result<ResourceHandle>;
     auto CreateAccelerationStructure(const AccelerationStructureResourceDesc& desc)
-        -> ResourceHandle;
-    auto CreateScratchBuffer(const ScratchBufferLifetime& desc) -> ResourceHandle;
+        -> Result<ResourceHandle>;
+    auto CreateScratchBuffer(const ScratchBufferLifetime& desc) -> Result<ResourceHandle>;
 
     // Import the swapchain backbuffer as an external resource.
     auto ImportBackbuffer(const char* name, const FrameGraphTextureDesc& desc) -> ResourceHandle;

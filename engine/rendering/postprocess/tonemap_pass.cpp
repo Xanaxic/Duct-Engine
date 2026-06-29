@@ -138,14 +138,14 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     }
     resources.vertexShader = vertexShader.Unwrap();
 
-    auto fail = [&runtime, &device, &resources](
-                    ErrorCode error, std::string message) -> Result<TonemapPassResources> {
+    auto fail = [&runtime, &device,
+                 &resources](ErrorCode error, std::string message) -> Result<TonemapPassResources> {
         auto token = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
             rhi::GpuQueueClass::Graphics, "tonemap_resource_create_failure");
         if (token.IsErr()) {
             return Result<TonemapPassResources>::Err(
-                token.GetError(), message + "; cleanup retirement token failed: " +
-                                      std::string(token.GetMessage()));
+                token.GetError(),
+                message + "; cleanup retirement token failed: " + std::string(token.GetMessage()));
         }
         auto cleanup = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
         if (cleanup.IsErr()) {
@@ -271,8 +271,7 @@ auto BindTonemapPassInput(gpu_runtime::GpuRuntime& runtime, TonemapPassResources
     return Result<void>::Ok();
 }
 
-auto DestroyTonemapPassResources(gpu_runtime::GpuRuntime& runtime,
-                                 TonemapPassResources& resources,
+auto DestroyTonemapPassResources(gpu_runtime::GpuRuntime& runtime, TonemapPassResources& resources,
                                  rhi::GpuRetirementToken completedToken) -> Result<void> {
     if (!HasTonemapPassResources(resources)) {
         resources.outputFormat = rhi::Format::Undefined;
@@ -411,6 +410,7 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             renderingInfo.colorAttachment.finalState = finalState.Unwrap();
             renderingInfo.renderWidth = desc.ldrOutput.width;
             renderingInfo.renderHeight = desc.ldrOutput.height;
+            renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto begin = ctx.commandList.BeginRendering(renderingInfo);
             if (begin.IsErr()) {

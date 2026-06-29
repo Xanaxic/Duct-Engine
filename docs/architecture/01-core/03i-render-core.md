@@ -50,7 +50,7 @@ shader library、material/mesh schema、Forward pipeline、render runtime compos
 | `render_output_surface.*` | Swapchain/viewport/offscreen/capture/XRViewArray 输出合同与 viewport extent policy。 |
 | `render_runtime_contract.*` | `RenderFrameKind`、UI composite phase order、snapshot、pacing、owner/back-pressure policies。 |
 | `render_frame_lifecycle.*` | Frame state machine、`FrameToken` lifetime、owner-thread check、slot reuse/back-pressure。 |
-| `render_registry.*` | Plugin-aware descriptor version/domain/module/plugin/lifecycle validation and duplicate rejection。 |
+| `render_registry.*` | Plugin-aware descriptor version/domain/module/plugin/lifecycle validation and duplicate rejection；`duct_render_runtime` 的 provider registry 复用该 descriptor contract，并额外要求 provider pipeline id 与 descriptor entry id 一致。 |
 | `frame_context.*` | RF-03 frame resource declaration/access gate：按 `FrameGraph` resource handle 声明 state/access/texture 或 buffer view，拒绝未声明或错误 intent 的访问。 |
 | `render_pipeline.h` | `IRenderPipeline`、`RenderPipelineInstance`、runtime assembly service and begin/extract/build/end contexts。 |
 

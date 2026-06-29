@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/render_runtime/
 group: renderer
 cmake_targets: [duct_render_runtime]
-depends_on: [core, rendering-rhi, render-core, render-pipeline-forward, scene]
+depends_on: [core, rendering-rhi, render-core, scene]
 depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
@@ -21,20 +21,22 @@ standards:
 ## 职责
 
 `duct_render_runtime` is the engine-layer owner for product scene rendering composition. Its
-production-facing class, `render_runtime::RenderRuntimeInstance`, assembles the current forward
-scene runtime and drives it through the RF-01 `IRenderPipeline` / `RenderPipelineInstance` frame
-contract. The runtime creates the concrete instance through `IRenderPipeline::CreateInstance()` and
-stores only the neutral `RenderPipelineInstance`; forward-specific viewport and external-camera
-controls are reached through a runtime-owned explicit control interface.
+production-facing class, `render_runtime::RenderRuntimeInstance`, selects a pipeline through a
+runtime-level `RenderRuntimePipelineRegistry` + `RenderPipelineId`, creates the instance through a
+registered `RenderRuntimePipelineProvider`, and drives the neutral RF-01
+`RenderPipelineInstance` frame contract. The runtime stores only neutral pipeline instance and
+runtime control interfaces; Forward-specific types are not part of the public render-runtime header
+or target dependency contract.
 
 Application and editor code may adapt their `EngineContext` into `RenderRuntimeContext`, but they
 do not own scene shader modules, bind group layouts, scene pipelines, skybox pass construction,
-tonemap composition, or typed render residency records. Forward creates/borrows the residency owner
-below the runtime composition boundary, while mesh/texture/material/environment record ownership
-lives in `duct_render_residency`.
+tonemap composition, or typed render residency records. They do choose/register the concrete product
+provider they want to expose, such as the built-in Forward provider adapter. The concrete pipeline
+creates/borrows the residency owner below the runtime composition boundary, while
+mesh/texture/material/environment record ownership lives in `duct_render_residency`.
 
 RF-06 material closure: render runtime only consumes material resources that have already passed the
-current material schema and Forward pipeline capability validation. Legacy `.ductmaterial` schemas
+selected pipeline's material schema and capability validation. Legacy `.ductmaterial` schemas
 must be migrated/cooked before runtime load; runtime composition does not provide dual-read legacy
 compatibility or hidden material/texture fallback.
 
@@ -49,18 +51,17 @@ missing package/layout data remains an explicit creation error.
 - `core`：`Result<T>`、错误码、日志、数学类型。
 - `rendering-rhi`：RHI handles, backend profile and frame resource context.
 - `render-core`：render setup identity, frame lifecycle snapshot/token and pipeline instance
-  contexts.
-- `render-pipeline-forward`：current Forward PBR / sky / tonemap scene pipeline implementation.
+  contexts, render registry descriptors and pipeline ids.
 - Shader package service：runtime assembly consumes a caller-supplied loaded shader library/service,
-  not a raw filesystem path. The direct CMake linkage stays with the application/editor entry and
-  the concrete forward pipeline target that validate and consume the service.
+  not a raw filesystem path. Concrete provider adapters validate and consume the service.
 - `scene`：external editor camera view and scene-facing context types.
 
 ## 模块划分
 
 | 文件 | 职责 |
 |---|---|
-| `render_runtime_instance.h/.cpp` | RF-05 product scene runtime composition. Requires a loaded shader service by type, creates the forward pipeline instance through `IRenderPipeline::CreateInstance()`, forwards begin/extract/build/end calls, and exposes viewport texture/external camera controls needed by runtime/editor adapters. |
+| `render_runtime_instance.h/.cpp` | RF-05 product scene runtime composition. Requires a loaded shader service by type plus explicit `RenderPipelineId` / `RenderRuntimePipelineRegistry`, creates the selected pipeline instance through the provider contract, forwards begin/extract/build/end calls, and exposes neutral viewport texture/external camera controls needed by runtime/editor adapters. |
+| `render_runtime_pipeline_registry.h/.cpp` | Runtime-level provider registry and neutral control/diagnostic contract. It validates provider descriptors, requires `descriptor.entryId.value == provider.PipelineId().value`, and rejects missing/null provider creation results. |
 
 ## 接口
 
@@ -70,6 +71,8 @@ owner state each frame and must not persist pointers taken from it beyond the ca
 ```text
 Application / Editor adapter
   -> RenderSetup / RenderFrameLifecycle
+  -> Register product RenderRuntimePipelineProvider(s)
+  -> RenderRuntimeInstance::Create(RenderPipelineId, RenderRuntimePipelineRegistry, ShaderLibrary)
   -> RenderRuntimeInstance::BeginFrame(RenderFrameSnapshot, FrameToken)
   -> RenderRuntimeInstance::Extract(RenderFrameSnapshot, FrameContext)
   -> RenderRuntimeInstance::BuildFrameGraph(RenderFrameSnapshot, FrameContext, RenderRuntimeFrameGraphContext)
@@ -80,13 +83,23 @@ Application / Editor adapter
 current-frame swapchain imports. When present, it must carry the RHI frame slot, frames-in-flight
 count, and frame serial acquired by the real product frame owner.
 
+`RenderRuntimeCreateDesc` requires a non-null pipeline registry and a valid `RenderPipelineId`.
+`RenderRuntimePipelineRegistry::Register()` validates the provider descriptor through render-core
+registry rules and additionally requires the descriptor entry id to match the provider pipeline id.
+`RenderRuntimePipelineRegistry::Create()` revalidates the provider contract and rejects null
+pipeline instances or null neutral controls.
+
+`RenderRuntimeFrameDiagnostics` is a render-runtime-neutral public diagnostic surface. Concrete
+pipelines may adapt their richer internal diagnostics into it, but application/editor code must not
+include concrete pipeline diagnostic types through the render-runtime public header.
+
 ## 设计决策
 
 | 决策 | 理由 |
 |---|---|
-| Runtime composes the forward pipeline through RF-01 contracts | Product scene rendering now enters `RenderFrameLifecycle` and `RenderPipelineInstance` instead of an app-owned or migration-only preview owner. |
-| Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | The traditional Vulkan geometry backend now consumes `duct_render_residency::RenderResidencyManager` as the typed GPU residency owner; fixed-vertex draw details remain internal to `duct_render_pipeline_forward` until the RF-11 backend parity work and do not appear in the public forward contract. |
-| Keep application/editor adapters thin | They translate context and lifecycle only. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
+| Runtime creates pipelines through provider registry | Product scene rendering now enters `RenderFrameLifecycle` and `RenderPipelineInstance` through an explicit registry/selection boundary instead of a hard-coded Forward concrete dependency. This keeps built-in Forward as current product choice without making it the runtime public contract. |
+| Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | Concrete provider adapters and pipelines own shader/layout/backend/residency validation. The traditional Vulkan geometry backend remains internal to `duct_render_pipeline_forward` until the RF-11 backend parity work and does not appear in the runtime public contract. |
+| Keep application/editor adapters thin but explicit | They translate context/lifecycle and register/select the intended product provider. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
 | Product runtime does not bootstrap sample scene by default | A missing real scene/camera/environment is a product content or policy error, not a reason to create preview mesh/light/camera behind the caller's back. |
-| Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`, which binds inert set=2 ABI resources only under that declared policy and records the use through `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount`. |
+| Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`. Concrete pipelines may bind inert resources only under that declared policy and must adapt public diagnostics through `RenderRuntimeFrameDiagnostics`. |
 | D3D12 forward draw is explicitly unsupported until RF-11 | The runtime must return a visible error for non-Vulkan draw backends instead of falling back to another backend or a clear-only path. |

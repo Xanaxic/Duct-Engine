@@ -1833,6 +1833,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                         std::string(sceneDepthFinalState.GetMessage()));
             }
             renderingInfo.depthAttachment.finalState = sceneDepthFinalState.Unwrap();
+            renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
             if (renderBegin.IsErr())

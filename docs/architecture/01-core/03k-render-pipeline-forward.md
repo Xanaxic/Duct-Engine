@@ -5,8 +5,8 @@ title: Forward Render Pipeline
 status: v0
 path: engine/rendering/pipelines/forward/
 group: renderer
-cmake_targets: [duct_render_pipeline_forward]
-depends_on: [core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-runtime, ecs, job-system, resource]
+cmake_targets: [duct_render_pipeline_forward, duct_render_pipeline_forward_runtime_provider]
+depends_on: [core, platform, rendering-rhi, render-core, render-runtime, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-runtime, ecs, job-system, resource]
 depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
@@ -23,6 +23,9 @@ standards:
 `duct_render_pipeline_forward` owns the current product Forward PBR scene pipeline. It implements
 the RF-01 `IRenderPipeline` / `RenderPipelineInstance` frame contract and consumes
 `SceneRenderer::GetRenderItemBatch()` / `GetVisibilitySet()` as the public scene extraction input.
+`duct_render_pipeline_forward_runtime_provider` is the narrow adapter that registers Forward with
+`duct_render_runtime`; it depends on both targets, but `duct_render_runtime` does not depend back on
+Forward.
 
 The module still contains a `TraditionalGeometryBackend` bridge for the existing Vulkan fixed vertex
 format and indexed draw path. Shader bytecode and pipeline layout now come through the RF-08
@@ -40,6 +43,8 @@ texture references are hard errors rather than cache-owned fallback.
 ## 依赖
 
 - `render-core`：pipeline id, instance lifecycle contexts, frame context and render frame snapshot.
+- `render-runtime`：provider adapter implements `RenderRuntimePipelineProvider` and adapts Forward
+  controls/diagnostics into runtime-neutral controls/diagnostics.
 - `scene-renderer`：`RenderItemBatch` / `VisibilitySet` extraction. The migration draw-command
   accessor remains for legacy tests/metrics, not as this pipeline's input.
 - `post-processing`：tonemap pass creation and execution; tonemap descriptor/sampler lifecycle is
@@ -63,11 +68,14 @@ texture references are hard errors rather than cache-owned fallback.
 | `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `ForwardRenderPipelineInstance` and validation of backend support/resources. |
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. |
 | `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Vulkan Forward PBR / sky / tonemap execution path; shader package lookup, reflection-owned layout, runtime-owned descriptors/samplers, and tonemap resource retirement are handled here until later RF batches split the backend further. |
+| `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRenderRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `ForwardRuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
 
 ## 接口
 
 ```text
 RenderRuntimeInstance
+  -> RenderRuntimePipelineRegistry::Create(kForwardRenderPipelineId)
+  -> Forward runtime provider adapter
   -> ForwardRenderPipelineInstance::BeginFrame()
   -> ForwardRenderPipelineInstance::Extract()
        -> SceneRenderer::OnUpdate()
@@ -79,9 +87,10 @@ RenderRuntimeInstance
 ```
 
 The public forward contract is the pipeline id plus the neutral `RenderPipelineInstance` lifecycle.
-`ForwardRuntimeControls` is a runtime-owned control surface for viewport output and external camera
-input; application/editor code reaches it only through `RenderRuntimeInstance`, not by including
-forward internal headers.
+`ForwardRuntimeControls` remains concrete pipeline state; application/editor code reaches equivalent
+viewport/external-camera operations through `RenderRuntimePipelineControls` on
+`RenderRuntimeInstance`, not by including forward internal headers or render-runtime exposing Forward
+types.
 
 The runtime-only assembly header carries a required non-null create-only `ShaderLibrary` borrow,
 runtime service pointers, and explicit options required by the internal backend. It does not carry
@@ -98,6 +107,7 @@ instance to Ready for the next frame.
 |---|---|
 | Consume `RenderItemBatch` instead of public `DrawCommand` | RF-05 moves product rendering onto the RF-04 scene extraction contract; draw commands remain a backend-local migration result. |
 | Keep the traditional backend internal | Current PBR/IBL/tonemap code can keep running while later RF batches replace the remaining fixed vertex/indexed draw bridge. RF-10+ must split/delete this bridge when allocator/residency and geometry backend ownership are ready; it is not a permanent public contract. |
+| Use a separate Forward runtime provider adapter | Forward is the current built-in product pipeline, but runtime selection must stay registry/provider-driven. The adapter lets app/editor register Forward explicitly without making `duct_render_runtime` link or expose Forward concrete headers. |
 | Use ShaderLibrary for product shaders | Forward pipeline fails visibly on missing package, missing variant, unsupported bytecode, or reflection/layout mismatch instead of constructing a default shader or manual layout fallback. |
 | Reject unsupported draw backends explicitly | D3D12 remains clear-present only until RF-11; forward draw must return an explicit unsupported error. |
 | Declare material model support explicitly | RF-06 prevents shader path strings or GPU cache defaults from becoming the material model support contract; the pipeline supports current StandardPBR only until later RF batches add more models. |

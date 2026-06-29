@@ -17,6 +17,8 @@
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
@@ -76,6 +78,25 @@ constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
         .cameraSystem = context.cameraSystem,
         .jobSystem = context.jobSystem,
     };
+}
+
+struct RuntimePipelineRegistration {
+    std::unique_ptr<duct::render_runtime::RenderRuntimePipelineProvider> forwardProvider;
+    duct::render_runtime::RenderRuntimePipelineRegistry registry;
+};
+
+[[nodiscard]] auto CreateForwardPipelineRegistration()
+    -> duct::Result<RuntimePipelineRegistration> {
+    RuntimePipelineRegistration registration;
+    registration.forwardProvider =
+        duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
+    auto registerResult = registration.registry.Register(*registration.forwardProvider);
+    if (registerResult.IsErr()) {
+        return duct::Result<RuntimePipelineRegistration>::Err(
+            registerResult.GetError(), "forward runtime provider registration failed: " +
+                                           std::string(registerResult.GetMessage()));
+    }
+    return duct::Result<RuntimePipelineRegistration>::Ok(std::move(registration));
 }
 
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
@@ -414,6 +435,12 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         return IsShaderConfigError(shaderLibrary.GetError()) ? 2 : 1;
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
+    auto pipelineRegistrationResult = CreateForwardPipelineRegistration();
+    if (pipelineRegistrationResult.IsErr()) {
+        PrintResultError("CreateForwardPipelineRegistration external", pipelineRegistrationResult);
+        return 1;
+    }
+    auto pipelineRegistration = std::move(pipelineRegistrationResult).Unwrap();
 
     auto runtimeContext = ToRenderRuntimeContext(context);
     auto scenePathResult = duct::render_runtime::RenderRuntimeInstance::Create(
@@ -421,6 +448,8 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = options,
+            .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
+            .pipelineRegistry = &pipelineRegistration.registry,
         });
     if (scenePathResult.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Create external", scenePathResult);
@@ -608,6 +637,14 @@ auto RunSceneRendererIntegration() -> int {
         return exitCode;
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
+    auto pipelineRegistrationResult = CreateForwardPipelineRegistration();
+    if (pipelineRegistrationResult.IsErr()) {
+        PrintResultError("CreateForwardPipelineRegistration", pipelineRegistrationResult);
+        const int exitCode = IsShaderConfigError(pipelineRegistrationResult.GetError()) ? 2 : 1;
+        (void)duct::log::Shutdown();
+        return exitCode;
+    }
+    auto pipelineRegistration = std::move(pipelineRegistrationResult).Unwrap();
 
     duct::render_runtime::RenderRuntimeCreateOptions sampleBootstrapOptions;
     sampleBootstrapOptions.bootstrapSampleScene = true;
@@ -620,6 +657,8 @@ auto RunSceneRendererIntegration() -> int {
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = sampleBootstrapOptions,
+            .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
+            .pipelineRegistry = &pipelineRegistration.registry,
         });
     if (scenePathResult.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Create", scenePathResult);
