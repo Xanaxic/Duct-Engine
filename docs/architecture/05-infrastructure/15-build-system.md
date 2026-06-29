@@ -282,6 +282,9 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND EXISTS "${DUCT_LOCAL_VCPKG_TOOLCHAIN}")
         CACHE FILEPATH "Duct Engine vcpkg toolchain")
 endif()
 
+set(VCPKG_APPLOCAL_DEPS OFF CACHE BOOL
+    "Duct Engine stages runtime DLLs explicitly through DuctRuntimeDlls" FORCE)
+
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
 project(DuctEngine VERSION 0.1.0 LANGUAGES CXX)
@@ -379,6 +382,26 @@ if(DUCT_ENABLE_TESTS)
     add_subdirectory(tests)
 endif()
 ```
+
+### Windows Runtime DLL Staging
+
+Duct disables vcpkg's implicit per-executable `VCPKG_APPLOCAL_DEPS` copy path and owns runtime DLL
+availability explicitly:
+
+- Product/tool executables (`duct_runtime`, `duct_editor`, `duct_asset_importer`) call
+  `duct_copy_runtime_dlls(target)`, which keeps them directly launchable from their output
+  directory.
+- GoogleTest executables default to `duct_configure_test_runtime_dlls(target)`, which uses CMake's
+  `TEST_LAUNCHER` to prepend the test output directory and the active vcpkg runtime bin directory to
+  `PATH` for both `gtest_discover_tests(... DISCOVERY_MODE PRE_TEST)` and actual CTest execution.
+- Hand-written CTest compatibility entries for GoogleTest executables must use
+  `duct_add_runtime_test(target name)` so they inherit the same launcher instead of starting the
+  executable with a bare `$<TARGET_FILE:...>` command.
+- `DUCT_COPY_TEST_RUNTIME_DLLS=ON` is the opt-in fallback when a specific local workflow must launch
+  test executables directly outside CTest.
+
+This avoids multiplying vcpkg applocal scans and DLL copies by the number of test executables while
+preserving direct launch behavior for product-facing binaries.
 
 ### Engine Libraries: Modular Static Targets
 
@@ -683,9 +706,10 @@ duct_headless (planned) → duct_core + duct_platform (event loop only, no windo
 
 ## CMake Preset System
 
-Most presets use the **Ninja** generator for fast, parallel builds. `debug-vcpkg-nmake` intentionally uses
-NMake for Windows local agent verification when Ninja command execution is not reliable. Presets are defined
-in `CMakePresets.json` (version 3).
+Most presets use the **Ninja** generator for fast, parallel builds. `debug-msvc-vcpkg-ninja` is the
+explicit Windows MSVC+Ninja fast path. `debug-vcpkg-nmake` intentionally uses NMake for Windows local
+agent verification when Ninja command execution is not reliable. Presets are defined in
+`CMakePresets.json` (version 3).
 
 ### Configure Presets
 
@@ -700,6 +724,7 @@ in `CMakePresets.json` (version 3).
     │  debug-vcpkg       │  legacy local vcpkg Debug alias (NMake)
     │  debug-vcpkg-env   │  external vcpkg via VCPKG_ROOT env var
     │  debug-vcpkg-nmake │  local Windows agent verification via NMake
+    │  debug-msvc-vcpkg-ninja │ opt-in MSVC + Ninja fast path (build/debug-msvc-ninja)
     │  debug-clangcl-vcpkg │ clang-cl + lld-link + llvm-rc (build/debug-clangcl)
     │  clangd            │  Debug + local vcpkg, for IDE IntelliSense (build/clangd)
     │  linux-gcc-vcpkg-env │ Linux GCC + external VCPKG_ROOT (build/linux-gcc)
@@ -723,6 +748,7 @@ in `CMakePresets.json` (version 3).
 | `debug-vcpkg` | `debug-vcpkg` | Debug |
 | `debug-vcpkg-env` | `debug-vcpkg-env` | Debug |
 | `debug-vcpkg-nmake` | `debug-vcpkg-nmake` | Debug |
+| `debug-msvc-vcpkg-ninja` | `debug-msvc-vcpkg-ninja` | Debug |
 | `debug-clangcl-vcpkg` | `debug-clangcl-vcpkg` | Debug |
 | `linux-gcc-vcpkg-env` | `linux-gcc-vcpkg-env` | Debug |
 | `linux-clang-vcpkg-env` | `linux-clang-vcpkg-env` | Debug |
@@ -738,6 +764,7 @@ in `CMakePresets.json` (version 3).
 | `ci` | `ci` | CI test run, `--output-on-failure` |
 | `debug-clangcl` | `debug-clangcl-vcpkg` | All unit + benchmark tests with clang-cl, `--output-on-failure` |
 | `debug-nmake` | `debug-vcpkg-nmake` | Windows local agent tests using NMake, `--output-on-failure` |
+| `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Opt-in Windows fast-path tests excluding benchmarks, `--output-on-failure` |
 | `linux-gcc` | `linux-gcc-vcpkg-env` | Linux GCC portability tests, `--output-on-failure` |
 | `linux-clang` | `linux-clang-vcpkg-env` | Linux Clang portability tests, `--output-on-failure` |
 | `debug-gpu` | `debug-vcpkg-gpu` | GPU tests only (label filter: `gpu`), `--output-on-failure` |
@@ -758,6 +785,12 @@ in `CMakePresets.json` (version 3).
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
+
+# Optional Windows fast path: MSVC cl + Ninja.
+# Use NMake above as fallback if local AV/process locks make Ninja unreliable.
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 
 # Alternative: external vcpkg via VCPKG_ROOT
 cmake --preset debug-vcpkg-env
@@ -789,8 +822,9 @@ cmake --preset clangd
 ### Watchdog for Local Long-Running Commands
 
 Windows local builds can fail in ways that leave `cmake`, `ninja`, `cl`, or `ctest` silent for
-minutes. In the current Codex/PowerShell environment, Ninja can stall before it even spawns the
-first child command; the Windows agent verification path therefore uses `debug-vcpkg-nmake`.
+minutes. `debug-msvc-vcpkg-ninja` is available as an opt-in fast path, but the Windows agent
+verification path still uses `debug-vcpkg-nmake` until repeated clean profiles prove Ninja
+reliability on the local machine.
 
 On localized MSVC installations, NMake/CMake `/showIncludes` depfiles may fail to persist header
 dependencies even though `cl` prints the include lines. Layout-sensitive Platform public headers are
@@ -1046,6 +1080,21 @@ ctest --test-dir build/debug -L benchmark --output-on-failure
 # Run GPU tests (requires DUCT_ENABLE_GPU_TESTS=ON)
 ctest --test-dir build/debug -L gpu --output-on-failure
 ```
+
+### Test Topology Reporting
+
+`tools/build_test/report_test_topology.py` is the build-system-side inventory tool for
+CTest/GoogleTest target shape. It reports the current unit/integration/benchmark distribution and
+lists module-level unit directories that are candidates for bundling:
+
+```powershell
+python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
+```
+
+Bundling is a measured optimization, not the default rule for every test. Unit tests may be grouped
+by module when profile data shows link/post-build overhead dominates and when GoogleTest case names,
+CTest labels, and failure diagnostics remain intact. GPU/window/integration/benchmark targets remain
+independent by default.
 
 ### GPU Test Gating
 

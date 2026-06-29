@@ -2,6 +2,27 @@ include(GoogleTest)
 
 find_package(GTest CONFIG REQUIRED)
 
+option(DUCT_COPY_TEST_RUNTIME_DLLS
+    "Copy runtime DLLs beside each GoogleTest executable instead of using the CTest launcher PATH"
+    OFF)
+
+function(duct_add_runtime_test target_name test_name)
+    if(NOT TARGET ${target_name})
+        message(FATAL_ERROR "duct_add_runtime_test(${target_name} ${test_name}) requires a target")
+    endif()
+
+    get_property(_duct_test_launcher TARGET ${target_name} PROPERTY TEST_LAUNCHER)
+    if(_duct_test_launcher)
+        add_test(NAME ${test_name}
+            COMMAND ${_duct_test_launcher} $<TARGET_FILE:${target_name}> ${ARGN}
+        )
+    else()
+        add_test(NAME ${test_name}
+            COMMAND $<TARGET_FILE:${target_name}> ${ARGN}
+        )
+    endif()
+endfunction()
+
 function(duct_add_gtest target_name)
     set(options)
     set(one_value_args)
@@ -35,7 +56,11 @@ function(duct_add_gtest target_name)
     endif()
 
     duct_set_target_warnings(${target_name})
-    duct_copy_runtime_dlls(${target_name})
+    if(DUCT_COPY_TEST_RUNTIME_DLLS)
+        duct_copy_runtime_dlls(${target_name})
+    else()
+        duct_configure_test_runtime_dlls(${target_name})
+    endif()
 
     string(REPLACE ";" "\\\\;" DUCT_TEST_LABELS_ESCAPED "${DUCT_TEST_LABELS}")
     set(DUCT_TEST_PROPERTIES LABELS "${DUCT_TEST_LABELS_ESCAPED}" ${DUCT_TEST_PROPERTIES})

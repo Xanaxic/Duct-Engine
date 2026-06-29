@@ -116,6 +116,12 @@ ctest --test-dir build/debug -L unit --output-on-failure
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-benchmark --output-on-failure
 # Performance gate (local baseline machine, Release-preferred)
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
+
+# Build/test diagnostics and tool tests
+.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -PlanOnly
+python tools\build_test\audit_build_graph.py --root .
+python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
+python -m pytest tools\tests tools\build_test\tests -q
 ```
 
 Wrap long-running local build/test commands with `tools/run_with_watchdog.ps1` so a silent process

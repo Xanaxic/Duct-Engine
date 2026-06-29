@@ -19,6 +19,9 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND EXISTS "${DUCT_LOCAL_VCPKG_TOOLCHAIN}")
         CACHE FILEPATH "Duct Engine vcpkg toolchain")
 endif()
 
+set(VCPKG_APPLOCAL_DEPS OFF CACHE BOOL
+    "Duct Engine stages runtime DLLs explicitly through DuctRuntimeDlls" FORCE)
+
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
 if(CMAKE_HOST_WIN32 AND CMAKE_CXX_COMPILER MATCHES "^(clang-cl|clang-cl\\.exe)$")

@@ -40,12 +40,20 @@ semantics, golden image requirements, and perf gate policy live in `testing-gate
 
 ## Current Repo Shape
 
-- Tests are independent executable targets registered with CTest.
+- Tests are CTest-registered targets. Unit tests may be independent executables or deliberately
+  module-bundled GoogleTest executables when build/profile data justifies reducing link and
+  post-build cost.
 - GoogleTest is the long-term test framework for new and migrated tests.
 - Some legacy tests still use hand-written `main()`/`assert()` style during migration; do not use that style for new tests.
 - Tests are grouped under `tests/unit/`, `tests/integration/`, `tests/benchmark/`, and optional `tests/data/`.
 - GPU/window/Vulkan integration tests are disabled by default unless GPU test options/presets enable them.
 - CI currently runs unit tests and non-GPU integration tests through CTest label selection.
+- On Windows, GoogleTest executables get runtime DLLs through the CTest launcher PATH. Run them
+  through CTest by default; direct exe launch is only guaranteed when configured with
+  `DUCT_COPY_TEST_RUNTIME_DLLS=ON`.
+- If a legacy or compatibility CTest name must be registered manually for a GoogleTest executable,
+  register it with `duct_add_runtime_test(target name)`. Do not use a bare `$<TARGET_FILE:...>`
+  `add_test` command on Windows because it bypasses the runtime DLL launcher.
 
 Avoid hardcoding total CTest counts in this file. Counts drift as modules are added. Use CTest output,
 `testing-gates.md`, or generated build artifacts for exact current numbers.
@@ -57,6 +65,7 @@ Avoid hardcoding total CTest counts in this file. Counts drift as modules are ad
 | Unit test file | `test_<feature>.cpp` |
 | Benchmark file | `bench_<feature>.cpp` |
 | Test target | `duct_test_<feature>` |
+| Unit bundle target | `duct_test_<module>_<group>` |
 | Benchmark target | `duct_bench_<feature>` |
 | CTest labels | `unit`, `integration`, `benchmark`, plus optional `gpu`, `window`, `vulkan`, `tools` |
 
@@ -77,6 +86,24 @@ Rules:
 3. Integration tests may skip unavailable optional environments only when the environment is genuinely absent.
 4. Missing required shaders/assets/configuration is a failure, not an environment skip.
 5. Optional external samples must be opt-in and offline-safe by default.
+
+## Test Topology Policy
+
+Use `tools/build_test/report_test_topology.py` before changing test executable topology:
+
+```powershell
+python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
+```
+
+The report is advisory evidence for choosing a bundling pilot; it does not modify CMake or generated
+build files. Module-level unit bundles are allowed when they preserve GoogleTest suite/case names,
+CTest labels, and failure diagnostics. GPU/window/Vulkan, integration, golden, and benchmark tests
+stay isolated by default because process boundaries are part of their failure containment and gate
+semantics.
+
+Bundling must not hide global state coupling or change gate intent. If a bundle introduces duplicate
+symbols, order dependence, or unclear ownership of shared fixtures, split it into smaller module
+groups and keep the CTest labels intact.
 
 ## Local Verification
 
@@ -121,9 +148,11 @@ git diff --check
 
 | 决策 | 理由 |
 |---|---|
-| Independent test executables | Isolates failures and keeps incremental builds focused. |
+| Unit topology may be bundled by module | Keeps CTest case visibility while reducing executable/link/post-build growth when profile data justifies it. |
+| GPU/integration/benchmark isolation by default | Preserves failure containment and opt-in gate semantics for environment-sensitive tests. |
 | GoogleTest for new/migrated tests | Provides non-`NDEBUG` assertions, discoverable named cases, and better failure diagnostics without custom local runners. |
 | CTest labels | Lets CI/local workflows select unit, integration, GPU, tool, and benchmark subsets. |
+| CTest launcher for Windows test DLLs | Keeps GoogleTest discovery/execution working without per-test vcpkg applocal copy cost. |
 | Keep exact gates in `testing-gates.md` | Prevents this strategy doc from becoming stale every time counts or CI commands change. |
 | GPU tests opt-in by default | Most CI runners do not provide a reliable Vulkan GPU/window environment. |
 | Golden image separated from smoke | Rendering correctness needs pixel artifacts and thresholds, not just no-crash tests. |

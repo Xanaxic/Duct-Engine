@@ -38,7 +38,7 @@ GitHub Actions currently runs on Ubuntu only:
 | TSan | `.github/workflows/ci.yml`, `CMakePresets.json` | required CI gate running `linux-clang-tsan` with unit + non-GPU integration tests |
 | Include boundaries | `tools/check_include_boundaries.py` | CI failure on invalid include direction |
 | Unit tests | `.github/workflows/ci.yml` | `ctest -L unit --output-on-failure` |
-| Python tools/resource artifact tests | `tests/CMakeLists.txt`, `tools/tests` | `duct_py_tools_tests` is registered with CTest labels `unit;tools`, so the existing unit CTest gate validates generator behavior and checked-in engine resource metadata |
+| Python tools/resource artifact tests | `tests/CMakeLists.txt`, `tools/tests`, `tools/build_test/tests` | `duct_py_tools_tests` is registered with CTest labels `unit;tools`, so the existing unit CTest gate validates generator behavior, build/test diagnostics, and checked-in engine resource metadata |
 | Non-GPU integration | `.github/workflows/ci.yml` | `ctest -L integration -LE "gpu|window|vulkan" --output-on-failure` |
 
 CI does not currently run Windows MSVC, Windows clang-cl, GPU/window tests, benchmarks, golden image
@@ -53,6 +53,15 @@ Benchmarks are excluded from the default local gate and are an explicit opt-in (
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
+```
+
+The opt-in Windows fast path uses MSVC with Ninja. Treat it as an acceleration path until repeated
+clean profiles are stable on the local machine:
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 ```
 
 Compiler-sensitivity checks can use clang-cl:
@@ -101,6 +110,7 @@ They are an explicit opt-in gate, analogous to GPU tests. The four benchmark pre
 |---|---|---|
 | `debug-no-benchmark` | `debug` | Default general test flow — excludes benchmark label |
 | `debug-nmake-no-benchmark` | `debug-vcpkg-nmake` | Default Windows local agent gate — excludes benchmark label |
+| `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Opt-in Windows fast path — excludes benchmark label |
 | `debug-benchmark` | `debug-vcpkg-nmake` | Opt-in: run benchmarks in Debug (developer diagnostics) |
 | `release-benchmark` | `release-vcpkg-nmake` | Opt-in: local performance gate (Release, baseline machine) |
 
@@ -159,7 +169,7 @@ Benchmark output alone must not be used as a merge gate.
 | Core/Platform/Resource/ECS source change | Windows local configure/build/ctest or equivalent CI/Linux gate, plus targeted tests |
 | Rendering RHI/Vulkan/GPU upload change | targeted rendering unit tests, non-GPU integration, and GPU preset when hardware is available |
 | Serialization/persistent format change | unit tests for binary reader/writer/schema evolution plus explicit migration/version review |
-| Asset importer/tooling or checked-in resource metadata change | `python -m pytest tools/tests -q` locally, plus the CTest-registered `duct_py_tools_tests` gate in default unit suites |
+| Asset importer/tooling or checked-in resource metadata change | `python -m pytest tools/tests tools/build_test/tests -q` locally, plus the CTest-registered `duct_py_tools_tests` gate in default unit suites |
 | Public module dependency change | `archmap check`, include-boundary check, CMake configure/build |
 
 ## Anti-Shortcut Rules

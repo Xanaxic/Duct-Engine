@@ -24,9 +24,7 @@ duct_add_gtest(duct_test_mesh_resource
 add_custom_target(duct_test_mesh
     DEPENDS duct_test_mesh_resource
 )
-add_test(NAME duct_test_mesh
-    COMMAND $<TARGET_FILE:duct_test_mesh_resource>
-)
+duct_add_runtime_test(duct_test_mesh_resource duct_test_mesh)
 set_tests_properties(duct_test_mesh PROPERTIES
     LABELS "unit;resource;mesh"
 )
@@ -42,9 +40,7 @@ duct_add_gtest(duct_test_material_golden
     LIBS duct_resource
     LABELS "unit;resource;material"
 )
-add_test(NAME duct_test_material_golden
-    COMMAND $<TARGET_FILE:duct_test_material_golden>
-)
+duct_add_runtime_test(duct_test_material_golden duct_test_material_golden)
 set_tests_properties(duct_test_material_golden PROPERTIES
     LABELS "unit;resource;material"
 )

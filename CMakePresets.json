@@ -70,6 +70,27 @@
       }
     },
     {
+      "name": "debug-msvc-vcpkg-ninja",
+      "displayName": "Debug with MSVC + local vcpkg using Ninja",
+      "description": "Opt-in Windows fast path. Uses MSVC cl with Ninja and the repo-local vcpkg installed tree; keep debug-vcpkg-nmake as the stable fallback.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/debug-msvc-ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/duct_vcpkg_toolchain.cmake",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "VCPKG_MANIFEST_INSTALL": "OFF",
+        "CMAKE_CXX_COMPILER": "cl"
+      }
+    },
+    {
       "name": "debug-clangcl-vcpkg",
       "displayName": "Debug with clang-cl + local vcpkg",
       "inherits": "debug-vcpkg",
@@ -235,6 +256,16 @@
       "name": "debug-vcpkg-nmake",
       "configurePreset": "debug-vcpkg-nmake",
       "configuration": "Debug"
+    },
+    {
+      "name": "debug-msvc-vcpkg-ninja",
+      "configurePreset": "debug-msvc-vcpkg-ninja",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
     },
     {
       "name": "debug-clangcl-vcpkg",
@@ -438,6 +469,24 @@
       "name": "debug-nmake-no-benchmark",
       "configurePreset": "debug-vcpkg-nmake",
       "configuration": "Debug",
+      "filter": {
+        "exclude": {
+          "label": "benchmark"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-msvc-ninja-no-benchmark",
+      "configurePreset": "debug-msvc-vcpkg-ninja",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "filter": {
         "exclude": {
           "label": "benchmark"

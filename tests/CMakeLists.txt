@@ -2,7 +2,11 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 add_test(
     NAME duct_py_tools_tests
-    COMMAND ${Python3_EXECUTABLE} -m pytest ${PROJECT_SOURCE_DIR}/tools/tests -q
+    COMMAND
+        ${Python3_EXECUTABLE} -m pytest
+        ${PROJECT_SOURCE_DIR}/tools/tests
+        ${PROJECT_SOURCE_DIR}/tools/build_test/tests
+        -q
 )
 set_tests_properties(duct_py_tools_tests PROPERTIES
     LABELS "unit;tools"

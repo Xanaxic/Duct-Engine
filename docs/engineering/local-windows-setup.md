@@ -49,6 +49,114 @@ The direct importer smoke is useful after dependency or CMake changes:
 .\build\debug-nmake\tools\asset_importer\duct_asset_importer.exe --help
 ```
 
+## Optional Fast MSVC Ninja Path
+
+`debug-msvc-vcpkg-ninja` is the opt-in Windows fast path. It uses MSVC `cl`, Ninja, and the same
+repo-local vcpkg installed tree as `debug-vcpkg-nmake`:
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
+```
+
+Use `debug-vcpkg-nmake` as the stable fallback if local antivirus or process-lock behavior makes
+Ninja unreliable. Do not delete the NMake build tree while comparing; profile both paths separately.
+
+## Optional Build Profiling
+
+Use `tools/build_test/profile_build.ps1` when clean or incremental build time needs evidence before
+changing CMake, test topology, PCH, compiler cache, or generator presets. `-PlanOnly` writes the
+planned phase JSON without running configure/build/CTest:
+
+```powershell
+.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -PlanOnly
+```
+
+Run a normal no-clean baseline:
+
+```powershell
+.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -NoClean
+```
+
+Run a targeted target baseline when investigating one expensive or stale target:
+
+```powershell
+.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -BuildTarget duct_test_vec3 -NoClean
+```
+
+Run a clean build-tree baseline only when you intentionally want to remove the preset binary
+directory under `build/`:
+
+```powershell
+.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -CleanBuildTree
+```
+
+Profiles are written under `build\build-profile\` by default. They are generated diagnostics and
+should not be committed.
+
+## Runtime DLL Policy
+
+Windows product/tool executables copy runtime DLLs beside the executable through Duct's explicit
+`duct_copy_runtime_dlls()` CMake helper. GoogleTest executables do not copy DLLs by default; CTest
+uses a launcher that prepends the test output directory and the active vcpkg runtime bin directory to
+`PATH` during discovery and execution.
+
+Run tests through CTest:
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure -R "^duct_test_vec3"
+```
+
+Only configure with `-DDUCT_COPY_TEST_RUNTIME_DLLS=ON` when a local workflow must run test
+executables directly outside CTest.
+
+## Test Topology Report
+
+Use the topology report before merging many small unit test executables into module-level bundles:
+
+```powershell
+python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
+```
+
+The text output lists current test target counts and unit directories that are reasonable bundle
+candidates. Use JSON output when comparing reports or attaching build-profile evidence:
+
+```powershell
+python tools\build_test\report_test_topology.py --root . --format json --min-bundle-targets 4
+```
+
+Do not bundle GPU/window/integration/benchmark tests as a default build-speed shortcut. Their
+process isolation is part of the gate contract.
+
+## Incremental Failure Capture
+
+Treat "incremental build/test fails, clean build fixes it" as a build graph or stale-runtime-state
+sample until proven otherwise. Capture one sample before changing broad CMake dependencies or
+asking developers to clean by habit.
+
+Record:
+
+- Git branch and commit, plus `git status --short`.
+- Preset, build preset, test preset, and exact target or test filter.
+- Changed files since the last known-good build.
+- Failing command, exit code, crash dialog text, and the first failing test name.
+- Whether `ctest -N` can discover the test before the failure.
+- Whether `.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -BuildTarget <target> -NoClean`
+  reproduces the failure.
+- Whether `.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -BuildTarget <target> -CleanBuildTree`
+  clears it.
+
+Run the build graph audit before adding dependency workarounds:
+
+```powershell
+python tools\build_test\audit_build_graph.py --root .
+```
+
+If the failure is caused by undefined behavior or a product/runtime bug rather than stale build
+state, move it back to ordinary debugging and add a focused regression test there. Do not compensate
+for code bugs with broad CMake rebuild triggers.
+
 ## Optional WSL Linux Portability Verification
 
 Use this when a Windows machine needs to prove the code is not only MSVC/clang-cl clean. The script
@@ -87,12 +195,14 @@ binary once with `./bootstrap-vcpkg.sh`.
 | `extern/vcpkg/` | Script-managed vcpkg checkout pinned by `cmake/vcpkg-version.txt`. |
 | `build/debug/vcpkg_installed/` | Manifest dependency install root shared by local debug presets. |
 | `build/debug-nmake/` | Recommended Windows local build tree. |
+| `build/debug-msvc-ninja/` | Opt-in Windows MSVC+Ninja fast-path build tree. |
 
 Generated dependencies and copied DLLs are build artifacts and must not be committed.
 
 ## Presets
 
 - `debug-vcpkg-nmake` is the canonical Windows local validation preset.
+- `debug-msvc-vcpkg-ninja` is the opt-in Windows MSVC+Ninja fast path.
 - `debug-vcpkg` is kept as a legacy local-vcpkg debug preset for existing workflows.
 - `debug-vcpkg-env` uses an externally provided `VCPKG_ROOT` and is primarily useful for CI or
   explicitly managed external environments.
@@ -107,7 +217,8 @@ Generated dependencies and copied DLLs are build artifacts and must not be commi
 | `extern/vcpkg` is non-empty but invalid | Inspect it manually; the bootstrap script will not delete it. |
 | `extern/vcpkg` has sources but no `vcpkg.exe` | Bootstrap was interrupted; rerun `.\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows`. |
 | CMake cannot find `assimp` or `stb` | Run `.\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows` and check `build/debug/vcpkg_installed/x64-windows/share`. |
-| `duct_asset_importer.exe` reports a missing DLL | Rebuild `duct_asset_importer` and check the exe directory for vcpkg DLLs. |
+| Product/tool exe reports a missing DLL | Rebuild that target and check its exe directory for vcpkg DLLs copied by `duct_copy_runtime_dlls()`. |
+| Test exe reports a missing DLL when launched directly | Run it through CTest, or reconfigure with `-DDUCT_COPY_TEST_RUNTIME_DLLS=ON` for direct exe launch. |
 | CMake keeps using stale paths | Reconfigure or delete the affected build tree after checking `CMakeCache.txt`. |
 | WSL script says no Linux distro can run | Install a distro, for example `wsl.exe --install Ubuntu`. |
 | WSL script says Linux `vcpkg` is missing | Run `./bootstrap-vcpkg.sh` inside the WSL vcpkg checkout or set `VCPKG_ROOT` to a Linux vcpkg install. |

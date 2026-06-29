@@ -25,6 +25,7 @@ target_link_libraries(rendering_lab
 
 duct_set_target_warnings(rendering_lab)
 duct_target_precompiled_headers(rendering_lab)
+duct_copy_runtime_dlls(rendering_lab)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     main.cpp

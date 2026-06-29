@@ -140,6 +140,69 @@ function Get-PowerShellHostPath {
     return (Get-Command powershell.exe -ErrorAction Stop).Source
 }
 
+function Remove-CommandPrefix {
+    param(
+        [Parameter(Mandatory = $true)][string[]]$Items,
+        [Parameter(Mandatory = $true)][int]$Count
+    )
+
+    if ($Items.Count -le $Count) {
+        return @()
+    }
+
+    return $Items[$Count..($Items.Count - 1)]
+}
+
+while ($Command.Count -gt 0) {
+    $consumed = $false
+    switch ($Command[0]) {
+        '-TimeoutSeconds' {
+            if ($Command.Count -lt 2) {
+                throw 'Missing value for -TimeoutSeconds.'
+            }
+            $TimeoutSeconds = [int]$Command[1]
+            $Command = Remove-CommandPrefix -Items $Command -Count 2
+            $consumed = $true
+        }
+        '-IdleTimeoutSeconds' {
+            if ($Command.Count -lt 2) {
+                throw 'Missing value for -IdleTimeoutSeconds.'
+            }
+            $IdleTimeoutSeconds = [int]$Command[1]
+            $Command = Remove-CommandPrefix -Items $Command -Count 2
+            $consumed = $true
+        }
+        '-HeartbeatSeconds' {
+            if ($Command.Count -lt 2) {
+                throw 'Missing value for -HeartbeatSeconds.'
+            }
+            $HeartbeatSeconds = [int]$Command[1]
+            $Command = Remove-CommandPrefix -Items $Command -Count 2
+            $consumed = $true
+        }
+        '-TailLines' {
+            if ($Command.Count -lt 2) {
+                throw 'Missing value for -TailLines.'
+            }
+            $TailLines = [int]$Command[1]
+            $Command = Remove-CommandPrefix -Items $Command -Count 2
+            $consumed = $true
+        }
+        '-LogDirectory' {
+            if ($Command.Count -lt 2) {
+                throw 'Missing value for -LogDirectory.'
+            }
+            $LogDirectory = $Command[1]
+            $Command = Remove-CommandPrefix -Items $Command -Count 2
+            $consumed = $true
+        }
+    }
+
+    if (-not $consumed) {
+        break
+    }
+}
+
 if ($Command.Count -gt 0 -and $Command[0] -eq '--') {
     $Command = $Command[1..($Command.Count - 1)]
 }
@@ -196,7 +259,7 @@ if ($commandPath.EndsWith('.ps1', [System.StringComparison]::OrdinalIgnoreCase))
             '-CommandArgsJson',
             $commandArgsJson)
     } else {
-        $processArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath, '--') + $commandArgs
+        $processArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath) + $commandArgs
     }
 } else {
     $filePath = $commandPath

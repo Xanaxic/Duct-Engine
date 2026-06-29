@@ -34,3 +34,36 @@ function(duct_copy_runtime_dlls target)
         )
     endif()
 endfunction()
+
+function(duct_configure_test_runtime_dlls target)
+    if(NOT WIN32)
+        return()
+    endif()
+
+    if(CMAKE_VERSION VERSION_LESS 3.29)
+        duct_copy_runtime_dlls(${target})
+        return()
+    endif()
+
+    set(_duct_test_launcher
+        "${CMAKE_COMMAND}"
+        "-DDUCT_TEST_RUNTIME_PATH_0=$<TARGET_FILE_DIR:${target}>"
+    )
+
+    if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+        set(_duct_vcpkg_release_bin
+            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
+        set(_duct_vcpkg_debug_bin
+            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/bin")
+        set(_duct_vcpkg_config_bin
+            "$<IF:$<CONFIG:Debug>,${_duct_vcpkg_debug_bin},${_duct_vcpkg_release_bin}>")
+        list(APPEND _duct_test_launcher
+            "-DDUCT_TEST_RUNTIME_PATH_1=${_duct_vcpkg_config_bin}")
+    endif()
+
+    list(APPEND _duct_test_launcher
+        "-P" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/run_with_test_runtime_path.cmake"
+        "--"
+    )
+    set_property(TARGET ${target} PROPERTY TEST_LAUNCHER "${_duct_test_launcher}")
+endfunction()

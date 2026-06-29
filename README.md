@@ -217,6 +217,23 @@ Windows 本地 agent 验证优先使用 `debug-vcpkg-nmake`。它仍然是 MSVC 
 
 `debug-vcpkg` 仍保留为本地 vcpkg Debug 构建的 legacy NMake alias；新的 Windows 本地验证默认使用 `debug-vcpkg-nmake`。
 
+可选快速路径：`debug-msvc-vcpkg-ninja` 使用 MSVC `cl` + Ninja + 同一个本地 vcpkg install tree。它用于本机提速验证；如果 Ninja 仍受本地 AV/进程锁影响，回退到 `debug-vcpkg-nmake`。
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
+```
+
+构建/测试诊断工具集中放在 [tools/build_test](tools/build_test)。常用入口：
+
+```powershell
+.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -PlanOnly
+python tools\build_test\audit_build_graph.py --root .
+python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
+python -m pytest tools\tests tools\build_test\tests -q
+```
+
 ```powershell
 .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg

@@ -46,6 +46,7 @@ target_link_libraries(ui_lab
 
 duct_set_target_warnings(ui_lab)
 duct_target_precompiled_headers(ui_lab)
+duct_copy_runtime_dlls(ui_lab)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     main.cpp
