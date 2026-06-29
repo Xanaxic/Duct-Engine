@@ -532,8 +532,13 @@ TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto bufferHandle = duct::rhi::BufferHandle{12, 4};
-    const auto resource =
-        builder.ImportBuffer("FrameConstants", bufferHandle, MakeImportedBufferDesc());
+    const auto resource = builder.ImportHistoryBuffer(
+        "FrameConstants", bufferHandle, MakeImportedBufferDesc(),
+        duct::frame_graph::HistoryResourceDesc{
+            .initialized = true,
+            .initialState = duct::frame_graph::FrameResourceState::UniformBuffer,
+            .lastProducedFrameSerial = 1,
+        });
     bool executed = false;
     ASSERT_TRUE(
         builder
@@ -564,6 +569,47 @@ TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
 
     EXPECT_TRUE(graph.Execute(device, cmdList).IsOk());
     EXPECT_TRUE(executed);
+}
+
+TEST(FrameGraph, ExecuteRejectsImportedBufferBarrierUntilBackendPathExists) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto buffer =
+        builder.ImportBuffer("FrameConstants", duct::rhi::BufferHandle{15, 2},
+                             MakeImportedBufferDesc());
+    ASSERT_TRUE(
+        builder.BeginPass("write_constants", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(buffer, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::FragmentShader,
+                           duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("read_constants", duct::frame_graph::PassType::Graphics, OkCallback(),
+                          {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(buffer, duct::rhi::ResourceState::UniformBuffer,
+                          duct::frame_graph::FrameAccessStage::VertexShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
+    ASSERT_FALSE(plan.barriers.empty());
+    EXPECT_EQ(plan.barriers[0].resource, buffer);
+
+    MockDevice device;
+    MockCommandList cmdList;
+    const auto result = graph.Execute(device, cmdList);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("non-texture barrier"), std::string::npos);
+    EXPECT_NE(std::string(result.GetMessage()).find("unsupported"), std::string::npos);
 }
 
 TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {

@@ -149,7 +149,8 @@ class RenderRuntimePipelineProvider {
 
 class RenderRuntimePipelineRegistry {
   public:
-    [[nodiscard]] auto Register(const RenderRuntimePipelineProvider& provider) -> Result<void>;
+    [[nodiscard]] auto Register(std::unique_ptr<RenderRuntimePipelineProvider> provider)
+        -> Result<void>;
 
     [[nodiscard]] auto Find(const render::RenderPipelineId& pipelineId) const
         -> Result<std::reference_wrapper<const RenderRuntimePipelineProvider>>;
@@ -161,7 +162,7 @@ class RenderRuntimePipelineRegistry {
 
   private:
     render::RenderRegistry descriptors_;
-    std::unordered_map<std::string, const RenderRuntimePipelineProvider*> providers_;
+    std::unordered_map<std::string, std::unique_ptr<RenderRuntimePipelineProvider>> providers_;
 };
 
 } // namespace duct::render_runtime

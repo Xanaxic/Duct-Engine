@@ -55,16 +55,15 @@ static_assert(
 }
 
 struct RuntimePipelineRegistration {
-    std::unique_ptr<duct::render_runtime::RenderRuntimePipelineProvider> forwardProvider;
     duct::render_runtime::RenderRuntimePipelineRegistry registry;
 };
 
 [[nodiscard]] auto CreateForwardPipelineRegistration()
     -> duct::Result<RuntimePipelineRegistration> {
     RuntimePipelineRegistration registration;
-    registration.forwardProvider =
+    auto forwardProvider =
         duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
-    auto registerResult = registration.registry.Register(*registration.forwardProvider);
+    auto registerResult = registration.registry.Register(std::move(forwardProvider));
     if (registerResult.IsErr()) {
         return duct::Result<RuntimePipelineRegistration>::Err(
             registerResult.GetError(), "forward runtime provider registration failed: " +
@@ -105,14 +104,76 @@ class MismatchedProvider final : public duct::render_runtime::RenderRuntimePipel
     };
 };
 
-TEST(RenderRuntimePipelineRegistry, RejectsProviderDescriptorEntryIdMismatch) {
-    duct::render_runtime::RenderRuntimePipelineRegistry registry;
-    MismatchedProvider provider;
+class CountingProvider final : public duct::render_runtime::RenderRuntimePipelineProvider {
+  public:
+    explicit CountingProvider(bool& destroyed) noexcept : destroyed_(&destroyed) {}
+    ~CountingProvider() override { *destroyed_ = true; }
 
-    auto result = registry.Register(provider);
+    [[nodiscard]] static auto Id() -> duct::render::RenderPipelineId {
+        return duct::render::RenderPipelineId{"duct.counting"};
+    }
+
+    [[nodiscard]] auto PipelineId() const noexcept -> duct::render::RenderPipelineId override {
+        return Id();
+    }
+
+    [[nodiscard]] auto Descriptor() const noexcept
+        -> const duct::render::RenderRegistryDescriptor& override {
+        return descriptor_;
+    }
+
+    [[nodiscard]] auto Create(const duct::render_runtime::RenderRuntimePipelineCreateRequest&) const
+        -> duct::Result<duct::render_runtime::RenderRuntimePipelineCreation> override {
+        return duct::Result<duct::render_runtime::RenderRuntimePipelineCreation>::Err(
+            duct::ErrorCode::InvalidData, "counting provider should not create");
+    }
+
+  private:
+    bool* destroyed_ = nullptr;
+    duct::render::RenderRegistryDescriptor descriptor_{
+        .entryId = duct::render::RenderRegistryEntryId{"duct.counting"},
+        .extensionDomain = "render.pipeline",
+        .declaringModuleId = "duct_test_render_runtime",
+        .declaringPluginId = "duct.test",
+    };
+};
+
+TEST(RenderRuntimePipelineRegistry, RejectsNullProvider) {
+    duct::render_runtime::RenderRuntimePipelineRegistry registry;
+
+    auto result = registry.Register(nullptr);
 
     EXPECT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(RenderRuntimePipelineRegistry, RejectsProviderDescriptorEntryIdMismatch) {
+    duct::render_runtime::RenderRuntimePipelineRegistry registry;
+
+    auto result = registry.Register(std::make_unique<MismatchedProvider>());
+
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(RenderRuntimePipelineRegistry, OwnsRegisteredProviderLifetime) {
+    bool destroyed = false;
+    const duct::render_runtime::RenderRuntimePipelineProvider* rawProvider = nullptr;
+    {
+        duct::render_runtime::RenderRuntimePipelineRegistry registry;
+        auto provider = std::make_unique<CountingProvider>(destroyed);
+        rawProvider = provider.get();
+
+        auto registered = registry.Register(std::move(provider));
+
+        ASSERT_TRUE(registered.IsOk()) << registered.GetMessage();
+        auto found = registry.Find(CountingProvider::Id());
+        ASSERT_TRUE(found.IsOk()) << found.GetMessage();
+        EXPECT_EQ(&found.Unwrap().get(), rawProvider);
+        EXPECT_FALSE(destroyed);
+    }
+
+    EXPECT_TRUE(destroyed);
 }
 
 TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {

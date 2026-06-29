@@ -84,10 +84,11 @@ current-frame swapchain imports. When present, it must carry the RHI frame slot,
 count, and frame serial acquired by the real product frame owner.
 
 `RenderRuntimeCreateDesc` requires a non-null pipeline registry and a valid `RenderPipelineId`.
-`RenderRuntimePipelineRegistry::Register()` validates the provider descriptor through render-core
-registry rules and additionally requires the descriptor entry id to match the provider pipeline id.
-`RenderRuntimePipelineRegistry::Create()` revalidates the provider contract and rejects null
-pipeline instances or null neutral controls.
+`RenderRuntimePipelineRegistry::Register(std::unique_ptr<RenderRuntimePipelineProvider>)` takes
+ownership of the provider, rejects null providers, validates the provider descriptor through
+render-core registry rules, and additionally requires the descriptor entry id to match the provider
+pipeline id. `RenderRuntimePipelineRegistry::Create()` revalidates the owned provider contract and
+rejects null pipeline instances or null neutral controls.
 
 `RenderRuntimeFrameDiagnostics` is a render-runtime-neutral public diagnostic surface. Concrete
 pipelines may adapt their richer internal diagnostics into it, but application/editor code must not

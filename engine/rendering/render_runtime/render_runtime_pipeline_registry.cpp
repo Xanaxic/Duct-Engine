@@ -31,19 +31,23 @@ namespace {
 
 } // namespace
 
-auto RenderRuntimePipelineRegistry::Register(const RenderRuntimePipelineProvider& provider)
+auto RenderRuntimePipelineRegistry::Register(std::unique_ptr<RenderRuntimePipelineProvider> provider)
     -> Result<void> {
-    if (auto validation = ValidateProviderContract(provider); validation.IsErr()) {
+    if (!provider) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderRuntimePipelineRegistry: provider must not be null");
+    }
+    if (auto validation = ValidateProviderContract(*provider); validation.IsErr()) {
         return validation;
     }
-    const auto pipelineId = provider.PipelineId();
-    auto descriptorResult = descriptors_.Register(provider.Descriptor());
+    const auto pipelineId = provider->PipelineId();
+    auto descriptorResult = descriptors_.Register(provider->Descriptor());
     if (descriptorResult.IsErr()) {
         return Result<void>::Err(descriptorResult.GetError(),
                                  "RenderRuntimePipelineRegistry: " +
                                      std::string(descriptorResult.GetMessage()));
     }
-    providers_.emplace(pipelineId.value, &provider);
+    providers_.emplace(pipelineId.value, std::move(provider));
     return Result<void>::Ok();
 }
 

@@ -93,7 +93,13 @@ namespace {
                                         std::to_string(barrier.resource));
     }
     if (!IsTextureBarrierResource(record->kind)) {
-        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Ok(std::nullopt);
+        const std::string resourceName = record->name.empty() ? "<unnamed>" : record->name;
+        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraph::Execute: non-texture barrier for resource " +
+                std::to_string(barrier.resource) + " ('" + resourceName +
+                "') is unsupported in RF-10; buffer/AS barrier execution requires RF-11/RF-15 "
+                "path");
     }
     if (record->kind == FrameGraphResourceKind::ImportedBackbuffer) {
         return Result<std::optional<rhi::RenderingAttachmentTarget>>::Ok(

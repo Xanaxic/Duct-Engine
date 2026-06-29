@@ -81,16 +81,15 @@ constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
 }
 
 struct RuntimePipelineRegistration {
-    std::unique_ptr<duct::render_runtime::RenderRuntimePipelineProvider> forwardProvider;
     duct::render_runtime::RenderRuntimePipelineRegistry registry;
 };
 
 [[nodiscard]] auto CreateForwardPipelineRegistration()
     -> duct::Result<RuntimePipelineRegistration> {
     RuntimePipelineRegistration registration;
-    registration.forwardProvider =
+    auto forwardProvider =
         duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
-    auto registerResult = registration.registry.Register(*registration.forwardProvider);
+    auto registerResult = registration.registry.Register(std::move(forwardProvider));
     if (registerResult.IsErr()) {
         return duct::Result<RuntimePipelineRegistration>::Err(
             registerResult.GetError(), "forward runtime provider registration failed: " +

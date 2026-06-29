@@ -165,7 +165,7 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
 
     auto pipelineProvider = render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
     render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
-    auto providerRegistration = pipelineRegistry.Register(*pipelineProvider);
+    auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
     if (providerRegistration.IsErr()) {
         return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
             providerRegistration.GetError(),

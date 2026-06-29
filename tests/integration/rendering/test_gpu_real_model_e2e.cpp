@@ -2081,7 +2081,7 @@ auto RenderForwardRealModelGoldenFrames(
     auto pipelineProvider =
         duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
     duct::render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
-    auto providerRegistration = pipelineRegistry.Register(*pipelineProvider);
+    auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
     if (providerRegistration.IsErr()) {
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
