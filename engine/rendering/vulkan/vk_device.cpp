@@ -1532,9 +1532,15 @@ auto VulkanDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWo
         return Result<GpuRetirementToken>::Err(ErrorCode::DeviceLost,
                                                impl_->DeviceLostMessage("GpuRetirementToken"));
     }
-    for (std::uint32_t frameSlot = 0;
-         frameSlot < impl_->submittedFrameSerials_.size() &&
-         frameSlot < impl_->submittedFrameProgress_.size();
+    if (impl_->frameInProgress_) {
+        return Result<GpuRetirementToken>::Err(
+            ErrorCode::InvalidData,
+            std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
+                ": cannot issue an already-completed retirement token while a frame is in "
+                "progress");
+    }
+    for (std::uint32_t frameSlot = 0; frameSlot < impl_->submittedFrameSerials_.size() &&
+                                      frameSlot < impl_->submittedFrameProgress_.size();
          ++frameSlot) {
         if (impl_->submittedFrameSerials_[frameSlot] == 0) {
             continue;
@@ -1562,9 +1568,9 @@ auto VulkanDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWo
         }
         if (fenceStatus != VK_SUCCESS) {
             impl_->RecordVkFailure("vkGetFenceStatus", fenceStatus);
-            return Result<GpuRetirementToken>::Err(VkResultToErrorCode(fenceStatus),
-                                                   BuildVkErrorMessage("vkGetFenceStatus",
-                                                                       fenceStatus));
+            return Result<GpuRetirementToken>::Err(
+                VkResultToErrorCode(fenceStatus),
+                BuildVkErrorMessage("vkGetFenceStatus", fenceStatus));
         }
         const auto progress = impl_->submittedFrameProgress_[frameSlot];
         if (progress.value > impl_->completedGpuProgress_.value) {
@@ -1606,8 +1612,8 @@ auto VulkanDevice::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
         report.committedResources.push_back(RhiLiveResourceRecord{
             .owner = "RHI/Vulkan",
             .handleKind = "Buffer",
-            .debugName = entry.desc.debugName == nullptr ? std::string{}
-                                                         : std::string(entry.desc.debugName),
+            .debugName =
+                entry.desc.debugName == nullptr ? std::string{} : std::string(entry.desc.debugName),
             .bytes = entry.desc.size,
             .handleIndex = index,
             .handleGeneration = entry.generation,

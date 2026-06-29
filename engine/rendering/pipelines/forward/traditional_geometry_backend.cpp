@@ -259,8 +259,8 @@ struct TraditionalGeometryBackend::Impl {
     resource::ResourceHandle<resource::TextureResource> brdfLutHandle;
 };
 
-[[nodiscard]] auto IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(
-    auto& impl, const char* debugName)
+[[nodiscard]] auto IssueTonemapRetirementTokenForAlreadyCompletedWork(auto& impl,
+                                                                      const char* debugName)
     -> Result<rhi::GpuRetirementToken> {
     if (impl.gpuRuntime == nullptr) {
         return Result<rhi::GpuRetirementToken>::Err(
@@ -270,82 +270,6 @@ struct TraditionalGeometryBackend::Impl {
     return impl.gpuRuntime->GetDevice()
         .IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
             rhi::GpuQueueClass::Graphics, debugName);
-}
-
-[[nodiscard]] auto RetireTextureWithToken(auto& impl, rhi::TextureHandle handle,
-                                          rhi::GpuRetirementToken token) -> Result<void> {
-    if (!handle.IsValid()) {
-        return Result<void>::Ok();
-    }
-    auto retired = impl.gpuRuntime->RetireTexture(handle, token);
-    if (retired.IsErr()) {
-        return retired;
-    }
-    impl.gpuRuntime->CollectRetired();
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto RetireTextureAfterAlreadyCompletedWork(auto& impl, rhi::TextureHandle handle,
-                                                          const char* debugName) -> Result<void> {
-    if (!handle.IsValid()) {
-        return Result<void>::Ok();
-    }
-    auto token = IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(impl, debugName);
-    if (token.IsErr()) {
-        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
-    }
-    return RetireTextureWithToken(impl, handle, token.Unwrap());
-}
-
-[[nodiscard]] auto RetireBufferWithToken(auto& impl, rhi::BufferHandle handle,
-                                         rhi::GpuRetirementToken token) -> Result<void> {
-    if (!handle.IsValid()) {
-        return Result<void>::Ok();
-    }
-    auto retired = impl.gpuRuntime->RetireBuffer(handle, token);
-    if (retired.IsErr()) {
-        return retired;
-    }
-    impl.gpuRuntime->CollectRetired();
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto RetireBufferAfterAlreadyCompletedWork(auto& impl, rhi::BufferHandle handle,
-                                                         const char* debugName) -> Result<void> {
-    if (!handle.IsValid()) {
-        return Result<void>::Ok();
-    }
-    auto token = IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(impl, debugName);
-    if (token.IsErr()) {
-        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
-    }
-    return RetireBufferWithToken(impl, handle, token.Unwrap());
-}
-
-[[nodiscard]] auto RetireBindGroupWithToken(auto& impl, rhi::BindGroupHandle handle,
-                                            rhi::GpuRetirementToken token) -> Result<void> {
-    if (!handle.IsValid()) {
-        return Result<void>::Ok();
-    }
-    auto retired = impl.gpuRuntime->RetireBindGroup(handle, token);
-    if (retired.IsErr()) {
-        return retired;
-    }
-    impl.gpuRuntime->CollectRetired();
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto RetireBindGroupAfterAlreadyCompletedWork(auto& impl,
-                                                            rhi::BindGroupHandle handle,
-                                                            const char* debugName) -> Result<void> {
-    if (!handle.IsValid()) {
-        return Result<void>::Ok();
-    }
-    auto token = IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(impl, debugName);
-    if (token.IsErr()) {
-        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
-    }
-    return RetireBindGroupWithToken(impl, handle, token.Unwrap());
 }
 
 [[nodiscard]] auto RetireTonemapResourcesWithToken(auto& impl, rhi::GpuRetirementToken token)
@@ -361,7 +285,7 @@ struct TraditionalGeometryBackend::Impl {
 [[nodiscard]] auto RetireTonemapResourcesAfterAlreadyCompletedWork(auto& impl,
                                                                    const char* debugName)
     -> Result<void> {
-    auto token = IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(impl, debugName);
+    auto token = IssueTonemapRetirementTokenForAlreadyCompletedWork(impl, debugName);
     if (token.IsErr()) {
         return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
     }
@@ -369,14 +293,30 @@ struct TraditionalGeometryBackend::Impl {
 }
 
 void RetireTextureOrFatal(auto& impl, rhi::TextureHandle handle, const char* debugName) noexcept {
-    auto retired = RetireTextureAfterAlreadyCompletedWork(impl, handle, debugName);
+    if (!handle.IsValid()) {
+        return;
+    }
+    if (impl.gpuRuntime == nullptr) {
+        Fatal("TraditionalGeometryBackend",
+              "Forward traditional geometry backend: missing GpuRuntime for resource retirement");
+    }
+    auto retired =
+        gpu_runtime::RetireAfterAlreadyCompletedWork(*impl.gpuRuntime, handle, debugName);
     if (retired.IsErr()) {
         Fatal("TraditionalGeometryBackend", retired.GetMessage());
     }
 }
 
 void RetireBufferOrFatal(auto& impl, rhi::BufferHandle handle, const char* debugName) noexcept {
-    auto retired = RetireBufferAfterAlreadyCompletedWork(impl, handle, debugName);
+    if (!handle.IsValid()) {
+        return;
+    }
+    if (impl.gpuRuntime == nullptr) {
+        Fatal("TraditionalGeometryBackend",
+              "Forward traditional geometry backend: missing GpuRuntime for resource retirement");
+    }
+    auto retired =
+        gpu_runtime::RetireAfterAlreadyCompletedWork(*impl.gpuRuntime, handle, debugName);
     if (retired.IsErr()) {
         Fatal("TraditionalGeometryBackend", retired.GetMessage());
     }
@@ -384,7 +324,15 @@ void RetireBufferOrFatal(auto& impl, rhi::BufferHandle handle, const char* debug
 
 void RetireBindGroupOrFatal(auto& impl, rhi::BindGroupHandle handle,
                             const char* debugName) noexcept {
-    auto retired = RetireBindGroupAfterAlreadyCompletedWork(impl, handle, debugName);
+    if (!handle.IsValid()) {
+        return;
+    }
+    if (impl.gpuRuntime == nullptr) {
+        Fatal("TraditionalGeometryBackend",
+              "Forward traditional geometry backend: missing GpuRuntime for resource retirement");
+    }
+    auto retired =
+        gpu_runtime::RetireAfterAlreadyCompletedWork(*impl.gpuRuntime, handle, debugName);
     if (retired.IsErr()) {
         Fatal("TraditionalGeometryBackend", retired.GetMessage());
     }
@@ -1485,8 +1433,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     }
 
     impl->residency = std::make_unique<render_residency::RenderResidencyManager>(
-        device, *impl->gpuRuntime, impl->materialBindGroupLayout,
-        impl->environmentBindGroupLayout);
+        device, *impl->gpuRuntime, impl->materialBindGroupLayout, impl->environmentBindGroupLayout);
     impl->renderCameraSystem = std::make_unique<scene_renderer::RenderCameraSystem>(*impl->world);
     impl->renderLightingSystem =
         std::make_unique<scene_renderer::RenderLightingSystem>(*impl->world);
@@ -1792,8 +1739,7 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     }
     auto consumeResult = impl_->gpuRuntime->ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
-        return Result<void>::Err(consumeResult.GetError(),
-                                 std::string(consumeResult.GetMessage()));
+        return Result<void>::Err(consumeResult.GetError(), std::string(consumeResult.GetMessage()));
     }
     return Result<void>::Ok();
 }

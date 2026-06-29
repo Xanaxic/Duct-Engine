@@ -1,6 +1,93 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime_internal.h"
 
+#include <string>
+
 namespace duct::gpu_runtime {
+
+namespace {
+
+[[nodiscard]] auto IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(GpuRuntime& runtime,
+                                                                             const char* debugName)
+    -> Result<rhi::GpuRetirementToken> {
+    return runtime.GetDevice().IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        rhi::GpuQueueClass::Graphics, debugName);
+}
+
+[[nodiscard]] auto RetireWithToken(GpuRuntime& runtime, rhi::BufferHandle handle,
+                                   rhi::GpuRetirementToken token) -> Result<void> {
+    auto retireResult = runtime.RetireBuffer(handle, token);
+    if (retireResult.IsErr()) {
+        return retireResult;
+    }
+    runtime.CollectRetired();
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto RetireWithToken(GpuRuntime& runtime, rhi::TextureHandle handle,
+                                   rhi::GpuRetirementToken token) -> Result<void> {
+    auto retireResult = runtime.RetireTexture(handle, token);
+    if (retireResult.IsErr()) {
+        return retireResult;
+    }
+    runtime.CollectRetired();
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto RetireWithToken(GpuRuntime& runtime, rhi::BindGroupHandle handle,
+                                   rhi::GpuRetirementToken token) -> Result<void> {
+    auto retireResult = runtime.RetireBindGroup(handle, token);
+    if (retireResult.IsErr()) {
+        return retireResult;
+    }
+    runtime.CollectRetired();
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto RetireWithToken(GpuRuntime& runtime, rhi::SamplerHandle handle,
+                                   rhi::GpuRetirementToken token) -> Result<void> {
+    auto retireResult = runtime.ReleaseSampler(handle, token);
+    if (retireResult.IsErr()) {
+        return retireResult;
+    }
+    runtime.CollectRetired();
+    return Result<void>::Ok();
+}
+
+template <typename HandleT>
+[[nodiscard]] auto RetireAfterAlreadyCompletedWorkImpl(GpuRuntime& runtime, HandleT handle,
+                                                       const char* debugName) -> Result<void> {
+    if (!handle.IsValid()) {
+        return Result<void>::Ok();
+    }
+    auto tokenResult =
+        IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(runtime, debugName);
+    if (tokenResult.IsErr()) {
+        return Result<void>::Err(tokenResult.GetError(), std::string(tokenResult.GetMessage()));
+    }
+    return RetireWithToken(runtime, handle, tokenResult.Unwrap());
+}
+
+} // namespace
+
+auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::BufferHandle handle,
+                                     const char* debugName) -> Result<void> {
+    return RetireAfterAlreadyCompletedWorkImpl(runtime, handle, debugName);
+}
+
+auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::TextureHandle handle,
+                                     const char* debugName) -> Result<void> {
+    return RetireAfterAlreadyCompletedWorkImpl(runtime, handle, debugName);
+}
+
+auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::BindGroupHandle handle,
+                                     const char* debugName) -> Result<void> {
+    return RetireAfterAlreadyCompletedWorkImpl(runtime, handle, debugName);
+}
+
+auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::SamplerHandle handle,
+                                     const char* debugName) -> Result<void> {
+    return RetireAfterAlreadyCompletedWorkImpl(runtime, handle, debugName);
+}
 
 void GpuRuntime::CollectRetired() {
     assert(state_ && state_->device != nullptr);

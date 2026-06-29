@@ -461,8 +461,7 @@ class GpuRuntime {
     [[nodiscard]] auto BeginBindGroupWrite(rhi::BindGroupHandle handle)
         -> Result<BindGroupWriteToken>;
     [[nodiscard]] auto CommitBindGroupWrite(BindGroupWriteToken token) -> Result<void>;
-    [[nodiscard]] auto UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes)
-        -> Result<void>;
+    [[nodiscard]] auto UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes) -> Result<void>;
     [[nodiscard]] auto RetireBindGroup(rhi::BindGroupHandle handle, rhi::GpuRetirementToken token)
         -> Result<void>;
 
@@ -523,5 +522,14 @@ class GpuRuntime {
 
     std::shared_ptr<State> state_;
 };
+
+[[nodiscard]] auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::BufferHandle handle,
+                                                   const char* debugName) -> Result<void>;
+[[nodiscard]] auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::TextureHandle handle,
+                                                   const char* debugName) -> Result<void>;
+[[nodiscard]] auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::BindGroupHandle handle,
+                                                   const char* debugName) -> Result<void>;
+[[nodiscard]] auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::SamplerHandle handle,
+                                                   const char* debugName) -> Result<void>;
 
 } // namespace duct::gpu_runtime

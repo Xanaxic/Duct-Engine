@@ -344,9 +344,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return completedGpuProgress_;
     }
 
-    [[nodiscard]] auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
-        duct::rhi::GpuQueueClass queue, const char* /*debugName*/)
+    [[nodiscard]] auto
+    IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(duct::rhi::GpuQueueClass queue,
+                                                                    const char* debugName)
         -> duct::Result<duct::rhi::GpuRetirementToken> override {
+        if (frameInProgress_) {
+            return duct::Result<duct::rhi::GpuRetirementToken>::Err(
+                duct::ErrorCode::InvalidData,
+                std::string(debugName != nullptr ? debugName : "mock") +
+                    ": cannot issue an already-completed retirement token while a frame is in "
+                    "progress");
+        }
         const auto progress = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
         lastSubmittedGpuProgress_ = progress;
         completedGpuProgress_ = progress;

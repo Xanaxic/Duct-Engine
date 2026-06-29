@@ -176,11 +176,11 @@ class RHIDevice {
         -> bool = 0;
     // Issue a completed retirement token only when the caller has explicit proof that all relevant
     // GPU work is already complete: device idle, a synchronous path that already waited, or a test
-    // fake. This is not a substitute for real last-use frame/submit progress.
-    [[nodiscard]] virtual auto
-    IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(GpuQueueClass queue,
-                                                                     const char* debugName)
-        -> Result<GpuRetirementToken> = 0;
+    // fake. Backends must reject this while a frame is in progress, because the current command
+    // recording may already reference runtime-owned resources before submit/fence progress exists.
+    // This is not a substitute for real last-use frame/submit progress.
+    [[nodiscard]] virtual auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> = 0;
     [[nodiscard]] virtual auto CaptureResourceLeakReport() const -> RhiResourceLeakReport {
         return {};
     }

@@ -894,20 +894,26 @@ auto D3D12Device::IsGpuProgressRetired(GpuProgressValue value) const noexcept ->
 auto D3D12Device::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
     GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (!impl_) {
-        return Result<GpuRetirementToken>::Err(ErrorCode::InvalidData,
-                                               D3D12Unsupported(debugName != nullptr ? debugName
-                                                                                    : "GpuRetirementToken"));
+        return Result<GpuRetirementToken>::Err(
+            ErrorCode::InvalidData,
+            D3D12Unsupported(debugName != nullptr ? debugName : "GpuRetirementToken"));
     }
-    auto signalResult = impl_->SignalFence(debugName != nullptr ? debugName
-                                                                : "ID3D12CommandQueue::Signal");
+    if (impl_->frameInProgress_) {
+        return Result<GpuRetirementToken>::Err(
+            ErrorCode::InvalidData,
+            std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
+                ": cannot issue an already-completed retirement token while a frame is in "
+                "progress");
+    }
+    auto signalResult =
+        impl_->SignalFence(debugName != nullptr ? debugName : "ID3D12CommandQueue::Signal");
     if (signalResult.IsErr()) {
         return Result<GpuRetirementToken>::Err(signalResult.GetError(),
                                                std::string(signalResult.GetMessage()));
     }
     const auto progress = GpuProgressValue{signalResult.Unwrap()};
-    auto waitResult = impl_->WaitForFenceValue(progress.value,
-                                               debugName != nullptr ? debugName
-                                                                    : "ID3D12Fence::SetEventOnCompletion");
+    auto waitResult = impl_->WaitForFenceValue(
+        progress.value, debugName != nullptr ? debugName : "ID3D12Fence::SetEventOnCompletion");
     if (waitResult.IsErr()) {
         return Result<GpuRetirementToken>::Err(waitResult.GetError(),
                                                std::string(waitResult.GetMessage()));

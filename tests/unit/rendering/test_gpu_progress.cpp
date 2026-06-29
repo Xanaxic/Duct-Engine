@@ -49,4 +49,22 @@ TEST(GpuProgress, DeviceReportsSubmittedAndCompletedProgressSeparately) {
     EXPECT_FALSE(device.IsGpuProgressRetired(GpuProgressValue{6}));
 }
 
+TEST(GpuProgress, AlreadyCompletedTokenRequiresNoCurrentFrameInProgress) {
+    MockDevice device;
+
+    auto beforeFrame = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        GpuQueueClass::Graphics, "before_frame");
+    ASSERT_TRUE(beforeFrame.IsOk()) << beforeFrame.GetMessage();
+
+    ASSERT_TRUE(device.BeginFrame().IsOk());
+    auto duringFrame = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        GpuQueueClass::Graphics, "during_frame");
+    EXPECT_TRUE(duringFrame.IsErr());
+    device.AbortFrame();
+
+    auto afterAbort = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        GpuQueueClass::Graphics, "after_abort");
+    EXPECT_TRUE(afterAbort.IsOk()) << afterAbort.GetMessage();
+}
+
 } // namespace

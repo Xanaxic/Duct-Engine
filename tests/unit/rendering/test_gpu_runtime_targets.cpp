@@ -33,11 +33,11 @@ using duct::gpu_runtime::GpuRuntimeCreateDesc;
 using duct::gpu_runtime::GpuRuntimeSetupDiagnostic;
 using duct::gpu_runtime::GpuRuntimeSetupFeature;
 using duct::gpu_runtime::GpuTextureUploadLayoutDesc;
-using duct::gpu_runtime::GpuTicketState;
 using duct::gpu_runtime::GpuTextureUploadRequest;
+using duct::gpu_runtime::GpuTicketState;
 using duct::gpu_runtime::GpuUploadDesc;
-using duct::gpu_runtime::GpuUploadVisibilityProof;
 using duct::gpu_runtime::GpuUploadResourceKind;
+using duct::gpu_runtime::GpuUploadVisibilityProof;
 using duct::gpu_runtime::QueueOwnershipTransfer;
 using duct::gpu_runtime::RuntimeBindGroupDesc;
 using duct::gpu_runtime::UploadPath;
@@ -101,12 +101,11 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirr
     EXPECT_EQ(snapshot.committedRhiResourceMirrorCount, 0u);
     EXPECT_EQ(snapshot.liveRuntimeAllocationBytes, 4096u);
 
-    auto release =
-        runtime.ReleaseAllocation(first.Unwrap(), GpuRetirementToken{
-                                                      .queue = GpuQueueClass::Graphics,
-                                                      .progress = GpuProgressValue{21},
-                                                      .frameSerial = 1,
-                                                  });
+    auto release = runtime.ReleaseAllocation(first.Unwrap(), GpuRetirementToken{
+                                                                 .queue = GpuQueueClass::Graphics,
+                                                                 .progress = GpuProgressValue{21},
+                                                                 .frameSerial = 1,
+                                                             });
     EXPECT_TRUE(release.IsOk()) << release.GetMessage();
 
     auto second = runtime.TrackAllocation(GpuAllocationDesc{
@@ -141,6 +140,90 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirr
     ASSERT_TRUE(third.IsOk()) << third.GetMessage();
     EXPECT_EQ(third.Unwrap().index, first.Unwrap().index);
     EXPECT_NE(third.Unwrap().generation, first.Unwrap().generation);
+}
+
+TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHandles) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto buffer = runtime.CreateBuffer(duct::rhi::BufferDesc{
+        .size = 128,
+        .usage = duct::rhi::BufferUsage::TransferDst,
+        .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+        .debugName = "retire helper buffer",
+    });
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetMessage();
+    EXPECT_TRUE(duct::gpu_runtime::RetireAfterAlreadyCompletedWork(runtime, buffer.Unwrap(),
+                                                                   "retire helper buffer")
+                    .IsOk());
+    EXPECT_EQ(device.GetDestroyedCount(), 1u);
+
+    auto texture = runtime.CreateTexture(duct::rhi::TextureDesc{
+        .width = 1,
+        .height = 1,
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .usage = duct::rhi::TextureUsage::Sampled,
+        .debugName = "retire helper texture",
+    });
+    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    const auto textureHandle = texture.Unwrap();
+    EXPECT_TRUE(duct::gpu_runtime::RetireAfterAlreadyCompletedWork(runtime, textureHandle,
+                                                                   "retire helper texture")
+                    .IsOk());
+    EXPECT_TRUE(device.GetTextureDestroyed(textureHandle.index));
+
+    const auto layout = duct::tests::rendering::CreateMockMaterialBindGroupLayout(device);
+    auto bindGroup = runtime.AllocateBindGroup(RuntimeBindGroupDesc{
+        .layout = layout,
+        .scope = DescriptorScope::Global,
+        .kind = DescriptorKind::SampledTexture,
+        .debugName = "retire helper bind group",
+    });
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    const auto bindGroupHandle = bindGroup.Unwrap();
+    EXPECT_TRUE(duct::gpu_runtime::RetireAfterAlreadyCompletedWork(runtime, bindGroupHandle,
+                                                                   "retire helper bind group")
+                    .IsOk());
+    EXPECT_TRUE(device.GetBindGroupFreed(bindGroupHandle.index));
+
+    auto sampler = runtime.AcquireSampler(duct::rhi::SamplerDesc{
+        .debugName = "retire helper sampler",
+    });
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+    const auto samplerHandle = sampler.Unwrap();
+    EXPECT_TRUE(duct::gpu_runtime::RetireAfterAlreadyCompletedWork(runtime, samplerHandle,
+                                                                   "retire helper sampler")
+                    .IsOk());
+    EXPECT_TRUE(device.GetSamplerDestroyed(samplerHandle.index));
+}
+
+TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkRejectsCurrentFrameHazard) {
+    MockDevice device;
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto buffer = runtime.CreateBuffer(duct::rhi::BufferDesc{
+        .size = 128,
+        .usage = duct::rhi::BufferUsage::TransferDst,
+        .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+        .debugName = "active frame retire helper buffer",
+    });
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetMessage();
+
+    ASSERT_TRUE(device.BeginFrame().IsOk());
+    auto duringFrame = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
+        runtime, buffer.Unwrap(), "active frame retire helper buffer");
+    EXPECT_TRUE(duringFrame.IsErr());
+    EXPECT_EQ(device.GetDestroyedCount(), 0u);
+    device.AbortFrame();
+
+    auto afterAbort = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
+        runtime, buffer.Unwrap(), "active frame retire helper buffer");
+    EXPECT_TRUE(afterAbort.IsOk()) << afterAbort.GetMessage();
+    EXPECT_EQ(device.GetDestroyedCount(), 1u);
 }
 
 TEST(GpuRuntimeContracts, DeviceAddressableAllocationsRequireNamedGpuVaCapability) {
@@ -526,48 +609,50 @@ TEST(GpuRuntimeContracts, BindGroupWritesBlockConcurrentRetirementUntilCommit) {
     ASSERT_TRUE(uniform.IsOk()) << uniform.GetMessage();
 
     bool retireRejectedDuringWrite = false;
-    device.SetUpdateBindGroupCallback([&runtime, handle = bindGroup.Unwrap(),
-                                       &retireRejectedDuringWrite] {
-        auto retire = runtime.RetireBindGroup(handle, GpuRetirementToken{
-                                                        .queue = GpuQueueClass::Graphics,
-                                                        .progress = GpuProgressValue{42},
-                                                        .frameSerial = 1,
-                                                    });
-        retireRejectedDuringWrite = retire.IsErr();
-    });
+    device.SetUpdateBindGroupCallback(
+        [&runtime, handle = bindGroup.Unwrap(), &retireRejectedDuringWrite] {
+            auto retire = runtime.RetireBindGroup(handle, GpuRetirementToken{
+                                                              .queue = GpuQueueClass::Graphics,
+                                                              .progress = GpuProgressValue{42},
+                                                              .frameSerial = 1,
+                                                          });
+            retireRejectedDuringWrite = retire.IsErr();
+        });
 
     const std::array writes{
         duct::rhi::BindGroupWrite{
             .bindGroup = bindGroup.Unwrap(),
             .binding = 0,
             .type = duct::rhi::BindingType::UniformBuffer,
-            .buffer = duct::rhi::BufferBinding{
-                .buffer = uniform.Unwrap(),
-                .offset = 0,
-                .range = 64,
-            },
+            .buffer =
+                duct::rhi::BufferBinding{
+                    .buffer = uniform.Unwrap(),
+                    .offset = 0,
+                    .range = 64,
+                },
         },
         duct::rhi::BindGroupWrite{
             .bindGroup = bindGroup.Unwrap(),
             .binding = 1,
             .type = duct::rhi::BindingType::UniformBuffer,
-            .buffer = duct::rhi::BufferBinding{
-                .buffer = uniform.Unwrap(),
-                .offset = 0,
-                .range = 64,
-            },
+            .buffer =
+                duct::rhi::BufferBinding{
+                    .buffer = uniform.Unwrap(),
+                    .offset = 0,
+                    .range = 64,
+                },
         },
     };
     auto update = runtime.UpdateBindGroup(writes);
     EXPECT_TRUE(update.IsOk()) << update.GetMessage();
     EXPECT_TRUE(retireRejectedDuringWrite);
 
-    auto retireAfterCommit = runtime.RetireBindGroup(
-        bindGroup.Unwrap(), GpuRetirementToken{
-                                .queue = GpuQueueClass::Graphics,
-                                .progress = GpuProgressValue{43},
-                                .frameSerial = 2,
-                            });
+    auto retireAfterCommit =
+        runtime.RetireBindGroup(bindGroup.Unwrap(), GpuRetirementToken{
+                                                        .queue = GpuQueueClass::Graphics,
+                                                        .progress = GpuProgressValue{43},
+                                                        .frameSerial = 2,
+                                                    });
     EXPECT_TRUE(retireAfterCommit.IsOk()) << retireAfterCommit.GetMessage();
 }
 
@@ -933,13 +1018,12 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
                                             .flushSize = 64,
                                         })
                     .IsErr());
-    auto resident = runtime.MarkUploadResident(direct.Unwrap(),
-                                               GpuUploadVisibilityProof{
-                                                   .directWriteVisible = true,
-                                                   .nonCoherentRangeFlushed = true,
-                                                   .flushOffset = 0,
-                                                   .flushSize = 64,
-                                               });
+    auto resident = runtime.MarkUploadResident(direct.Unwrap(), GpuUploadVisibilityProof{
+                                                                    .directWriteVisible = true,
+                                                                    .nonCoherentRangeFlushed = true,
+                                                                    .flushOffset = 0,
+                                                                    .flushSize = 64,
+                                                                });
     EXPECT_TRUE(resident.IsOk()) << resident.GetMessage();
     EXPECT_TRUE(runtime.ConsumeUpload(direct.Unwrap()).IsOk());
 }

@@ -98,8 +98,6 @@ struct ResidencyHarness {
 
     ResidencyHarness() {
         device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
-        auto frame = device.BeginFrame();
-        EXPECT_TRUE(frame.IsOk()) << frame.GetMessage();
         auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
             duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
         EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
@@ -110,8 +108,6 @@ struct ResidencyHarness {
         manager = std::make_unique<RenderResidencyManager>(device, *gpuRuntime, materialLayout,
                                                            environmentLayout.Unwrap());
     }
-
-    ~ResidencyHarness() { device.AbortFrame(); }
 };
 
 } // namespace
