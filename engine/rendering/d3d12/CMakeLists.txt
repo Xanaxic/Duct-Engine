@@ -19,6 +19,8 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_gpu_allocator.cpp
     d3d12_pipeline.h
     d3d12_pipeline.cpp
+    d3d12_resource_registry.h
+    d3d12_resource_registry.cpp
     d3d12_resource_state.h
     d3d12_resource_state.cpp
     d3d12_root_signature.h
@@ -75,6 +77,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_gpu_allocator.cpp
     d3d12_pipeline.h
     d3d12_pipeline.cpp
+    d3d12_resource_registry.h
+    d3d12_resource_registry.cpp
     d3d12_resource_state.h
     d3d12_resource_state.cpp
     d3d12_root_signature.h

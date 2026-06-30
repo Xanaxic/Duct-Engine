@@ -5,6 +5,7 @@
 #include "d3d12_device_lost.h"
 #include "d3d12_frame_fence.h"
 #include "d3d12_gpu_allocator.h"
+#include "d3d12_resource_registry.h"
 #include "d3d12_window.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
@@ -47,32 +48,6 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
     message += operation;
     message += " is not implemented until RF-11 D3D12 resource/command parity";
     return message;
-}
-
-[[nodiscard]] constexpr auto MakeD3D12ClearPresentFeatureProfile() noexcept -> RHIFeatureProfile {
-    // D3D12 currently exposes only the clear-present RHIDevice slice; backend-private
-    // descriptor/root-signature proofs must not leak as public bind group capability.
-    return RHIFeatureProfile{
-        .backend = Backend::D3D12,
-        .maxPushConstantBytes = 0,
-        .maxBindGroups = 0,
-        .supportsSeparateTextureSampler = false,
-        .supportsCombinedImageSampler = false,
-        .supportsDedicatedCopyQueue = false,
-        .supportsBindless = false,
-        .limits =
-            RHIDeviceLimits{
-                .nonCoherentAtomSize = 1,
-                .dynamicUniformBufferOffsetAlignment =
-                    D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT,
-                .dynamicStorageBufferOffsetAlignment = 1,
-                .bufferCopyOffsetAlignment = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT,
-                .bufferCopyRowPitchAlignment = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT,
-                .placedBufferAlignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
-                .placedTextureAlignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
-                .backingBlockAlignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
-            },
-    };
 }
 
 template <typename T> [[nodiscard]] auto UnsupportedResult(const char* operation) -> Result<T> {
@@ -432,6 +407,7 @@ struct D3D12Device::Impl {
     GpuProgressValue completedGpuProgress_{};
     UINT rtvDescriptorSize_ = 0;
     D3D12GpuAllocator gpuAllocator_{};
+    D3D12ResourceRegistries registries_{};
 
     bool enableDebugLabels_ = true;
     bool frameInProgress_ = false;
@@ -440,6 +416,7 @@ struct D3D12Device::Impl {
     std::uint32_t pendingHeight_ = 0;
 
     RHIFeatureProfile featureProfile_{};
+    D3D12BackendCapabilitySnapshot capabilities_{};
     D3D12DeviceLostTracker deviceLostTracker_;
     D3D12RHISwapchain rhiSwapchain_;
 };
@@ -538,6 +515,8 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         return Result<std::unique_ptr<D3D12Device>>::Err(
             allocatorInitResult.GetError(), std::string(allocatorInitResult.GetMessage()));
     }
+    impl->capabilities_ = QueryD3D12BackendCapabilities(*impl->device_.Get(), impl->gpuAllocator_);
+    impl->featureProfile_ = MakeD3D12ClearPresentFeatureProfile(impl->capabilities_);
 
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -964,11 +943,23 @@ auto D3D12Device::BeginCommandList() -> Result<RHICommandList*> {
     return UnsupportedResult<RHICommandList*>("BeginCommandList");
 }
 
-auto D3D12Device::CreateBuffer(const BufferDesc& /*desc*/) -> Result<BufferHandle> {
-    return UnsupportedResult<BufferHandle>("CreateBuffer");
+auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<BufferHandle>::Err(validation.GetError(),
+                                         std::string(validation.GetMessage()));
+    }
+    return Result<BufferHandle>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 CreateBuffer allocation is intentionally unsupported until RF-11 Phase 3; "
+        "backend-private buffer registry is initialized");
 }
 
-void D3D12Device::DestroyBuffer(BufferHandle /*handle*/) noexcept {}
+void D3D12Device::DestroyBuffer(BufferHandle handle) noexcept {
+    if (impl_) {
+        impl_->registries_.buffers.Destroy(handle);
+    }
+}
 
 auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
@@ -1000,8 +991,16 @@ auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& /*desc*/)
     return UnsupportedResult<TextureHandle>("CreatePlacedTexture");
 }
 
-auto D3D12Device::GetBufferInfo(BufferHandle /*handle*/) const -> Result<BufferInfo> {
-    return UnsupportedResult<BufferInfo>("GetBufferInfo");
+auto D3D12Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
+    if (!impl_) {
+        return Result<BufferInfo>::Err(ErrorCode::InvalidData,
+                                       "D3D12 GetBufferInfo requires an initialized device");
+    }
+    auto record = impl_->registries_.buffers.Lookup(handle, "GetBufferInfo");
+    if (record.IsErr()) {
+        return Result<BufferInfo>::Err(record.GetError(), std::string(record.GetMessage()));
+    }
+    return Result<BufferInfo>::Ok(record.Unwrap().get().info);
 }
 
 auto D3D12Device::WriteBuffer(BufferHandle /*handle*/, std::uint64_t /*offset*/,
@@ -1036,28 +1035,89 @@ auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& /*desc*/) -> Result
 
 void D3D12Device::DestroyShaderModule(ShaderHandle /*handle*/) noexcept {}
 
-auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& /*desc*/)
+auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<PipelineHandle>::Err(validation.GetError(),
+                                           std::string(validation.GetMessage()));
+    }
+    if (impl_) {
+        for (BindGroupLayoutHandle layout : desc.bindGroupLayouts) {
+            auto layoutRecord =
+                impl_->registries_.bindGroupLayouts.Lookup(layout, "CreatePipelineLayout");
+            if (layoutRecord.IsErr()) {
+                return Result<PipelineHandle>::Err(layoutRecord.GetError(),
+                                                   std::string(layoutRecord.GetMessage()));
+            }
+        }
+    }
+    return Result<PipelineHandle>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 CreatePipelineLayout is intentionally unsupported until RF-11 descriptor/root "
+        "signature integration; backend-private pipeline layout registry is initialized");
+}
+
+void D3D12Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
+    if (impl_) {
+        impl_->registries_.pipelineLayouts.Destroy(handle);
+    }
+}
+
+auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
-    return UnsupportedResult<PipelineHandle>("CreatePipelineLayout");
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<PipelineHandle>::Err(validation.GetError(),
+                                           std::string(validation.GetMessage()));
+    }
+    if (impl_) {
+        auto layoutRecord = impl_->registries_.pipelineLayouts.Lookup(desc.pipelineLayout,
+                                                                      "CreateGraphicsPipeline");
+        if (layoutRecord.IsErr()) {
+            return Result<PipelineHandle>::Err(layoutRecord.GetError(),
+                                               std::string(layoutRecord.GetMessage()));
+        }
+    }
+    return Result<PipelineHandle>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 CreateGraphicsPipeline is intentionally unsupported until RF-11 PSO/draw "
+        "integration; backend-private graphics pipeline registry is initialized");
 }
 
-void D3D12Device::DestroyPipelineLayout(PipelineHandle /*handle*/) noexcept {}
-
-auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& /*desc*/)
-    -> Result<PipelineHandle> {
-    return UnsupportedResult<PipelineHandle>("CreateGraphicsPipeline");
+void D3D12Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
+    if (impl_) {
+        impl_->registries_.graphicsPipelines.Destroy(handle);
+    }
 }
 
-void D3D12Device::DestroyGraphicsPipeline(PipelineHandle /*handle*/) noexcept {}
-
-auto D3D12Device::CreateTexture(const TextureDesc& /*desc*/) -> Result<TextureHandle> {
-    return UnsupportedResult<TextureHandle>("CreateTexture");
+auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<TextureHandle>::Err(validation.GetError(),
+                                          std::string(validation.GetMessage()));
+    }
+    return Result<TextureHandle>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 CreateTexture allocation is intentionally unsupported until RF-11 Phase 3; "
+        "backend-private texture registry is initialized");
 }
 
-void D3D12Device::DestroyTexture(TextureHandle /*handle*/) noexcept {}
+void D3D12Device::DestroyTexture(TextureHandle handle) noexcept {
+    if (impl_) {
+        impl_->registries_.textures.Destroy(handle);
+    }
+}
 
-auto D3D12Device::GetTextureInfo(TextureHandle /*handle*/) const -> Result<TextureInfo> {
-    return UnsupportedResult<TextureInfo>("GetTextureInfo");
+auto D3D12Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
+    if (!impl_) {
+        return Result<TextureInfo>::Err(ErrorCode::InvalidData,
+                                        "D3D12 GetTextureInfo requires an initialized device");
+    }
+    auto record = impl_->registries_.textures.Lookup(handle, "GetTextureInfo");
+    if (record.IsErr()) {
+        return Result<TextureInfo>::Err(record.GetError(), std::string(record.GetMessage()));
+    }
+    return Result<TextureInfo>::Ok(record.Unwrap().get().info);
 }
 
 auto D3D12Device::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
@@ -1067,34 +1127,92 @@ auto D3D12Device::CreateAccelerationStructure(const AccelerationStructureDesc& d
         return Result<AccelerationStructureHandle>::Err(validation.GetError(),
                                                         std::string(validation.GetMessage()));
     }
-    return UnsupportedResult<AccelerationStructureHandle>("CreateAccelerationStructure");
+    return Result<AccelerationStructureHandle>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 CreateAccelerationStructure storage is intentionally unsupported until RF-11 "
+        "resource allocation and DXR readiness phases; backend-private AS registry is initialized");
 }
 
-void D3D12Device::DestroyAccelerationStructure(AccelerationStructureHandle /*handle*/) noexcept {}
+void D3D12Device::DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept {
+    if (impl_) {
+        impl_->registries_.accelerationStructures.Destroy(handle);
+    }
+}
 
-auto D3D12Device::GetAccelerationStructureInfo(AccelerationStructureHandle /*handle*/) const
+auto D3D12Device::GetAccelerationStructureInfo(AccelerationStructureHandle handle) const
     -> Result<AccelerationStructureInfo> {
-    return UnsupportedResult<AccelerationStructureInfo>("GetAccelerationStructureInfo");
+    if (!impl_) {
+        return Result<AccelerationStructureInfo>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 GetAccelerationStructureInfo requires an initialized device");
+    }
+    auto record =
+        impl_->registries_.accelerationStructures.Lookup(handle, "GetAccelerationStructureInfo");
+    if (record.IsErr()) {
+        return Result<AccelerationStructureInfo>::Err(record.GetError(),
+                                                      std::string(record.GetMessage()));
+    }
+    return Result<AccelerationStructureInfo>::Ok(record.Unwrap().get().info);
 }
 
-auto D3D12Device::CreateSampler(const SamplerDesc& /*desc*/) -> Result<SamplerHandle> {
-    return UnsupportedResult<SamplerHandle>("CreateSampler");
+auto D3D12Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<SamplerHandle>::Err(validation.GetError(),
+                                          std::string(validation.GetMessage()));
+    }
+    return Result<SamplerHandle>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 CreateSampler is intentionally unsupported until RF-11 descriptor integration; "
+        "backend-private sampler registry is initialized");
 }
 
-void D3D12Device::DestroySampler(SamplerHandle /*handle*/) noexcept {}
+void D3D12Device::DestroySampler(SamplerHandle handle) noexcept {
+    if (impl_) {
+        impl_->registries_.samplers.Destroy(handle);
+    }
+}
 
-auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& /*desc*/)
+auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
-    return UnsupportedResult<BindGroupLayoutHandle>("CreateBindGroupLayout");
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<BindGroupLayoutHandle>::Err(validation.GetError(),
+                                                  std::string(validation.GetMessage()));
+    }
+    return Result<BindGroupLayoutHandle>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 CreateBindGroupLayout is intentionally unsupported until RF-11 descriptor "
+        "integration; backend-private bind group layout registry is initialized");
 }
 
-void D3D12Device::DestroyBindGroupLayout(BindGroupLayoutHandle /*handle*/) noexcept {}
-
-auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle /*layout*/) -> Result<BindGroupHandle> {
-    return UnsupportedResult<BindGroupHandle>("AllocateBindGroup");
+void D3D12Device::DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept {
+    if (impl_) {
+        impl_->registries_.bindGroupLayouts.Destroy(handle);
+    }
 }
 
-void D3D12Device::FreeBindGroup(BindGroupHandle /*set*/) noexcept {}
+auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> {
+    if (!impl_) {
+        return Result<BindGroupHandle>::Err(
+            ErrorCode::InvalidData, "D3D12 AllocateBindGroup requires an initialized device");
+    }
+    auto layoutRecord = impl_->registries_.bindGroupLayouts.Lookup(layout, "AllocateBindGroup");
+    if (layoutRecord.IsErr()) {
+        return Result<BindGroupHandle>::Err(layoutRecord.GetError(),
+                                            std::string(layoutRecord.GetMessage()));
+    }
+    return Result<BindGroupHandle>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 AllocateBindGroup is intentionally unsupported until RF-11 descriptor integration; "
+        "backend-private bind group registry is initialized");
+}
+
+void D3D12Device::FreeBindGroup(BindGroupHandle set) noexcept {
+    if (impl_) {
+        impl_->registries_.bindGroups.Destroy(set);
+    }
+}
 
 auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> /*writes*/) -> Result<void> {
     return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("UpdateBindGroup"));
