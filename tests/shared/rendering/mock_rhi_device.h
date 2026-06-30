@@ -328,10 +328,6 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return duct::Result<void>::Ok();
     }
 
-    auto ClearAndPresent(const duct::rhi::ClearColor&) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-
     auto AbortFrame() noexcept -> void override { frameInProgress_ = false; }
     void WaitIdle() noexcept override {}
     [[nodiscard]] auto WaitForFrameCompletion(duct::rhi::FrameResourceContext context)

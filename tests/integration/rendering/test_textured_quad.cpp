@@ -23,6 +23,7 @@
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "tests/shared/rendering/swapchain_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -1210,11 +1211,7 @@ auto RunGpuRetirementIntegration() -> int {
     };
 
     auto clearFrame = [&](const duct::rhi::ClearColor& color) -> duct::Result<void> {
-        auto beginResult = device->BeginFrame();
-        if (beginResult.IsErr()) {
-            return beginResult;
-        }
-        return device->ClearAndPresent(color);
+        return duct::tests::rendering::SubmitSwapchainClearFrame(*device, color);
     };
 
     auto frameOneResult = renderTexturedFrame();
@@ -1355,7 +1352,8 @@ auto RunGpuRetirementIntegration() -> int {
         return 1;
     }
 
-    auto frameThreeResult = device->ClearAndPresent({0.0f, 0.2f, 0.0f, 1.0f});
+    auto frameThreeResult =
+        duct::tests::rendering::SubmitActiveSwapchainClearFrame(*device, {0.0f, 0.2f, 0.0f, 1.0f});
     if (frameThreeResult.IsErr()) {
         PrintResultError("Clear frame 3", frameThreeResult);
         (void)duct::log::Shutdown();

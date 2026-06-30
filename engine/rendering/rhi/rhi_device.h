@@ -148,9 +148,6 @@ class RHIDevice {
     // Begin a new frame — acquire the next swapchain image.
     virtual auto BeginFrame() -> Result<void> = 0;
 
-    // Phase 0 temporary clear path. Phase 1 replaces this with Frame Graph execution.
-    virtual auto ClearAndPresent(const ClearColor& color) -> Result<void> = 0;
-
     // Abort the current frame after a successful BeginFrame().
     // Must be called if BeginFrame() succeeded but SubmitAndPresent() will not happen.
     // Ensures the frame slot is recovered and the next frame won't deadlock.

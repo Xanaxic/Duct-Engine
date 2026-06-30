@@ -107,7 +107,7 @@ Slot handle 必须包含 `index + generation + type`。shader 只接收 `index`�
 
 - shader 变体反射输出 bind groups、bindings、types、array counts、stage visibility、push constants。
 - pipeline layout 创建必须验证调用方传入 layout 与 reflection contract 一致。
-- hand-written bind group layout 只允许用于测试、clear path 或明确定义的 v0 sample path，不能成为 L5 renderer 的长期契约。
+- hand-written bind group layout 只允许用于测试或明确定义的 sample/lab path，不能成为 L5 renderer 的长期契约。
 - 当前 D3D12 D1 proof 已用 DXIL reflection 校验 CBV/SRV/Sampler register、space、stage
   visibility 与 hand-written `BindGroupLayoutDesc` 一致；layout/table 的 stage mask 必须完整覆盖
   shader resource 的 stage mask。这是 backend-private 过渡校验，不是最终 reflection-owned

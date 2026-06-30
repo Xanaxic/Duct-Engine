@@ -31,7 +31,6 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto CaptureResourceLeakReport() const -> RhiResourceLeakReport override;
 
     auto BeginFrame() -> Result<void> override;
-    auto ClearAndPresent(const ClearColor& color) -> Result<void> override;
     auto AbortFrame() noexcept -> void override;
     void WaitIdle() noexcept override;
     [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context)

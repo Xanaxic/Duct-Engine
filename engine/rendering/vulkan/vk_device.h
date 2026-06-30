@@ -75,7 +75,6 @@ class VulkanDevice final : public RHIDevice {
     [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> Format override;
     [[nodiscard]] auto IsDepthFormatSupported(Format format) const noexcept -> bool override;
     auto BeginFrame() -> Result<void> override;
-    auto ClearAndPresent(const ClearColor& color) -> Result<void> override;
     auto AbortFrame() noexcept -> void override;
     void WaitIdle() noexcept override;
     [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context)

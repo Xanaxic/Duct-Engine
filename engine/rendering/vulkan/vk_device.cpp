@@ -1280,60 +1280,6 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
     impl_->swapchain_->AdvanceFrame();
 }
 
-// ── ClearAndPresent ─────────────────────────────────────────────
-
-auto VulkanDevice::ClearAndPresent(const ClearColor& color) -> Result<void> {
-    if (!impl_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
-    }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("ClearAndPresent"));
-    }
-
-    auto cmdListResult = BeginCommandList();
-    if (cmdListResult.IsErr()) {
-        AbortFrame();
-        return Result<void>::Err(cmdListResult.GetError(), std::string(cmdListResult.GetMessage()));
-    }
-    auto* cmdList = cmdListResult.Unwrap();
-
-    // Begin recording.
-    auto beginResult = cmdList->Begin();
-    if (beginResult.IsErr()) {
-        AbortFrame();
-        return beginResult;
-    }
-
-    // Begin rendering (handles UNDEFINED→COLOR_ATTACHMENT barrier internally).
-    RenderingInfo renderingInfo{};
-    renderingInfo.colorAttachment.format = FromVkSwapchainFormat(impl_->swapchain_->GetFormat());
-    renderingInfo.colorAttachment.clearColor = color;
-    renderingInfo.renderWidth = impl_->swapchain_->GetExtent().width;
-    renderingInfo.renderHeight = impl_->swapchain_->GetExtent().height;
-
-    auto renderResult = cmdList->BeginRendering(renderingInfo);
-    if (renderResult.IsErr()) {
-        AbortFrame();
-        return renderResult;
-    }
-
-    auto endRenderResult = cmdList->EndRendering();
-    if (endRenderResult.IsErr()) {
-        AbortFrame();
-        return endRenderResult;
-    }
-
-    // End recording.
-    auto endResult = cmdList->End();
-    if (endResult.IsErr()) {
-        AbortFrame();
-        return endResult;
-    }
-
-    return SubmitAndPresent(*cmdList);
-}
-
 // ── SubmitAndPresent ────────────────────────────────────────────
 
 auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {

@@ -7,6 +7,7 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "tests/shared/rendering/swapchain_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -27,28 +28,21 @@ struct ClearFrameOutcome {
 
 [[nodiscard]] ClearFrameOutcome ClearFrame(duct::rhi::RHIDevice& device,
                                            const duct::rhi::ClearColor& color, const char* label) {
-    auto beginResult = device.BeginFrame();
-    if (beginResult.IsErr()) {
-        PrintResultError("BeginFrame", beginResult);
-        return {
-            testing::AssertionFailure()
-                << "BeginFrame failed; window may be minimized or unavailable",
-            true,
-        };
-    }
-
-    auto frameContext = device.GetFrameResourceContext();
-    if (frameContext.IsErr()) {
-        return {testing::AssertionFailure() << frameContext.GetMessage()};
-    }
-    if (frameContext.Unwrap().framesInFlight == 0u) {
-        return {testing::AssertionFailure() << "D3D12 frame context reported zero frame slots"};
-    }
-
-    auto presentResult = device.ClearAndPresent(color);
+    bool frameStarted = false;
+    auto presentResult =
+        duct::tests::rendering::SubmitSwapchainClearFrame(device, color, &frameStarted);
     if (presentResult.IsErr()) {
-        PrintResultError("ClearAndPresent", presentResult);
-        return {testing::AssertionFailure() << presentResult.GetMessage()};
+        PrintResultError("SubmitSwapchainClearFrame", presentResult);
+        if (!frameStarted) {
+            return {
+                testing::AssertionFailure()
+                    << "BeginFrame failed; window may be minimized or unavailable",
+                true,
+            };
+        }
+        return {
+            testing::AssertionFailure() << presentResult.GetMessage(),
+        };
     }
     std::printf("[PASS] %s cleared.\n", label);
     return {testing::AssertionSuccess()};
