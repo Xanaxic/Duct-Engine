@@ -656,6 +656,76 @@ TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
     EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
 }
 
+TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto depthDesc = MakeTextureDesc();
+    depthDesc.format = duct::rhi::Format::D32_SFloat;
+    depthDesc.debugName = "SceneDepth";
+    depthDesc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
+    depthDesc.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent;
+    depthDesc.outputKind = duct::frame_graph::FrameOutputKind::Offscreen;
+    depthDesc.outputPolicy = duct::frame_graph::FrameOutputPolicy::SameFrame;
+    const auto depth =
+        builder.ImportTexture("SceneDepth", duct::rhi::TextureHandle{43, 1}, depthDesc);
+
+    ASSERT_TRUE(builder.BeginPass("opaque_depth", duct::frame_graph::PassType::Graphics,
+                                  OkCallback()).IsOk());
+    ASSERT_TRUE(
+        builder.SetDepthAttachment(depth, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::DontCare)
+            .IsOk());
+    ASSERT_TRUE(builder.BeginPass("transparent_depth_read", duct::frame_graph::PassType::Graphics,
+                                  OkCallback(), {.hasSideEffects = true}).IsOk());
+    ASSERT_TRUE(builder
+                    .SetDepthReadAttachment(depth, duct::rhi::LoadOp::Load,
+                                            duct::rhi::StoreOp::DontCare)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto plan = graph.GetCompilePlan();
+
+    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_EQ(plan.Unwrap().get().passes.size(), 2U);
+    const auto& transparentUses = plan.Unwrap().get().passes[1].uses;
+    ASSERT_EQ(transparentUses.size(), 1U);
+    EXPECT_EQ(transparentUses[0].kind, duct::frame_graph::FrameGraphUseKind::DepthReadAttachment);
+    EXPECT_EQ(transparentUses[0].intent, duct::frame_graph::FrameAccessIntent::Read);
+    EXPECT_EQ(transparentUses[0].state, duct::frame_graph::FrameResourceState::DepthRead);
+    EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
+    EXPECT_EQ(plan.Unwrap().get().resources[0].lastReaderPassIndex, 1U);
+
+    ASSERT_EQ(plan.Unwrap().get().barriers.size(), 2U);
+    EXPECT_EQ(plan.Unwrap().get().barriers[0].dstState,
+              duct::frame_graph::FrameResourceState::DepthWrite);
+    EXPECT_EQ(plan.Unwrap().get().barriers[1].srcState,
+              duct::frame_graph::FrameResourceState::DepthWrite);
+    EXPECT_EQ(plan.Unwrap().get().barriers[1].dstState,
+              duct::frame_graph::FrameResourceState::DepthRead);
+
+    MockDevice device;
+    MockCommandList commandList;
+    ASSERT_TRUE(graph.Execute(device, commandList).IsOk());
+    ASSERT_EQ(commandList.events.size(), 2U);
+    EXPECT_EQ(commandList.events[1].before, duct::rhi::ResourceState::DepthWrite);
+    EXPECT_EQ(commandList.events[1].after, duct::rhi::ResourceState::DepthRead);
+}
+
+TEST(FrameGraph, DepthReadAttachmentRejectsWriteLikeLoadStoreOps) {
+    duct::frame_graph::FrameGraphBuilder builder;
+    const auto depth = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(builder.BeginPass("transparent_depth_read", duct::frame_graph::PassType::Graphics,
+                                  OkCallback()).IsOk());
+
+    auto clearResult =
+        builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::Clear,
+                                       duct::rhi::StoreOp::DontCare);
+    EXPECT_TRUE(clearResult.IsErr());
+
+    auto storeResult =
+        builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::Load, duct::rhi::StoreOp::Store);
+    EXPECT_TRUE(storeResult.IsErr());
+}
+
 TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();

@@ -156,6 +156,7 @@ enum class FrameGraphUseKind : std::uint8_t {
     Write,
     ColorAttachment,
     DepthAttachment,
+    DepthReadAttachment,
     AccelerationStructureBuild,
     AccelerationStructureUpdate,
     AccelerationStructureRead,

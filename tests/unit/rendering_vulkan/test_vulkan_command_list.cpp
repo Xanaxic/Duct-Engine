@@ -244,6 +244,29 @@ TEST(VulkanCommandList, ValidateDepthAttachment_FinalStatePresentFails) {
     EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
 }
 
+TEST(VulkanCommandList, ValidateDepthAttachment_ReadOnlyDepthPasses) {
+    auto info = MakeValidDepthInfo();
+    info.depthAttachment.finalState = ResourceState::DepthRead;
+    info.depthAttachment.loadOp = LoadOp::Load;
+    info.depthAttachment.storeOp = StoreOp::DontCare;
+    auto ti = MakeValidDepthTextureInfo();
+
+    EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsOk());
+}
+
+TEST(VulkanCommandList, ValidateDepthAttachment_ReadOnlyDepthRejectsWrites) {
+    auto info = MakeValidDepthInfo();
+    info.depthAttachment.finalState = ResourceState::DepthRead;
+    info.depthAttachment.loadOp = LoadOp::Clear;
+    info.depthAttachment.storeOp = StoreOp::DontCare;
+    auto ti = MakeValidDepthTextureInfo();
+    EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
+
+    info.depthAttachment.loadOp = LoadOp::Load;
+    info.depthAttachment.storeOp = StoreOp::Store;
+    EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
+}
+
 TEST(VulkanCommandList, ValidateDepthAttachment_ValidPasses) {
     auto info = MakeValidDepthInfo();
     auto ti = MakeValidDepthTextureInfo();

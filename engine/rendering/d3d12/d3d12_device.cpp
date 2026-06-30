@@ -394,6 +394,16 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
             ErrorCode::InvalidData,
             "BeginRendering: depth attachment finalState must be DepthWrite or DepthRead");
     }
+    if (info.depthAttachment.finalState == ResourceState::DepthRead &&
+        info.depthAttachment.loadOp == LoadOp::Clear) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: read-only depth attachment cannot clear depth");
+    }
+    if (info.depthAttachment.finalState == ResourceState::DepthRead &&
+        info.depthAttachment.storeOp == StoreOp::Store) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: read-only depth attachment cannot store depth");
+    }
     return Result<void>::Ok();
 }
 
@@ -1336,7 +1346,7 @@ struct D3D12Device::Impl {
         if (HasAnyFlag(record.info.usage, TextureUsage::DepthStencilAttachment)) {
             D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
             heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-            heapDesc.NumDescriptors = 1;
+            heapDesc.NumDescriptors = 2;
             HRESULT result = device_->CreateDescriptorHeap(
                 &heapDesc, IID_PPV_ARGS(record.dsvHeap.GetAddressOf()));
             if (FAILED(result)) {
@@ -1347,12 +1357,21 @@ struct D3D12Device::Impl {
                     error, D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap(DSV)", result));
             }
             record.dsv = record.dsvHeap->GetCPUDescriptorHandleForHeapStart();
+            record.readOnlyDsv = record.dsv;
+            record.readOnlyDsv.ptr += device_->GetDescriptorHandleIncrementSize(
+                D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+
             D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
             dsv.Format = ToD3D12CopyFormat(record.info.format);
             dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
             dsv.Flags = D3D12_DSV_FLAG_NONE;
             dsv.Texture2D.MipSlice = 0;
             device_->CreateDepthStencilView(record.resource.Get(), &dsv, record.dsv);
+
+            D3D12_DEPTH_STENCIL_VIEW_DESC readOnlyDsv = dsv;
+            readOnlyDsv.Flags = D3D12_DSV_FLAG_READ_ONLY_DEPTH;
+            device_->CreateDepthStencilView(record.resource.Get(), &readOnlyDsv,
+                                            record.readOnlyDsv);
             record.hasDsv = true;
         }
 
@@ -1585,6 +1604,7 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
     D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
     D3D12_CPU_DESCRIPTOR_HANDLE* dsvPtr = nullptr;
     D3D12TextureRecord* depthTextureRecord = nullptr;
+    D3D12_RESOURCE_STATES depthRenderingNative = D3D12_RESOURCE_STATE_DEPTH_WRITE;
     D3D12_RESOURCE_STATES depthFinalNative = D3D12_RESOURCE_STATE_DEPTH_WRITE;
     if (info.hasDepth) {
         auto depthResult = owner_.registries_.textures.Lookup(info.depthAttachment.target.texture,
@@ -1608,7 +1628,12 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
                                      "BeginRendering: " + std::string(finalNative.GetMessage()));
         }
         depthFinalNative = finalNative.Unwrap();
-        dsv = depthTexture.dsv;
+        depthRenderingNative =
+            info.depthAttachment.finalState == ResourceState::DepthRead
+                ? D3D12_RESOURCE_STATE_DEPTH_READ
+                : D3D12_RESOURCE_STATE_DEPTH_WRITE;
+        dsv = info.depthAttachment.finalState == ResourceState::DepthRead ? depthTexture.readOnlyDsv
+                                                                          : depthTexture.dsv;
         dsvPtr = &dsv;
         depthTextureRecord = &depthTexture;
         TrackTextureUse(info.depthAttachment.target.texture);
@@ -1625,7 +1650,7 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
         }
         if (depthTextureRecord != nullptr) {
             AddTransitionBarrier(barriers, depthTextureRecord->resource.Get(),
-                                 depthTextureRecord->nativeState, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+                                 depthTextureRecord->nativeState, depthRenderingNative);
         }
     }
     if (!barriers.empty()) {
@@ -1638,8 +1663,8 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
             colorTextureRecord->nativeState = D3D12_RESOURCE_STATE_RENDER_TARGET;
         }
         if (depthTextureRecord != nullptr) {
-            depthTextureRecord->currentState = ResourceState::DepthWrite;
-            depthTextureRecord->nativeState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+            depthTextureRecord->currentState = info.depthAttachment.finalState;
+            depthTextureRecord->nativeState = depthRenderingNative;
         }
     }
 

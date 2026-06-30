@@ -303,8 +303,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
 
     if (hasDepth) {
         if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
-            RecordImageTransition(commandBuffer_, depthImage, depthOldLayout,
-                                  VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+            RecordImageTransition(commandBuffer_, depthImage, depthOldLayout, depthFinalLayout,
                                   VK_IMAGE_ASPECT_DEPTH_BIT);
         }
 
@@ -312,7 +311,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
 
         depthAttachmentInfo.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
         depthAttachmentInfo.imageView = depthImageView;
-        depthAttachmentInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depthAttachmentInfo.imageLayout = depthFinalLayout;
         depthAttachmentInfo.loadOp = ToVkLoadOp(info.depthAttachment.loadOp);
         depthAttachmentInfo.storeOp = ToVkStoreOp(info.depthAttachment.storeOp);
         depthAttachmentInfo.clearValue = depthClearValue;
@@ -356,8 +355,7 @@ auto VulkanCommandList::EndRendering() -> Result<void> {
     // Depth target transition and pending layout recording.
     if (activeHasDepth_) {
         if (!activeExternalTransitions_) {
-            RecordImageTransition(commandBuffer_, activeDepthImage_,
-                                  VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+            RecordImageTransition(commandBuffer_, activeDepthImage_, activeDepthFinalLayout_,
                                   activeDepthFinalLayout_, VK_IMAGE_ASPECT_DEPTH_BIT);
             pendingTextureLayouts_.push_back({activeDepthTexture_, activeDepthFinalLayout_});
         }

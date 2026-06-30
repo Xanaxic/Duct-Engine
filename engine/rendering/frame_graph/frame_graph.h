@@ -89,6 +89,8 @@ class FrameGraphBuilder {
     // Set the depth attachment for the current pass.
     [[nodiscard]] auto SetDepthAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
                                           rhi::StoreOp storeOp) -> Result<void>;
+    [[nodiscard]] auto SetDepthReadAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
+                                              rhi::StoreOp storeOp) -> Result<void>;
 
     // ── Internal: query declarations after building ────────────
     struct ResourceDeclaration {

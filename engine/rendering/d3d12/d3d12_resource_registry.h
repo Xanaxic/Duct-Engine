@@ -112,6 +112,7 @@ struct D3D12TextureRecord {
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> dsvHeap{};
     D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
     D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
+    D3D12_CPU_DESCRIPTOR_HANDLE readOnlyDsv{};
     bool hasRtv = false;
     bool hasDsv = false;
 };

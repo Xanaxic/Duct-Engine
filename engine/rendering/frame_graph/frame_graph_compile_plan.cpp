@@ -65,7 +65,9 @@ namespace {
 }
 
 [[nodiscard]] auto IsReadUse(FrameGraphUseKind kind) noexcept -> bool {
-    return kind == FrameGraphUseKind::Read || kind == FrameGraphUseKind::AccelerationStructureRead;
+    return kind == FrameGraphUseKind::Read ||
+           kind == FrameGraphUseKind::DepthReadAttachment ||
+           kind == FrameGraphUseKind::AccelerationStructureRead;
 }
 
 [[nodiscard]] auto ValidateImportedTextureDesc(const FrameGraphTextureDesc& desc,
@@ -342,6 +344,8 @@ void NoteWriter(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_
         return "ColorAttachment";
     case FrameGraphUseKind::DepthAttachment:
         return "DepthAttachment";
+    case FrameGraphUseKind::DepthReadAttachment:
+        return "DepthReadAttachment";
     case FrameGraphUseKind::AccelerationStructureBuild:
         return "AccelerationStructureBuild";
     case FrameGraphUseKind::AccelerationStructureUpdate:
@@ -356,6 +360,7 @@ void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
              std::uint32_t passIndex) {
     switch (use.kind) {
     case FrameGraphUseKind::Read:
+    case FrameGraphUseKind::DepthReadAttachment:
     case FrameGraphUseKind::AccelerationStructureRead:
         NoteReader(plan, use.resource, passIndex);
         break;
@@ -1105,7 +1110,10 @@ auto GetColorAttachments(const FrameGraphPassRecord& pass) -> std::vector<FrameG
 }
 
 auto GetDepthAttachments(const FrameGraphPassRecord& pass) -> std::vector<FrameGraphResourceUse> {
-    return FilterUses(pass, FrameGraphUseKind::DepthAttachment);
+    std::vector<FrameGraphResourceUse> result = FilterUses(pass, FrameGraphUseKind::DepthAttachment);
+    auto readOnly = FilterUses(pass, FrameGraphUseKind::DepthReadAttachment);
+    result.insert(result.end(), readOnly.begin(), readOnly.end());
+    return result;
 }
 
 auto FindFirstUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)

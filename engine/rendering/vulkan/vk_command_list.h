@@ -106,10 +106,21 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: clearDepth must be in [0.0, 1.0]");
     }
-    // Writable depth rendering requires a write-capable depth layout.
-    if (info.depthAttachment.finalState != ResourceState::DepthWrite) {
+    if (info.depthAttachment.finalState != ResourceState::DepthWrite &&
+        info.depthAttachment.finalState != ResourceState::DepthRead) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BeginRendering: depth attachment finalState must be DepthWrite or DepthRead");
+    }
+    if (info.depthAttachment.finalState == ResourceState::DepthRead &&
+        info.depthAttachment.loadOp == LoadOp::Clear) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: depth attachment finalState must be DepthWrite");
+                                 "BeginRendering: read-only depth attachment cannot clear depth");
+    }
+    if (info.depthAttachment.finalState == ResourceState::DepthRead &&
+        info.depthAttachment.storeOp == StoreOp::Store) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: read-only depth attachment cannot store depth");
     }
     return Result<void>::Ok();
 }

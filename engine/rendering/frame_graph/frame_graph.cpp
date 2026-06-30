@@ -22,6 +22,12 @@ namespace {
     return false;
 }
 
+[[nodiscard]] bool PassHasDepthAttachmentUse(
+    const FrameGraphBuilder::PassDeclaration& pass) noexcept {
+    return PassHasUseKind(pass, FrameGraphUseKind::DepthAttachment) ||
+           PassHasUseKind(pass, FrameGraphUseKind::DepthReadAttachment);
+}
+
 [[nodiscard]] auto ValidateTransientTextureDesc(const FrameGraphTextureDesc& desc) -> Result<void> {
     if (desc.width == 0 || desc.height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -654,7 +660,7 @@ auto FrameGraphBuilder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp 
                 std::to_string(resource));
     }
     auto& pass = declarations_.back();
-    if (PassHasUseKind(pass, FrameGraphUseKind::DepthAttachment)) {
+    if (PassHasDepthAttachmentUse(pass)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraphBuilder::SetDepthAttachment: pass '" + pass.name +
                                      "' already has a depth attachment");
@@ -672,6 +678,53 @@ auto FrameGraphBuilder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp 
         .state = FrameResourceState::DepthWrite,
         .kind = FrameGraphUseKind::DepthAttachment,
         .intent = FrameAccessIntent::Write,
+        .stage = FrameAccessStage::DepthStencilAttachment,
+        .queue = FrameQueueIntent::Graphics,
+        .loadOp = loadOp,
+        .storeOp = storeOp,
+    });
+    Touch();
+    return Result<void>::Ok();
+}
+
+auto FrameGraphBuilder::SetDepthReadAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
+                                               rhi::StoreOp storeOp) -> Result<void> {
+    if (declarations_.empty()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::SetDepthReadAttachment: no active pass for resource " +
+                std::to_string(resource));
+    }
+    if (loadOp == rhi::LoadOp::Clear) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::SetDepthReadAttachment: Clear loadOp would write depth");
+    }
+    if (storeOp == rhi::StoreOp::Store) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::SetDepthReadAttachment: Store storeOp would imply depth writes");
+    }
+
+    auto& pass = declarations_.back();
+    if (PassHasDepthAttachmentUse(pass)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::SetDepthReadAttachment: pass '" + pass.name +
+                                     "' already has a depth attachment");
+    }
+    auto handleValidation = ValidateResourceHandle(resource, "DepthReadAttachment");
+    if (handleValidation.IsErr()) {
+        return handleValidation;
+    }
+    auto conflictValidation = ValidateNoPassConflict(pass, resource, "DepthReadAttachment");
+    if (conflictValidation.IsErr()) {
+        return conflictValidation;
+    }
+    pass.uses.push_back(FrameGraphResourceUse{
+        .resource = resource,
+        .state = FrameResourceState::DepthRead,
+        .kind = FrameGraphUseKind::DepthReadAttachment,
+        .intent = FrameAccessIntent::Read,
         .stage = FrameAccessStage::DepthStencilAttachment,
         .queue = FrameQueueIntent::Graphics,
         .loadOp = loadOp,
@@ -826,6 +879,9 @@ auto FrameGraphBuilder::ValidateNoPassConflict(const PassDeclaration& pass, Reso
             break;
         case FrameGraphUseKind::DepthAttachment:
             existingKind = "DepthAttachment";
+            break;
+        case FrameGraphUseKind::DepthReadAttachment:
+            existingKind = "DepthReadAttachment";
             break;
         case FrameGraphUseKind::AccelerationStructureBuild:
             existingKind = "AccelerationStructureBuild";
