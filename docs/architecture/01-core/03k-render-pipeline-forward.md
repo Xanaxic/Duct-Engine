@@ -27,8 +27,8 @@ the RF-01 `IRenderPipeline` / `RenderPipelineInstance` frame contract and consum
 `duct_render_runtime`; it depends on both targets, but `duct_render_runtime` does not depend back on
 Forward.
 
-The module still contains a `TraditionalGeometryBackend` bridge for the existing Vulkan fixed vertex
-format and indexed draw path. Shader bytecode and pipeline layout now come through the RF-08
+The module still contains a `TraditionalGeometryBackend` bridge for the existing fixed vertex
+format and indexed draw path used by the current Vulkan and D3D12 product paths. Shader bytecode and pipeline layout now come through the RF-08
 ShaderLibrary / ShaderPackage / reflection-owned layout contract. The bridge is internal to the
 forward pipeline and is not a public pipeline contract.
 
@@ -68,7 +68,7 @@ missing/corrupt texture references are hard errors rather than cache-owned fallb
 | `forward_render_pipeline.h` | Public forward pipeline id and `IRenderPipeline` implementation. It does not expose shader paths, descriptor layouts, fixed vertex strides or backend descriptor-set assumptions. |
 | `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `ForwardRenderPipelineInstance` and validation of backend support/resources. |
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. |
-| `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Forward PBR / sky / tonemap execution path; shader package lookup selects SPIR-V or DXIL by RHI backend, reflection-owned layout remains backend-neutral, opaque/alpha-test/transparent queues map to explicit pipeline state, and tonemap resource creation consumes explicit bytecode format instead of public `*Spirv` fields. Persistent SceneColor/SceneDepth/ViewportColor targets track their last submitted RHI state and feed that concrete state back into FrameGraph imports each frame. Runtime-owned descriptors/samplers and tonemap resource retirement are handled here until later RF batches split the backend further. |
+| `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Forward PBR / sky / tonemap execution path on Vulkan and D3D12; shader package lookup selects SPIR-V or DXIL by RHI backend, reflection-owned layout remains backend-neutral, opaque/alpha-test/transparent queues map to explicit pipeline state, and tonemap resource creation consumes explicit bytecode format instead of public `*Spirv` fields. Persistent SceneColor/SceneDepth/ViewportColor targets track their last submitted RHI state and feed that concrete state back into FrameGraph imports each frame. Runtime-owned descriptors/samplers and tonemap resource retirement are handled here until later RF batches split the backend further. |
 | `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRenderRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `ForwardRuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
 
 ## 接口

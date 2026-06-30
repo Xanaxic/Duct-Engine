@@ -1,6 +1,6 @@
 # Batch RF-05 — Forward Pipeline Rebuild Spec
 
-> Status: active executable spec
+> Status: implemented historical spec; RF-11 D3D12 status is authoritative in CODEBASE_REALITY and the RF-11 closeout docs
 > Depends on: RF-04
 > Scope: rebuild current PBR/sky/tonemap scene path on `IRenderPipeline` and `render_runtime`
 > Language: Chinese
@@ -16,7 +16,8 @@
 - 不实现 RF-06 material schema finalization。
 - 不实现 RF-08 shader library/pipeline cache。
 - 不实现 RF-09 full FrameGraph barrier/aliasing/culling。
-- 不实现 RF-11 D3D12 draw parity；D3D12 unsupported must remain explicit until RF-11.
+- 不实现 RF-11 D3D12 draw parity；本条描述 RF-05 当时边界。RF-11 后 D3D12 Forward/resource/draw 现状以
+  `docs/architecture/CODEBASE_REALITY.md` 和 RF-11 closeout docs 为准。
 - 不保留旧 app-owned forward implementation as parallel product path.
 
 ## 3. 当前 repo 事实
@@ -161,7 +162,8 @@ git diff --check
 - Product scene path runs through `ForwardRenderPipeline`.
 - RF-02 migration-only forward owner is removed or no longer reachable from product scene path.
 - App/editor no longer own renderer technique details.
-- Vulkan forward smoke passes; D3D12 remains explicit unsupported for draw path until RF-11.
+- Vulkan forward smoke passes; D3D12 draw parity was intentionally left to RF-11 and is no longer
+  described by this historical RF-05 acceptance line.
 - `duct_test_forward_real_model_golden` is a required RF-05 target, not an optional candidate.
 - No shader path string/manual bind layout/fixed vertex stride becomes the forward public contract.
 - GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.

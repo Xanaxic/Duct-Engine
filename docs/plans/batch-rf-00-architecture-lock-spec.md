@@ -15,7 +15,7 @@
 
 - 不创建新的 C++ module、CMake target 或 runtime API。
 - 不实现 `render_core`、`render_runtime`、pipeline、FrameGraph v1、D3D12 draw parity。
-- 不为了让旧 `rendering-technique-seams-architecture-plan.md` 继续并行而保留双路线；它只能作为设计背景。
+- 不为了让旧 technique-seams 草案继续并行而保留双路线；它只能作为已归档设计背景。
 - 不改生成物 `docs/architecture/MAP.md`、`docs/architecture/architecture.json`、`docs/architecture/05-infrastructure/module-registry.md`，除非本批真的修改 architecture front-matter。
 
 ## 3. 当前 repo 事实
@@ -25,7 +25,7 @@
 - `engine/rendering/scene_renderer/**` 当前输出 draw command，持有 GPU mesh/material/texture/environment cache，是迁移源，不是最终 ownership。
 - `engine/rendering/rhi/**` 已有 backend-neutral contract；`engine/rendering/d3d12/**` 是 public backend participant，但 resource/draw path 仍显式 unsupported。
 - `engine/rendering/frame_graph/**` 是 builder-only v0，当前不拥有自动 barrier、aliasing、pass culling。
-- `docs/plans/rendering-technique-seams-architecture-plan.md` 是旧方向文档；本批应把它标为被工业化宏计划吸收，不再作为 active execution source。
+- 旧 technique-seams 草案是旧方向文档；本批应把它标为被工业化宏计划吸收，不再作为 active execution source。
 
 ## 4. 真实入口路径
 
@@ -54,7 +54,6 @@ ApplicationDesc / Project Render Settings
 本批只允许改文档：
 
 - `docs/plans/rendering-industrial-foundation-plan.md`
-- `docs/plans/rendering-technique-seams-architecture-plan.md`
 - `docs/architecture/CODEBASE_REALITY.md`
 - `docs/architecture/01-core/03a-rendering-rhi.md`
 - `docs/architecture/01-core/03b-gpu-resource-bridge.md`
@@ -81,7 +80,7 @@ ApplicationDesc / Project Render Settings
    - FrameGraph final ownership
    - runtime no implicit compatibility for old schema
    - plugin manifest/version/lifecycle, not callback list
-4. Mark `rendering-technique-seams-architecture-plan.md` as absorbed background, not a parallel execution plan.
+4. Mark the legacy technique-seams draft as absorbed background, not a parallel execution plan.
 5. Add or tighten architecture docs only where the public current/future contract is stale.
 6. If any architecture front-matter or architecture-visible target metadata changes, run the ArchMap gate and include regenerated outputs.
 

@@ -1,8 +1,8 @@
 # Batch RF-11 — D3D12 Resource/Draw Parity Executable Spec
 
-> Status: active executable spec
+> Status: implemented through RF-11 Phase 10; retained for Phase 11 documentation/audit sync
 > Depends on: RF-10
-> Scope: bring D3D12 from clear-present public participant to real resource/draw backend parity
+> Scope: D3D12 resource/draw/Forward parity slice implemented; remaining work is documentation sync
 > Language: Chinese
 > Handoff target: 可交给次级模型按阶段执行；每个阶段必须有代码、测试、验证证据
 
@@ -107,25 +107,23 @@ Application / Editor product frame owner
   - `engine/rendering/postprocess/tonemap_pass.h/.cpp`
   - `shaders/shader_packages.ductshader`
 
-当前缺口：
+RF-11 Phase 11 当前事实：
 
-- D3D12 public `RHIDevice` resource/copy/draw/readback path returns explicit unsupported.
-- D3D12 `RHIFeatureProfile` is still clear-present only:
-  - `maxPushConstantBytes = 0`
-  - `maxBindGroups = 0`
-  - no combined/separate sampler capability
-  - no public resource/draw capability
+- D3D12 public `RHIDevice` resource/copy/draw/readback path is implemented for the RF-11 supported
+  buffer/texture/Forward slice and no longer uses broad unsupported gates for that path.
+- D3D12 `RHIFeatureProfile` reports executed resource/draw capabilities for the current Forward
+  requirements, including push constants, bind groups and combined image sampler support.
 - `duct_test_d3d12_forward_shader_contract` is the CPU shader-package contract test;
-  `duct_test_d3d12_forward_pipeline` is reserved for the GPU Forward parity target.
+  `duct_test_d3d12_forward_pipeline` is the GPU Forward parity target.
 - `duct_test_d3d12` is not a CTest test name; it must not be used as RF-11 proof.
-- `TonemapPassCreateDesc` still names `vertexShaderSpirv` and `fragmentShaderSpirv`; tonemap
-  creates `ShaderModuleDesc` without setting backend bytecode format.
-- `ShaderModuleDesc::format` defaults to SPIR-V; D3D12 paths must set DXIL explicitly.
-- `shaders/shader_packages.ductshader` currently contains SPIR-V entries for scene/skybox/tonemap;
-  D3D12 DXIL packages are not checked in.
-- Public `rhi::ResourceState` does not currently contain AS states, while FrameGraph has AS states.
-- Public `RHICommandList` currently has `TransitionTexture` only; buffer/AS backend barrier execution
-  is not publicly closed.
+- `TonemapPassCreateDesc` uses backend-neutral shader bytecode views with explicit bytecode format.
+- `ShaderModuleDesc::format` defaults to `Undefined`; D3D12 paths set DXIL explicitly.
+- `shaders/shader_packages.ductshader` contains Forward scene/skybox/tonemap SPIR-V and D3D12 DXIL
+  artifacts, and ShaderLibrary lookup selects by target backend/format.
+- Public RHI contains final `TransitionResources` barrier contract and AS state/handle shape.
+- FrameGraph consumes `TransitionResources` for texture/backbuffer and backed buffer/scratch
+  barriers; native AS storage/build ownership remains an explicit future gap with unsupported
+  diagnostics instead of mapping to `Common`.
 
 ## 4. Hard invariants
 
@@ -1204,9 +1202,8 @@ Files:
 - `docs/architecture/CODEBASE_REALITY.md`
 - `docs/plans/rendering-industrial-foundation-plan.md`
 - this spec
-- stale plan files, after active references are removed:
-  - `docs/plans/rendering-technique-seams-architecture-plan.md`
-  - `docs/plans/rendering-foundation-pre-rf11-hardening-plan.md`
+- stale plan files, after active references are removed and without keeping active references to
+  archive paths
 
 Tasks:
 
@@ -1216,11 +1213,11 @@ Tasks:
 4. Do not hand-edit generated archmap outputs.
 5. Run archmap gates if architecture front matter or architecture-visible targets change.
 6. Sync stale plan cleanup with docs governance:
-   - `rendering-technique-seams-architecture-plan.md` is superseded/absorbed by the RF macro plan.
-   - `rendering-foundation-pre-rf11-hardening-plan.md` is implemented/pre-RF11 hardening history.
-   - Once no active plan/spec requires them as live references, move both to
-     `docs/archive/rendering-infrastructure/` and update active docs so they do not reference archive
-     paths as required execution inputs.
+   - the legacy technique-seams plan is superseded/absorbed by the RF macro plan.
+   - the pre-RF11 hardening plan is implemented/pre-RF11 hardening history.
+   - Once no active plan/spec requires them as live references, move both stale plans into the
+     rendering-infrastructure archive and update active docs so they do not reference archive paths
+     as required execution inputs.
 
 Required verification:
 

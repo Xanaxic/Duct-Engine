@@ -8,9 +8,8 @@
 
 ## 0. 这份计划要解决什么
 
-这份计划是 RF-00 之后渲染地基的唯一 active execution source。旧
-`rendering-technique-seams-architecture-plan.md` 已被本计划吸收，只能作为设计背景阅读，
-不得作为并行执行路线或命名来源。本文不是为了把当前渲染代码“修一修继续用”，也不是为了在
+这份计划是 RF-00 之后渲染地基的唯一 active execution source。旧 technique-seams 草案已被本计划吸收并归档，
+不得作为并行执行路线、命名来源或活跃执行输入。本文不是为了把当前渲染代码“修一修继续用”，也不是为了在
 现阶段找一个最省事的实现顺序。它定义的是 Duct Engine 后续长期使用的工业化渲染地基：一套稳定、
 可扩展、可验证、可替换后端、可承载现代渲染技术演进的渲染架构。
 
@@ -35,11 +34,12 @@
 - `ScenePreviewRenderPath` 是 application-owned scene preview/product scene 路径，输出支持 swapchain 或 viewport texture，已经承担真实 preview/app 渲染入口。
 - `rendering/rhi` 已有 backend-neutral 公开契约。
 - Vulkan 1.3 路径较完整，是当前真实 draw/resource backend。
-- D3D12 是公开 backend participant 和长期 parity target，不是 proof-only backend；目前仅有
-  clear-present/proof slice，resource/draw/readback 尚未达到 Vulkan parity，后续 shared RHI
-  contract 验证必须给 D3D12 单独信号，不能用 Vulkan-only 成功替代。
+- D3D12 是公开 backend participant 和长期 parity target，不是 proof-only backend；RF-11 已把
+  resource/copy/readback、descriptor/root signature、PSO、command-list draw/submit、FrameGraph
+  barriers 和 Forward product path 接到同一 RHI/FrameGraph/Shader/RenderRuntime contract。后续
+  shared RHI contract 验证仍必须给 D3D12 单独信号，不能用 Vulkan-only 成功替代。
 - `frame_graph` 在本计划起草时是 v0 builder/compile/execution plan；Pre-RF11 hardening 已让 FrameGraph 执行 backed texture/backbuffer/history/imported texture barrier，并对 unbacked transient barrier 与 queue sync point 显式失败。完整 transient physical allocation、physical aliasing、buffer/AS backend barriers、async compute 和 imported resource lifetime 仍是后续工业化职责。
-- `scene_renderer` 已能从 ECS 收集 draw command，支持 PBR v0、GPU mesh/material/texture/environment cache、skybox/IBL set=2、DamagedHelmet E2E；但缺少 LOD、instancing、GPU culling、scene-owned visibility、项目级 environment import/cook UI、更完整 golden/image diff、D3D12 parity。
+- `scene_renderer` 已能从 ECS 收集 draw command，支持 PBR v0、GPU mesh/material/texture/environment cache、skybox/IBL set=2、DamagedHelmet E2E；RF-11 已为当前 Forward slice 补上 D3D12 product path 和 real-model gate；仍缺少 LOD、instancing、GPU culling、scene-owned visibility、项目级 environment import/cook UI 和更完整 golden/image diff/perf gate。
 - `material_resource.h` 当前是固定 PBR 字段，缺少 material model id、schema version、参数块版本、显式迁移策略。
 - `mesh_resource.h` 当前只有 `StaticPbr` 顶点格式、vertices/indices/submeshes/bounds，缺少 mesh schema version、LOD、meshlet/cluster、streaming-friendly 表达。
 - `gpu-resource-bridge` 是 v0 同步上传桥，缺少 staging ring、async upload、row pitch 对齐、residency/retirement 等最终职责。
@@ -855,7 +855,6 @@ pytest tools/archmap/tests
 - `docs/architecture/02-systems/06c-cook-pack-pipeline.md`
 - `docs/architecture/05-infrastructure/12-application.md`
 - `docs/architecture/05-infrastructure/28-testing.md`
-- `docs/plans/rendering-technique-seams-architecture-plan.md`（标记为被本计划吸收，不再作为 active execution plan；RF-11/RF-19 清理时移入 archive）
 - `docs/engineering/project-coding-overrides.md`（仅当需要补 Duct-specific 渲染约束）
 
 ### 任务
@@ -872,17 +871,17 @@ pytest tools/archmap/tests
 10. 明确 `RenderFrameLifecycle` / `RenderOutputSurface` 属于地基，不留在 application 本地流程中。
 11. 更新 architecture docs 中和上述结论冲突的旧描述。
 12. 如果修改 architecture front-matter 或生成目标，按 archmap 流程 regenerate。
-13. 将 `docs/plans/rendering-technique-seams-architecture-plan.md` 的状态收口为 superseded/absorbed，并指向本计划；不允许它继续作为 active plan 保留 renderer 层 `IRenderPath` 执行接口命名。
-14. RF-11 Phase 11 或 RF-19 收尾时执行 stale plan cleanup：在移除 active 引用后，把 `docs/plans/rendering-technique-seams-architecture-plan.md` 和 `docs/plans/rendering-foundation-pre-rf11-hardening-plan.md` 移入 `docs/archive/rendering-infrastructure/`。归档后 active docs 不得继续引用 archive 路径；需要的事实必须并入当前 plan/spec。
+13. 确认旧 technique-seams 草案只作为已归档历史背景存在；active plan 不保留 renderer 层 `IRenderPath` 执行接口命名。
+14. 确认 pre-RF11 hardening 计划只作为已归档审计记录存在；RF-11 之后的执行依据必须来自当前 plan/spec/architecture docs，不再从旧计划读取活跃前置条件。
 
 ### 接受标准
 
 - 文档中没有把 `IRenderPath` 同时用作 app 和 renderer 两层主接口。
 - 所有 active rendering plan 互相不冲突。
-- `rendering-technique-seams-architecture-plan.md` 已明确标注 superseded/absorbed 或被归档；active plan 中不再保留 renderer 层 `IRenderPath` 执行入口。
-- `rendering-foundation-pre-rf11-hardening-plan.md` 不再被当作 active RF-11 前置路线；RF-11/RF-19 收尾必须清理到 archive 或记录仍未满足的阻塞条件。
+- 旧 technique-seams 草案已归档；active plan 中不再保留 renderer 层 `IRenderPath` 执行入口。
+- pre-RF11 hardening 计划已归档为审计记录；RF-11 之后不得把它当作 active 前置路线。
 - 旧路径处理策略明确写入计划。
-- D3D12 parity 被列为硬目标，不是 optional future note。
+- D3D12 parity 已完成 RF-11 当前 Forward/resource/draw slice；后续 D3D12 新能力仍必须是硬目标，不是 optional future note。
 
 ### 验证
 
@@ -1855,8 +1854,9 @@ git diff --check
    - CPU shader-package contract target is `duct_test_d3d12_forward_shader_contract`
    - `duct_test_d3d12_forward_pipeline` is reserved for the RF-11 GPU forward parity target
    - keep all D3D12 coverage discoverable through the `d3d12` label
-2. D3D12 feature profile upgrade from clear-present-only to real resource/draw capabilities after
-   the implementation is present and tested.
+2. D3D12 feature profile has been upgraded from clear-present-only to real resource/draw capabilities
+   for the RF-11 Forward slice; future feature bits must continue to reflect executed capability,
+   not proof-only optimism.
 3. D3D12 resource creation parity through the RF-10 D3D12MA-backed allocator boundary：
    - buffers
    - 2D textures
@@ -1900,11 +1900,12 @@ git diff --check
 12. Validation：
    - unsupported feature fails at setup
    - supported path renders same golden scene
-13. Golden tests:
+13. Golden/readback tests:
    - clear
    - textured quad
    - transparent overlap/sort/blend path via `duct_test_forward_transparency`
-   - real-content forward through planned `duct_test_d3d12_forward_pipeline`
+   - D3D12 Forward through `duct_test_d3d12_forward_pipeline`
+   - D3D12 real-content forward through `duct_test_d3d12_real_model_e2e`
    - viewport output if applicable
    - deterministic artifacts and per-backend thresholds; smoke-only rendering is not RF-11 parity
 14. 新增明确 test targets：
@@ -2704,7 +2705,7 @@ git diff --check
 | HDR display output | RF-13/RF-19 | HDR scene color may be complete without HDR display; scRGB/HDR10 output needs explicit display/swapchain gate or must be reported incomplete. |
 | Shader hot reload | RF-18 | Requires transactional reload test; failed reload keeps old package and emits diagnostics. |
 | Residency eviction / OOM | RF-10/RF-19 | RF-10 contract is insufficient alone; RF-19 needs `duct_test_render_residency_pressure` or must mark runtime eviction policy unclosed. |
-| Stale plan cleanup | RF-11 Phase 11 / RF-19 | `rendering-technique-seams-architecture-plan.md` and `rendering-foundation-pre-rf11-hardening-plan.md` leave `docs/plans/` after active references are removed. |
+| Stale plan cleanup | RF-11 Phase 11 | Legacy technique-seams and pre-RF11 hardening plans leave `docs/plans/` after their active facts are folded into current docs/specs. |
 
 ## 28. 推荐执行路线
 
@@ -2864,7 +2865,7 @@ RHI
 
 ## 36. 对现有方案的整合结论
 
-已有 `rendering-technique-seams-architecture-plan.md` 的方向是正确的：Render pipeline、ShadingModel、GeometryBackend、GIProvider、SkyProvider 这些 seams 是必要的。
+旧 technique-seams 草案的方向是正确的：Render pipeline、ShadingModel、GeometryBackend、GIProvider、SkyProvider 这些 seams 是必要的。
 
 但本计划把它提升为最终地基标准：
 

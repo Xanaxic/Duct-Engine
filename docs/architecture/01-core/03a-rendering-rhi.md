@@ -21,17 +21,19 @@ standards:
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 当前实现补充（2026-06-30）：公共 RHI contract、Vulkan backend、D3D12 clear/resource/copy slice
+> 当前实现补充（2026-07-01）：公共 RHI contract、Vulkan backend、D3D12 resource/copy/draw slice
 > 与公共工厂 dispatch 已拆为四个 CMake target。`duct_rhi` 只编译 backend-neutral API/helper；`duct_rhi_vulkan`
 > 编译 `engine/rendering/vulkan/vk_*` 并暴露 `CreateVulkanDevice` /
 > `EnumerateVulkanAdapters` / `VulkanAdapterSupportsPresentation` 具名入口；
 > `duct_rhi_d3d12` 是 Windows-only backend target，目前实现 DXGI/D3D12 adapter 枚举、
 > adapter/window presentation 查询、selected-adapter 单点解析、backend-private ResourceState mapper、
 > DXIL shader module/reflection seam（owned DXC blob lifetime），D1 minimal bounded descriptor storage +
-> root-signature/graphics-PSO construction proof、backend-private D3D12 device-lost/debug helper，
-> 并已接通 public D3D12 clear device gate（backend-private SDL HWND 提取、D3D12
-> device/queue/per-frame allocator/fence slot、DXGI swapchain、RTV clear、resize clear integration）、
-> D3D12MA-backed committed/backing/placed resource path 和 blocking copy/readback helper；
+> root-signature/graphics-PSO production path、backend-private D3D12 device-lost/debug helper，
+> 并已接通 public D3D12 present-capable device path（backend-private SDL HWND 提取、D3D12
+> device/queue/per-frame allocator/fence slot、DXGI swapchain、RTV backbuffer、resize）、
+> D3D12MA-backed committed/backing/placed resource path、blocking copy/readback helper、
+> command-list recording、texture/buffer/swapchain barriers、SetBindGroup、Draw/DrawIndexed、
+> PushConstants、SubmitAndPresent，以及 Forward product path 使用的 DXIL shader package；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链
@@ -68,7 +70,7 @@ standards:
 
 ### 1. RHI (Rendering Hardware Interface)
 
-**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。当前 Vulkan 1.3 与 D3D12 都有 public resource/command/draw path；D3D12 的 product Forward consumption、golden parity、AS native owner、async queue 和完整 bindless allocator 仍是后续缺口。公共 RHI contract 必须保持 backend-neutral，并通过 `RHIFeatureProfile`、`ShaderBytecodeFormat` 和 `ResourceState` 表达真实 backend 能力，不能把 Vulkan 私有概念泄漏成上层长期 API。D3D12 是长期 public parity target：当某 shared contract 只在 Vulkan 上可执行时，文档、测试和 diagnostics 必须明确 D3D12 的 unsupported gate 或待补 parity 项，不能把 proof slice 当成最终后端。
+**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。当前 Vulkan 1.3 与 D3D12 都有 public resource/command/draw path，D3D12 已被 Forward product path 消费并有 GPU/real-content gate；D3D12 的 AS native owner、dedicated async queue、完整 bindless allocator、压缩/深度 copy/readback 和更完整 image-diff/perf gate 仍是后续缺口。公共 RHI contract 必须保持 backend-neutral，并通过 `RHIFeatureProfile`、`ShaderBytecodeFormat` 和 `ResourceState` 表达真实 backend 能力，不能把 Vulkan 私有概念泄漏成上层长期 API。D3D12 是长期 public parity target：当某 shared contract 只在 Vulkan 上可执行时，文档、测试和 diagnostics 必须明确 D3D12 的 unsupported gate 或待补 parity 项，不能把 proof slice 当成最终后端。
 
 #### 核心抽象
 
@@ -261,12 +263,13 @@ standards:
     - public RHI 不暴露 Vk/D3D12 native adapter、shader module、descriptor heap 或 root signature 对象。
     - `duct_rhi` 只声明 public factory / adapter seam；定义必须在 `duct_rhi_dispatch`。具体 backend
       只暴露具名工厂，不能重新定义 `rhi::CreateRHIDevice`。
-    - D3D12 backend 当前承诺 present-capable device gate、public committed/backing/placed
+    - D3D12 backend 当前承诺 present-capable device path、public committed/backing/placed
       buffer/texture/sampler resource path、public bind group descriptor update、DXIL shader module、
       pipeline layout/root signature、graphics PSO 创建、blocking setup/tooling copy/readback helper、
       `BeginCommandList`、`TransitionResources`、`SetBindGroup`、`Draw`/`DrawIndexed`、push constants
-      和 `SubmitAndPresent`。AS storage/barrier execution、dedicated async queue、shader-visible
-      bindless product table 和 product Forward golden parity 仍是显式缺口。
+      和 `SubmitAndPresent`，并支撑当前 Forward D3D12 product path。AS storage/barrier execution、
+      dedicated async queue、shader-visible bindless product table、压缩/深度 copy/readback 和更完整
+      image-diff/perf gates 仍是显式缺口。
       D3D12 submit 使用 per-frame command allocator 与 per-frame fence slot：submit 后 signal 并记录
       当前 frame slot 的 fence，下一次 `BeginFrame` 复用该 slot 时才等待；
       `Present` 失败也保留已提交 slot fence 并推进 frame slot；`ID3D12GraphicsCommandList::Close`
@@ -741,7 +744,7 @@ public:
 
 RF-10.10 后公共 RHI 暴露 backend-neutral `GpuMemoryBudgetSnapshot`、heap budget、
 pressure level、pressure diagnostic 和 split RHI leak report 类型。Vulkan allocator 可通过
-VMA budget stats 形成 heap budget/usage sample，D3D12 allocator 在当前 clear/resource/copy slice 中
+VMA budget stats 形成 heap budget/usage sample，D3D12 allocator 在当前 RF-11 resource/draw slice 中
 报告 D3D12MA metadata/budget capability 与 residency-risk placement diagnostics。L2 GPU
 runtime 可消费 deterministic fake budget provider 以便无真实 GPU 测试 pressure level，并报告
 descriptor/upload pressure；它不选择要卸载的资产。Render residency 将 pressure 转成
