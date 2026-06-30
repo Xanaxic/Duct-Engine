@@ -1,5 +1,7 @@
 #include "d3d12_descriptor_storage.h"
 
+#include "engine/core/error/assert.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -26,6 +28,10 @@ namespace {
     return "unknown";
 }
 
+[[nodiscard]] auto IsKnownHeapKind(D3D12DescriptorHeapKind kind) noexcept -> bool {
+    return kind == D3D12DescriptorHeapKind::View || kind == D3D12DescriptorHeapKind::Sampler;
+}
+
 [[nodiscard]] auto HeapType(D3D12DescriptorHeapKind kind) noexcept -> D3D12_DESCRIPTOR_HEAP_TYPE {
     switch (kind) {
     case D3D12DescriptorHeapKind::View:
@@ -33,7 +39,7 @@ namespace {
     case D3D12DescriptorHeapKind::Sampler:
         return D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
     }
-    return D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    ::duct::Fatal("D3D12DescriptorStorage", "unknown descriptor heap kind");
 }
 
 [[nodiscard]] auto ValidateBudget(const D3D12DescriptorStorageBudget& budget) -> Result<void> {
@@ -124,6 +130,12 @@ auto D3D12DescriptorStorage::Create(ID3D12Device& device, D3D12DescriptorStorage
 
 auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
     -> Result<D3D12DescriptorAllocation> {
+    if (!IsKnownHeapKind(kind)) {
+        return Result<D3D12DescriptorAllocation>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 descriptor allocation requested an unknown descriptor heap kind");
+    }
+
     HeapState& heap = Heap(kind);
     if (heap.freeList.empty()) {
         return Result<D3D12DescriptorAllocation>::Err(
@@ -146,8 +158,49 @@ auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
     return Result<D3D12DescriptorAllocation>::Ok(HandleFor(kind, index));
 }
 
+auto D3D12DescriptorStorage::ReleaseUnreferenced(D3D12DescriptorAllocation allocation)
+    -> Result<void> {
+    if (!IsKnownHeapKind(allocation.kind)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 descriptor ReleaseUnreferenced received an unknown descriptor heap kind");
+    }
+
+    HeapState& heap = Heap(allocation.kind);
+    if (allocation.index >= heap.slots.size()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 descriptor ReleaseUnreferenced received an out-of-range index");
+    }
+
+    Slot& slot = heap.slots[allocation.index];
+    if (slot.generation != allocation.generation) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 descriptor ReleaseUnreferenced rejected a stale generation");
+    }
+    if (slot.state != SlotState::Live) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 descriptor ReleaseUnreferenced requires a live allocation that the caller has "
+            "proven is not referenced by submitted GPU work; submitted allocations must use "
+            "Retire(non-zero fenceValue)");
+    }
+
+    AdvanceGeneration(slot);
+    slot.state = SlotState::Free;
+    slot.retireFenceValue = 0;
+    heap.freeList.push_back(allocation.index);
+    return Result<void>::Ok();
+}
+
 auto D3D12DescriptorStorage::Retire(D3D12DescriptorAllocation allocation, std::uint64_t fenceValue)
     -> Result<void> {
+    if (!IsKnownHeapKind(allocation.kind)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 descriptor retire received an unknown descriptor heap kind");
+    }
     if (fenceValue == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 descriptor retire requires a non-zero fence value");
@@ -181,10 +234,7 @@ void D3D12DescriptorStorage::ReleaseCompleted(std::uint64_t completedFenceValue)
         for (std::uint32_t index = 0; index < heap.slots.size(); ++index) {
             Slot& slot = heap.slots[index];
             if (slot.state == SlotState::Retired && slot.retireFenceValue <= completedFenceValue) {
-                ++slot.generation;
-                if (slot.generation == 0) {
-                    ++slot.generation;
-                }
+                AdvanceGeneration(slot);
                 slot.state = SlotState::Free;
                 slot.retireFenceValue = 0;
                 heap.freeList.push_back(index);
@@ -225,11 +275,23 @@ auto D3D12DescriptorStorage::HighWaterMark(D3D12DescriptorHeapKind kind) const n
 }
 
 auto D3D12DescriptorStorage::Heap(D3D12DescriptorHeapKind kind) noexcept -> HeapState& {
-    return kind == D3D12DescriptorHeapKind::View ? viewHeap_ : samplerHeap_;
+    switch (kind) {
+    case D3D12DescriptorHeapKind::View:
+        return viewHeap_;
+    case D3D12DescriptorHeapKind::Sampler:
+        return samplerHeap_;
+    }
+    ::duct::Fatal("D3D12DescriptorStorage", "unknown descriptor heap kind");
 }
 
 auto D3D12DescriptorStorage::Heap(D3D12DescriptorHeapKind kind) const noexcept -> const HeapState& {
-    return kind == D3D12DescriptorHeapKind::View ? viewHeap_ : samplerHeap_;
+    switch (kind) {
+    case D3D12DescriptorHeapKind::View:
+        return viewHeap_;
+    case D3D12DescriptorHeapKind::Sampler:
+        return samplerHeap_;
+    }
+    ::duct::Fatal("D3D12DescriptorStorage", "unknown descriptor heap kind");
 }
 
 auto D3D12DescriptorStorage::HandleFor(D3D12DescriptorHeapKind kind, std::uint32_t index) const
@@ -244,6 +306,13 @@ auto D3D12DescriptorStorage::HandleFor(D3D12DescriptorHeapKind kind, std::uint32
     allocation.cpu.ptr += static_cast<SIZE_T>(index) * heap.descriptorSize;
     allocation.gpu.ptr += static_cast<UINT64>(index) * heap.descriptorSize;
     return allocation;
+}
+
+void D3D12DescriptorStorage::AdvanceGeneration(Slot& slot) noexcept {
+    ++slot.generation;
+    if (slot.generation == 0) {
+        ++slot.generation;
+    }
 }
 
 } // namespace duct::rhi::d3d12

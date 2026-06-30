@@ -251,6 +251,83 @@ TEST(D3D12DescriptorStorage, BoundedHeapsRejectExhaustionAndReuseAfterFence) {
     EXPECT_EQ(samplerExhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
 }
 
+TEST(D3D12DescriptorStorage, ReleaseUnreferencedReusesLiveAllocationAndRejectsInvalidState) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    auto storageResult =
+        D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 1});
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
+
+    auto allocationResult = storage.Allocate(D3D12DescriptorHeapKind::View);
+    ASSERT_TRUE(allocationResult.IsOk()) << allocationResult.GetMessage();
+    const D3D12DescriptorAllocation allocation = allocationResult.Unwrap();
+    EXPECT_TRUE(storage.IsLive(allocation));
+
+    auto release = storage.ReleaseUnreferenced(allocation);
+    ASSERT_TRUE(release.IsOk()) << release.GetMessage();
+    EXPECT_FALSE(storage.IsLive(allocation));
+    EXPECT_EQ(storage.LiveCount(D3D12DescriptorHeapKind::View), 0u);
+
+    auto reusedResult = storage.Allocate(D3D12DescriptorHeapKind::View);
+    ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetMessage();
+    const D3D12DescriptorAllocation reused = reusedResult.Unwrap();
+    EXPECT_EQ(reused.index, allocation.index);
+    EXPECT_NE(reused.generation, allocation.generation);
+    EXPECT_TRUE(storage.IsLive(reused));
+    EXPECT_FALSE(storage.IsLive(allocation));
+
+    auto staleRelease = storage.ReleaseUnreferenced(allocation);
+    ASSERT_TRUE(staleRelease.IsErr());
+    EXPECT_EQ(staleRelease.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(staleRelease.GetMessage().find("stale generation"), std::string_view::npos);
+
+    auto retire = storage.Retire(reused, 14);
+    ASSERT_TRUE(retire.IsOk()) << retire.GetMessage();
+    auto retiredRelease = storage.ReleaseUnreferenced(reused);
+    ASSERT_TRUE(retiredRelease.IsErr());
+    EXPECT_EQ(retiredRelease.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(retiredRelease.GetMessage().find("Retire(non-zero fenceValue)"),
+              std::string_view::npos);
+}
+
+TEST(D3D12DescriptorStorage, UnknownHeapKindFailsExplicitly) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    auto storageResult =
+        D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 1});
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
+
+    constexpr D3D12DescriptorHeapKind kInvalidKind = static_cast<D3D12DescriptorHeapKind>(255);
+    auto allocation = storage.Allocate(kInvalidKind);
+    ASSERT_TRUE(allocation.IsErr());
+    EXPECT_EQ(allocation.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(allocation.GetMessage().find("unknown descriptor heap kind"), std::string_view::npos);
+
+    D3D12DescriptorAllocation invalidAllocation{};
+    invalidAllocation.kind = kInvalidKind;
+    invalidAllocation.generation = 1;
+
+    auto release = storage.ReleaseUnreferenced(invalidAllocation);
+    ASSERT_TRUE(release.IsErr());
+    EXPECT_EQ(release.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(release.GetMessage().find("unknown descriptor heap kind"), std::string_view::npos);
+
+    auto retire = storage.Retire(invalidAllocation, 3);
+    ASSERT_TRUE(retire.IsErr());
+    EXPECT_EQ(retire.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(retire.GetMessage().find("unknown descriptor heap kind"), std::string_view::npos);
+}
+
 TEST(D3D12DescriptorStorage, RejectsFenceValueZeroOnRetire) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {

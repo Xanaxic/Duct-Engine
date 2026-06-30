@@ -100,6 +100,15 @@ MakeBufferDesc(duct::rhi::MemoryUsage memoryUsage = duct::rhi::MemoryUsage::GpuO
     };
 }
 
+[[nodiscard]] auto MakeUniformBufferDesc(std::uint64_t size = 256) -> duct::rhi::BufferDesc {
+    return duct::rhi::BufferDesc{
+        .size = size,
+        .usage = duct::rhi::BufferUsage::Uniform | duct::rhi::BufferUsage::TransferDst,
+        .memoryUsage = duct::rhi::MemoryUsage::CpuToGpu,
+        .debugName = "phase6 uniform buffer",
+    };
+}
+
 [[nodiscard]] auto MakeTexture2DDesc() -> duct::rhi::TextureDesc {
     return duct::rhi::TextureDesc{
         .width = 16,
@@ -304,9 +313,17 @@ TEST(D3D12ResourceDrawIntegration, InvalidResourceDescriptionsFailExplicitly) {
     auto multisample = device.CreateTexture(invalidSamples);
     ASSERT_TRUE(multisample.IsErr());
     EXPECT_NE(multisample.GetMessage().find("samples must be 1"), std::string_view::npos);
+
+    duct::rhi::SamplerDesc invalidSampler{};
+    invalidSampler.minFilter = static_cast<duct::rhi::FilterMode>(255);
+    auto sampler = device.CreateSampler(invalidSampler);
+    ASSERT_TRUE(sampler.IsErr());
+    EXPECT_EQ(sampler.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(sampler.GetMessage().find("filter mode"), std::string_view::npos);
 }
 
-TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationStoresAndInvalidatesHandle) {
+TEST(D3D12ResourceDrawIntegration,
+     PublicBindGroupAllocationUpdatesDescriptorsAndInvalidatesHandle) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
@@ -338,10 +355,54 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationStoresAndInvalid
     const duct::rhi::BindGroupLayoutHandle layoutHandle = layout.Unwrap();
     EXPECT_TRUE(layoutHandle.IsValid());
 
-    auto allocationGate = device.AllocateBindGroup(layoutHandle);
-    ASSERT_TRUE(allocationGate.IsErr());
-    EXPECT_EQ(allocationGate.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(allocationGate.GetMessage().find("unsupported"), std::string_view::npos);
+    auto uniformBuffer = device.CreateBuffer(MakeUniformBufferDesc());
+    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetMessage();
+    auto texture = device.CreateTexture(MakeTexture2DDesc());
+    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    duct::rhi::SamplerDesc samplerDesc{};
+    samplerDesc.maxLod = 1.0f;
+    samplerDesc.debugName = "phase6 bind group sampler";
+    auto sampler = device.CreateSampler(samplerDesc);
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+
+    auto bindGroup = device.AllocateBindGroup(layoutHandle);
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    const duct::rhi::BindGroupHandle bindGroupHandle = bindGroup.Unwrap();
+    EXPECT_TRUE(bindGroupHandle.IsValid());
+
+    const std::array<duct::rhi::BindGroupWrite, 2> writes{{
+        duct::rhi::BindGroupWrite{
+            .bindGroup = bindGroupHandle,
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .buffer =
+                duct::rhi::BufferBinding{
+                    .buffer = uniformBuffer.Unwrap(),
+                    .offset = 0,
+                    .range = 256,
+                },
+        },
+        duct::rhi::BindGroupWrite{
+            .bindGroup = bindGroupHandle,
+            .binding = 1,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .image =
+                duct::rhi::CombinedImageSamplerBinding{
+                    .texture = texture.Unwrap(),
+                    .sampler = sampler.Unwrap(),
+                },
+        },
+    }};
+    auto update = device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(writes));
+    ASSERT_TRUE(update.IsOk()) << update.GetMessage();
+
+    device.FreeBindGroup(bindGroupHandle);
+    auto staleUpdate =
+        device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&writes[0], 1));
+    ASSERT_TRUE(staleUpdate.IsErr());
+    EXPECT_EQ(staleUpdate.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(staleUpdate.GetMessage().find("stale or destroyed BindGroup handle"),
+              std::string_view::npos);
 
     device.DestroyBindGroupLayout(layoutHandle);
     auto staleLookup = device.AllocateBindGroup(layoutHandle);
@@ -349,6 +410,11 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationStoresAndInvalid
     EXPECT_EQ(staleLookup.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(staleLookup.GetMessage().find("stale or destroyed BindGroupLayout handle"),
               std::string_view::npos);
+
+    device.DestroySampler(sampler.Unwrap());
+    device.DestroyTexture(texture.Unwrap());
+    device.DestroyBuffer(uniformBuffer.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
 
 TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationRejectsInvalidLayouts) {
@@ -397,6 +463,138 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationRejectsInvalidLa
     ASSERT_TRUE(invalidType.IsErr());
     EXPECT_EQ(invalidType.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(invalidType.GetMessage().find("unsupported binding type"), std::string_view::npos);
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExplicitly) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 1> entries{{
+        {
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Vertex,
+            .count = 1,
+        },
+    }};
+    auto layout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "phase6 invalid write layout",
+    });
+    ASSERT_TRUE(layout.IsOk()) << layout.GetMessage();
+
+    auto bindGroup = device.AllocateBindGroup(layout.Unwrap());
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    auto uniformBuffer = device.CreateBuffer(MakeUniformBufferDesc());
+    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetMessage();
+    auto vertexBuffer = device.CreateBuffer(MakeBufferDesc());
+    ASSERT_TRUE(vertexBuffer.IsOk()) << vertexBuffer.GetMessage();
+
+    duct::rhi::BindGroupWrite missingBinding{
+        .bindGroup = bindGroup.Unwrap(),
+        .binding = 7,
+        .type = duct::rhi::BindingType::UniformBuffer,
+        .buffer =
+            duct::rhi::BufferBinding{
+                .buffer = uniformBuffer.Unwrap(),
+                .offset = 0,
+                .range = 256,
+            },
+    };
+    auto missing =
+        device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&missingBinding, 1));
+    ASSERT_TRUE(missing.IsErr());
+    EXPECT_EQ(missing.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(missing.GetMessage().find("binding is not declared"), std::string_view::npos);
+
+    duct::rhi::BindGroupWrite typeMismatch = missingBinding;
+    typeMismatch.binding = 0;
+    typeMismatch.type = duct::rhi::BindingType::CombinedImageSampler;
+    auto mismatch =
+        device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&typeMismatch, 1));
+    ASSERT_TRUE(mismatch.IsErr());
+    EXPECT_EQ(mismatch.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(mismatch.GetMessage().find("write type does not match"), std::string_view::npos);
+
+    duct::rhi::BindGroupWrite unaligned = missingBinding;
+    unaligned.binding = 0;
+    unaligned.buffer.range = 128;
+    auto unalignedResult =
+        device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&unaligned, 1));
+    ASSERT_TRUE(unalignedResult.IsErr());
+    EXPECT_EQ(unalignedResult.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(unalignedResult.GetMessage().find("256-byte aligned"), std::string_view::npos);
+
+    duct::rhi::BindGroupWrite missingUsage = missingBinding;
+    missingUsage.binding = 0;
+    missingUsage.buffer.buffer = vertexBuffer.Unwrap();
+    auto usage =
+        device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&missingUsage, 1));
+    ASSERT_TRUE(usage.IsErr());
+    EXPECT_EQ(usage.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(usage.GetMessage().find("Uniform usage"), std::string_view::npos);
+
+    device.FreeBindGroup(bindGroup.Unwrap());
+    device.DestroyBindGroupLayout(layout.Unwrap());
+    device.DestroyBuffer(vertexBuffer.Unwrap());
+    device.DestroyBuffer(uniformBuffer.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicBindGroupFreeRejectsActiveFrameRelease) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 1> entries{{
+        {
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Vertex,
+            .count = 1,
+        },
+    }};
+    auto layout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "phase6 active frame free layout",
+    });
+    ASSERT_TRUE(layout.IsOk()) << layout.GetMessage();
+    auto bindGroup = device.AllocateBindGroup(layout.Unwrap());
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    auto uniformBuffer = device.CreateBuffer(MakeUniformBufferDesc());
+    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetMessage();
+
+    ASSERT_TRUE(device.BeginFrame().IsOk());
+    device.FreeBindGroup(bindGroup.Unwrap());
+    device.AbortFrame();
+
+    duct::rhi::BindGroupWrite write{
+        .bindGroup = bindGroup.Unwrap(),
+        .binding = 0,
+        .type = duct::rhi::BindingType::UniformBuffer,
+        .buffer =
+            duct::rhi::BufferBinding{
+                .buffer = uniformBuffer.Unwrap(),
+                .offset = 0,
+                .range = 256,
+            },
+    };
+    auto update = device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&write, 1));
+    ASSERT_TRUE(update.IsOk()) << update.GetMessage();
+
+    device.FreeBindGroup(bindGroup.Unwrap());
+    device.DestroyBindGroupLayout(layout.Unwrap());
+    device.DestroyBuffer(uniformBuffer.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
 
 TEST(D3D12ResourceDrawIntegration, DeviceShutdownReleasesUndestroyedResourceRecords) {

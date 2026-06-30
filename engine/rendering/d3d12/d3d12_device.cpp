@@ -2,6 +2,7 @@
 
 #include "d3d12_adapter.h"
 #include "d3d12_debug.h"
+#include "d3d12_descriptor_storage.h"
 #include "d3d12_device_lost.h"
 #include "d3d12_frame_fence.h"
 #include "d3d12_gpu_allocator.h"
@@ -28,6 +29,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -104,6 +106,161 @@ template <typename T> [[nodiscard]] auto UnsupportedResult(const char* operation
         break;
     }
     return DXGI_FORMAT_UNKNOWN;
+}
+
+[[nodiscard]] auto ToD3D12ShaderResourceFormat(Format format) noexcept -> DXGI_FORMAT {
+    return ToD3D12CopyFormat(format);
+}
+
+[[nodiscard]] auto IsKnownFilterMode(FilterMode mode) noexcept -> bool {
+    return mode == FilterMode::Nearest || mode == FilterMode::Linear;
+}
+
+[[nodiscard]] auto IsKnownAddressMode(AddressMode mode) noexcept -> bool {
+    switch (mode) {
+    case AddressMode::Repeat:
+    case AddressMode::MirroredRepeat:
+    case AddressMode::ClampToEdge:
+    case AddressMode::ClampToBorder:
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] auto IsKnownCompareOp(CompareOp op) noexcept -> bool {
+    switch (op) {
+    case CompareOp::Never:
+    case CompareOp::Less:
+    case CompareOp::Equal:
+    case CompareOp::LessOrEqual:
+    case CompareOp::Greater:
+    case CompareOp::NotEqual:
+    case CompareOp::GreaterOrEqual:
+    case CompareOp::Always:
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] auto ToD3D12FilterType(FilterMode mode) noexcept -> D3D12_FILTER_TYPE {
+    return mode == FilterMode::Linear ? D3D12_FILTER_TYPE_LINEAR : D3D12_FILTER_TYPE_POINT;
+}
+
+[[nodiscard]] auto ToD3D12AddressMode(AddressMode mode) noexcept -> D3D12_TEXTURE_ADDRESS_MODE {
+    switch (mode) {
+    case AddressMode::Repeat:
+        return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    case AddressMode::MirroredRepeat:
+        return D3D12_TEXTURE_ADDRESS_MODE_MIRROR;
+    case AddressMode::ClampToEdge:
+        return D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    case AddressMode::ClampToBorder:
+        return D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+    }
+    return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+}
+
+[[nodiscard]] auto ToD3D12ComparisonFunc(CompareOp op) noexcept -> D3D12_COMPARISON_FUNC {
+    switch (op) {
+    case CompareOp::Never:
+        return D3D12_COMPARISON_FUNC_NEVER;
+    case CompareOp::Less:
+        return D3D12_COMPARISON_FUNC_LESS;
+    case CompareOp::Equal:
+        return D3D12_COMPARISON_FUNC_EQUAL;
+    case CompareOp::LessOrEqual:
+        return D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    case CompareOp::Greater:
+        return D3D12_COMPARISON_FUNC_GREATER;
+    case CompareOp::NotEqual:
+        return D3D12_COMPARISON_FUNC_NOT_EQUAL;
+    case CompareOp::GreaterOrEqual:
+        return D3D12_COMPARISON_FUNC_GREATER_EQUAL;
+    case CompareOp::Always:
+        return D3D12_COMPARISON_FUNC_ALWAYS;
+    }
+    return D3D12_COMPARISON_FUNC_NEVER;
+}
+
+[[nodiscard]] auto ToD3D12SamplerFilter(const SamplerDesc& desc) -> Result<D3D12_FILTER> {
+    if (desc.maxAnisotropy > 16.0f) {
+        return Result<D3D12_FILTER>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 sampler maxAnisotropy must be <= 16 for native sampler descriptors");
+    }
+    if (desc.maxAnisotropy > 1.0f) {
+        return Result<D3D12_FILTER>::Ok(desc.enableCompare ? D3D12_FILTER_COMPARISON_ANISOTROPIC
+                                                           : D3D12_FILTER_ANISOTROPIC);
+    }
+
+    const D3D12_FILTER_REDUCTION_TYPE reduction = desc.enableCompare
+                                                      ? D3D12_FILTER_REDUCTION_TYPE_COMPARISON
+                                                      : D3D12_FILTER_REDUCTION_TYPE_STANDARD;
+    return Result<D3D12_FILTER>::Ok(static_cast<D3D12_FILTER>(D3D12_ENCODE_BASIC_FILTER(
+        ToD3D12FilterType(desc.minFilter), ToD3D12FilterType(desc.magFilter),
+        ToD3D12FilterType(desc.mipFilter), reduction)));
+}
+
+[[nodiscard]] auto BuildD3D12SamplerDesc(const SamplerDesc& desc) -> Result<D3D12_SAMPLER_DESC> {
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<D3D12_SAMPLER_DESC>::Err(validation.GetError(),
+                                               std::string(validation.GetMessage()));
+    }
+    if (!IsKnownFilterMode(desc.minFilter) || !IsKnownFilterMode(desc.magFilter) ||
+        !IsKnownFilterMode(desc.mipFilter)) {
+        return Result<D3D12_SAMPLER_DESC>::Err(
+            ErrorCode::InvalidData, "D3D12 sampler filter mode must be Nearest or Linear");
+    }
+    if (!IsKnownAddressMode(desc.addressU) || !IsKnownAddressMode(desc.addressV) ||
+        !IsKnownAddressMode(desc.addressW)) {
+        return Result<D3D12_SAMPLER_DESC>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 sampler address mode must be a supported RHI AddressMode");
+    }
+    if (!IsKnownCompareOp(desc.compareOp)) {
+        return Result<D3D12_SAMPLER_DESC>::Err(
+            ErrorCode::InvalidData, "D3D12 sampler compareOp must be a supported RHI CompareOp");
+    }
+
+    auto filter = ToD3D12SamplerFilter(desc);
+    if (filter.IsErr()) {
+        return Result<D3D12_SAMPLER_DESC>::Err(filter.GetError(), std::string(filter.GetMessage()));
+    }
+
+    D3D12_SAMPLER_DESC sampler{};
+    sampler.Filter = filter.Unwrap();
+    sampler.AddressU = ToD3D12AddressMode(desc.addressU);
+    sampler.AddressV = ToD3D12AddressMode(desc.addressV);
+    sampler.AddressW = ToD3D12AddressMode(desc.addressW);
+    sampler.MipLODBias = desc.mipLodBias;
+    sampler.MaxAnisotropy = static_cast<UINT>((std::max)(1.0f, std::ceil(desc.maxAnisotropy)));
+    sampler.ComparisonFunc =
+        desc.enableCompare ? ToD3D12ComparisonFunc(desc.compareOp) : D3D12_COMPARISON_FUNC_NEVER;
+    sampler.MinLOD = desc.minLod;
+    sampler.MaxLOD = desc.maxLod;
+    return Result<D3D12_SAMPLER_DESC>::Ok(sampler);
+}
+
+[[nodiscard]] auto FindBindingEntry(const std::vector<BindGroupLayoutEntry>& bindings,
+                                    std::uint32_t binding) noexcept -> const BindGroupLayoutEntry* {
+    for (const auto& entry : bindings) {
+        if (entry.binding == binding) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto FindDescriptorSlot(std::vector<D3D12BindGroupRecord::DescriptorSlot>& slots,
+                                      std::uint32_t binding) noexcept
+    -> D3D12BindGroupRecord::DescriptorSlot* {
+    for (auto& slot : slots) {
+        if (slot.binding == binding) {
+            return &slot;
+        }
+    }
+    return nullptr;
 }
 
 [[nodiscard]] auto D3D12CopyBytesPerPixel(Format format) -> Result<std::uint32_t> {
@@ -466,6 +623,7 @@ struct D3D12Device::Impl {
         if (frameSlot < submittedFrameSerials_.size()) {
             submittedFrameSerials_[frameSlot] = 0;
         }
+        ReleaseCompletedDescriptorRetirements();
         return Result<void>::Ok();
     }
 
@@ -489,6 +647,7 @@ struct D3D12Device::Impl {
         completedGpuProgress_ = lastSubmittedGpuProgress_;
         frameFences_.Clear();
         std::fill(submittedFrameSerials_.begin(), submittedFrameSerials_.end(), 0);
+        ReleaseCompletedDescriptorRetirements();
         return Result<void>::Ok();
     }
 
@@ -596,6 +755,62 @@ struct D3D12Device::Impl {
             return waitResult;
         }
         completedGpuProgress_ = GpuProgressValue{submittedFence};
+        ReleaseCompletedDescriptorRetirements();
+        return Result<void>::Ok();
+    }
+
+    void ReleaseCompletedDescriptorRetirements() noexcept {
+        GpuProgressValue completed = completedGpuProgress_;
+        if (fence_ != nullptr) {
+            const UINT64 fenceCompleted = fence_->GetCompletedValue();
+            if (fenceCompleted > completed.value) {
+                completed = GpuProgressValue{fenceCompleted};
+                completedGpuProgress_ = completed;
+            }
+        }
+        if (!completed.IsValid()) {
+            return;
+        }
+        descriptorStorage_.ReleaseCompleted(completed.value);
+        registries_.bindGroups.ReleaseRetired(completed);
+    }
+
+    [[nodiscard]] auto ReleaseDescriptor(D3D12DescriptorAllocation allocation,
+                                         GpuProgressValue lastUseProgress, const char* operation)
+        -> Result<void> {
+        auto release = lastUseProgress.IsValid()
+                           ? descriptorStorage_.Retire(allocation, lastUseProgress.value)
+                           : descriptorStorage_.ReleaseUnreferenced(allocation);
+        if (release.IsErr()) {
+            return Result<void>::Err(
+                release.GetError(),
+                std::string(operation != nullptr ? operation : "D3D12 descriptor release") + ": " +
+                    std::string(release.GetMessage()));
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto ReleaseBindGroupDescriptors(D3D12BindGroupRecord& record,
+                                                   const char* operation) -> Result<void> {
+        for (auto& descriptor : record.descriptors) {
+            if (descriptor.hasView) {
+                auto release =
+                    ReleaseDescriptor(descriptor.view, record.lastUseProgress, operation);
+                if (release.IsErr()) {
+                    return release;
+                }
+                descriptor.hasView = false;
+            }
+            if (descriptor.hasSampler) {
+                auto release =
+                    ReleaseDescriptor(descriptor.sampler, record.lastUseProgress, operation);
+                if (release.IsErr()) {
+                    return release;
+                }
+                descriptor.hasSampler = false;
+            }
+        }
+        record.descriptors.clear();
         return Result<void>::Ok();
     }
 
@@ -734,6 +949,7 @@ struct D3D12Device::Impl {
     UINT rtvDescriptorSize_ = 0;
     D3D12GpuAllocator gpuAllocator_{};
     D3D12ResourceRegistries registries_{};
+    D3D12DescriptorStorage descriptorStorage_{};
 
     bool enableDebugLabels_ = true;
     bool frameInProgress_ = false;
@@ -830,6 +1046,13 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
                                                          std::string(infoQueueResult.GetMessage()));
     }
     SetD3D12ObjectName(*impl->device_.Get(), "Duct D3D12 device", config.enableDebugLabels);
+
+    auto descriptorStorageResult = D3D12DescriptorStorage::Create(*impl->device_.Get());
+    if (descriptorStorageResult.IsErr()) {
+        return Result<std::unique_ptr<D3D12Device>>::Err(
+            descriptorStorageResult.GetError(), std::string(descriptorStorageResult.GetMessage()));
+    }
+    impl->descriptorStorage_ = std::move(descriptorStorageResult).Unwrap();
 
     auto allocatorInitResult = impl->gpuAllocator_.Init(D3D12GpuAllocatorInitInfo{
         .adapter = impl->adapter_.Get(),
@@ -1228,6 +1451,7 @@ auto D3D12Device::WaitForFrameCompletion(FrameResourceContext context) -> Result
         impl_->completedGpuProgress_ = GpuProgressValue{pendingFence};
     }
     impl_->submittedFrameSerials_[context.frameSlot] = 0;
+    impl_->ReleaseCompletedDescriptorRetirements();
     return Result<void>::Ok();
 }
 
@@ -2194,6 +2418,11 @@ auto D3D12Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle
         return Result<SamplerHandle>::Err(validation.GetError(),
                                           std::string(validation.GetMessage()));
     }
+    auto nativeDesc = BuildD3D12SamplerDesc(desc);
+    if (nativeDesc.IsErr()) {
+        return Result<SamplerHandle>::Err(nativeDesc.GetError(),
+                                          std::string(nativeDesc.GetMessage()));
+    }
 
     const SamplerHandle handle = impl_->registries_.samplers.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.samplers.Lookup(handle, "CreateSampler");
@@ -2217,8 +2446,7 @@ auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<BindGroupLayoutHandle>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 CreateBindGroupLayout requires an initialized device");
+            ErrorCode::InvalidData, "D3D12 CreateBindGroupLayout requires an initialized device");
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
@@ -2251,25 +2479,330 @@ auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<Bind
         return Result<BindGroupHandle>::Err(
             ErrorCode::InvalidData, "D3D12 AllocateBindGroup requires an initialized device");
     }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<BindGroupHandle>::Err(ErrorCode::DeviceLost,
+                                            impl_->DeviceLostMessage("AllocateBindGroup"));
+    }
     auto layoutRecord = impl_->registries_.bindGroupLayouts.Lookup(layout, "AllocateBindGroup");
     if (layoutRecord.IsErr()) {
         return Result<BindGroupHandle>::Err(layoutRecord.GetError(),
                                             std::string(layoutRecord.GetMessage()));
     }
-    return Result<BindGroupHandle>::Err(
-        ErrorCode::InvalidData,
-        "D3D12 AllocateBindGroup is intentionally unsupported until RF-11 descriptor integration; "
-        "backend-private bind group registry is initialized");
+    const D3D12BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
+    const BindGroupHandle handle =
+        impl_->registries_.bindGroups.Allocate(layoutData.debugName.c_str());
+    auto bindGroupRecord = impl_->registries_.bindGroups.Lookup(handle, "AllocateBindGroup");
+    if (bindGroupRecord.IsErr()) {
+        impl_->registries_.bindGroups.Destroy(handle);
+        return Result<BindGroupHandle>::Err(bindGroupRecord.GetError(),
+                                            std::string(bindGroupRecord.GetMessage()));
+    }
+
+    D3D12BindGroupRecord& record = bindGroupRecord.Unwrap().get();
+    record.layout = layout;
+    record.descriptors.reserve(layoutData.bindings.size());
+
+    auto failAllocation = [&](ErrorCode error, std::string message) -> Result<BindGroupHandle> {
+        auto release = impl_->ReleaseBindGroupDescriptors(record, "AllocateBindGroup rollback");
+        impl_->registries_.bindGroups.Destroy(handle);
+        if (release.IsErr()) {
+            return Result<BindGroupHandle>::Err(
+                release.GetError(),
+                message + "; rollback failed: " + std::string(release.GetMessage()));
+        }
+        return Result<BindGroupHandle>::Err(error, std::move(message));
+    };
+
+    for (const BindGroupLayoutEntry& binding : layoutData.bindings) {
+        D3D12BindGroupRecord::DescriptorSlot slot;
+        slot.binding = binding.binding;
+        slot.type = binding.type;
+
+        auto allocateView = [&]() -> Result<void> {
+            auto allocation = impl_->descriptorStorage_.Allocate(D3D12DescriptorHeapKind::View);
+            if (allocation.IsErr()) {
+                return Result<void>::Err(
+                    allocation.GetError(),
+                    "D3D12 AllocateBindGroup binding=" + std::to_string(binding.binding) +
+                        " view descriptor: " + std::string(allocation.GetMessage()));
+            }
+            slot.view = allocation.Unwrap();
+            slot.hasView = true;
+            return Result<void>::Ok();
+        };
+
+        auto allocateSampler = [&]() -> Result<void> {
+            auto allocation = impl_->descriptorStorage_.Allocate(D3D12DescriptorHeapKind::Sampler);
+            if (allocation.IsErr()) {
+                return Result<void>::Err(
+                    allocation.GetError(),
+                    "D3D12 AllocateBindGroup binding=" + std::to_string(binding.binding) +
+                        " sampler descriptor: " + std::string(allocation.GetMessage()));
+            }
+            slot.sampler = allocation.Unwrap();
+            slot.hasSampler = true;
+            return Result<void>::Ok();
+        };
+
+        switch (binding.type) {
+        case BindingType::UniformBuffer: {
+            auto allocation = allocateView();
+            if (allocation.IsErr()) {
+                return failAllocation(allocation.GetError(), std::string(allocation.GetMessage()));
+            }
+            break;
+        }
+        case BindingType::CombinedImageSampler: {
+            auto viewAllocation = allocateView();
+            if (viewAllocation.IsErr()) {
+                return failAllocation(viewAllocation.GetError(),
+                                      std::string(viewAllocation.GetMessage()));
+            }
+            auto samplerAllocation = allocateSampler();
+            if (samplerAllocation.IsErr()) {
+                if (slot.hasView) {
+                    auto release = impl_->ReleaseDescriptor(
+                        slot.view, {}, "AllocateBindGroup partial combined image sampler rollback");
+                    if (release.IsErr()) {
+                        return failAllocation(
+                            release.GetError(),
+                            std::string(samplerAllocation.GetMessage()) +
+                                "; partial rollback failed: " + std::string(release.GetMessage()));
+                    }
+                    slot.hasView = false;
+                }
+                return failAllocation(samplerAllocation.GetError(),
+                                      std::string(samplerAllocation.GetMessage()));
+            }
+            break;
+        }
+        }
+
+        record.descriptors.push_back(slot);
+    }
+
+    return Result<BindGroupHandle>::Ok(handle);
 }
 
 void D3D12Device::FreeBindGroup(BindGroupHandle set) noexcept {
-    if (impl_) {
-        impl_->registries_.bindGroups.Destroy(set);
+    if (!impl_) {
+        return;
     }
+    auto recordResult = impl_->registries_.bindGroups.Lookup(set, "FreeBindGroup");
+    if (recordResult.IsErr()) {
+        return;
+    }
+
+    D3D12BindGroupRecord& record = recordResult.Unwrap().get();
+    if (impl_->frameInProgress_) {
+        DUCT_LOG_ERROR(log::Category{"D3D12"},
+                       "FreeBindGroup rejected while a D3D12 frame is active; retire bind groups "
+                       "after submitted GPU progress is known");
+        return;
+    }
+
+    auto release = impl_->ReleaseBindGroupDescriptors(record, "FreeBindGroup");
+    if (release.IsErr()) {
+        DUCT_LOG_ERROR(log::Category{"D3D12"}, "FreeBindGroup descriptor release failed: %.*s",
+                       static_cast<int>(release.GetMessage().size()), release.GetMessage().data());
+        return;
+    }
+
+    if (record.lastUseProgress.IsValid()) {
+        auto retire =
+            impl_->registries_.bindGroups.Retire(set, record.lastUseProgress, "FreeBindGroup");
+        if (retire.IsErr()) {
+            DUCT_LOG_ERROR(log::Category{"D3D12"}, "FreeBindGroup retire failed: %.*s",
+                           static_cast<int>(retire.GetMessage().size()),
+                           retire.GetMessage().data());
+            return;
+        }
+        impl_->ReleaseCompletedDescriptorRetirements();
+        return;
+    }
+    impl_->registries_.bindGroups.Destroy(set);
 }
 
-auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> /*writes*/) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("UpdateBindGroup"));
+auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
+    if (!impl_ || !impl_->device_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 UpdateBindGroup requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("UpdateBindGroup"));
+    }
+    if (writes.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 UpdateBindGroup requires at least one write");
+    }
+
+    for (const BindGroupWrite& write : writes) {
+        auto bindGroupRecord =
+            impl_->registries_.bindGroups.Lookup(write.bindGroup, "UpdateBindGroup");
+        if (bindGroupRecord.IsErr()) {
+            return Result<void>::Err(bindGroupRecord.GetError(),
+                                     std::string(bindGroupRecord.GetMessage()));
+        }
+        D3D12BindGroupRecord& bindGroup = bindGroupRecord.Unwrap().get();
+
+        auto layoutRecord =
+            impl_->registries_.bindGroupLayouts.Lookup(bindGroup.layout, "UpdateBindGroup layout");
+        if (layoutRecord.IsErr()) {
+            return Result<void>::Err(layoutRecord.GetError(),
+                                     std::string(layoutRecord.GetMessage()));
+        }
+        const D3D12BindGroupLayoutRecord& layout = layoutRecord.Unwrap().get();
+        const BindGroupLayoutEntry* binding = FindBindingEntry(layout.bindings, write.binding);
+        if (binding == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "D3D12 UpdateBindGroup: binding is not declared by layout");
+        }
+        if (binding->type != write.type) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "D3D12 UpdateBindGroup: write type does not match layout binding");
+        }
+        if (binding->count != 1) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "D3D12 UpdateBindGroup: descriptor array writes require an "
+                                     "explicit array contract");
+        }
+
+        D3D12BindGroupRecord::DescriptorSlot* descriptor =
+            FindDescriptorSlot(bindGroup.descriptors, write.binding);
+        if (descriptor == nullptr) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "D3D12 UpdateBindGroup: bind group descriptor slot is missing for layout binding");
+        }
+
+        switch (binding->type) {
+        case BindingType::UniformBuffer: {
+            if (!descriptor->hasView) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: uniform buffer binding has no CBV descriptor");
+            }
+            auto bufferRecord =
+                impl_->registries_.buffers.Lookup(write.buffer.buffer, "UpdateBindGroup buffer");
+            if (bufferRecord.IsErr()) {
+                return Result<void>::Err(bufferRecord.GetError(),
+                                         std::string(bufferRecord.GetMessage()));
+            }
+            const D3D12BufferRecord& buffer = bufferRecord.Unwrap().get();
+            if (!HasAnyFlag(buffer.info.usage, BufferUsage::Uniform)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: uniform buffer write requires Uniform usage");
+            }
+            if (buffer.info.memoryUsage == MemoryUsage::GpuToCpu) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: readback buffers cannot be bound as uniform buffers");
+            }
+            auto range = CheckedRange(write.buffer.offset, write.buffer.range, buffer.info.size,
+                                      "D3D12 UpdateBindGroup", "uniform buffer");
+            if (range.IsErr()) {
+                return range;
+            }
+            if (write.buffer.offset % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT != 0 ||
+                write.buffer.range % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT != 0) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: uniform buffer offset and range must be 256-byte "
+                    "aligned");
+            }
+            if (write.buffer.range > (std::numeric_limits<UINT>::max)()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: uniform buffer range exceeds D3D12 CBV size limit");
+            }
+
+            D3D12_CONSTANT_BUFFER_VIEW_DESC cbv{};
+            cbv.BufferLocation = buffer.resource->GetGPUVirtualAddress() + write.buffer.offset;
+            cbv.SizeInBytes = static_cast<UINT>(write.buffer.range);
+            impl_->device_->CreateConstantBufferView(&cbv, descriptor->view.cpu);
+            break;
+        }
+        case BindingType::CombinedImageSampler: {
+            if (!descriptor->hasView || !descriptor->hasSampler) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: combined image sampler binding is missing SRV or "
+                    "SAMPLER descriptor");
+            }
+            auto textureRecord =
+                impl_->registries_.textures.Lookup(write.image.texture, "UpdateBindGroup texture");
+            if (textureRecord.IsErr()) {
+                return Result<void>::Err(textureRecord.GetError(),
+                                         std::string(textureRecord.GetMessage()));
+            }
+            const D3D12TextureRecord& texture = textureRecord.Unwrap().get();
+            if (!HasAnyFlag(texture.info.usage, TextureUsage::Sampled)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: sampled image write requires Sampled texture usage");
+            }
+            if (IsDepthFormat(texture.info.format)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: sampled depth textures require a typeless depth SRV "
+                    "contract");
+            }
+            if (texture.info.dimension != TextureDimension::Texture2D) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: sampled image writes require Texture2D resources");
+            }
+            const DXGI_FORMAT srvFormat = ToD3D12ShaderResourceFormat(texture.info.format);
+            if (srvFormat == DXGI_FORMAT_UNKNOWN) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UpdateBindGroup: sampled image format is unsupported");
+            }
+
+            auto samplerRecord =
+                impl_->registries_.samplers.Lookup(write.image.sampler, "UpdateBindGroup sampler");
+            if (samplerRecord.IsErr()) {
+                return Result<void>::Err(samplerRecord.GetError(),
+                                         std::string(samplerRecord.GetMessage()));
+            }
+            auto samplerDesc = BuildD3D12SamplerDesc(samplerRecord.Unwrap().get().desc);
+            if (samplerDesc.IsErr()) {
+                return Result<void>::Err(samplerDesc.GetError(),
+                                         std::string(samplerDesc.GetMessage()));
+            }
+
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+            srv.Format = srvFormat;
+            srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            if (texture.info.arrayLayers > 1) {
+                srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+                srv.Texture2DArray.MostDetailedMip = 0;
+                srv.Texture2DArray.MipLevels = texture.info.mipLevels;
+                srv.Texture2DArray.FirstArraySlice = 0;
+                srv.Texture2DArray.ArraySize = texture.info.arrayLayers;
+                srv.Texture2DArray.PlaneSlice = 0;
+                srv.Texture2DArray.ResourceMinLODClamp = 0.0f;
+            } else {
+                srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                srv.Texture2D.MostDetailedMip = 0;
+                srv.Texture2D.MipLevels = texture.info.mipLevels;
+                srv.Texture2D.PlaneSlice = 0;
+                srv.Texture2D.ResourceMinLODClamp = 0.0f;
+            }
+
+            impl_->device_->CreateShaderResourceView(texture.resource.Get(), &srv,
+                                                     descriptor->view.cpu);
+            const D3D12_SAMPLER_DESC nativeSamplerDesc = samplerDesc.Unwrap();
+            impl_->device_->CreateSampler(&nativeSamplerDesc, descriptor->sampler.cpu);
+            break;
+        }
+        }
+    }
+
+    return Result<void>::Ok();
 }
 
 auto D3D12Device::SubmitAndPresent(RHICommandList& /*cmdList*/) -> Result<void> {

@@ -41,9 +41,10 @@ struct D3D12DescriptorAllocation {
 [[nodiscard]] auto ValidateD3D12BindlessTier(D3D12_RESOURCE_BINDING_TIER tier,
                                              const char* tableRole) -> Result<void>;
 
-// D1 minimal bounded D3D12 descriptor storage; not the final 03e allocator.
-// It owns fixed-size shader-visible heaps and uses generation + fence retirement
-// so stale descriptor handles cannot be silently reused before GPU completion.
+// Backend-private D3D12 descriptor storage for fixed-budget shader-visible heaps.
+// Allocations carry generation numbers for stale-handle rejection. Descriptors
+// referenced by submitted GPU work must be retired with a non-zero fence and are
+// recycled only after ReleaseCompleted observes that fence.
 class D3D12DescriptorStorage {
   public:
     D3D12DescriptorStorage() noexcept = default;
@@ -57,6 +58,10 @@ class D3D12DescriptorStorage {
         -> Result<D3D12DescriptorStorage>;
 
     [[nodiscard]] auto Allocate(D3D12DescriptorHeapKind kind) -> Result<D3D12DescriptorAllocation>;
+    // Releases a live allocation only when the caller has proven no submitted GPU work can
+    // reference it. Descriptors that may have been referenced by submitted work must use
+    // Retire(non-zero fenceValue) followed by ReleaseCompleted.
+    [[nodiscard]] auto ReleaseUnreferenced(D3D12DescriptorAllocation allocation) -> Result<void>;
     [[nodiscard]] auto Retire(D3D12DescriptorAllocation allocation, std::uint64_t fenceValue)
         -> Result<void>;
     void ReleaseCompleted(std::uint64_t completedFenceValue) noexcept;
@@ -106,6 +111,7 @@ class D3D12DescriptorStorage {
     [[nodiscard]] auto Heap(D3D12DescriptorHeapKind kind) const noexcept -> const HeapState&;
     [[nodiscard]] auto HandleFor(D3D12DescriptorHeapKind kind, std::uint32_t index) const
         -> D3D12DescriptorAllocation;
+    static void AdvanceGeneration(Slot& slot) noexcept;
 
     D3D12DescriptorStorageBudget budget_{};
     HeapState viewHeap_;

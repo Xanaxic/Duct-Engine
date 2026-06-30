@@ -1,5 +1,6 @@
 #pragma once
 
+#include "d3d12_descriptor_storage.h"
 #include "d3d12_gpu_allocator.h"
 
 #include "engine/core/error/result.h"
@@ -135,6 +136,16 @@ struct D3D12BindGroupRecord {
     GpuProgressValue retireProgress{};
     std::string debugName;
     BindGroupLayoutHandle layout{};
+    GpuProgressValue lastUseProgress{};
+    struct DescriptorSlot {
+        std::uint32_t binding = 0;
+        BindingType type = BindingType::UniformBuffer;
+        D3D12DescriptorAllocation view{};
+        D3D12DescriptorAllocation sampler{};
+        bool hasView = false;
+        bool hasSampler = false;
+    };
+    std::vector<DescriptorSlot> descriptors;
 };
 
 struct D3D12PipelineLayoutRecord {
