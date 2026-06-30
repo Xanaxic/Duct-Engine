@@ -369,7 +369,7 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
     duct_camera
     duct_asset_importer_core
     duct_test_shared
-    LABELS "integration;vulkan;gpu;window;importer"
+    LABELS "integration;vulkan;gpu;window;importer;real-content"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
@@ -399,7 +399,7 @@ duct_add_gtest(duct_test_forward_real_model_golden
     duct_camera
     duct_asset_importer_core
     duct_test_shared
-    LABELS "integration;vulkan;gpu;window;importer;golden;forward"
+    LABELS "integration;vulkan;gpu;window;importer;real-content;golden;forward"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
@@ -409,3 +409,38 @@ target_compile_definitions(duct_test_forward_real_model_golden PRIVATE
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
     DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
+
+if(DUCT_RHI_ENABLE_D3D12)
+    duct_add_gtest(duct_test_d3d12_real_model_e2e
+        SOURCES test_gpu_real_model_e2e.cpp
+        LIBS
+        duct_core
+        duct_platform
+        SDL3::SDL3
+        duct_rhi
+        duct_rhi_dispatch
+        duct_gpu_runtime
+        duct_resource
+        duct_gpu_upload
+        duct_shader_system
+        duct_application
+        duct_render_pipeline_forward_runtime_provider
+        duct_ecs
+        duct_scene
+        duct_scene_renderer
+        duct_render_residency
+        duct_camera
+        duct_asset_importer_core
+        duct_test_shared
+        LABELS "integration;d3d12;gpu;window;importer;real-content;forward"
+        PROPERTIES
+        DISABLED ${DUCT_GPU_TEST_DISABLED}
+    )
+    target_compile_definitions(duct_test_d3d12_real_model_e2e PRIVATE
+        DUCT_D3D12_REAL_MODEL_E2E=1
+        DUCT_FORWARD_REAL_MODEL_GOLDEN=1
+        DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
+        DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+        DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
+    )
+endif()

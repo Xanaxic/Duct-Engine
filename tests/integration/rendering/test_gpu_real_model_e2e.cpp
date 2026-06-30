@@ -1,6 +1,6 @@
 // Integration test: Real-content rendering E2E — import a downloaded glTF model
 // through the asset importer, round-trip it as .ductmesh via ResourceRegistry,
-// upload to a real Vulkan GPU, feed into SceneRenderer, verify render items,
+// upload to a real GPU, feed into SceneRenderer, verify render items,
 // and present the imported model to the swapchain.
 //
 // This is the first test that runs real 3D content (not hand-built triangles)
@@ -8,7 +8,7 @@
 // validates geometry and presentation only; full material/texture e2e assertions
 // are a later phase.
 //
-// Requires a Vulkan-capable GPU, a display, AND the optional glTF sample assets
+// Requires a supported GPU backend, a display, AND the optional glTF sample assets
 // (configure with -DDUCT_FETCH_TEST_ASSETS=ON and build duct_fetch_gltf_samples).
 // Skips gracefully if any are missing.
 //
@@ -196,6 +196,80 @@ auto FindSampleModel() -> std::filesystem::path {
         return {};
     }
     return modelPath;
+}
+
+[[nodiscard]] auto
+CreateRealModelGpuWindowTestContext(const duct::tests::rendering::GpuWindowTestContextDesc& desc)
+    -> duct::tests::rendering::GpuWindowSetupResult {
+#if defined(DUCT_D3D12_REAL_MODEL_E2E)
+    duct::tests::rendering::GpuWindowSetupResult result;
+
+    duct::platform::PlatformInitDesc platformDesc;
+    platformDesc.appName = desc.appName;
+    auto platformResult = duct::platform::Platform::Create(platformDesc);
+    if (platformResult.IsErr()) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
+        result.error = platformResult.GetError();
+        result.step = "Platform::Create";
+        result.message = platformResult.GetMessage();
+        return result;
+    }
+    result.context.platform.emplace(std::move(platformResult).Unwrap());
+
+    duct::platform::WindowDesc windowDesc;
+    windowDesc.title = desc.windowTitle;
+    windowDesc.width = desc.width;
+    windowDesc.height = desc.height;
+    windowDesc.resizable = desc.resizable;
+    auto windowResult = result.context.platform->CreateWindow(windowDesc);
+    if (windowResult.IsErr()) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
+        result.error = windowResult.GetError();
+        result.step = "Platform::CreateWindow";
+        result.message = windowResult.GetMessage();
+        return result;
+    }
+    result.context.window.emplace(std::move(windowResult).Unwrap());
+
+    duct::rhi::RHIConfig rhiConfig;
+    rhiConfig.preferredBackend = duct::rhi::Backend::D3D12;
+    rhiConfig.enableValidation = desc.enableValidation;
+    rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
+    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
+    if (deviceResult.IsErr()) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
+        result.error = deviceResult.GetError();
+        result.step = "CreateRHIDevice";
+        result.message = deviceResult.GetMessage();
+        return result;
+    }
+    result.context.device = std::move(deviceResult).Unwrap();
+
+    if (result.context.device->GetBackend() != duct::rhi::Backend::D3D12) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
+        result.error = duct::ErrorCode::InvalidData;
+        result.step = "CreateRHIDevice";
+        result.message = "RHI device backend is not D3D12";
+        return result;
+    }
+
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = result.context.device.get()});
+    if (runtimeResult.IsErr()) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
+        result.error = runtimeResult.GetError();
+        result.step = "GpuRuntime::Create";
+        result.message = runtimeResult.GetMessage();
+        return result;
+    }
+    result.context.gpuRuntime =
+        std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
+    result.status = duct::tests::rendering::GpuWindowSetupStatus::Ready;
+    result.step = "CreateRealModelGpuWindowTestContext";
+    return result;
+#else
+    return duct::tests::rendering::CreateGpuWindowTestContext(desc);
+#endif
 }
 
 auto ReadBinaryFileBytes(const std::filesystem::path& path)
@@ -2113,8 +2187,68 @@ auto RenderForwardRealModelGoldenFrames(
     for (int frame = 0; frame < 2; ++frame) {
         (void)platform.PollEvents();
 
+        auto runtimeFrameResult = BeginForwardGoldenRuntimeFrame();
+        if (runtimeFrameResult.IsErr()) {
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                runtimeFrameResult.GetError(),
+                "Forward golden BeginForwardGoldenRuntimeFrame failed: " +
+                    std::string(runtimeFrameResult.GetMessage()));
+        }
+        auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
+        bool runtimeFrameBegun = false;
+        auto abortRuntimeFrame = [&runtime, &runtimeFrame, &runtimeFrameBegun]() {
+            if (runtimeFrameBegun) {
+                (void)runtime->EndFrame(runtimeFrame.serial, false);
+                runtimeFrameBegun = false;
+            }
+            (void)runtimeFrame.lifecycle->Abort(
+                runtimeFrame.token, duct::render::RenderFrameAbortReason::ValidationFailed);
+            (void)runtimeFrame.lifecycle->RetireFrame(runtimeFrame.serial);
+            (void)runtimeFrame.lifecycle->MarkGpuFenceRetired(runtimeFrame.serial);
+        };
+
+        auto pipelineBegin = runtime->BeginFrame(runtimeFrame.snapshot, runtimeFrame.token);
+        if (pipelineBegin.IsErr()) {
+            abortRuntimeFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                pipelineBegin.GetError(),
+                "Forward golden RenderRuntimeInstance::BeginFrame failed: " +
+                    std::string(pipelineBegin.GetMessage()));
+        }
+        runtimeFrameBegun = true;
+
+        auto extract = runtime->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext);
+        if (extract.IsErr()) {
+            abortRuntimeFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                extract.GetError(), "Forward golden RenderRuntimeInstance::Extract failed: " +
+                                        std::string(extract.GetMessage()));
+        }
+
+        const auto visibleRenderableCount = CountForwardVisibleRenderableEntities(world);
+        if (visibleRenderableCount != expectedVisibleEntities) {
+            abortRuntimeFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Forward golden expected " + std::to_string(expectedVisibleEntities) +
+                    " visible renderable(s), got " + std::to_string(visibleRenderableCount));
+        }
+
         auto beginRhiFrame = device.BeginFrame();
         if (beginRhiFrame.IsErr()) {
+            abortRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2123,9 +2257,14 @@ auto RenderForwardRealModelGoldenFrames(
                                                std::string(beginRhiFrame.GetMessage()));
         }
 
+        auto abortRhiAndRuntimeFrame = [&device, &abortRuntimeFrame]() {
+            device.AbortFrame();
+            abortRuntimeFrame();
+        };
+
         auto frameResource = device.GetFrameResourceContext();
         if (frameResource.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2137,7 +2276,7 @@ auto RenderForwardRealModelGoldenFrames(
 
         auto commandListResult = device.BeginCommandList();
         if (commandListResult.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2149,7 +2288,7 @@ auto RenderForwardRealModelGoldenFrames(
 
         auto recordBegin = commandList->Begin();
         if (recordBegin.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2158,58 +2297,10 @@ auto RenderForwardRealModelGoldenFrames(
                                                std::string(recordBegin.GetMessage()));
         }
 
-        auto runtimeFrameResult = BeginForwardGoldenRuntimeFrame();
-        if (runtimeFrameResult.IsErr()) {
-            device.AbortFrame();
-            runtime->Shutdown();
-            auto shutdown = jobSystem.Shutdown();
-            (void)shutdown;
-            return duct::Result<void>::Err(
-                runtimeFrameResult.GetError(),
-                "Forward golden BeginForwardGoldenRuntimeFrame failed: " +
-                    std::string(runtimeFrameResult.GetMessage()));
-        }
-        auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
-
-        auto pipelineBegin = runtime->BeginFrame(runtimeFrame.snapshot, runtimeFrame.token);
-        if (pipelineBegin.IsErr()) {
-            device.AbortFrame();
-            runtime->Shutdown();
-            auto shutdown = jobSystem.Shutdown();
-            (void)shutdown;
-            return duct::Result<void>::Err(
-                pipelineBegin.GetError(),
-                "Forward golden RenderRuntimeInstance::BeginFrame failed: " +
-                    std::string(pipelineBegin.GetMessage()));
-        }
-
-        auto extract = runtime->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext);
-        if (extract.IsErr()) {
-            device.AbortFrame();
-            runtime->Shutdown();
-            auto shutdown = jobSystem.Shutdown();
-            (void)shutdown;
-            return duct::Result<void>::Err(
-                extract.GetError(), "Forward golden RenderRuntimeInstance::Extract failed: " +
-                                        std::string(extract.GetMessage()));
-        }
-
-        const auto visibleRenderableCount = CountForwardVisibleRenderableEntities(world);
-        if (visibleRenderableCount != expectedVisibleEntities) {
-            device.AbortFrame();
-            runtime->Shutdown();
-            auto shutdown = jobSystem.Shutdown();
-            (void)shutdown;
-            return duct::Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Forward golden expected " + std::to_string(expectedVisibleEntities) +
-                    " visible renderable(s), got " + std::to_string(visibleRenderableCount));
-        }
-
         duct::frame_graph::FrameGraph graph;
         auto graphBegin = BeginForwardGoldenFrameGraph(runtimeFrame);
         if (graphBegin.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2224,7 +2315,7 @@ auto RenderForwardRealModelGoldenFrames(
         auto buildGraph = runtime->BuildFrameGraph(runtimeFrame.snapshot, runtimeFrame.frameContext,
                                                    graphContext);
         if (buildGraph.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2236,7 +2327,7 @@ auto RenderForwardRealModelGoldenFrames(
 
         auto compile = graph.Compile();
         if (compile.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2246,7 +2337,7 @@ auto RenderForwardRealModelGoldenFrames(
         }
         auto plan = graph.GetCompilePlan();
         if (plan.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2256,7 +2347,7 @@ auto RenderForwardRealModelGoldenFrames(
         }
         auto planValidation = ValidateForwardGoldenCompilePlan(plan.Unwrap().get());
         if (planValidation.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2265,7 +2356,7 @@ auto RenderForwardRealModelGoldenFrames(
 
         auto execute = graph.Execute(device, *commandList);
         if (execute.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2276,7 +2367,7 @@ auto RenderForwardRealModelGoldenFrames(
 
         auto recordEnd = commandList->End();
         if (recordEnd.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
@@ -2287,12 +2378,13 @@ auto RenderForwardRealModelGoldenFrames(
 
         auto submitLifecycle = SubmitForwardGoldenRuntimeFrame(*runtime, runtimeFrame);
         if (submitLifecycle.IsErr()) {
-            device.AbortFrame();
+            abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return submitLifecycle;
         }
+        runtimeFrameBegun = false;
 
         auto submitRhi = device.SubmitAndPresent(*commandList);
         if (submitRhi.IsErr()) {
@@ -2874,10 +2966,19 @@ auto RunRealModelE2EIntegration() -> int {
     duct::log::SetLevel(duct::log::Level::Info);
 
     duct::tests::rendering::GpuWindowTestContextDesc gpuDesc;
+#if defined(DUCT_D3D12_REAL_MODEL_E2E)
+    gpuDesc.appName = "Duct Test - D3D12 Real Model E2E";
+    gpuDesc.probeAppName = "Duct Test - D3D12 Real Model E2E GPU Probe";
+    gpuDesc.windowTitle = "D3D12 Real Model E2E Test";
+    // D3D12 validation availability is covered by diagnostics gates; this target validates the
+    // production real-content Forward path on machines without DXGI debug components.
+    gpuDesc.enableValidation = false;
+#else
     gpuDesc.appName = "Duct Test - Real Model E2E";
     gpuDesc.probeAppName = "Duct Test - Real Model E2E GPU Probe";
     gpuDesc.windowTitle = "Real Model E2E Test";
-    auto gpuSetup = duct::tests::rendering::CreateGpuWindowTestContext(gpuDesc);
+#endif
+    auto gpuSetup = CreateRealModelGpuWindowTestContext(gpuDesc);
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
         std::printf("[SKIP] GPU window setup skipped.\n");
