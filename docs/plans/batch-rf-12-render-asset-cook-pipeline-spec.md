@@ -9,6 +9,8 @@
 
 把 RF-06/RF-07/RF-08 的 render asset contracts 接入长期 project cook/pack/runtime load pipeline。RF-12 结束后，rendering 不再依赖 dev-only manifest convenience 或 built-in resource shortcuts 来证明 real-content rendering；project assets must import, cook, pack/mount, load, upload, and render through explicit versioned records.
 
+Ordering contract: RF-06/RF-07/RF-08 deliver source schema finalization plus importer/in-tool migration. RF-12 delivers project-level pack manifest, bundle/chunk, runtime mount, and production cooked-load closure. Before RF-12, runtime cannot require cooked-only assets to prove the product path; after RF-12, runtime cannot keep legacy schema dual-read or dev manifest shortcuts as production behavior.
+
 ## 2. 非目标
 
 - 不实现完整 Content Browser UI；只补必要 project asset/cook foundation and minimal tool/editor hooks.
@@ -47,6 +49,7 @@ Hard invariants:
 - Failed cook cannot overwrite last known good runtime artifact.
 - Runtime loads cooked current schema only; migration happens in tool/cook.
 - Production environment/sky/IBL assets resolve through cooked `EnvironmentAsset` records in the pack/runtime manifest, not hardcoded `/engine` resource paths or `GpuEnvironmentCache` private built-ins.
+- Importer/in-tool migration outputs from RF-06/RF-07/RF-08 are not a substitute for RF-12 pack/runtime mount.
 
 ## 5. File targets
 
@@ -104,7 +107,7 @@ Identity-domain rules:
 2. Define render asset cook records and pack manifest schemas.
 3. Add deterministic cook cache key computation.
 4. Add interrupted run recovery and last-good protection.
-5. Integrate shader/material/mesh/environment cook from RF-06/RF-08/RF-07/current environment resources.
+5. Integrate shader/material/mesh/environment cook from RF-06/RF-08/RF-07/current environment resources, consuming their importer/in-tool migration contracts without reintroducing runtime legacy readers.
 6. Migrate current `GpuEnvironmentCache` / built-in environment proof path into cooked `EnvironmentAsset` + pack manifest records, with provider residency consumed by RF-14.
 7. Add runtime mount path that registers cooked assets directly without tool-only dependencies.
 8. Add explicit semantic-domain validation for `AssetId`, `ArtifactId`, source path and runtime/residency handles.
@@ -140,6 +143,7 @@ Cover:
 - cooked `EnvironmentAsset` appears in the pack manifest and loads without hardcoded `/engine` resource shortcuts.
 - runtime mounts cooked manifest without tool dependencies.
 - render asset round-trip through cook -> load -> upload -> render.
+- old schema rejected by production runtime unless a tool/cook migration has produced current cooked records.
 
 Required targets:
 
@@ -188,6 +192,7 @@ git diff --check
 - Asset identity and artifact identity remain separate.
 - Source path and runtime/residency handle semantic domains are locked by tests; neither may act as persistent identity.
 - Environment/sky/IBL production path uses cooked `EnvironmentAsset` plus pack manifest records and no longer relies on hardcoded resources/engine paths or `GpuEnvironmentCache` private built-ins as proof.
+- The RF-06/RF-07/RF-08 migration story is closed through importer/tool/cook, not runtime dual-read compatibility.
 - Docs no longer imply dev manifests are final shipping path.
 - GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.
 

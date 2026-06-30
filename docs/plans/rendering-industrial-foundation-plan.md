@@ -763,6 +763,8 @@ render plugin 可提供：
 
 Batch 顺序允许在局部验证后并行，但 RF-00 到 RF-05 是强依赖链，不能跳过。RF-05 不得在 RF-04 的 `RenderItemBatch` contract 落地前基于旧 `DrawCommand` 搭建新 Forward pipeline。
 
+RF-17/RF-18/RF-19 的正文在 §25-§27，独立 spec 仍是执行时的细节合同；如果宏计划和独立 spec 出现 target roster 或验收命令不一致，以本节 §7.0 target 名册和独立 spec 的更严格门禁为准，并先修文档再执行。
+
 ### 7.0 Required test target 名册
 
 下表是 RF specs 的权威 required target 名册。任一 spec 需要改名、拆分或新增 target 时，必须先更新本表，再同步该 spec 的 build / `ctest -N` / `ctest --no-tests=error` 命令。不得在 batch spec 中临时发明另一套 target 名。
@@ -776,18 +778,18 @@ Batch 顺序允许在局部验证后并行，但 RF-00 到 RF-05 是强依赖链
 | RF-05 | `duct_test_forward_pipeline`, `duct_test_render_runtime`, `duct_test_scene_renderer`, `duct_test_postprocess` | `duct_test_gpu_real_model_e2e`, `duct_test_forward_real_model_golden` |
 | RF-06 | `duct_test_material`, `duct_test_resource`, `duct_test_shader` | `duct_test_gpu_real_model_e2e`, `duct_test_material_golden` |
 | RF-07 | `duct_test_mesh`, `duct_test_geometry`, `duct_test_gpu_upload` | `duct_test_gpu_real_model_e2e`, `duct_test_geometry_golden` |
-| RF-08 | `duct_test_shader`, `duct_test_pipeline_cache`, `duct_test_rhi` | `duct_test_shader`, `duct_test_forward_pipeline`, `duct_test_d3d12_forward_pipeline` |
+| RF-08 | `duct_test_shader`, `duct_test_pipeline_cache`, `duct_test_rhi`, `duct_test_d3d12_forward_shader_contract` | `duct_test_shader`, `duct_test_forward_pipeline` |
 | RF-09 | `duct_test_frame_graph`, `duct_test_rhi` | `duct_test_frame_graph`, `duct_test_forward_pipeline` |
 | RF-10 | `duct_test_gpu_upload`, `duct_test_descriptor`, `duct_test_gpu_memory`, `duct_test_rhi` | `duct_test_gpu_upload`, `duct_test_texture_upload`, `duct_test_d3d12_clear`, `duct_test_gpu_real_model_e2e` |
-| RF-11 | `duct_test_rhi`, `duct_test_d3d12`, `duct_test_shader` | `duct_test_d3d12_resource_draw`, `duct_test_d3d12_forward_pipeline`, `duct_test_d3d12_real_model_e2e`, `duct_test_d3d12_frame_graph_barriers`, `duct_test_d3d12_ray_tracing_unsupported_or_smoke` |
+| RF-11 | `duct_test_rhi`, `duct_test_shader`, `duct_test_d3d12_forward_shader_contract` | `duct_test_forward_transparency`, `duct_test_d3d12_resource_draw`, `duct_test_d3d12_forward_pipeline`, `duct_test_d3d12_real_model_e2e`, `duct_test_d3d12_frame_graph_barriers`, `duct_test_d3d12_ray_tracing_unsupported_or_smoke` |
 | RF-12 | `duct_test_asset_identity`, `duct_test_cook_pack`, `duct_test_render_asset_cook`, `duct_test_pack_manifest_rejection` | `duct_test_gpu_real_model_e2e`, `duct_test_render_asset_pack_runtime` |
-| RF-13 | `duct_test_postprocess`, `duct_test_post_chain`, `duct_test_taa`, `duct_test_frame_graph` | `duct_test_postprocess_golden`, `duct_test_tonemap`, `duct_test_bloom`, `duct_test_taa` |
+| RF-13 | `duct_test_postprocess`, `duct_test_post_chain`, `duct_test_taa`, `duct_test_frame_graph`, `duct_test_msaa_resolve` | `duct_test_postprocess_golden`, `duct_test_tonemap`, `duct_test_bloom`, `duct_test_taa`, `duct_test_hdr_output` |
 | RF-14 | `duct_test_lighting`, `duct_test_shadow`, `duct_test_gi`, `duct_test_sky`, `duct_test_scene_renderer` | `duct_test_gpu_real_model_e2e`, `duct_test_lighting_golden`, `duct_test_shadow_golden`, `duct_test_sky_golden`, `duct_test_forward_pipeline` |
 | RF-15 | `duct_test_gpu_driven`, `duct_test_visibility`, `duct_test_geometry` | `duct_test_gpu_driven`, `duct_test_indirect`, `duct_test_hzb`, `duct_test_gpu_driven_real_model_e2e` |
 | RF-16 | `duct_test_meshlet`, `duct_test_geometry`, `duct_test_cook` | `duct_test_meshlet`, `duct_test_mesh_shader` |
 | RF-17 | `duct_test_plugin`, `duct_test_render_registry`, `duct_test_extension`, `duct_test_render_plugins` | - |
-| RF-18 | `duct_test_editor`, `duct_test_render_debug`, `duct_test_profiling`, `duct_test_golden` | - |
-| RF-19 | gate audit uses this full roster plus benchmark targets | GPU/golden/backend gates use this full roster |
+| RF-18 | `duct_test_editor`, `duct_test_render_debug`, `duct_test_profiling`, `duct_test_golden`, `duct_test_render_thread_snapshot`, `duct_test_shader_hot_reload` | - |
+| RF-19 | gate audit uses this full roster plus `duct_test_render_residency_pressure` and benchmark targets | GPU/golden/backend gates use this full roster |
 
 ### 7.1 通用验证规则
 
@@ -795,18 +797,27 @@ Batch 顺序允许在局部验证后并行，但 RF-00 到 RF-05 是强依赖链
 
 如果后文某个 batch 的宏计划片段只列出执行命令而没有重复 `ctest -N` 注册证明，仍以本节和对应 executable spec 为准；执行者必须补齐注册证明后才能把 gate 视为通过。
 
-1. 所有 required test gate 必须用独立、锚定的 target regex，例如 `-R "^duct_test_forward_pipeline$"`。禁止把 required future target 和 existing broad group 写成一个 `a|b|c` alternation 后直接当验收；这会让已有测试命中后掩盖新增 target 未注册。
-2. 每个 required target 必须先用独立的 `ctest -N -R "^target$"` 证明该 target 已注册，再用独立的 `ctest ... --no-tests=error -R "^target$"` 执行。匹配 0 个测试不能算通过。
+1. 所有 required test gate 必须用独立、锚定、target-scoped 的 regex。禁止把 required
+   future target 和 existing broad group 写成一个 `a|b|c` alternation 后直接当验收；这会让
+   已有测试命中后掩盖新增 target 未注册。
+2. 每个 required target 必须先用独立的 `ctest -N` 证明该 target 已注册，再用独立的
+   `ctest ... --no-tests=error` 执行。匹配 0 个测试不能算通过。regex 必须匹配实际注册方式：
+   - `duct_add_gtest` / GTest discovered tests use `-R "^target::"` because CTest names are
+     `target::Suite.Case`.
+   - `duct_add_runtime_test` / one-test executables use `-R "^target$"`.
+   - CMake aggregate-only targets are verified with `cmake --build --target target`; do not use
+     aggregate target names as CTest regex.
 3. GPU gate 必须使用 GPU build tree：
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^<exact-gpu-test>$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^<target-scoped-regex>"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^<target-scoped-regex>"
 ```
 
 4. Real-content / DamagedHelmet gate 不能只用 `DamagedHelmet` 作为 regex。当前 repo 的真实测试目标是 `duct_test_gpu_real_model_e2e`，后续新增 golden test 必须有明确 target 名，例如 `duct_test_forward_real_model_golden`、`duct_test_d3d12_forward_pipeline`、`duct_test_d3d12_real_model_e2e`。
-5. 所有由 `debug-gpu` preset 验收的测试 target 必须在 CMake 注册时带 `gpu` label（并按 backend/窗口需求补 `vulkan`、`d3d12`、`window` 等标签）。当前 `debug-gpu` preset 按 label `gpu` 过滤；缺少该 label 时，`-R "^target$"` 会和 preset 过滤取交集后变成 0 个测试，不能算 target 已注册。
+5. 所有由 `debug-gpu` preset 验收的测试 target 必须在 CMake 注册时带 `gpu` label（并按 backend/窗口需求补 `vulkan`、`d3d12`、`window` 等标签）。当前 `debug-gpu` preset 按 label `gpu` 过滤；缺少该 label 时，target-scoped regex 会和 preset 过滤取交集后变成 0 个测试，不能算 target 已注册。
 6. Real-content required gate 必须先准备样本资产：configure GPU preset 时打开 `DUCT_FETCH_TEST_ASSETS=ON` 或提供等价 fetch step，构建 `duct_fetch_gltf_samples`，再运行 required-mode/non-skipping test。资产缺失导致 clean skip 不能算通过。
 7. 新增 architecture-visible CMake target 必须同步 architecture front-matter，运行 `archmap check`、`archmap generate`、`archmap check --generated`、`pytest tools/archmap/tests`。
 8. 新增 module/layer 必须更新 `tools/check_include_boundaries.py`，让 include boundary 由工具执行，而不是只靠计划文字。
@@ -844,7 +855,7 @@ pytest tools/archmap/tests
 - `docs/architecture/02-systems/06c-cook-pack-pipeline.md`
 - `docs/architecture/05-infrastructure/12-application.md`
 - `docs/architecture/05-infrastructure/28-testing.md`
-- `docs/plans/rendering-technique-seams-architecture-plan.md`（标记为被本计划吸收，不再作为 active execution plan）
+- `docs/plans/rendering-technique-seams-architecture-plan.md`（标记为被本计划吸收，不再作为 active execution plan；RF-11/RF-19 清理时移入 archive）
 - `docs/engineering/project-coding-overrides.md`（仅当需要补 Duct-specific 渲染约束）
 
 ### 任务
@@ -862,12 +873,14 @@ pytest tools/archmap/tests
 11. 更新 architecture docs 中和上述结论冲突的旧描述。
 12. 如果修改 architecture front-matter 或生成目标，按 archmap 流程 regenerate。
 13. 将 `docs/plans/rendering-technique-seams-architecture-plan.md` 的状态收口为 superseded/absorbed，并指向本计划；不允许它继续作为 active plan 保留 renderer 层 `IRenderPath` 执行接口命名。
+14. RF-11 Phase 11 或 RF-19 收尾时执行 stale plan cleanup：在移除 active 引用后，把 `docs/plans/rendering-technique-seams-architecture-plan.md` 和 `docs/plans/rendering-foundation-pre-rf11-hardening-plan.md` 移入 `docs/archive/rendering-infrastructure/`。归档后 active docs 不得继续引用 archive 路径；需要的事实必须并入当前 plan/spec。
 
 ### 接受标准
 
 - 文档中没有把 `IRenderPath` 同时用作 app 和 renderer 两层主接口。
 - 所有 active rendering plan 互相不冲突。
 - `rendering-technique-seams-architecture-plan.md` 已明确标注 superseded/absorbed 或被归档；active plan 中不再保留 renderer 层 `IRenderPath` 执行入口。
+- `rendering-foundation-pre-rf11-hardening-plan.md` 不再被当作 active RF-11 前置路线；RF-11/RF-19 收尾必须清理到 archive 或记录仍未满足的阻塞条件。
 - 旧路径处理策略明确写入计划。
 - D3D12 parity 被列为硬目标，不是 optional future note。
 
@@ -1614,11 +1627,11 @@ git diff --check
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_shader$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_pipeline_cache$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_rhi$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_d3d12_forward_shader_contract::"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_shader$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_forward_pipeline$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_forward_pipeline$"
 git diff --check
 ```
 
@@ -1750,7 +1763,7 @@ RF 最终完成态不允许保留旧式 raw allocation 或手写 heap/suballocat
    - fallback to graphics queue must be explicit diagnostic
 8. Resource residency：
    - budget query
-   - eviction policy placeholder
+   - eviction policy contract
    - streaming priority
    - streamable mip range
    - per-texture residency state
@@ -1779,6 +1792,7 @@ RF 最终完成态不允许保留旧式 raw allocation 或手写 heap/suballocat
     - device-lost invalidation
     - metrics snapshot
     - budget/eviction diagnostic
+    - deterministic OOM / budget-pressure behavior to be proven by RF-19 if RF-10 cannot run a real pressure gate locally
 15. 从 `duct_scene_renderer` CMake target 移除 migrated GPU cache sources；scene_renderer 只保留 extraction/render item/visibility/scene data，不保留 GPU residency container。
 
 ### 接受标准
@@ -1837,13 +1851,21 @@ git diff --check
 
 ### 任务
 
-1. D3D12 resource creation parity：
+1. Test namespace cleanup：
+   - rename current CPU `duct_test_d3d12_forward_pipeline` shader-package contract target to
+     `duct_test_d3d12_forward_shader_contract`
+   - reserve `duct_test_d3d12_forward_pipeline` for the RF-11 GPU forward parity target
+   - keep all D3D12 coverage discoverable through the `d3d12` label
+2. D3D12 feature profile upgrade from clear-present-only to real resource/draw capabilities after
+   the implementation is present and tested.
+3. D3D12 resource creation parity through the RF-10 D3D12MA-backed allocator boundary：
    - buffers
    - 2D textures
    - depth textures
    - cube textures
    - mip textures
-2. D3D12 command list parity：
+   - public backing/placed resource APIs
+4. D3D12 command list parity：
    - Begin/End
    - render pass equivalent
    - SetPipeline
@@ -1854,26 +1876,40 @@ git diff --check
    - Draw/DrawIndexed
    - CopyBuffer/CopyTexture
    - Readback
-3. Descriptor heap/table implementation。
-4. Pipeline state object creation from shared shader reflection。
-5. DXIL shader package integration。
-6. FrameGraph state mapping to D3D12 resource barriers。
-7. Swapchain/output parity。
-8. D3D12 ray tracing seam：
+5. Descriptor heap/table implementation with fence-safe descriptor retirement and reflected
+   `SetBindGroup(groupIndex)` -> D3D12 root-parameter mapping.
+6. Pipeline state object creation from shared shader reflection。
+7. DXIL shader package integration for scene forward, skybox, and tonemap; tonemap shader inputs
+   must become backend-neutral and must not rely on `ShaderModuleDesc` SPIR-V defaults.
+8. FrameGraph state mapping to D3D12 texture, buffer, and acceleration-structure resource barriers。
+9. Swapchain/output parity。
+10. RF-11b backend-neutral transparency debt backfill, Vulkan/default first：
+   - `ForwardRenderPipeline` transparent placeholder becomes a real backend-neutral transparent pass
+   - opaque / alpha-test / transparent queue separation
+   - alpha-test keeps depth write; transparent reads depth and disables depth write by default
+   - transparent sort key includes depth policy and deterministic stable tie-breaker
+   - blend/depth state is expressed through backend-neutral RHI state and exercised on Vulkan and D3D12
+   - this work must land independently before D3D12 Forward integration, so D3D12 is aligning to an already-green Forward contract
+   - WBOIT/depth peeling may remain a future technique seam, but sorted alpha blend path must be real
+11. D3D12 ray tracing seam：
    - DXR capability query
    - acceleration-structure resource type
    - BLAS/TLAS build/update API shape
+   - acceleration-structure build/read/scratch barrier contract
    - SBT/RT PSO descriptor shape
    - if not implemented in this batch, setup-time unsupported diagnostic and tests
-9. Validation：
+12. Validation：
    - unsupported feature fails at setup
    - supported path renders same golden scene
-10. Golden tests:
+13. Golden tests:
    - clear
    - textured quad
+   - transparent overlap/sort/blend path via `duct_test_forward_transparency`
    - real-content forward through planned `duct_test_d3d12_forward_pipeline`
    - viewport output if applicable
-11. 新增明确 test targets：
+   - deterministic artifacts and per-backend thresholds; smoke-only rendering is not RF-11 parity
+14. 新增明确 test targets：
+    - `duct_test_forward_transparency`
     - `duct_test_d3d12_resource_draw`
     - `duct_test_d3d12_forward_pipeline`
     - `duct_test_d3d12_real_model_e2e`
@@ -1885,35 +1921,59 @@ git diff --check
 - D3D12 能跑同一 `ForwardRenderPipeline`。
 - D3D12 不要求 application/scene_renderer 特判。
 - D3D12 missing feature gate 是 setup-time error。
-- Vulkan/D3D12 golden 差异在阈值内。
+- RF-11 closes the existing Forward transparency gap; RF-19 must not rely on archived RF-05 text for transparent rendering proof.
+- Transparency backfill is not a D3D12-specific implementation shortcut: Vulkan/default path must pass before D3D12 Forward parity consumes it.
+- D3D12 feature profile 已从 clear-present-only 升级为真实资源/绘制能力报告，缺少必需能力时 setup-time failure。
+- D3D12 production resource allocation 通过 RF-10 D3D12MA-backed allocator boundary；公开 backing/placed resource API 不能继续 broad unsupported。
+- Scene forward、skybox、tonemap 都使用 backend-correct shader package；D3D12 路径不能依赖 SPIR-V 默认格式。
+- FrameGraph D3D12 barrier execution 覆盖 texture、buffer、AS declaration contract；AS declaration 不能静默降级成 `Common`。
+- Vulkan/D3D12 golden 差异在已提交的 per-backend 阈值内。
+- `duct_test_d3d12_forward_pipeline` 是 GPU forward parity target；旧 CPU shader-package contract 已改名为 `duct_test_d3d12_forward_shader_contract`。
 - 验收必须命中新增 D3D12 forward/resource/golden target；只跑现有 clear-present 不算通过。
+- 手动截图或 smoke-only forward path 不算 RF-11 parity。
 - DXR/RT capability 不能缺字段；unsupported path 必须是 setup-time diagnostic，而不是未来再改 RHI public contract。
 
 ### 验证
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_rhi$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_d3d12$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_shader$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_rhi
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -L d3d12
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_shader::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_d3d12_forward_shader_contract::"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_resource_draw$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_forward_pipeline$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_real_model_e2e$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_forward_transparency::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_resource_draw::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_forward_pipeline::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_real_model_e2e::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_frame_graph_barriers::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_d3d12_ray_tracing_unsupported_or_smoke::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_forward_transparency::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_resource_draw::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_forward_pipeline::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_real_model_e2e::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_frame_graph_barriers::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_d3d12_ray_tracing_unsupported_or_smoke::"
 git diff --check
 ```
 
 ### 停止条件
 
 - 如果需要在 upper renderer 中写 `if backend == D3D12` 才能跑，必须回到 RHI/FrameGraph/Shader contract。
+- 如果 RF-11 仍依赖 `ctest -R "^duct_test_d3d12$"`、clear-present target、或 broad prefix 证明 parity，必须先修测试注册。
+- 如果 transparent pass 仍是 RF-05 placeholder，必须在 RF-11 先补真实 sorted alpha blend path，再声明 Forward/D3D12 parity。
+- 如果 tonemap/skybox/scene shader 仍在 D3D12 路径依赖 SPIR-V 默认格式，必须先修 shader bytecode contract。
+- 如果 AS declarations 仍没有 public RHI/backend barrier contract，必须先修 FrameGraph/RHI contract。
 
 ## 20. Batch RF-12 — Render Asset Cook Pipeline
 
 ### 目标
 
 让 shader/material/mesh/texture/environment 进入 project-level cook/pack pipeline，runtime 消费 pack manifest + bundle/chunk 中的 cooked render assets。该 batch 禁止创建 rendering 私有资产身份系统。
+
+RF-06/RF-07/RF-08 负责的是 importer / in-tool migration 和 source schema finalization；RF-12 才负责 project-level pack manifest、bundle/chunk、runtime mount/load 闭环。RF-12 之前 runtime 不能依赖 cooked-only 资产来证明产品路径，RF-06 到 RF-08 也不能因为 RF-12 尚未存在就在 runtime 保留旧 schema 双读。
 
 ### 文件范围
 
@@ -2069,12 +2129,19 @@ git diff --check
    - reset rules
 8. Motion vector frame resource：
    - current/previous transform source
-   - skinned placeholder
-9. History resource lifecycle：
+   - static/rigid render item motion is closed in RF-13
+   - skinned motion vectors are explicit dependency on animation/GPU skinning execution; RF-13 must not claim skinned TAA closure unless that execution path is delivered and tested
+9. MSAA resolve:
+   - if `RenderSetupDesc` / output sample count accepts `sampleCount > 1`, RF-13 must provide backend-neutral color/depth resolve contract and at least one real resolve gate
+   - if resolve is not implemented, setup must reject MSAA with visible diagnostic; it cannot allocate multisampled resources and silently present unresolved output
+10. HDR output policy:
+   - post chain owns scene-linear HDR color through tonemap/color grading
+   - swapchain/display HDR (`scRGB`/HDR10 metadata) is explicit capability negotiation; hardware-unavailable CI may use an offscreen contract test, but RF-19 must not market HDR display as complete without a real display/output gate
+11. History resource lifecycle：
    - resize reset
    - camera cut reset
    - pipeline change reset
-10. Debug views：
+12. Debug views：
    - HDR color
    - depth
    - velocity
@@ -2087,6 +2154,8 @@ git diff --check
 - Tonemap/Bloom/TAA 走统一 PostChain。
 - history reset 有显式规则。
 - viewport resize 不使用旧 history。
+- RF-13 closure covers static/rigid motion vectors; skinned motion vectors remain a named dependency unless GPU skinning + previous/current pose execution is added and verified.
+- MSAA and HDR are not allowed to remain ambiguous placeholders: either real resolve/output gates pass, or setup rejects unsupported modes with diagnostics.
 
 ### 验证
 
@@ -2096,12 +2165,14 @@ git diff --check
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_post_chain$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_taa$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_frame_graph$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_msaa_resolve::"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_postprocess_golden$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_tonemap$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_bloom$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_taa$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_hdr_output::"
 git diff --check
 ```
 
@@ -2471,6 +2542,15 @@ git diff --check
    - fixed camera/exposure/weather/environment inputs
    - deterministic particle/procedural/GPU-driven inputs
    - explicit tolerance per backend
+11. Render-thread execution gate：
+    - construct immutable `RenderFrameSnapshot` on the main/product side
+    - hand snapshot to a worker/render thread that records at least one real FrameGraph/command-list path
+    - prove main-side scene/editor mutation after handoff cannot affect the recorded frame
+    - define back-pressure/failure propagation for aborted, device-lost, and resize/recreate frames
+12. Shader hot reload transaction:
+    - hot reload is RF-18 tooling, not RF-08 pipeline-cache foundation
+    - compile/reflection/package update must be transactional; failed reload keeps the old working package and emits diagnostics
+    - runtime never silently swaps to fallback shaders
 
 ### 接受标准
 
@@ -2481,6 +2561,8 @@ git diff --check
 - GPU device fault artifacts are emitted in a structured format。
 - Golden/profile tests have deterministic input profile, not only deterministic camera/exposure。
 - labs remain deletable leaves。
+- render thread is no longer contract-only: `duct_test_render_thread_snapshot` proves immutable handoff and worker-side command recording.
+- shader hot reload has an explicit transaction contract or is reported unsupported; it cannot stay an unnamed placeholder in RF-19.
 
 ### 验证
 
@@ -2490,6 +2572,8 @@ git diff --check
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_debug$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_profiling$"
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_golden$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_thread_snapshot::"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_shader_hot_reload::"
 python tools/check_include_boundaries.py
 git diff --check
 ```
@@ -2562,6 +2646,15 @@ git diff --check
    - D3D12 DRED/device-removed dump if available
    - Vulkan device fault dump if available
    - vendor crash dump if enabled
+9. Runtime residency pressure gate：
+   - deterministic budget-pressure/OOM scenario
+   - expected eviction/refusal behavior
+   - visible diagnostics and no silent fallback to leaked resident resources
+10. Explicit capability status report generated from gates, not prose:
+    - ray tracing is `contract-ready / unsupported-or-smoke` unless a separate RT batch adds real ray dispatch/output gates
+    - HDR display output is complete only if a real scRGB/HDR10 output gate exists; otherwise only HDR color pipeline is complete
+    - MSAA is complete only if `duct_test_msaa_resolve` and relevant backend GPU resolve gates pass
+    - shader hot reload is complete only if RF-18 transaction tests pass
 
 ### 接受标准
 
@@ -2571,18 +2664,19 @@ git diff --check
 - Linux portability 不被 Windows-only rendering changes 破坏。
 - GPU crash/fault artifacts are uploaded on device-lost/device-removed failures.
 - Golden/perf tests declare deterministic render input profile beyond camera/exposure.
+- RF-19 cannot label the rendering foundation mature while residency pressure, target roster registration, or capability-status gates are still prose-only.
 
 ### 验证
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-# First run exact `ctest -N -R "^target$"` registration audit for the full §7.0 CPU/non-GPU target roster.
+# First run §7.1 registration-style `ctest -N` audits for the full §7.0 CPU/non-GPU target roster.
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
-# Then run exact `ctest -N -R "^target$"` registration audit for the full §7.0 GPU/real-content target roster.
+# Then run §7.1 registration-style `ctest -N` audits for the full §7.0 GPU/real-content target roster.
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error
 .\tools\run_wsl_linux_verification.ps1 -Compiler both
 python tools/check_include_boundaries.py
@@ -2596,6 +2690,22 @@ git diff --check
 ### 停止条件
 
 - 如果某 GPU test 只能人工判断，必须补截图/diagnostic artifact。
+- 如果 ray tracing 只有 AS/RT seam 和 unsupported smoke，RF-19 release notes 必须写成 contract-ready, not rendering-capable。
+
+## 27.1 RF-19 explicit capability status
+
+| Capability | RF owner | RF-19 status rule |
+|---|---|---|
+| Transparent rendering | RF-11 backfill | RF-05 left only a placeholder; RF-11 must ship sorted alpha blend pass and `duct_test_forward_transparency`. WBOIT/depth peeling may remain future seam but not the only transparent story. |
+| Render thread / command recording | RF-18 | Must pass `duct_test_render_thread_snapshot`; otherwise render-thread contract is declared but not closed. |
+| Skinned motion vectors for TAA | RF-13 plus animation/GPU skinning owner | RF-13 may claim static/rigid motion only unless GPU skinning previous/current pose execution is delivered and tested. |
+| Cook/pack runtime closure | RF-12 | RF-06/RF-07/RF-08 importer migrations do not substitute for pack/runtime mount. |
+| Ray tracing | RF-08/RF-10/RF-11 contracts, future RT execution batch | RF-19 means contract-ready with unsupported/smoke diagnostics, not ray-traced output, unless a new RT batch adds real dispatch/golden gates. |
+| MSAA resolve | RF-13 | Supported only if resolve contract and `duct_test_msaa_resolve` pass; otherwise setup rejects MSAA visibly. |
+| HDR display output | RF-13/RF-19 | HDR scene color may be complete without HDR display; scRGB/HDR10 output needs explicit display/swapchain gate or must be reported incomplete. |
+| Shader hot reload | RF-18 | Requires transactional reload test; failed reload keeps old package and emits diagnostics. |
+| Residency eviction / OOM | RF-10/RF-19 | RF-10 contract is insufficient alone; RF-19 needs `duct_test_render_residency_pressure` or must mark runtime eviction policy unclosed. |
+| Stale plan cleanup | RF-11 Phase 11 / RF-19 | `rendering-technique-seams-architecture-plan.md` and `rendering-foundation-pre-rf11-hardening-plan.md` leave `docs/plans/` after active references are removed. |
 
 ## 28. 推荐执行路线
 
