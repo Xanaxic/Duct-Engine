@@ -265,10 +265,10 @@ L0 平台
 
 - `engine/` 自写代码：**95,459 LOC**，**617** 个 `.h/.cpp` 文件。
 - 仓库 runtime/editor/tool/labs/tests 源码合计：**187,685 LOC**，**1,000** 个 `.h/.cpp` 文件。
-- `engine/` 静态库 target：**38** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`，E7 新增 `duct_ui_runtime`、`duct_dgui`，RF-05~RF-10 新增 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已移除）。
+- `engine/` 静态库 target：**38** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`，E7 新增 `duct_ui_runtime`、`duct_dgui`，RF-05~RF-11 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **2** 个 opt-in lab（`ui_lab`、`rendering_lab`，需 `DUCT_BUILD_LABS=ON`）。
-- 测试源码文件：**294** 个。
+- 测试源码文件：**299** 个。
 - 快照日期：2026-07-01（RF-11 D3D12 resource/draw + Forward product parity；per-module LOC 经磁盘重新枚举校准）。
 
 ### 怎么自己复核这份报告（PowerShell）
