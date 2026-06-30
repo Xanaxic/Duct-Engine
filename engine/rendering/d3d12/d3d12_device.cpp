@@ -2215,15 +2215,29 @@ void D3D12Device::DestroySampler(SamplerHandle handle) noexcept {
 
 auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
+    if (!impl_ || !impl_->device_) {
+        return Result<BindGroupLayoutHandle>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 CreateBindGroupLayout requires an initialized device");
+    }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<BindGroupLayoutHandle>::Err(validation.GetError(),
                                                   std::string(validation.GetMessage()));
     }
-    return Result<BindGroupLayoutHandle>::Err(
-        ErrorCode::InvalidData,
-        "D3D12 CreateBindGroupLayout is intentionally unsupported until RF-11 descriptor "
-        "integration; backend-private bind group layout registry is initialized");
+
+    const BindGroupLayoutHandle handle =
+        impl_->registries_.bindGroupLayouts.Allocate(desc.debugName);
+    auto recordResult = impl_->registries_.bindGroupLayouts.Lookup(handle, "CreateBindGroupLayout");
+    if (recordResult.IsErr()) {
+        impl_->registries_.bindGroupLayouts.Destroy(handle);
+        return Result<BindGroupLayoutHandle>::Err(recordResult.GetError(),
+                                                  std::string(recordResult.GetMessage()));
+    }
+
+    D3D12BindGroupLayoutRecord& record = recordResult.Unwrap().get();
+    record.bindings.assign(desc.bindings.begin(), desc.bindings.end());
+    return Result<BindGroupLayoutHandle>::Ok(handle);
 }
 
 void D3D12Device::DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept {

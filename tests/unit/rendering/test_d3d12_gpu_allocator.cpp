@@ -3,10 +3,14 @@
 
 #include <gtest/gtest.h>
 
+#include <span>
 #include <string>
 
 using duct::rhi::BufferDesc;
 using duct::rhi::BufferUsage;
+using duct::rhi::BindGroupLayoutDesc;
+using duct::rhi::BindGroupLayoutEntry;
+using duct::rhi::BindingType;
 using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
@@ -14,6 +18,7 @@ using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
 using duct::rhi::RhiBackingBlockDesc;
 using duct::rhi::RhiPlacedResourceKind;
+using duct::rhi::ShaderStageMask;
 using duct::rhi::d3d12::BuildD3D12GpuAllocationPolicy;
 using duct::rhi::d3d12::D3D12Device;
 using duct::rhi::d3d12::D3D12GpuAllocationDomain;
@@ -144,5 +149,27 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPublicResourceCreation) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("initialized"), std::string::npos);
+    EXPECT_NE(std::string(result.GetMessage()).find("requires an initialized device"),
+              std::string::npos);
+}
+
+TEST(D3D12Device, DefaultConstructedDeviceRejectsCreateBindGroupLayout) {
+    D3D12Device device;
+    const BindGroupLayoutEntry entry{
+        .binding = 0,
+        .type = BindingType::UniformBuffer,
+        .stages = ShaderStageMask::Vertex,
+        .count = 1,
+    };
+    const BindGroupLayoutDesc desc{
+        .bindings = std::span<const BindGroupLayoutEntry>(&entry, 1),
+        .debugName = "uninitialized d3d12 layout",
+    };
+
+    auto result = device.CreateBindGroupLayout(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("requires an initialized device"),
+              std::string::npos);
 }

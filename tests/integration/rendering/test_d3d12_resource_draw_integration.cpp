@@ -306,6 +306,99 @@ TEST(D3D12ResourceDrawIntegration, InvalidResourceDescriptionsFailExplicitly) {
     EXPECT_NE(multisample.GetMessage().find("samples must be 1"), std::string_view::npos);
 }
 
+TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationStoresAndInvalidatesHandle) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 2> entries{{
+        {
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Vertex,
+            .count = 1,
+        },
+        {
+            .binding = 1,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .stages = duct::rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        },
+    }};
+    const duct::rhi::BindGroupLayoutDesc layoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "phase6a d3d12 layout",
+    };
+    auto layout = device.CreateBindGroupLayout(layoutDesc);
+    ASSERT_TRUE(layout.IsOk()) << layout.GetMessage();
+    const duct::rhi::BindGroupLayoutHandle layoutHandle = layout.Unwrap();
+    EXPECT_TRUE(layoutHandle.IsValid());
+
+    auto allocationGate = device.AllocateBindGroup(layoutHandle);
+    ASSERT_TRUE(allocationGate.IsErr());
+    EXPECT_EQ(allocationGate.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(allocationGate.GetMessage().find("unsupported"), std::string_view::npos);
+
+    device.DestroyBindGroupLayout(layoutHandle);
+    auto staleLookup = device.AllocateBindGroup(layoutHandle);
+    ASSERT_TRUE(staleLookup.IsErr());
+    EXPECT_EQ(staleLookup.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(staleLookup.GetMessage().find("stale or destroyed BindGroupLayout handle"),
+              std::string_view::npos);
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationRejectsInvalidLayouts) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 2> duplicateEntries{{
+        {
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Vertex,
+            .count = 1,
+        },
+        {
+            .binding = 0,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .stages = duct::rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        },
+    }};
+    auto duplicate = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(duplicateEntries),
+        .debugName = "phase6a duplicate layout",
+    });
+    ASSERT_TRUE(duplicate.IsErr());
+    EXPECT_EQ(duplicate.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(duplicate.GetMessage().find("duplicate binding"), std::string_view::npos);
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 1> invalidTypeEntries{{
+        {
+            .binding = 0,
+            .type = static_cast<duct::rhi::BindingType>(255),
+            .stages = duct::rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        },
+    }};
+    auto invalidType = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(invalidTypeEntries),
+        .debugName = "phase6a invalid binding type layout",
+    });
+    ASSERT_TRUE(invalidType.IsErr());
+    EXPECT_EQ(invalidType.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(invalidType.GetMessage().find("unsupported binding type"), std::string_view::npos);
+}
+
 TEST(D3D12ResourceDrawIntegration, DeviceShutdownReleasesUndestroyedResourceRecords) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {

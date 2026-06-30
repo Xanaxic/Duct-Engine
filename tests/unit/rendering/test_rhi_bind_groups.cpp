@@ -50,7 +50,7 @@ TEST(RhibindGroups, LayoutEntryRejectsZeroCount) {
     EXPECT_TRUE(result.IsErr());
 }
 
-TEST(RhibindGroups, LayoutEntryRejectsDescriptorArraysInV0) {
+TEST(RhibindGroups, LayoutEntryRejectsDescriptorArraysWithoutArrayContract) {
     const duct::rhi::BindGroupLayoutEntry entry{
         .binding = 0,
         .type = duct::rhi::BindingType::UniformBuffer,
@@ -59,6 +59,21 @@ TEST(RhibindGroups, LayoutEntryRejectsDescriptorArraysInV0) {
     };
     const auto result = duct::rhi::Validate(entry);
     EXPECT_TRUE(result.IsErr());
+}
+
+TEST(RhibindGroups, LayoutEntryRejectsUnsupportedBindingType) {
+    const duct::rhi::BindGroupLayoutEntry entry{
+        .binding = 0,
+        .type = static_cast<duct::rhi::BindingType>(255),
+        .stages = duct::rhi::ShaderStageMask::Vertex,
+        .count = 1,
+    };
+
+    const auto result = duct::rhi::Validate(entry);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("unsupported binding type"), std::string_view::npos);
 }
 
 TEST(RhibindGroups, LayoutDescRejectsDuplicateBindings) {

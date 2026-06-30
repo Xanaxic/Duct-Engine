@@ -69,13 +69,22 @@ struct BindGroupWrite {
 
 // Validation
 [[nodiscard]] inline auto Validate(const BindGroupLayoutEntry& desc) -> Result<void> {
+    switch (desc.type) {
+    case BindingType::UniformBuffer:
+    case BindingType::CombinedImageSampler:
+        break;
+    default:
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BindGroupLayoutEntry: unsupported binding type");
+    }
     if (desc.count == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BindGroupLayoutEntry: count must be > 0");
     }
     if (desc.count > 1) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BindGroupLayoutEntry: count > 1 not supported in v0");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BindGroupLayoutEntry: descriptor arrays require an explicit array contract");
     }
     if (desc.stages == ShaderStageMask::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
