@@ -20,8 +20,8 @@ if(DUCT_RHI_ENABLE_D3D12)
         DISABLED ${DUCT_GPU_TEST_DISABLED}
     )
 
-    duct_add_gtest(duct_test_d3d12_resource_unsupported
-        SOURCES test_d3d12_resource_unsupported.cpp
+    duct_add_gtest(duct_test_d3d12_resource_draw_integration
+        SOURCES test_d3d12_resource_draw_integration.cpp
         LIBS
         duct_core
         duct_platform

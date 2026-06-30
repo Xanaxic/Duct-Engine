@@ -12,6 +12,7 @@
 #endif
 #include <d3d12.h>
 #include <dxgi.h>
+#include <wrl/client.h>
 
 #ifdef GetMessage
 #undef GetMessage
@@ -77,6 +78,14 @@ struct D3D12GpuAllocationCreateInfo {
 
 [[nodiscard]] auto MakeD3D12BackingAllocationCreateInfo(const RhiBackingBlockDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo>;
+[[nodiscard]] auto MakeD3D12BufferAllocationCreateInfo(const BufferDesc& desc)
+    -> Result<D3D12GpuAllocationCreateInfo>;
+[[nodiscard]] auto MakeD3D12TextureAllocationCreateInfo(const TextureDesc& desc)
+    -> Result<D3D12GpuAllocationCreateInfo>;
+[[nodiscard]] auto MakeD3D12BufferResourceDesc(const BufferDesc& desc)
+    -> Result<D3D12_RESOURCE_DESC>;
+[[nodiscard]] auto MakeD3D12TextureResourceDesc(const TextureDesc& desc)
+    -> Result<D3D12_RESOURCE_DESC>;
 
 struct D3D12GpuAllocatorStats {
     std::uint32_t liveAllocationCount = 0;
@@ -90,8 +99,7 @@ struct D3D12GpuAllocatorStats {
     void RecordResidencyRiskPlacement(D3D12GpuAllocationDomain domain,
                                       D3D12GpuAllocationResourceKind resourceKind,
                                       const char* debugName, std::uint64_t size);
-    [[nodiscard]] auto CapturePlacementDiagnostics() const
-        -> std::vector<GpuPressureDiagnostic>;
+    [[nodiscard]] auto CapturePlacementDiagnostics() const -> std::vector<GpuPressureDiagnostic>;
     [[nodiscard]] auto LiveBytesForDomain(D3D12GpuAllocationDomain domain) const noexcept
         -> std::uint64_t;
 };
@@ -170,16 +178,40 @@ class D3D12GpuAllocation {
     bool committedResourceHeap_ = false;
 };
 
+struct D3D12GpuResourceAllocation {
+    D3D12GpuAllocation allocation{};
+    Microsoft::WRL::ComPtr<ID3D12Resource> resource{};
+};
+
 class D3D12GpuAllocator {
   public:
     D3D12GpuAllocator() noexcept = default;
+    ~D3D12GpuAllocator();
+
+    D3D12GpuAllocator(const D3D12GpuAllocator&) = delete;
+    auto operator=(const D3D12GpuAllocator&) -> D3D12GpuAllocator& = delete;
+
+    D3D12GpuAllocator(D3D12GpuAllocator&& other) noexcept;
+    auto operator=(D3D12GpuAllocator&& other) noexcept -> D3D12GpuAllocator&;
 
     [[nodiscard]] auto Init(const D3D12GpuAllocatorInitInfo& initInfo) -> Result<void>;
     [[nodiscard]] auto Reset() -> Result<void>;
 
     [[nodiscard]] auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<D3D12GpuAllocation>;
+    [[nodiscard]] auto CreateCommittedResource(const D3D12GpuAllocationCreateInfo& createInfo,
+                                               const D3D12_RESOURCE_DESC& resourceDesc,
+                                               D3D12_RESOURCE_STATES initialState,
+                                               const D3D12_CLEAR_VALUE* optimizedClearValue)
+        -> Result<D3D12GpuResourceAllocation>;
+    [[nodiscard]] auto CreatePlacedResource(D3D12GpuAllocation& backingAllocation,
+                                            std::uint64_t offset,
+                                            const D3D12_RESOURCE_DESC& resourceDesc,
+                                            D3D12_RESOURCE_STATES initialState,
+                                            const D3D12_CLEAR_VALUE* optimizedClearValue)
+        -> Result<Microsoft::WRL::ComPtr<ID3D12Resource>>;
     void Release(D3D12GpuAllocation& allocation) noexcept;
+    void Release(D3D12GpuResourceAllocation& allocation) noexcept;
     [[nodiscard]] auto SampleBudget() const -> D3D12GpuBudgetSnapshot;
 
     [[nodiscard]] auto GetStats() const noexcept -> const D3D12GpuAllocatorStats& { return stats_; }

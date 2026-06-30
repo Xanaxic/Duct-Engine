@@ -6,6 +6,7 @@
 #include "d3d12_frame_fence.h"
 #include "d3d12_gpu_allocator.h"
 #include "d3d12_resource_registry.h"
+#include "d3d12_resource_state.h"
 #include "d3d12_window.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
@@ -79,6 +80,44 @@ template <typename T> [[nodiscard]] auto UnsupportedResult(const char* operation
     }
 }
 
+[[nodiscard]] auto InitialBufferState(const BufferDesc& desc) noexcept -> D3D12_RESOURCE_STATES {
+    switch (desc.memoryUsage) {
+    case MemoryUsage::CpuToGpu:
+        return D3D12_RESOURCE_STATE_GENERIC_READ;
+    case MemoryUsage::GpuToCpu:
+        return D3D12_RESOURCE_STATE_COPY_DEST;
+    case MemoryUsage::GpuOnly:
+        break;
+    }
+    return D3D12_RESOURCE_STATE_COMMON;
+}
+
+[[nodiscard]] auto MakeBufferInfo(const BufferDesc& desc) noexcept -> BufferInfo {
+    return BufferInfo{
+        .size = desc.size,
+        .usage = desc.usage,
+        .memoryUsage = desc.memoryUsage,
+    };
+}
+
+[[nodiscard]] auto MakeTextureInfo(const TextureDesc& desc) noexcept -> TextureInfo {
+    return TextureInfo{
+        .width = desc.width,
+        .height = desc.height,
+        .depth = desc.depth,
+        .mipLevels = desc.mipLevels,
+        .arrayLayers = desc.arrayLayers,
+        .format = desc.format,
+        .dimension = desc.dimension,
+        .usage = desc.usage,
+        .samples = desc.samples,
+    };
+}
+
+[[nodiscard]] auto D3D12DebugName(const char* debugName) -> std::string {
+    return debugName != nullptr ? std::string(debugName) : std::string{};
+}
+
 class D3D12RHISwapchain final : public RHISwapchain {
   public:
     void Update(std::uint32_t imageCount, std::uint32_t width, std::uint32_t height,
@@ -128,6 +167,7 @@ struct D3D12Device::Impl {
         swapchain_.Reset();
         commandQueue_.Reset();
         fence_.Reset();
+        ReleaseAllRegisteredResources();
         auto allocatorReset = gpuAllocator_.Reset();
         if (allocatorReset.IsErr()) {
             DUCT_LOG_ERROR(log::Category{"D3D12"},
@@ -144,6 +184,27 @@ struct D3D12Device::Impl {
             CloseHandle(fenceEvent_);
             fenceEvent_ = nullptr;
         }
+    }
+
+    void ReleaseAllRegisteredResources() noexcept {
+        registries_.buffers.ForEachRecord([this](std::uint32_t, D3D12BufferRecord& record) {
+            record.resource.Reset();
+            if (record.allocation.IsValid()) {
+                gpuAllocator_.Release(record.allocation);
+            }
+        });
+        registries_.textures.ForEachRecord([this](std::uint32_t, D3D12TextureRecord& record) {
+            record.resource.Reset();
+            if (record.allocation.IsValid()) {
+                gpuAllocator_.Release(record.allocation);
+            }
+        });
+        registries_.backingBlocks.ForEachRecord(
+            [this](std::uint32_t, D3D12BackingBlockRecord& record) {
+                if (record.allocation.IsValid()) {
+                    gpuAllocator_.Release(record.allocation);
+                }
+            });
     }
 
     [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string {
@@ -635,6 +696,60 @@ auto D3D12Device::IsDepthFormatSupported(Format format) const noexcept -> bool {
     return format == Format::D32_SFloat || format == Format::D16_UNorm;
 }
 
+auto D3D12Device::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
+    RhiResourceLeakReport report;
+    if (!impl_) {
+        return report;
+    }
+
+    impl_->registries_.buffers.ForEachRecord(
+        [&](std::uint32_t index, const D3D12BufferRecord& record) {
+            if (record.state != D3D12RegistryRecordState::Live || record.backingBlock.IsValid()) {
+                return;
+            }
+            report.committedResources.push_back(RhiLiveResourceRecord{
+                .owner = "RHI/D3D12",
+                .handleKind = "Buffer",
+                .debugName = record.debugName,
+                .bytes = record.info.size,
+                .handleIndex = index,
+                .handleGeneration = record.generation,
+                .lateDestroy = false,
+            });
+        });
+    impl_->registries_.textures.ForEachRecord(
+        [&](std::uint32_t index, const D3D12TextureRecord& record) {
+            if (record.state != D3D12RegistryRecordState::Live || record.backingBlock.IsValid()) {
+                return;
+            }
+            report.committedResources.push_back(RhiLiveResourceRecord{
+                .owner = "RHI/D3D12",
+                .handleKind = "Texture",
+                .debugName = record.debugName,
+                .bytes = record.allocation.GetSize(),
+                .handleIndex = index,
+                .handleGeneration = record.generation,
+                .lateDestroy = false,
+            });
+        });
+    impl_->registries_.backingBlocks.ForEachRecord(
+        [&](std::uint32_t index, const D3D12BackingBlockRecord& record) {
+            if (record.state != D3D12RegistryRecordState::Live) {
+                return;
+            }
+            report.backingResources.push_back(RhiLiveResourceRecord{
+                .owner = "RHI/D3D12",
+                .handleKind = "BackingBlock",
+                .debugName = record.debugName,
+                .bytes = record.desc.size,
+                .handleIndex = index,
+                .handleGeneration = record.generation,
+                .lateDestroy = record.livePlacedResourceCount != 0,
+            });
+        });
+    return report;
+}
+
 auto D3D12Device::BeginFrame() -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<void>::Err(ErrorCode::Unknown, "D3D12 device not initialized");
@@ -944,19 +1059,78 @@ auto D3D12Device::BeginCommandList() -> Result<RHICommandList*> {
 }
 
 auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
+    if (!impl_ || !impl_->device_) {
+        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
+                                         "D3D12 CreateBuffer requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
+                                         impl_->DeviceLostMessage("CreateBuffer"));
+    }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<BufferHandle>::Err(validation.GetError(),
                                          std::string(validation.GetMessage()));
     }
-    return Result<BufferHandle>::Err(
-        ErrorCode::InvalidData,
-        "D3D12 CreateBuffer allocation is intentionally unsupported until RF-11 Phase 3; "
-        "backend-private buffer registry is initialized");
+
+    auto createInfo = MakeD3D12BufferAllocationCreateInfo(desc);
+    if (createInfo.IsErr()) {
+        return Result<BufferHandle>::Err(createInfo.GetError(),
+                                         std::string(createInfo.GetMessage()));
+    }
+    auto resourceDesc = MakeD3D12BufferResourceDesc(desc);
+    if (resourceDesc.IsErr()) {
+        return Result<BufferHandle>::Err(resourceDesc.GetError(),
+                                         std::string(resourceDesc.GetMessage()));
+    }
+
+    const D3D12_RESOURCE_STATES nativeInitialState = InitialBufferState(desc);
+    auto resource = impl_->gpuAllocator_.CreateCommittedResource(
+        createInfo.Unwrap(), resourceDesc.Unwrap(), nativeInitialState, nullptr);
+    if (resource.IsErr()) {
+        return Result<BufferHandle>::Err(resource.GetError(), std::string(resource.GetMessage()));
+    }
+    D3D12GpuResourceAllocation allocation = std::move(resource).Unwrap();
+
+    const BufferHandle handle = impl_->registries_.buffers.Allocate(desc.debugName);
+    auto recordResult = impl_->registries_.buffers.Lookup(handle, "CreateBuffer");
+    if (recordResult.IsErr()) {
+        impl_->gpuAllocator_.Release(allocation);
+        impl_->registries_.buffers.Destroy(handle);
+        return Result<BufferHandle>::Err(recordResult.GetError(),
+                                         std::string(recordResult.GetMessage()));
+    }
+    D3D12BufferRecord& record = recordResult.Unwrap().get();
+    record.resource = std::move(allocation.resource);
+    record.allocation = std::move(allocation.allocation);
+    record.desc = desc;
+    record.info = MakeBufferInfo(desc);
+    record.debugName = D3D12DebugName(desc.debugName);
+    record.currentState = ResourceState::Common;
+    record.nativeState = nativeInitialState;
+    return Result<BufferHandle>::Ok(handle);
 }
 
 void D3D12Device::DestroyBuffer(BufferHandle handle) noexcept {
     if (impl_) {
+        auto recordResult = impl_->registries_.buffers.Lookup(handle, "DestroyBuffer");
+        if (recordResult.IsOk()) {
+            D3D12BufferRecord& record = recordResult.Unwrap().get();
+            record.resource.Reset();
+            if (record.allocation.IsValid()) {
+                impl_->gpuAllocator_.Release(record.allocation);
+            }
+            if (record.backingBlock.IsValid()) {
+                auto backing = impl_->registries_.backingBlocks.Lookup(record.backingBlock,
+                                                                       "DestroyBuffer backing");
+                if (backing.IsOk()) {
+                    D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
+                    if (backingRecord.livePlacedResourceCount > 0) {
+                        --backingRecord.livePlacedResourceCount;
+                    }
+                }
+            }
+        }
         impl_->registries_.buffers.Destroy(handle);
     }
 }
@@ -973,22 +1147,167 @@ auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
             ErrorCode::InvalidData,
             "D3D12 AllocateBackingBlock requires initialized backend-private D3D12MA allocator");
     }
-    return Result<RhiBackingBlockHandle>::Err(
-        ErrorCode::InvalidData,
-        "D3D12 AllocateBackingBlock is intentionally unsupported until RF-11 public resource "
-        "parity; D3D12MA allocator setup is initialized but no public D3D12 placed-resource path "
-        "is exposed");
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<RhiBackingBlockHandle>::Err(ErrorCode::DeviceLost,
+                                                  impl_->DeviceLostMessage("AllocateBackingBlock"));
+    }
+    auto allocation = impl_->gpuAllocator_.AllocateBackingBlock(desc);
+    if (allocation.IsErr()) {
+        return Result<RhiBackingBlockHandle>::Err(allocation.GetError(),
+                                                  std::string(allocation.GetMessage()));
+    }
+    D3D12GpuAllocation backingAllocation = std::move(allocation).Unwrap();
+
+    const RhiBackingBlockHandle handle = impl_->registries_.backingBlocks.Allocate(desc.debugName);
+    auto recordResult = impl_->registries_.backingBlocks.Lookup(handle, "AllocateBackingBlock");
+    if (recordResult.IsErr()) {
+        impl_->gpuAllocator_.Release(backingAllocation);
+        impl_->registries_.backingBlocks.Destroy(handle);
+        return Result<RhiBackingBlockHandle>::Err(recordResult.GetError(),
+                                                  std::string(recordResult.GetMessage()));
+    }
+    D3D12BackingBlockRecord& record = recordResult.Unwrap().get();
+    record.allocation = std::move(backingAllocation);
+    record.desc = desc;
+    record.debugName = D3D12DebugName(desc.debugName);
+    return Result<RhiBackingBlockHandle>::Ok(handle);
 }
 
-void D3D12Device::ReleaseBackingBlock(RhiBackingBlockHandle /*handle*/) noexcept {}
-
-auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& /*desc*/) -> Result<BufferHandle> {
-    return UnsupportedResult<BufferHandle>("CreatePlacedBuffer");
+void D3D12Device::ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept {
+    if (!impl_) {
+        return;
+    }
+    auto recordResult = impl_->registries_.backingBlocks.Lookup(handle, "ReleaseBackingBlock");
+    if (recordResult.IsErr()) {
+        return;
+    }
+    D3D12BackingBlockRecord& record = recordResult.Unwrap().get();
+    if (record.livePlacedResourceCount != 0) {
+        DUCT_LOG_ERROR(log::Category{"D3D12"},
+                       "ReleaseBackingBlock rejected backing block with %u live placed resources: "
+                       "name=%s",
+                       record.livePlacedResourceCount,
+                       record.debugName.empty() ? "(unnamed)" : record.debugName.c_str());
+        return;
+    }
+    impl_->gpuAllocator_.Release(record.allocation);
+    impl_->registries_.backingBlocks.Destroy(handle);
 }
 
-auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& /*desc*/)
-    -> Result<TextureHandle> {
-    return UnsupportedResult<TextureHandle>("CreatePlacedTexture");
+auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle> {
+    if (!impl_ || !impl_->device_) {
+        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
+                                         "D3D12 CreatePlacedBuffer requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
+                                         impl_->DeviceLostMessage("CreatePlacedBuffer"));
+    }
+    auto backingResult =
+        impl_->registries_.backingBlocks.Lookup(desc.backingBlock, "CreatePlacedBuffer");
+    if (backingResult.IsErr()) {
+        return Result<BufferHandle>::Err(backingResult.GetError(),
+                                         std::string(backingResult.GetMessage()));
+    }
+    D3D12BackingBlockRecord& backing = backingResult.Unwrap().get();
+    auto validation = Validate(desc, backing.desc);
+    if (validation.IsErr()) {
+        return Result<BufferHandle>::Err(validation.GetError(),
+                                         std::string(validation.GetMessage()));
+    }
+    auto resourceDesc = MakeD3D12BufferResourceDesc(desc.buffer);
+    if (resourceDesc.IsErr()) {
+        return Result<BufferHandle>::Err(resourceDesc.GetError(),
+                                         std::string(resourceDesc.GetMessage()));
+    }
+    auto nativeInitialState = ToD3D12BufferState(desc.initialState);
+    if (nativeInitialState.IsErr()) {
+        return Result<BufferHandle>::Err(nativeInitialState.GetError(),
+                                         std::string(nativeInitialState.GetMessage()));
+    }
+    const D3D12_RESOURCE_STATES nativeState = nativeInitialState.Unwrap();
+
+    auto placed = impl_->gpuAllocator_.CreatePlacedResource(
+        backing.allocation, desc.offset, resourceDesc.Unwrap(), nativeState, nullptr);
+    if (placed.IsErr()) {
+        return Result<BufferHandle>::Err(placed.GetError(), std::string(placed.GetMessage()));
+    }
+
+    const BufferHandle handle = impl_->registries_.buffers.Allocate(desc.buffer.debugName);
+    auto recordResult = impl_->registries_.buffers.Lookup(handle, "CreatePlacedBuffer");
+    if (recordResult.IsErr()) {
+        impl_->registries_.buffers.Destroy(handle);
+        return Result<BufferHandle>::Err(recordResult.GetError(),
+                                         std::string(recordResult.GetMessage()));
+    }
+    D3D12BufferRecord& record = recordResult.Unwrap().get();
+    record.resource = std::move(placed).Unwrap();
+    record.desc = desc.buffer;
+    record.info = MakeBufferInfo(desc.buffer);
+    record.debugName = D3D12DebugName(desc.buffer.debugName);
+    record.backingBlock = desc.backingBlock;
+    record.currentState = desc.initialState;
+    record.nativeState = nativeState;
+    ++backing.livePlacedResourceCount;
+    return Result<BufferHandle>::Ok(handle);
+}
+
+auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Result<TextureHandle> {
+    if (!impl_ || !impl_->device_) {
+        return Result<TextureHandle>::Err(
+            ErrorCode::InvalidData, "D3D12 CreatePlacedTexture requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
+                                          impl_->DeviceLostMessage("CreatePlacedTexture"));
+    }
+    auto backingResult =
+        impl_->registries_.backingBlocks.Lookup(desc.backingBlock, "CreatePlacedTexture");
+    if (backingResult.IsErr()) {
+        return Result<TextureHandle>::Err(backingResult.GetError(),
+                                          std::string(backingResult.GetMessage()));
+    }
+    D3D12BackingBlockRecord& backing = backingResult.Unwrap().get();
+    auto validation = Validate(desc, backing.desc);
+    if (validation.IsErr()) {
+        return Result<TextureHandle>::Err(validation.GetError(),
+                                          std::string(validation.GetMessage()));
+    }
+    auto resourceDesc = MakeD3D12TextureResourceDesc(desc.texture);
+    if (resourceDesc.IsErr()) {
+        return Result<TextureHandle>::Err(resourceDesc.GetError(),
+                                          std::string(resourceDesc.GetMessage()));
+    }
+    auto nativeInitialState = ToD3D12TextureState(desc.initialState);
+    if (nativeInitialState.IsErr()) {
+        return Result<TextureHandle>::Err(nativeInitialState.GetError(),
+                                          std::string(nativeInitialState.GetMessage()));
+    }
+    const D3D12_RESOURCE_STATES nativeState = nativeInitialState.Unwrap();
+
+    auto placed = impl_->gpuAllocator_.CreatePlacedResource(
+        backing.allocation, desc.offset, resourceDesc.Unwrap(), nativeState, nullptr);
+    if (placed.IsErr()) {
+        return Result<TextureHandle>::Err(placed.GetError(), std::string(placed.GetMessage()));
+    }
+
+    const TextureHandle handle = impl_->registries_.textures.Allocate(desc.texture.debugName);
+    auto recordResult = impl_->registries_.textures.Lookup(handle, "CreatePlacedTexture");
+    if (recordResult.IsErr()) {
+        impl_->registries_.textures.Destroy(handle);
+        return Result<TextureHandle>::Err(recordResult.GetError(),
+                                          std::string(recordResult.GetMessage()));
+    }
+    D3D12TextureRecord& record = recordResult.Unwrap().get();
+    record.resource = std::move(placed).Unwrap();
+    record.desc = desc.texture;
+    record.info = MakeTextureInfo(desc.texture);
+    record.debugName = D3D12DebugName(desc.texture.debugName);
+    record.backingBlock = desc.backingBlock;
+    record.currentState = desc.initialState;
+    record.nativeState = nativeState;
+    ++backing.livePlacedResourceCount;
+    return Result<TextureHandle>::Ok(handle);
 }
 
 auto D3D12Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
@@ -1091,19 +1410,77 @@ void D3D12Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
 }
 
 auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
+    if (!impl_ || !impl_->device_) {
+        return Result<TextureHandle>::Err(ErrorCode::InvalidData,
+                                          "D3D12 CreateTexture requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
+                                          impl_->DeviceLostMessage("CreateTexture"));
+    }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<TextureHandle>::Err(validation.GetError(),
                                           std::string(validation.GetMessage()));
     }
-    return Result<TextureHandle>::Err(
-        ErrorCode::InvalidData,
-        "D3D12 CreateTexture allocation is intentionally unsupported until RF-11 Phase 3; "
-        "backend-private texture registry is initialized");
+    auto createInfo = MakeD3D12TextureAllocationCreateInfo(desc);
+    if (createInfo.IsErr()) {
+        return Result<TextureHandle>::Err(createInfo.GetError(),
+                                          std::string(createInfo.GetMessage()));
+    }
+    auto resourceDesc = MakeD3D12TextureResourceDesc(desc);
+    if (resourceDesc.IsErr()) {
+        return Result<TextureHandle>::Err(resourceDesc.GetError(),
+                                          std::string(resourceDesc.GetMessage()));
+    }
+
+    constexpr D3D12_RESOURCE_STATES kNativeInitialState = D3D12_RESOURCE_STATE_COMMON;
+    auto resource = impl_->gpuAllocator_.CreateCommittedResource(
+        createInfo.Unwrap(), resourceDesc.Unwrap(), kNativeInitialState, nullptr);
+    if (resource.IsErr()) {
+        return Result<TextureHandle>::Err(resource.GetError(), std::string(resource.GetMessage()));
+    }
+    D3D12GpuResourceAllocation allocation = std::move(resource).Unwrap();
+
+    const TextureHandle handle = impl_->registries_.textures.Allocate(desc.debugName);
+    auto recordResult = impl_->registries_.textures.Lookup(handle, "CreateTexture");
+    if (recordResult.IsErr()) {
+        impl_->gpuAllocator_.Release(allocation);
+        impl_->registries_.textures.Destroy(handle);
+        return Result<TextureHandle>::Err(recordResult.GetError(),
+                                          std::string(recordResult.GetMessage()));
+    }
+    D3D12TextureRecord& record = recordResult.Unwrap().get();
+    record.resource = std::move(allocation.resource);
+    record.allocation = std::move(allocation.allocation);
+    record.desc = desc;
+    record.info = MakeTextureInfo(desc);
+    record.debugName = D3D12DebugName(desc.debugName);
+    record.currentState = ResourceState::Common;
+    record.nativeState = kNativeInitialState;
+    return Result<TextureHandle>::Ok(handle);
 }
 
 void D3D12Device::DestroyTexture(TextureHandle handle) noexcept {
     if (impl_) {
+        auto recordResult = impl_->registries_.textures.Lookup(handle, "DestroyTexture");
+        if (recordResult.IsOk()) {
+            D3D12TextureRecord& record = recordResult.Unwrap().get();
+            record.resource.Reset();
+            if (record.allocation.IsValid()) {
+                impl_->gpuAllocator_.Release(record.allocation);
+            }
+            if (record.backingBlock.IsValid()) {
+                auto backing = impl_->registries_.backingBlocks.Lookup(record.backingBlock,
+                                                                       "DestroyTexture backing");
+                if (backing.IsOk()) {
+                    D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
+                    if (backingRecord.livePlacedResourceCount > 0) {
+                        --backingRecord.livePlacedResourceCount;
+                    }
+                }
+            }
+        }
         impl_->registries_.textures.Destroy(handle);
     }
 }
@@ -1156,15 +1533,26 @@ auto D3D12Device::GetAccelerationStructureInfo(AccelerationStructureHandle handl
 }
 
 auto D3D12Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
+    if (!impl_) {
+        return Result<SamplerHandle>::Err(ErrorCode::InvalidData,
+                                          "D3D12 CreateSampler requires an initialized device");
+    }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<SamplerHandle>::Err(validation.GetError(),
                                           std::string(validation.GetMessage()));
     }
-    return Result<SamplerHandle>::Err(
-        ErrorCode::InvalidData,
-        "D3D12 CreateSampler is intentionally unsupported until RF-11 descriptor integration; "
-        "backend-private sampler registry is initialized");
+
+    const SamplerHandle handle = impl_->registries_.samplers.Allocate(desc.debugName);
+    auto recordResult = impl_->registries_.samplers.Lookup(handle, "CreateSampler");
+    if (recordResult.IsErr()) {
+        return Result<SamplerHandle>::Err(recordResult.GetError(),
+                                          std::string(recordResult.GetMessage()));
+    }
+    D3D12SamplerRecord& record = recordResult.Unwrap().get();
+    record.desc = desc;
+    record.debugName = D3D12DebugName(desc.debugName);
+    return Result<SamplerHandle>::Ok(handle);
 }
 
 void D3D12Device::DestroySampler(SamplerHandle handle) noexcept {

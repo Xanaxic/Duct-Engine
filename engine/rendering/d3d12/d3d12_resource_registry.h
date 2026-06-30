@@ -1,5 +1,7 @@
 #pragma once
 
+#include "d3d12_gpu_allocator.h"
+
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -7,17 +9,26 @@
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_shader.h"
 
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <d3d12.h>
+#include <wrl/client.h>
+
+#ifdef GetMessage
+#undef GetMessage
+#endif
+
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <utility>
 #include <vector>
 
-struct ID3D12Device;
-
 namespace duct::rhi::d3d12 {
-
-class D3D12GpuAllocator;
 
 inline constexpr std::uint64_t kD3D12CopyOffsetAlignment = 512;
 inline constexpr std::uint64_t kD3D12CopyRowPitchAlignment = 256;
@@ -71,6 +82,11 @@ struct D3D12BufferRecord {
     std::string debugName;
     BufferDesc desc{};
     BufferInfo info{};
+    Microsoft::WRL::ComPtr<ID3D12Resource> resource{};
+    D3D12GpuAllocation allocation{};
+    RhiBackingBlockHandle backingBlock{};
+    ResourceState currentState = ResourceState::Undefined;
+    D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
 };
 
 struct D3D12TextureRecord {
@@ -80,6 +96,11 @@ struct D3D12TextureRecord {
     std::string debugName;
     TextureDesc desc{};
     TextureInfo info{};
+    Microsoft::WRL::ComPtr<ID3D12Resource> resource{};
+    D3D12GpuAllocation allocation{};
+    RhiBackingBlockHandle backingBlock{};
+    ResourceState currentState = ResourceState::Undefined;
+    D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
 };
 
 struct D3D12SamplerRecord {
@@ -88,6 +109,16 @@ struct D3D12SamplerRecord {
     GpuProgressValue retireProgress{};
     std::string debugName;
     SamplerDesc desc{};
+};
+
+struct D3D12BackingBlockRecord {
+    std::uint32_t generation = 1;
+    D3D12RegistryRecordState state = D3D12RegistryRecordState::Free;
+    GpuProgressValue retireProgress{};
+    std::string debugName;
+    RhiBackingBlockDesc desc{};
+    D3D12GpuAllocation allocation{};
+    std::uint32_t livePlacedResourceCount = 0;
 };
 
 struct D3D12BindGroupLayoutRecord {
@@ -234,6 +265,18 @@ template <typename Handle, typename Record> class D3D12HandleRegistry {
         return static_cast<std::uint32_t>(records_.size());
     }
 
+    template <typename Visitor> void ForEachRecord(Visitor&& visitor) {
+        for (std::uint32_t index = 0; index < records_.size(); ++index) {
+            visitor(index, records_[index]);
+        }
+    }
+
+    template <typename Visitor> void ForEachRecord(Visitor&& visitor) const {
+        for (std::uint32_t index = 0; index < records_.size(); ++index) {
+            visitor(index, records_[index]);
+        }
+    }
+
   private:
     [[nodiscard]] auto FindMatchingRecord(Handle handle) noexcept -> Record* {
         if (!handle.IsValid() || handle.index >= records_.size()) {
@@ -289,6 +332,8 @@ struct D3D12ResourceRegistries {
     D3D12HandleRegistry<BufferHandle, D3D12BufferRecord> buffers{"Buffer"};
     D3D12HandleRegistry<TextureHandle, D3D12TextureRecord> textures{"Texture"};
     D3D12HandleRegistry<SamplerHandle, D3D12SamplerRecord> samplers{"Sampler"};
+    D3D12HandleRegistry<RhiBackingBlockHandle, D3D12BackingBlockRecord> backingBlocks{
+        "BackingBlock"};
     D3D12HandleRegistry<BindGroupLayoutHandle, D3D12BindGroupLayoutRecord> bindGroupLayouts{
         "BindGroupLayout"};
     D3D12HandleRegistry<BindGroupHandle, D3D12BindGroupRecord> bindGroups{"BindGroup"};

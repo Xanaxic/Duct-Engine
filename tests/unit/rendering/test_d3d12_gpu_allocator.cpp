@@ -131,7 +131,7 @@ TEST(D3D12GpuAllocator, ResidencyRiskPlacementEmitsPressureDiagnostic) {
     EXPECT_EQ(diagnostics[0].debugName, std::string_view("streaming albedo texture"));
 }
 
-TEST(D3D12Device, PublicResourcePathRemainsExplicitlyUnsupportedUntilRF11) {
+TEST(D3D12Device, DefaultConstructedDeviceRejectsPublicResourceCreation) {
     D3D12Device device;
     const BufferDesc desc{
         .size = 256,
@@ -144,5 +144,5 @@ TEST(D3D12Device, PublicResourcePathRemainsExplicitlyUnsupportedUntilRF11) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("RF-11"), std::string::npos);
+    EXPECT_NE(std::string(result.GetMessage()).find("initialized"), std::string::npos);
 }
