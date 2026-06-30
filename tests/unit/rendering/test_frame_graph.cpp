@@ -997,6 +997,8 @@ TEST(FrameGraph, TransientBufferBarrierFailsExplicitlyWhenPhysicalBackingIsAbsen
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string(result.GetMessage()).find("physical buffer handle"), std::string::npos);
+    EXPECT_NE(graph.GetLastDebugDump().text.find("physical buffer handle"), std::string::npos);
+    EXPECT_NE(graph.GetLastDebugDump().text.find("write_buffer"), std::string::npos);
 }
 
 TEST(FrameGraph, ExecuteAppliesBackbufferBarriersBeforePassAndFinalPresent) {

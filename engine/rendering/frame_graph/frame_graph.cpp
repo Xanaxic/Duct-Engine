@@ -892,8 +892,12 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
     if (plan.passes.empty()) {
         return Result<void>::Ok();
     }
+    auto failWithDebugDump = [this, &plan](ErrorCode error, std::string message) -> Result<void> {
+        lastDebugDump_ = BuildFrameGraphDebugDump(plan, message);
+        return Result<void>::Err(error, std::move(message));
+    };
     if (!plan.queuePlan.syncPoints.empty()) {
-        return Result<void>::Err(
+        return failWithDebugDump(
             ErrorCode::InvalidData,
             "FrameGraph::Execute: queue sync plan requires an async queue consumer before "
             "execution");
@@ -909,7 +913,7 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
 
         auto barriers = ExecuteBarriersBeforePass(plan, commandList, pass.passIndex);
         if (barriers.IsErr()) {
-            return Result<void>::Err(barriers.GetError(), std::string(barriers.GetMessage()));
+            return failWithDebugDump(barriers.GetError(), std::string(barriers.GetMessage()));
         }
 
         auto result = declaration.execute(ctx);
@@ -917,7 +921,7 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
             DUCT_LOG_ERROR(duct::log::Category{"FrameGraph"}, "Pass '%s' failed: %.*s",
                            pass.name.c_str(), static_cast<int>(result.GetMessage().size()),
                            result.GetMessage().data());
-            return Result<void>::Err(result.GetError(),
+            return failWithDebugDump(result.GetError(),
                                      "FrameGraph: pass '" + pass.name +
                                          "' failed: " + std::string(result.GetMessage()));
         }
@@ -925,7 +929,7 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
 
     auto finalBarriers = ExecuteFinalBarriers(plan, commandList);
     if (finalBarriers.IsErr()) {
-        return Result<void>::Err(finalBarriers.GetError(), std::string(finalBarriers.GetMessage()));
+        return failWithDebugDump(finalBarriers.GetError(), std::string(finalBarriers.GetMessage()));
     }
 
     return Result<void>::Ok();
