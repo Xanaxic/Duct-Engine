@@ -1852,9 +1852,8 @@ git diff --check
 ### 任务
 
 1. Test namespace cleanup：
-   - rename current CPU `duct_test_d3d12_forward_pipeline` shader-package contract target to
-     `duct_test_d3d12_forward_shader_contract`
-   - reserve `duct_test_d3d12_forward_pipeline` for the RF-11 GPU forward parity target
+   - CPU shader-package contract target is `duct_test_d3d12_forward_shader_contract`
+   - `duct_test_d3d12_forward_pipeline` is reserved for the RF-11 GPU forward parity target
    - keep all D3D12 coverage discoverable through the `d3d12` label
 2. D3D12 feature profile upgrade from clear-present-only to real resource/draw capabilities after
    the implementation is present and tested.

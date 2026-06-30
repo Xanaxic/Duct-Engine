@@ -115,8 +115,8 @@ Application / Editor product frame owner
   - `maxBindGroups = 0`
   - no combined/separate sampler capability
   - no public resource/draw capability
-- `duct_test_d3d12_forward_pipeline` currently is a CPU shader-package contract test, not a GPU
-  Forward parity target.
+- `duct_test_d3d12_forward_shader_contract` is the CPU shader-package contract test;
+  `duct_test_d3d12_forward_pipeline` is reserved for the GPU Forward parity target.
 - `duct_test_d3d12` is not a CTest test name; it must not be used as RF-11 proof.
 - `TonemapPassCreateDesc` still names `vertexShaderSpirv` and `fragmentShaderSpirv`; tonemap
   creates `ShaderModuleDesc` without setting backend bytecode format.
@@ -576,7 +576,7 @@ completion criteria fail.
 Files:
 
 - `tests/unit/rendering/CMakeLists.txt`
-- `tests/unit/rendering/test_d3d12_forward_pipeline.cpp`
+- `tests/unit/rendering/test_d3d12_forward_shader_contract.cpp`
 - `docs/plans/rendering-industrial-foundation-plan.md`
 - this spec
 

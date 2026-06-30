@@ -18,7 +18,7 @@ using namespace duct::shader;
 #endif
 }
 
-TEST(D3D12ForwardPipeline, RejectsCheckedInSpirvPackageWithoutFallback) {
+TEST(D3D12ForwardShaderContract, RejectsCheckedInSpirvPackageWithoutFallback) {
     auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
     ASSERT_TRUE(library.IsOk()) << library.GetMessage();
 
@@ -34,7 +34,7 @@ TEST(D3D12ForwardPipeline, RejectsCheckedInSpirvPackageWithoutFallback) {
               std::string::npos);
 }
 
-TEST(D3D12ForwardPipeline, AcceptsDxilForwardPackageContract) {
+TEST(D3D12ForwardShaderContract, AcceptsDxilForwardPackageContract) {
     const std::filesystem::path packageRoot =
         std::filesystem::path{::testing::TempDir()} / "duct_d3d12_forward_package";
     std::filesystem::remove_all(packageRoot);

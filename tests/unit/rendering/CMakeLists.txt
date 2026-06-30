@@ -211,15 +211,15 @@ duct_add_gtest(duct_test_pipeline_cache
     LABELS "unit;shader;pipeline-cache"
 )
 
-duct_add_gtest(duct_test_d3d12_forward_pipeline
-    SOURCES test_d3d12_forward_pipeline.cpp
+duct_add_gtest(duct_test_d3d12_forward_shader_contract
+    SOURCES test_d3d12_forward_shader_contract.cpp
     LIBS
         duct_core
         duct_rhi
         duct_shader_system
     LABELS "unit;shader;d3d12;forward"
 )
-target_compile_definitions(duct_test_d3d12_forward_pipeline PRIVATE
+target_compile_definitions(duct_test_d3d12_forward_shader_contract PRIVATE
     DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
 
