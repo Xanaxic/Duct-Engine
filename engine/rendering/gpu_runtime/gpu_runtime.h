@@ -304,6 +304,10 @@ struct GpuTextureUploadLayoutInfo {
     std::uint64_t rowPitch = 0;
     std::uint64_t slicePitch = 0;
     std::uint64_t requiredBytes = 0;
+    std::uint64_t copyRowPitch = 0;
+    std::uint64_t copySlicePitch = 0;
+    std::uint64_t copyRequiredBytes = 0;
+    bool requiresStagingRepack = false;
 };
 
 struct DescriptorWriteToken {

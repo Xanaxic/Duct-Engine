@@ -288,6 +288,17 @@ static void MergeShaderReflection(shader::ShaderReflection& merged,
     }
 }
 
+[[nodiscard]] auto AlignUniformBindingRange(rhi::RHIDevice& device, std::uint64_t byteSize) noexcept
+    -> std::uint64_t {
+    const std::uint64_t alignment =
+        device.GetFeatureProfile().limits.dynamicUniformBufferOffsetAlignment;
+    if (alignment <= 1 || byteSize == 0) {
+        return byteSize;
+    }
+    const std::uint64_t remainder = byteSize % alignment;
+    return remainder == 0 ? byteSize : byteSize + (alignment - remainder);
+}
+
 static auto FindLayoutGroup(const shader::PipelineLayoutDescriptor& layout, std::string_view name)
     -> Result<const shader::PipelineLayoutGroup*> {
     auto it = std::find_if(
@@ -353,6 +364,8 @@ struct TraditionalGeometryBackend::Impl {
     rhi::BindGroupHandle frameBindGroup;
     rhi::TextureHandle sceneColor;
     rhi::TextureHandle sceneDepth;
+    rhi::ResourceState sceneColorState = rhi::ResourceState::Common;
+    rhi::ResourceState sceneDepthState = rhi::ResourceState::Common;
     frame_graph::ResourceHandle sceneColorResource = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle sceneDepthResource = frame_graph::kInvalidResourceHandle;
     postprocess::TonemapPassResources tonemapResources;
@@ -368,6 +381,7 @@ struct TraditionalGeometryBackend::Impl {
     ForwardEnvironmentPolicy environmentPolicy = ForwardEnvironmentPolicy::RequireActiveEnvironment;
     std::optional<scene::SceneCameraView> pendingExternalCameraView;
     rhi::TextureHandle viewportColor;
+    rhi::ResourceState viewportColorState = rhi::ResourceState::Common;
     frame_graph::ResourceHandle viewportColorResource = frame_graph::kInvalidResourceHandle;
     std::uint32_t viewportColorWidth = 0;
     std::uint32_t viewportColorHeight = 0;
@@ -403,6 +417,11 @@ struct TraditionalGeometryBackend::Impl {
     rhi::Format sceneDepthFormat = rhi::Format::Undefined;
     std::uint32_t sceneDepthWidth = 0;
     std::uint32_t sceneDepthHeight = 0;
+    bool hasPendingTargetStates = false;
+    rhi::ResourceState pendingSceneColorState = rhi::ResourceState::Common;
+    rhi::ResourceState pendingSceneDepthState = rhi::ResourceState::Common;
+    rhi::ResourceState pendingViewportColorState = rhi::ResourceState::Common;
+    bool pendingFrameHasViewportColor = false;
     bool previewBootstrapped = false;
     resource::ResourceHandle<resource::MeshResource> sampleMeshHandle;
     resource::ResourceHandle<resource::TextureResource> sampleTextureHandle;
@@ -1132,6 +1151,7 @@ void DestroySceneColor(auto& impl) noexcept {
     }
     impl.sceneColorWidth = 0;
     impl.sceneColorHeight = 0;
+    impl.sceneColorState = rhi::ResourceState::Common;
 }
 
 void DestroySceneDepth(auto& impl) noexcept {
@@ -1141,6 +1161,7 @@ void DestroySceneDepth(auto& impl) noexcept {
     }
     impl.sceneDepthWidth = 0;
     impl.sceneDepthHeight = 0;
+    impl.sceneDepthState = rhi::ResourceState::Common;
 }
 
 auto EnsureSceneColor(auto& impl) -> Result<void> {
@@ -1176,6 +1197,7 @@ auto EnsureSceneColor(auto& impl) -> Result<void> {
     impl.sceneColorWidth = impl.fbWidth;
     impl.sceneColorHeight = impl.fbHeight;
     impl.sceneColorFormat = kSceneColorFormat;
+    impl.sceneColorState = rhi::ResourceState::Common;
     return Result<void>::Ok();
 }
 
@@ -1210,6 +1232,7 @@ auto EnsureSceneDepth(auto& impl) -> Result<void> {
     impl.sceneDepth = textureResult.Unwrap();
     impl.sceneDepthWidth = impl.fbWidth;
     impl.sceneDepthHeight = impl.fbHeight;
+    impl.sceneDepthState = rhi::ResourceState::Common;
     return Result<void>::Ok();
 }
 
@@ -1220,6 +1243,7 @@ void DestroyViewportColor(auto& impl) noexcept {
     }
     impl.viewportColorWidth = 0;
     impl.viewportColorHeight = 0;
+    impl.viewportColorState = rhi::ResourceState::Common;
 }
 
 auto EnsureViewportColor(auto& impl) -> Result<void> {
@@ -1251,6 +1275,7 @@ auto EnsureViewportColor(auto& impl) -> Result<void> {
     impl.viewportColor = textureResult.Unwrap();
     impl.viewportColorWidth = impl.fbWidth;
     impl.viewportColorHeight = impl.fbHeight;
+    impl.viewportColorState = rhi::ResourceState::Common;
     return Result<void>::Ok();
 }
 
@@ -1536,8 +1561,11 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
         impl->environmentBindGroupLayout = layoutResult.Unwrap();
     }
 
+    const std::uint64_t frameUniformRange =
+        AlignUniformBindingRange(device, sizeof(scene_renderer::SceneFrameUniforms));
+
     rhi::BufferDesc uboDesc;
-    uboDesc.size = sizeof(scene_renderer::SceneFrameUniforms);
+    uboDesc.size = frameUniformRange;
     uboDesc.usage = rhi::BufferUsage::Uniform;
     uboDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
     uboDesc.debugName = "scene_renderer_frame_ubo";
@@ -1567,7 +1595,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
                 rhi::BufferBinding{
                     .buffer = impl->frameUBO,
                     .offset = 0,
-                    .range = sizeof(scene_renderer::SceneFrameUniforms),
+                    .range = frameUniformRange,
                 },
         },
     }};
@@ -2002,6 +2030,7 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
 auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& context)
     -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
+    impl_->hasPendingTargetStates = false;
     const auto frameSerial =
         context.frameResource.has_value() ? context.frameResource->frameSerial : 0U;
     const auto frameSlot = context.frameResource.has_value() ? context.frameResource->frameSlot
@@ -2012,6 +2041,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             .width = impl_->sceneColorWidth,
             .height = impl_->sceneColorHeight,
             .format = kSceneColorFormat,
+            .initialState = impl_->sceneColorState,
             .debugName = "SceneColor",
             .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
             .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
@@ -2026,6 +2056,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             .width = impl_->sceneDepthWidth,
             .height = impl_->sceneDepthHeight,
             .format = impl_->sceneDepthFormat,
+            .initialState = impl_->sceneDepthState,
             .debugName = "SceneDepth",
             .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
             .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
@@ -2306,6 +2337,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                 .width = impl_->viewportColorWidth,
                 .height = impl_->viewportColorHeight,
                 .format = kViewportColorFormat,
+                .initialState = impl_->viewportColorState,
                 .debugName = "ViewportColor",
                 .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
                 .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
@@ -2329,6 +2361,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                     .width = impl_->fbWidth,
                     .height = impl_->fbHeight,
                     .format = impl_->fbFormat,
+                    .initialState = rhi::ResourceState::Present,
                     .debugName = "swapchain",
                     .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
                     .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
@@ -2348,7 +2381,28 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
     if (tonemapResult.IsErr()) {
         return Result<void>::Err(tonemapResult.GetError(), std::string(tonemapResult.GetMessage()));
     }
+    impl_->pendingSceneColorState = rhi::ResourceState::ShaderRead;
+    impl_->pendingSceneDepthState =
+        hasTransparentPass ? rhi::ResourceState::DepthRead : rhi::ResourceState::DepthWrite;
+    impl_->pendingViewportColorState = rhi::ResourceState::ShaderRead;
+    impl_->pendingFrameHasViewportColor = impl_->output == ForwardViewportOutput::ViewportTexture;
+    impl_->hasPendingTargetStates = true;
     return Result<void>::Ok();
+}
+
+void TraditionalGeometryBackend::EndFrame(bool submitted) noexcept {
+    if (!impl_ || !impl_->hasPendingTargetStates) {
+        return;
+    }
+    if (submitted) {
+        impl_->sceneColorState = impl_->pendingSceneColorState;
+        impl_->sceneDepthState = impl_->pendingSceneDepthState;
+        if (impl_->pendingFrameHasViewportColor) {
+            impl_->viewportColorState = impl_->pendingViewportColorState;
+        }
+    }
+    impl_->hasPendingTargetStates = false;
+    impl_->pendingFrameHasViewportColor = false;
 }
 
 void TraditionalGeometryBackend::OnFramebufferResized(ForwardSceneRuntimeContext&,

@@ -145,10 +145,14 @@ backend smoke paths only, not production `Application` built-ins. Product scene 
 through `AppSceneRenderPathAdapter`, which constructs and validates a `RenderSetupDesc`, owns a
 `RenderFrameLifecycle`, and uses `app::IRenderPath` only as the application adapter.
 `product_render_runtime::RenderOneFrame()` is the RF-02 migration product RHI frame facade: it calls
-`RHIDevice::BeginFrame()`, binds the real `FrameResourceContext` into the lifecycle-aware adapter,
-builds/compiles/executes the FrameGraph, submits/presents, and retires the lifecycle frame. Graph
-build/compile/execute failures abort the render-core lifecycle before the RHI frame is aborted;
-token/frame-resource state must not survive a failed frame.
+the lifecycle-aware adapter's `BeginRenderFrame()` first, runs render-path `Tick()` / runtime
+extraction before an RHI frame is active, then calls `RHIDevice::BeginFrame()`, binds the real
+`FrameResourceContext`, acquires outputs, builds/compiles/executes the FrameGraph, submits/presents,
+and retires the lifecycle frame. This keeps render extraction and synchronous residency upload out
+of the active RHI command-recording interval while keeping frame-slot descriptor ownership bound to
+the real RHI frame. Tick, graph build/compile/execute failures abort the render-core lifecycle
+before any live RHI frame is left active; token/frame-resource state must not survive a failed
+frame.
 This facade still lives in `duct_application` during RF-02 so the existing app loop can drive one
 single-threaded frame; RF-05 must move this composition into the renderer/runtime layer with the
 final `RenderPipelineInstance` owner instead of treating the application helper as the permanent
@@ -495,7 +499,8 @@ is available as an Application-owned service, but only opt-in renderer culling c
 - Calling `Run()` on a moved-from Application returns `Err`.
 - Current frame rendering errors are logged and usually abort only the current frame:
   - `BeginFrame()` failure skips rendering for the frame.
-  - Render path `Tick()` or FrameGraph build/compile/execute failure aborts the frame.
+  - Render path `Tick()` failure aborts the lifecycle before RHI `BeginFrame()`; FrameGraph
+    build/compile/execute failure aborts the active RHI frame.
   - FrameGraph compile also rejects undeclared access, missing imported ownership/extent, invalid
     output policy, and stale represented output serial/extent instead of falling back to raw RHI state.
   - Command list begin/end failure aborts the frame.

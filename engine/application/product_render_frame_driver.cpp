@@ -52,6 +52,14 @@ auto RenderOneFrame(Application& app) -> Result<void> {
         }
     }
 
+    auto tickResult = impl.renderPath_->Tick(context);
+    if (tickResult.IsErr()) {
+        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
+        return Result<void>::Err(tickResult.GetError(),
+                                 "Render path '" + std::string(impl.renderPath_->Name()) +
+                                     "' tick failed: " + std::string(tickResult.GetMessage()));
+    }
+
     auto beginResult = impl.rhiDevice_->BeginFrame();
     if (beginResult.IsErr()) {
         AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
@@ -94,15 +102,6 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                                      "Render lifecycle AcquireOutputs failed: " +
                                          std::string(acquireResult.GetMessage()));
         }
-    }
-
-    auto tickResult = impl.renderPath_->Tick(context);
-    if (tickResult.IsErr()) {
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-        impl.rhiDevice_->AbortFrame();
-        return Result<void>::Err(tickResult.GetError(),
-                                 "Render path '" + std::string(impl.renderPath_->Name()) +
-                                     "' tick failed: " + std::string(tickResult.GetMessage()));
     }
 
     auto cmdListResult = impl.rhiDevice_->BeginCommandList();

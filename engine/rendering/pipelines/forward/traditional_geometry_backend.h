@@ -142,6 +142,7 @@ class TraditionalGeometryBackend final {
     [[nodiscard]] auto Name() const noexcept -> std::string_view;
     auto Tick(ForwardSceneRuntimeContext& runtime) -> Result<void>;
     auto BuildFrameGraph(ForwardFrameGraphContext& context) -> Result<void>;
+    void EndFrame(bool submitted) noexcept;
     void OnFramebufferResized(ForwardSceneRuntimeContext& runtime, std::uint32_t width,
                               std::uint32_t height);
     void Shutdown(ForwardSceneRuntimeContext& runtime);

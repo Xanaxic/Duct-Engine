@@ -73,32 +73,40 @@ float3 FresnelSchlickRoughness(float cosTheta, float3 f0, float roughness) {
     return f0 + (max((1.0 - roughness).xxx, f0) - f0) * pow(saturate(1.0 - cosTheta), 5.0);
 }
 
-float4 main(float3 worldPosition : TEXCOORD0, float3 worldNormal : TEXCOORD1,
-            float2 uv : TEXCOORD2, float3 worldTangent : TEXCOORD3,
-            float3 worldBitangent : TEXCOORD4) : SV_Target0 {
-    const float4 albedoSample = albedoTexture.Sample(albedoSampler, uv);
+struct PixelInput {
+    float4 position : SV_Position;
+    float3 worldPosition : TEXCOORD0;
+    float3 worldNormal : TEXCOORD1;
+    float2 uv : TEXCOORD2;
+    float3 worldTangent : TEXCOORD3;
+    float3 worldBitangent : TEXCOORD4;
+};
+
+float4 main(PixelInput input) : SV_Target0 {
+    const float4 albedoSample = albedoTexture.Sample(albedoSampler, input.uv);
     const float3 albedo = albedoSample.rgb * baseColorFactor.rgb;
     const float alpha = albedoSample.a * baseColorFactor.a;
     if (abs(alphaParams.y - kAlphaModeMask) < 0.5) {
         clip(alpha - alphaParams.x);
     }
 
-    float3 normalSample = normalTexture.Sample(normalSampler, uv).xyz * 2.0 - 1.0;
+    float3 normalSample = normalTexture.Sample(normalSampler, input.uv).xyz * 2.0 - 1.0;
     normalSample.xy *= emissiveAndNormalScale.w;
     normalSample = normalize(normalSample);
 
     const float3x3 tbn =
-        float3x3(normalize(worldTangent), normalize(worldBitangent), normalize(worldNormal));
+        float3x3(normalize(input.worldTangent), normalize(input.worldBitangent),
+                 normalize(input.worldNormal));
     const float3 normal = normalize(mul(normalSample, tbn));
 
-    const float4 mr = metallicRoughnessTexture.Sample(metallicRoughnessSampler, uv);
+    const float4 mr = metallicRoughnessTexture.Sample(metallicRoughnessSampler, input.uv);
     const float metallic = saturate(mr.b * metallicRoughnessPadding.x);
     const float roughness = clamp(mr.g * metallicRoughnessPadding.y, kMinRoughness, 1.0);
 
-    const float3 emissiveSample = emissiveTexture.Sample(emissiveSampler, uv).rgb;
+    const float3 emissiveSample = emissiveTexture.Sample(emissiveSampler, input.uv).rgb;
     const float3 emissive = emissiveSample * emissiveAndNormalScale.rgb;
 
-    const float3 viewVector = cameraPosition.xyz - worldPosition;
+    const float3 viewVector = cameraPosition.xyz - input.worldPosition;
     const float3 lightVector = lightDirectionIntensity.xyz;
     const float viewLengthSq = dot(viewVector, viewVector);
     const float lightLengthSq = dot(lightVector, lightVector);

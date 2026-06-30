@@ -101,6 +101,7 @@ auto MakeImportedTextureDesc(
     duct::frame_graph::FrameOutputKind outputKind = duct::frame_graph::FrameOutputKind::Offscreen)
     -> duct::frame_graph::FrameGraphTextureDesc {
     auto desc = MakeTextureDesc();
+    desc.initialState = duct::rhi::ResourceState::Common;
     desc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
     desc.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent;
     desc.outputKind = outputKind;
@@ -110,6 +111,7 @@ auto MakeImportedTextureDesc(
 
 auto MakeSwapchainDesc() -> duct::frame_graph::FrameGraphTextureDesc {
     auto desc = MakeTextureDesc();
+    desc.initialState = duct::rhi::ResourceState::Present;
     desc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::Swapchain;
     desc.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedCurrentFrame;
     desc.outputKind = duct::frame_graph::FrameOutputKind::Swapchain;
@@ -124,6 +126,7 @@ auto MakeBufferDesc() -> duct::frame_graph::FrameGraphBufferDesc {
     desc.sizeBytes = 4096;
     desc.usage = duct::rhi::BufferUsage::Storage | duct::rhi::BufferUsage::TransferDst;
     desc.memoryUsage = duct::rhi::MemoryUsage::GpuOnly;
+    desc.initialState = duct::rhi::ResourceState::Common;
     desc.debugName = "test_buffer";
     return desc;
 }
@@ -448,6 +451,27 @@ TEST(FrameGraph, ImportedTextureCanBeReferencedByPlan) {
     EXPECT_EQ(plan.Unwrap().get().resources[0].lastReaderPassIndex, 0U);
 }
 
+TEST(FrameGraph, ImportedTextureRequiresConcreteInitialState) {
+    duct::frame_graph::FrameGraph graph;
+    auto desc = MakeImportedTextureDesc();
+    desc.initialState = duct::rhi::ResourceState::Undefined;
+    const auto texture =
+        graph.GetBuilder().ImportTexture("SceneColor", duct::rhi::TextureHandle{42, 7}, desc);
+    ASSERT_TRUE(graph.GetBuilder()
+                    .BeginPass("sample", duct::frame_graph::PassType::Graphics, OkCallback())
+                    .IsOk());
+    ASSERT_TRUE(graph.GetBuilder()
+                    .Read(texture, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    auto result = graph.Compile();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(std::string(result.GetMessage()).find("initial state"), std::string::npos);
+}
+
 TEST(FrameGraph, TransientBufferCanBeDeclaredAndReferencedByPlan) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
@@ -534,6 +558,27 @@ TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
     ASSERT_TRUE(invalidHandleResult.IsErr());
     EXPECT_NE(std::string(invalidHandleResult.GetMessage()).find("invalid RHI buffer handle"),
               std::string::npos);
+
+    duct::frame_graph::FrameGraph missingInitialStateGraph;
+    auto missingInitialStateDesc = MakeImportedBufferDesc();
+    missingInitialStateDesc.initialState = duct::rhi::ResourceState::Undefined;
+    const auto missingInitialState = missingInitialStateGraph.GetBuilder().ImportBuffer(
+        "FrameConstants", duct::rhi::BufferHandle{8, 1}, missingInitialStateDesc);
+    ASSERT_TRUE(
+        missingInitialStateGraph.GetBuilder()
+            .BeginPass("read_constants", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(missingInitialStateGraph.GetBuilder()
+                    .Read(missingInitialState, duct::rhi::ResourceState::UniformBuffer,
+                          duct::frame_graph::FrameAccessStage::VertexShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    auto missingInitialStateResult = missingInitialStateGraph.Compile();
+
+    ASSERT_TRUE(missingInitialStateResult.IsErr());
+    EXPECT_NE(std::string(missingInitialStateResult.GetMessage()).find("initial state"),
+              std::string::npos);
 }
 
 TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
@@ -616,7 +661,7 @@ TEST(FrameGraph, ExecuteAppliesImportedBufferWriteReadBarriersThroughBatchedReso
     ASSERT_EQ(cmdList.events.size(), 2U);
     EXPECT_EQ(cmdList.events[0].barrierKind, duct::rhi::ResourceBarrierKind::Buffer);
     EXPECT_EQ(cmdList.events[0].buffer, duct::rhi::BufferHandle(15, 2));
-    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Undefined);
+    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Common);
     EXPECT_EQ(cmdList.events[0].after, duct::rhi::ResourceState::ShaderWrite);
     EXPECT_EQ(cmdList.events[1].barrierKind, duct::rhi::ResourceBarrierKind::Buffer);
     EXPECT_EQ(cmdList.events[1].buffer, duct::rhi::BufferHandle(15, 2));
@@ -627,13 +672,9 @@ TEST(FrameGraph, ExecuteAppliesImportedBufferWriteReadBarriersThroughBatchedReso
 TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
-    auto depthDesc = MakeTextureDesc();
+    auto depthDesc = MakeImportedTextureDesc();
     depthDesc.format = duct::rhi::Format::D32_SFloat;
     depthDesc.debugName = "SceneDepth";
-    depthDesc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
-    depthDesc.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent;
-    depthDesc.outputKind = duct::frame_graph::FrameOutputKind::Offscreen;
-    depthDesc.outputPolicy = duct::frame_graph::FrameOutputPolicy::SameFrame;
     const auto depth =
         builder.ImportTexture("SceneDepth", duct::rhi::TextureHandle{42, 1}, depthDesc);
     ASSERT_TRUE(
@@ -659,27 +700,25 @@ TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
 TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
-    auto depthDesc = MakeTextureDesc();
+    auto depthDesc = MakeImportedTextureDesc();
     depthDesc.format = duct::rhi::Format::D32_SFloat;
     depthDesc.debugName = "SceneDepth";
-    depthDesc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
-    depthDesc.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent;
-    depthDesc.outputKind = duct::frame_graph::FrameOutputKind::Offscreen;
-    depthDesc.outputPolicy = duct::frame_graph::FrameOutputPolicy::SameFrame;
     const auto depth =
         builder.ImportTexture("SceneDepth", duct::rhi::TextureHandle{43, 1}, depthDesc);
 
-    ASSERT_TRUE(builder.BeginPass("opaque_depth", duct::frame_graph::PassType::Graphics,
-                                  OkCallback()).IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("opaque_depth", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
     ASSERT_TRUE(
         builder.SetDepthAttachment(depth, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::DontCare)
             .IsOk());
-    ASSERT_TRUE(builder.BeginPass("transparent_depth_read", duct::frame_graph::PassType::Graphics,
-                                  OkCallback(), {.hasSideEffects = true}).IsOk());
     ASSERT_TRUE(builder
-                    .SetDepthReadAttachment(depth, duct::rhi::LoadOp::Load,
-                                            duct::rhi::StoreOp::DontCare)
+                    .BeginPass("transparent_depth_read", duct::frame_graph::PassType::Graphics,
+                               OkCallback(), {.hasSideEffects = true})
                     .IsOk());
+    ASSERT_TRUE(
+        builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::Load, duct::rhi::StoreOp::DontCare)
+            .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
@@ -713,12 +752,13 @@ TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite
 TEST(FrameGraph, DepthReadAttachmentRejectsWriteLikeLoadStoreOps) {
     duct::frame_graph::FrameGraphBuilder builder;
     const auto depth = builder.CreateTexture(MakeTextureDesc()).Unwrap();
-    ASSERT_TRUE(builder.BeginPass("transparent_depth_read", duct::frame_graph::PassType::Graphics,
-                                  OkCallback()).IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("transparent_depth_read", duct::frame_graph::PassType::Graphics,
+                               OkCallback())
+                    .IsOk());
 
-    auto clearResult =
-        builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::Clear,
-                                       duct::rhi::StoreOp::DontCare);
+    auto clearResult = builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::Clear,
+                                                      duct::rhi::StoreOp::DontCare);
     EXPECT_TRUE(clearResult.IsErr());
 
     auto storeResult =
@@ -836,6 +876,43 @@ TEST(FrameGraph, ImportedSwapchainWithoutOwnershipOrExtentFailsCompile) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string(result.GetMessage()).find("ownership"), std::string::npos);
+
+    duct::frame_graph::FrameGraph wrongInitialStateGraph;
+    auto wrongInitialState = MakeSwapchainDesc();
+    wrongInitialState.initialState = duct::rhi::ResourceState::Common;
+    const auto wrongInitialBackbuffer =
+        wrongInitialStateGraph.GetBuilder().ImportBackbuffer("swapchain", wrongInitialState);
+    ASSERT_TRUE(wrongInitialStateGraph.GetBuilder()
+                    .BeginPass("present", duct::frame_graph::PassType::Graphics, OkCallback())
+                    .IsOk());
+    ASSERT_TRUE(wrongInitialStateGraph.GetBuilder()
+                    .SetColorAttachment(wrongInitialBackbuffer, duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    auto wrongInitialStateResult = wrongInitialStateGraph.Compile();
+
+    ASSERT_TRUE(wrongInitialStateResult.IsErr());
+    EXPECT_NE(std::string(wrongInitialStateResult.GetMessage()).find("Present"), std::string::npos);
+
+    duct::frame_graph::FrameGraph wrongLifetimeGraph;
+    auto wrongLifetime = MakeSwapchainDesc();
+    wrongLifetime.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent;
+    const auto wrongLifetimeBackbuffer =
+        wrongLifetimeGraph.GetBuilder().ImportBackbuffer("swapchain", wrongLifetime);
+    ASSERT_TRUE(wrongLifetimeGraph.GetBuilder()
+                    .BeginPass("present", duct::frame_graph::PassType::Graphics, OkCallback())
+                    .IsOk());
+    ASSERT_TRUE(wrongLifetimeGraph.GetBuilder()
+                    .SetColorAttachment(wrongLifetimeBackbuffer, duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    auto wrongLifetimeResult = wrongLifetimeGraph.Compile();
+
+    ASSERT_TRUE(wrongLifetimeResult.IsErr());
+    EXPECT_NE(std::string(wrongLifetimeResult.GetMessage()).find("current-frame"),
+              std::string::npos);
 
     duct::frame_graph::FrameGraph zeroExtentGraph;
     auto zeroExtent = MakeSwapchainDesc();
@@ -1002,7 +1079,7 @@ TEST(FrameGraph, ExecuteAppliesTextureBarriersBeforePassAndFinalState) {
     EXPECT_EQ(cmdList.events[0].barrierKind, duct::rhi::ResourceBarrierKind::Texture);
     EXPECT_EQ(cmdList.events[0].target.kind, duct::rhi::RenderingAttachmentTargetKind::Texture);
     EXPECT_EQ(cmdList.events[0].target.texture, duct::rhi::TextureHandle(44, 1));
-    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Undefined);
+    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Common);
     EXPECT_EQ(cmdList.events[0].after, duct::rhi::ResourceState::ColorAttachment);
     EXPECT_EQ(cmdList.events[1].name, "scene");
     EXPECT_EQ(cmdList.events[2].name, "transition");
@@ -1039,7 +1116,7 @@ TEST(FrameGraph, ExecuteAppliesImportedBufferBarriersThroughBatchedResourceTrans
     ASSERT_EQ(cmdList.events.size(), 1U);
     EXPECT_EQ(cmdList.events[0].barrierKind, duct::rhi::ResourceBarrierKind::Buffer);
     EXPECT_EQ(cmdList.events[0].buffer, duct::rhi::BufferHandle(7, 1));
-    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Undefined);
+    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Common);
     EXPECT_EQ(cmdList.events[0].after, duct::rhi::ResourceState::ShaderWrite);
 }
 
@@ -1096,7 +1173,7 @@ TEST(FrameGraph, ExecuteAppliesBackbufferBarriersBeforePassAndFinalPresent) {
 
     ASSERT_EQ(cmdList.events.size(), 3U);
     EXPECT_EQ(cmdList.events[0].target.kind, duct::rhi::RenderingAttachmentTargetKind::Swapchain);
-    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Undefined);
+    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Present);
     EXPECT_EQ(cmdList.events[0].after, duct::rhi::ResourceState::ColorAttachment);
     EXPECT_EQ(cmdList.events[1].name, "present");
     EXPECT_EQ(cmdList.events[2].target.kind, duct::rhi::RenderingAttachmentTargetKind::Swapchain);

@@ -90,6 +90,24 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "AddTonemapPass: ldrOutput format is undefined");
     }
+    if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle &&
+        desc.hdrInput.initialState == rhi::ResourceState::Undefined) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "AddTonemapPass: imported hdrInput texture requires a concrete initial state");
+    }
+    if (desc.ldrOutput.resource == frame_graph::kInvalidResourceHandle &&
+        desc.ldrOutput.initialState == rhi::ResourceState::Undefined) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "AddTonemapPass: imported ldrOutput target requires a concrete initial state");
+    }
+    if (desc.ldrOutput.resource == frame_graph::kInvalidResourceHandle &&
+        !desc.ldrOutput.texture.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "AddTonemapPass: swapchain ldrOutput must be imported by the caller");
+    }
     return Result<void>::Ok();
 }
 
@@ -99,6 +117,7 @@ namespace {
         .width = image.width,
         .height = image.height,
         .format = image.format,
+        .initialState = image.initialState,
         .debugName = debugName,
         .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
         .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
@@ -139,17 +158,9 @@ namespace {
             builder.ImportTexture("TonemapLDROutput", image.texture,
                                   MakeFrameGraphTextureDesc(image, "TonemapLDROutput")));
     }
-    return Result<frame_graph::ResourceHandle>::Ok(builder.ImportBackbuffer(
-        "swapchain", frame_graph::FrameGraphTextureDesc{
-                         .width = image.width,
-                         .height = image.height,
-                         .format = image.format,
-                         .debugName = "swapchain",
-                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
-                         .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
-                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
-                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
-                     }));
+    return Result<frame_graph::ResourceHandle>::Err(
+        ErrorCode::InvalidData,
+        "AddTonemapPass: swapchain ldrOutput must be imported by the caller");
 }
 
 [[nodiscard]] auto HasTonemapPassResources(const TonemapPassResources& resources) noexcept -> bool {

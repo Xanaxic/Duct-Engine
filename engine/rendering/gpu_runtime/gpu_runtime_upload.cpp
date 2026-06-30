@@ -1,6 +1,48 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime_internal.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
 namespace duct::gpu_runtime {
+
+namespace {
+
+[[nodiscard]] auto BuildTextureUploadStagingData(const GpuTextureUploadLayoutInfo& layout,
+                                                 std::uint64_t rowCopyBytes, std::uint32_t height,
+                                                 std::uint32_t depth,
+                                                 std::span<const std::byte> source)
+    -> Result<std::vector<std::byte>> {
+    if (!layout.requiresStagingRepack) {
+        return Result<std::vector<std::byte>>::Ok({});
+    }
+    if (layout.copyRequiredBytes >
+        static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)())) {
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData,
+            "GpuRuntime::UploadTexture2D: staging repack size exceeds addressable memory");
+    }
+
+    std::vector<std::byte> staging(static_cast<std::size_t>(layout.copyRequiredBytes),
+                                   std::byte{0});
+    const auto rowBytes = static_cast<std::size_t>(rowCopyBytes);
+    for (std::uint32_t slice = 0; slice < depth; ++slice) {
+        for (std::uint32_t row = 0; row < height; ++row) {
+            const std::uint64_t sourceOffset =
+                static_cast<std::uint64_t>(slice) * layout.slicePitch +
+                static_cast<std::uint64_t>(row) * layout.rowPitch;
+            const std::uint64_t stagingOffset =
+                static_cast<std::uint64_t>(slice) * layout.copySlicePitch +
+                static_cast<std::uint64_t>(row) * layout.copyRowPitch;
+            std::copy_n(source.data() + static_cast<std::size_t>(sourceOffset), rowBytes,
+                        staging.data() + static_cast<std::size_t>(stagingOffset));
+        }
+    }
+    return Result<std::vector<std::byte>>::Ok(std::move(staging));
+}
+
+} // namespace
 
 auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::StageUpload");
@@ -302,13 +344,13 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
             },
         .subresource =
             rhi::TextureSubresource{.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer},
-        .byteSize = layout.requiredBytes,
+        .byteSize = layout.copyRequiredBytes,
     };
 
     auto ticketResult = StageUpload(GpuUploadDesc{
         .path = UploadPath::StagingCopy,
         .target = target,
-        .size = layout.requiredBytes,
+        .size = layout.copyRequiredBytes,
         .debugName = request.debugName,
     });
     if (ticketResult.IsErr()) {
@@ -317,7 +359,7 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     const auto ticket = ticketResult.Unwrap();
 
     rhi::BufferDesc stagingDesc{};
-    stagingDesc.size = layout.requiredBytes;
+    stagingDesc.size = layout.copyRequiredBytes;
     stagingDesc.usage = rhi::BufferUsage::TransferSrc;
     stagingDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
     stagingDesc.debugName = "gpu_runtime_texture_upload_staging";
@@ -331,16 +373,6 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     }
     const auto staging = stagingResult.Unwrap();
 
-    auto writeResult = state_->device->WriteBuffer(
-        staging, 0, request.data.first(static_cast<std::size_t>(layout.requiredBytes)));
-    if (writeResult.IsErr()) {
-        state_->device->DestroyBuffer(staging);
-        (void)FailUpload(ticket);
-        return Result<GpuUploadTicket>::Err(writeResult.GetError(),
-                                            "GpuRuntime::UploadTexture2D: staging write failed: " +
-                                                std::string(writeResult.GetMessage()));
-    }
-
     auto bppResult = UploadBytesPerPixel(request.format);
     if (bppResult.IsErr()) {
         state_->device->DestroyBuffer(staging);
@@ -349,16 +381,38 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
                                             std::string(bppResult.GetMessage()));
     }
     const std::uint32_t bytesPerPixel = bppResult.Unwrap();
+    const std::uint64_t rowCopyBytes = static_cast<std::uint64_t>(request.width) * bytesPerPixel;
+    auto repacked =
+        BuildTextureUploadStagingData(layout, rowCopyBytes, request.height, 1, request.data);
+    if (repacked.IsErr()) {
+        state_->device->DestroyBuffer(staging);
+        (void)FailUpload(ticket);
+        return Result<GpuUploadTicket>::Err(repacked.GetError(),
+                                            std::string(repacked.GetMessage()));
+    }
+    auto repackedBytes = std::move(repacked).Unwrap();
+    const auto stagingBytes =
+        layout.requiresStagingRepack
+            ? std::span<const std::byte>(repackedBytes)
+            : request.data.first(static_cast<std::size_t>(layout.copyRequiredBytes));
+    auto writeResult = state_->device->WriteBuffer(staging, 0, stagingBytes);
+    if (writeResult.IsErr()) {
+        state_->device->DestroyBuffer(staging);
+        (void)FailUpload(ticket);
+        return Result<GpuUploadTicket>::Err(writeResult.GetError(),
+                                            "GpuRuntime::UploadTexture2D: staging write failed: " +
+                                                std::string(writeResult.GetMessage()));
+    }
+
     rhi::BufferTextureCopyRegion region{};
     region.bufferOffset = 0;
-    region.bufferRowLength =
-        layout.rowPitch == static_cast<std::uint64_t>(request.width) * bytesPerPixel
-            ? 0
-            : static_cast<std::uint32_t>(layout.rowPitch / bytesPerPixel);
+    region.bufferRowLength = layout.copyRowPitch == rowCopyBytes
+                                 ? 0
+                                 : static_cast<std::uint32_t>(layout.copyRowPitch / bytesPerPixel);
     region.bufferImageHeight =
-        layout.slicePitch == layout.rowPitch * request.height
+        layout.copySlicePitch == layout.copyRowPitch * request.height
             ? 0
-            : static_cast<std::uint32_t>(layout.slicePitch / layout.rowPitch);
+            : static_cast<std::uint32_t>(layout.copySlicePitch / layout.copyRowPitch);
     region.subresource =
         rhi::TextureSubresource{.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer};
     region.offsetX = request.offsetX;
@@ -645,18 +699,13 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
         return Result<GpuTextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: rowPitch is smaller than tight row");
     }
-    if (rowPitch % limits.bufferCopyRowPitchAlignment != 0) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData,
-            "GpuTextureUploadLayout: rowPitch violates RHI buffer copy row alignment");
-    }
     if (rowPitch > (std::numeric_limits<std::uint64_t>::max)() / desc.height) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: slice pitch overflow");
     }
-    const std::uint64_t tightSlicePitch = rowPitch * desc.height;
-    const std::uint64_t slicePitch = desc.slicePitch == 0 ? tightSlicePitch : desc.slicePitch;
-    if (slicePitch < tightSlicePitch) {
+    const std::uint64_t minSlicePitch = rowPitch * desc.height;
+    const std::uint64_t slicePitch = desc.slicePitch == 0 ? minSlicePitch : desc.slicePitch;
+    if (slicePitch < minSlicePitch) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: slicePitch is smaller than rows");
     }
@@ -664,10 +713,31 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
         return Result<GpuTextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: required size overflow");
     }
+    const std::uint64_t rowAlignment =
+        limits.bufferCopyRowPitchAlignment == 0 ? 1 : limits.bufferCopyRowPitchAlignment;
+    if (rowAlignment > 1 &&
+        tightRowPitch > (std::numeric_limits<std::uint64_t>::max)() - (rowAlignment - 1U)) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: copy row pitch overflow");
+    }
+    const std::uint64_t copyRowPitch = AlignUp(tightRowPitch, rowAlignment);
+    if (copyRowPitch > (std::numeric_limits<std::uint64_t>::max)() / desc.height) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: copy slice pitch overflow");
+    }
+    const std::uint64_t copySlicePitch = copyRowPitch * desc.height;
+    if (copySlicePitch > (std::numeric_limits<std::uint64_t>::max)() / desc.depth) {
+        return Result<GpuTextureUploadLayoutInfo>::Err(
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: copy required size overflow");
+    }
     return Result<GpuTextureUploadLayoutInfo>::Ok(GpuTextureUploadLayoutInfo{
         .rowPitch = rowPitch,
         .slicePitch = slicePitch,
         .requiredBytes = slicePitch * desc.depth,
+        .copyRowPitch = copyRowPitch,
+        .copySlicePitch = copySlicePitch,
+        .copyRequiredBytes = copySlicePitch * desc.depth,
+        .requiresStagingRepack = rowPitch != copyRowPitch || slicePitch != copySlicePitch,
     });
 }
 

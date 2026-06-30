@@ -1097,6 +1097,23 @@ TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExp
     ASSERT_TRUE(padded.IsOk()) << padded.GetMessage();
     EXPECT_EQ(padded.Unwrap().rowPitch, 16u);
     EXPECT_EQ(padded.Unwrap().slicePitch, 32u);
+    EXPECT_EQ(padded.Unwrap().copyRowPitch, 16u);
+    EXPECT_EQ(padded.Unwrap().copySlicePitch, 32u);
+    EXPECT_FALSE(padded.Unwrap().requiresStagingRepack);
+
+    auto tightSource = runtime.ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .width = 3,
+        .height = 2,
+    });
+    ASSERT_TRUE(tightSource.IsOk()) << tightSource.GetMessage();
+    EXPECT_EQ(tightSource.Unwrap().rowPitch, 12u);
+    EXPECT_EQ(tightSource.Unwrap().slicePitch, 24u);
+    EXPECT_EQ(tightSource.Unwrap().requiredBytes, 24u);
+    EXPECT_EQ(tightSource.Unwrap().copyRowPitch, 16u);
+    EXPECT_EQ(tightSource.Unwrap().copySlicePitch, 32u);
+    EXPECT_EQ(tightSource.Unwrap().copyRequiredBytes, 32u);
+    EXPECT_TRUE(tightSource.Unwrap().requiresStagingRepack);
 
     auto depth = runtime.ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
         .format = duct::rhi::Format::D32_SFloat,
@@ -1189,6 +1206,49 @@ TEST(GpuRuntimeContracts, RuntimeTextureUploadSupportsPaddedRowsAndConsumedTicke
     EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::Resident);
     ASSERT_TRUE(runtime.ConsumeUpload(upload.Unwrap()).IsOk());
     EXPECT_TRUE(runtime.CaptureLeakReport().uploadTickets.empty());
+}
+
+TEST(GpuRuntimeContracts, RuntimeTextureUploadRepacksTightSourceRowsForAlignedCopy) {
+    MockDevice device;
+    device.SetDeviceLimits(duct::rhi::RHIDeviceLimits{
+        .bufferCopyOffsetAlignment = 4,
+        .bufferCopyRowPitchAlignment = 16,
+    });
+    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto texture = device.CreateTexture(duct::rhi::TextureDesc{
+        .width = 3,
+        .height = 2,
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst,
+        .debugName = "tight source upload texture",
+    });
+    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    std::array<std::byte, 24> pixels{};
+    for (std::size_t index = 0; index < pixels.size(); ++index) {
+        pixels[index] = static_cast<std::byte>(index + 1U);
+    }
+
+    auto upload = runtime.UploadTexture2D(GpuTextureUploadRequest{
+        .dst = texture.Unwrap(),
+        .width = 3,
+        .height = 2,
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .data = pixels,
+        .debugName = "tight source texture upload",
+    });
+    ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+    auto info = runtime.GetUploadInfo(upload.Unwrap());
+    ASSERT_TRUE(info.IsOk()) << info.GetMessage();
+    EXPECT_EQ(info.Unwrap().size, 32u);
+    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::Resident);
+    ASSERT_TRUE(runtime.ConsumeUpload(upload.Unwrap()).IsOk());
+
+    const auto& storage = device.GetTextureStorage(texture.Unwrap());
+    ASSERT_GE(storage.size(), pixels.size());
+    EXPECT_TRUE(std::equal(pixels.begin(), pixels.end(), storage.begin()));
 }
 
 TEST(GpuRuntimeContracts, FailedUploadDoesNotPublishTargetResidencyAndReleasesStagingRecord) {

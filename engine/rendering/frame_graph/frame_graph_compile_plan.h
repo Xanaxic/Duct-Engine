@@ -102,6 +102,7 @@ struct FrameGraphTextureDesc {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     rhi::Format format = rhi::Format::Undefined;
+    rhi::ResourceState initialState = rhi::ResourceState::Undefined;
     const char* debugName = nullptr;
     ImportedResourceOwnership importedOwnership = ImportedResourceOwnership::Unknown;
     FrameResourceLifetime lifetime = FrameResourceLifetime::Transient;
@@ -120,6 +121,7 @@ struct FrameGraphBufferDesc {
     std::uint64_t sizeBytes = 0;
     rhi::BufferUsage usage = rhi::BufferUsage::None;
     rhi::MemoryUsage memoryUsage = rhi::MemoryUsage::GpuOnly;
+    rhi::ResourceState initialState = rhi::ResourceState::Undefined;
     const char* debugName = nullptr;
     ImportedResourceOwnership importedOwnership = ImportedResourceOwnership::Unknown;
     FrameResourceLifetime lifetime = FrameResourceLifetime::Transient;

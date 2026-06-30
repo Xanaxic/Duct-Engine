@@ -1358,8 +1358,8 @@ struct D3D12Device::Impl {
             }
             record.dsv = record.dsvHeap->GetCPUDescriptorHandleForHeapStart();
             record.readOnlyDsv = record.dsv;
-            record.readOnlyDsv.ptr += device_->GetDescriptorHandleIncrementSize(
-                D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+            record.readOnlyDsv.ptr +=
+                device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 
             D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
             dsv.Format = ToD3D12CopyFormat(record.info.format);
@@ -1628,10 +1628,9 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
                                      "BeginRendering: " + std::string(finalNative.GetMessage()));
         }
         depthFinalNative = finalNative.Unwrap();
-        depthRenderingNative =
-            info.depthAttachment.finalState == ResourceState::DepthRead
-                ? D3D12_RESOURCE_STATE_DEPTH_READ
-                : D3D12_RESOURCE_STATE_DEPTH_WRITE;
+        depthRenderingNative = info.depthAttachment.finalState == ResourceState::DepthRead
+                                   ? D3D12_RESOURCE_STATE_DEPTH_READ
+                                   : D3D12_RESOURCE_STATE_DEPTH_WRITE;
         dsv = info.depthAttachment.finalState == ResourceState::DepthRead ? depthTexture.readOnlyDsv
                                                                           : depthTexture.dsv;
         dsvPtr = &dsv;
@@ -4455,10 +4454,12 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
                     "D3D12 UpdateBindGroup: sampled depth textures require a typeless depth SRV "
                     "contract");
             }
-            if (texture.info.dimension != TextureDimension::Texture2D) {
+            if (texture.info.dimension != TextureDimension::Texture2D &&
+                texture.info.dimension != TextureDimension::TextureCube) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: sampled image writes require Texture2D resources");
+                    "D3D12 UpdateBindGroup: sampled image writes require Texture2D or "
+                    "TextureCube resources");
             }
             const DXGI_FORMAT srvFormat = ToD3D12ShaderResourceFormat(texture.info.format);
             if (srvFormat == DXGI_FORMAT_UNKNOWN) {
@@ -4482,7 +4483,12 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
             srv.Format = srvFormat;
             srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-            if (texture.info.arrayLayers > 1) {
+            if (texture.info.dimension == TextureDimension::TextureCube) {
+                srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+                srv.TextureCube.MostDetailedMip = 0;
+                srv.TextureCube.MipLevels = texture.info.mipLevels;
+                srv.TextureCube.ResourceMinLODClamp = 0.0f;
+            } else if (texture.info.arrayLayers > 1) {
                 srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
                 srv.Texture2DArray.MostDetailedMip = 0;
                 srv.Texture2DArray.MipLevels = texture.info.mipLevels;

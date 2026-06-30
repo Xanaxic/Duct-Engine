@@ -11,16 +11,43 @@ namespace duct::render_pipeline_forward {
 
 namespace {
 
+constexpr std::uint32_t kRequiredPushConstantBytes = 64;
+constexpr std::uint32_t kRequiredBindGroups = 3;
+
+[[nodiscard]] auto ValidateForwardFeatureProfile(const rhi::RHIFeatureProfile& profile)
+    -> Result<void> {
+    switch (profile.backend) {
+    case rhi::Backend::Vulkan:
+    case rhi::Backend::D3D12:
+        break;
+    }
+
+    if (profile.maxPushConstantBytes < kRequiredPushConstantBytes) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline requires at least 64 bytes of push constants");
+    }
+    if (profile.maxBindGroups < kRequiredBindGroups) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ForwardRenderPipeline requires at least 3 bind groups");
+    }
+    if (!profile.supportsCombinedImageSampler) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ForwardRenderPipeline requires combined image sampler bindings");
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ValidateForwardCreateDesc(const ForwardRenderPipelineCreateDesc& desc)
     -> Result<void> {
     if (desc.runtime.rhiDevice == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardRenderPipeline requires an RHI device");
     }
-    if (desc.runtime.rhiDevice->GetFeatureProfile().backend != rhi::Backend::Vulkan) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "ForwardRenderPipeline draw path is unsupported on the selected backend until RF-11");
+    auto featureProfile =
+        ValidateForwardFeatureProfile(desc.runtime.rhiDevice->GetFeatureProfile());
+    if (featureProfile.IsErr()) {
+        return featureProfile;
     }
     return Result<void>::Ok();
 }
@@ -111,7 +138,14 @@ auto ForwardRenderPipelineInstance::BuildGraph(const render::RenderGraphBuildCon
 
 auto ForwardRenderPipelineInstance::EndFrame(const render::RenderFrameEndContext& context)
     -> Result<void> {
-    return frameState_.EndFrame(context.submitted);
+    auto endFrame = frameState_.EndFrame(context.submitted);
+    if (endFrame.IsErr()) {
+        return endFrame;
+    }
+    if (backend_) {
+        backend_->EndFrame(context.submitted);
+    }
+    return Result<void>::Ok();
 }
 
 void ForwardRenderPipelineInstance::SetFrameResourceContext(

@@ -9,7 +9,6 @@
 #include <limits>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace duct::rhi::d3d12 {
 
@@ -443,9 +442,12 @@ auto D3D12GraphicsPipeline::Create(ID3D12Device& device, const D3D12GraphicsPipe
     const HRESULT result = device.CreateGraphicsPipelineState(
         &pipelineDesc, IID_PPV_ARGS(pipelineState.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<D3D12GraphicsPipeline>::Err(
-            ErrorCode::PipelineCreationFailed,
-            HResultMessage("ID3D12Device::CreateGraphicsPipelineState", result));
+        const std::string debugName =
+            desc.debugName == nullptr ? std::string{"<unnamed>"} : std::string{desc.debugName};
+        std::string message = "D3D12 graphics pipeline '" + debugName + "': " +
+                              HResultMessage("ID3D12Device::CreateGraphicsPipelineState", result);
+        return Result<D3D12GraphicsPipeline>::Err(ErrorCode::PipelineCreationFailed,
+                                                  std::move(message));
     }
     SetD3D12ObjectName(*pipelineState.Get(), desc.debugName, desc.enableDebugLabels);
 

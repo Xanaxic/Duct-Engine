@@ -53,6 +53,29 @@ static_assert(alignof(MaterialUniforms) == 16);
 static_assert(sizeof(EnvironmentUniforms) == 16);
 static_assert(alignof(EnvironmentUniforms) == 16);
 
+[[nodiscard]] auto AppendCleanupFailure(std::string message, const Result<void>& cleanup,
+                                        std::string_view cleanupContext) -> std::string {
+    if (cleanup.IsOk()) {
+        return message;
+    }
+    message += "; ";
+    message += cleanupContext;
+    message += " cleanup failed: ";
+    message += cleanup.GetMessage();
+    return message;
+}
+
+[[nodiscard]] auto AlignUniformBindingRange(const gpu_runtime::GpuRuntime& gpuRuntime,
+                                            std::uint64_t byteSize) noexcept -> std::uint64_t {
+    const std::uint64_t alignment =
+        gpuRuntime.GetDevice().GetFeatureProfile().limits.dynamicUniformBufferOffsetAlignment;
+    if (alignment <= 1 || byteSize == 0) {
+        return byteSize;
+    }
+    const std::uint64_t remainder = byteSize % alignment;
+    return remainder == 0 ? byteSize : byteSize + (alignment - remainder);
+}
+
 [[nodiscard]] auto CombineHash(std::size_t seed, std::size_t value) noexcept -> std::size_t {
     return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6U) + (seed >> 2U));
 }
@@ -152,23 +175,19 @@ static_assert(alignof(EnvironmentUniforms) == 16);
             if (uploadResult.IsErr()) {
                 auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
                     gpuRuntime, residency.texture, "render_residency_cube_error");
-                if (retireResult.IsErr()) {
-                    return Result<EnvironmentTextureResidency>::Err(
-                        retireResult.GetError(), std::string(retireResult.GetMessage()));
-                }
                 return Result<EnvironmentTextureResidency>::Err(
-                    uploadResult.GetError(), std::string(uploadResult.GetMessage()));
+                    uploadResult.GetError(),
+                    AppendCleanupFailure(std::string(uploadResult.GetMessage()), retireResult,
+                                         "render_residency_cube_error"));
             }
             auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
             if (consumeResult.IsErr()) {
                 auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
                     gpuRuntime, residency.texture, "render_residency_cube_error");
-                if (retireResult.IsErr()) {
-                    return Result<EnvironmentTextureResidency>::Err(
-                        retireResult.GetError(), std::string(retireResult.GetMessage()));
-                }
                 return Result<EnvironmentTextureResidency>::Err(
-                    consumeResult.GetError(), std::string(consumeResult.GetMessage()));
+                    consumeResult.GetError(),
+                    AppendCleanupFailure(std::string(consumeResult.GetMessage()), retireResult,
+                                         "render_residency_cube_error"));
             }
         }
     }
@@ -231,9 +250,11 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
                                            float maxPrefilterLod) -> Result<rhi::BufferHandle> {
     EnvironmentUniforms uniforms;
     uniforms.params[0] = maxPrefilterLod;
+    const std::uint64_t uniformRange =
+        AlignUniformBindingRange(gpuRuntime, sizeof(EnvironmentUniforms));
 
     rhi::BufferDesc desc{};
-    desc.size = sizeof(EnvironmentUniforms);
+    desc.size = uniformRange;
     desc.usage = rhi::BufferUsage::Uniform;
     desc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
     desc.debugName = "render_residency_environment_params";
@@ -252,23 +273,19 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
     if (uploadResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             gpuRuntime, buffer, "render_residency_environment_params_error");
-        if (retireResult.IsErr()) {
-            return Result<rhi::BufferHandle>::Err(retireResult.GetError(),
-                                                  std::string(retireResult.GetMessage()));
-        }
-        return Result<rhi::BufferHandle>::Err(uploadResult.GetError(),
-                                              std::string(uploadResult.GetMessage()));
+        return Result<rhi::BufferHandle>::Err(
+            uploadResult.GetError(),
+            AppendCleanupFailure(std::string(uploadResult.GetMessage()), retireResult,
+                                 "render_residency_environment_params_error"));
     }
     auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             gpuRuntime, buffer, "render_residency_environment_params_error");
-        if (retireResult.IsErr()) {
-            return Result<rhi::BufferHandle>::Err(retireResult.GetError(),
-                                                  std::string(retireResult.GetMessage()));
-        }
-        return Result<rhi::BufferHandle>::Err(consumeResult.GetError(),
-                                              std::string(consumeResult.GetMessage()));
+        return Result<rhi::BufferHandle>::Err(
+            consumeResult.GetError(),
+            AppendCleanupFailure(std::string(consumeResult.GetMessage()), retireResult,
+                                 "render_residency_environment_params_error"));
     }
     return Result<rhi::BufferHandle>::Ok(buffer);
 }
@@ -297,7 +314,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
                 rhi::BufferBinding{
                     .buffer = record.paramsUBO,
                     .offset = 0,
-                    .range = sizeof(EnvironmentUniforms),
+                    .range = AlignUniformBindingRange(gpuRuntime, sizeof(EnvironmentUniforms)),
                 },
         },
         rhi::BindGroupWrite{
@@ -334,12 +351,11 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
     if (updateResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             gpuRuntime, record.bindGroup, "render_residency_environment_bind_group_error");
-        if (retireResult.IsErr()) {
-            return Result<void>::Err(retireResult.GetError(),
-                                     std::string(retireResult.GetMessage()));
-        }
         record.bindGroup.Reset();
-        return Result<void>::Err(updateResult.GetError(), std::string(updateResult.GetMessage()));
+        return Result<void>::Err(
+            updateResult.GetError(),
+            AppendCleanupFailure(std::string(updateResult.GetMessage()), retireResult,
+                                 "render_residency_environment_bind_group_error"));
     }
     return Result<void>::Ok();
 }
@@ -506,23 +522,19 @@ auto RenderResidencyManager::CreateTextureRecord(
     if (uploadResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             *gpuRuntime_, record.texture, "render_residency_texture_error");
-        if (retireResult.IsErr()) {
-            return Result<TextureResidencyRecord>::Err(retireResult.GetError(),
-                                                       std::string(retireResult.GetMessage()));
-        }
-        return Result<TextureResidencyRecord>::Err(uploadResult.GetError(),
-                                                   std::string(uploadResult.GetMessage()));
+        return Result<TextureResidencyRecord>::Err(
+            uploadResult.GetError(),
+            AppendCleanupFailure(std::string(uploadResult.GetMessage()), retireResult,
+                                 "render_residency_texture_error"));
     }
     auto consumeResult = gpuRuntime_->ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             *gpuRuntime_, record.texture, "render_residency_texture_error");
-        if (retireResult.IsErr()) {
-            return Result<TextureResidencyRecord>::Err(retireResult.GetError(),
-                                                       std::string(retireResult.GetMessage()));
-        }
-        return Result<TextureResidencyRecord>::Err(consumeResult.GetError(),
-                                                   std::string(consumeResult.GetMessage()));
+        return Result<TextureResidencyRecord>::Err(
+            consumeResult.GetError(),
+            AppendCleanupFailure(std::string(consumeResult.GetMessage()), retireResult,
+                                 "render_residency_texture_error"));
     }
 
     auto samplerResult = CreateSampler(*gpuRuntime_, "render_residency_texture_sampler",
@@ -530,12 +542,10 @@ auto RenderResidencyManager::CreateTextureRecord(
     if (samplerResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             *gpuRuntime_, record.texture, "render_residency_texture_error");
-        if (retireResult.IsErr()) {
-            return Result<TextureResidencyRecord>::Err(retireResult.GetError(),
-                                                       std::string(retireResult.GetMessage()));
-        }
-        return Result<TextureResidencyRecord>::Err(samplerResult.GetError(),
-                                                   std::string(samplerResult.GetMessage()));
+        return Result<TextureResidencyRecord>::Err(
+            samplerResult.GetError(),
+            AppendCleanupFailure(std::string(samplerResult.GetMessage()), retireResult,
+                                 "render_residency_texture_error"));
     }
     record.sampler = std::move(samplerResult).Unwrap();
     record.mipReadiness = ReadyVector(record.mipLevels);
@@ -634,7 +644,9 @@ auto RenderResidencyManager::CreateMaterialRecord(
     record.roughnessFactor = material.GetRoughnessFactor();
     record.alphaMode = material.GetAlphaMode();
     record.alphaCutoff = material.GetAlphaCutoff();
-    record.residentByteSize = kMaterialUniformBytes;
+    const std::uint64_t materialUniformRange =
+        AlignUniformBindingRange(*gpuRuntime_, sizeof(MaterialUniforms));
+    record.residentByteSize = static_cast<std::size_t>(materialUniformRange);
 
     const MaterialUniforms uniforms{
         .baseColorFactor = material.GetAlbedoFactor(),
@@ -647,7 +659,7 @@ auto RenderResidencyManager::CreateMaterialRecord(
     };
 
     rhi::BufferDesc uboDesc{};
-    uboDesc.size = sizeof(MaterialUniforms);
+    uboDesc.size = materialUniformRange;
     uboDesc.usage = rhi::BufferUsage::Uniform;
     uboDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
     uboDesc.debugName = "render_residency_material_ubo";
@@ -665,23 +677,19 @@ auto RenderResidencyManager::CreateMaterialRecord(
     if (uploadResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             *gpuRuntime_, record.materialUBO, "render_residency_material_error");
-        if (retireResult.IsErr()) {
-            return Result<MaterialResidencyRecord>::Err(retireResult.GetError(),
-                                                        std::string(retireResult.GetMessage()));
-        }
-        return Result<MaterialResidencyRecord>::Err(uploadResult.GetError(),
-                                                    std::string(uploadResult.GetMessage()));
+        return Result<MaterialResidencyRecord>::Err(
+            uploadResult.GetError(),
+            AppendCleanupFailure(std::string(uploadResult.GetMessage()), retireResult,
+                                 "render_residency_material_error"));
     }
     auto consumeResult = gpuRuntime_->ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             *gpuRuntime_, record.materialUBO, "render_residency_material_error");
-        if (retireResult.IsErr()) {
-            return Result<MaterialResidencyRecord>::Err(retireResult.GetError(),
-                                                        std::string(retireResult.GetMessage()));
-        }
-        return Result<MaterialResidencyRecord>::Err(consumeResult.GetError(),
-                                                    std::string(consumeResult.GetMessage()));
+        return Result<MaterialResidencyRecord>::Err(
+            consumeResult.GetError(),
+            AppendCleanupFailure(std::string(consumeResult.GetMessage()), retireResult,
+                                 "render_residency_material_error"));
     }
 
     auto bindGroupResult = gpuRuntime_->AllocateBindGroup(gpu_runtime::RuntimeBindGroupDesc{
@@ -693,12 +701,10 @@ auto RenderResidencyManager::CreateMaterialRecord(
     if (bindGroupResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             *gpuRuntime_, record.materialUBO, "render_residency_material_error");
-        if (retireResult.IsErr()) {
-            return Result<MaterialResidencyRecord>::Err(retireResult.GetError(),
-                                                        std::string(retireResult.GetMessage()));
-        }
-        return Result<MaterialResidencyRecord>::Err(bindGroupResult.GetError(),
-                                                    std::string(bindGroupResult.GetMessage()));
+        return Result<MaterialResidencyRecord>::Err(
+            bindGroupResult.GetError(),
+            AppendCleanupFailure(std::string(bindGroupResult.GetMessage()), retireResult,
+                                 "render_residency_material_error"));
     }
     record.bindGroup = std::move(bindGroupResult).Unwrap();
 
@@ -711,7 +717,7 @@ auto RenderResidencyManager::CreateMaterialRecord(
                 rhi::BufferBinding{
                     .buffer = record.materialUBO,
                     .offset = 0,
-                    .range = sizeof(MaterialUniforms),
+                    .range = materialUniformRange,
                 },
         },
         rhi::BindGroupWrite{
@@ -747,18 +753,14 @@ auto RenderResidencyManager::CreateMaterialRecord(
     if (updateResult.IsErr()) {
         auto retireBindGroupResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             *gpuRuntime_, record.bindGroup, "render_residency_material_bind_group_error");
-        if (retireBindGroupResult.IsErr()) {
-            return Result<MaterialResidencyRecord>::Err(
-                retireBindGroupResult.GetError(), std::string(retireBindGroupResult.GetMessage()));
-        }
         auto retireBufferResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
             *gpuRuntime_, record.materialUBO, "render_residency_material_error");
-        if (retireBufferResult.IsErr()) {
-            return Result<MaterialResidencyRecord>::Err(
-                retireBufferResult.GetError(), std::string(retireBufferResult.GetMessage()));
-        }
-        return Result<MaterialResidencyRecord>::Err(updateResult.GetError(),
-                                                    std::string(updateResult.GetMessage()));
+        auto message =
+            AppendCleanupFailure(std::string(updateResult.GetMessage()), retireBindGroupResult,
+                                 "render_residency_material_bind_group_error");
+        message = AppendCleanupFailure(std::move(message), retireBufferResult,
+                                       "render_residency_material_error");
+        return Result<MaterialResidencyRecord>::Err(updateResult.GetError(), std::move(message));
     }
     return Result<MaterialResidencyRecord>::Ok(std::move(record));
 }
@@ -935,9 +937,11 @@ auto RenderResidencyManager::CreateEnvironmentRecord(
         return Result<EnvironmentResidencyRecord>::Err(bind.GetError(),
                                                        std::string(bind.GetMessage()));
     }
-    record.residentByteSize = environment.GetEnvCubemapData().size() +
-                              environment.GetIrradianceData().size() +
-                              environment.GetPrefilterData().size() + sizeof(EnvironmentUniforms);
+    record.residentByteSize =
+        environment.GetEnvCubemapData().size() + environment.GetIrradianceData().size() +
+        environment.GetPrefilterData().size() +
+        static_cast<std::size_t>(
+            AlignUniformBindingRange(*gpuRuntime_, sizeof(EnvironmentUniforms)));
     return Result<EnvironmentResidencyRecord>::Ok(std::move(record));
 }
 
@@ -1082,8 +1086,9 @@ auto RenderResidencyManager::CreateInertEnvironmentRecord() -> Result<Environmen
         return Result<EnvironmentResidencyRecord>::Err(bind.GetError(),
                                                        std::string(bind.GetMessage()));
     }
-    record.residentByteSize =
-        blackCube.size() * 3U + blackBrdf.size() + sizeof(EnvironmentUniforms);
+    record.residentByteSize = blackCube.size() * 3U + blackBrdf.size() +
+                              static_cast<std::size_t>(AlignUniformBindingRange(
+                                  *gpuRuntime_, sizeof(EnvironmentUniforms)));
     return Result<EnvironmentResidencyRecord>::Ok(std::move(record));
 }
 

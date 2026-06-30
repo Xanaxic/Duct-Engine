@@ -49,17 +49,23 @@ standards:
 
 `duct_postprocess` 当前落地了 texture-backed tonemap pass：
 
-- 输入 `PostProcessImage` 必须包含有效 `rhi::TextureHandle`、非零尺寸和已定义 HDR format。
+- 输入 `PostProcessImage` 必须包含有效 `rhi::TextureHandle`、非零尺寸、已定义 HDR format 和
+  concrete initial RHI state；tonemap 将该状态传入 FrameGraph imported texture，不猜测或
+  重置调用方拥有的资源状态。
 - 输出 `PostProcessImage` 描述目标尺寸与格式；tonemap pass 通过 graphics pipeline
   采样 HDR SceneColor，并以 fullscreen triangle 写出 LDR 结果。
 - `CreateTonemapPassResources()` / `BindTonemapPassInput()` 接收 `GpuRuntime&`。tonemap 的
   bind group、descriptor slot 和 sampler cache lifetime 全部由 GPU Runtime 管理；postprocess
   只保留 shader/pipeline handles 和 FrameGraph pass 描述。
-- tonemap pass 支持两种输出目标，由 `desc.ldrOutput.texture` 是否有效决定（`AddTonemapPass`）：
-  - **swapchain 直出**（`ldrOutput.texture` 无效）：`colorAttachment.target.kind = Swapchain`、
+- tonemap pass 支持两种输出目标（`AddTonemapPass`）：
+  - **swapchain 直出**：调用方必须先用 FrameGraph 导入当前帧 backbuffer，并把 handle 写入
+    `desc.ldrOutput.resource`；`AddTonemapPass` 不隐式导入 swapchain，因为 current-frame
+    `frameSerial/frameSlot` 属于 render pipeline owner。该输出使用
+    `colorAttachment.target.kind = Swapchain`、`initialState = ResourceState::Present`、
     `finalState = ResourceState::Present`。runtime-app 的 "scene" 模式走此路径，行为保持不变。
   - **texture 输出**（`ldrOutput.texture` 有效）：`colorAttachment.target.kind = Texture`、
-    `target.texture = ldrOutput.texture`、`finalState = ResourceState::ShaderRead`。
+    `target.texture = ldrOutput.texture`、`initialState` 由调用方声明、`finalState =
+    ResourceState::ShaderRead`。
     editor render path 走此路径，把 tonemap 写到 LDR `ViewportColor`(`R8G8B8A8_UNorm`,
     `ColorAttachment | Sampled`) 中间纹理，供后续唯一的 swapchain pass 在面板内采样合成。
     UI 永远不直接采样未 tonemap 的 HDR `SceneColor`。

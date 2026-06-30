@@ -904,6 +904,61 @@ TEST(D3D12ResourceDrawIntegration,
     EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
 
+TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateAcceptsTextureCubeSampledImage) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 1> entries{{
+        {
+            .binding = 0,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .stages = duct::rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        },
+    }};
+    auto layout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "phase6 cube sampled image layout",
+    });
+    ASSERT_TRUE(layout.IsOk()) << layout.GetMessage();
+
+    auto texture = device.CreateTexture(MakeTextureCubeDesc());
+    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+
+    duct::rhi::SamplerDesc samplerDesc{};
+    samplerDesc.maxLod = 1.0f;
+    samplerDesc.debugName = "phase6 cube sampled image sampler";
+    auto sampler = device.CreateSampler(samplerDesc);
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+
+    auto bindGroup = device.AllocateBindGroup(layout.Unwrap());
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+
+    const duct::rhi::BindGroupWrite write{
+        .bindGroup = bindGroup.Unwrap(),
+        .binding = 0,
+        .type = duct::rhi::BindingType::CombinedImageSampler,
+        .image =
+            duct::rhi::CombinedImageSamplerBinding{
+                .texture = texture.Unwrap(),
+                .sampler = sampler.Unwrap(),
+            },
+    };
+    auto update = device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&write, 1));
+    ASSERT_TRUE(update.IsOk()) << update.GetMessage();
+
+    device.FreeBindGroup(bindGroup.Unwrap());
+    device.DestroySampler(sampler.Unwrap());
+    device.DestroyTexture(texture.Unwrap());
+    device.DestroyBindGroupLayout(layout.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
 TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationRejectsInvalidLayouts) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {

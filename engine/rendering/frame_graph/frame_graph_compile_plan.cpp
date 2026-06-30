@@ -65,9 +65,60 @@ namespace {
 }
 
 [[nodiscard]] auto IsReadUse(FrameGraphUseKind kind) noexcept -> bool {
-    return kind == FrameGraphUseKind::Read ||
-           kind == FrameGraphUseKind::DepthReadAttachment ||
+    return kind == FrameGraphUseKind::Read || kind == FrameGraphUseKind::DepthReadAttachment ||
            kind == FrameGraphUseKind::AccelerationStructureRead;
+}
+
+[[nodiscard]] auto IsTextureInitialState(rhi::ResourceState state) noexcept -> bool {
+    switch (state) {
+    case rhi::ResourceState::Common:
+    case rhi::ResourceState::Present:
+    case rhi::ResourceState::CopySrc:
+    case rhi::ResourceState::CopyDst:
+    case rhi::ResourceState::ShaderRead:
+    case rhi::ResourceState::ShaderWrite:
+    case rhi::ResourceState::ColorAttachment:
+    case rhi::ResourceState::DepthWrite:
+    case rhi::ResourceState::DepthRead:
+    case rhi::ResourceState::ResolveSrc:
+    case rhi::ResourceState::ResolveDst:
+        return true;
+    case rhi::ResourceState::Undefined:
+    case rhi::ResourceState::VertexBuffer:
+    case rhi::ResourceState::IndexBuffer:
+    case rhi::ResourceState::UniformBuffer:
+    case rhi::ResourceState::AccelerationStructureBuild:
+    case rhi::ResourceState::AccelerationStructureRead:
+    case rhi::ResourceState::AccelerationStructureScratch:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] auto IsBufferInitialState(rhi::ResourceState state) noexcept -> bool {
+    switch (state) {
+    case rhi::ResourceState::Common:
+    case rhi::ResourceState::CopySrc:
+    case rhi::ResourceState::CopyDst:
+    case rhi::ResourceState::VertexBuffer:
+    case rhi::ResourceState::IndexBuffer:
+    case rhi::ResourceState::UniformBuffer:
+    case rhi::ResourceState::ShaderRead:
+    case rhi::ResourceState::ShaderWrite:
+    case rhi::ResourceState::AccelerationStructureScratch:
+        return true;
+    case rhi::ResourceState::Undefined:
+    case rhi::ResourceState::Present:
+    case rhi::ResourceState::ColorAttachment:
+    case rhi::ResourceState::DepthWrite:
+    case rhi::ResourceState::DepthRead:
+    case rhi::ResourceState::ResolveSrc:
+    case rhi::ResourceState::ResolveDst:
+    case rhi::ResourceState::AccelerationStructureBuild:
+    case rhi::ResourceState::AccelerationStructureRead:
+        return false;
+    }
+    return false;
 }
 
 [[nodiscard]] auto ValidateImportedTextureDesc(const FrameGraphTextureDesc& desc,
@@ -81,11 +132,30 @@ namespace {
                                                              std::to_string(handle) +
                                                              " is missing ownership");
     }
+    if (!IsTextureInitialState(desc.initialState)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: imported texture " +
+                                                             std::to_string(handle) +
+                                                             " must declare a concrete texture "
+                                                             "initial state");
+    }
     if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
         desc.importedOwnership != ImportedResourceOwnership::Swapchain) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported swapchain resource " +
                                      std::to_string(handle) + " must declare swapchain ownership");
+    }
+    if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
+        desc.lifetime != FrameResourceLifetime::ImportedCurrentFrame) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: imported backbuffer resource " +
+                                     std::to_string(handle) +
+                                     " must declare current-frame lifetime");
+    }
+    if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
+        desc.initialState != rhi::ResourceState::Present) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: imported backbuffer resource " +
+                                     std::to_string(handle) + " must start from Present state");
     }
     if (kind == FrameGraphResourceKind::ImportedTexture &&
         desc.importedOwnership == ImportedResourceOwnership::Swapchain) {
@@ -174,6 +244,12 @@ namespace {
                                  "FrameGraph::Compile: imported buffer resource " +
                                      std::to_string(handle) +
                                      " must not declare swapchain ownership");
+    }
+    if (!IsBufferInitialState(desc.initialState)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: imported buffer resource " +
+                                     std::to_string(handle) +
+                                     " must declare a concrete buffer initial state");
     }
     if (desc.lifetime == FrameResourceLifetime::ImportedCurrentFrame &&
         (desc.frameSerial == 0 || desc.frameSlot == kInvalidFrameSlot)) {
@@ -979,6 +1055,11 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             sizeBytes = resource.scratchDesc.sizeBytes;
             bufferUsage = rhi::BufferUsage::Storage;
             lifetime = FrameResourceLifetime::Scratch;
+        } else if (resource.kind == FrameGraphResourceKind::ImportedTexture ||
+                   resource.kind == FrameGraphResourceKind::ImportedBackbuffer) {
+            initialState = ToFrameResourceState(resource.desc.initialState);
+        } else if (resource.kind == FrameGraphResourceKind::ImportedBuffer) {
+            initialState = ToFrameResourceState(resource.bufferDesc.initialState);
         } else if (IsHistoryKind(resource.kind) && resource.historyDesc.initialized) {
             initialState = resource.historyDesc.initialState;
         }
@@ -1110,7 +1191,8 @@ auto GetColorAttachments(const FrameGraphPassRecord& pass) -> std::vector<FrameG
 }
 
 auto GetDepthAttachments(const FrameGraphPassRecord& pass) -> std::vector<FrameGraphResourceUse> {
-    std::vector<FrameGraphResourceUse> result = FilterUses(pass, FrameGraphUseKind::DepthAttachment);
+    std::vector<FrameGraphResourceUse> result =
+        FilterUses(pass, FrameGraphUseKind::DepthAttachment);
     auto readOnly = FilterUses(pass, FrameGraphUseKind::DepthReadAttachment);
     result.insert(result.end(), readOnly.begin(), readOnly.end());
     return result;

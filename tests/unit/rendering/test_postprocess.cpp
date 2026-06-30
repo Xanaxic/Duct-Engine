@@ -199,12 +199,14 @@ class RecordingCommandList final : public RHICommandList {
         .width = 1920,
         .height = 1080,
         .format = Format::R16G16B16A16_SFloat,
+        .initialState = duct::rhi::ResourceState::ShaderRead,
     };
     desc.ldrOutput = PostProcessImage{
         .resource = kInvalidResourceHandle,
         .width = 1920,
         .height = 1080,
         .format = outputFormat,
+        .initialState = duct::rhi::ResourceState::Present,
     };
     desc.exposure = 1.0F;
     return desc;
@@ -217,12 +219,31 @@ class RecordingCommandList final : public RHICommandList {
         .width = image.width,
         .height = image.height,
         .format = image.format,
+        .initialState = image.initialState,
         .debugName = "postprocess_test_image",
         .importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner,
         .lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent,
         .outputKind = outputKind,
         .outputPolicy = duct::frame_graph::FrameOutputPolicy::SameFrame,
     };
+}
+
+void DeclareSwapchainOutput(FrameGraph& graph, TonemapPassDesc& desc) {
+    desc.ldrOutput.resource = graph.GetBuilder().ImportBackbuffer(
+        "swapchain",
+        duct::frame_graph::FrameGraphTextureDesc{
+            .width = desc.ldrOutput.width,
+            .height = desc.ldrOutput.height,
+            .format = desc.ldrOutput.format,
+            .initialState = duct::rhi::ResourceState::Present,
+            .debugName = "swapchain",
+            .importedOwnership = duct::frame_graph::ImportedResourceOwnership::Swapchain,
+            .lifetime = duct::frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
+            .outputKind = duct::frame_graph::FrameOutputKind::Swapchain,
+            .outputPolicy = duct::frame_graph::FrameOutputPolicy::DirectPresent,
+            .frameSerial = 7,
+            .frameSlot = 1,
+        });
 }
 
 [[nodiscard]] auto CreateTestGpuRuntime(MockDevice& device)
@@ -247,6 +268,7 @@ TEST(Postprocess, ValidDescAddsPass) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
+    DeclareSwapchainOutput(graph, desc);
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsOk());
@@ -264,6 +286,7 @@ TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.texture = TextureHandle{77, 1};
+    desc.ldrOutput.initialState = duct::rhi::ResourceState::Common;
     const auto hdrResource = builder.ImportTexture(
         "SceneColor", desc.hdrInput.texture,
         MakeImportedImageDesc(desc.hdrInput, duct::frame_graph::FrameOutputKind::Offscreen));
@@ -308,6 +331,7 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
     desc.exposure = 0.5F;
+    DeclareSwapchainOutput(graph, desc);
     auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
@@ -358,6 +382,7 @@ TEST(Postprocess, InvalidResourcesFail) {
     FrameGraph graph;
     TonemapPassResources resources;
     auto desc = MakeDesc();
+    DeclareSwapchainOutput(graph, desc);
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
@@ -368,6 +393,7 @@ TEST(Postprocess, UnboundInputFails) {
     FrameGraph graph;
     auto resources = MakeResources(Format::B8G8R8A8_SRGB, TextureHandle{});
     auto desc = MakeDesc();
+    DeclareSwapchainOutput(graph, desc);
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
@@ -378,6 +404,7 @@ TEST(Postprocess, OutputFormatMismatchFails) {
     FrameGraph graph;
     auto resources = MakeResources(Format::R8G8B8A8_UNorm);
     auto desc = MakeDesc(TextureHandle{1, 1}, Format::B8G8R8A8_SRGB);
+    DeclareSwapchainOutput(graph, desc);
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
@@ -468,6 +495,7 @@ TEST(Postprocess, PostProcessImageDefaults) {
     EXPECT_TRUE(img.width == 0);
     EXPECT_TRUE(img.height == 0);
     EXPECT_TRUE(img.format == Format::Undefined);
+    EXPECT_TRUE(img.initialState == ResourceState::Undefined);
 }
 
 TEST(Postprocess, PostProcessImageExplicitInit) {
@@ -477,12 +505,14 @@ TEST(Postprocess, PostProcessImageExplicitInit) {
         .width = 1920,
         .height = 1080,
         .format = Format::B8G8R8A8_SRGB,
+        .initialState = ResourceState::ShaderRead,
     };
     EXPECT_TRUE(img.texture == TextureHandle(42, 7));
     EXPECT_TRUE(img.resource == 99);
     EXPECT_TRUE(img.width == 1920);
     EXPECT_TRUE(img.height == 1080);
     EXPECT_TRUE(img.format == Format::B8G8R8A8_SRGB);
+    EXPECT_TRUE(img.initialState == ResourceState::ShaderRead);
 }
 
 TEST(Postprocess, TonemapPassDescDefaults) {
@@ -629,6 +659,7 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
     desc.ldrOutput.texture = TextureHandle{77, 1};
+    desc.ldrOutput.initialState = duct::rhi::ResourceState::Common;
     auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
@@ -661,6 +692,7 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
+    DeclareSwapchainOutput(graph, desc);
     auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
@@ -675,6 +707,18 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
     EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.finalState == ResourceState::Present);
 
     DestroyResourcesForTest(runtime, resources);
+}
+
+TEST(Postprocess, TonemapPassRejectsImplicitSwapchainImport) {
+    FrameGraph graph;
+    auto resources = MakeResources();
+    auto desc = MakeDesc();
+
+    auto result = AddTonemapPass(graph, resources, desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(std::string(result.GetMessage()).find("swapchain ldrOutput must be imported"),
+              std::string::npos);
 }
 
 // Rendering-scope cleanup: after BeginRendering succeeds, a mid-pass failure
@@ -697,6 +741,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
+    DeclareSwapchainOutput(graph, desc);
     auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
@@ -729,6 +774,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc(CreateMockSampledTexture(device));
+    DeclareSwapchainOutput(graph, desc);
     auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 

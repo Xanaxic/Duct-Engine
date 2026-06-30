@@ -82,6 +82,81 @@ struct LogScope {
     bool active = false;
 };
 
+[[nodiscard]] auto CreateForwardPipelineGpuWindowTestContext(
+    const duct::tests::rendering::GpuWindowTestContextDesc& desc)
+    -> duct::tests::rendering::GpuWindowSetupResult {
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+    duct::tests::rendering::GpuWindowSetupResult result;
+
+    duct::platform::PlatformInitDesc platformDesc;
+    platformDesc.appName = desc.appName;
+    auto platformResult = duct::platform::Platform::Create(platformDesc);
+    if (platformResult.IsErr()) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
+        result.error = platformResult.GetError();
+        result.step = "Platform::Create";
+        result.message = platformResult.GetMessage();
+        return result;
+    }
+    result.context.platform.emplace(std::move(platformResult).Unwrap());
+
+    duct::platform::WindowDesc windowDesc;
+    windowDesc.title = desc.windowTitle;
+    windowDesc.width = desc.width;
+    windowDesc.height = desc.height;
+    windowDesc.resizable = desc.resizable;
+    windowDesc.vsync = duct::platform::VsyncMode::Off;
+    auto windowResult = result.context.platform->CreateWindow(windowDesc);
+    if (windowResult.IsErr()) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
+        result.error = windowResult.GetError();
+        result.step = "Platform::CreateWindow";
+        result.message = windowResult.GetMessage();
+        return result;
+    }
+    result.context.window.emplace(std::move(windowResult).Unwrap());
+
+    duct::rhi::RHIConfig rhiConfig;
+    rhiConfig.preferredBackend = duct::rhi::Backend::D3D12;
+    rhiConfig.enableValidation = desc.enableValidation;
+    rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
+    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
+    if (deviceResult.IsErr()) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
+        result.error = deviceResult.GetError();
+        result.step = "CreateRHIDevice";
+        result.message = deviceResult.GetMessage();
+        return result;
+    }
+    result.context.device = std::move(deviceResult).Unwrap();
+
+    if (result.context.device->GetBackend() != duct::rhi::Backend::D3D12) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
+        result.error = duct::ErrorCode::InvalidData;
+        result.step = "CreateRHIDevice";
+        result.message = "RHI device backend is not D3D12";
+        return result;
+    }
+
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = result.context.device.get()});
+    if (runtimeResult.IsErr()) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
+        result.error = runtimeResult.GetError();
+        result.step = "GpuRuntime::Create";
+        result.message = runtimeResult.GetMessage();
+        return result;
+    }
+    result.context.gpuRuntime =
+        std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
+    result.status = duct::tests::rendering::GpuWindowSetupStatus::Ready;
+    result.step = "CreateForwardPipelineGpuWindowTestContext";
+    return result;
+#else
+    return duct::tests::rendering::CreateGpuWindowTestContext(desc);
+#endif
+}
+
 struct Rgba8 {
     std::uint8_t r = 0;
     std::uint8_t g = 0;
@@ -359,16 +434,54 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     -> duct::Result<ViewportReadback> {
     (void)platform.PollEvents();
 
-    auto beginRhi = device.BeginFrame();
-    if (beginRhi.IsErr()) {
-        return duct::Result<ViewportReadback>::Err(
-            beginRhi.GetError(), "RHIDevice::BeginFrame: " + std::string(beginRhi.GetMessage()));
+    auto frameResult = BeginRuntimeFrame();
+    if (frameResult.IsErr()) {
+        return duct::Result<ViewportReadback>::Err(frameResult.GetError(),
+                                                   std::string(frameResult.GetMessage()));
+    }
+    auto frame = std::move(frameResult).Unwrap();
+    bool runtimeFrameBegun = false;
+    auto abortCpuFrame = [&runtime, &frame, &runtimeFrameBegun](
+                             ErrorCode code,
+                             std::string message) -> duct::Result<ViewportReadback> {
+        if (runtimeFrameBegun) {
+            (void)runtime.EndFrame(frame.serial, false);
+            runtimeFrameBegun = false;
+        }
+        (void)frame.lifecycle->Abort(frame.token,
+                                     duct::render::RenderFrameAbortReason::ValidationFailed);
+        (void)frame.lifecycle->RetireFrame(frame.serial);
+        (void)frame.lifecycle->MarkGpuFenceRetired(frame.serial);
+        return duct::Result<ViewportReadback>::Err(code, std::move(message));
+    };
+
+    auto cameraSet = runtime.SetExternalCameraView(cameraView);
+    if (cameraSet.IsErr()) {
+        return abortCpuFrame(cameraSet.GetError(),
+                             "SetExternalCameraView: " + std::string(cameraSet.GetMessage()));
+    }
+    auto runtimeBegin = runtime.BeginFrame(frame.snapshot, frame.token);
+    if (runtimeBegin.IsErr()) {
+        return abortCpuFrame(runtimeBegin.GetError(), "RenderRuntimeInstance::BeginFrame: " +
+                                                          std::string(runtimeBegin.GetMessage()));
+    }
+    runtimeFrameBegun = true;
+    auto extract = runtime.Extract(frame.snapshot, frame.frameContext);
+    if (extract.IsErr()) {
+        return abortCpuFrame(extract.GetError(), "RenderRuntimeInstance::Extract: " +
+                                                     std::string(extract.GetMessage()));
     }
 
-    auto abortFrame = [&device](ErrorCode code,
-                                std::string message) -> duct::Result<ViewportReadback> {
+    auto beginRhi = device.BeginFrame();
+    if (beginRhi.IsErr()) {
+        return abortCpuFrame(beginRhi.GetError(),
+                             "RHIDevice::BeginFrame: " + std::string(beginRhi.GetMessage()));
+    }
+
+    auto abortFrame = [&device, &abortCpuFrame](
+                          ErrorCode code, std::string message) -> duct::Result<ViewportReadback> {
         device.AbortFrame();
-        return duct::Result<ViewportReadback>::Err(code, std::move(message));
+        return abortCpuFrame(code, std::move(message));
     };
 
     auto frameResource = device.GetFrameResourceContext();
@@ -388,38 +501,13 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                           "RHICommandList::Begin: " + std::string(commandBegin.GetMessage()));
     }
 
-    auto frameResult = BeginRuntimeFrame();
-    if (frameResult.IsErr()) {
-        return abortFrame(frameResult.GetError(), std::string(frameResult.GetMessage()));
-    }
-    auto frame = std::move(frameResult).Unwrap();
-
-    auto cameraSet = runtime.SetExternalCameraView(cameraView);
-    if (cameraSet.IsErr()) {
-        return abortFrame(cameraSet.GetError(),
-                          "SetExternalCameraView: " + std::string(cameraSet.GetMessage()));
-    }
-    auto runtimeBegin = runtime.BeginFrame(frame.snapshot, frame.token);
-    if (runtimeBegin.IsErr()) {
-        return abortFrame(runtimeBegin.GetError(), "RenderRuntimeInstance::BeginFrame: " +
-                                                       std::string(runtimeBegin.GetMessage()));
-    }
-    auto extract = runtime.Extract(frame.snapshot, frame.frameContext);
-    if (extract.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
-        return abortFrame(extract.GetError(),
-                          "RenderRuntimeInstance::Extract: " + std::string(extract.GetMessage()));
-    }
-
     auto acquire = frame.lifecycle->AcquireOutputs(frame.token);
     if (acquire.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
         return abortFrame(acquire.GetError(), "RenderFrameLifecycle::AcquireOutputs: " +
                                                   std::string(acquire.GetMessage()));
     }
     auto graphBegin = frame.lifecycle->BeginGraphBuild(frame.token);
     if (graphBegin.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
         return abortFrame(graphBegin.GetError(), "RenderFrameLifecycle::BeginGraphBuild: " +
                                                      std::string(graphBegin.GetMessage()));
     }
@@ -431,44 +519,37 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     };
     auto buildGraph = runtime.BuildFrameGraph(frame.snapshot, frame.frameContext, graphContext);
     if (buildGraph.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
         return abortFrame(buildGraph.GetError(), "RenderRuntimeInstance::BuildFrameGraph: " +
                                                      std::string(buildGraph.GetMessage()));
     }
     auto compile = graph.Compile();
     if (compile.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
         return abortFrame(compile.GetError(),
                           "FrameGraph::Compile: " + std::string(compile.GetMessage()));
     }
     auto plan = graph.GetCompilePlan();
     if (plan.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
         return abortFrame(plan.GetError(),
                           "FrameGraph::GetCompilePlan: " + std::string(plan.GetMessage()));
     }
     auto planValidation = ValidateTransparencyCompilePlan(plan.Unwrap().get());
     if (planValidation.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
         return abortFrame(planValidation.GetError(), std::string(planValidation.GetMessage()));
     }
 
     auto execute = graph.Execute(device, *commandList);
     if (execute.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
         return abortFrame(execute.GetError(),
                           "FrameGraph::Execute: " + std::string(execute.GetMessage()));
     }
     auto commandEnd = commandList->End();
     if (commandEnd.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
         return abortFrame(commandEnd.GetError(),
                           "RHICommandList::End: " + std::string(commandEnd.GetMessage()));
     }
 
     auto lifecycleSubmit = frame.lifecycle->Submit(frame.token);
     if (lifecycleSubmit.IsErr()) {
-        (void)runtime.EndFrame(frame.serial, false);
         return abortFrame(lifecycleSubmit.GetError(),
                           "RenderFrameLifecycle::Submit: " +
                               std::string(lifecycleSubmit.GetMessage()));
@@ -478,6 +559,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         return abortFrame(runtimeEnd.GetError(), "RenderRuntimeInstance::EndFrame: " +
                                                      std::string(runtimeEnd.GetMessage()));
     }
+    runtimeFrameBegun = false;
 
     auto submit = device.SubmitAndPresent(*commandList);
     if (submit.IsErr()) {
@@ -520,21 +602,37 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
 } // namespace
 
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+TEST(D3D12ForwardPipeline, SortedBlendAndDepthReadReachViewportReadback) {
+#else
 TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
+#endif
     duct::tests::rendering::InstallGpuTestCrashHandler();
     auto logResult = duct::log::Init();
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetMessage();
     LogScope logScope{.active = true};
 
-    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
-        duct::tests::rendering::GpuWindowTestContextDesc{
+    auto setup =
+        CreateForwardPipelineGpuWindowTestContext(duct::tests::rendering::GpuWindowTestContextDesc{
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+            .appName = "Duct Test - D3D12 Forward Pipeline",
+            .probeAppName = "Duct Test - D3D12 Forward Pipeline Probe",
+            .windowTitle = "D3D12 Forward Pipeline Test",
+#else
             .appName = "Duct Test - Forward Transparency",
             .probeAppName = "Duct Test - Forward Transparency Probe",
             .windowTitle = "Forward Transparency Test",
+#endif
             .width = 320,
             .height = 240,
             .resizable = false,
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+            // D3D12 validation availability is a separate explicit diagnostic gate; this target
+            // verifies the production Forward path on machines without DXGI debug components.
+            .enableValidation = false,
+#else
             .enableValidation = true,
+#endif
             .maxFramesInFlight = 2,
         });
     if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {

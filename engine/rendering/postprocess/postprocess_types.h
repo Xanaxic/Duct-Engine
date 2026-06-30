@@ -14,6 +14,7 @@ struct PostProcessImage {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     rhi::Format format = rhi::Format::Undefined;
+    rhi::ResourceState initialState = rhi::ResourceState::Undefined;
 };
 
 } // namespace duct::postprocess
