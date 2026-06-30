@@ -12,28 +12,22 @@
 #undef CreateWindow
 #endif
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
                 static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
-}
-
-template <typename ResultT>
-void ExpectExplicitD3D12Unsupported(const char* operation, const ResultT& result) {
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find(operation), std::string_view::npos);
-    EXPECT_NE(result.GetMessage().find("RF-11 D3D12 resource/command parity"),
-              std::string_view::npos);
 }
 
 struct LiveD3D12Device {
@@ -95,6 +89,17 @@ MakeBufferDesc(duct::rhi::MemoryUsage memoryUsage = duct::rhi::MemoryUsage::GpuO
     };
 }
 
+[[nodiscard]] auto MakeTransferBufferDesc(std::uint64_t size, duct::rhi::BufferUsage usage,
+                                          duct::rhi::MemoryUsage memoryUsage, const char* debugName)
+    -> duct::rhi::BufferDesc {
+    return duct::rhi::BufferDesc{
+        .size = size,
+        .usage = usage,
+        .memoryUsage = memoryUsage,
+        .debugName = debugName,
+    };
+}
+
 [[nodiscard]] auto MakeTexture2DDesc() -> duct::rhi::TextureDesc {
     return duct::rhi::TextureDesc{
         .width = 16,
@@ -108,6 +113,78 @@ MakeBufferDesc(duct::rhi::MemoryUsage memoryUsage = duct::rhi::MemoryUsage::GpuO
         .samples = 1,
         .debugName = "phase3 texture2d",
     };
+}
+
+[[nodiscard]] auto MakeTransferTexture2DDesc(std::uint32_t width, std::uint32_t height,
+                                             duct::rhi::Format format) -> duct::rhi::TextureDesc {
+    return duct::rhi::TextureDesc{
+        .width = width,
+        .height = height,
+        .depth = 1,
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .format = format,
+        .dimension = duct::rhi::TextureDimension::Texture2D,
+        .usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferSrc |
+                 duct::rhi::TextureUsage::TransferDst,
+        .samples = 1,
+        .debugName = "phase4 transfer texture2d",
+    };
+}
+
+[[nodiscard]] auto MakePattern(std::size_t size, std::uint32_t seed = 17)
+    -> std::vector<std::byte> {
+    std::vector<std::byte> bytes(size);
+    for (std::size_t index = 0; index < bytes.size(); ++index) {
+        bytes[index] = static_cast<std::byte>((index * 37u + seed) & 0xffu);
+    }
+    return bytes;
+}
+
+[[nodiscard]] auto AlignUp(std::uint64_t value, std::uint64_t alignment) noexcept -> std::uint64_t {
+    const std::uint64_t remainder = value % alignment;
+    return remainder == 0 ? value : value + (alignment - remainder);
+}
+
+[[nodiscard]] auto D3D12PaddedRowTexels(std::uint32_t width, std::uint32_t bytesPerPixel)
+    -> std::uint32_t {
+    const std::uint64_t tightRowBytes =
+        static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(bytesPerPixel);
+    return static_cast<std::uint32_t>(AlignUp(tightRowBytes, 256) / bytesPerPixel);
+}
+
+[[nodiscard]] auto MakePaddedPattern(std::uint32_t width, std::uint32_t height,
+                                     std::uint32_t bytesPerPixel, std::uint32_t rowTexels,
+                                     std::uint32_t seed) -> std::vector<std::byte> {
+    const std::size_t rowBytes =
+        static_cast<std::size_t>(rowTexels) * static_cast<std::size_t>(bytesPerPixel);
+    const std::size_t tightRowBytes =
+        static_cast<std::size_t>(width) * static_cast<std::size_t>(bytesPerPixel);
+    std::vector<std::byte> bytes(rowBytes * static_cast<std::size_t>(height), std::byte{0xCD});
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const std::size_t rowOffset = static_cast<std::size_t>(y) * rowBytes;
+        for (std::size_t x = 0; x < tightRowBytes; ++x) {
+            bytes[rowOffset + x] =
+                static_cast<std::byte>(((y + 1u) * 43u + x * 17u + seed) & 0xffu);
+        }
+    }
+    return bytes;
+}
+
+[[nodiscard]] auto ExtractTightRows(std::span<const std::byte> padded, std::uint32_t width,
+                                    std::uint32_t height, std::uint32_t bytesPerPixel,
+                                    std::uint32_t rowTexels) -> std::vector<std::byte> {
+    const std::size_t rowBytes =
+        static_cast<std::size_t>(rowTexels) * static_cast<std::size_t>(bytesPerPixel);
+    const std::size_t tightRowBytes =
+        static_cast<std::size_t>(width) * static_cast<std::size_t>(bytesPerPixel);
+    std::vector<std::byte> tight;
+    tight.reserve(tightRowBytes * static_cast<std::size_t>(height));
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const auto* row = padded.data() + static_cast<std::size_t>(y) * rowBytes;
+        tight.insert(tight.end(), row, row + tightRowBytes);
+    }
+    return tight;
 }
 
 [[nodiscard]] auto MakeTextureCubeDesc() -> duct::rhi::TextureDesc {
@@ -296,30 +373,249 @@ TEST(D3D12ResourceDrawIntegration, PlacedResourceValidationRejectsIncompatibleBa
     device.ReleaseBackingBlock(textureOnlyBacking.Unwrap());
 }
 
-TEST(D3D12ResourceDrawIntegration, CopyPathsRemainExplicitlyUnsupported) {
+TEST(D3D12ResourceDrawIntegration, BufferWriteReadRoundTripsOnCpuVisibleReadbackBuffer) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
         GTEST_SKIP() << setup.GetMessage();
     }
-    auto& device = *setup.Unwrap().device;
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const auto source = MakePattern(256);
+    auto buffer = device.CreateBuffer(
+        MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferDst,
+                               duct::rhi::MemoryUsage::GpuToCpu, "phase4 readback write/read"));
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetMessage();
+
+    auto write = device.WriteBuffer(buffer.Unwrap(), 0, std::span<const std::byte>(source));
+    ASSERT_TRUE(write.IsOk()) << write.GetMessage();
+
+    std::vector<std::byte> out(source.size());
+    auto read = device.ReadBuffer(buffer.Unwrap(), 0, std::span<std::byte>(out));
+    ASSERT_TRUE(read.IsOk()) << read.GetMessage();
+    EXPECT_EQ(out, source);
+
+    device.DestroyBuffer(buffer.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
+TEST(D3D12ResourceDrawIntegration, BufferToBufferCopyRoundTripsThroughReadback) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const auto source = MakePattern(512, 29);
+    auto upload = device.CreateBuffer(
+        MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferSrc,
+                               duct::rhi::MemoryUsage::CpuToGpu, "phase4 copy upload"));
+    ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+    auto readback = device.CreateBuffer(
+        MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferDst,
+                               duct::rhi::MemoryUsage::GpuToCpu, "phase4 copy readback"));
+    ASSERT_TRUE(readback.IsOk()) << readback.GetMessage();
+
+    ASSERT_TRUE(device.WriteBuffer(upload.Unwrap(), 0, std::span<const std::byte>(source)).IsOk());
+    auto copy = device.CopyBuffer(upload.Unwrap(), readback.Unwrap(), 0, 0, source.size());
+    ASSERT_TRUE(copy.IsOk()) << copy.GetMessage();
+
+    std::vector<std::byte> out(source.size());
+    auto read = device.ReadBuffer(readback.Unwrap(), 0, std::span<std::byte>(out));
+    ASSERT_TRUE(read.IsOk()) << read.GetMessage();
+    EXPECT_EQ(out, source);
+
+    device.DestroyBuffer(readback.Unwrap());
+    device.DestroyBuffer(upload.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
+TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExplicitly) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    ASSERT_TRUE(device.BeginFrame().IsOk());
+
+    std::byte writeByte{0x7f};
+    auto write =
+        device.WriteBuffer(duct::rhi::BufferHandle{}, 0, std::span<const std::byte>(&writeByte, 1));
+    ASSERT_TRUE(write.IsErr());
+    EXPECT_EQ(write.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(write.GetMessage().find("active frame"), std::string_view::npos);
+
+    auto copy = device.CopyBuffer(duct::rhi::BufferHandle{}, duct::rhi::BufferHandle{}, 0, 0, 1);
+    ASSERT_TRUE(copy.IsErr());
+    EXPECT_EQ(copy.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(copy.GetMessage().find("FrameGraph"), std::string_view::npos);
+
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.width = 1;
+    region.height = 1;
+    region.depth = 1;
+    auto upload =
+        device.CopyBufferToTexture(duct::rhi::BufferHandle{}, duct::rhi::TextureHandle{}, region);
+    ASSERT_TRUE(upload.IsErr());
+    EXPECT_EQ(upload.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(upload.GetMessage().find("active frame"), std::string_view::npos);
+
+    std::byte readByte{};
+    auto read = device.ReadBuffer(duct::rhi::BufferHandle{}, 0, std::span<std::byte>(&readByte, 1));
+    ASSERT_TRUE(read.IsErr());
+    EXPECT_EQ(read.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(read.GetMessage().find("active frame"), std::string_view::npos);
+
+    auto readback =
+        device.CopyTextureToBuffer(duct::rhi::TextureHandle{}, duct::rhi::BufferHandle{}, region);
+    ASSERT_TRUE(readback.IsErr());
+    EXPECT_EQ(readback.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(readback.GetMessage().find("active frame"), std::string_view::npos);
+
+    device.AbortFrame();
+}
+
+TEST(D3D12ResourceDrawIntegration, UploadTextureThenReadBackRoundTripsSupportedColorFormats) {
+    struct Case {
+        duct::rhi::Format format = duct::rhi::Format::Undefined;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint32_t bytesPerPixel = 0;
+    };
+    const std::array<Case, 4> cases{{
+        {.format = duct::rhi::Format::R8G8B8A8_UNorm, .width = 4, .height = 3, .bytesPerPixel = 4},
+        {.format = duct::rhi::Format::B8G8R8A8_UNorm, .width = 5, .height = 3, .bytesPerPixel = 4},
+        {.format = duct::rhi::Format::R16G16_SFloat, .width = 7, .height = 2, .bytesPerPixel = 4},
+        {.format = duct::rhi::Format::R16G16B16A16_SFloat,
+         .width = 3,
+         .height = 2,
+         .bytesPerPixel = 8},
+    }};
+
+    for (const Case& testCase : cases) {
+        auto setup = CreateLiveD3D12Device();
+        if (setup.IsErr()) {
+            PrintResultError("CreateLiveD3D12Device", setup);
+            GTEST_SKIP() << setup.GetMessage();
+        }
+        LiveD3D12Device live = std::move(setup).Unwrap();
+        auto& device = *live.device;
+        ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+        const std::uint32_t rowTexels =
+            D3D12PaddedRowTexels(testCase.width, testCase.bytesPerPixel);
+        const auto source =
+            MakePaddedPattern(testCase.width, testCase.height, testCase.bytesPerPixel, rowTexels,
+                              testCase.width + testCase.bytesPerPixel);
+
+        auto upload = device.CreateBuffer(
+            MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferSrc,
+                                   duct::rhi::MemoryUsage::CpuToGpu, "phase4 texture upload"));
+        ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+        auto texture = device.CreateTexture(
+            MakeTransferTexture2DDesc(testCase.width, testCase.height, testCase.format));
+        ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+        auto readback = device.CreateBuffer(
+            MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferDst,
+                                   duct::rhi::MemoryUsage::GpuToCpu, "phase4 texture readback"));
+        ASSERT_TRUE(readback.IsOk()) << readback.GetMessage();
+
+        ASSERT_TRUE(
+            device.WriteBuffer(upload.Unwrap(), 0, std::span<const std::byte>(source)).IsOk());
+
+        duct::rhi::BufferTextureCopyRegion region{};
+        region.bufferRowLength = rowTexels;
+        region.width = testCase.width;
+        region.height = testCase.height;
+        region.depth = 1;
+
+        auto uploadCopy = device.CopyBufferToTexture(upload.Unwrap(), texture.Unwrap(), region);
+        ASSERT_TRUE(uploadCopy.IsOk()) << uploadCopy.GetMessage();
+        auto readbackCopy = device.CopyTextureToBuffer(texture.Unwrap(), readback.Unwrap(), region);
+        ASSERT_TRUE(readbackCopy.IsOk()) << readbackCopy.GetMessage();
+
+        std::vector<std::byte> out(source.size());
+        auto read = device.ReadBuffer(readback.Unwrap(), 0, std::span<std::byte>(out));
+        ASSERT_TRUE(read.IsOk()) << read.GetMessage();
+        EXPECT_EQ(ExtractTightRows(out, testCase.width, testCase.height, testCase.bytesPerPixel,
+                                   rowTexels),
+                  ExtractTightRows(source, testCase.width, testCase.height, testCase.bytesPerPixel,
+                                   rowTexels));
+
+        device.DestroyBuffer(readback.Unwrap());
+        device.DestroyTexture(texture.Unwrap());
+        device.DestroyBuffer(upload.Unwrap());
+        EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+    }
+}
+
+TEST(D3D12ResourceDrawIntegration, TextureUploadRejectsUnalignedTightRowsExplicitly) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
+
+    auto upload = device.CreateBuffer(
+        MakeTransferBufferDesc(64, duct::rhi::BufferUsage::TransferSrc,
+                               duct::rhi::MemoryUsage::CpuToGpu, "phase4 row pitch upload"));
+    ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+    auto texture =
+        device.CreateTexture(MakeTransferTexture2DDesc(4, 4, duct::rhi::Format::R8G8B8A8_UNorm));
+    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
 
     duct::rhi::BufferTextureCopyRegion region{};
     region.width = 4;
     region.height = 4;
     region.depth = 1;
+    auto copy = device.CopyBufferToTexture(upload.Unwrap(), texture.Unwrap(), region);
+    ASSERT_TRUE(copy.IsErr());
+    EXPECT_EQ(copy.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(copy.GetMessage().find("256-byte aligned"), std::string_view::npos);
 
-    auto copyToTexture =
-        device.CopyBufferToTexture(duct::rhi::BufferHandle{}, duct::rhi::TextureHandle{}, region);
-    ExpectExplicitD3D12Unsupported("CopyBufferToTexture", copyToTexture);
+    device.DestroyTexture(texture.Unwrap());
+    device.DestroyBuffer(upload.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
 
-    std::byte readbackBytes[16] = {};
-    auto readResult =
-        device.ReadBuffer(duct::rhi::BufferHandle{}, 0, std::span<std::byte>(readbackBytes));
-    ExpectExplicitD3D12Unsupported("ReadBuffer", readResult);
+TEST(D3D12ResourceDrawIntegration, CopyBufferToTextureRejectsMissingTransferUsageExplicitly) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
 
-    auto copyToBuffer =
-        device.CopyTextureToBuffer(duct::rhi::TextureHandle{}, duct::rhi::BufferHandle{}, region);
-    ExpectExplicitD3D12Unsupported("CopyTextureToBuffer", copyToBuffer);
+    auto upload = device.CreateBuffer(MakeTransferBufferDesc(256, duct::rhi::BufferUsage::Vertex,
+                                                             duct::rhi::MemoryUsage::CpuToGpu,
+                                                             "phase4 missing transfer upload"));
+    ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+    auto texture =
+        device.CreateTexture(MakeTransferTexture2DDesc(64, 1, duct::rhi::Format::R8G8B8A8_UNorm));
+    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.width = 64;
+    region.height = 1;
+    region.depth = 1;
+    auto copy = device.CopyBufferToTexture(upload.Unwrap(), texture.Unwrap(), region);
+    ASSERT_TRUE(copy.IsErr());
+    EXPECT_EQ(copy.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(copy.GetMessage().find("TransferSrc"), std::string_view::npos);
+
+    device.DestroyTexture(texture.Unwrap());
+    device.DestroyBuffer(upload.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }

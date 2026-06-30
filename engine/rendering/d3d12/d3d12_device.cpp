@@ -29,7 +29,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -78,6 +80,200 @@ template <typename T> [[nodiscard]] auto UnsupportedResult(const char* operation
     default:
         return Format::Undefined;
     }
+}
+
+[[nodiscard]] auto ToD3D12CopyFormat(Format format) noexcept -> DXGI_FORMAT {
+    switch (format) {
+    case Format::B8G8R8A8_UNorm:
+        return DXGI_FORMAT_B8G8R8A8_UNORM;
+    case Format::R8G8B8A8_UNorm:
+        return DXGI_FORMAT_R8G8B8A8_UNORM;
+    case Format::B8G8R8A8_SRGB:
+        return DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    case Format::R8G8B8A8_SRGB:
+        return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    case Format::R16G16B16A16_SFloat:
+        return DXGI_FORMAT_R16G16B16A16_FLOAT;
+    case Format::R16G16_SFloat:
+        return DXGI_FORMAT_R16G16_FLOAT;
+    case Format::D32_SFloat:
+        return DXGI_FORMAT_D32_FLOAT;
+    case Format::D16_UNorm:
+        return DXGI_FORMAT_D16_UNORM;
+    case Format::Undefined:
+        break;
+    }
+    return DXGI_FORMAT_UNKNOWN;
+}
+
+[[nodiscard]] auto D3D12CopyBytesPerPixel(Format format) -> Result<std::uint32_t> {
+    switch (format) {
+    case Format::B8G8R8A8_UNorm:
+    case Format::R8G8B8A8_UNorm:
+    case Format::B8G8R8A8_SRGB:
+    case Format::R8G8B8A8_SRGB:
+    case Format::R16G16_SFloat:
+        return Result<std::uint32_t>::Ok(4);
+    case Format::R16G16B16A16_SFloat:
+        return Result<std::uint32_t>::Ok(8);
+    case Format::D32_SFloat:
+    case Format::D16_UNorm:
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 texture copy supports color formats only; depth upload/readback requires a "
+            "depth-specific copy contract");
+    case Format::Undefined:
+        break;
+    }
+    return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                      "D3D12 texture copy format is unsupported");
+}
+
+[[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
+    -> std::uint32_t {
+    return std::max(1u, baseExtent >> mipLevel);
+}
+
+[[nodiscard]] auto CheckedRange(std::uint64_t offset, std::uint64_t size, std::uint64_t capacity,
+                                const char* operation, const char* rangeName) -> Result<void> {
+    if (size == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) + ": size must be > 0");
+    }
+    if (offset > (std::numeric_limits<std::uint64_t>::max)() - size) {
+        return Result<void>::Err(ErrorCode::InvalidData, std::string(operation) + ": " + rangeName +
+                                                             " offset + size overflow");
+    }
+    if (offset > capacity || size > capacity - offset) {
+        return Result<void>::Err(ErrorCode::InvalidData, std::string(operation) + ": " + rangeName +
+                                                             " range exceeds buffer size");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto RequireNoActiveFrame(bool frameInProgress, const char* operation)
+    -> Result<void> {
+    if (!frameInProgress) {
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(
+        ErrorCode::InvalidData,
+        std::string(operation) +
+            ": synchronous RHI helper cannot run inside an active frame; record product copy work "
+            "through the command list/FrameGraph path");
+}
+
+[[nodiscard]] auto ValidateTextureCopyRegion(const TextureDesc& texture,
+                                             const BufferTextureCopyRegion& region,
+                                             const char* operation) -> Result<std::uint32_t> {
+    auto regionValidation = Validate(region);
+    if (regionValidation.IsErr()) {
+        return Result<std::uint32_t>::Err(regionValidation.GetError(),
+                                          std::string(operation) + ": " +
+                                              std::string(regionValidation.GetMessage()));
+    }
+    if (region.bufferOffset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          std::string(operation) +
+                                              ": bufferOffset must be 512-byte aligned for D3D12");
+    }
+    if (region.bufferImageHeight != 0 && region.bufferImageHeight != region.height) {
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData,
+            std::string(operation) +
+                ": padded buffer image height is unsupported for 2D D3D12 copies; "
+                "bufferImageHeight must be 0 or == height");
+    }
+    if (region.subresource.mipLevel >= texture.mipLevels) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          std::string(operation) +
+                                              ": mipLevel exceeds texture mipLevels");
+    }
+    if (region.subresource.arrayLayer >= texture.arrayLayers) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          std::string(operation) +
+                                              ": arrayLayer exceeds texture arrayLayers");
+    }
+    const std::uint32_t mipWidth = MipExtent(texture.width, region.subresource.mipLevel);
+    const std::uint32_t mipHeight = MipExtent(texture.height, region.subresource.mipLevel);
+    if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          std::string(operation) +
+                                              ": region width exceeds texture bounds");
+    }
+    if (region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          std::string(operation) +
+                                              ": region height exceeds texture bounds");
+    }
+    return D3D12CopyBytesPerPixel(texture.format);
+}
+
+[[nodiscard]] auto SubresourceIndex(const TextureDesc& texture,
+                                    TextureSubresource subresource) noexcept -> UINT {
+    return static_cast<UINT>(subresource.mipLevel + subresource.arrayLayer * texture.mipLevels);
+}
+
+struct D3D12CopyFootprint {
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    std::uint64_t requiredBytes = 0;
+};
+
+void AddTransitionBarrier(std::vector<D3D12_RESOURCE_BARRIER>& barriers, ID3D12Resource* resource,
+                          D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) noexcept {
+    if (before == after) {
+        return;
+    }
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = resource;
+    barrier.Transition.StateBefore = before;
+    barrier.Transition.StateAfter = after;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barriers.push_back(barrier);
+}
+
+[[nodiscard]] auto BuildD3D12CopyFootprint(Format format, std::uint32_t width, std::uint32_t height,
+                                           std::uint32_t bufferRowLength,
+                                           std::uint64_t bufferOffset, std::uint32_t bytesPerPixel,
+                                           const char* operation) -> Result<D3D12CopyFootprint> {
+    const DXGI_FORMAT nativeFormat = ToD3D12CopyFormat(format);
+    if (nativeFormat == DXGI_FORMAT_UNKNOWN) {
+        return Result<D3D12CopyFootprint>::Err(
+            ErrorCode::InvalidData, std::string(operation) + ": D3D12 copy format is unsupported");
+    }
+    const std::uint64_t rowTexels = bufferRowLength == 0 ? width : bufferRowLength;
+    if (rowTexels > (std::numeric_limits<std::uint64_t>::max)() / bytesPerPixel) {
+        return Result<D3D12CopyFootprint>::Err(ErrorCode::InvalidData,
+                                               std::string(operation) + ": row pitch overflow");
+    }
+    const std::uint64_t rowPitch = rowTexels * bytesPerPixel;
+    if (rowPitch > (std::numeric_limits<UINT>::max)()) {
+        return Result<D3D12CopyFootprint>::Err(ErrorCode::InvalidData,
+                                               std::string(operation) +
+                                                   ": row pitch exceeds D3D12 UINT range");
+    }
+    if (rowPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT != 0) {
+        return Result<D3D12CopyFootprint>::Err(
+            ErrorCode::InvalidData,
+            std::string(operation) +
+                ": row pitch must be 256-byte aligned for D3D12; provide bufferRowLength "
+                "matching the RHI bufferCopyRowPitchAlignment limit");
+    }
+    if (rowPitch > (std::numeric_limits<std::uint64_t>::max)() / height) {
+        return Result<D3D12CopyFootprint>::Err(
+            ErrorCode::InvalidData, std::string(operation) + ": copy footprint byte size overflow");
+    }
+
+    D3D12CopyFootprint result{};
+    result.footprint.Offset = bufferOffset;
+    result.footprint.Footprint.Format = nativeFormat;
+    result.footprint.Footprint.Width = width;
+    result.footprint.Footprint.Height = height;
+    result.footprint.Footprint.Depth = 1;
+    result.footprint.Footprint.RowPitch = static_cast<UINT>(rowPitch);
+    result.requiredBytes = rowPitch * height;
+    return Result<D3D12CopyFootprint>::Ok(result);
 }
 
 [[nodiscard]] auto InitialBufferState(const BufferDesc& desc) noexcept -> D3D12_RESOURCE_STATES {
@@ -331,6 +527,75 @@ struct D3D12Device::Impl {
                 D3D12HResultMessage("ID3D12GraphicsCommandList::Close(recreate)", result));
         }
 
+        return Result<void>::Ok();
+    }
+
+    struct InternalCopyCommandList {
+        ComPtr<ID3D12CommandAllocator> allocator;
+        ComPtr<ID3D12GraphicsCommandList> commandList;
+    };
+
+    [[nodiscard]] auto BeginInternalCopyCommandList(const char* operation)
+        -> Result<InternalCopyCommandList> {
+        InternalCopyCommandList command{};
+        HRESULT result = device_->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(command.allocator.GetAddressOf()));
+        if (FAILED(result)) {
+            const ErrorCode error = ClassifyD3D12Failure(
+                deviceLostTracker_, "ID3D12Device::CreateCommandAllocator(copy)", result,
+                device_.Get());
+            return Result<InternalCopyCommandList>::Err(
+                error, D3D12HResultMessage("ID3D12Device::CreateCommandAllocator(copy)", result));
+        }
+
+        result =
+            device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, command.allocator.Get(),
+                                       nullptr, IID_PPV_ARGS(command.commandList.GetAddressOf()));
+        if (FAILED(result)) {
+            const ErrorCode error = ClassifyD3D12Failure(
+                deviceLostTracker_, "ID3D12Device::CreateCommandList(copy)", result, device_.Get());
+            return Result<InternalCopyCommandList>::Err(
+                error, D3D12HResultMessage("ID3D12Device::CreateCommandList(copy)", result));
+        }
+
+        if (enableDebugLabels_) {
+            std::string debugName = "Duct D3D12 internal copy command list: ";
+            debugName += operation != nullptr ? operation : "unknown";
+            SetD3D12ObjectName(*command.commandList.Get(), debugName.c_str(), true);
+        }
+        return Result<InternalCopyCommandList>::Ok(std::move(command));
+    }
+
+    [[nodiscard]] auto SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
+                                                 const char* operation) -> Result<void> {
+        HRESULT result = command.commandList->Close();
+        if (FAILED(result)) {
+            const ErrorCode error =
+                ClassifyD3D12Failure(deviceLostTracker_, "ID3D12GraphicsCommandList::Close(copy)",
+                                     result, device_.Get());
+            return Result<void>::Err(
+                error, D3D12HResultMessage("ID3D12GraphicsCommandList::Close(copy)", result));
+        }
+
+        ID3D12CommandList* commandLists[] = {command.commandList.Get()};
+        commandQueue_->ExecuteCommandLists(1, commandLists);
+
+        auto signalResult = SignalFence("ID3D12CommandQueue::Signal(copy)");
+        if (signalResult.IsErr()) {
+            return RecordSubmittedFrameFenceSignalFailure(deviceLostTracker_,
+                                                          signalResult.GetMessage());
+        }
+        const UINT64 submittedFence = signalResult.Unwrap();
+        lastSubmittedGpuProgress_ = GpuProgressValue{submittedFence};
+
+        std::string waitOperation = "ID3D12Fence::SetEventOnCompletion(";
+        waitOperation += operation != nullptr ? operation : "copy";
+        waitOperation += ")";
+        auto waitResult = WaitForFenceValue(submittedFence, waitOperation.c_str());
+        if (waitResult.IsErr()) {
+            return waitResult;
+        }
+        completedGpuProgress_ = GpuProgressValue{submittedFence};
         return Result<void>::Ok();
     }
 
@@ -1322,30 +1587,417 @@ auto D3D12Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo>
     return Result<BufferInfo>::Ok(record.Unwrap().get().info);
 }
 
-auto D3D12Device::WriteBuffer(BufferHandle /*handle*/, std::uint64_t /*offset*/,
-                              std::span<const std::byte> /*data*/) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("WriteBuffer"));
+auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
+                              std::span<const std::byte> data) -> Result<void> {
+    if (!impl_ || !impl_->device_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 WriteBuffer requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("WriteBuffer"));
+    }
+    auto frameGuard = RequireNoActiveFrame(impl_->frameInProgress_, "WriteBuffer");
+    if (frameGuard.IsErr()) {
+        return frameGuard;
+    }
+    if (data.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: empty data span");
+    }
+
+    auto recordResult = impl_->registries_.buffers.Lookup(handle, "WriteBuffer");
+    if (recordResult.IsErr()) {
+        return Result<void>::Err(recordResult.GetError(), std::string(recordResult.GetMessage()));
+    }
+    D3D12BufferRecord& record = recordResult.Unwrap().get();
+    if (record.desc.memoryUsage != MemoryUsage::CpuToGpu &&
+        record.desc.memoryUsage != MemoryUsage::GpuToCpu) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "WriteBuffer: buffer must use CPU-visible memory");
+    }
+    auto range = CheckedRange(offset, data.size(), record.desc.size, "WriteBuffer", "write");
+    if (range.IsErr()) {
+        return range;
+    }
+
+    D3D12_RANGE readRange{0, 0};
+    void* mapped = nullptr;
+    HRESULT result = record.resource->Map(0, &readRange, &mapped);
+    if (FAILED(result)) {
+        const ErrorCode error =
+            ClassifyD3D12Failure(impl_->deviceLostTracker_, "ID3D12Resource::Map(WriteBuffer)",
+                                 result, impl_->device_.Get());
+        return Result<void>::Err(error,
+                                 D3D12HResultMessage("ID3D12Resource::Map(WriteBuffer)", result));
+    }
+
+    auto* mappedBytes = static_cast<std::byte*>(mapped) + offset;
+    std::memcpy(mappedBytes, data.data(), data.size());
+    const D3D12_RANGE writtenRange{
+        static_cast<SIZE_T>(offset),
+        static_cast<SIZE_T>(offset + static_cast<std::uint64_t>(data.size())),
+    };
+    record.resource->Unmap(0, &writtenRange);
+    return Result<void>::Ok();
 }
 
-auto D3D12Device::CopyBuffer(BufferHandle /*src*/, BufferHandle /*dst*/,
-                             std::uint64_t /*srcOffset*/, std::uint64_t /*dstOffset*/,
-                             std::uint64_t /*size*/) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("CopyBuffer"));
+auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
+                             std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
+    if (!impl_ || !impl_->device_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 CopyBuffer requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("CopyBuffer"));
+    }
+    auto frameGuard = RequireNoActiveFrame(impl_->frameInProgress_, "CopyBuffer");
+    if (frameGuard.IsErr()) {
+        return frameGuard;
+    }
+
+    auto srcRecordResult = impl_->registries_.buffers.Lookup(src, "CopyBuffer src");
+    if (srcRecordResult.IsErr()) {
+        return Result<void>::Err(srcRecordResult.GetError(),
+                                 "CopyBuffer: " + std::string(srcRecordResult.GetMessage()));
+    }
+    auto dstRecordResult = impl_->registries_.buffers.Lookup(dst, "CopyBuffer dst");
+    if (dstRecordResult.IsErr()) {
+        return Result<void>::Err(dstRecordResult.GetError(),
+                                 "CopyBuffer: " + std::string(dstRecordResult.GetMessage()));
+    }
+    D3D12BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
+    D3D12BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
+    if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBuffer: src buffer must have TransferSrc usage");
+    }
+    if (!HasAnyFlag(dstRecord.desc.usage, BufferUsage::TransferDst)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBuffer: dst buffer must have TransferDst usage");
+    }
+    if (srcRecord.desc.memoryUsage == MemoryUsage::GpuToCpu) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBuffer: readback buffers cannot be D3D12 copy sources");
+    }
+    if (dstRecord.desc.memoryUsage == MemoryUsage::CpuToGpu) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBuffer: upload buffers cannot be D3D12 copy destinations");
+    }
+    auto srcRange = CheckedRange(srcOffset, size, srcRecord.desc.size, "CopyBuffer", "src");
+    if (srcRange.IsErr()) {
+        return srcRange;
+    }
+    auto dstRange = CheckedRange(dstOffset, size, dstRecord.desc.size, "CopyBuffer", "dst");
+    if (dstRange.IsErr()) {
+        return dstRange;
+    }
+    if (src.index == dst.index && src.generation == dst.generation) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBuffer: same-buffer copies are unsupported by the blocking "
+                                 "D3D12 helper");
+    }
+
+    auto commandResult = impl_->BeginInternalCopyCommandList("CopyBuffer");
+    if (commandResult.IsErr()) {
+        return Result<void>::Err(commandResult.GetError(), std::string(commandResult.GetMessage()));
+    }
+    auto command = std::move(commandResult).Unwrap();
+    std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
+    std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
+    if (srcRecord.desc.memoryUsage == MemoryUsage::GpuOnly) {
+        AddTransitionBarrier(beforeBarriers, srcRecord.resource.Get(), srcRecord.nativeState,
+                             D3D12_RESOURCE_STATE_COPY_SOURCE);
+        AddTransitionBarrier(afterBarriers, srcRecord.resource.Get(),
+                             D3D12_RESOURCE_STATE_COPY_SOURCE, srcRecord.nativeState);
+    }
+    if (dstRecord.desc.memoryUsage == MemoryUsage::GpuOnly) {
+        AddTransitionBarrier(beforeBarriers, dstRecord.resource.Get(), dstRecord.nativeState,
+                             D3D12_RESOURCE_STATE_COPY_DEST);
+        AddTransitionBarrier(afterBarriers, dstRecord.resource.Get(),
+                             D3D12_RESOURCE_STATE_COPY_DEST, dstRecord.nativeState);
+    }
+    if (!beforeBarriers.empty()) {
+        command.commandList->ResourceBarrier(static_cast<UINT>(beforeBarriers.size()),
+                                             beforeBarriers.data());
+    }
+    command.commandList->CopyBufferRegion(dstRecord.resource.Get(), dstOffset,
+                                          srcRecord.resource.Get(), srcOffset, size);
+    if (!afterBarriers.empty()) {
+        command.commandList->ResourceBarrier(static_cast<UINT>(afterBarriers.size()),
+                                             afterBarriers.data());
+    }
+    return impl_->SubmitAndWaitInternalCopy(command, "CopyBuffer");
 }
 
-auto D3D12Device::CopyBufferToTexture(BufferHandle /*src*/, TextureHandle /*dst*/,
-                                      const BufferTextureCopyRegion& /*region*/) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("CopyBufferToTexture"));
+auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
+                                      const BufferTextureCopyRegion& region) -> Result<void> {
+    if (!impl_ || !impl_->device_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 CopyBufferToTexture requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("CopyBufferToTexture"));
+    }
+    auto frameGuard = RequireNoActiveFrame(impl_->frameInProgress_, "CopyBufferToTexture");
+    if (frameGuard.IsErr()) {
+        return frameGuard;
+    }
+
+    auto srcRecordResult = impl_->registries_.buffers.Lookup(src, "CopyBufferToTexture src");
+    if (srcRecordResult.IsErr()) {
+        return Result<void>::Err(srcRecordResult.GetError(),
+                                 "CopyBufferToTexture: " +
+                                     std::string(srcRecordResult.GetMessage()));
+    }
+    auto dstRecordResult = impl_->registries_.textures.Lookup(dst, "CopyBufferToTexture dst");
+    if (dstRecordResult.IsErr()) {
+        return Result<void>::Err(dstRecordResult.GetError(),
+                                 "CopyBufferToTexture: " +
+                                     std::string(dstRecordResult.GetMessage()));
+    }
+    D3D12BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
+    D3D12TextureRecord& dstRecord = dstRecordResult.Unwrap().get();
+    if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: src buffer must have TransferSrc usage");
+    }
+    if (srcRecord.desc.memoryUsage == MemoryUsage::GpuToCpu) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyBufferToTexture: readback buffers cannot be D3D12 copy sources");
+    }
+    if (!HasAnyFlag(dstRecord.desc.usage, TextureUsage::TransferDst)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: dst texture must have TransferDst usage");
+    }
+
+    auto bppResult = ValidateTextureCopyRegion(dstRecord.desc, region, "CopyBufferToTexture");
+    if (bppResult.IsErr()) {
+        return Result<void>::Err(bppResult.GetError(), std::string(bppResult.GetMessage()));
+    }
+    auto footprintResult = BuildD3D12CopyFootprint(
+        dstRecord.desc.format, region.width, region.height, region.bufferRowLength,
+        region.bufferOffset, bppResult.Unwrap(), "CopyBufferToTexture");
+    if (footprintResult.IsErr()) {
+        return Result<void>::Err(footprintResult.GetError(),
+                                 std::string(footprintResult.GetMessage()));
+    }
+    const D3D12CopyFootprint footprint = footprintResult.Unwrap();
+    auto srcRange = CheckedRange(region.bufferOffset, footprint.requiredBytes, srcRecord.desc.size,
+                                 "CopyBufferToTexture", "source");
+    if (srcRange.IsErr()) {
+        return srcRange;
+    }
+
+    auto commandResult = impl_->BeginInternalCopyCommandList("CopyBufferToTexture");
+    if (commandResult.IsErr()) {
+        return Result<void>::Err(commandResult.GetError(), std::string(commandResult.GetMessage()));
+    }
+    auto command = std::move(commandResult).Unwrap();
+    std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
+    std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
+    if (srcRecord.desc.memoryUsage == MemoryUsage::GpuOnly) {
+        AddTransitionBarrier(beforeBarriers, srcRecord.resource.Get(), srcRecord.nativeState,
+                             D3D12_RESOURCE_STATE_COPY_SOURCE);
+        AddTransitionBarrier(afterBarriers, srcRecord.resource.Get(),
+                             D3D12_RESOURCE_STATE_COPY_SOURCE, srcRecord.nativeState);
+    }
+    AddTransitionBarrier(beforeBarriers, dstRecord.resource.Get(), dstRecord.nativeState,
+                         D3D12_RESOURCE_STATE_COPY_DEST);
+    AddTransitionBarrier(afterBarriers, dstRecord.resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                         dstRecord.nativeState);
+    if (!beforeBarriers.empty()) {
+        command.commandList->ResourceBarrier(static_cast<UINT>(beforeBarriers.size()),
+                                             beforeBarriers.data());
+    }
+
+    D3D12_TEXTURE_COPY_LOCATION srcLocation{};
+    srcLocation.pResource = srcRecord.resource.Get();
+    srcLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    srcLocation.PlacedFootprint = footprint.footprint;
+
+    D3D12_TEXTURE_COPY_LOCATION dstLocation{};
+    dstLocation.pResource = dstRecord.resource.Get();
+    dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    dstLocation.SubresourceIndex = SubresourceIndex(dstRecord.desc, region.subresource);
+
+    command.commandList->CopyTextureRegion(&dstLocation, region.offsetX, region.offsetY,
+                                           region.offsetZ, &srcLocation, nullptr);
+    if (!afterBarriers.empty()) {
+        command.commandList->ResourceBarrier(static_cast<UINT>(afterBarriers.size()),
+                                             afterBarriers.data());
+    }
+    return impl_->SubmitAndWaitInternalCopy(command, "CopyBufferToTexture");
 }
 
-auto D3D12Device::ReadBuffer(BufferHandle /*handle*/, std::uint64_t /*offset*/,
-                             std::span<std::byte> /*dst*/) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("ReadBuffer"));
+auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
+    -> Result<void> {
+    if (!impl_ || !impl_->device_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 ReadBuffer requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("ReadBuffer"));
+    }
+    auto frameGuard = RequireNoActiveFrame(impl_->frameInProgress_, "ReadBuffer");
+    if (frameGuard.IsErr()) {
+        return frameGuard;
+    }
+    if (dst.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: empty destination span");
+    }
+
+    auto recordResult = impl_->registries_.buffers.Lookup(handle, "ReadBuffer");
+    if (recordResult.IsErr()) {
+        return Result<void>::Err(recordResult.GetError(), std::string(recordResult.GetMessage()));
+    }
+    D3D12BufferRecord& record = recordResult.Unwrap().get();
+    if (record.desc.memoryUsage != MemoryUsage::GpuToCpu) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ReadBuffer: buffer must be MemoryUsage::GpuToCpu");
+    }
+    auto range = CheckedRange(offset, dst.size(), record.desc.size, "ReadBuffer", "read");
+    if (range.IsErr()) {
+        return range;
+    }
+
+    if (impl_->lastSubmittedGpuProgress_.IsValid() &&
+        impl_->completedGpuProgress_ < impl_->lastSubmittedGpuProgress_) {
+        auto waitResult = impl_->WaitForFenceValue(impl_->lastSubmittedGpuProgress_.value,
+                                                   "ID3D12Fence::SetEventOnCompletion(ReadBuffer)");
+        if (waitResult.IsErr()) {
+            return waitResult;
+        }
+        impl_->completedGpuProgress_ = impl_->lastSubmittedGpuProgress_;
+    }
+
+    const D3D12_RANGE readRange{
+        static_cast<SIZE_T>(offset),
+        static_cast<SIZE_T>(offset + static_cast<std::uint64_t>(dst.size())),
+    };
+    void* mapped = nullptr;
+    HRESULT result = record.resource->Map(0, &readRange, &mapped);
+    if (FAILED(result)) {
+        const ErrorCode error =
+            ClassifyD3D12Failure(impl_->deviceLostTracker_, "ID3D12Resource::Map(ReadBuffer)",
+                                 result, impl_->device_.Get());
+        return Result<void>::Err(error,
+                                 D3D12HResultMessage("ID3D12Resource::Map(ReadBuffer)", result));
+    }
+    const auto* mappedBytes = static_cast<const std::byte*>(mapped) + offset;
+    std::memcpy(dst.data(), mappedBytes, dst.size());
+    const D3D12_RANGE writtenRange{0, 0};
+    record.resource->Unmap(0, &writtenRange);
+    return Result<void>::Ok();
 }
 
-auto D3D12Device::CopyTextureToBuffer(TextureHandle /*src*/, BufferHandle /*dst*/,
-                                      const BufferTextureCopyRegion& /*region*/) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("CopyTextureToBuffer"));
+auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
+                                      const BufferTextureCopyRegion& region) -> Result<void> {
+    if (!impl_ || !impl_->device_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 CopyTextureToBuffer requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("CopyTextureToBuffer"));
+    }
+    auto frameGuard = RequireNoActiveFrame(impl_->frameInProgress_, "CopyTextureToBuffer");
+    if (frameGuard.IsErr()) {
+        return frameGuard;
+    }
+
+    auto srcRecordResult = impl_->registries_.textures.Lookup(src, "CopyTextureToBuffer src");
+    if (srcRecordResult.IsErr()) {
+        return Result<void>::Err(srcRecordResult.GetError(),
+                                 "CopyTextureToBuffer: " +
+                                     std::string(srcRecordResult.GetMessage()));
+    }
+    auto dstRecordResult = impl_->registries_.buffers.Lookup(dst, "CopyTextureToBuffer dst");
+    if (dstRecordResult.IsErr()) {
+        return Result<void>::Err(dstRecordResult.GetError(),
+                                 "CopyTextureToBuffer: " +
+                                     std::string(dstRecordResult.GetMessage()));
+    }
+    D3D12TextureRecord& srcRecord = srcRecordResult.Unwrap().get();
+    D3D12BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
+    if (!HasAnyFlag(srcRecord.desc.usage, TextureUsage::TransferSrc)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: src texture must have TransferSrc usage");
+    }
+    if (!HasAnyFlag(dstRecord.desc.usage, BufferUsage::TransferDst)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: dst buffer must have TransferDst usage");
+    }
+    if (dstRecord.desc.memoryUsage == MemoryUsage::CpuToGpu) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureToBuffer: upload buffers cannot be D3D12 copy destinations");
+    }
+
+    auto bppResult = ValidateTextureCopyRegion(srcRecord.desc, region, "CopyTextureToBuffer");
+    if (bppResult.IsErr()) {
+        return Result<void>::Err(bppResult.GetError(), std::string(bppResult.GetMessage()));
+    }
+    auto footprintResult = BuildD3D12CopyFootprint(
+        srcRecord.desc.format, region.width, region.height, region.bufferRowLength,
+        region.bufferOffset, bppResult.Unwrap(), "CopyTextureToBuffer");
+    if (footprintResult.IsErr()) {
+        return Result<void>::Err(footprintResult.GetError(),
+                                 std::string(footprintResult.GetMessage()));
+    }
+    const D3D12CopyFootprint footprint = footprintResult.Unwrap();
+    auto dstRange = CheckedRange(region.bufferOffset, footprint.requiredBytes, dstRecord.desc.size,
+                                 "CopyTextureToBuffer", "destination");
+    if (dstRange.IsErr()) {
+        return dstRange;
+    }
+
+    auto commandResult = impl_->BeginInternalCopyCommandList("CopyTextureToBuffer");
+    if (commandResult.IsErr()) {
+        return Result<void>::Err(commandResult.GetError(), std::string(commandResult.GetMessage()));
+    }
+    auto command = std::move(commandResult).Unwrap();
+    std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
+    std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
+    AddTransitionBarrier(beforeBarriers, srcRecord.resource.Get(), srcRecord.nativeState,
+                         D3D12_RESOURCE_STATE_COPY_SOURCE);
+    AddTransitionBarrier(afterBarriers, srcRecord.resource.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
+                         srcRecord.nativeState);
+    if (dstRecord.desc.memoryUsage == MemoryUsage::GpuOnly) {
+        AddTransitionBarrier(beforeBarriers, dstRecord.resource.Get(), dstRecord.nativeState,
+                             D3D12_RESOURCE_STATE_COPY_DEST);
+        AddTransitionBarrier(afterBarriers, dstRecord.resource.Get(),
+                             D3D12_RESOURCE_STATE_COPY_DEST, dstRecord.nativeState);
+    }
+    if (!beforeBarriers.empty()) {
+        command.commandList->ResourceBarrier(static_cast<UINT>(beforeBarriers.size()),
+                                             beforeBarriers.data());
+    }
+
+    D3D12_TEXTURE_COPY_LOCATION srcLocation{};
+    srcLocation.pResource = srcRecord.resource.Get();
+    srcLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    srcLocation.SubresourceIndex = SubresourceIndex(srcRecord.desc, region.subresource);
+
+    D3D12_TEXTURE_COPY_LOCATION dstLocation{};
+    dstLocation.pResource = dstRecord.resource.Get();
+    dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    dstLocation.PlacedFootprint = footprint.footprint;
+
+    const D3D12_BOX srcBox{
+        region.offsetX,
+        region.offsetY,
+        region.offsetZ,
+        region.offsetX + region.width,
+        region.offsetY + region.height,
+        region.offsetZ + region.depth,
+    };
+    command.commandList->CopyTextureRegion(&dstLocation, 0, 0, 0, &srcLocation, &srcBox);
+    if (!afterBarriers.empty()) {
+        command.commandList->ResourceBarrier(static_cast<UINT>(afterBarriers.size()),
+                                             afterBarriers.data());
+    }
+    return impl_->SubmitAndWaitInternalCopy(command, "CopyTextureToBuffer");
 }
 
 auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& /*desc*/) -> Result<ShaderHandle> {

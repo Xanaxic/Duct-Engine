@@ -231,30 +231,32 @@ class RHIDevice {
                                            std::span<const std::byte> data) -> Result<void> = 0;
 
     // Copy buffer contents. src must have TransferSrc, dst must have TransferDst.
-    // v0: immediate synchronous copy (submits and waits internally).
+    // Blocking setup/tooling/offline helper: submits copy work and waits internally. Product frame
+    // work must be recorded through the command list / FrameGraph path instead.
     [[nodiscard]] virtual auto CopyBuffer(BufferHandle src, BufferHandle dst,
                                           std::uint64_t srcOffset, std::uint64_t dstOffset,
                                           std::uint64_t size) -> Result<void> = 0;
 
     // Copy buffer contents to a texture subresource.
     // src must have TransferSrc, dst must have TransferDst.
-    // v0: immediate synchronous copy (submits and waits internally).
+    // Blocking setup/tooling/offline helper: submits copy work and waits internally. Row padding is
+    // described by BufferTextureCopyRegion::bufferRowLength and must satisfy device limits.
     [[nodiscard]] virtual auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                                    const BufferTextureCopyRegion& region)
         -> Result<void> = 0;
 
     // Read bytes back from a CPU-visible buffer into a caller-owned span.
     // The buffer must be MemoryUsage::GpuToCpu; GPU-only buffer read returns an error.
-    // v0: synchronous submit+wait readback. Tooling / validation / offline path only —
-    // NOT for per-frame readback (see D4). Async readback ring is a future optimization.
+    // Blocking setup/tooling/offline helper. NOT for per-frame readback; product frame work must
+    // use the command list / FrameGraph path and async readback ownership when that path lands.
     [[nodiscard]] virtual auto ReadBuffer(BufferHandle handle, std::uint64_t offset,
                                           std::span<std::byte> dst) -> Result<void> = 0;
 
     // Copy a texture subresource region into a buffer (texture -> buffer).
     // src must have TextureUsage::TransferSrc, dst must have BufferUsage::TransferDst.
     // Reuses BufferTextureCopyRegion to describe the buffer layout + texture subresource/region.
-    // v0: synchronous submit+wait. Tooling / validation path only — NOT per-frame (see D4).
-    // Tightly-packed only — no row padding in v0 (see D6).
+    // Blocking setup/tooling/offline helper. Row padding is described by
+    // BufferTextureCopyRegion::bufferRowLength and must satisfy device limits.
     [[nodiscard]] virtual auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                                    const BufferTextureCopyRegion& region)
         -> Result<void> = 0;
