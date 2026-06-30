@@ -20,7 +20,7 @@ if(DUCT_RHI_ENABLE_D3D12)
         DISABLED ${DUCT_GPU_TEST_DISABLED}
     )
 
-    duct_add_gtest(duct_test_d3d12_resource_draw_integration
+    duct_add_gtest(duct_test_d3d12_resource_draw
         SOURCES test_d3d12_resource_draw_integration.cpp
         LIBS
         duct_core
@@ -32,7 +32,7 @@ if(DUCT_RHI_ENABLE_D3D12)
         PROPERTIES
         DISABLED ${DUCT_GPU_TEST_DISABLED}
     )
-    target_compile_definitions(duct_test_d3d12_resource_draw_integration PRIVATE
+    target_compile_definitions(duct_test_d3d12_resource_draw PRIVATE
         DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
     )
 
@@ -45,6 +45,19 @@ if(DUCT_RHI_ENABLE_D3D12)
         duct_rhi
         duct_rhi_dispatch
         duct_frame_graph
+        LABELS "integration;d3d12;gpu;window"
+        PROPERTIES
+        DISABLED ${DUCT_GPU_TEST_DISABLED}
+    )
+
+    duct_add_gtest(duct_test_d3d12_ray_tracing_unsupported_or_smoke
+        SOURCES test_d3d12_ray_tracing_unsupported_or_smoke.cpp
+        LIBS
+        duct_core
+        duct_platform
+        SDL3::SDL3
+        duct_rhi
+        duct_rhi_dispatch
         LABELS "integration;d3d12;gpu;window"
         PROPERTIES
         DISABLED ${DUCT_GPU_TEST_DISABLED}

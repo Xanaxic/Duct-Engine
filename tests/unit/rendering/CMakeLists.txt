@@ -130,7 +130,7 @@ else()
         LABELS "unit;d3d12"
     )
 
-    duct_add_gtest(duct_test_d3d12_resource_draw
+    duct_add_gtest(duct_test_d3d12_resource_draw_unit
         SOURCES test_d3d12_resource_draw.cpp
         LIBS
             duct_core
@@ -513,7 +513,7 @@ if(DUCT_RHI_ENABLE_D3D12)
         duct_test_d3d12_device_lost_debug
         duct_test_d3d12_resource_registry
         duct_test_d3d12_gpu_allocator
-        duct_test_d3d12_resource_draw
+        duct_test_d3d12_resource_draw_unit
     )
 endif()
 
