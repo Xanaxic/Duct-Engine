@@ -3286,6 +3286,29 @@ auto VulkanDevice::GetTextureInfo(TextureHandle handle) const -> Result<TextureI
     return Result<TextureInfo>::Ok(info);
 }
 
+auto VulkanDevice::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
+    -> Result<AccelerationStructureHandle> {
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<AccelerationStructureHandle>::Err(validation.GetError(),
+                                                        std::string(validation.GetMessage()));
+    }
+    return Result<AccelerationStructureHandle>::Err(
+        ErrorCode::InvalidData,
+        "Vulkan CreateAccelerationStructure is unsupported in RF-11 Phase 1; acceleration "
+        "structure resource ownership is not wired");
+}
+
+void VulkanDevice::DestroyAccelerationStructure(AccelerationStructureHandle /*handle*/) noexcept {}
+
+auto VulkanDevice::GetAccelerationStructureInfo(AccelerationStructureHandle /*handle*/) const
+    -> Result<AccelerationStructureInfo> {
+    return Result<AccelerationStructureInfo>::Err(
+        ErrorCode::InvalidData,
+        "Vulkan GetAccelerationStructureInfo is unsupported in RF-11 Phase 1; acceleration "
+        "structure resource ownership is not wired");
+}
+
 auto VulkanDevice::GetTexture(TextureHandle handle)
     -> Result<std::reference_wrapper<VulkanTexture>> {
     if (!impl_ || !handle.IsValid()) {

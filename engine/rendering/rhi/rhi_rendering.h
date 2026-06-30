@@ -41,8 +41,25 @@ enum class RenderingTransitionPolicy : std::uint8_t {
     External,
 };
 
-struct TextureTransitionDesc {
-    RenderingAttachmentTarget target{};
+struct TextureSubresourceRange {
+    std::uint32_t baseMipLevel = 0;
+    std::uint32_t mipLevelCount = 0;
+    std::uint32_t baseArrayLayer = 0;
+    std::uint32_t arrayLayerCount = 0;
+};
+
+enum class ResourceBarrierKind : std::uint8_t {
+    Texture,
+    Buffer,
+    AccelerationStructure,
+};
+
+struct ResourceBarrierDesc {
+    ResourceBarrierKind kind = ResourceBarrierKind::Texture;
+    RenderingAttachmentTarget texture{};
+    TextureSubresourceRange textureRange{};
+    BufferHandle buffer{};
+    AccelerationStructureHandle accelerationStructure{};
     ResourceState before = ResourceState::Undefined;
     ResourceState after = ResourceState::Undefined;
     const char* debugName = nullptr;

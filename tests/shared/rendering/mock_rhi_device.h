@@ -45,6 +45,11 @@ struct MockTexture {
     std::uint32_t destroyCount = 0;
 };
 
+struct MockAccelerationStructure {
+    duct::rhi::AccelerationStructureDesc desc{};
+    bool destroyed = false;
+};
+
 struct MockSampler {
     duct::rhi::SamplerDesc desc{};
     bool destroyed = false;
@@ -58,8 +63,9 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         return duct::Result<void>::Ok();
     }
     auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
-    auto TransitionTexture(const duct::rhi::TextureTransitionDesc&) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
+    auto TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc> barriers)
+        -> duct::Result<void> override {
+        return duct::rhi::ValidateResourceBarrierBatch(barriers);
     }
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
@@ -238,6 +244,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     MockDevice() {
         buffers_.emplace_back();
         textures_.emplace_back();
+        accelerationStructures_.emplace_back();
         samplers_.emplace_back();
         layouts_.emplace_back();
         bindGroups_.emplace_back();
@@ -1052,6 +1059,52 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     void DestroyGraphicsPipeline(duct::rhi::PipelineHandle) noexcept override {}
 
+    [[nodiscard]] auto CreateAccelerationStructure(const duct::rhi::AccelerationStructureDesc& desc)
+        -> duct::Result<duct::rhi::AccelerationStructureHandle> override {
+        auto validation = duct::rhi::Validate(desc);
+        if (validation.IsErr()) {
+            return duct::Result<duct::rhi::AccelerationStructureHandle>::Err(
+                validation.GetError(), std::string(validation.GetMessage()));
+        }
+        if (!featureProfile_.supportsAccelerationStructures) {
+            return duct::Result<duct::rhi::AccelerationStructureHandle>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: acceleration structures are not supported by this device");
+        }
+        const std::uint32_t index = nextAccelerationStructureIndex_++;
+        if (index >= accelerationStructures_.size()) {
+            accelerationStructures_.resize(index + 1);
+        }
+        accelerationStructures_[index] = MockAccelerationStructure{.desc = desc};
+        return duct::Result<duct::rhi::AccelerationStructureHandle>::Ok(
+            duct::rhi::AccelerationStructureHandle(index, 1));
+    }
+
+    void
+    DestroyAccelerationStructure(duct::rhi::AccelerationStructureHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < accelerationStructures_.size()) {
+            accelerationStructures_[handle.index].destroyed = true;
+        }
+    }
+
+    [[nodiscard]] auto
+    GetAccelerationStructureInfo(duct::rhi::AccelerationStructureHandle handle) const
+        -> duct::Result<duct::rhi::AccelerationStructureInfo> override {
+        if (!handle.IsValid() || handle.index >= accelerationStructures_.size() ||
+            accelerationStructures_[handle.index].destroyed || handle.generation != 1) {
+            return duct::Result<duct::rhi::AccelerationStructureInfo>::Err(
+                duct::ErrorCode::InvalidData, "mock: invalid acceleration structure handle");
+        }
+        const auto& desc = accelerationStructures_[handle.index].desc;
+        return duct::Result<duct::rhi::AccelerationStructureInfo>::Ok(
+            duct::rhi::AccelerationStructureInfo{
+                .kind = desc.kind,
+                .sizeBytes = desc.sizeBytes,
+                .buildFlags = desc.buildFlags,
+                .memoryDomain = desc.memoryDomain,
+            });
+    }
+
     [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&) -> duct::Result<void> override {
         frameInProgress_ = false;
         lastSubmittedGpuProgress_ = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
@@ -1206,6 +1259,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
   private:
     std::vector<MockBuffer> buffers_{};
     std::vector<MockTexture> textures_{};
+    std::vector<MockAccelerationStructure> accelerationStructures_{};
     std::vector<MockSampler> samplers_{};
     std::vector<MockBindGroupLayout> layouts_{};
     std::vector<MockBindGroup> bindGroups_{};
@@ -1214,6 +1268,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     std::uint32_t nextBufferIndex_ = 1;
     std::uint32_t nextTextureIndex_ = 1;
+    std::uint32_t nextAccelerationStructureIndex_ = 1;
     std::uint32_t nextSamplerIndex_ = 1;
     std::uint32_t nextLayoutIndex_ = 1;
     std::uint32_t nextBindGroupIndex_ = 1;

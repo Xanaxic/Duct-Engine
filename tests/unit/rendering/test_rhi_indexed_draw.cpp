@@ -1,12 +1,15 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
+#include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -14,6 +17,9 @@ namespace {
 using duct::ErrorCode;
 using duct::rhi::BufferHandle;
 using duct::rhi::PipelineHandle;
+using duct::rhi::ResourceBarrierDesc;
+using duct::rhi::ResourceBarrierKind;
+using duct::rhi::ResourceState;
 using duct::rhi::ShaderStageMask;
 
 constexpr std::uint32_t kTestMaxPushConstantBytes = 128;
@@ -46,18 +52,18 @@ TEST(RhiIndexedDraw, ValidateDrawIndexedArgsZeroInstanceCount) {
 TEST(RhiIndexedDraw, ValidatePushConstantsArgsValid) {
     PipelineHandle layout(1, 1);
     std::byte data[4]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(
-        layout, ShaderStageMask::Vertex, 0, std::as_bytes(std::span{data}),
-        kTestMaxPushConstantBytes);
+    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0,
+                                                  std::as_bytes(std::span{data}),
+                                                  kTestMaxPushConstantBytes);
     EXPECT_TRUE(r.IsOk());
 }
 
 TEST(RhiIndexedDraw, ValidatePushConstantsArgsInvalidLayout) {
     PipelineHandle layout{}; // invalid
     std::byte data[4]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(
-        layout, ShaderStageMask::Vertex, 0, std::as_bytes(std::span{data}),
-        kTestMaxPushConstantBytes);
+    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0,
+                                                  std::as_bytes(std::span{data}),
+                                                  kTestMaxPushConstantBytes);
     ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
@@ -65,9 +71,9 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsInvalidLayout) {
 TEST(RhiIndexedDraw, ValidatePushConstantsArgsNoneStages) {
     PipelineHandle layout(1, 1);
     std::byte data[4]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(
-        layout, ShaderStageMask::None, 0, std::as_bytes(std::span{data}),
-        kTestMaxPushConstantBytes);
+    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::None, 0,
+                                                  std::as_bytes(std::span{data}),
+                                                  kTestMaxPushConstantBytes);
     ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
@@ -84,9 +90,9 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsEmptyData) {
 TEST(RhiIndexedDraw, ValidatePushConstantsArgsOffsetNotAligned) {
     PipelineHandle layout(1, 1);
     std::byte data[4]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(
-        layout, ShaderStageMask::Vertex, 1, std::as_bytes(std::span{data}),
-        kTestMaxPushConstantBytes);
+    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 1,
+                                                  std::as_bytes(std::span{data}),
+                                                  kTestMaxPushConstantBytes);
     ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
@@ -94,9 +100,9 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsOffsetNotAligned) {
 TEST(RhiIndexedDraw, ValidatePushConstantsArgsSizeNotAligned) {
     PipelineHandle layout(1, 1);
     std::byte data[3]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(
-        layout, ShaderStageMask::Vertex, 0, std::as_bytes(std::span{data}),
-        kTestMaxPushConstantBytes);
+    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0,
+                                                  std::as_bytes(std::span{data}),
+                                                  kTestMaxPushConstantBytes);
     ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
@@ -104,9 +110,9 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsSizeNotAligned) {
 TEST(RhiIndexedDraw, ValidatePushConstantsArgsMaxBytesExceeded) {
     PipelineHandle layout(1, 1);
     std::byte data[128]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(
-        layout, ShaderStageMask::Vertex, 1, std::as_bytes(std::span{data}),
-        kTestMaxPushConstantBytes);
+    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 1,
+                                                  std::as_bytes(std::span{data}),
+                                                  kTestMaxPushConstantBytes);
     ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
@@ -115,10 +121,9 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsOverflow) {
     PipelineHandle layout(1, 1);
     std::byte data[128]{};
     // offset near max plus large size overflows
-    auto r =
-        duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0xFFFFFFFC,
-                                             std::as_bytes(std::span{data}),
-                                             kTestMaxPushConstantBytes);
+    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0xFFFFFFFC,
+                                                  std::as_bytes(std::span{data}),
+                                                  kTestMaxPushConstantBytes);
     ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
@@ -246,6 +251,99 @@ TEST(RhiIndexedDraw, PipelineLayoutDescAllowsBackendSizedPushConstantRange) {
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
     ASSERT_TRUE(r.IsOk());
+}
+
+// ===========================================================================
+// Resource barrier validation
+// ===========================================================================
+
+TEST(RhiIndexedDraw, ValidateTextureBarrierAllowsInitialTransition) {
+    const ResourceBarrierDesc barrier{
+        .kind = ResourceBarrierKind::Texture,
+        .texture =
+            duct::rhi::RenderingAttachmentTarget{
+                .kind = duct::rhi::RenderingAttachmentTargetKind::Texture,
+                .texture = duct::rhi::TextureHandle(2, 1),
+            },
+        .before = ResourceState::Undefined,
+        .after = ResourceState::ColorAttachment,
+    };
+
+    auto result = duct::rhi::ValidateResourceBarrierDesc(barrier);
+
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
+TEST(RhiIndexedDraw, ValidateBufferBarrierRejectsTextureState) {
+    const ResourceBarrierDesc barrier{
+        .kind = ResourceBarrierKind::Buffer,
+        .buffer = duct::rhi::BufferHandle(3, 1),
+        .before = ResourceState::ShaderRead,
+        .after = ResourceState::ColorAttachment,
+    };
+
+    auto result = duct::rhi::ValidateResourceBarrierDesc(barrier);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("buffer"), std::string_view::npos);
+}
+
+TEST(RhiIndexedDraw, ValidateBufferBarrierRejectsExtraneousTextureHandle) {
+    const ResourceBarrierDesc barrier{
+        .kind = ResourceBarrierKind::Buffer,
+        .texture =
+            duct::rhi::RenderingAttachmentTarget{
+                .kind = duct::rhi::RenderingAttachmentTargetKind::Texture,
+                .texture = duct::rhi::TextureHandle(2, 1),
+            },
+        .buffer = duct::rhi::BufferHandle(3, 1),
+        .before = ResourceState::ShaderRead,
+        .after = ResourceState::ShaderWrite,
+    };
+
+    auto result = duct::rhi::ValidateResourceBarrierDesc(barrier);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("must not carry"), std::string_view::npos);
+}
+
+TEST(RhiIndexedDraw, ValidateAccelerationStructureBarrierRejectsBufferState) {
+    const ResourceBarrierDesc barrier{
+        .kind = ResourceBarrierKind::AccelerationStructure,
+        .accelerationStructure = duct::rhi::AccelerationStructureHandle(4, 1),
+        .before = ResourceState::AccelerationStructureBuild,
+        .after = ResourceState::ShaderRead,
+    };
+
+    auto result = duct::rhi::ValidateResourceBarrierDesc(barrier);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("acceleration structure"), std::string_view::npos);
+}
+
+TEST(RhiIndexedDraw, ValidateBarrierBatchRejectsBeforeRecordingPartialBatch) {
+    const std::array<ResourceBarrierDesc, 2> barriers{{
+        {
+            .kind = ResourceBarrierKind::Buffer,
+            .buffer = duct::rhi::BufferHandle(1, 1),
+            .before = ResourceState::ShaderRead,
+            .after = ResourceState::ShaderWrite,
+        },
+        {
+            .kind = ResourceBarrierKind::AccelerationStructure,
+            .before = ResourceState::AccelerationStructureBuild,
+            .after = ResourceState::AccelerationStructureRead,
+        },
+    }};
+
+    auto result = duct::rhi::ValidateResourceBarrierBatch(barriers);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("barrier[1]"), std::string_view::npos);
 }
 
 } // namespace

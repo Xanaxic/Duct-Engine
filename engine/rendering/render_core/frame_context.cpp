@@ -17,6 +17,7 @@ namespace {
     case rhi::ResourceState::ShaderRead:
     case rhi::ResourceState::DepthRead:
     case rhi::ResourceState::ResolveSrc:
+    case rhi::ResourceState::AccelerationStructureRead:
         return true;
     case rhi::ResourceState::Undefined:
     case rhi::ResourceState::CopyDst:
@@ -24,6 +25,8 @@ namespace {
     case rhi::ResourceState::ColorAttachment:
     case rhi::ResourceState::DepthWrite:
     case rhi::ResourceState::ResolveDst:
+    case rhi::ResourceState::AccelerationStructureBuild:
+    case rhi::ResourceState::AccelerationStructureScratch:
         return false;
     }
     return false;
@@ -37,6 +40,8 @@ namespace {
     case rhi::ResourceState::ColorAttachment:
     case rhi::ResourceState::DepthWrite:
     case rhi::ResourceState::ResolveDst:
+    case rhi::ResourceState::AccelerationStructureBuild:
+    case rhi::ResourceState::AccelerationStructureScratch:
         return true;
     case rhi::ResourceState::Undefined:
     case rhi::ResourceState::Present:
@@ -47,6 +52,7 @@ namespace {
     case rhi::ResourceState::ShaderRead:
     case rhi::ResourceState::DepthRead:
     case rhi::ResourceState::ResolveSrc:
+    case rhi::ResourceState::AccelerationStructureRead:
         return false;
     }
     return false;

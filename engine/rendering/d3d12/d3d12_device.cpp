@@ -1060,6 +1060,23 @@ auto D3D12Device::GetTextureInfo(TextureHandle /*handle*/) const -> Result<Textu
     return UnsupportedResult<TextureInfo>("GetTextureInfo");
 }
 
+auto D3D12Device::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
+    -> Result<AccelerationStructureHandle> {
+    auto validation = Validate(desc);
+    if (validation.IsErr()) {
+        return Result<AccelerationStructureHandle>::Err(validation.GetError(),
+                                                        std::string(validation.GetMessage()));
+    }
+    return UnsupportedResult<AccelerationStructureHandle>("CreateAccelerationStructure");
+}
+
+void D3D12Device::DestroyAccelerationStructure(AccelerationStructureHandle /*handle*/) noexcept {}
+
+auto D3D12Device::GetAccelerationStructureInfo(AccelerationStructureHandle /*handle*/) const
+    -> Result<AccelerationStructureInfo> {
+    return UnsupportedResult<AccelerationStructureInfo>("GetAccelerationStructureInfo");
+}
+
 auto D3D12Device::CreateSampler(const SamplerDesc& /*desc*/) -> Result<SamplerHandle> {
     return UnsupportedResult<SamplerHandle>("CreateSampler");
 }

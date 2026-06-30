@@ -33,9 +33,9 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
         return duct::Result<void>::Ok();
     }
     auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
-    auto TransitionTexture(const duct::rhi::TextureTransitionDesc& desc)
+    auto TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc> barriers)
         -> duct::Result<void> override {
-        transitions.push_back(desc);
+        transitions.insert(transitions.end(), barriers.begin(), barriers.end());
         return duct::Result<void>::Ok();
     }
 
@@ -90,7 +90,7 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
     std::vector<BindCall> binds;
     std::vector<DrawIndexedCall> draws;
     std::vector<std::byte> pushConstants;
-    std::vector<duct::rhi::TextureTransitionDesc> transitions;
+    std::vector<duct::rhi::ResourceBarrierDesc> transitions;
 };
 
 } // namespace duct::tests::rendering

@@ -37,12 +37,9 @@ class D3D12Device final : public RHIDevice {
         -> Result<void> override;
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue override;
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue override;
-    [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
-        -> bool override;
-    [[nodiscard]] auto
-    IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(GpuQueueClass queue,
-                                                                     const char* debugName)
-        -> Result<GpuRetirementToken> override;
+    [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool override;
+    [[nodiscard]] auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] auto GetSwapchain() const
         -> Result<std::reference_wrapper<const RHISwapchain>> override;
@@ -86,6 +83,11 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;
     void DestroyTexture(TextureHandle handle) noexcept override;
     [[nodiscard]] auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> override;
+    [[nodiscard]] auto CreateAccelerationStructure(const AccelerationStructureDesc& desc)
+        -> Result<AccelerationStructureHandle> override;
+    void DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept override;
+    [[nodiscard]] auto GetAccelerationStructureInfo(AccelerationStructureHandle handle) const
+        -> Result<AccelerationStructureInfo> override;
     [[nodiscard]] auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> override;
     void DestroySampler(SamplerHandle handle) noexcept override;
 

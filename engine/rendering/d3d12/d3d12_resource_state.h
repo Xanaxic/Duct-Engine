@@ -22,5 +22,7 @@ namespace duct::rhi::d3d12 {
 // early instead of becoming silent COMMON-state fallbacks.
 [[nodiscard]] auto ToD3D12BufferState(ResourceState state) -> Result<D3D12_RESOURCE_STATES>;
 [[nodiscard]] auto ToD3D12TextureState(ResourceState state) -> Result<D3D12_RESOURCE_STATES>;
+[[nodiscard]] auto ToD3D12AccelerationStructureState(ResourceState state)
+    -> Result<D3D12_RESOURCE_STATES>;
 
 } // namespace duct::rhi::d3d12

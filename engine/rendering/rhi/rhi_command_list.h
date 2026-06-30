@@ -6,9 +6,11 @@
 
 #include "engine/core/error/result.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <string>
 
 namespace duct::rhi {
 
@@ -71,6 +73,185 @@ namespace duct::rhi {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] inline auto IsTextureBarrierState(ResourceState state, bool allowUndefined) noexcept
+    -> bool {
+    switch (state) {
+    case ResourceState::Undefined:
+        return allowUndefined;
+    case ResourceState::Common:
+    case ResourceState::Present:
+    case ResourceState::CopySrc:
+    case ResourceState::CopyDst:
+    case ResourceState::ShaderRead:
+    case ResourceState::ShaderWrite:
+    case ResourceState::ColorAttachment:
+    case ResourceState::DepthWrite:
+    case ResourceState::DepthRead:
+    case ResourceState::ResolveSrc:
+    case ResourceState::ResolveDst:
+        return true;
+    case ResourceState::VertexBuffer:
+    case ResourceState::IndexBuffer:
+    case ResourceState::UniformBuffer:
+    case ResourceState::AccelerationStructureBuild:
+    case ResourceState::AccelerationStructureRead:
+    case ResourceState::AccelerationStructureScratch:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] inline auto IsBufferBarrierState(ResourceState state, bool allowUndefined) noexcept
+    -> bool {
+    switch (state) {
+    case ResourceState::Undefined:
+        return allowUndefined;
+    case ResourceState::Common:
+    case ResourceState::CopySrc:
+    case ResourceState::CopyDst:
+    case ResourceState::VertexBuffer:
+    case ResourceState::IndexBuffer:
+    case ResourceState::UniformBuffer:
+    case ResourceState::ShaderRead:
+    case ResourceState::ShaderWrite:
+    case ResourceState::AccelerationStructureScratch:
+        return true;
+    case ResourceState::Present:
+    case ResourceState::ColorAttachment:
+    case ResourceState::DepthWrite:
+    case ResourceState::DepthRead:
+    case ResourceState::ResolveSrc:
+    case ResourceState::ResolveDst:
+    case ResourceState::AccelerationStructureBuild:
+    case ResourceState::AccelerationStructureRead:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] inline auto IsAccelerationStructureBarrierState(ResourceState state,
+                                                              bool allowUndefined) noexcept
+    -> bool {
+    switch (state) {
+    case ResourceState::Undefined:
+        return allowUndefined;
+    case ResourceState::AccelerationStructureBuild:
+    case ResourceState::AccelerationStructureRead:
+        return true;
+    case ResourceState::Common:
+    case ResourceState::Present:
+    case ResourceState::CopySrc:
+    case ResourceState::CopyDst:
+    case ResourceState::VertexBuffer:
+    case ResourceState::IndexBuffer:
+    case ResourceState::UniformBuffer:
+    case ResourceState::ShaderRead:
+    case ResourceState::ShaderWrite:
+    case ResourceState::ColorAttachment:
+    case ResourceState::DepthWrite:
+    case ResourceState::DepthRead:
+    case ResourceState::ResolveSrc:
+    case ResourceState::ResolveDst:
+    case ResourceState::AccelerationStructureScratch:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] inline auto ValidateBarrierStates(ResourceBarrierKind kind, ResourceState before,
+                                                ResourceState after, const char* resourceKindName)
+    -> Result<void> {
+    auto stateAllowed = [kind](ResourceState state, bool allowUndefined) {
+        switch (kind) {
+        case ResourceBarrierKind::Texture:
+            return IsTextureBarrierState(state, allowUndefined);
+        case ResourceBarrierKind::Buffer:
+            return IsBufferBarrierState(state, allowUndefined);
+        case ResourceBarrierKind::AccelerationStructure:
+            return IsAccelerationStructureBarrierState(state, allowUndefined);
+        }
+        return false;
+    };
+    if (!stateAllowed(before, true)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string("ResourceBarrierDesc: before state is invalid for ") +
+                                     resourceKindName);
+    }
+    if (!stateAllowed(after, false)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string("ResourceBarrierDesc: after state is invalid for ") +
+                                     resourceKindName);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto ValidateResourceBarrierDesc(const ResourceBarrierDesc& desc)
+    -> Result<void> {
+    switch (desc.kind) {
+    case ResourceBarrierKind::Texture: {
+        if (desc.buffer.IsValid() || desc.accelerationStructure.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceBarrierDesc: texture barrier must not carry buffer or acceleration "
+                "structure handles");
+        }
+        if (desc.texture.kind == RenderingAttachmentTargetKind::Swapchain &&
+            desc.texture.texture.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceBarrierDesc: swapchain texture barrier must not carry a texture handle");
+        }
+        if (desc.texture.kind == RenderingAttachmentTargetKind::Texture &&
+            !desc.texture.texture.IsValid()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResourceBarrierDesc: texture handle is invalid");
+        }
+        return ValidateBarrierStates(desc.kind, desc.before, desc.after, "texture");
+    }
+    case ResourceBarrierKind::Buffer:
+        if (desc.texture.kind != RenderingAttachmentTargetKind::Swapchain ||
+            desc.texture.texture.IsValid() || desc.accelerationStructure.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceBarrierDesc: buffer barrier must not carry texture or acceleration "
+                "structure handles");
+        }
+        if (!desc.buffer.IsValid()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResourceBarrierDesc: buffer handle is invalid");
+        }
+        return ValidateBarrierStates(desc.kind, desc.before, desc.after, "buffer");
+    case ResourceBarrierKind::AccelerationStructure:
+        if (desc.texture.kind != RenderingAttachmentTargetKind::Swapchain ||
+            desc.texture.texture.IsValid() || desc.buffer.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceBarrierDesc: acceleration structure barrier must not carry texture or "
+                "buffer handles");
+        }
+        if (!desc.accelerationStructure.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceBarrierDesc: acceleration structure handle is invalid");
+        }
+        return ValidateBarrierStates(desc.kind, desc.before, desc.after, "acceleration structure");
+    }
+    return Result<void>::Err(ErrorCode::InvalidData, "ResourceBarrierDesc: unknown barrier kind");
+}
+
+[[nodiscard]] inline auto
+ValidateResourceBarrierBatch(std::span<const ResourceBarrierDesc> barriers) -> Result<void> {
+    for (std::size_t index = 0; index < barriers.size(); ++index) {
+        auto validation = ValidateResourceBarrierDesc(barriers[index]);
+        if (validation.IsErr()) {
+            return Result<void>::Err(validation.GetError(),
+                                     "ResourceBarrierDesc: barrier[" + std::to_string(index) +
+                                         "] invalid: " + std::string(validation.GetMessage()));
+        }
+    }
+    return Result<void>::Ok();
+}
+
 // Abstract command list interface.
 // Commands are recorded in-order. Lifecycle: Initial -> Recording -> Executable -> Submitted.
 // v0: single-threaded recording, primary command buffer only.
@@ -95,12 +276,13 @@ class RHICommandList {
     // End the current rendering pass.
     virtual auto EndRendering() -> Result<void> = 0;
 
-    // Transition a texture-like render target between backend-neutral resource states.
+    // Transition resources between backend-neutral resource states.
     // FrameGraph-managed passes use RenderingTransitionPolicy::External so these transitions are
     // owned by the compiled barrier plan. Non-FrameGraph/manual rendering may keep the default
     // Automatic policy and let BeginRendering/EndRendering perform their legacy attachment
     // transitions.
-    virtual auto TransitionTexture(const TextureTransitionDesc& desc) -> Result<void> = 0;
+    virtual auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
+        -> Result<void> = 0;
 
     // Bind a graphics pipeline.
     virtual auto SetPipeline(PipelineHandle pipeline) -> Result<void> = 0;

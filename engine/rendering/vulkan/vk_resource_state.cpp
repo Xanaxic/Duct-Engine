@@ -28,6 +28,9 @@ auto ToVkImageLayout(ResourceState state) noexcept -> VkImageLayout {
     case ResourceState::VertexBuffer:
     case ResourceState::IndexBuffer:
     case ResourceState::UniformBuffer:
+    case ResourceState::AccelerationStructureBuild:
+    case ResourceState::AccelerationStructureRead:
+    case ResourceState::AccelerationStructureScratch:
         break;
     }
     return VK_IMAGE_LAYOUT_UNDEFINED;

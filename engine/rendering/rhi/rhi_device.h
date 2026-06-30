@@ -277,6 +277,14 @@ class RHIDevice {
     [[nodiscard]] virtual auto GetTextureInfo(TextureHandle handle) const
         -> Result<TextureInfo> = 0;
 
+    // ── Acceleration structures ─────────────────────────────────
+    [[nodiscard]] virtual auto CreateAccelerationStructure(const AccelerationStructureDesc& desc)
+        -> Result<AccelerationStructureHandle> = 0;
+    virtual void DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept = 0;
+    [[nodiscard]] virtual auto
+    GetAccelerationStructureInfo(AccelerationStructureHandle handle) const
+        -> Result<AccelerationStructureInfo> = 0;
+
     // ── Sampler ─────────────────────────────────────────────────────
     [[nodiscard]] virtual auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> = 0;
     virtual void DestroySampler(SamplerHandle handle) noexcept = 0;

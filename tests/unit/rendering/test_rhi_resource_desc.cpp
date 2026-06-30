@@ -408,6 +408,51 @@ TEST(RhiResourceDesc, ResourceStateDepthStatesAreExplicit) {
     EXPECT_TRUE(duct::rhi::ResourceState::DepthRead != duct::rhi::ResourceState::ColorAttachment);
 }
 
+TEST(RhiResourceDesc, AccelerationStructureDescDefaultsToAsDomain) {
+    const duct::rhi::AccelerationStructureDesc desc{
+        .sizeBytes = 4096,
+        .debugName = "blas",
+    };
+
+    const auto result = duct::rhi::Validate(desc);
+
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(desc.kind, duct::rhi::AccelerationStructureKind::BottomLevel);
+    EXPECT_EQ(desc.memoryDomain, duct::rhi::GpuMemoryDomain::AccelerationStructure);
+}
+
+TEST(RhiResourceDesc, AccelerationStructureDescRejectsZeroSize) {
+    const duct::rhi::AccelerationStructureDesc desc{};
+
+    const auto result = duct::rhi::Validate(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("sizeBytes"), std::string_view::npos);
+}
+
+TEST(RhiResourceDesc, AccelerationStructureDescRejectsScratchDomain) {
+    const duct::rhi::AccelerationStructureDesc desc{
+        .sizeBytes = 4096,
+        .memoryDomain = duct::rhi::GpuMemoryDomain::AccelerationStructureScratch,
+    };
+
+    const auto result = duct::rhi::Validate(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("AccelerationStructure"), std::string_view::npos);
+}
+
+TEST(RhiResourceDesc, AccelerationStructureStatesAreExplicit) {
+    EXPECT_TRUE(duct::rhi::ResourceState::AccelerationStructureBuild !=
+                duct::rhi::ResourceState::Common);
+    EXPECT_TRUE(duct::rhi::ResourceState::AccelerationStructureRead !=
+                duct::rhi::ResourceState::Common);
+    EXPECT_TRUE(duct::rhi::ResourceState::AccelerationStructureScratch !=
+                duct::rhi::ResourceState::Common);
+}
+
 // --- BufferTextureCopyRegion validation tests ---
 
 TEST(RhiResourceDesc, ValidBufferTextureCopyRegion) {

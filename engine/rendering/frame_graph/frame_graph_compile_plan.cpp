@@ -583,34 +583,46 @@ void AnalyzeBarriers(FrameGraphCompilePlan& plan) {
         currentQueue[resource.handle] = FrameQueueIntent::Unknown;
     }
 
+    auto transitionResource = [&](ResourceHandle resource, FrameResourceState state,
+                                  FrameQueueIntent queue, std::uint32_t passIndex,
+                                  const char* reason) {
+        const auto srcState = currentState[resource];
+        const auto srcQueue = currentQueue[resource];
+        const bool queueTransfer = srcQueue != FrameQueueIntent::Unknown && srcQueue != queue;
+        if (srcState != state || queueTransfer) {
+            plan.barriers.push_back(FrameGraphBarrier{
+                .resource = resource,
+                .beforePassIndex = passIndex,
+                .srcState = srcState,
+                .dstState = state,
+                .srcQueue = srcQueue,
+                .dstQueue = queue,
+                .reason = reason,
+            });
+        }
+        if (queueTransfer) {
+            plan.queuePlan.syncPoints.push_back(FrameGraphQueueSyncPoint{
+                .resource = resource,
+                .beforePassIndex = passIndex,
+                .srcQueue = srcQueue,
+                .dstQueue = queue,
+            });
+        }
+        currentState[resource] = state;
+        currentQueue[resource] = queue;
+    };
+
     for (const auto passIndex : plan.execution.passes) {
         const auto& pass = plan.passes[passIndex];
         for (const auto& use : pass.uses) {
-            const auto srcState = currentState[use.resource];
-            const auto srcQueue = currentQueue[use.resource];
-            const bool queueTransfer =
-                srcQueue != FrameQueueIntent::Unknown && srcQueue != use.queue;
-            if (srcState != use.state || queueTransfer) {
-                plan.barriers.push_back(FrameGraphBarrier{
-                    .resource = use.resource,
-                    .beforePassIndex = pass.passIndex,
-                    .srcState = srcState,
-                    .dstState = use.state,
-                    .srcQueue = srcQueue,
-                    .dstQueue = use.queue,
-                    .reason = "pass access transition",
-                });
+            transitionResource(use.resource, use.state, use.queue, pass.passIndex,
+                               "pass access transition");
+            if ((use.kind == FrameGraphUseKind::AccelerationStructureBuild ||
+                 use.kind == FrameGraphUseKind::AccelerationStructureUpdate) &&
+                use.scratch != kInvalidResourceHandle) {
+                transitionResource(use.scratch, FrameResourceState::Scratch, use.queue,
+                                   pass.passIndex, "acceleration structure scratch transition");
             }
-            if (queueTransfer) {
-                plan.queuePlan.syncPoints.push_back(FrameGraphQueueSyncPoint{
-                    .resource = use.resource,
-                    .beforePassIndex = pass.passIndex,
-                    .srcQueue = srcQueue,
-                    .dstQueue = use.queue,
-                });
-            }
-            currentState[use.resource] = use.state;
-            currentQueue[use.resource] = use.queue;
         }
     }
 
@@ -775,6 +787,12 @@ auto ToFrameResourceState(rhi::ResourceState state) noexcept -> FrameResourceSta
         return FrameResourceState::ResolveSrc;
     case rhi::ResourceState::ResolveDst:
         return FrameResourceState::ResolveDst;
+    case rhi::ResourceState::AccelerationStructureBuild:
+        return FrameResourceState::AccelerationStructureBuild;
+    case rhi::ResourceState::AccelerationStructureRead:
+        return FrameResourceState::AccelerationStructureRead;
+    case rhi::ResourceState::AccelerationStructureScratch:
+        return FrameResourceState::Scratch;
     }
     return FrameResourceState::Undefined;
 }
@@ -812,9 +830,11 @@ auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState
     case FrameResourceState::ResolveDst:
         return rhi::ResourceState::ResolveDst;
     case FrameResourceState::AccelerationStructureBuild:
+        return rhi::ResourceState::AccelerationStructureBuild;
     case FrameResourceState::AccelerationStructureRead:
+        return rhi::ResourceState::AccelerationStructureRead;
     case FrameResourceState::Scratch:
-        return rhi::ResourceState::Common;
+        return rhi::ResourceState::AccelerationStructureScratch;
     }
     return rhi::ResourceState::Undefined;
 }

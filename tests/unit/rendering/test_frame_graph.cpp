@@ -19,7 +19,10 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         std::string name;
         duct::rhi::ResourceState before = duct::rhi::ResourceState::Undefined;
         duct::rhi::ResourceState after = duct::rhi::ResourceState::Undefined;
+        duct::rhi::ResourceBarrierKind barrierKind = duct::rhi::ResourceBarrierKind::Texture;
         duct::rhi::RenderingAttachmentTarget target{};
+        duct::rhi::BufferHandle buffer{};
+        duct::rhi::AccelerationStructureHandle accelerationStructure{};
     };
 
     auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
@@ -28,14 +31,19 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         return duct::Result<void>::Ok();
     }
     auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
-    auto TransitionTexture(const duct::rhi::TextureTransitionDesc& desc)
+    auto TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc> barriers)
         -> duct::Result<void> override {
-        events.push_back(Event{
-            .name = "transition",
-            .before = desc.before,
-            .after = desc.after,
-            .target = desc.target,
-        });
+        for (const auto& barrier : barriers) {
+            events.push_back(Event{
+                .name = "transition",
+                .before = barrier.before,
+                .after = barrier.after,
+                .barrierKind = barrier.kind,
+                .target = barrier.texture,
+                .buffer = barrier.buffer,
+                .accelerationStructure = barrier.accelerationStructure,
+            });
+        }
         return duct::Result<void>::Ok();
     }
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
@@ -571,12 +579,11 @@ TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
     EXPECT_TRUE(executed);
 }
 
-TEST(FrameGraph, ExecuteRejectsImportedBufferBarrierUntilBackendPathExists) {
+TEST(FrameGraph, ExecuteAppliesImportedBufferWriteReadBarriersThroughBatchedResourceTransitions) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
-    const auto buffer =
-        builder.ImportBuffer("FrameConstants", duct::rhi::BufferHandle{15, 2},
-                             MakeImportedBufferDesc());
+    const auto buffer = builder.ImportBuffer("FrameConstants", duct::rhi::BufferHandle{15, 2},
+                                             MakeImportedBufferDesc());
     ASSERT_TRUE(
         builder.BeginPass("write_constants", duct::frame_graph::PassType::Graphics, OkCallback())
             .IsOk());
@@ -585,10 +592,10 @@ TEST(FrameGraph, ExecuteRejectsImportedBufferBarrierUntilBackendPathExists) {
                            duct::frame_graph::FrameAccessStage::FragmentShader,
                            duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
-    ASSERT_TRUE(
-        builder.BeginPass("read_constants", duct::frame_graph::PassType::Graphics, OkCallback(),
-                          {.hasSideEffects = true})
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("read_constants", duct::frame_graph::PassType::Graphics,
+                               OkCallback(), {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(builder
                     .Read(buffer, duct::rhi::ResourceState::UniformBuffer,
                           duct::frame_graph::FrameAccessStage::VertexShader,
@@ -604,12 +611,17 @@ TEST(FrameGraph, ExecuteRejectsImportedBufferBarrierUntilBackendPathExists) {
 
     MockDevice device;
     MockCommandList cmdList;
-    const auto result = graph.Execute(device, cmdList);
+    ASSERT_TRUE(graph.Execute(device, cmdList).IsOk());
 
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("non-texture barrier"), std::string::npos);
-    EXPECT_NE(std::string(result.GetMessage()).find("unsupported"), std::string::npos);
+    ASSERT_EQ(cmdList.events.size(), 2U);
+    EXPECT_EQ(cmdList.events[0].barrierKind, duct::rhi::ResourceBarrierKind::Buffer);
+    EXPECT_EQ(cmdList.events[0].buffer, duct::rhi::BufferHandle(15, 2));
+    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Undefined);
+    EXPECT_EQ(cmdList.events[0].after, duct::rhi::ResourceState::ShaderWrite);
+    EXPECT_EQ(cmdList.events[1].barrierKind, duct::rhi::ResourceBarrierKind::Buffer);
+    EXPECT_EQ(cmdList.events[1].buffer, duct::rhi::BufferHandle(15, 2));
+    EXPECT_EQ(cmdList.events[1].before, duct::rhi::ResourceState::ShaderWrite);
+    EXPECT_EQ(cmdList.events[1].after, duct::rhi::ResourceState::UniformBuffer);
 }
 
 TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
@@ -917,6 +929,7 @@ TEST(FrameGraph, ExecuteAppliesTextureBarriersBeforePassAndFinalState) {
     EXPECT_EQ(callbacks[0], "scene");
     ASSERT_EQ(cmdList.events.size(), 3U);
     EXPECT_EQ(cmdList.events[0].name, "transition");
+    EXPECT_EQ(cmdList.events[0].barrierKind, duct::rhi::ResourceBarrierKind::Texture);
     EXPECT_EQ(cmdList.events[0].target.kind, duct::rhi::RenderingAttachmentTargetKind::Texture);
     EXPECT_EQ(cmdList.events[0].target.texture, duct::rhi::TextureHandle(44, 1));
     EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Undefined);
@@ -926,6 +939,64 @@ TEST(FrameGraph, ExecuteAppliesTextureBarriersBeforePassAndFinalState) {
     EXPECT_EQ(cmdList.events[2].target.texture, duct::rhi::TextureHandle(44, 1));
     EXPECT_EQ(cmdList.events[2].before, duct::rhi::ResourceState::ColorAttachment);
     EXPECT_EQ(cmdList.events[2].after, duct::rhi::ResourceState::ShaderRead);
+}
+
+TEST(FrameGraph, ExecuteAppliesImportedBufferBarriersThroughBatchedResourceTransitions) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto bufferDesc = MakeBufferDesc();
+    bufferDesc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
+    bufferDesc.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent;
+    const auto buffer =
+        builder.ImportBuffer("history_buffer", duct::rhi::BufferHandle(7, 1), bufferDesc);
+
+    ASSERT_TRUE(builder
+                    .BeginPass("write_buffer", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(buffer, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+
+    MockDevice device;
+    MockCommandList cmdList;
+    ASSERT_TRUE(graph.Execute(device, cmdList).IsOk());
+
+    ASSERT_EQ(cmdList.events.size(), 1U);
+    EXPECT_EQ(cmdList.events[0].barrierKind, duct::rhi::ResourceBarrierKind::Buffer);
+    EXPECT_EQ(cmdList.events[0].buffer, duct::rhi::BufferHandle(7, 1));
+    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Undefined);
+    EXPECT_EQ(cmdList.events[0].after, duct::rhi::ResourceState::ShaderWrite);
+}
+
+TEST(FrameGraph, TransientBufferBarrierFailsExplicitlyWhenPhysicalBackingIsAbsent) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto buffer = builder.CreateBuffer(MakeBufferDesc()).Unwrap();
+
+    ASSERT_TRUE(builder
+                    .BeginPass("write_buffer", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(buffer, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+
+    MockDevice device;
+    MockCommandList cmdList;
+    auto result = graph.Execute(device, cmdList);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("physical buffer handle"), std::string::npos);
 }
 
 TEST(FrameGraph, ExecuteAppliesBackbufferBarriersBeforePassAndFinalPresent) {
@@ -1225,8 +1296,10 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
     ASSERT_TRUE(
         builder.BeginPass("build_tlas", duct::frame_graph::PassType::Compute, OkCallback()).IsOk());
     ASSERT_TRUE(builder.BuildAccelerationStructure(accel, scratch).IsOk());
-    ASSERT_TRUE(
-        builder.BeginPass("trace", duct::frame_graph::PassType::Compute, OkCallback()).IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("trace", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(builder
                     .ReadAccelerationStructure(accel,
                                                duct::frame_graph::FrameAccessStage::ComputeShader,
@@ -1240,6 +1313,21 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
     ASSERT_EQ(plan.accelerationStructureBarriers.size(), 1U);
     EXPECT_EQ(plan.accelerationStructureBarriers[0].resource, accel);
     EXPECT_EQ(plan.accelerationStructureBarriers[0].scratch, scratch);
+    ASSERT_EQ(plan.barriers.size(), 3U);
+    EXPECT_EQ(plan.barriers[0].dstState,
+              duct::frame_graph::FrameResourceState::AccelerationStructureBuild);
+    EXPECT_EQ(duct::frame_graph::ToRhiResourceState(plan.barriers[0].dstState),
+              duct::rhi::ResourceState::AccelerationStructureBuild);
+    EXPECT_EQ(plan.barriers[1].resource, scratch);
+    EXPECT_EQ(plan.barriers[1].dstState, duct::frame_graph::FrameResourceState::Scratch);
+    EXPECT_EQ(duct::frame_graph::ToRhiResourceState(plan.barriers[1].dstState),
+              duct::rhi::ResourceState::AccelerationStructureScratch);
+    EXPECT_EQ(plan.barriers[2].srcState,
+              duct::frame_graph::FrameResourceState::AccelerationStructureBuild);
+    EXPECT_EQ(plan.barriers[2].dstState,
+              duct::frame_graph::FrameResourceState::AccelerationStructureRead);
+    EXPECT_EQ(duct::frame_graph::ToRhiResourceState(plan.barriers[2].dstState),
+              duct::rhi::ResourceState::AccelerationStructureRead);
     EXPECT_EQ(plan.resources[1].lifetimeInterval.firstUsePassIndex, 0U);
     EXPECT_EQ(plan.resources[1].lifetimeInterval.lastUsePassIndex, 0U);
 
@@ -1267,6 +1355,32 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
 
     ASSERT_TRUE(wrongKindResult.IsErr());
     EXPECT_NE(std::string(wrongKindResult.GetMessage()).find("acceleration-structure resource"),
+              std::string::npos);
+}
+
+TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingIsAbsent) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto accel =
+        builder.CreateAccelerationStructure({.sizeBytes = 8192, .debugName = "TLAS"}).Unwrap();
+    const auto scratch =
+        builder.CreateScratchBuffer({.sizeBytes = 4096, .debugName = "TLAS_scratch"}).Unwrap();
+
+    ASSERT_TRUE(builder
+                    .BeginPass("build_tlas", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder.BuildAccelerationStructure(accel, scratch).IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+
+    MockDevice device;
+    MockCommandList cmdList;
+    auto result = graph.Execute(device, cmdList);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("physical acceleration-structure handle"),
               std::string::npos);
 }
 

@@ -155,6 +155,57 @@ enum class ResourceState : std::uint16_t {
     DepthRead,
     ResolveSrc,
     ResolveDst,
+    AccelerationStructureBuild,
+    AccelerationStructureRead,
+    AccelerationStructureScratch,
+};
+
+enum class AccelerationStructureKind : std::uint8_t {
+    BottomLevel,
+    TopLevel,
+};
+
+enum class AccelerationStructureBuildFlags : std::uint32_t {
+    None = 0,
+    AllowUpdate = 1 << 0,
+    AllowCompaction = 1 << 1,
+    PreferFastTrace = 1 << 2,
+    PreferFastBuild = 1 << 3,
+    MinimizeMemory = 1 << 4,
+};
+
+[[nodiscard]] constexpr auto operator|(AccelerationStructureBuildFlags a,
+                                       AccelerationStructureBuildFlags b) noexcept
+    -> AccelerationStructureBuildFlags {
+    return static_cast<AccelerationStructureBuildFlags>(static_cast<std::uint32_t>(a) |
+                                                        static_cast<std::uint32_t>(b));
+}
+
+[[nodiscard]] constexpr auto operator&(AccelerationStructureBuildFlags a,
+                                       AccelerationStructureBuildFlags b) noexcept
+    -> AccelerationStructureBuildFlags {
+    return static_cast<AccelerationStructureBuildFlags>(static_cast<std::uint32_t>(a) &
+                                                        static_cast<std::uint32_t>(b));
+}
+
+[[nodiscard]] constexpr auto HasAnyFlag(AccelerationStructureBuildFlags value,
+                                        AccelerationStructureBuildFlags flag) noexcept -> bool {
+    return (value & flag) != AccelerationStructureBuildFlags::None;
+}
+
+struct AccelerationStructureDesc {
+    AccelerationStructureKind kind = AccelerationStructureKind::BottomLevel;
+    std::uint64_t sizeBytes = 0;
+    AccelerationStructureBuildFlags buildFlags = AccelerationStructureBuildFlags::None;
+    GpuMemoryDomain memoryDomain = GpuMemoryDomain::AccelerationStructure;
+    const char* debugName = nullptr;
+};
+
+struct AccelerationStructureInfo {
+    AccelerationStructureKind kind = AccelerationStructureKind::BottomLevel;
+    std::uint64_t sizeBytes = 0;
+    AccelerationStructureBuildFlags buildFlags = AccelerationStructureBuildFlags::None;
+    GpuMemoryDomain memoryDomain = GpuMemoryDomain::AccelerationStructure;
 };
 
 struct RhiBackingBlockDesc {
@@ -371,6 +422,19 @@ struct BufferTextureCopyRegion {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] inline auto Validate(const AccelerationStructureDesc& desc) -> Result<void> {
+    if (desc.sizeBytes == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AccelerationStructureDesc: sizeBytes must be > 0");
+    }
+    if (desc.memoryDomain != GpuMemoryDomain::AccelerationStructure) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "AccelerationStructureDesc: memoryDomain must be AccelerationStructure");
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] constexpr auto IsPowerOfTwo(std::uint64_t value) noexcept -> bool {
     return value != 0 && (value & (value - 1U)) == 0;
 }
@@ -507,13 +571,13 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
                                  std::string(label) + ": backing block handle is invalid");
     }
     if (requiredAllocationSize == 0) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData, std::string(label) + ": required allocation size must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) + ": required allocation size must be > 0");
     }
     if (!IsPowerOfTwo(requiredAllocationAlignment)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            std::string(label) + ": required allocation alignment must be a power of two");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": required allocation alignment must be a power of two");
     }
     if (memoryTypeBits == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -542,9 +606,9 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
                 ": required allocation alignment is incompatible with backing block");
     }
     if (offset % requiredAllocationAlignment != 0) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            std::string(label) + ": offset must satisfy required allocation alignment");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": offset must satisfy required allocation alignment");
     }
     if (offset >= backingDesc.size) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -567,10 +631,11 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
 
 [[nodiscard]] inline auto Validate(const RhiPlacedBufferDesc& desc,
                                    const RhiBackingBlockDesc& backingDesc) -> Result<void> {
-    auto common = ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.requiredAllocationSize,
-                                       desc.requiredAllocationAlignment, desc.memoryTypeBits,
-                                       desc.initialization, desc.physicalAliasingEnabled, backingDesc,
-                                       RhiPlacedResourceKind::Buffer, "RhiPlacedBufferDesc");
+    auto common =
+        ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.requiredAllocationSize,
+                             desc.requiredAllocationAlignment, desc.memoryTypeBits,
+                             desc.initialization, desc.physicalAliasingEnabled, backingDesc,
+                             RhiPlacedResourceKind::Buffer, "RhiPlacedBufferDesc");
     if (common.IsErr()) {
         return common;
     }
@@ -592,10 +657,11 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
 
 [[nodiscard]] inline auto Validate(const RhiPlacedTextureDesc& desc,
                                    const RhiBackingBlockDesc& backingDesc) -> Result<void> {
-    auto common = ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.requiredAllocationSize,
-                                       desc.requiredAllocationAlignment, desc.memoryTypeBits,
-                                       desc.initialization, desc.physicalAliasingEnabled, backingDesc,
-                                       RhiPlacedResourceKind::Texture, "RhiPlacedTextureDesc");
+    auto common =
+        ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.requiredAllocationSize,
+                             desc.requiredAllocationAlignment, desc.memoryTypeBits,
+                             desc.initialization, desc.physicalAliasingEnabled, backingDesc,
+                             RhiPlacedResourceKind::Texture, "RhiPlacedTextureDesc");
     if (common.IsErr()) {
         return common;
     }

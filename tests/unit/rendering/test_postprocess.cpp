@@ -53,7 +53,8 @@ class RecordingCommandList final : public RHICommandList {
         return duct::Result<void>::Ok();
     }
 
-    auto TransitionTexture(const duct::rhi::TextureTransitionDesc&) -> duct::Result<void> override {
+    auto TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc>)
+        -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
 

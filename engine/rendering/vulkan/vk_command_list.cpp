@@ -63,6 +63,15 @@ static void RecordImageTransition(VkCommandBuffer commandBuffer, VkImage image,
     CmdImageBarrier2(commandBuffer, barrier);
 }
 
+struct ResolvedTextureBarrier {
+    VkImage image = VK_NULL_HANDLE;
+    VkImageLayout oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImageLayout newLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    TextureHandle texture{};
+    bool tracksTextureLayout = false;
+};
+
 } // namespace
 
 // ── Begin / End ──────────────────────────────────────────────────
@@ -369,69 +378,111 @@ auto VulkanCommandList::EndRendering() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto VulkanCommandList::TransitionTexture(const TextureTransitionDesc& desc) -> Result<void> {
+auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc> barriers)
+    -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransitionTexture: command list not recording");
+                                 "TransitionResources: command list not recording");
     }
     if (isInRendering_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransitionTexture: cannot transition inside rendering pass");
+                                 "TransitionResources: cannot transition inside rendering pass");
+    }
+    auto validation = ValidateResourceBarrierBatch(barriers);
+    if (validation.IsErr()) {
+        return validation;
     }
 
-    const VkImageLayout requestedOldLayout = ToVkImageLayout(desc.before);
-    const VkImageLayout newLayout = ToVkImageLayout(desc.after);
-    if (requestedOldLayout == VK_IMAGE_LAYOUT_UNDEFINED &&
-        desc.before != ResourceState::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransitionTexture: unsupported source state");
-    }
-    if (newLayout == VK_IMAGE_LAYOUT_UNDEFINED && desc.after != ResourceState::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransitionTexture: unsupported destination state");
-    }
+    std::vector<ResolvedTextureBarrier> resolved;
+    resolved.reserve(barriers.size());
+    std::vector<std::pair<TextureHandle, VkImageLayout>> batchLayouts;
 
-    if (desc.target.kind == RenderingAttachmentTargetKind::Swapchain) {
-        if (currentImage_ == VK_NULL_HANDLE) {
+    for (const auto& barrier : barriers) {
+        if (barrier.kind != ResourceBarrierKind::Texture) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "TransitionTexture: swapchain image is not available");
+                                     "TransitionResources: Vulkan backend supports only texture "
+                                     "barriers in RF-11 Phase 1");
         }
-        RecordImageTransition(commandBuffer_, currentImage_, requestedOldLayout, newLayout,
-                              VK_IMAGE_ASPECT_COLOR_BIT);
-        return Result<void>::Ok();
-    }
 
-    const TextureHandle textureHandle = desc.target.texture;
-    auto textureInfo = device_.GetTextureInfo(textureHandle);
-    if (textureInfo.IsErr()) {
-        return Result<void>::Err(textureInfo.GetError(),
-                                 "TransitionTexture: " + std::string(textureInfo.GetMessage()));
-    }
-    auto textureResult = device_.GetTexture(textureHandle);
-    if (textureResult.IsErr()) {
-        return Result<void>::Err(textureResult.GetError(),
-                                 "TransitionTexture: " + std::string(textureResult.GetMessage()));
-    }
-
-    VkImageLayout oldLayout = requestedOldLayout;
-    if (auto pendingLayout =
-            detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
-        pendingLayout.has_value()) {
-        oldLayout = *pendingLayout;
-    } else {
-        auto layoutResult = device_.GetTextureLayout(textureHandle);
-        if (layoutResult.IsErr()) {
-            return Result<void>::Err(layoutResult.GetError(),
-                                     "TransitionTexture: " +
-                                         std::string(layoutResult.GetMessage()));
+        const VkImageLayout requestedOldLayout = ToVkImageLayout(barrier.before);
+        const VkImageLayout newLayout = ToVkImageLayout(barrier.after);
+        if (requestedOldLayout == VK_IMAGE_LAYOUT_UNDEFINED &&
+            barrier.before != ResourceState::Undefined) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "TransitionResources: unsupported source state");
         }
-        oldLayout = layoutResult.Unwrap();
+        if (newLayout == VK_IMAGE_LAYOUT_UNDEFINED && barrier.after != ResourceState::Undefined) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "TransitionResources: unsupported destination state");
+        }
+
+        if (barrier.texture.kind == RenderingAttachmentTargetKind::Swapchain) {
+            if (currentImage_ == VK_NULL_HANDLE) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "TransitionResources: swapchain image is not available");
+            }
+            resolved.push_back(ResolvedTextureBarrier{
+                .image = currentImage_,
+                .oldLayout = requestedOldLayout,
+                .newLayout = newLayout,
+                .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+            });
+            continue;
+        }
+
+        const TextureHandle textureHandle = barrier.texture.texture;
+        auto textureInfo = device_.GetTextureInfo(textureHandle);
+        if (textureInfo.IsErr()) {
+            return Result<void>::Err(textureInfo.GetError(),
+                                     "TransitionResources: " +
+                                         std::string(textureInfo.GetMessage()));
+        }
+        auto textureResult = device_.GetTexture(textureHandle);
+        if (textureResult.IsErr()) {
+            return Result<void>::Err(textureResult.GetError(),
+                                     "TransitionResources: " +
+                                         std::string(textureResult.GetMessage()));
+        }
+
+        VkImageLayout oldLayout = requestedOldLayout;
+        if (auto batchPendingLayout =
+                detail::FindLatestPendingTextureLayout(batchLayouts, textureHandle);
+            batchPendingLayout.has_value()) {
+            oldLayout = *batchPendingLayout;
+        } else if (auto submittedPendingLayout = detail::FindLatestPendingTextureLayout(
+                       pendingTextureLayouts_, textureHandle);
+                   submittedPendingLayout.has_value()) {
+            oldLayout = *submittedPendingLayout;
+        } else {
+            auto layoutResult = device_.GetTextureLayout(textureHandle);
+            if (layoutResult.IsErr()) {
+                return Result<void>::Err(layoutResult.GetError(),
+                                         "TransitionResources: " +
+                                             std::string(layoutResult.GetMessage()));
+            }
+            oldLayout = layoutResult.Unwrap();
+        }
+
+        auto& texture = textureResult.Unwrap().get();
+        const VkImageAspectFlags aspect = detail::DepthAspectForFormat(textureInfo.Unwrap().format);
+        resolved.push_back(ResolvedTextureBarrier{
+            .image = texture.GetVkImage(),
+            .oldLayout = oldLayout,
+            .newLayout = newLayout,
+            .aspect = aspect,
+            .texture = textureHandle,
+            .tracksTextureLayout = true,
+        });
+        batchLayouts.push_back({textureHandle, newLayout});
     }
 
-    auto& texture = textureResult.Unwrap().get();
-    const VkImageAspectFlags aspect = detail::DepthAspectForFormat(textureInfo.Unwrap().format);
-    RecordImageTransition(commandBuffer_, texture.GetVkImage(), oldLayout, newLayout, aspect);
-    pendingTextureLayouts_.push_back({textureHandle, newLayout});
+    for (const auto& barrier : resolved) {
+        RecordImageTransition(commandBuffer_, barrier.image, barrier.oldLayout, barrier.newLayout,
+                              barrier.aspect);
+        if (barrier.tracksTextureLayout) {
+            pendingTextureLayouts_.push_back({barrier.texture, barrier.newLayout});
+        }
+    }
     return Result<void>::Ok();
 }
 

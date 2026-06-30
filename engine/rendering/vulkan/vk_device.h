@@ -82,12 +82,9 @@ class VulkanDevice final : public RHIDevice {
         -> Result<void> override;
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue override;
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue override;
-    [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
-        -> bool override;
-    [[nodiscard]] auto
-    IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(GpuQueueClass queue,
-                                                                     const char* debugName)
-        -> Result<GpuRetirementToken> override;
+    [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool override;
+    [[nodiscard]] auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> override;
     [[nodiscard]] auto CaptureResourceLeakReport() const -> RhiResourceLeakReport override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] auto GetSwapchain() const
@@ -132,6 +129,11 @@ class VulkanDevice final : public RHIDevice {
     auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;
     void DestroyTexture(TextureHandle handle) noexcept override;
     auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> override;
+    auto CreateAccelerationStructure(const AccelerationStructureDesc& desc)
+        -> Result<AccelerationStructureHandle> override;
+    void DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept override;
+    auto GetAccelerationStructureInfo(AccelerationStructureHandle handle) const
+        -> Result<AccelerationStructureInfo> override;
     auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> override;
     void DestroySampler(SamplerHandle handle) noexcept override;
 

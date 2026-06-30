@@ -39,6 +39,12 @@ namespace {
         return "ResolveSrc";
     case ResourceState::ResolveDst:
         return "ResolveDst";
+    case ResourceState::AccelerationStructureBuild:
+        return "AccelerationStructureBuild";
+    case ResourceState::AccelerationStructureRead:
+        return "AccelerationStructureRead";
+    case ResourceState::AccelerationStructureScratch:
+        return "AccelerationStructureScratch";
     }
     return "Unknown";
 }
@@ -56,7 +62,7 @@ namespace {
 
 [[nodiscard]] auto ShaderResourceState() noexcept -> D3D12_RESOURCE_STATES {
     return static_cast<D3D12_RESOURCE_STATES>(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
-                                             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                                              D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 }
 
 } // namespace
@@ -83,6 +89,8 @@ auto ToD3D12BufferState(ResourceState state) -> Result<D3D12_RESOURCE_STATES> {
         return Result<D3D12_RESOURCE_STATES>::Ok(ShaderResourceState());
     case ResourceState::ShaderWrite:
         return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    case ResourceState::AccelerationStructureScratch:
+        return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     case ResourceState::ColorAttachment:
         return InvalidState(state, "buffer", "color attachment is a texture state");
     case ResourceState::DepthWrite:
@@ -93,6 +101,10 @@ auto ToD3D12BufferState(ResourceState state) -> Result<D3D12_RESOURCE_STATES> {
         return InvalidState(state, "buffer", "resolve source is a texture state");
     case ResourceState::ResolveDst:
         return InvalidState(state, "buffer", "resolve destination is a texture state");
+    case ResourceState::AccelerationStructureBuild:
+    case ResourceState::AccelerationStructureRead:
+        return InvalidState(state, "buffer",
+                            "acceleration structure state requires an AS resource");
     }
     return InvalidState(state, "buffer", "unknown resource state");
 }
@@ -129,8 +141,44 @@ auto ToD3D12TextureState(ResourceState state) -> Result<D3D12_RESOURCE_STATES> {
         return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
     case ResourceState::ResolveDst:
         return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_RESOLVE_DEST);
+    case ResourceState::AccelerationStructureBuild:
+    case ResourceState::AccelerationStructureRead:
+        return InvalidState(state, "texture",
+                            "acceleration structure state requires an AS resource");
+    case ResourceState::AccelerationStructureScratch:
+        return InvalidState(state, "texture", "scratch state requires a buffer resource");
     }
     return InvalidState(state, "texture", "unknown resource state");
+}
+
+auto ToD3D12AccelerationStructureState(ResourceState state) -> Result<D3D12_RESOURCE_STATES> {
+    switch (state) {
+    case ResourceState::AccelerationStructureBuild:
+    case ResourceState::AccelerationStructureRead:
+        return Result<D3D12_RESOURCE_STATES>::Ok(
+            D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
+    case ResourceState::AccelerationStructureScratch:
+        return InvalidState(state, "acceleration structure",
+                            "scratch state requires a scratch buffer resource");
+    case ResourceState::Undefined:
+    case ResourceState::Common:
+    case ResourceState::Present:
+    case ResourceState::CopySrc:
+    case ResourceState::CopyDst:
+    case ResourceState::VertexBuffer:
+    case ResourceState::IndexBuffer:
+    case ResourceState::UniformBuffer:
+    case ResourceState::ShaderRead:
+    case ResourceState::ShaderWrite:
+    case ResourceState::ColorAttachment:
+    case ResourceState::DepthWrite:
+    case ResourceState::DepthRead:
+    case ResourceState::ResolveSrc:
+    case ResourceState::ResolveDst:
+        return InvalidState(state, "acceleration structure",
+                            "state is not valid for acceleration structure resources");
+    }
+    return InvalidState(state, "acceleration structure", "unknown resource state");
 }
 
 } // namespace duct::rhi::d3d12

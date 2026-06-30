@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace duct::frame_graph {
 
@@ -66,7 +67,7 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] bool IsTextureBarrierResource(FrameGraphResourceKind kind) noexcept {
+[[nodiscard]] auto IsTextureBarrierResource(FrameGraphResourceKind kind) noexcept -> bool {
     switch (kind) {
     case FrameGraphResourceKind::ImportedBackbuffer:
     case FrameGraphResourceKind::ImportedTexture:
@@ -83,63 +84,113 @@ namespace {
     return false;
 }
 
-[[nodiscard]] auto ResolveBarrierTarget(const FrameGraphCompilePlan& plan,
-                                        const FrameGraphBarrier& barrier)
-    -> Result<std::optional<rhi::RenderingAttachmentTarget>> {
+[[nodiscard]] auto IsBufferBarrierResource(FrameGraphResourceKind kind) noexcept -> bool {
+    switch (kind) {
+    case FrameGraphResourceKind::ImportedBuffer:
+    case FrameGraphResourceKind::TransientBuffer:
+    case FrameGraphResourceKind::HistoryBuffer:
+    case FrameGraphResourceKind::ScratchBuffer:
+        return true;
+    case FrameGraphResourceKind::ImportedBackbuffer:
+    case FrameGraphResourceKind::ImportedTexture:
+    case FrameGraphResourceKind::TransientTexture:
+    case FrameGraphResourceKind::HistoryTexture:
+    case FrameGraphResourceKind::AccelerationStructure:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] auto ResolveBarrierDesc(const FrameGraphCompilePlan& plan,
+                                      const FrameGraphBarrier& barrier)
+    -> Result<rhi::ResourceBarrierDesc> {
     const auto* record = FindResourceRecord(plan, barrier.resource);
     if (record == nullptr) {
-        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Err(
+        return Result<rhi::ResourceBarrierDesc>::Err(
             ErrorCode::InvalidData, "FrameGraph::Execute: barrier references unknown resource " +
                                         std::to_string(barrier.resource));
     }
-    if (!IsTextureBarrierResource(record->kind)) {
-        const std::string resourceName = record->name.empty() ? "<unnamed>" : record->name;
-        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Err(
-            ErrorCode::InvalidData,
-            "FrameGraph::Execute: non-texture barrier for resource " +
-                std::to_string(barrier.resource) + " ('" + resourceName +
-                "') is unsupported in RF-10; buffer/AS barrier execution requires RF-11/RF-15 "
-                "path");
-    }
-    if (record->kind == FrameGraphResourceKind::ImportedBackbuffer) {
-        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Ok(
-            rhi::RenderingAttachmentTarget{
+    const std::string resourceName = record->name.empty() ? "<unnamed>" : record->name;
+    if (IsTextureBarrierResource(record->kind)) {
+        rhi::RenderingAttachmentTarget target{};
+        if (record->kind == FrameGraphResourceKind::ImportedBackbuffer) {
+            target = rhi::RenderingAttachmentTarget{
                 .kind = rhi::RenderingAttachmentTargetKind::Swapchain,
-            });
+            };
+        } else {
+            if (!record->texture.IsValid()) {
+                return Result<rhi::ResourceBarrierDesc>::Err(
+                    ErrorCode::InvalidData, "FrameGraph::Execute: barrier for texture resource " +
+                                                std::to_string(barrier.resource) + " ('" +
+                                                resourceName +
+                                                "') requires a physical texture handle");
+            }
+            target = rhi::RenderingAttachmentTarget{
+                .kind = rhi::RenderingAttachmentTargetKind::Texture,
+                .texture = record->texture,
+            };
+        }
+        return Result<rhi::ResourceBarrierDesc>::Ok(rhi::ResourceBarrierDesc{
+            .kind = rhi::ResourceBarrierKind::Texture,
+            .texture = target,
+            .before = ToRhiResourceState(barrier.srcState),
+            .after = ToRhiResourceState(barrier.dstState),
+            .debugName = barrier.reason.c_str(),
+        });
     }
-    if (!record->texture.IsValid()) {
-        return Result<std::optional<rhi::RenderingAttachmentTarget>>::Err(
-            ErrorCode::InvalidData, "FrameGraph::Execute: barrier for resource " +
-                                        std::to_string(barrier.resource) +
-                                        " requires a physical texture handle");
+
+    if (IsBufferBarrierResource(record->kind)) {
+        if (!record->buffer.IsValid()) {
+            return Result<rhi::ResourceBarrierDesc>::Err(
+                ErrorCode::InvalidData, "FrameGraph::Execute: barrier for buffer resource " +
+                                            std::to_string(barrier.resource) + " ('" +
+                                            resourceName + "') requires a physical buffer handle");
+        }
+        return Result<rhi::ResourceBarrierDesc>::Ok(rhi::ResourceBarrierDesc{
+            .kind = rhi::ResourceBarrierKind::Buffer,
+            .buffer = record->buffer,
+            .before = ToRhiResourceState(barrier.srcState),
+            .after = ToRhiResourceState(barrier.dstState),
+            .debugName = barrier.reason.c_str(),
+        });
     }
-    return Result<std::optional<rhi::RenderingAttachmentTarget>>::Ok(rhi::RenderingAttachmentTarget{
-        .kind = rhi::RenderingAttachmentTargetKind::Texture,
-        .texture = record->texture,
-    });
+
+    if (record->kind == FrameGraphResourceKind::AccelerationStructure) {
+        return Result<rhi::ResourceBarrierDesc>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraph::Execute: barrier for acceleration-structure resource " +
+                std::to_string(barrier.resource) + " ('" + resourceName +
+                "') requires a physical acceleration-structure handle");
+    }
+
+    return Result<rhi::ResourceBarrierDesc>::Err(
+        ErrorCode::InvalidData, "FrameGraph::Execute: unsupported barrier resource kind for " +
+                                    std::to_string(barrier.resource) + " ('" + resourceName + "')");
 }
 
-[[nodiscard]] auto ExecuteBarrier(const FrameGraphCompilePlan& plan,
-                                  rhi::RHICommandList& commandList,
-                                  const FrameGraphBarrier& barrier) -> Result<void> {
-    auto target = ResolveBarrierTarget(plan, barrier);
-    if (target.IsErr()) {
-        return Result<void>::Err(target.GetError(), std::string(target.GetMessage()));
-    }
-    if (!target.Unwrap().has_value()) {
+[[nodiscard]] auto ExecuteBarrierBatch(const FrameGraphCompilePlan& plan,
+                                       rhi::RHICommandList& commandList,
+                                       std::span<const FrameGraphBarrier> barriers)
+    -> Result<void> {
+    if (barriers.empty()) {
         return Result<void>::Ok();
     }
-    auto transition = commandList.TransitionTexture(rhi::TextureTransitionDesc{
-        .target = *target.Unwrap(),
-        .before = ToRhiResourceState(barrier.srcState),
-        .after = ToRhiResourceState(barrier.dstState),
-        .debugName = barrier.reason.c_str(),
-    });
+
+    std::vector<rhi::ResourceBarrierDesc> resolved;
+    resolved.reserve(barriers.size());
+    for (const auto& barrier : barriers) {
+        auto desc = ResolveBarrierDesc(plan, barrier);
+        if (desc.IsErr()) {
+            return Result<void>::Err(desc.GetError(), std::string(desc.GetMessage()));
+        }
+        resolved.push_back(desc.Unwrap());
+    }
+
+    auto transition = commandList.TransitionResources(resolved);
     if (transition.IsErr()) {
         return Result<void>::Err(transition.GetError(),
-                                 "FrameGraph::Execute: transition for resource " +
-                                     std::to_string(barrier.resource) +
-                                     " failed: " + std::string(transition.GetMessage()));
+                                 "FrameGraph::Execute: resource barrier batch failed: " +
+                                     std::string(transition.GetMessage()));
     }
     return Result<void>::Ok();
 }
@@ -147,30 +198,26 @@ namespace {
 [[nodiscard]] auto ExecuteBarriersBeforePass(const FrameGraphCompilePlan& plan,
                                              rhi::RHICommandList& commandList,
                                              std::uint32_t passIndex) -> Result<void> {
+    std::vector<FrameGraphBarrier> barriers;
     for (const auto& barrier : plan.barriers) {
         if (barrier.beforePassIndex != passIndex) {
             continue;
         }
-        auto result = ExecuteBarrier(plan, commandList, barrier);
-        if (result.IsErr()) {
-            return result;
-        }
+        barriers.push_back(barrier);
     }
-    return Result<void>::Ok();
+    return ExecuteBarrierBatch(plan, commandList, barriers);
 }
 
 [[nodiscard]] auto ExecuteFinalBarriers(const FrameGraphCompilePlan& plan,
                                         rhi::RHICommandList& commandList) -> Result<void> {
+    std::vector<FrameGraphBarrier> barriers;
     for (const auto& barrier : plan.barriers) {
         if (barrier.beforePassIndex != kInvalidPassIndex) {
             continue;
         }
-        auto result = ExecuteBarrier(plan, commandList, barrier);
-        if (result.IsErr()) {
-            return result;
-        }
+        barriers.push_back(barrier);
     }
-    return Result<void>::Ok();
+    return ExecuteBarrierBatch(plan, commandList, barriers);
 }
 
 } // namespace
