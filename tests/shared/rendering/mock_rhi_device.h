@@ -251,7 +251,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto GetBackend() const noexcept -> duct::rhi::Backend override {
-        return duct::rhi::Backend::Vulkan;
+        return featureProfile_.backend;
     }
 
     [[nodiscard]] auto GetFeatureProfile() const noexcept
@@ -299,6 +299,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetDeviceLimits(duct::rhi::RHIDeviceLimits limits) noexcept {
         featureProfile_.limits = limits;
     }
+
+    void SetBackend(duct::rhi::Backend backend) noexcept { featureProfile_.backend = backend; }
 
     void SetBufferDeviceAddressSupport(bool value) noexcept {
         featureProfile_.supportsBufferDeviceAddress = value;
@@ -1035,8 +1037,24 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return duct::Result<void>::Ok();
     }
 
-    [[nodiscard]] auto CreateShaderModule(const duct::rhi::ShaderModuleDesc&)
+    [[nodiscard]] auto CreateShaderModule(const duct::rhi::ShaderModuleDesc& desc)
         -> duct::Result<duct::rhi::ShaderHandle> override {
+        auto validation = duct::rhi::Validate(desc);
+        if (validation.IsErr()) {
+            return duct::Result<duct::rhi::ShaderHandle>::Err(validation.GetError(),
+                                                              std::string(validation.GetMessage()));
+        }
+        if (featureProfile_.backend == duct::rhi::Backend::Vulkan &&
+            desc.format != duct::rhi::ShaderBytecodeFormat::Spirv) {
+            return duct::Result<duct::rhi::ShaderHandle>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: Vulkan backend requires SPIR-V shader bytecode");
+        }
+        if (featureProfile_.backend == duct::rhi::Backend::D3D12 &&
+            desc.format != duct::rhi::ShaderBytecodeFormat::Dxil) {
+            return duct::Result<duct::rhi::ShaderHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: D3D12 backend requires DXIL shader bytecode");
+        }
         const std::uint32_t index = nextShaderIndex_++;
         return duct::Result<duct::rhi::ShaderHandle>::Ok(duct::rhi::ShaderHandle(index, 1));
     }

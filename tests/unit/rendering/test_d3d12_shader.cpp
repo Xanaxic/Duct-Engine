@@ -27,17 +27,20 @@ using duct::rhi::d3d12::D3D12ShaderResourceKind;
     return std::filesystem::path(DUCT_D3D12_FIXTURE_DIR) / name;
 }
 
-[[nodiscard]] auto ReadFixture(const char* name) -> std::vector<std::byte> {
-    const std::filesystem::path path = FixturePath(name);
+[[nodiscard]] auto ShaderPackagePath(const char* name) -> std::filesystem::path {
+    return std::filesystem::path(DUCT_SHADER_PACKAGE_DIR) / name;
+}
+
+[[nodiscard]] auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
-        ADD_FAILURE() << "Failed to open fixture: " << path.string();
+        ADD_FAILURE() << "Failed to open binary file: " << path.string();
         return {};
     }
 
     const std::streamsize size = file.tellg();
     if (size < 0) {
-        ADD_FAILURE() << "Failed to read fixture size: " << path.string();
+        ADD_FAILURE() << "Failed to read binary file size: " << path.string();
         return {};
     }
 
@@ -45,10 +48,18 @@ using duct::rhi::d3d12::D3D12ShaderResourceKind;
     file.seekg(0, std::ios::beg);
     file.read(reinterpret_cast<char*>(data.data()), size);
     if (!file) {
-        ADD_FAILURE() << "Failed to read fixture: " << path.string();
+        ADD_FAILURE() << "Failed to read binary file: " << path.string();
         return {};
     }
     return data;
+}
+
+[[nodiscard]] auto ReadFixture(const char* name) -> std::vector<std::byte> {
+    return ReadBinaryFile(FixturePath(name));
+}
+
+[[nodiscard]] auto ReadShaderPackage(const char* name) -> std::vector<std::byte> {
+    return ReadBinaryFile(ShaderPackagePath(name));
 }
 
 [[nodiscard]] auto MakeDesc(std::span<const std::byte> bytecode, ShaderStage stage,
@@ -64,19 +75,19 @@ using duct::rhi::d3d12::D3D12ShaderResourceKind;
 [[nodiscard]] auto FindResource(const D3D12ShaderModule& shader, std::string_view name)
     -> const D3D12ShaderResourceBinding* {
     const auto& resources = shader.Reflection().resources;
-    const auto it = std::find_if(resources.begin(), resources.end(), [name](const auto& binding) {
-        return binding.name == name;
-    });
+    const auto it = std::find_if(resources.begin(), resources.end(),
+                                 [name](const auto& binding) { return binding.name == name; });
     return it == resources.end() ? nullptr : &(*it);
 }
 
 void ExpectResource(const D3D12ShaderModule& shader, std::string_view name,
-                    D3D12ShaderResourceKind kind, std::uint32_t bindPoint) {
+                    D3D12ShaderResourceKind kind, std::uint32_t bindPoint,
+                    std::uint32_t space = 0u) {
     const D3D12ShaderResourceBinding* resource = FindResource(shader, name);
     ASSERT_NE(resource, nullptr) << "Missing reflected resource: " << name;
     EXPECT_EQ(resource->kind, kind);
     EXPECT_EQ(resource->bindPoint, bindPoint);
-    EXPECT_EQ(resource->space, 0u);
+    EXPECT_EQ(resource->space, space);
     EXPECT_EQ(resource->count, 1u);
     EXPECT_EQ(resource->stages, ShaderStageMask::Fragment);
 }
@@ -163,4 +174,26 @@ TEST(D3D12Shader, ReflectsVertexShaderEntryWithoutResources) {
     EXPECT_EQ(shader.Reflection().inputs[1].semanticIndex, 0u);
     EXPECT_EQ(shader.Reflection().inputs[1].registerIndex, 1u);
     EXPECT_FALSE(shader.Reflection().inputs[1].isSystemValue);
+}
+
+TEST(D3D12Shader, ReflectsCheckedInTonemapPixelShaderPackage) {
+    const std::vector<std::byte> bytecode = ReadShaderPackage("postprocess/tonemap.ps.dxil");
+    ASSERT_FALSE(bytecode.empty());
+
+    auto result = D3D12ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "main"));
+    if (result.IsErr() && IsMissingDxCompiler(result.GetMessage())) {
+        GTEST_SKIP() << result.GetMessage();
+    }
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const D3D12ShaderModule shader = std::move(result).Unwrap();
+    EXPECT_TRUE(shader.IsValid());
+    EXPECT_EQ(shader.Stage(), ShaderStage::Fragment);
+    EXPECT_STREQ(shader.EntryPoint(), "main");
+    EXPECT_EQ(shader.Bytecode().size(), bytecode.size());
+    EXPECT_EQ(shader.Reflection().resources.size(), 3u);
+
+    ExpectResource(shader, "sceneColor", D3D12ShaderResourceKind::TextureSrv, 0);
+    ExpectResource(shader, "sceneColorSampler", D3D12ShaderResourceKind::Sampler, 0);
+    ExpectResource(shader, "TonemapParams", D3D12ShaderResourceKind::ConstantBuffer, 0, 1);
 }

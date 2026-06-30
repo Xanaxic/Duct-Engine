@@ -151,12 +151,14 @@ auto RunEditorGridOverlayGpu() -> int {
     const std::uint32_t fbHeight = swapchain.GetHeight();
 
     duct::rhi::ShaderModuleDesc vertDesc;
+    vertDesc.format = duct::rhi::ShaderBytecodeFormat::Spirv;
     vertDesc.stage = duct::rhi::ShaderStage::Vertex;
     vertDesc.bytecode = std::span<const std::byte>(vertSpirv.Unwrap());
     vertDesc.debugName = "grid_vert";
     auto vertShader = device->CreateShaderModule(vertDesc);
 
     duct::rhi::ShaderModuleDesc fragDesc;
+    fragDesc.format = duct::rhi::ShaderBytecodeFormat::Spirv;
     fragDesc.stage = duct::rhi::ShaderStage::Fragment;
     fragDesc.bytecode = std::span<const std::byte>(fragSpirv.Unwrap());
     fragDesc.debugName = "grid_frag";
@@ -194,8 +196,7 @@ auto RunEditorGridOverlayGpu() -> int {
     pipelineDesc.colorAttachmentFormat = swapchainFormat;
     // The new capability under test: a LineList topology pipeline.
     pipelineDesc.topology = duct::rhi::PrimitiveTopology::LineList;
-    pipelineDesc.vertexBuffers =
-        std::span<const duct::rhi::VertexBufferLayoutDesc>(&vbLayout, 1);
+    pipelineDesc.vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(&vbLayout, 1);
     pipelineDesc.debugName = "grid_line_pipeline";
 
     auto pipeline = device->CreateGraphicsPipeline(pipelineDesc);
@@ -264,8 +265,8 @@ auto RunEditorGridOverlayGpu() -> int {
                 (void)ctx.commandList.EndRendering();
                 return r;
             }
-            duct::rhi::Viewport viewport{0.0F, 0.0F, static_cast<float>(fbWidth),
-                                         static_cast<float>(fbHeight), 0.0F, 1.0F};
+            duct::rhi::Viewport viewport{
+                0.0F, 0.0F, static_cast<float>(fbWidth), static_cast<float>(fbHeight), 0.0F, 1.0F};
             (void)ctx.commandList.SetViewport(viewport);
             duct::rhi::ScissorRect scissor{0, 0, fbWidth, fbHeight};
             (void)ctx.commandList.SetScissor(scissor);

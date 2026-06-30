@@ -378,6 +378,7 @@ auto RunTexturedQuadIntegration() -> int {
 
     // ── Create shader modules (RHI API) ─────────────────────────────
     duct::rhi::ShaderModuleDesc vertDesc;
+    vertDesc.format = duct::rhi::ShaderBytecodeFormat::Spirv;
     vertDesc.stage = duct::rhi::ShaderStage::Vertex;
     vertDesc.bytecode = std::span<const std::byte>(vertSpirv);
     vertDesc.debugName = "textured_quad_vert";
@@ -390,6 +391,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto vertShader = vertShaderResult.Unwrap();
 
     duct::rhi::ShaderModuleDesc fragDesc;
+    fragDesc.format = duct::rhi::ShaderBytecodeFormat::Spirv;
     fragDesc.stage = duct::rhi::ShaderStage::Fragment;
     fragDesc.bytecode = std::span<const std::byte>(fragSpirv);
     fragDesc.debugName = "textured_quad_frag";
@@ -898,6 +900,7 @@ auto RunGpuRetirementIntegration() -> int {
     std::uint32_t fbHeight = swapchain.GetHeight();
 
     duct::rhi::ShaderModuleDesc vertDesc;
+    vertDesc.format = duct::rhi::ShaderBytecodeFormat::Spirv;
     vertDesc.stage = duct::rhi::ShaderStage::Vertex;
     vertDesc.bytecode = std::span<const std::byte>(vertSpirv);
     vertDesc.debugName = "retirement_vert";
@@ -910,6 +913,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto vertShader = vertShaderResult.Unwrap();
 
     duct::rhi::ShaderModuleDesc fragDesc;
+    fragDesc.format = duct::rhi::ShaderBytecodeFormat::Spirv;
     fragDesc.stage = duct::rhi::ShaderStage::Fragment;
     fragDesc.bytecode = std::span<const std::byte>(fragSpirv);
     fragDesc.debugName = "retirement_frag";

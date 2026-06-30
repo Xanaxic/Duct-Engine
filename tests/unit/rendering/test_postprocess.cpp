@@ -6,8 +6,11 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <gtest/gtest.h>
 #include <span>
+#include <string>
 #include <utility>
 
 namespace {
@@ -24,6 +27,7 @@ using duct::postprocess::PostProcessImage;
 using duct::postprocess::TonemapPassCreateDesc;
 using duct::postprocess::TonemapPassDesc;
 using duct::postprocess::TonemapPassResources;
+using duct::rhi::Backend;
 using duct::rhi::BindGroupHandle;
 using duct::rhi::Format;
 using duct::rhi::PipelineHandle;
@@ -32,6 +36,7 @@ using duct::rhi::RenderingInfo;
 using duct::rhi::ResourceState;
 using duct::rhi::RHICommandList;
 using duct::rhi::SamplerHandle;
+using duct::rhi::ShaderBytecodeFormat;
 using duct::rhi::ShaderStageMask;
 using duct::rhi::TextureHandle;
 using duct::tests::rendering::CreateMockSampledTexture;
@@ -143,6 +148,31 @@ class RecordingCommandList final : public RHICommandList {
     std::uint32_t lastFirstVertex = 0;
     std::uint32_t lastFirstInstance = 0;
 };
+
+[[nodiscard]] auto MakeTestSpirvBytes() -> std::array<std::byte, 4> {
+    std::array<std::byte, 4> bytes{};
+    const std::uint32_t magic = 0x07230203;
+    std::memcpy(bytes.data(), &magic, sizeof(magic));
+    return bytes;
+}
+
+[[nodiscard]] auto MakeTestDxilBytes() -> std::array<std::byte, 4> {
+    return {std::byte{'D'}, std::byte{'X'}, std::byte{'B'}, std::byte{'C'}};
+}
+
+[[nodiscard]] auto MakeTonemapCreateDesc(std::span<const std::byte> shaderBytes,
+                                         Format outputFormat = Format::B8G8R8A8_SRGB)
+    -> TonemapPassCreateDesc {
+    TonemapPassCreateDesc desc;
+    desc.vertexShader.format = ShaderBytecodeFormat::Spirv;
+    desc.vertexShader.bytecode = shaderBytes;
+    desc.vertexShader.debugName = "test_tonemap_vert";
+    desc.fragmentShader.format = ShaderBytecodeFormat::Spirv;
+    desc.fragmentShader.bytecode = shaderBytes;
+    desc.fragmentShader.debugName = "test_tonemap_frag";
+    desc.outputFormat = outputFormat;
+    return desc;
+}
 
 [[nodiscard]] auto MakeResources(Format outputFormat = Format::B8G8R8A8_SRGB,
                                  TextureHandle boundSceneColor = TextureHandle{1, 1})
@@ -271,11 +301,8 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
-    const std::array<std::byte, 4> shaderBytes{};
-    TonemapPassCreateDesc createDesc;
-    createDesc.vertexShaderSpirv = shaderBytes;
-    createDesc.fragmentShaderSpirv = shaderBytes;
-    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    const auto shaderBytes = MakeTestSpirvBytes();
+    const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
@@ -471,11 +498,8 @@ TEST(Postprocess, CreateAndDestroyResources) {
     auto runtimeResult = CreateTestGpuRuntime(device);
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
     auto runtime = std::move(runtimeResult).Unwrap();
-    const std::array<std::byte, 4> shaderBytes{};
-    TonemapPassCreateDesc createDesc;
-    createDesc.vertexShaderSpirv = shaderBytes;
-    createDesc.fragmentShaderSpirv = shaderBytes;
-    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    const auto shaderBytes = MakeTestSpirvBytes();
+    const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
 
     auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsOk());
@@ -507,11 +531,8 @@ TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
     auto runtimeResult = CreateTestGpuRuntime(device);
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
     auto runtime = std::move(runtimeResult).Unwrap();
-    const std::array<std::byte, 4> shaderBytes{};
-    TonemapPassCreateDesc createDesc;
-    createDesc.vertexShaderSpirv = shaderBytes;
-    createDesc.fragmentShaderSpirv = shaderBytes;
-    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    const auto shaderBytes = MakeTestSpirvBytes();
+    const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
 
     auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsOk());
@@ -541,6 +562,59 @@ TEST(Postprocess, CreateResourcesRejectsUndefinedOutputFormat) {
     EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
 }
 
+TEST(Postprocess, CreateResourcesRejectsMissingShaderBytecodeFormat) {
+    MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    const auto shaderBytes = MakeTestSpirvBytes();
+    TonemapPassCreateDesc createDesc;
+    createDesc.vertexShader.bytecode = shaderBytes;
+    createDesc.fragmentShader.bytecode = shaderBytes;
+    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+
+    auto createResult = CreateTonemapPassResources(runtime, createDesc);
+    ASSERT_TRUE(createResult.IsErr());
+    EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
+    EXPECT_NE(std::string(createResult.GetMessage()).find("bytecode format"), std::string::npos);
+}
+
+TEST(Postprocess, CreateResourcesRejectsDxilForVulkanBackend) {
+    MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    const auto shaderBytes = MakeTestDxilBytes();
+    TonemapPassCreateDesc createDesc;
+    createDesc.vertexShader.format = ShaderBytecodeFormat::Dxil;
+    createDesc.vertexShader.bytecode = shaderBytes;
+    createDesc.fragmentShader.format = ShaderBytecodeFormat::Dxil;
+    createDesc.fragmentShader.bytecode = shaderBytes;
+    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+
+    auto createResult = CreateTonemapPassResources(runtime, createDesc);
+    ASSERT_TRUE(createResult.IsErr());
+    EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
+    EXPECT_NE(std::string(createResult.GetMessage()).find("does not match RHI backend"),
+              std::string::npos);
+}
+
+TEST(Postprocess, CreateResourcesRejectsSpirvForD3D12Backend) {
+    MockDevice device;
+    device.SetBackend(Backend::D3D12);
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    const auto shaderBytes = MakeTestSpirvBytes();
+    const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
+
+    auto createResult = CreateTonemapPassResources(runtime, createDesc);
+    ASSERT_TRUE(createResult.IsErr());
+    EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
+    EXPECT_NE(std::string(createResult.GetMessage()).find("does not match RHI backend"),
+              std::string::npos);
+}
+
 TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
@@ -548,11 +622,8 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
-    const std::array<std::byte, 4> shaderBytes{};
-    TonemapPassCreateDesc createDesc;
-    createDesc.vertexShaderSpirv = shaderBytes;
-    createDesc.fragmentShaderSpirv = shaderBytes;
-    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    const auto shaderBytes = MakeTestSpirvBytes();
+    const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
@@ -584,11 +655,8 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
-    const std::array<std::byte, 4> shaderBytes{};
-    TonemapPassCreateDesc createDesc;
-    createDesc.vertexShaderSpirv = shaderBytes;
-    createDesc.fragmentShaderSpirv = shaderBytes;
-    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    const auto shaderBytes = MakeTestSpirvBytes();
+    const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
@@ -623,11 +691,8 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
-    const std::array<std::byte, 4> shaderBytes{};
-    TonemapPassCreateDesc createDesc;
-    createDesc.vertexShaderSpirv = shaderBytes;
-    createDesc.fragmentShaderSpirv = shaderBytes;
-    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    const auto shaderBytes = MakeTestSpirvBytes();
+    const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
@@ -658,11 +723,8 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
-    const std::array<std::byte, 4> shaderBytes{};
-    TonemapPassCreateDesc createDesc;
-    createDesc.vertexShaderSpirv = shaderBytes;
-    createDesc.fragmentShaderSpirv = shaderBytes;
-    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    const auto shaderBytes = MakeTestSpirvBytes();
+    const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();

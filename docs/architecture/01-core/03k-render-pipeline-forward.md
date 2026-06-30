@@ -67,7 +67,7 @@ texture references are hard errors rather than cache-owned fallback.
 | `forward_render_pipeline.h` | Public forward pipeline id and `IRenderPipeline` implementation. It does not expose shader paths, descriptor layouts, fixed vertex strides or backend descriptor-set assumptions. |
 | `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `ForwardRenderPipelineInstance` and validation of backend support/resources. |
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. |
-| `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Vulkan Forward PBR / sky / tonemap execution path; shader package lookup, reflection-owned layout, runtime-owned descriptors/samplers, and tonemap resource retirement are handled here until later RF batches split the backend further. |
+| `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Forward PBR / sky / tonemap execution path; shader package lookup selects SPIR-V or DXIL by RHI backend, reflection-owned layout remains backend-neutral, and tonemap resource creation consumes explicit bytecode format instead of public `*Spirv` fields. Runtime-owned descriptors/samplers and tonemap resource retirement are handled here until later RF batches split the backend further. |
 | `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRenderRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `ForwardRuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
 
 ## 接口

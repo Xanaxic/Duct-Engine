@@ -100,7 +100,7 @@ enum class ShaderStage : std::uint8_t {
 [[nodiscard]] auto ToRhiShaderStageMask(ShaderStage stage) noexcept -> rhi::ShaderStageMask;
 
 struct ShaderBytecodeArtifact {
-    rhi::ShaderBytecodeFormat format = rhi::ShaderBytecodeFormat::Spirv;
+    rhi::ShaderBytecodeFormat format = rhi::ShaderBytecodeFormat::Undefined;
     std::vector<std::byte> bytes;
     std::uint64_t contentHash = 0;
 };

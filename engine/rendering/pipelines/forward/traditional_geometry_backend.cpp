@@ -211,8 +211,12 @@ struct TraditionalGeometryBackend::Impl {
     frame_graph::ResourceHandle sceneColorResource = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle sceneDepthResource = frame_graph::kInvalidResourceHandle;
     postprocess::TonemapPassResources tonemapResources;
-    std::vector<std::byte> tonemapVertSpirv;
-    std::vector<std::byte> tonemapFragSpirv;
+    std::vector<std::byte> tonemapVertexShaderBytecode;
+    std::vector<std::byte> tonemapFragmentShaderBytecode;
+    rhi::ShaderBytecodeFormat tonemapVertexShaderFormat = rhi::ShaderBytecodeFormat::Undefined;
+    rhi::ShaderBytecodeFormat tonemapFragmentShaderFormat = rhi::ShaderBytecodeFormat::Undefined;
+    std::string tonemapVertexEntryPoint = "main";
+    std::string tonemapFragmentEntryPoint = "main";
 
     ForwardViewportOutput output = ForwardViewportOutput::Swapchain;
     ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
@@ -1061,8 +1065,14 @@ auto RecreateTonemapResources(auto& impl) -> Result<void> {
     }
 
     postprocess::TonemapPassCreateDesc desc;
-    desc.vertexShaderSpirv = impl.tonemapVertSpirv;
-    desc.fragmentShaderSpirv = impl.tonemapFragSpirv;
+    desc.vertexShader.format = impl.tonemapVertexShaderFormat;
+    desc.vertexShader.bytecode = impl.tonemapVertexShaderBytecode;
+    desc.vertexShader.entryPoint = impl.tonemapVertexEntryPoint.c_str();
+    desc.vertexShader.debugName = "tonemap_vert";
+    desc.fragmentShader.format = impl.tonemapFragmentShaderFormat;
+    desc.fragmentShader.bytecode = impl.tonemapFragmentShaderBytecode;
+    desc.fragmentShader.entryPoint = impl.tonemapFragmentEntryPoint.c_str();
+    desc.fragmentShader.debugName = "tonemap_frag";
     desc.outputFormat = targetFormat;
     auto resources = postprocess::CreateTonemapPassResources(*impl.gpuRuntime, desc);
     if (resources.IsErr()) {
@@ -1245,8 +1255,12 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     }
     impl->skyboxFragShader = skyboxFragResult.Unwrap();
 
-    impl->tonemapVertSpirv = tonemapVertPackage.Unwrap().bytecode.bytes;
-    impl->tonemapFragSpirv = tonemapFragPackage.Unwrap().bytecode.bytes;
+    impl->tonemapVertexShaderBytecode = tonemapVertPackage.Unwrap().bytecode.bytes;
+    impl->tonemapVertexShaderFormat = tonemapVertPackage.Unwrap().bytecode.format;
+    impl->tonemapVertexEntryPoint = tonemapVertPackage.Unwrap().entryPoint.value;
+    impl->tonemapFragmentShaderBytecode = tonemapFragPackage.Unwrap().bytecode.bytes;
+    impl->tonemapFragmentShaderFormat = tonemapFragPackage.Unwrap().bytecode.format;
+    impl->tonemapFragmentEntryPoint = tonemapFragPackage.Unwrap().entryPoint.value;
 
     {
         auto groupResult = FindLayoutGroup(sceneLayout, "Frame");

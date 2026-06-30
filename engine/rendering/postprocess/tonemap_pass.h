@@ -16,9 +16,16 @@ class GpuRuntime;
 
 namespace duct::postprocess {
 
+struct ShaderBytecodeView {
+    rhi::ShaderBytecodeFormat format = rhi::ShaderBytecodeFormat::Undefined;
+    std::span<const std::byte> bytecode{};
+    const char* entryPoint = "main";
+    const char* debugName = nullptr;
+};
+
 struct TonemapPassCreateDesc {
-    std::span<const std::byte> vertexShaderSpirv{};
-    std::span<const std::byte> fragmentShaderSpirv{};
+    ShaderBytecodeView vertexShader{};
+    ShaderBytecodeView fragmentShader{};
     rhi::Format outputFormat = rhi::Format::Undefined;
 };
 

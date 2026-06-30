@@ -1,0 +1,154 @@
+cbuffer SceneFrameUniforms : register(b0, space0) {
+    float4x4 viewProjection;
+    float4x4 inverseViewProjection;
+    float4 cameraPosition;
+    float4 lightDirectionIntensity;
+    float4 lightColorAmbient;
+    uint4 environmentFlags;
+};
+
+cbuffer MaterialUniforms : register(b0, space1) {
+    float4 baseColorFactor;
+    float4 emissiveAndNormalScale;
+    float4 metallicRoughnessPadding;
+};
+
+Texture2D albedoTexture : register(t1, space1);
+SamplerState albedoSampler : register(s1, space1);
+Texture2D normalTexture : register(t2, space1);
+SamplerState normalSampler : register(s2, space1);
+Texture2D metallicRoughnessTexture : register(t3, space1);
+SamplerState metallicRoughnessSampler : register(s3, space1);
+Texture2D emissiveTexture : register(t4, space1);
+SamplerState emissiveSampler : register(s4, space1);
+
+cbuffer EnvironmentUniforms : register(b0, space2) {
+    float4 environmentParams;
+};
+
+TextureCube environmentCubemap : register(t1, space2);
+SamplerState environmentCubemapSampler : register(s1, space2);
+TextureCube irradianceCubemap : register(t2, space2);
+SamplerState irradianceSampler : register(s2, space2);
+TextureCube prefilterCubemap : register(t3, space2);
+SamplerState prefilterSampler : register(s3, space2);
+Texture2D brdfLutTexture : register(t4, space2);
+SamplerState brdfLutSampler : register(s4, space2);
+
+static const float kPi = 3.14159265359;
+static const float kEpsilon = 0.0001;
+static const float kVectorEpsilon = 0.000001;
+static const float kMinRoughness = 0.045;
+
+float DistributionGGX(float3 normal, float3 halfVector, float roughness) {
+    const float a = roughness * roughness;
+    const float a2 = a * a;
+    const float nDotH = max(dot(normal, halfVector), 0.0);
+    const float nDotH2 = nDotH * nDotH;
+    const float denom = nDotH2 * (a2 - 1.0) + 1.0;
+    return a2 / max(kPi * denom * denom, kEpsilon);
+}
+
+float GeometrySchlickGGX(float nDotV, float roughness) {
+    const float r = roughness + 1.0;
+    const float k = (r * r) / 8.0;
+    return nDotV / max(nDotV * (1.0 - k) + k, kEpsilon);
+}
+
+float GeometrySmith(float3 normal, float3 viewDir, float3 lightDir, float roughness) {
+    const float nDotV = max(dot(normal, viewDir), 0.0);
+    const float nDotL = max(dot(normal, lightDir), 0.0);
+    const float ggxV = GeometrySchlickGGX(nDotV, roughness);
+    const float ggxL = GeometrySchlickGGX(nDotL, roughness);
+    return ggxV * ggxL;
+}
+
+float3 FresnelSchlick(float cosTheta, float3 f0) {
+    return f0 + (1.0.xxx - f0) * pow(saturate(1.0 - cosTheta), 5.0);
+}
+
+float3 FresnelSchlickRoughness(float cosTheta, float3 f0, float roughness) {
+    return f0 + (max((1.0 - roughness).xxx, f0) - f0) * pow(saturate(1.0 - cosTheta), 5.0);
+}
+
+float4 main(float3 worldPosition : TEXCOORD0, float3 worldNormal : TEXCOORD1,
+            float2 uv : TEXCOORD2, float3 worldTangent : TEXCOORD3,
+            float3 worldBitangent : TEXCOORD4) : SV_Target0 {
+    const float4 albedoSample = albedoTexture.Sample(albedoSampler, uv);
+    const float3 albedo = albedoSample.rgb * baseColorFactor.rgb;
+    const float alpha = albedoSample.a * baseColorFactor.a;
+
+    float3 normalSample = normalTexture.Sample(normalSampler, uv).xyz * 2.0 - 1.0;
+    normalSample.xy *= emissiveAndNormalScale.w;
+    normalSample = normalize(normalSample);
+
+    const float3x3 tbn =
+        float3x3(normalize(worldTangent), normalize(worldBitangent), normalize(worldNormal));
+    const float3 normal = normalize(mul(normalSample, tbn));
+
+    const float4 mr = metallicRoughnessTexture.Sample(metallicRoughnessSampler, uv);
+    const float metallic = saturate(mr.b * metallicRoughnessPadding.x);
+    const float roughness = clamp(mr.g * metallicRoughnessPadding.y, kMinRoughness, 1.0);
+
+    const float3 emissiveSample = emissiveTexture.Sample(emissiveSampler, uv).rgb;
+    const float3 emissive = emissiveSample * emissiveAndNormalScale.rgb;
+
+    const float3 viewVector = cameraPosition.xyz - worldPosition;
+    const float3 lightVector = lightDirectionIntensity.xyz;
+    const float viewLengthSq = dot(viewVector, viewVector);
+    const float lightLengthSq = dot(lightVector, lightVector);
+    const float3 viewDir = viewVector * rsqrt(max(viewLengthSq, kVectorEpsilon));
+    const float3 lightDir = lightVector * rsqrt(max(lightLengthSq, kVectorEpsilon));
+    const float3 lightColor = max(lightColorAmbient.rgb, 0.0.xxx);
+    const float lightIntensity = max(lightDirectionIntensity.w, 0.0);
+    const float ambientStrength = max(lightColorAmbient.w, 0.0);
+
+    const float nDotL = max(dot(normal, lightDir), 0.0);
+    const float nDotV = max(dot(normal, viewDir), 0.0);
+    const float3 f0 = lerp(0.04.xxx, albedo, metallic);
+    float3 direct = 0.0.xxx;
+
+    if (viewLengthSq > kVectorEpsilon && lightLengthSq > kVectorEpsilon && lightIntensity > 0.0 &&
+        nDotL > 0.0 && nDotV > 0.0) {
+        const float3 halfVectorRaw = viewDir + lightDir;
+        const float halfLengthSq = dot(halfVectorRaw, halfVectorRaw);
+        if (halfLengthSq > kVectorEpsilon) {
+            const float3 halfVector = halfVectorRaw * rsqrt(halfLengthSq);
+            const float hDotV = max(dot(halfVector, viewDir), 0.0);
+
+            const float d = DistributionGGX(normal, halfVector, roughness);
+            const float g = GeometrySmith(normal, viewDir, lightDir, roughness);
+            const float3 f = FresnelSchlick(hDotV, f0);
+
+            const float3 numerator = d * g * f;
+            const float denominator = max(4.0 * nDotV * nDotL, kEpsilon);
+            const float3 specular = numerator / denominator;
+
+            const float3 kS = f;
+            const float3 kD = (1.0.xxx - kS) * (1.0 - metallic);
+            direct = (kD * albedo / kPi + specular) * lightColor * lightIntensity * nDotL;
+        }
+    }
+
+    float3 ambient = albedo * ambientStrength;
+    if (environmentFlags.x != 0 && nDotV > 0.0) {
+        const float3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
+        const float3 kS = f;
+        const float3 kD = (1.0.xxx - kS) * (1.0 - metallic);
+
+        const float3 irradiance = irradianceCubemap.Sample(irradianceSampler, normal).rgb;
+        const float3 diffuse = irradiance * albedo / kPi;
+
+        const float3 reflection = reflect(-viewDir, normal);
+        const float lod = clamp(roughness * environmentParams.x, 0.0, environmentParams.x);
+        const float3 prefiltered =
+            prefilterCubemap.SampleLevel(prefilterSampler, reflection, lod).rgb;
+        const float2 brdf = brdfLutTexture.Sample(brdfLutSampler, float2(nDotV, roughness)).rg;
+        const float3 specular = prefiltered * (f * brdf.x + brdf.y);
+
+        ambient = kD * diffuse + specular;
+    }
+
+    const float3 color = ambient + direct + emissive;
+    return float4(max(color, 0.0.xxx), alpha);
+}

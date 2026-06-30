@@ -2,6 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
@@ -16,6 +20,13 @@ using namespace duct::shader;
 #else
     return std::filesystem::path{"shaders"};
 #endif
+}
+
+[[nodiscard]] auto MakeTestSpirvBytes() -> std::array<std::byte, 4> {
+    std::array<std::byte, 4> bytes{};
+    const std::uint32_t magic = 0x07230203;
+    std::memcpy(bytes.data(), &magic, sizeof(magic));
+    return bytes;
 }
 
 TEST(ShaderLibrary, RejectsAmbiguousVariantLookupWithoutStage) {
@@ -65,6 +76,12 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
     std::filesystem::remove_all(packageRoot);
     std::filesystem::create_directories(packageRoot);
 
+    const auto spirvBytes = MakeTestSpirvBytes();
+    {
+        std::ofstream artifact(packageRoot / "vulkan_forward.vs.spv", std::ios::binary);
+        artifact.write(reinterpret_cast<const char*>(spirvBytes.data()),
+                       static_cast<std::streamsize>(spirvBytes.size()));
+    }
     {
         std::ofstream artifact(packageRoot / "d3d12_forward.vs.dxil", std::ios::binary);
         artifact.write("DXBCduct-test", 13);
@@ -72,10 +89,12 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
     {
         std::ofstream manifest(packageRoot / "shader_packages.ductshader");
         manifest << "version|1\n"
-                 << "package|d3d12.forward|standard_pbr|1|0|vertex|main|dxil|"
-                    "d3d12_forward.vs.dxil|dxc-test-dxil-v1\n"
+                 << "package|d3d12.forward|standard_pbr|1|0|vertex|main|spirv|"
+                    "vulkan_forward.vs.spv|glslang-test-spirv-v1\n"
                  << "resource|d3d12.forward|standard_pbr|vertex|Frame|PerFrame|0|uniform|vertex\n"
-                 << "vertex|d3d12.forward|standard_pbr|vertex|POSITION|0|float3|0|12\n";
+                 << "vertex|d3d12.forward|standard_pbr|vertex|POSITION|0|float3|0|12\n"
+                 << "package|d3d12.forward|standard_pbr|1|0|vertex|main|dxil|"
+                    "d3d12_forward.vs.dxil|dxc-test-dxil-v1\n";
     }
 
     auto library = ShaderLibrary::LoadFromPackageRoot(packageRoot);
@@ -91,12 +110,14 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
     ASSERT_TRUE(d3d12Package.IsOk()) << d3d12Package.GetMessage();
     EXPECT_EQ(d3d12Package.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Dxil);
     EXPECT_EQ(d3d12Package.Unwrap().compilerVersion, "dxc-test-dxil-v1");
+    EXPECT_FALSE(d3d12Package.Unwrap().reflection.resources.empty());
+    EXPECT_FALSE(d3d12Package.Unwrap().reflection.vertexInput.attributes.empty());
 
     auto vulkanPackage =
         library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::Vulkan);
-    EXPECT_TRUE(vulkanPackage.IsErr());
-    EXPECT_NE(std::string(vulkanPackage.GetMessage()).find("unsupported bytecode"),
-              std::string::npos);
+    ASSERT_TRUE(vulkanPackage.IsOk()) << vulkanPackage.GetMessage();
+    EXPECT_EQ(vulkanPackage.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Spirv);
+    EXPECT_EQ(vulkanPackage.Unwrap().compilerVersion, "glslang-test-spirv-v1");
 
     std::filesystem::remove_all(packageRoot);
 }
@@ -125,22 +146,41 @@ TEST(ShaderLibrary, MissingPackageAndVariantAreDiagnosticErrors) {
 }
 
 TEST(ShaderLibrary, BackendBytecodeFormatMismatchFailsWithoutFallback) {
-    ShaderPackage package;
-    package.id = ShaderId{"d3d12.forward"};
-    package.packageVersion = ShaderPackageVersion{1, 0};
-    package.variant = "standard_pbr";
-    package.entryPoint = ShaderEntryPointId{"main"};
-    package.stage = ShaderStage::Vertex;
-    package.bytecode.format = rhi::ShaderBytecodeFormat::Dxil;
-    package.bytecode.bytes = {std::byte{'D'}, std::byte{'X'}, std::byte{'B'}, std::byte{'C'}};
+    ShaderPackage dxilPackage;
+    dxilPackage.id = ShaderId{"d3d12.forward"};
+    dxilPackage.packageVersion = ShaderPackageVersion{1, 0};
+    dxilPackage.variant = "standard_pbr";
+    dxilPackage.entryPoint = ShaderEntryPointId{"main"};
+    dxilPackage.stage = ShaderStage::Vertex;
+    dxilPackage.bytecode.format = rhi::ShaderBytecodeFormat::Dxil;
+    dxilPackage.bytecode.bytes = {std::byte{'D'}, std::byte{'X'}, std::byte{'B'}, std::byte{'C'}};
 
-    auto vulkanResult = ValidatePackageForBackend(package, rhi::Backend::Vulkan);
+    auto vulkanResult = ValidatePackageForBackend(dxilPackage, rhi::Backend::Vulkan);
     EXPECT_TRUE(vulkanResult.IsErr());
     EXPECT_NE(std::string(vulkanResult.GetMessage()).find("unsupported bytecode"),
               std::string::npos);
 
-    auto d3d12Result = ValidatePackageForBackend(package, rhi::Backend::D3D12);
+    auto d3d12Result = ValidatePackageForBackend(dxilPackage, rhi::Backend::D3D12);
     EXPECT_TRUE(d3d12Result.IsOk()) << d3d12Result.GetMessage();
+
+    ShaderPackage spirvPackage = dxilPackage;
+    spirvPackage.bytecode.format = rhi::ShaderBytecodeFormat::Spirv;
+    const auto spirvBytes = MakeTestSpirvBytes();
+    spirvPackage.bytecode.bytes.assign(spirvBytes.begin(), spirvBytes.end());
+
+    auto d3d12SpirvResult = ValidatePackageForBackend(spirvPackage, rhi::Backend::D3D12);
+    EXPECT_TRUE(d3d12SpirvResult.IsErr());
+    EXPECT_NE(std::string(d3d12SpirvResult.GetMessage()).find("unsupported bytecode"),
+              std::string::npos);
+
+    auto vulkanSpirvResult = ValidatePackageForBackend(spirvPackage, rhi::Backend::Vulkan);
+    EXPECT_TRUE(vulkanSpirvResult.IsOk()) << vulkanSpirvResult.GetMessage();
+
+    auto unsupportedBackendResult =
+        ValidatePackageForBackend(dxilPackage, static_cast<rhi::Backend>(0xFF));
+    EXPECT_TRUE(unsupportedBackendResult.IsErr());
+    EXPECT_NE(std::string(unsupportedBackendResult.GetMessage()).find("unsupported RHI backend"),
+              std::string::npos);
 }
 
 TEST(ShaderReflection, RejectsPipelineLayoutMismatch) {

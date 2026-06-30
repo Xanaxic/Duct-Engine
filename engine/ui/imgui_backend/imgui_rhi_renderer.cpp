@@ -4,8 +4,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
-#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -56,6 +56,7 @@ auto LoadShader(rhi::RHIDevice& device, const std::string& shaderDir, const char
     const auto bytes = std::move(spirv).Unwrap();
 
     rhi::ShaderModuleDesc desc{};
+    desc.format = rhi::ShaderBytecodeFormat::Spirv;
     desc.stage = stage;
     desc.bytecode = bytes;
     desc.debugName = debugName;
@@ -93,13 +94,13 @@ auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& 
     }
 
     // Shaders.
-    auto vert = LoadShader(device, shaderDir, "imgui.vert.spv", rhi::ShaderStage::Vertex,
-                           "imgui_vert");
+    auto vert =
+        LoadShader(device, shaderDir, "imgui.vert.spv", rhi::ShaderStage::Vertex, "imgui_vert");
     if (vert.IsErr()) {
         return Result<void>::Err(vert.GetError(), std::string(vert.GetMessage()));
     }
-    auto frag = LoadShader(device, shaderDir, "imgui.frag.spv", rhi::ShaderStage::Fragment,
-                           "imgui_frag");
+    auto frag =
+        LoadShader(device, shaderDir, "imgui.frag.spv", rhi::ShaderStage::Fragment, "imgui_frag");
     if (frag.IsErr()) {
         device.DestroyShaderModule(vert.Unwrap());
         return Result<void>::Err(frag.GetError(), std::string(frag.GetMessage()));
@@ -336,8 +337,8 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
     auto& frame = frames_[frameSlot];
 
     {
-        std::span<const std::byte> vtxSpan(reinterpret_cast<const std::byte*>(vertexScratch_.data()),
-                                           vertexBytes);
+        std::span<const std::byte> vtxSpan(
+            reinterpret_cast<const std::byte*>(vertexScratch_.data()), vertexBytes);
         auto w = device_->WriteBuffer(frame.vertexBuffer, 0, vtxSpan);
         if (w.IsErr()) {
             return w;
@@ -379,8 +380,8 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
     pc.translateY = -1.0f - drawData->DisplayPos.y * pc.scaleY;
     {
         std::span<const std::byte> pcSpan(reinterpret_cast<const std::byte*>(&pc), sizeof(pc));
-        auto push = commandList.PushConstants(pipelineLayout_, rhi::ShaderStageMask::Vertex, 0,
-                                              pcSpan);
+        auto push =
+            commandList.PushConstants(pipelineLayout_, rhi::ShaderStageMask::Vertex, 0, pcSpan);
         if (push.IsErr()) {
             return push;
         }
@@ -400,8 +401,8 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
         if (scissorSet.IsErr()) {
             return scissorSet;
         }
-        auto drawResult = commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex,
-                                                  draw.vertexOffset, 0);
+        auto drawResult =
+            commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex, draw.vertexOffset, 0);
         if (drawResult.IsErr()) {
             return drawResult;
         }

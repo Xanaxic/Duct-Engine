@@ -19,6 +19,51 @@ namespace {
     return format != rhi::Format::Undefined;
 }
 
+[[nodiscard]] auto ExpectedShaderFormatForBackend(rhi::Backend backend) noexcept
+    -> rhi::ShaderBytecodeFormat {
+    switch (backend) {
+    case rhi::Backend::Vulkan:
+        return rhi::ShaderBytecodeFormat::Spirv;
+    case rhi::Backend::D3D12:
+        return rhi::ShaderBytecodeFormat::Dxil;
+    }
+    return rhi::ShaderBytecodeFormat::Undefined;
+}
+
+[[nodiscard]] auto MakeTonemapShaderDesc(const ShaderBytecodeView& shader,
+                                         rhi::ShaderStage expectedStage,
+                                         const char* fallbackDebugName) -> rhi::ShaderModuleDesc {
+    rhi::ShaderModuleDesc desc;
+    desc.format = shader.format;
+    desc.stage = expectedStage;
+    desc.bytecode = shader.bytecode;
+    desc.entryPoint = shader.entryPoint;
+    desc.debugName = shader.debugName == nullptr ? fallbackDebugName : shader.debugName;
+    return desc;
+}
+
+[[nodiscard]] auto ValidateTonemapShader(const ShaderBytecodeView& shader,
+                                         rhi::ShaderStage expectedStage, rhi::Backend backend,
+                                         const char* label) -> Result<rhi::ShaderModuleDesc> {
+    const rhi::ShaderBytecodeFormat expectedFormat = ExpectedShaderFormatForBackend(backend);
+    if (expectedFormat == rhi::ShaderBytecodeFormat::Undefined) {
+        return Result<rhi::ShaderModuleDesc>::Err(ErrorCode::InvalidData,
+                                                  std::string(label) + ": unsupported RHI backend");
+    }
+    if (shader.format != expectedFormat) {
+        return Result<rhi::ShaderModuleDesc>::Err(
+            ErrorCode::InvalidData,
+            std::string(label) + ": shader bytecode format does not match RHI backend");
+    }
+    auto desc = MakeTonemapShaderDesc(shader, expectedStage, label);
+    auto validation = rhi::Validate(desc);
+    if (validation.IsErr()) {
+        return Result<rhi::ShaderModuleDesc>::Err(validation.GetError(),
+                                                  std::string(validation.GetMessage()));
+    }
+    return Result<rhi::ShaderModuleDesc>::Ok(desc);
+}
+
 [[nodiscard]] auto ValidateTonemapInput(const TonemapPassDesc& desc) -> Result<void> {
     if (!desc.hdrInput.texture.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -124,14 +169,23 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     }
 
     auto& device = runtime.GetDevice();
+    auto vertexShaderDesc = ValidateTonemapShader(desc.vertexShader, rhi::ShaderStage::Vertex,
+                                                  device.GetBackend(), "tonemap vertex shader");
+    if (vertexShaderDesc.IsErr()) {
+        return Result<TonemapPassResources>::Err(vertexShaderDesc.GetError(),
+                                                 std::string(vertexShaderDesc.GetMessage()));
+    }
+    auto fragmentShaderDesc = ValidateTonemapShader(desc.fragmentShader, rhi::ShaderStage::Fragment,
+                                                    device.GetBackend(), "tonemap fragment shader");
+    if (fragmentShaderDesc.IsErr()) {
+        return Result<TonemapPassResources>::Err(fragmentShaderDesc.GetError(),
+                                                 std::string(fragmentShaderDesc.GetMessage()));
+    }
+
     TonemapPassResources resources;
     resources.outputFormat = desc.outputFormat;
 
-    rhi::ShaderModuleDesc vertexShaderDesc;
-    vertexShaderDesc.stage = rhi::ShaderStage::Vertex;
-    vertexShaderDesc.bytecode = desc.vertexShaderSpirv;
-    vertexShaderDesc.debugName = "tonemap_vert";
-    auto vertexShader = device.CreateShaderModule(vertexShaderDesc);
+    auto vertexShader = device.CreateShaderModule(vertexShaderDesc.Unwrap());
     if (vertexShader.IsErr()) {
         return Result<TonemapPassResources>::Err(vertexShader.GetError(),
                                                  std::string(vertexShader.GetMessage()));
@@ -156,11 +210,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
         return Result<TonemapPassResources>::Err(error, std::move(message));
     };
 
-    rhi::ShaderModuleDesc fragmentShaderDesc;
-    fragmentShaderDesc.stage = rhi::ShaderStage::Fragment;
-    fragmentShaderDesc.bytecode = desc.fragmentShaderSpirv;
-    fragmentShaderDesc.debugName = "tonemap_frag";
-    auto fragmentShader = device.CreateShaderModule(fragmentShaderDesc);
+    auto fragmentShader = device.CreateShaderModule(fragmentShaderDesc.Unwrap());
     if (fragmentShader.IsErr()) {
         return fail(fragmentShader.GetError(), std::string(fragmentShader.GetMessage()));
     }

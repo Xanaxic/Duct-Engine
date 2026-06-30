@@ -232,6 +232,8 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
                 issues.append(f"{manifest}:{line_number}: missing package artifact: {artifact_path}")
             elif bytecode_format == "spirv" and artifact_path.suffix != ".spv":
                 issues.append(f"{manifest}:{line_number}: SPIR-V package artifact must be .spv")
+            elif bytecode_format == "dxil" and artifact_path.suffix != ".dxil":
+                issues.append(f"{manifest}:{line_number}: DXIL package artifact must be .dxil")
             packages.add((package_id, variant, stage))
             continue
         if row == "resource":

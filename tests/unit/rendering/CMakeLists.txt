@@ -55,6 +55,7 @@ else()
     )
     target_compile_definitions(duct_test_d3d12_shader PRIVATE
         DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
+        DUCT_SHADER_PACKAGE_DIR="${PROJECT_SOURCE_DIR}/shaders"
     )
 
     duct_add_gtest(duct_test_d3d12_adapter

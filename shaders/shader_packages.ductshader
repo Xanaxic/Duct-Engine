@@ -1,6 +1,7 @@
 version|1
 # package|id|variant|major|minor|stage|entry|format|artifact|compiler_version
 package|scene_renderer.forward|standard_pbr|1|0|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-committed-spirv-v1
+package|scene_renderer.forward|standard_pbr|1|0|vertex|main|dxil|scene_renderer/scene.vs.dxil|dxc-1.9.0.5180
 resource|scene_renderer.forward|standard_pbr|vertex|Frame|PerFrame|0|uniform|vertex+fragment
 push|scene_renderer.forward|standard_pbr|vertex|Model|vertex|0|64
 vertex|scene_renderer.forward|standard_pbr|vertex|POSITION|0|float3|0|48
@@ -8,6 +9,7 @@ vertex|scene_renderer.forward|standard_pbr|vertex|NORMAL|1|float3|12|48
 vertex|scene_renderer.forward|standard_pbr|vertex|TEXCOORD0|2|float2|24|48
 vertex|scene_renderer.forward|standard_pbr|vertex|TANGENT|3|float4|32|48
 package|scene_renderer.forward|standard_pbr|1|0|fragment|main|spirv|scene_renderer/scene.frag.spv|glslang-committed-spirv-v1
+package|scene_renderer.forward|standard_pbr|1|0|fragment|main|dxil|scene_renderer/scene.ps.dxil|dxc-1.9.0.5180
 resource|scene_renderer.forward|standard_pbr|fragment|Frame|PerFrame|0|uniform|vertex+fragment
 resource|scene_renderer.forward|standard_pbr|fragment|Material|MaterialParams|0|uniform|fragment
 resource|scene_renderer.forward|standard_pbr|fragment|Material|BaseColorTexture|1|combined_image_sampler|fragment
@@ -20,8 +22,10 @@ resource|scene_renderer.forward|standard_pbr|fragment|Environment|IrradianceCube
 resource|scene_renderer.forward|standard_pbr|fragment|Environment|PrefilterCube|3|combined_image_sampler|fragment
 resource|scene_renderer.forward|standard_pbr|fragment|Environment|BrdfLut|4|combined_image_sampler|fragment
 package|scene_renderer.skybox|default|1|0|vertex|main|spirv|scene_renderer/skybox.vert.spv|glslang-committed-spirv-v1
+package|scene_renderer.skybox|default|1|0|vertex|main|dxil|scene_renderer/skybox.vs.dxil|dxc-1.9.0.5180
 resource|scene_renderer.skybox|default|vertex|Frame|PerFrame|0|uniform|vertex+fragment
 package|scene_renderer.skybox|default|1|0|fragment|main|spirv|scene_renderer/skybox.frag.spv|glslang-committed-spirv-v1
+package|scene_renderer.skybox|default|1|0|fragment|main|dxil|scene_renderer/skybox.ps.dxil|dxc-1.9.0.5180
 resource|scene_renderer.skybox|default|fragment|Frame|PerFrame|0|uniform|vertex+fragment
 resource|scene_renderer.skybox|default|fragment|Environment|EnvironmentParams|0|uniform|fragment
 resource|scene_renderer.skybox|default|fragment|Environment|SkyboxCube|1|combined_image_sampler|fragment
@@ -29,5 +33,7 @@ resource|scene_renderer.skybox|default|fragment|Environment|IrradianceCube|2|com
 resource|scene_renderer.skybox|default|fragment|Environment|PrefilterCube|3|combined_image_sampler|fragment
 resource|scene_renderer.skybox|default|fragment|Environment|BrdfLut|4|combined_image_sampler|fragment
 package|postprocess.tonemap|default|1|0|vertex|main|spirv|postprocess/tonemap.vert.spv|glslang-committed-spirv-v1
+package|postprocess.tonemap|default|1|0|vertex|main|dxil|postprocess/tonemap.vs.dxil|dxc-1.9.0.5180
 package|postprocess.tonemap|default|1|0|fragment|main|spirv|postprocess/tonemap.frag.spv|glslang-committed-spirv-v1
+package|postprocess.tonemap|default|1|0|fragment|main|dxil|postprocess/tonemap.ps.dxil|dxc-1.9.0.5180
 resource|postprocess.tonemap|default|fragment|PostprocessInput|SceneColor|0|combined_image_sampler|fragment

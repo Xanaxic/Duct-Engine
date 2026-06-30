@@ -150,13 +150,61 @@ constexpr const char* kPackageManifestName = "shader_packages.ductshader";
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 
-[[nodiscard]] auto FindPackage(std::vector<ShaderPackage>& packages, const ShaderId& id,
-                               const std::string& variant, ShaderStage stage) -> ShaderPackage* {
+[[nodiscard]] auto ExpectedFormatForBackend(rhi::Backend backend) noexcept
+    -> rhi::ShaderBytecodeFormat {
+    switch (backend) {
+    case rhi::Backend::Vulkan:
+        return rhi::ShaderBytecodeFormat::Spirv;
+    case rhi::Backend::D3D12:
+        return rhi::ShaderBytecodeFormat::Dxil;
+    }
+    return rhi::ShaderBytecodeFormat::Undefined;
+}
+
+[[nodiscard]] auto MatchesPackageKey(const ShaderPackage& package, const ShaderId& id,
+                                     const std::string& variant, ShaderStage stage) noexcept
+    -> bool {
+    return package.id == id && package.variant == variant && package.stage == stage;
+}
+
+void AddResourceBindingUnique(ShaderPackage& package, ShaderResourceBinding binding) {
     const auto it = std::find_if(
-        packages.begin(), packages.end(), [&id, &variant, stage](const ShaderPackage& package) {
-            return package.id == id && package.variant == variant && package.stage == stage;
+        package.reflection.resources.begin(), package.reflection.resources.end(),
+        [&binding](const ShaderResourceBinding& existing) { return existing == binding; });
+    if (it == package.reflection.resources.end()) {
+        package.reflection.resources.push_back(std::move(binding));
+    }
+}
+
+void AddPushConstantUnique(ShaderPackage& package, ShaderPushConstantRange range) {
+    const auto it = std::find_if(
+        package.reflection.pushConstants.begin(), package.reflection.pushConstants.end(),
+        [&range](const ShaderPushConstantRange& existing) { return existing == range; });
+    if (it == package.reflection.pushConstants.end()) {
+        package.reflection.pushConstants.push_back(std::move(range));
+    }
+}
+
+void AddVertexAttributeUnique(ShaderPackage& package, ShaderVertexAttribute attribute,
+                              std::uint32_t stride) {
+    package.reflection.vertexInput.stride = stride;
+    const auto it = std::find_if(
+        package.reflection.vertexInput.attributes.begin(),
+        package.reflection.vertexInput.attributes.end(),
+        [&attribute](const ShaderVertexAttribute& existing) { return existing == attribute; });
+    if (it == package.reflection.vertexInput.attributes.end()) {
+        package.reflection.vertexInput.attributes.push_back(std::move(attribute));
+    }
+}
+
+[[nodiscard]] auto CopyReflectionFromExistingPackage(const std::vector<ShaderPackage>& packages,
+                                                     const ShaderId& id, const std::string& variant,
+                                                     ShaderStage stage) -> ShaderReflection {
+    const auto it =
+        std::find_if(packages.begin(), packages.end(), [&id, &variant, stage](const auto& package) {
+            return MatchesPackageKey(package, id, variant, stage);
         });
-    return it == packages.end() ? nullptr : &*it;
+    return it == packages.end() ? ShaderReflection{} : it->reflection;
 }
 
 } // namespace
@@ -237,6 +285,8 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
             package.bytecode.format = format.Unwrap();
             package.bytecode.bytes = std::move(bytecode).Unwrap();
             package.bytecode.contentHash = HashBytes(package.bytecode.bytes);
+            package.reflection = CopyReflectionFromExistingPackage(library.packages_, package.id,
+                                                                   package.variant, package.stage);
             package.sourcePath = parts[8];
             package.compilerVersion = parts[9];
             library.packages_.push_back(std::move(package));
@@ -253,12 +303,6 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
                 return Result<ShaderLibrary>::Err(stage.GetError(),
                                                   std::string(stage.GetMessage()));
             }
-            ShaderPackage* package =
-                FindPackage(library.packages_, ShaderId{parts[1]}, parts[2], stage.Unwrap());
-            if (package == nullptr) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "resource row references missing shader package");
-            }
             auto slot = ParseU32(parts[6], "resource slot");
             auto type = ParseBindingType(parts[7]);
             auto stages = ParseStageMask(parts[8]);
@@ -266,14 +310,29 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
                 return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
                                                   "invalid shader resource binding row");
             }
-            package->reflection.resources.push_back(ShaderResourceBinding{
+            const ShaderResourceBinding binding{
                 .group = BindingGroupId{parts[4]},
                 .name = parts[5],
                 .slot = slot.Unwrap(),
                 .type = type.Unwrap(),
                 .stages = stages.Unwrap(),
                 .count = 1,
-            });
+            };
+            bool applied = false;
+            const ShaderId id{parts[1]};
+            const std::string& variant = parts[2];
+            const ShaderStage parsedStage = stage.Unwrap();
+            for (ShaderPackage& package : library.packages_) {
+                if (!MatchesPackageKey(package, id, variant, parsedStage)) {
+                    continue;
+                }
+                applied = true;
+                AddResourceBindingUnique(package, binding);
+            }
+            if (!applied) {
+                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
+                                                  "resource row references missing shader package");
+            }
             continue;
         }
         if (parts[0] == "push") {
@@ -290,18 +349,27 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
                 return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
                                                   "invalid shader push constant row");
             }
-            ShaderPackage* package =
-                FindPackage(library.packages_, ShaderId{parts[1]}, parts[2], stage.Unwrap());
-            if (package == nullptr) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "push row references missing shader package");
-            }
-            package->reflection.pushConstants.push_back(ShaderPushConstantRange{
+            const ShaderPushConstantRange range{
                 .name = parts[4],
                 .stages = stages.Unwrap(),
                 .offset = offset.Unwrap(),
                 .size = size.Unwrap(),
-            });
+            };
+            bool applied = false;
+            const ShaderId id{parts[1]};
+            const std::string& variant = parts[2];
+            const ShaderStage parsedStage = stage.Unwrap();
+            for (ShaderPackage& package : library.packages_) {
+                if (!MatchesPackageKey(package, id, variant, parsedStage)) {
+                    continue;
+                }
+                applied = true;
+                AddPushConstantUnique(package, range);
+            }
+            if (!applied) {
+                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
+                                                  "push row references missing shader package");
+            }
             continue;
         }
         if (parts[0] == "vertex") {
@@ -320,19 +388,28 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
                 return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
                                                   "invalid shader vertex input row");
             }
-            ShaderPackage* package =
-                FindPackage(library.packages_, ShaderId{parts[1]}, parts[2], stage.Unwrap());
-            if (package == nullptr) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "vertex row references missing shader package");
-            }
-            package->reflection.vertexInput.stride = stride.Unwrap();
-            package->reflection.vertexInput.attributes.push_back(ShaderVertexAttribute{
+            const ShaderVertexAttribute attribute{
                 .semantic = parts[4],
                 .location = location.Unwrap(),
                 .format = format.Unwrap(),
                 .offset = offset.Unwrap(),
-            });
+            };
+            const std::uint32_t parsedStride = stride.Unwrap();
+            bool applied = false;
+            const ShaderId id{parts[1]};
+            const std::string& variant = parts[2];
+            const ShaderStage parsedStage = stage.Unwrap();
+            for (ShaderPackage& package : library.packages_) {
+                if (!MatchesPackageKey(package, id, variant, parsedStage)) {
+                    continue;
+                }
+                applied = true;
+                AddVertexAttributeUnique(package, attribute, parsedStride);
+            }
+            if (!applied) {
+                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
+                                                  "vertex row references missing shader package");
+            }
             continue;
         }
         return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
@@ -349,6 +426,7 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
 
 auto ShaderLibrary::FindVariant(const ShaderVariantKey& key, rhi::Backend backend) const
     -> Result<ShaderPackage> {
+    const rhi::ShaderBytecodeFormat expectedFormat = ExpectedFormatForBackend(backend);
     const auto packageStart =
         std::find_if(packages_.begin(), packages_.end(),
                      [&key](const ShaderPackage& package) { return package.id == key.shader; });
@@ -366,26 +444,45 @@ auto ShaderLibrary::FindVariant(const ShaderVariantKey& key, rhi::Backend backen
                                           "missing shader variant: " + key.shader.value + "/" +
                                               key.variant);
     }
-    if (matches > 1) {
-        return Result<ShaderPackage>::Err(
-            ErrorCode::InvalidData, "shader variant has multiple stages; use FindVariantStage: " +
-                                        key.shader.value + "/" + key.variant);
+    const ShaderPackage* selected = nullptr;
+    std::size_t backendMatches = 0;
+    for (const ShaderPackage& package : packages_) {
+        if (package.id != key.shader || package.variant != key.variant ||
+            package.entryPoint != key.entryPoint) {
+            continue;
+        }
+        if (package.bytecode.format == expectedFormat) {
+            selected = &package;
+            ++backendMatches;
+        }
     }
-    const auto variantIt =
-        std::find_if(packages_.begin(), packages_.end(), [&key](const ShaderPackage& package) {
-            return package.id == key.shader && package.variant == key.variant &&
-                   package.entryPoint == key.entryPoint;
-        });
-    auto backendValidation = ValidatePackageForBackend(*variantIt, backend);
+    if (backendMatches == 0) {
+        const auto variantIt =
+            std::find_if(packages_.begin(), packages_.end(), [&key](const ShaderPackage& package) {
+                return package.id == key.shader && package.variant == key.variant &&
+                       package.entryPoint == key.entryPoint;
+            });
+        auto backendValidation = ValidatePackageForBackend(*variantIt, backend);
+        return Result<ShaderPackage>::Err(backendValidation.GetError(),
+                                          std::string(backendValidation.GetMessage()));
+    }
+    if (backendMatches > 1) {
+        return Result<ShaderPackage>::Err(
+            ErrorCode::InvalidData,
+            "shader variant has multiple stages for backend; use FindVariantStage: " +
+                key.shader.value + "/" + key.variant);
+    }
+    auto backendValidation = ValidatePackageForBackend(*selected, backend);
     if (backendValidation.IsErr()) {
         return Result<ShaderPackage>::Err(backendValidation.GetError(),
                                           std::string(backendValidation.GetMessage()));
     }
-    return Result<ShaderPackage>::Ok(*variantIt);
+    return Result<ShaderPackage>::Ok(*selected);
 }
 
 auto ShaderLibrary::FindVariantStage(const ShaderVariantKey& key, ShaderStage stage,
                                      rhi::Backend backend) const -> Result<ShaderPackage> {
+    const rhi::ShaderBytecodeFormat expectedFormat = ExpectedFormatForBackend(backend);
     const auto packageStart =
         std::find_if(packages_.begin(), packages_.end(),
                      [&key](const ShaderPackage& package) { return package.id == key.shader; });
@@ -393,22 +490,43 @@ auto ShaderLibrary::FindVariantStage(const ShaderVariantKey& key, ShaderStage st
         return Result<ShaderPackage>::Err(ErrorCode::FileNotFound,
                                           "missing shader package: " + key.shader.value);
     }
-    const auto variantIt = std::find_if(
-        packages_.begin(), packages_.end(), [&key, stage](const ShaderPackage& package) {
-            return package.id == key.shader && package.variant == key.variant &&
-                   package.entryPoint == key.entryPoint && package.stage == stage;
-        });
-    if (variantIt == packages_.end()) {
+    const ShaderPackage* firstStageMatch = nullptr;
+    const ShaderPackage* selected = nullptr;
+    std::size_t backendMatches = 0;
+    for (const ShaderPackage& package : packages_) {
+        if (package.id != key.shader || package.variant != key.variant ||
+            package.entryPoint != key.entryPoint || package.stage != stage) {
+            continue;
+        }
+        if (firstStageMatch == nullptr) {
+            firstStageMatch = &package;
+        }
+        if (package.bytecode.format == expectedFormat) {
+            selected = &package;
+            ++backendMatches;
+        }
+    }
+    if (firstStageMatch == nullptr) {
         return Result<ShaderPackage>::Err(ErrorCode::InvalidData,
                                           "missing shader variant stage: " + key.shader.value +
                                               "/" + key.variant);
     }
-    auto backendValidation = ValidatePackageForBackend(*variantIt, backend);
+    if (backendMatches == 0) {
+        auto backendValidation = ValidatePackageForBackend(*firstStageMatch, backend);
+        return Result<ShaderPackage>::Err(backendValidation.GetError(),
+                                          std::string(backendValidation.GetMessage()));
+    }
+    if (backendMatches > 1) {
+        return Result<ShaderPackage>::Err(ErrorCode::InvalidData,
+                                          "shader variant stage has duplicate backend packages: " +
+                                              key.shader.value + "/" + key.variant);
+    }
+    auto backendValidation = ValidatePackageForBackend(*selected, backend);
     if (backendValidation.IsErr()) {
         return Result<ShaderPackage>::Err(backendValidation.GetError(),
                                           std::string(backendValidation.GetMessage()));
     }
-    return Result<ShaderPackage>::Ok(*variantIt);
+    return Result<ShaderPackage>::Ok(*selected);
 }
 
 } // namespace duct::shader

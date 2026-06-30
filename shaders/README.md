@@ -1,6 +1,6 @@
 # Duct Engine Shaders
 
-Shader source files, committed SPIR-V binaries, and the checked-in ShaderPackage manifest live
+Shader source files, committed SPIR-V/DXIL binaries, and the checked-in ShaderPackage manifest live
 together under this directory. Product rendering treats this directory as the ShaderPackage root,
 not as a public contract of ad hoc shader file paths.
 
@@ -9,11 +9,16 @@ not as a public contract of ad hoc shader file paths.
 - Product runtime code loads versioned ShaderPackage entries from `shader_packages.ductshader` and
   does not require a shader compiler.
 - Package entries must declare the bytecode artifact and compiler version used to produce it.
-- Direct `.spv` path loading is reserved for explicit tools, tests, samples, and migration bridges.
-- Every stage source uses an explicit suffix such as `.vert.glsl`, `.frag.glsl`, or `.comp.glsl`.
-- Every stage source must have a matching committed `.spv` next to it.
+- Direct `.spv` / `.dxil` path loading is reserved for explicit tools, tests, samples, and
+  migration bridges.
+- Every stage source uses an explicit suffix such as `.vert.glsl`, `.frag.glsl`, `.vert.hlsl`,
+  `.frag.hlsl`, or `.comp.glsl`.
+- Every GLSL stage source must have a matching committed `.spv` next to it. Product HLSL stage
+  sources that are consumed by `shader_packages.ductshader` must have a matching committed `.dxil`
+  package artifact.
 - Committed `.spv` files must validate with `spirv-val`, match regenerated SPIR-V disassembly, and
-  be covered by the package manifest when consumed by product rendering.
+  be covered by the package manifest when consumed by product rendering. Committed `.dxil` files
+  must be generated with the manifest-declared DXC version and covered by the package manifest.
 
 ## Validation
 

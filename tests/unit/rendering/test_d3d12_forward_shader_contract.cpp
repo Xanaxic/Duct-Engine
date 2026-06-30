@@ -2,6 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
@@ -18,37 +22,30 @@ using namespace duct::shader;
 #endif
 }
 
-TEST(D3D12ForwardShaderContract, RejectsCheckedInSpirvPackageWithoutFallback) {
-    auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
-    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
-
-    ShaderVariantKey key;
-    key.shader = ShaderId{"scene_renderer.forward"};
-    key.variant = "standard_pbr";
-    key.entryPoint = ShaderEntryPointId{"main"};
-
-    auto d3d12Package =
-        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::D3D12);
-    ASSERT_TRUE(d3d12Package.IsErr());
-    EXPECT_NE(std::string(d3d12Package.GetMessage()).find("unsupported bytecode"),
-              std::string::npos);
+[[nodiscard]] auto MakeTestSpirvBytes() -> std::array<std::byte, 4> {
+    std::array<std::byte, 4> bytes{};
+    const std::uint32_t magic = 0x07230203;
+    std::memcpy(bytes.data(), &magic, sizeof(magic));
+    return bytes;
 }
 
-TEST(D3D12ForwardShaderContract, AcceptsDxilForwardPackageContract) {
+TEST(D3D12ForwardShaderContract, RejectsSpirvOnlyPackageWithoutFallback) {
     const std::filesystem::path packageRoot =
-        std::filesystem::path{::testing::TempDir()} / "duct_d3d12_forward_package";
+        std::filesystem::path{::testing::TempDir()} / "duct_d3d12_spirv_only_package";
     std::filesystem::remove_all(packageRoot);
     std::filesystem::create_directories(packageRoot);
 
+    const auto spirvBytes = MakeTestSpirvBytes();
     {
-        std::ofstream artifact(packageRoot / "forward.vs.dxil", std::ios::binary);
-        artifact.write("DXBCduct-forward-test", 21);
+        std::ofstream artifact(packageRoot / "forward.vs.spv", std::ios::binary);
+        artifact.write(reinterpret_cast<const char*>(spirvBytes.data()),
+                       static_cast<std::streamsize>(spirvBytes.size()));
     }
     {
         std::ofstream manifest(packageRoot / "shader_packages.ductshader");
         manifest << "version|1\n"
-                 << "package|scene_renderer.forward|standard_pbr|1|0|vertex|main|dxil|"
-                    "forward.vs.dxil|dxc-forward-contract-v1\n"
+                 << "package|scene_renderer.forward|standard_pbr|1|0|vertex|main|spirv|"
+                    "forward.vs.spv|glslang-test-spirv-v1\n"
                  << "resource|scene_renderer.forward|standard_pbr|vertex|Frame|PerFrame|0|"
                     "uniform|vertex\n"
                  << "vertex|scene_renderer.forward|standard_pbr|vertex|POSITION|0|float3|0|12\n";
@@ -62,12 +59,47 @@ TEST(D3D12ForwardShaderContract, AcceptsDxilForwardPackageContract) {
     key.variant = "standard_pbr";
     key.entryPoint = ShaderEntryPointId{"main"};
 
-    auto package = library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::D3D12);
-    ASSERT_TRUE(package.IsOk()) << package.GetMessage();
-    EXPECT_EQ(package.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Dxil);
-    EXPECT_EQ(package.Unwrap().compilerVersion, "dxc-forward-contract-v1");
+    auto d3d12Package =
+        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::D3D12);
+    ASSERT_TRUE(d3d12Package.IsErr());
+    EXPECT_NE(std::string(d3d12Package.GetMessage()).find("unsupported bytecode"),
+              std::string::npos);
 
     std::filesystem::remove_all(packageRoot);
+}
+
+TEST(D3D12ForwardShaderContract, AcceptsCheckedInDxilProductPackages) {
+    auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
+    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+
+    struct ExpectedPackage {
+        const char* id;
+        const char* variant;
+        ShaderStage stage;
+    };
+    const std::array<ExpectedPackage, 6> expected{{
+        {"scene_renderer.forward", "standard_pbr", ShaderStage::Vertex},
+        {"scene_renderer.forward", "standard_pbr", ShaderStage::Fragment},
+        {"scene_renderer.skybox", "default", ShaderStage::Vertex},
+        {"scene_renderer.skybox", "default", ShaderStage::Fragment},
+        {"postprocess.tonemap", "default", ShaderStage::Vertex},
+        {"postprocess.tonemap", "default", ShaderStage::Fragment},
+    }};
+
+    for (const ExpectedPackage& expectedPackage : expected) {
+        ShaderVariantKey key;
+        key.shader = ShaderId{expectedPackage.id};
+        key.variant = expectedPackage.variant;
+        key.entryPoint = ShaderEntryPointId{"main"};
+
+        auto package =
+            library.Unwrap().FindVariantStage(key, expectedPackage.stage, rhi::Backend::D3D12);
+        ASSERT_TRUE(package.IsOk()) << package.GetMessage();
+        EXPECT_EQ(package.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Dxil);
+        EXPECT_FALSE(package.Unwrap().bytecode.bytes.empty());
+        EXPECT_NE(package.Unwrap().sourcePath.find(".dxil"), std::string::npos);
+        EXPECT_NE(package.Unwrap().compilerVersion.find("dxc-"), std::string::npos);
+    }
 }
 
 } // namespace

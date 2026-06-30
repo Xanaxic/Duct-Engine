@@ -238,6 +238,7 @@ auto LoadSceneShader(duct::rhi::RHIDevice& device, const char* filename,
 
     auto spirv = std::move(spirvResult).Unwrap();
     duct::rhi::ShaderModuleDesc desc;
+    desc.format = duct::rhi::ShaderBytecodeFormat::Spirv;
     desc.stage = stage;
     desc.bytecode = std::span<const std::byte>(spirv);
     desc.debugName = debugName;

@@ -154,17 +154,25 @@ auto ValidatePackageForBackend(const ShaderPackage& package, rhi::Backend backen
     if (package.bytecode.bytes.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "shader package bytecode is empty");
     }
-    if (backend == rhi::Backend::Vulkan &&
-        package.bytecode.format != rhi::ShaderBytecodeFormat::Spirv) {
+    if (package.bytecode.format == rhi::ShaderBytecodeFormat::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "unsupported bytecode format for Vulkan shader package");
+                                 "shader package bytecode format must be explicit");
     }
-    if (backend == rhi::Backend::D3D12 &&
-        package.bytecode.format != rhi::ShaderBytecodeFormat::Dxil) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "unsupported bytecode format for D3D12 shader package");
+    switch (backend) {
+    case rhi::Backend::Vulkan:
+        if (package.bytecode.format != rhi::ShaderBytecodeFormat::Spirv) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "unsupported bytecode format for Vulkan shader package");
+        }
+        return Result<void>::Ok();
+    case rhi::Backend::D3D12:
+        if (package.bytecode.format != rhi::ShaderBytecodeFormat::Dxil) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "unsupported bytecode format for D3D12 shader package");
+        }
+        return Result<void>::Ok();
     }
-    return Result<void>::Ok();
+    return Result<void>::Err(ErrorCode::InvalidData, "unsupported RHI backend for shader package");
 }
 
 auto BuildPipelineLayoutDescriptor(const ShaderReflection& reflection) -> PipelineLayoutDescriptor {
