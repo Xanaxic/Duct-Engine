@@ -76,6 +76,12 @@ ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& capabili
                                   const D3D12RequiredCapabilitySet& requirements,
                                   const char* operation = nullptr) -> Result<void>;
 
+[[nodiscard]] auto MakeD3D12DeviceCreateRequiredCapabilities() noexcept
+    -> D3D12RequiredCapabilitySet;
+
+[[nodiscard]] auto ValidateD3D12DeviceCreateRequiredCapabilities(
+    const D3D12BackendCapabilitySnapshot& capabilities) -> Result<void>;
+
 [[nodiscard]] auto
 MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities = {}) noexcept
     -> RHIFeatureProfile;
@@ -144,6 +150,9 @@ struct D3D12BackingBlockRecord {
     D3D12GpuAllocation allocation{};
     std::uint32_t livePlacedResourceCount = 0;
 };
+
+[[nodiscard]] auto ReleaseD3D12PlacedResourceBackingReference(
+    D3D12BackingBlockRecord& backingRecord, const char* operation) -> Result<void>;
 
 struct D3D12BindGroupLayoutRecord {
     std::uint32_t generation = 1;

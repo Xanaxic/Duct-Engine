@@ -10,6 +10,7 @@
 #include "d3d12_resource_registry.h"
 #include "d3d12_resource_state.h"
 #include "d3d12_window.h"
+#include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 
@@ -1088,9 +1089,20 @@ struct D3D12Device::Impl {
                 registries_.backingBlocks.Lookup(record.backingBlock, "ReleaseBuffer backing");
             if (backing.IsOk()) {
                 D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
-                if (backingRecord.livePlacedResourceCount > 0) {
-                    --backingRecord.livePlacedResourceCount;
+                auto release = ReleaseD3D12PlacedResourceBackingReference(backingRecord,
+                                                                          "ReleaseBuffer backing");
+                if (release.IsErr()) {
+                    DUCT_LOG_ERROR(log::Category{"D3D12"}, "%.*s",
+                                   static_cast<int>(release.GetMessage().size()),
+                                   release.GetMessage().data());
+                    DUCT_ASSERT(false,
+                                "D3D12 placed resource backing live count invariant violated");
                 }
+            } else {
+                DUCT_LOG_ERROR(log::Category{"D3D12"}, "%.*s",
+                               static_cast<int>(backing.GetMessage().size()),
+                               backing.GetMessage().data());
+                DUCT_ASSERT(false, "D3D12 placed resource backing lookup invariant violated");
             }
             record.backingBlock.Reset();
         }
@@ -1110,9 +1122,20 @@ struct D3D12Device::Impl {
                 registries_.backingBlocks.Lookup(record.backingBlock, "ReleaseTexture backing");
             if (backing.IsOk()) {
                 D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
-                if (backingRecord.livePlacedResourceCount > 0) {
-                    --backingRecord.livePlacedResourceCount;
+                auto release = ReleaseD3D12PlacedResourceBackingReference(backingRecord,
+                                                                          "ReleaseTexture backing");
+                if (release.IsErr()) {
+                    DUCT_LOG_ERROR(log::Category{"D3D12"}, "%.*s",
+                                   static_cast<int>(release.GetMessage().size()),
+                                   release.GetMessage().data());
+                    DUCT_ASSERT(false,
+                                "D3D12 placed resource backing live count invariant violated");
                 }
+            } else {
+                DUCT_LOG_ERROR(log::Category{"D3D12"}, "%.*s",
+                               static_cast<int>(backing.GetMessage().size()),
+                               backing.GetMessage().data());
+                DUCT_ASSERT(false, "D3D12 placed resource backing lookup invariant violated");
             }
             record.backingBlock.Reset();
         }
@@ -2449,6 +2472,11 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
             allocatorInitResult.GetError(), std::string(allocatorInitResult.GetMessage()));
     }
     impl->capabilities_ = QueryD3D12BackendCapabilities(*impl->device_.Get(), impl->gpuAllocator_);
+    auto createCapabilities = ValidateD3D12DeviceCreateRequiredCapabilities(impl->capabilities_);
+    if (createCapabilities.IsErr()) {
+        return Result<std::unique_ptr<D3D12Device>>::Err(
+            createCapabilities.GetError(), std::string(createCapabilities.GetMessage()));
+    }
     impl->featureProfile_ = MakeD3D12FeatureProfile(impl->capabilities_);
 
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
@@ -2537,8 +2565,10 @@ Backend D3D12Device::GetBackend() const noexcept {
 }
 
 auto D3D12Device::GetFeatureProfile() const noexcept -> const RHIFeatureProfile& {
-    static const RHIFeatureProfile kFallback = MakeD3D12FeatureProfile();
-    return impl_ ? impl_->featureProfile_ : kFallback;
+    if (!impl_) {
+        Fatal("D3D12Device", "D3D12Device::GetFeatureProfile called before initialization");
+    }
+    return impl_->featureProfile_;
 }
 
 bool D3D12Device::IsDeviceLost() const noexcept {

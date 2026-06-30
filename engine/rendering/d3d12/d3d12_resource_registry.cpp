@@ -131,6 +131,19 @@ auto ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& cap
     return Result<void>::Ok();
 }
 
+auto MakeD3D12DeviceCreateRequiredCapabilities() noexcept -> D3D12RequiredCapabilitySet {
+    D3D12RequiredCapabilitySet requirements{};
+    requirements.minRootSignatureVersionMajor = 1;
+    requirements.minRootSignatureVersionMinor = 1;
+    return requirements;
+}
+
+auto ValidateD3D12DeviceCreateRequiredCapabilities(
+    const D3D12BackendCapabilitySnapshot& capabilities) -> Result<void> {
+    return ValidateD3D12RequiredCapabilities(
+        capabilities, MakeD3D12DeviceCreateRequiredCapabilities(), "D3D12Device::Create");
+}
+
 auto MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities) noexcept
     -> RHIFeatureProfile {
     return RHIFeatureProfile{
@@ -161,6 +174,20 @@ auto MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities)
                 .backingBlockAlignment = capabilities.backingBlockAlignment,
             },
     };
+}
+
+auto ReleaseD3D12PlacedResourceBackingReference(D3D12BackingBlockRecord& backingRecord,
+                                                const char* operation) -> Result<void> {
+    const std::string context =
+        operation != nullptr ? operation : "D3D12 placed resource backing release";
+    if (backingRecord.livePlacedResourceCount == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            context + ": backing block livePlacedResourceCount is already zero");
+    }
+
+    --backingRecord.livePlacedResourceCount;
+    return Result<void>::Ok();
 }
 
 } // namespace duct::rhi::d3d12

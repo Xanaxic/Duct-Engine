@@ -23,7 +23,6 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::rhi::Backend;
 using duct::rhi::DeviceLostInfo;
 using duct::rhi::RHIConfig;
 using duct::rhi::d3d12::ClassifyD3D12Failure;
@@ -34,17 +33,15 @@ using duct::rhi::d3d12::HandleD3D12CommandListCloseFailure;
 using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
 using duct::rhi::d3d12::RecordSubmittedFrameFenceSignalFailure;
 
-TEST(D3D12Device, FallbackFeatureProfileAdvertisesResourceDrawPublicCapabilities) {
-    D3D12Device device;
+TEST(D3D12Device, UninitializedDeviceFeatureProfileFailsLoudly) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
 
-    const auto& profile = device.GetFeatureProfile();
-    EXPECT_EQ(profile.backend, Backend::D3D12);
-    EXPECT_EQ(profile.maxPushConstantBytes, 128u);
-    EXPECT_EQ(profile.maxBindGroups, 8u);
-    EXPECT_FALSE(profile.supportsSeparateTextureSampler);
-    EXPECT_TRUE(profile.supportsCombinedImageSampler);
-    EXPECT_FALSE(profile.supportsAccelerationStructures);
-    EXPECT_FALSE(profile.supportsMemoryBudget);
+    EXPECT_DEATH(
+        {
+            D3D12Device device;
+            (void)device.GetFeatureProfile();
+        },
+        "D3D12Device::GetFeatureProfile called before initialization");
 }
 
 TEST(D3D12DeviceLost, ClassifiesDeviceRemovedHresults) {

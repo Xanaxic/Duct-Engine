@@ -20,7 +20,10 @@ using duct::rhi::d3d12::D3D12RegistryRecordState;
 using duct::rhi::d3d12::D3D12RequiredCapabilitySet;
 using duct::rhi::d3d12::D3D12ResourceRegistries;
 using duct::rhi::d3d12::D3D12ShaderModuleRecord;
+using duct::rhi::d3d12::MakeD3D12DeviceCreateRequiredCapabilities;
 using duct::rhi::d3d12::MakeD3D12FeatureProfile;
+using duct::rhi::d3d12::ReleaseD3D12PlacedResourceBackingReference;
+using duct::rhi::d3d12::ValidateD3D12DeviceCreateRequiredCapabilities;
 using duct::rhi::d3d12::ValidateD3D12RequiredCapabilities;
 
 TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) {
@@ -193,6 +196,53 @@ TEST(D3D12FeatureProfile, RequiredCapabilityValidationProducesSetupTimeErrors) {
     auto resourceDraw =
         ValidateD3D12RequiredCapabilities(captured, resourceDrawRequirement, "resource-draw setup");
     EXPECT_TRUE(resourceDraw.IsOk()) << resourceDraw.GetMessage();
+}
+
+TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
+    const D3D12RequiredCapabilitySet requirements =
+        MakeD3D12DeviceCreateRequiredCapabilities();
+    EXPECT_EQ(requirements.minRootSignatureVersionMajor, 1u);
+    EXPECT_EQ(requirements.minRootSignatureVersionMinor, 1u);
+
+    D3D12BackendCapabilitySnapshot captured{};
+    captured.rootSignatureVersionMajor = 1;
+    captured.rootSignatureVersionMinor = 0;
+
+    auto missingRootSignature = ValidateD3D12DeviceCreateRequiredCapabilities(captured);
+    ASSERT_TRUE(missingRootSignature.IsErr());
+    EXPECT_EQ(missingRootSignature.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(missingRootSignature.GetMessage().find("D3D12Device::Create"),
+              std::string_view::npos);
+    EXPECT_NE(missingRootSignature.GetMessage().find("root signature version 1.0"),
+              std::string_view::npos);
+    EXPECT_NE(missingRootSignature.GetMessage().find("required version 1.1"),
+              std::string_view::npos);
+
+    captured.rootSignatureVersionMinor = 1;
+    auto supported = ValidateD3D12DeviceCreateRequiredCapabilities(captured);
+    EXPECT_TRUE(supported.IsOk()) << supported.GetMessage();
+}
+
+TEST(D3D12ResourceRegistry, PlacedResourceBackingReferenceReleaseRejectsZeroLiveCount) {
+    duct::rhi::d3d12::D3D12BackingBlockRecord backing{};
+    backing.livePlacedResourceCount = 2;
+
+    auto first = ReleaseD3D12PlacedResourceBackingReference(backing, "ReleaseBuffer backing");
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    EXPECT_EQ(backing.livePlacedResourceCount, 1u);
+
+    auto second = ReleaseD3D12PlacedResourceBackingReference(backing, "ReleaseTexture backing");
+    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    EXPECT_EQ(backing.livePlacedResourceCount, 0u);
+
+    auto underflow =
+        ReleaseD3D12PlacedResourceBackingReference(backing, "ReleaseTexture backing");
+    ASSERT_TRUE(underflow.IsErr());
+    EXPECT_EQ(underflow.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(backing.livePlacedResourceCount, 0u);
+    EXPECT_NE(underflow.GetMessage().find("ReleaseTexture backing"), std::string_view::npos);
+    EXPECT_NE(underflow.GetMessage().find("livePlacedResourceCount is already zero"),
+              std::string_view::npos);
 }
 
 static_assert(!std::is_same_v<D3D12PipelineLayoutRecord, D3D12GraphicsPipelineRecord>);
