@@ -37,7 +37,7 @@ using duct::rhi::GpuMemoryHeapBudget;
 using duct::rhi::GpuMemoryPressureLevel;
 using duct::tests::rendering::MockDevice;
 
-constexpr std::size_t kMaterialResidentBytesPerEntry = 48;
+constexpr std::size_t kMaterialResidentBytesPerEntry = 64;
 
 [[nodiscard]] auto MakeTriangleMesh() -> MeshResource {
     return MeshResource(

@@ -11,14 +11,22 @@ TEST(ShaderMaterialCapability, CurrentForwardContractSupportsOnlyStandardPBR) {
     EXPECT_TRUE(material.GetMaterialModel() == duct::resource::MaterialModelId::StandardPBR);
 }
 
-TEST(ShaderMaterialCapability, UnsupportedAlphaAndDoubleSidedModesFailBeforePipelineUse) {
-    duct::resource::MaterialResource alphaBlend(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
-                                                0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
-                                                {}, duct::resource::MaterialAlphaMode::Blend);
-    EXPECT_TRUE(duct::resource::ValidateMaterial(alphaBlend).IsOk());
-    EXPECT_TRUE(
-        duct::render_assets::material::ValidateForwardStandardPBRMaterial(alphaBlend).IsErr());
+TEST(ShaderMaterialCapability, ForwardContractAcceptsBaselineAlphaModes) {
+    for (const auto alphaMode :
+         {duct::resource::MaterialAlphaMode::Opaque, duct::resource::MaterialAlphaMode::Mask,
+          duct::resource::MaterialAlphaMode::Blend}) {
+        duct::resource::MaterialResource material(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
+                                                  0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
+                                                  {}, alphaMode);
 
+        auto validation =
+            duct::render_assets::material::ValidateForwardStandardPBRMaterial(material);
+
+        EXPECT_TRUE(validation.IsOk()) << validation.GetMessage();
+    }
+}
+
+TEST(ShaderMaterialCapability, UnsupportedAlphaAndDoubleSidedModesFailBeforePipelineUse) {
     duct::resource::MaterialResource doubleSided(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
                                                  0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
                                                  {}, duct::resource::MaterialAlphaMode::Opaque,

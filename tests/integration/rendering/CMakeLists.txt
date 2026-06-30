@@ -251,6 +251,35 @@ duct_add_gtest(duct_test_scene_renderer_e2e
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
+duct_add_gtest(duct_test_forward_transparency
+    SOURCES test_forward_transparency.cpp
+    LIBS
+    duct_core
+    duct_platform
+    SDL3::SDL3
+    duct_rhi
+    duct_rhi_dispatch
+    duct_frame_graph
+    duct_gpu_runtime
+    duct_resource
+    duct_gpu_upload
+    duct_shader_system
+    duct_render_pipeline_forward_runtime_provider
+    duct_ecs
+    duct_scene
+    duct_scene_renderer
+    duct_render_residency
+    duct_camera
+    duct_test_shared
+    LABELS "integration;vulkan;gpu;window;golden;forward"
+    PROPERTIES
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+
+target_compile_definitions(duct_test_forward_transparency PRIVATE
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)
+
 duct_add_gtest(duct_test_textured_material_draw
     SOURCES test_textured_material_draw.cpp
     LIBS

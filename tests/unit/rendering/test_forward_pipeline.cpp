@@ -4,6 +4,7 @@
 
 #include "engine/camera/camera_system.h"
 #include "engine/core/io/vfs.h"
+#include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
@@ -33,6 +34,66 @@ namespace {
 TEST(ForwardRenderPipeline, ExposesStablePipelineId) {
     duct::render_pipeline_forward::ForwardRenderPipeline pipeline;
     EXPECT_EQ(pipeline.PipelineId().value, "duct.forward");
+}
+
+TEST(ForwardRenderPipeline, DrawQueuePipelineStateMatchesTransparencyContract) {
+    const auto opaque = duct::render_pipeline_forward::MakeForwardDrawQueuePipelineState(
+        duct::scene_renderer::RenderQueue::Opaque, duct::rhi::Format::D32_SFloat);
+    ASSERT_TRUE(opaque.IsOk()) << opaque.GetMessage();
+    EXPECT_TRUE(opaque.Unwrap().depthStencil.depthTestEnable);
+    EXPECT_TRUE(opaque.Unwrap().depthStencil.depthWriteEnable);
+    EXPECT_FALSE(opaque.Unwrap().colorBlend.blendEnable);
+
+    const auto alphaTest = duct::render_pipeline_forward::MakeForwardDrawQueuePipelineState(
+        duct::scene_renderer::RenderQueue::AlphaTest, duct::rhi::Format::D32_SFloat);
+    ASSERT_TRUE(alphaTest.IsOk()) << alphaTest.GetMessage();
+    EXPECT_TRUE(alphaTest.Unwrap().depthStencil.depthTestEnable);
+    EXPECT_TRUE(alphaTest.Unwrap().depthStencil.depthWriteEnable);
+    EXPECT_FALSE(alphaTest.Unwrap().colorBlend.blendEnable);
+
+    const auto transparent = duct::render_pipeline_forward::MakeForwardDrawQueuePipelineState(
+        duct::scene_renderer::RenderQueue::Transparent, duct::rhi::Format::D32_SFloat);
+    ASSERT_TRUE(transparent.IsOk()) << transparent.GetMessage();
+    EXPECT_TRUE(transparent.Unwrap().depthStencil.depthTestEnable);
+    EXPECT_FALSE(transparent.Unwrap().depthStencil.depthWriteEnable);
+    EXPECT_TRUE(transparent.Unwrap().colorBlend.blendEnable);
+    EXPECT_EQ(transparent.Unwrap().colorBlend.srcColorBlendFactor,
+              duct::rhi::BlendFactor::SrcAlpha);
+    EXPECT_EQ(transparent.Unwrap().colorBlend.dstColorBlendFactor,
+              duct::rhi::BlendFactor::OneMinusSrcAlpha);
+}
+
+TEST(ForwardRenderPipeline, TransparentSortIsDepthAwareAndDeterministic) {
+    auto makeItem = [](float z, duct::core::SceneEntityId sceneId,
+                       duct::ecs::EntityHandle runtimeEntity) {
+        duct::scene_renderer::RenderItem item;
+        item.queue = duct::scene_renderer::RenderQueue::Transparent;
+        item.sourceSceneEntity = sceneId;
+        item.sourceRuntimeEntity = runtimeEntity;
+        item.meshAssetId = duct::core::AssetId{10, 0};
+        item.materialAssetId = duct::core::AssetId{20, 0};
+        item.worldFromLocal = duct::math::float4x4::TRS(duct::math::float3{0.0F, 0.0F, z},
+                                                        duct::math::Quat::Identity(),
+                                                        duct::math::float3{1.0F, 1.0F, 1.0F});
+        return item;
+    };
+
+    std::vector<duct::scene_renderer::RenderItem> items;
+    items.push_back(
+        makeItem(-2.0F, duct::core::SceneEntityId{3, 0}, duct::ecs::EntityHandle{3, 1}));
+    items.push_back(
+        makeItem(-8.0F, duct::core::SceneEntityId{1, 0}, duct::ecs::EntityHandle{1, 1}));
+    items.push_back(
+        makeItem(-8.0F, duct::core::SceneEntityId{2, 0}, duct::ecs::EntityHandle{2, 1}));
+
+    const auto order = duct::render_pipeline_forward::SortForwardTransparentRenderItems(
+        items, duct::math::float4x4::Identity());
+
+    ASSERT_TRUE(order.IsOk()) << order.GetMessage();
+    ASSERT_EQ(order.Unwrap().size(), 3U);
+    EXPECT_EQ(order.Unwrap()[0], 1U);
+    EXPECT_EQ(order.Unwrap()[1], 2U);
+    EXPECT_EQ(order.Unwrap()[2], 0U);
 }
 
 TEST(ForwardRenderPipeline, RejectsCreateWithoutForwardAssemblyServices) {

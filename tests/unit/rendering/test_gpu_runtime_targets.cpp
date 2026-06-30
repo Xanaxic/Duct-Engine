@@ -798,6 +798,19 @@ TEST(GpuRuntimeContracts, UploadReadbackAndRetirementStateMachinesRejectIllegalT
     ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
     EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::Staged);
     EXPECT_TRUE(runtime.MarkUploadResident(upload.Unwrap(), {}).IsErr());
+
+    auto synchronousUpload = runtime.StageUpload(UploadPath::StagingCopy, 64, "sync mesh upload");
+    ASSERT_TRUE(synchronousUpload.IsOk()) << synchronousUpload.GetMessage();
+    EXPECT_TRUE(runtime
+                    .MarkUploadResident(synchronousUpload.Unwrap(),
+                                        GpuUploadVisibilityProof{
+                                            .synchronousCopyComplete = true,
+                                        })
+                    .IsOk());
+    EXPECT_EQ(runtime.GetUploadState(synchronousUpload.Unwrap()).Unwrap(),
+              GpuTicketState::Resident);
+    EXPECT_TRUE(runtime.ConsumeUpload(synchronousUpload.Unwrap()).IsOk());
+
     EXPECT_TRUE(runtime
                     .AdvanceUploadSubmittedFromWorker(upload.Unwrap(),
                                                       GpuRetirementToken{

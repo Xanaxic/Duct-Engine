@@ -60,9 +60,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
@@ -93,6 +95,148 @@ struct ForwardDrawCommand {
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
+
+auto MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::Format depthFormat)
+    -> Result<ForwardDrawQueuePipelineState> {
+    ForwardDrawQueuePipelineState state;
+    state.depthStencil.depthTestEnable = true;
+    state.depthStencil.depthCompareOp = rhi::CompareOp::Less;
+    state.depthStencil.depthAttachmentFormat = depthFormat;
+
+    switch (queue) {
+    case scene_renderer::RenderQueue::Opaque:
+    case scene_renderer::RenderQueue::AlphaTest:
+        state.depthStencil.depthWriteEnable = true;
+        return Result<ForwardDrawQueuePipelineState>::Ok(state);
+    case scene_renderer::RenderQueue::Transparent:
+        state.depthStencil.depthWriteEnable = false;
+        state.colorBlend = rhi::ColorBlendState::AlphaBlend();
+        return Result<ForwardDrawQueuePipelineState>::Ok(state);
+    case scene_renderer::RenderQueue::ShadowCaster:
+        break;
+    }
+
+    return Result<ForwardDrawQueuePipelineState>::Err(
+        ErrorCode::InvalidData,
+        "Forward traditional geometry backend unsupported render queue for scene color");
+}
+
+[[nodiscard]] auto ComputeTransparentCameraDepth(const scene_renderer::RenderItem& item,
+                                                 const math::float4x4& viewMatrix)
+    -> Result<float> {
+    const auto worldPosition = item.worldFromLocal.GetTranslation();
+    const auto viewPosition =
+        viewMatrix * math::float4{worldPosition.x, worldPosition.y, worldPosition.z, 1.0F};
+    if (!std::isfinite(viewPosition.z)) {
+        return Result<float>::Err(ErrorCode::InvalidData,
+                                  "Forward transparent sort requires finite camera-space depth");
+    }
+    return Result<float>::Ok(viewPosition.z);
+}
+
+[[nodiscard]] auto StableTransparentTieLess(const scene_renderer::RenderItem& a,
+                                            const scene_renderer::RenderItem& b) noexcept -> bool {
+    if (a.sortKey != b.sortKey)
+        return a.sortKey < b.sortKey;
+    if (a.sourceSceneEntity.hi != b.sourceSceneEntity.hi)
+        return a.sourceSceneEntity.hi < b.sourceSceneEntity.hi;
+    if (a.sourceSceneEntity.lo != b.sourceSceneEntity.lo)
+        return a.sourceSceneEntity.lo < b.sourceSceneEntity.lo;
+    if (a.sourceRuntimeEntity.generation != b.sourceRuntimeEntity.generation)
+        return a.sourceRuntimeEntity.generation < b.sourceRuntimeEntity.generation;
+    if (a.sourceRuntimeEntity.index != b.sourceRuntimeEntity.index)
+        return a.sourceRuntimeEntity.index < b.sourceRuntimeEntity.index;
+    if (a.meshAssetId.hi != b.meshAssetId.hi)
+        return a.meshAssetId.hi < b.meshAssetId.hi;
+    if (a.meshAssetId.lo != b.meshAssetId.lo)
+        return a.meshAssetId.lo < b.meshAssetId.lo;
+    if (a.materialAssetId.hi != b.materialAssetId.hi)
+        return a.materialAssetId.hi < b.materialAssetId.hi;
+    if (a.materialAssetId.lo != b.materialAssetId.lo)
+        return a.materialAssetId.lo < b.materialAssetId.lo;
+    if (a.resolvedMesh.generation != b.resolvedMesh.generation)
+        return a.resolvedMesh.generation < b.resolvedMesh.generation;
+    if (a.resolvedMesh.index != b.resolvedMesh.index)
+        return a.resolvedMesh.index < b.resolvedMesh.index;
+    if (a.resolvedMaterial.generation != b.resolvedMaterial.generation)
+        return a.resolvedMaterial.generation < b.resolvedMaterial.generation;
+    if (a.resolvedMaterial.index != b.resolvedMaterial.index)
+        return a.resolvedMaterial.index < b.resolvedMaterial.index;
+    if (a.submeshIndex != b.submeshIndex)
+        return a.submeshIndex < b.submeshIndex;
+    if (a.materialSlot != b.materialSlot)
+        return a.materialSlot < b.materialSlot;
+    if (a.firstIndex != b.firstIndex)
+        return a.firstIndex < b.firstIndex;
+    return a.indexCount < b.indexCount;
+}
+
+auto SortForwardTransparentRenderItems(std::span<const scene_renderer::RenderItem> items,
+                                       const math::float4x4& viewMatrix)
+    -> Result<std::vector<std::size_t>> {
+    std::vector<float> depths;
+    depths.reserve(items.size());
+    for (const auto& item : items) {
+        if (item.queue != scene_renderer::RenderQueue::Transparent) {
+            return Result<std::vector<std::size_t>>::Err(
+                ErrorCode::InvalidData,
+                "Forward transparent sort received a non-transparent RenderItem");
+        }
+        auto depth = ComputeTransparentCameraDepth(item, viewMatrix);
+        if (depth.IsErr()) {
+            return Result<std::vector<std::size_t>>::Err(depth.GetError(),
+                                                         std::string(depth.GetMessage()));
+        }
+        depths.push_back(depth.Unwrap());
+    }
+
+    std::vector<std::size_t> order(items.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t lhs, std::size_t rhs) {
+        const float lhsDepth = depths[lhs];
+        const float rhsDepth = depths[rhs];
+        if (lhsDepth != rhsDepth) {
+            // Duct view space looks down -Z; more negative camera-space Z is farther away.
+            return lhsDepth < rhsDepth;
+        }
+        return StableTransparentTieLess(items[lhs], items[rhs]);
+    });
+    return Result<std::vector<std::size_t>>::Ok(std::move(order));
+}
+
+auto DrawForwardCommands(rhi::RHICommandList& commandList, rhi::PipelineHandle pipelineLayout,
+                         std::span<const ForwardDrawCommand> draws) -> Result<void> {
+    for (const auto& draw : draws) {
+        auto vbSet = commandList.SetVertexBuffer(draw.vertexBuffer);
+        if (vbSet.IsErr()) {
+            return vbSet;
+        }
+
+        auto ibSet = commandList.SetIndexBuffer(draw.indexBuffer);
+        if (ibSet.IsErr()) {
+            return ibSet;
+        }
+
+        auto matBind = commandList.SetBindGroup(1, pipelineLayout, draw.materialBindGroup);
+        if (matBind.IsErr()) {
+            return matBind;
+        }
+
+        auto modelSpan = std::as_bytes(std::span{&draw.model, 1});
+        auto pcResult =
+            commandList.PushConstants(pipelineLayout, rhi::ShaderStageMask::Vertex, 0, modelSpan);
+        if (pcResult.IsErr()) {
+            return pcResult;
+        }
+
+        auto drawResult =
+            commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex, draw.vertexOffset);
+        if (drawResult.IsErr()) {
+            return drawResult;
+        }
+    }
+    return Result<void>::Ok();
+}
 
 static auto LoadShaderModule(rhi::RHIDevice& device, const shader::ShaderPackage& package,
                              const char* debugName) -> Result<rhi::ShaderHandle> {
@@ -203,6 +347,7 @@ struct TraditionalGeometryBackend::Impl {
     rhi::BindGroupLayoutHandle environmentBindGroupLayout;
     rhi::PipelineHandle pipelineLayout;
     rhi::PipelineHandle pipeline;
+    rhi::PipelineHandle transparentPipeline;
     rhi::PipelineHandle skyboxPipeline;
     rhi::BufferHandle frameUBO;
     rhi::BindGroupHandle frameBindGroup;
@@ -233,7 +378,9 @@ struct TraditionalGeometryBackend::Impl {
     std::unique_ptr<render_residency::RenderResidencyManager> residency;
     std::unique_ptr<scene_renderer::RenderEnvironmentSystem> renderEnvironmentSystem;
     std::unique_ptr<scene_renderer::RenderLightingSystem> renderLightingSystem;
-    std::vector<ForwardDrawCommand> frameDrawCommands;
+    std::vector<ForwardDrawCommand> opaqueDrawCommands;
+    std::vector<ForwardDrawCommand> alphaTestDrawCommands;
+    std::vector<ForwardDrawCommand> transparentDrawCommands;
     rhi::BindGroupHandle currentEnvironmentBindGroup;
     bool currentFrameHasEnvironment = false;
     ForwardPipelineFrameDiagnostics frameDiagnostics;
@@ -681,8 +828,77 @@ auto ResolveForwardMaterial(
         &uploadResult.Unwrap().get());
 }
 
-auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
-    impl.frameDrawCommands.clear();
+auto AppendForwardDrawCommand(
+    auto& impl, const scene_renderer::RenderItem& item,
+    const render_residency::TextureResidencyRecord& fallbackAlbedo,
+    const render_residency::TextureResidencyRecord& fallbackNormal,
+    const render_residency::TextureResidencyRecord& fallbackMetallicRoughness,
+    const render_residency::TextureResidencyRecord& fallbackEmissive,
+    std::vector<ForwardDrawCommand>& outCommands) -> Result<void> {
+    if (item.kind != scene_renderer::RenderItemKind::StaticMesh) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Forward traditional geometry backend only supports static mesh RenderItems");
+    }
+    if (item.visibility != scene_renderer::VisibilityClassification::Visible) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Forward traditional geometry backend received a non-visible RenderItem");
+    }
+    if (item.resolvedMesh.IsNull()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Forward traditional geometry backend RenderItem is missing resolvedMesh");
+    }
+    if (item.indexCount == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Forward traditional geometry backend RenderItem has zero "
+                                 "indexCount");
+    }
+
+    auto meshResult =
+        impl.resourceRegistry->template Get<resource::MeshResource>(item.resolvedMesh);
+    if (meshResult.IsErr()) {
+        return Result<void>::Err(
+            meshResult.GetError(),
+            "Forward traditional geometry backend mesh lookup failed for RenderItem: " +
+                std::string(meshResult.GetMessage()));
+    }
+    const auto& mesh = meshResult.Unwrap().get();
+    auto meshGpuResult = impl.residency->GetOrUploadMesh(item.resolvedMesh, mesh);
+    if (meshGpuResult.IsErr()) {
+        return Result<void>::Err(
+            meshGpuResult.GetError(),
+            "Forward traditional geometry backend mesh GPU upload failed for RenderItem: " +
+                std::string(meshGpuResult.GetMessage()));
+    }
+    const auto& meshGpu = meshGpuResult.Unwrap().get();
+
+    auto materialResult = ResolveForwardMaterial(impl, item, fallbackAlbedo, fallbackNormal,
+                                                 fallbackMetallicRoughness, fallbackEmissive);
+    if (materialResult.IsErr()) {
+        return Result<void>::Err(materialResult.GetError(),
+                                 std::string(materialResult.GetMessage()));
+    }
+    const auto* material = materialResult.Unwrap();
+
+    outCommands.push_back(ForwardDrawCommand{
+        .vertexBuffer = meshGpu.vertexBuffer,
+        .indexBuffer = meshGpu.indexBuffer,
+        .firstIndex = item.firstIndex,
+        .indexCount = item.indexCount,
+        .vertexOffset = 0,
+        .model = item.worldFromLocal,
+        .materialBindGroup = material->bindGroup,
+    });
+    return Result<void>::Ok();
+}
+
+auto BuildForwardDrawCommandsFromRenderItems(auto& impl, const math::float4x4& viewMatrix)
+    -> Result<void> {
+    impl.opaqueDrawCommands.clear();
+    impl.alphaTestDrawCommands.clear();
+    impl.transparentDrawCommands.clear();
 
     const auto& batch = impl.sceneRenderer->GetRenderItemBatch();
     const auto items = batch.GetItems();
@@ -759,64 +975,55 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl) -> Result<void> {
     }
     const auto& fallbackEmissive = fallbackEmissiveResult.Unwrap().get();
 
-    impl.frameDrawCommands.reserve(items.size());
+    impl.opaqueDrawCommands.reserve(items.size());
+    impl.alphaTestDrawCommands.reserve(items.size());
+    impl.transparentDrawCommands.reserve(items.size());
+    std::vector<scene_renderer::RenderItem> transparentItems;
+    transparentItems.reserve(items.size());
+
     for (const auto& item : items) {
-        if (item.kind != scene_renderer::RenderItemKind::StaticMesh) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Forward traditional geometry backend only supports static mesh RenderItems");
+        switch (item.queue) {
+        case scene_renderer::RenderQueue::Opaque: {
+            auto appendResult = AppendForwardDrawCommand(impl, item, fallbackAlbedo, fallbackNormal,
+                                                         fallbackMetallicRoughness,
+                                                         fallbackEmissive, impl.opaqueDrawCommands);
+            if (appendResult.IsErr()) {
+                return appendResult;
+            }
+            break;
         }
-        if (item.visibility != scene_renderer::VisibilityClassification::Visible) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Forward traditional geometry backend received a non-visible RenderItem");
+        case scene_renderer::RenderQueue::AlphaTest: {
+            auto appendResult = AppendForwardDrawCommand(
+                impl, item, fallbackAlbedo, fallbackNormal, fallbackMetallicRoughness,
+                fallbackEmissive, impl.alphaTestDrawCommands);
+            if (appendResult.IsErr()) {
+                return appendResult;
+            }
+            break;
         }
-        if (item.resolvedMesh.IsNull()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Forward traditional geometry backend RenderItem is missing resolvedMesh");
+        case scene_renderer::RenderQueue::Transparent:
+            transparentItems.push_back(item);
+            break;
+        case scene_renderer::RenderQueue::ShadowCaster:
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Forward traditional geometry backend received "
+                                     "ShadowCaster item in scene color path");
         }
-        if (item.indexCount == 0) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Forward traditional geometry backend RenderItem has zero indexCount");
-        }
+    }
 
-        auto meshResult =
-            impl.resourceRegistry->template Get<resource::MeshResource>(item.resolvedMesh);
-        if (meshResult.IsErr()) {
-            return Result<void>::Err(
-                meshResult.GetError(),
-                "Forward traditional geometry backend mesh lookup failed for RenderItem: " +
-                    std::string(meshResult.GetMessage()));
+    if (!transparentItems.empty()) {
+        auto sortOrder = SortForwardTransparentRenderItems(transparentItems, viewMatrix);
+        if (sortOrder.IsErr()) {
+            return Result<void>::Err(sortOrder.GetError(), std::string(sortOrder.GetMessage()));
         }
-        const auto& mesh = meshResult.Unwrap().get();
-        auto meshGpuResult = impl.residency->GetOrUploadMesh(item.resolvedMesh, mesh);
-        if (meshGpuResult.IsErr()) {
-            return Result<void>::Err(
-                meshGpuResult.GetError(),
-                "Forward traditional geometry backend mesh GPU upload failed for RenderItem: " +
-                    std::string(meshGpuResult.GetMessage()));
+        for (const auto itemIndex : sortOrder.Unwrap()) {
+            auto appendResult = AppendForwardDrawCommand(
+                impl, transparentItems[itemIndex], fallbackAlbedo, fallbackNormal,
+                fallbackMetallicRoughness, fallbackEmissive, impl.transparentDrawCommands);
+            if (appendResult.IsErr()) {
+                return appendResult;
+            }
         }
-        const auto& meshGpu = meshGpuResult.Unwrap().get();
-
-        auto materialResult = ResolveForwardMaterial(impl, item, fallbackAlbedo, fallbackNormal,
-                                                     fallbackMetallicRoughness, fallbackEmissive);
-        if (materialResult.IsErr()) {
-            return Result<void>::Err(materialResult.GetError(),
-                                     std::string(materialResult.GetMessage()));
-        }
-        const auto* material = materialResult.Unwrap();
-
-        impl.frameDrawCommands.push_back(ForwardDrawCommand{
-            .vertexBuffer = meshGpu.vertexBuffer,
-            .indexBuffer = meshGpu.indexBuffer,
-            .firstIndex = item.firstIndex,
-            .indexCount = item.indexCount,
-            .vertexOffset = 0,
-            .model = item.worldFromLocal,
-            .materialBindGroup = material->bindGroup,
-        });
     }
 
     return Result<void>::Ok();
@@ -956,7 +1163,8 @@ auto EnsureSceneColor(auto& impl) -> Result<void> {
     desc.height = impl.fbHeight;
     desc.format = kSceneColorFormat;
     desc.dimension = rhi::TextureDimension::Texture2D;
-    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
+    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled |
+                 rhi::TextureUsage::TransferSrc;
     desc.debugName = "forward_scene_color";
 
     auto textureResult = impl.gpuRuntime->CreateTexture(desc);
@@ -1032,7 +1240,8 @@ auto EnsureViewportColor(auto& impl) -> Result<void> {
     desc.height = impl.fbHeight;
     desc.format = kViewportColorFormat;
     desc.dimension = rhi::TextureDimension::Texture2D;
-    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
+    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled |
+                 rhi::TextureUsage::TransferSrc;
     desc.debugName = "forward_viewport_color";
     auto textureResult = impl.gpuRuntime->CreateTexture(desc);
     if (textureResult.IsErr()) {
@@ -1089,6 +1298,32 @@ auto BindTonemapInput(auto& impl) -> Result<void> {
     if (bindResult.IsErr()) {
         return Result<void>::Err(bindResult.GetError(),
                                  "Tonemap input: " + std::string(bindResult.GetMessage()));
+    }
+    return Result<void>::Ok();
+}
+
+auto EnsureFrameTargetsAndTonemap(auto& impl) -> Result<void> {
+    auto sceneColorResult = EnsureSceneColor(impl);
+    if (sceneColorResult.IsErr()) {
+        return sceneColorResult;
+    }
+    auto sceneDepthResult = EnsureSceneDepth(impl);
+    if (sceneDepthResult.IsErr()) {
+        return sceneDepthResult;
+    }
+    if (impl.output == ForwardViewportOutput::ViewportTexture) {
+        auto viewportColorResult = EnsureViewportColor(impl);
+        if (viewportColorResult.IsErr()) {
+            return viewportColorResult;
+        }
+    }
+    auto tonemapResult = RecreateTonemapResources(impl);
+    if (tonemapResult.IsErr()) {
+        return tonemapResult;
+    }
+    auto tonemapInput = BindTonemapInput(impl);
+    if (tonemapInput.IsErr()) {
+        return tonemapInput;
     }
     return Result<void>::Ok();
 }
@@ -1409,10 +1644,13 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     pipelineDesc.colorAttachmentFormat = kSceneColorFormat;
     pipelineDesc.topology = rhi::PrimitiveTopology::TriangleList;
     pipelineDesc.vertexBuffers = std::span<const rhi::VertexBufferLayoutDesc>(&vbLayout, 1);
-    pipelineDesc.depthStencil.depthTestEnable = true;
-    pipelineDesc.depthStencil.depthWriteEnable = true;
-    pipelineDesc.depthStencil.depthCompareOp = rhi::CompareOp::Less;
-    pipelineDesc.depthStencil.depthAttachmentFormat = impl->sceneDepthFormat;
+    auto opaquePipelineState = MakeForwardDrawQueuePipelineState(
+        scene_renderer::RenderQueue::Opaque, impl->sceneDepthFormat);
+    if (opaquePipelineState.IsErr()) {
+        return fail(opaquePipelineState.GetError(), std::string(opaquePipelineState.GetMessage()));
+    }
+    pipelineDesc.depthStencil = opaquePipelineState.Unwrap().depthStencil;
+    pipelineDesc.colorBlend = opaquePipelineState.Unwrap().colorBlend;
     pipelineDesc.debugName = "scene_renderer_pipeline";
 
     auto pipelineResult = device.CreateGraphicsPipeline(pipelineDesc);
@@ -1420,6 +1658,24 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
         return fail(pipelineResult.GetError(), std::string(pipelineResult.GetMessage()));
     }
     impl->pipeline = pipelineResult.Unwrap();
+
+    rhi::GraphicsPipelineDesc transparentPipelineDesc = pipelineDesc;
+    auto transparentPipelineState = MakeForwardDrawQueuePipelineState(
+        scene_renderer::RenderQueue::Transparent, impl->sceneDepthFormat);
+    if (transparentPipelineState.IsErr()) {
+        return fail(transparentPipelineState.GetError(),
+                    std::string(transparentPipelineState.GetMessage()));
+    }
+    transparentPipelineDesc.depthStencil = transparentPipelineState.Unwrap().depthStencil;
+    transparentPipelineDesc.colorBlend = transparentPipelineState.Unwrap().colorBlend;
+    transparentPipelineDesc.debugName = "scene_renderer_transparent_pipeline";
+
+    auto transparentPipelineResult = device.CreateGraphicsPipeline(transparentPipelineDesc);
+    if (transparentPipelineResult.IsErr()) {
+        return fail(transparentPipelineResult.GetError(),
+                    std::string(transparentPipelineResult.GetMessage()));
+    }
+    impl->transparentPipeline = transparentPipelineResult.Unwrap();
 
     rhi::GraphicsPipelineDesc skyboxDesc;
     skyboxDesc.vertexShader = impl->skyboxVertShader;
@@ -1583,6 +1839,8 @@ void TraditionalGeometryBackend::DestroyImpl() noexcept {
 
     device->DestroyGraphicsPipeline(impl_->skyboxPipeline);
     impl_->skyboxPipeline.Reset();
+    device->DestroyGraphicsPipeline(impl_->transparentPipeline);
+    impl_->transparentPipeline.Reset();
     device->DestroyGraphicsPipeline(impl_->pipeline);
     impl_->pipeline.Reset();
     device->DestroyPipelineLayout(impl_->pipelineLayout);
@@ -1645,27 +1903,9 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
         impl_->fbHeight = impl_->requestedHeight;
     }
 
-    auto sceneColorResult = EnsureSceneColor(*impl_);
-    if (sceneColorResult.IsErr()) {
-        return sceneColorResult;
-    }
-    auto sceneDepthResult = EnsureSceneDepth(*impl_);
-    if (sceneDepthResult.IsErr()) {
-        return sceneDepthResult;
-    }
-    if (impl_->output == ForwardViewportOutput::ViewportTexture) {
-        auto viewportColorResult = EnsureViewportColor(*impl_);
-        if (viewportColorResult.IsErr()) {
-            return viewportColorResult;
-        }
-    }
-    auto tonemapResult = RecreateTonemapResources(*impl_);
-    if (tonemapResult.IsErr()) {
-        return tonemapResult;
-    }
-    auto tonemapInput = BindTonemapInput(*impl_);
-    if (tonemapInput.IsErr()) {
-        return tonemapInput;
+    auto targetResult = EnsureFrameTargetsAndTonemap(*impl_);
+    if (targetResult.IsErr()) {
+        return targetResult;
     }
 
     float aspectRatio = 0.0F;
@@ -1708,7 +1948,14 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     if (renderResult.IsErr()) {
         return Result<void>::Err(renderResult.GetError(), std::string(renderResult.GetMessage()));
     }
-    auto drawCommandResult = BuildForwardDrawCommandsFromRenderItems(*impl_);
+    auto viewDataResult = impl_->world->GetSingleton<scene_renderer::RenderViewData>();
+    if (viewDataResult.IsErr()) {
+        return Result<void>::Err(viewDataResult.GetError(),
+                                 "Forward traditional geometry backend missing RenderViewData");
+    }
+
+    auto drawCommandResult =
+        BuildForwardDrawCommandsFromRenderItems(*impl_, viewDataResult.Unwrap().get().viewMatrix);
     if (drawCommandResult.IsErr()) {
         return Result<void>::Err(
             drawCommandResult.GetError(),
@@ -1719,12 +1966,6 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     auto environmentResult = ResolveEnvironmentForFrame(*impl_);
     if (environmentResult.IsErr()) {
         return environmentResult;
-    }
-
-    auto viewDataResult = impl_->world->GetSingleton<scene_renderer::RenderViewData>();
-    if (viewDataResult.IsErr()) {
-        return Result<void>::Err(viewDataResult.GetError(),
-                                 "Forward traditional geometry backend missing RenderViewData");
     }
 
     auto lightingDataResult = impl_->world->GetSingleton<scene_renderer::RenderLightingData>();
@@ -1794,10 +2035,11 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             .frameSlot = frameSlot,
         });
     impl_->viewportColorResource = frame_graph::kInvalidResourceHandle;
+    const bool hasTransparentPass = !impl_->transparentDrawCommands.empty();
 
     auto scenePassResult = builder.BeginPass(
         "scene_color", frame_graph::PassType::Graphics,
-        [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, hasTransparentPass](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneColor = ctx.ResolveTexture(impl_->sceneColorResource,
                                                  frame_graph::FrameAccessIntent::Write);
             if (sceneColor.IsErr()) {
@@ -1822,14 +2064,19 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
             renderingInfo.colorAttachment.format = kSceneColorFormat;
             renderingInfo.colorAttachment.clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
-            auto sceneColorFinalState = ctx.ResolveAttachmentFinalState(impl_->sceneColorResource);
-            if (sceneColorFinalState.IsErr()) {
-                return Result<void>::Err(
-                    sceneColorFinalState.GetError(),
-                    "Forward traditional geometry backend SceneColor final state resolve failed: " +
-                        std::string(sceneColorFinalState.GetMessage()));
+            if (hasTransparentPass) {
+                renderingInfo.colorAttachment.finalState = rhi::ResourceState::ColorAttachment;
+            } else {
+                auto sceneColorFinalState =
+                    ctx.ResolveAttachmentFinalState(impl_->sceneColorResource);
+                if (sceneColorFinalState.IsErr()) {
+                    return Result<void>::Err(sceneColorFinalState.GetError(),
+                                             "Forward traditional geometry backend SceneColor "
+                                             "final state resolve failed: " +
+                                                 std::string(sceneColorFinalState.GetMessage()));
+                }
+                renderingInfo.colorAttachment.finalState = sceneColorFinalState.Unwrap();
             }
-            renderingInfo.colorAttachment.finalState = sceneColorFinalState.Unwrap();
             renderingInfo.renderWidth = renderWidth;
             renderingInfo.renderHeight = renderHeight;
             renderingInfo.hasDepth = true;
@@ -1839,14 +2086,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             renderingInfo.depthAttachment.clearDepth = 1.0F;
             renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
-            auto sceneDepthFinalState = ctx.ResolveAttachmentFinalState(impl_->sceneDepthResource);
-            if (sceneDepthFinalState.IsErr()) {
-                return Result<void>::Err(
-                    sceneDepthFinalState.GetError(),
-                    "Forward traditional geometry backend SceneDepth final state resolve failed: " +
-                        std::string(sceneDepthFinalState.GetMessage()));
-            }
-            renderingInfo.depthAttachment.finalState = sceneDepthFinalState.Unwrap();
+            renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
             renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
@@ -1905,31 +2145,15 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             if (pipelineSet.IsErr())
                 return failInPass(pipelineSet);
 
-            for (const auto& draw : impl_->frameDrawCommands) {
-                auto vbSet = ctx.commandList.SetVertexBuffer(draw.vertexBuffer);
-                if (vbSet.IsErr())
-                    return failInPass(vbSet);
+            auto opaqueDraw = DrawForwardCommands(ctx.commandList, impl_->pipelineLayout,
+                                                  impl_->opaqueDrawCommands);
+            if (opaqueDraw.IsErr())
+                return failInPass(opaqueDraw);
 
-                auto ibSet = ctx.commandList.SetIndexBuffer(draw.indexBuffer);
-                if (ibSet.IsErr())
-                    return failInPass(ibSet);
-
-                auto matBind =
-                    ctx.commandList.SetBindGroup(1, impl_->pipelineLayout, draw.materialBindGroup);
-                if (matBind.IsErr())
-                    return failInPass(matBind);
-
-                auto modelSpan = std::as_bytes(std::span{&draw.model, 1});
-                auto pcResult = ctx.commandList.PushConstants(
-                    impl_->pipelineLayout, rhi::ShaderStageMask::Vertex, 0, modelSpan);
-                if (pcResult.IsErr())
-                    return failInPass(pcResult);
-
-                auto drawResult = ctx.commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex,
-                                                              draw.vertexOffset);
-                if (drawResult.IsErr())
-                    return failInPass(drawResult);
-            }
+            auto alphaTestDraw = DrawForwardCommands(ctx.commandList, impl_->pipelineLayout,
+                                                     impl_->alphaTestDrawCommands);
+            if (alphaTestDraw.IsErr())
+                return failInPass(alphaTestDraw);
 
             return ctx.commandList.EndRendering();
         });
@@ -1945,6 +2169,126 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         impl_->sceneDepthResource, rhi::LoadOp::Clear, rhi::StoreOp::DontCare);
     if (sceneDepthAttachment.IsErr()) {
         return sceneDepthAttachment;
+    }
+
+    if (hasTransparentPass) {
+        auto transparentPassResult = builder.BeginPass(
+            "scene_transparent", frame_graph::PassType::Graphics,
+            [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+                auto sceneColor = ctx.ResolveTexture(impl_->sceneColorResource,
+                                                     frame_graph::FrameAccessIntent::Write);
+                if (sceneColor.IsErr()) {
+                    return Result<void>::Err(
+                        sceneColor.GetError(),
+                        "Forward traditional geometry backend transparent SceneColor resolve "
+                        "failed: " +
+                            std::string(sceneColor.GetMessage()));
+                }
+                auto sceneDepth = ctx.ResolveTexture(impl_->sceneDepthResource,
+                                                     frame_graph::FrameAccessIntent::Read);
+                if (sceneDepth.IsErr()) {
+                    return Result<void>::Err(
+                        sceneDepth.GetError(),
+                        "Forward traditional geometry backend transparent SceneDepth resolve "
+                        "failed: " +
+                            std::string(sceneDepth.GetMessage()));
+                }
+
+                const auto renderWidth = impl_->sceneColorWidth;
+                const auto renderHeight = impl_->sceneColorHeight;
+
+                rhi::RenderingInfo renderingInfo;
+                renderingInfo.colorAttachment.target.kind =
+                    rhi::RenderingAttachmentTargetKind::Texture;
+                renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
+                renderingInfo.colorAttachment.format = kSceneColorFormat;
+                renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Load;
+                renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
+                auto sceneColorFinalState =
+                    ctx.ResolveAttachmentFinalState(impl_->sceneColorResource);
+                if (sceneColorFinalState.IsErr()) {
+                    return Result<void>::Err(sceneColorFinalState.GetError(),
+                                             "Forward traditional geometry backend transparent "
+                                             "SceneColor final state resolve failed: " +
+                                                 std::string(sceneColorFinalState.GetMessage()));
+                }
+                renderingInfo.colorAttachment.finalState = sceneColorFinalState.Unwrap();
+                renderingInfo.renderWidth = renderWidth;
+                renderingInfo.renderHeight = renderHeight;
+                renderingInfo.hasDepth = true;
+                renderingInfo.depthAttachment.target.kind =
+                    rhi::RenderingAttachmentTargetKind::Texture;
+                renderingInfo.depthAttachment.target.texture = sceneDepth.Unwrap();
+                renderingInfo.depthAttachment.format = impl_->sceneDepthFormat;
+                renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Load;
+                renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
+                renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthRead;
+                renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
+
+                auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
+                if (renderBegin.IsErr())
+                    return renderBegin;
+
+                auto failInPass = [&ctx](Result<void> r) -> Result<void> {
+                    if (r.IsErr()) {
+                        (void)ctx.commandList.EndRendering();
+                    }
+                    return r;
+                };
+
+                rhi::Viewport viewport{
+                    0.0F, 0.0F, static_cast<float>(renderWidth), static_cast<float>(renderHeight),
+                    0.0F, 1.0F};
+                auto vpSet = ctx.commandList.SetViewport(viewport);
+                if (vpSet.IsErr())
+                    return failInPass(vpSet);
+
+                rhi::ScissorRect scissor{0, 0, renderWidth, renderHeight};
+                auto scSet = ctx.commandList.SetScissor(scissor);
+                if (scSet.IsErr())
+                    return failInPass(scSet);
+
+                if (!impl_->currentEnvironmentBindGroup.IsValid()) {
+                    return failInPass(Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Forward traditional geometry backend environment bind group was not "
+                        "resolved before transparent rendering"));
+                }
+
+                auto frameBind =
+                    ctx.commandList.SetBindGroup(0, impl_->pipelineLayout, impl_->frameBindGroup);
+                if (frameBind.IsErr())
+                    return failInPass(frameBind);
+
+                auto environmentBind = ctx.commandList.SetBindGroup(
+                    2, impl_->pipelineLayout, impl_->currentEnvironmentBindGroup);
+                if (environmentBind.IsErr())
+                    return failInPass(environmentBind);
+
+                auto pipelineSet = ctx.commandList.SetPipeline(impl_->transparentPipeline);
+                if (pipelineSet.IsErr())
+                    return failInPass(pipelineSet);
+
+                auto transparentDraw = DrawForwardCommands(ctx.commandList, impl_->pipelineLayout,
+                                                           impl_->transparentDrawCommands);
+                if (transparentDraw.IsErr())
+                    return failInPass(transparentDraw);
+
+                return ctx.commandList.EndRendering();
+            });
+        if (transparentPassResult.IsErr()) {
+            return transparentPassResult;
+        }
+        auto transparentColorAttachment = builder.SetColorAttachment(
+            impl_->sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store);
+        if (transparentColorAttachment.IsErr()) {
+            return transparentColorAttachment;
+        }
+        auto transparentDepthAttachment = builder.SetDepthReadAttachment(
+            impl_->sceneDepthResource, rhi::LoadOp::Load, rhi::StoreOp::DontCare);
+        if (transparentDepthAttachment.IsErr()) {
+            return transparentDepthAttachment;
+        }
     }
 
     postprocess::TonemapPassDesc tonemapDesc;
@@ -2046,6 +2390,10 @@ auto TraditionalGeometryBackend::GetFrameDiagnostics() const noexcept
 
 auto TraditionalGeometryBackend::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetViewportRenderSize: render path is not initialized");
+    }
     if (width == 0 || height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SetViewportRenderSize: width and height must be non-zero");
@@ -2053,6 +2401,14 @@ auto TraditionalGeometryBackend::SetViewportRenderSize(std::uint32_t width, std:
     impl_->hasRequestedSize = true;
     impl_->requestedWidth = width;
     impl_->requestedHeight = height;
+    impl_->fbWidth = width;
+    impl_->fbHeight = height;
+    auto targetResult = EnsureFrameTargetsAndTonemap(*impl_);
+    if (targetResult.IsErr()) {
+        return Result<void>::Err(targetResult.GetError(),
+                                 "SetViewportRenderSize: " +
+                                     std::string(targetResult.GetMessage()));
+    }
     return Result<void>::Ok();
 }
 

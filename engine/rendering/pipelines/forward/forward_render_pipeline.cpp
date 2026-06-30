@@ -54,7 +54,8 @@ auto ForwardRenderPipelineInstance::Create(ForwardRenderPipelineCreateDesc desc)
             validation.GetError(), std::string(validation.GetMessage()));
     }
 
-    auto backend = TraditionalGeometryBackend::Create(desc.runtime, desc.shaderLibrary, desc.options);
+    auto backend =
+        TraditionalGeometryBackend::Create(desc.runtime, desc.shaderLibrary, desc.options);
     if (backend.IsErr()) {
         return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Err(
             backend.GetError(), "Forward traditional geometry backend creation failed: " +
@@ -168,6 +169,10 @@ auto ForwardRenderPipelineInstance::SetViewportRenderSize(std::uint32_t width, s
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardRenderPipelineInstance is shut down");
+    }
+    if (frameState_.State() != ForwardPipelineFrameState::Ready) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetViewportRenderSize requires no active frame");
     }
     return backend_->SetViewportRenderSize(width, height);
 }

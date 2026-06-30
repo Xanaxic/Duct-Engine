@@ -59,9 +59,10 @@ struct MaterialUniformsForTest {
     duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
     duct::math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
     duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
+    duct::math::float4 alphaParams{0.5f, 0.0f, 0.0f, 0.0f};
 };
 
-static_assert(sizeof(MaterialUniformsForTest) == 48);
+static_assert(sizeof(MaterialUniformsForTest) == 64);
 static_assert(alignof(MaterialUniformsForTest) == 16);
 
 [[nodiscard]] auto CreateRuntime(MockDevice& device) -> duct::gpu_runtime::GpuRuntime {
@@ -131,9 +132,12 @@ static_assert(alignof(MaterialUniformsForTest) == 16);
                                            std::move(pixels));
 }
 
-void ExpectLastMaterialUniforms(MockDevice& device, const duct::math::float4& baseColorFactor,
-                                const duct::math::float3& emissiveFactor, float normalScale,
-                                float metallicFactor, float roughnessFactor) {
+void ExpectLastMaterialUniforms(
+    MockDevice& device, const duct::math::float4& baseColorFactor,
+    const duct::math::float3& emissiveFactor, float normalScale, float metallicFactor,
+    float roughnessFactor,
+    duct::resource::MaterialAlphaMode alphaMode = duct::resource::MaterialAlphaMode::Opaque,
+    float alphaCutoff = 0.5F) {
     const auto bindGroup = device.GetLastAllocatedBindGroup();
     ASSERT_TRUE(bindGroup.IsValid());
     const auto& writes = device.GetBindGroupWrites(bindGroup);
@@ -158,15 +162,18 @@ void ExpectLastMaterialUniforms(MockDevice& device, const duct::math::float4& ba
     EXPECT_EQ(uniforms.emissiveAndNormalScale.w, normalScale);
     EXPECT_EQ(uniforms.metallicRoughnessPadding.x, metallicFactor);
     EXPECT_EQ(uniforms.metallicRoughnessPadding.y, roughnessFactor);
+    EXPECT_EQ(uniforms.alphaParams.x, alphaCutoff);
+    EXPECT_EQ(uniforms.alphaParams.y, static_cast<float>(alphaMode));
 }
 
-void RegisterDefaultMaterial(duct::resource::ResourceRegistry& resources,
-                             duct::resource::AssetRegistry& assets, const std::string& path,
-                             const duct::core::AssetId& assetId) {
+void RegisterDefaultMaterial(
+    duct::resource::ResourceRegistry& resources, duct::resource::AssetRegistry& assets,
+    const std::string& path, const duct::core::AssetId& assetId,
+    duct::resource::MaterialAlphaMode alphaMode = duct::resource::MaterialAlphaMode::Opaque) {
     duct::resource::MaterialTextureSlots slots;
     duct::resource::MaterialResource material(duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F,
                                               0.5F, 1.0F, duct::math::float3{0.0F, 0.0F, 0.0F},
-                                              slots);
+                                              slots, alphaMode);
     auto materialRegResult =
         resources.RegisterLoaded<duct::resource::MaterialResource>(path, std::move(material));
     EXPECT_TRUE(materialRegResult.IsOk());
@@ -273,6 +280,77 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     EXPECT_EQ(metrics.hardGpuErrorCount, 0U);
     EXPECT_EQ(metrics.materialEntryCount, 1U);
     EXPECT_EQ(metrics.materialBindGroupCount, 1U);
+}
+
+TEST(SceneRenderer, MaterialAlphaModeMapsToRenderQueue) {
+    struct Case {
+        duct::resource::MaterialAlphaMode alphaMode;
+        duct::scene_renderer::RenderQueue expectedQueue;
+        const char* materialPath;
+        duct::core::AssetId materialAssetId;
+    };
+
+    const Case cases[] = {
+        {duct::resource::MaterialAlphaMode::Opaque, duct::scene_renderer::RenderQueue::Opaque,
+         "/materials/alpha_opaque", duct::core::AssetId{11, 0}},
+        {duct::resource::MaterialAlphaMode::Mask, duct::scene_renderer::RenderQueue::AlphaTest,
+         "/materials/alpha_mask", duct::core::AssetId{12, 0}},
+        {duct::resource::MaterialAlphaMode::Blend, duct::scene_renderer::RenderQueue::Transparent,
+         "/materials/alpha_blend", duct::core::AssetId{13, 0}},
+    };
+
+    for (const auto& testCase : cases) {
+        duct::ecs::World world;
+        duct::io::VFS vfs;
+        duct::resource::ResourceRegistry resources(vfs);
+        duct::resource::AssetRegistry assets;
+
+        const auto meshPath = std::string{"/meshes/alpha_queue"};
+        auto meshRegResult =
+            resources.RegisterLoaded<MeshResource>(meshPath, MakeSingleSubmeshMesh());
+        ASSERT_TRUE(meshRegResult.IsOk());
+        const auto meshAssetId = duct::core::AssetId{10, 0};
+        auto meshAssetResult = assets.RegisterAsset(meshAssetId, meshPath,
+                                                    ResourceTraits<MeshResource>::GetTypeHash());
+        ASSERT_TRUE(meshAssetResult.IsOk());
+        RegisterDefaultMaterial(resources, assets, testCase.materialPath, testCase.materialAssetId,
+                                testCase.alphaMode);
+
+        auto entity = world.CreateEntity();
+        ASSERT_TRUE(!entity.IsNull());
+
+        auto tResult = world.AddComponent<duct::scene::Transform>(entity);
+        ASSERT_TRUE(tResult.IsOk());
+        tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
+
+        ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+        EXPECT_TRUE(AddTransformDirty(world, entity));
+
+        auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
+        ASSERT_TRUE(mrResult.IsOk());
+        auto& mr = mrResult.Unwrap().get();
+        mr.visible = true;
+        mr.meshRef.assetId = meshAssetId;
+        mr.materialRef.assetId = testCase.materialAssetId;
+
+        duct::scene::ComputeWorldTransforms cwt(world);
+        cwt.OnUpdate();
+
+        (void)world.SetSingleton<duct::scene_renderer::RenderViewData>(
+            duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
+
+        MockDevice device;
+        auto runtime = CreateRuntime(device);
+        auto residency = CreateResidency(device, runtime);
+
+        duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
+        auto result = renderer.OnUpdate();
+        ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+        const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
+        ASSERT_EQ(renderItems.size(), 1U);
+        EXPECT_EQ(renderItems[0].queue, testCase.expectedQueue);
+    }
 }
 
 // ===========================================================================

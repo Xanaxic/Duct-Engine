@@ -11,6 +11,7 @@ cbuffer MaterialUniforms : register(b0, space1) {
     float4 baseColorFactor;
     float4 emissiveAndNormalScale;
     float4 metallicRoughnessPadding;
+    float4 alphaParams;
 };
 
 Texture2D albedoTexture : register(t1, space1);
@@ -39,6 +40,7 @@ static const float kPi = 3.14159265359;
 static const float kEpsilon = 0.0001;
 static const float kVectorEpsilon = 0.000001;
 static const float kMinRoughness = 0.045;
+static const float kAlphaModeMask = 1.0;
 
 float DistributionGGX(float3 normal, float3 halfVector, float roughness) {
     const float a = roughness * roughness;
@@ -77,6 +79,9 @@ float4 main(float3 worldPosition : TEXCOORD0, float3 worldNormal : TEXCOORD1,
     const float4 albedoSample = albedoTexture.Sample(albedoSampler, uv);
     const float3 albedo = albedoSample.rgb * baseColorFactor.rgb;
     const float alpha = albedoSample.a * baseColorFactor.a;
+    if (abs(alphaParams.y - kAlphaModeMask) < 0.5) {
+        clip(alpha - alphaParams.x);
+    }
 
     float3 normalSample = normalTexture.Sample(normalSampler, uv).xyz * 2.0 - 1.0;
     normalSample.xy *= emissiveAndNormalScale.w;

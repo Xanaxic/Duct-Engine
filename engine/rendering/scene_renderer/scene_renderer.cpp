@@ -27,6 +27,20 @@ namespace duct::scene_renderer {
 
 static constexpr duct::log::Category kLogCategory{"SceneRenderer"};
 
+[[nodiscard]] auto RenderQueueFromAlphaMode(duct::resource::MaterialAlphaMode alphaMode)
+    -> duct::Result<RenderQueue> {
+    switch (alphaMode) {
+    case duct::resource::MaterialAlphaMode::Opaque:
+        return duct::Result<RenderQueue>::Ok(RenderQueue::Opaque);
+    case duct::resource::MaterialAlphaMode::Mask:
+        return duct::Result<RenderQueue>::Ok(RenderQueue::AlphaTest);
+    case duct::resource::MaterialAlphaMode::Blend:
+        return duct::Result<RenderQueue>::Ok(RenderQueue::Transparent);
+    }
+    return duct::Result<RenderQueue>::Err(duct::ErrorCode::InvalidData,
+                                          "SceneRenderer material alphaMode is unsupported");
+}
+
 SceneRenderer::SceneRenderer(duct::ecs::World& world,
                              duct::resource::ResourceRegistry& resourceRegistry,
                              const duct::resource::AssetRegistry& assetRegistry,
@@ -381,6 +395,16 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             // ── Generate scene extraction render items ──────────
 
             const auto modelMatrix = ltw.matrix;
+            auto renderQueueResult = RenderQueueFromAlphaMode(material->GetAlphaMode());
+            if (renderQueueResult.IsErr()) {
+                ++metrics_.hardResourceErrorCount;
+                gpuError = duct::Result<void>::Err(renderQueueResult.GetError(),
+                                                   std::string(renderQueueResult.GetMessage()));
+                addVisibility(VisibilityClassification::SkippedInvalidResource,
+                              VisibilityReason::InvalidResource);
+                return;
+            }
+            const auto renderQueue = renderQueueResult.Unwrap();
             std::uint32_t submeshIndex = 0;
             bool emittedVisibility = false;
 
@@ -397,7 +421,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
                 RenderItem item;
                 item.kind = RenderItemKind::StaticMesh;
-                item.queue = RenderQueue::Opaque;
+                item.queue = renderQueue;
                 item.visibility = VisibilityClassification::Visible;
                 item.sourceSceneEntity = sourceSceneEntity;
                 item.sourceRuntimeEntity = entity;

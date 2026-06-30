@@ -199,6 +199,8 @@ struct MaterialResidencyRecord {
     float normalScale = 1.0f;
     float metallicFactor = 0.0f;
     float roughnessFactor = 0.5f;
+    resource::MaterialAlphaMode alphaMode = resource::MaterialAlphaMode::Opaque;
+    float alphaCutoff = 0.5f;
     std::size_t residentByteSize = 0;
 };
 

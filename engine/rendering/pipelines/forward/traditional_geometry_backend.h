@@ -1,17 +1,22 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
+#include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_types.h"
+#include "engine/rendering/scene_renderer/render_item.h"
 #include "engine/scene/components/camera_view.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <vector>
 
 namespace duct::camera {
 class CameraSystem;
@@ -101,6 +106,20 @@ struct ForwardPipelineCreateOptions {
     ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
     ForwardEnvironmentPolicy environmentPolicy = ForwardEnvironmentPolicy::RequireActiveEnvironment;
 };
+
+struct ForwardDrawQueuePipelineState {
+    rhi::DepthStencilState depthStencil{};
+    rhi::ColorBlendState colorBlend{};
+};
+
+[[nodiscard]] auto MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue queue,
+                                                     rhi::Format depthFormat)
+    -> Result<ForwardDrawQueuePipelineState>;
+
+[[nodiscard]] auto
+SortForwardTransparentRenderItems(std::span<const scene_renderer::RenderItem> items,
+                                  const math::float4x4& viewMatrix)
+    -> Result<std::vector<std::size_t>>;
 
 // Internal bridge for the current traditional forward geometry submission path.
 // ForwardRenderPipeline consumes RenderItemBatch publicly. Shader bytecode and bind layout are

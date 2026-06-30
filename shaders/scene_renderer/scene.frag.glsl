@@ -13,6 +13,7 @@ layout(set = 1, binding = 0) uniform MaterialUniforms {
     vec4 baseColorFactor;
     vec4 emissiveAndNormalScale;
     vec4 metallicRoughnessPadding;
+    vec4 alphaParams;
 } material;
 
 layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
@@ -41,6 +42,7 @@ const float kPi = 3.14159265359;
 const float kEpsilon = 0.0001;
 const float kVectorEpsilon = 0.000001;
 const float kMinRoughness = 0.045;
+const float kAlphaModeMask = 1.0;
 
 float DistributionGGX(vec3 normal, vec3 halfVector, float roughness) {
     float a = roughness * roughness;
@@ -78,6 +80,10 @@ void main() {
     vec4 albedoSample = texture(albedoTexture, vUV);
     vec3 albedo = albedoSample.rgb * material.baseColorFactor.rgb;
     float alpha = albedoSample.a * material.baseColorFactor.a;
+    if (abs(material.alphaParams.y - kAlphaModeMask) < 0.5 &&
+        alpha < material.alphaParams.x) {
+        discard;
+    }
 
     vec3 normalSample = texture(normalTexture, vUV).xyz * 2.0 - 1.0;
     normalSample.xy *= material.emissiveAndNormalScale.w;

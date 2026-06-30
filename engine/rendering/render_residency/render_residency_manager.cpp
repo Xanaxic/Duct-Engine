@@ -25,13 +25,14 @@ namespace duct::render_residency {
 
 namespace {
 
-constexpr std::size_t kMaterialUniformBytes = 48;
+constexpr std::size_t kMaterialUniformBytes = 64;
 constexpr std::size_t kRgba16fBytesPerTexel = 8;
 
 struct MaterialUniforms {
     math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
     math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
     math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
+    math::float4 alphaParams{0.5f, 0.0f, 0.0f, 0.0f};
 };
 
 struct alignas(16) EnvironmentUniforms {
@@ -631,6 +632,8 @@ auto RenderResidencyManager::CreateMaterialRecord(
     record.normalScale = material.GetNormalScale();
     record.metallicFactor = material.GetMetallicFactor();
     record.roughnessFactor = material.GetRoughnessFactor();
+    record.alphaMode = material.GetAlphaMode();
+    record.alphaCutoff = material.GetAlphaCutoff();
     record.residentByteSize = kMaterialUniformBytes;
 
     const MaterialUniforms uniforms{
@@ -639,6 +642,8 @@ auto RenderResidencyManager::CreateMaterialRecord(
                                    material.GetEmissiveFactor().z, material.GetNormalScale()},
         .metallicRoughnessPadding = {material.GetMetallicFactor(), material.GetRoughnessFactor(),
                                      0.0f, 0.0f},
+        .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()),
+                        0.0f, 0.0f},
     };
 
     rhi::BufferDesc uboDesc{};

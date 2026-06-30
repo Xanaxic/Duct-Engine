@@ -50,18 +50,10 @@ MakeVmaAllocationCreateInfo(const VulkanGpuAllocationCreateInfo& createInfo) noe
     -> VmaAllocationCreateInfo {
     const auto policy = BuildVulkanGpuAllocationPolicy(createInfo.domain);
     VmaAllocationCreateInfo allocInfo{};
-    allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+    allocInfo.usage = VMA_MEMORY_USAGE_UNKNOWN;
     allocInfo.requiredFlags = policy.requiredFlags;
     allocInfo.preferredFlags = policy.preferredFlags;
     allocInfo.memoryTypeBits = createInfo.memoryTypeBits;
-    if (createInfo.domain == VulkanGpuAllocationDomain::DeviceLocal ||
-        createInfo.domain == VulkanGpuAllocationDomain::TransientFrame ||
-        createInfo.domain == VulkanGpuAllocationDomain::BackendPrivate) {
-        allocInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    } else if (createInfo.domain == VulkanGpuAllocationDomain::Upload ||
-               createInfo.domain == VulkanGpuAllocationDomain::Readback) {
-        allocInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-    }
     if (createInfo.domain == VulkanGpuAllocationDomain::Upload) {
         allocInfo.flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
     } else if (policy.mappable) {

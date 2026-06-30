@@ -1,0 +1,656 @@
+// Integration test: Forward transparency product path.
+//
+// Builds a small deterministic ECS scene and renders it through:
+// RenderRuntimeInstance -> ForwardRenderPipeline -> FrameGraph -> RHI.
+// The test reads back the product ViewportTexture output and verifies sorted
+// alpha blending plus read-only depth behavior. It is not a command-list-only
+// smoke test and does not inspect screenshots manually.
+
+#include "engine/core/error/error_code.h"
+#include "engine/core/error/result.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/io/vfs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/math/mat4.h"
+#include "engine/core/math/quat.h"
+#include "engine/core/math/vec3.h"
+#include "engine/core/math/vec4.h"
+#include "engine/ecs/world.h"
+#include "engine/jobs/job_system.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_runtime/render_runtime_instance.h"
+#include "engine/rendering/rhi/rhi_config.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/scene_renderer/render_camera.h"
+#include "engine/rendering/shader_system/shader_library.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/material_resource.h"
+#include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/light.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/transform.h"
+#include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/shared/rendering/gpu_test_helpers.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#ifndef DUCT_SHADER_DIR
+#define DUCT_SHADER_DIR ""
+#endif
+
+namespace {
+
+using duct::ErrorCode;
+using duct::core::AssetId;
+using duct::math::float3;
+using duct::math::float4;
+using duct::math::float4x4;
+using duct::resource::MaterialAlphaMode;
+using duct::resource::MaterialResource;
+using duct::resource::MeshResource;
+using duct::resource::StaticMeshVertex;
+
+constexpr std::uint32_t kCaptureWidth = 128;
+constexpr std::uint32_t kCaptureHeight = 128;
+constexpr std::size_t kBytesPerPixel = 4;
+constexpr duct::render::OwnerThreadToken kRenderOwner{11};
+
+struct LogScope {
+    ~LogScope() {
+        if (active) {
+            (void)duct::log::Shutdown();
+        }
+    }
+
+    bool active = false;
+};
+
+struct Rgba8 {
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+    std::uint8_t a = 0;
+};
+
+struct ViewportReadback {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::vector<std::byte> pixels;
+};
+
+struct ForwardTransparencyRuntimeFrame {
+    std::unique_ptr<duct::render::RenderFrameLifecycle> lifecycle;
+    duct::render::FrameToken token;
+    duct::render::RenderFrameSerial serial;
+    duct::render::RenderFrameSnapshot snapshot;
+    duct::render::FrameContext frameContext;
+};
+
+[[nodiscard]] auto MakeViewportOutputSet() -> duct::render::RenderOutputSetDesc {
+    duct::render::RenderOutputSetDesc outputSet;
+    outputSet.outputs.push_back(duct::render::RenderOutputDesc{
+        .outputId = duct::render::RenderOutputId{"forward_transparency.viewport"},
+        .kind = duct::render::RenderOutputKind::ViewportTexture,
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .extent = duct::render::RenderExtent2D{.width = kCaptureWidth, .height = kCaptureHeight},
+        .extentPolicy = duct::render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+    });
+    return outputSet;
+}
+
+[[nodiscard]] auto BeginRuntimeFrame() -> duct::Result<ForwardTransparencyRuntimeFrame> {
+    auto lifecycleResult =
+        duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+            .framesInFlight =
+                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+            .ownerToken = kRenderOwner,
+        });
+    if (lifecycleResult.IsErr()) {
+        return duct::Result<ForwardTransparencyRuntimeFrame>::Err(
+            lifecycleResult.GetError(),
+            "RenderFrameLifecycle::Create: " + std::string(lifecycleResult.GetMessage()));
+    }
+
+    auto lifecycle =
+        std::make_unique<duct::render::RenderFrameLifecycle>(std::move(lifecycleResult).Unwrap());
+    auto outputSet = MakeViewportOutputSet();
+    auto tokenResult = lifecycle->BeginFrame(duct::render::RenderFrameBeginDesc{
+        .kind = duct::render::RenderFrameKind::Scene,
+        .ownerToken = kRenderOwner,
+        .outputSet = outputSet,
+    });
+    if (tokenResult.IsErr()) {
+        return duct::Result<ForwardTransparencyRuntimeFrame>::Err(
+            tokenResult.GetError(),
+            "RenderFrameLifecycle::BeginFrame: " + std::string(tokenResult.GetMessage()));
+    }
+    auto token = std::move(tokenResult).Unwrap();
+    auto serialResult = token.GetFrameSerial();
+    if (serialResult.IsErr()) {
+        return duct::Result<ForwardTransparencyRuntimeFrame>::Err(
+            serialResult.GetError(),
+            "FrameToken::GetFrameSerial: " + std::string(serialResult.GetMessage()));
+    }
+    auto snapshotResult = duct::render::CreateRenderFrameSnapshot(
+        duct::render::RenderFrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
+    if (snapshotResult.IsErr()) {
+        return duct::Result<ForwardTransparencyRuntimeFrame>::Err(
+            snapshotResult.GetError(),
+            "CreateRenderFrameSnapshot: " + std::string(snapshotResult.GetMessage()));
+    }
+
+    return duct::Result<ForwardTransparencyRuntimeFrame>::Ok(ForwardTransparencyRuntimeFrame{
+        .lifecycle = std::move(lifecycle),
+        .token = std::move(token),
+        .serial = serialResult.Unwrap(),
+        .snapshot = std::move(snapshotResult).Unwrap(),
+        .frameContext = {},
+    });
+}
+
+[[nodiscard]] auto MakeQuadMesh(float left, float right, float bottom, float top) -> MeshResource {
+    std::vector<StaticMeshVertex> vertices = {
+        {{left, bottom, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        {{right, bottom, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        {{right, top, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        {{left, top, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+    };
+    std::vector<std::uint32_t> indices = {0, 1, 2, 0, 2, 3};
+    std::vector<MeshResource::SubMesh> subMeshes = {{0, 6, 0}};
+    return MeshResource(std::move(vertices), std::move(indices), std::move(subMeshes));
+}
+
+void RegisterMesh(duct::resource::ResourceRegistry& resources,
+                  duct::resource::AssetRegistry& assets, AssetId assetId, const char* path,
+                  MeshResource mesh) {
+    auto resourceResult = resources.RegisterLoaded<MeshResource>(path, std::move(mesh));
+    ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetMessage();
+    auto assetResult = assets.RegisterAsset(
+        assetId, path, duct::resource::ResourceTraits<MeshResource>::GetTypeHash());
+    ASSERT_TRUE(assetResult.IsOk()) << assetResult.GetMessage();
+}
+
+void RegisterMaterial(duct::resource::ResourceRegistry& resources,
+                      duct::resource::AssetRegistry& assets, AssetId assetId, const char* path,
+                      float4 baseColor, MaterialAlphaMode alphaMode) {
+    MaterialResource material(baseColor, 0.0f, 1.0f, 1.0f, float3{0.0f, 0.0f, 0.0f},
+                              duct::resource::MaterialTextureSlots{}, alphaMode, 0.5f, false);
+    auto resourceResult = resources.RegisterLoaded<MaterialResource>(path, std::move(material));
+    ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetMessage();
+    auto assetResult = assets.RegisterAsset(
+        assetId, path, duct::resource::ResourceTraits<MaterialResource>::GetTypeHash());
+    ASSERT_TRUE(assetResult.IsOk()) << assetResult.GetMessage();
+}
+
+void AddRenderable(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world,
+                   AssetId meshAssetId, AssetId materialAssetId, float z) {
+    auto entityResult = sceneWorld.CreateEntity();
+    ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetMessage();
+    const auto entity = entityResult.Unwrap();
+
+    duct::scene::Transform transform;
+    transform.position = float3{0.0f, 0.0f, z};
+    auto transformResult = sceneWorld.SetTransform(entity, transform);
+    ASSERT_TRUE(transformResult.IsOk()) << transformResult.GetMessage();
+
+    auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    meshRenderer.meshRef.assetId = meshAssetId;
+    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.visible = true;
+}
+
+void AddAmbientOnlyLight(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world) {
+    auto entityResult = sceneWorld.CreateEntity();
+    ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetMessage();
+    auto& light =
+        world.AddComponent<duct::scene::DirectionalLight>(entityResult.Unwrap()).Unwrap().get();
+    light.directionTowardLight = float3{0.0f, 0.0f, 1.0f};
+    light.color = float3{1.0f, 1.0f, 1.0f};
+    light.intensity = 0.0f;
+    light.ambientStrength = 1.0f;
+}
+
+[[nodiscard]] auto MakeExternalCameraView() -> duct::Result<duct::scene::SceneCameraView> {
+    auto view = float4x4::TryLookAt(float3{0.0f, 0.0f, 5.0f}, float3{0.0f, 0.0f, 0.0f},
+                                    float3{0.0f, 1.0f, 0.0f});
+    if (view.IsErr()) {
+        return duct::Result<duct::scene::SceneCameraView>::Err(view.GetError(),
+                                                               std::string(view.GetMessage()));
+    }
+
+    duct::scene::SceneCameraView camera;
+    camera.hasActiveCamera = true;
+    camera.viewMatrix = view.Unwrap();
+    camera.projectionMatrix = float4x4::Ortho(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 20.0f);
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    camera.cameraPosition = float3{0.0f, 0.0f, 5.0f};
+    return duct::Result<duct::scene::SceneCameraView>::Ok(camera);
+}
+
+auto FindPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_view name)
+    -> const duct::frame_graph::FrameGraphPassRecord* {
+    for (const auto& pass : plan.passes) {
+        if (pass.name == name) {
+            return &pass;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto
+ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan)
+    -> duct::Result<void> {
+    const auto* sceneColor = FindPass(plan, "scene_color");
+    if (sceneColor == nullptr) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Forward transparency plan missing scene_color pass");
+    }
+    const auto* transparent = FindPass(plan, "scene_transparent");
+    if (transparent == nullptr) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Forward transparency plan missing scene_transparent pass");
+    }
+    const auto* tonemap = FindPass(plan, "tonemap");
+    if (tonemap == nullptr) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Forward transparency plan missing tonemap pass");
+    }
+
+    const auto sceneColorDepth = duct::frame_graph::GetDepthAttachments(*sceneColor);
+    if (sceneColorDepth.empty() ||
+        sceneColorDepth[0].kind != duct::frame_graph::FrameGraphUseKind::DepthAttachment ||
+        sceneColorDepth[0].state != duct::frame_graph::FrameResourceState::DepthWrite) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "scene_color must own the depth-writing opaque/alpha-test attachment");
+    }
+
+    const auto transparentDepth = duct::frame_graph::GetDepthAttachments(*transparent);
+    if (transparentDepth.empty() ||
+        transparentDepth[0].kind != duct::frame_graph::FrameGraphUseKind::DepthReadAttachment ||
+        transparentDepth[0].state != duct::frame_graph::FrameResourceState::DepthRead ||
+        transparentDepth[0].intent != duct::frame_graph::FrameAccessIntent::Read) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "scene_transparent must bind scene depth as read-only DepthReadAttachment");
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto ReadViewportColor(duct::rhi::RHIDevice& device,
+                                     duct::render_runtime::RenderRuntimeInstance& runtime)
+    -> duct::Result<ViewportReadback> {
+    const auto viewport = runtime.GetViewportColor();
+    const auto width = runtime.GetViewportColorWidth();
+    const auto height = runtime.GetViewportColorHeight();
+    if (!viewport.IsValid() || width == 0 || height == 0) {
+        return duct::Result<ViewportReadback>::Err(ErrorCode::InvalidData,
+                                                   "ViewportColor output is invalid");
+    }
+    if (runtime.GetViewportColorFormat() != duct::rhi::Format::R8G8B8A8_UNorm) {
+        return duct::Result<ViewportReadback>::Err(ErrorCode::InvalidData,
+                                                   "ViewportColor format is not RGBA8");
+    }
+
+    duct::rhi::BufferDesc readbackDesc;
+    readbackDesc.size = static_cast<std::uint64_t>(width) * height * kBytesPerPixel;
+    readbackDesc.usage = duct::rhi::BufferUsage::TransferDst;
+    readbackDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
+    readbackDesc.debugName = "forward_transparency_viewport_readback";
+    auto readbackBufferResult = device.CreateBuffer(readbackDesc);
+    if (readbackBufferResult.IsErr()) {
+        return duct::Result<ViewportReadback>::Err(
+            readbackBufferResult.GetError(),
+            "CreateBuffer(readback): " + std::string(readbackBufferResult.GetMessage()));
+    }
+    const auto readbackBuffer = readbackBufferResult.Unwrap();
+
+    auto fail = [&](ErrorCode code, std::string message) -> duct::Result<ViewportReadback> {
+        device.DestroyBuffer(readbackBuffer);
+        return duct::Result<ViewportReadback>::Err(code, std::move(message));
+    };
+
+    duct::rhi::BufferTextureCopyRegion region;
+    region.width = width;
+    region.height = height;
+    region.depth = 1;
+    auto copy = device.CopyTextureToBuffer(viewport, readbackBuffer, region);
+    if (copy.IsErr()) {
+        return fail(copy.GetError(),
+                    "CopyTextureToBuffer(ViewportColor): " + std::string(copy.GetMessage()));
+    }
+
+    ViewportReadback image;
+    image.width = width;
+    image.height = height;
+    image.pixels.assign(static_cast<std::size_t>(readbackDesc.size), std::byte{0});
+    auto read = device.ReadBuffer(readbackBuffer, 0, std::span<std::byte>(image.pixels));
+    if (read.IsErr()) {
+        return fail(read.GetError(),
+                    "ReadBuffer(ViewportColor): " + std::string(read.GetMessage()));
+    }
+    device.DestroyBuffer(readbackBuffer);
+    return duct::Result<ViewportReadback>::Ok(std::move(image));
+}
+
+[[nodiscard]] auto RenderAndReadViewport(duct::platform::Platform& platform,
+                                         duct::rhi::RHIDevice& device,
+                                         duct::render_runtime::RenderRuntimeInstance& runtime,
+                                         const duct::scene::SceneCameraView& cameraView)
+    -> duct::Result<ViewportReadback> {
+    (void)platform.PollEvents();
+
+    auto beginRhi = device.BeginFrame();
+    if (beginRhi.IsErr()) {
+        return duct::Result<ViewportReadback>::Err(
+            beginRhi.GetError(), "RHIDevice::BeginFrame: " + std::string(beginRhi.GetMessage()));
+    }
+
+    auto abortFrame = [&device](ErrorCode code,
+                                std::string message) -> duct::Result<ViewportReadback> {
+        device.AbortFrame();
+        return duct::Result<ViewportReadback>::Err(code, std::move(message));
+    };
+
+    auto frameResource = device.GetFrameResourceContext();
+    if (frameResource.IsErr()) {
+        return abortFrame(frameResource.GetError(),
+                          "GetFrameResourceContext: " + std::string(frameResource.GetMessage()));
+    }
+    auto commandListResult = device.BeginCommandList();
+    if (commandListResult.IsErr()) {
+        return abortFrame(commandListResult.GetError(),
+                          "BeginCommandList: " + std::string(commandListResult.GetMessage()));
+    }
+    auto* commandList = commandListResult.Unwrap();
+    auto commandBegin = commandList->Begin();
+    if (commandBegin.IsErr()) {
+        return abortFrame(commandBegin.GetError(),
+                          "RHICommandList::Begin: " + std::string(commandBegin.GetMessage()));
+    }
+
+    auto frameResult = BeginRuntimeFrame();
+    if (frameResult.IsErr()) {
+        return abortFrame(frameResult.GetError(), std::string(frameResult.GetMessage()));
+    }
+    auto frame = std::move(frameResult).Unwrap();
+
+    auto cameraSet = runtime.SetExternalCameraView(cameraView);
+    if (cameraSet.IsErr()) {
+        return abortFrame(cameraSet.GetError(),
+                          "SetExternalCameraView: " + std::string(cameraSet.GetMessage()));
+    }
+    auto runtimeBegin = runtime.BeginFrame(frame.snapshot, frame.token);
+    if (runtimeBegin.IsErr()) {
+        return abortFrame(runtimeBegin.GetError(), "RenderRuntimeInstance::BeginFrame: " +
+                                                       std::string(runtimeBegin.GetMessage()));
+    }
+    auto extract = runtime.Extract(frame.snapshot, frame.frameContext);
+    if (extract.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(extract.GetError(),
+                          "RenderRuntimeInstance::Extract: " + std::string(extract.GetMessage()));
+    }
+
+    auto acquire = frame.lifecycle->AcquireOutputs(frame.token);
+    if (acquire.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(acquire.GetError(), "RenderFrameLifecycle::AcquireOutputs: " +
+                                                  std::string(acquire.GetMessage()));
+    }
+    auto graphBegin = frame.lifecycle->BeginGraphBuild(frame.token);
+    if (graphBegin.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(graphBegin.GetError(), "RenderFrameLifecycle::BeginGraphBuild: " +
+                                                     std::string(graphBegin.GetMessage()));
+    }
+
+    duct::frame_graph::FrameGraph graph;
+    duct::render_runtime::RenderRuntimeFrameGraphContext graphContext{
+        .frameGraph = graph,
+        .frameResource = frameResource.Unwrap(),
+    };
+    auto buildGraph = runtime.BuildFrameGraph(frame.snapshot, frame.frameContext, graphContext);
+    if (buildGraph.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(buildGraph.GetError(), "RenderRuntimeInstance::BuildFrameGraph: " +
+                                                     std::string(buildGraph.GetMessage()));
+    }
+    auto compile = graph.Compile();
+    if (compile.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(compile.GetError(),
+                          "FrameGraph::Compile: " + std::string(compile.GetMessage()));
+    }
+    auto plan = graph.GetCompilePlan();
+    if (plan.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(plan.GetError(),
+                          "FrameGraph::GetCompilePlan: " + std::string(plan.GetMessage()));
+    }
+    auto planValidation = ValidateTransparencyCompilePlan(plan.Unwrap().get());
+    if (planValidation.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(planValidation.GetError(), std::string(planValidation.GetMessage()));
+    }
+
+    auto execute = graph.Execute(device, *commandList);
+    if (execute.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(execute.GetError(),
+                          "FrameGraph::Execute: " + std::string(execute.GetMessage()));
+    }
+    auto commandEnd = commandList->End();
+    if (commandEnd.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(commandEnd.GetError(),
+                          "RHICommandList::End: " + std::string(commandEnd.GetMessage()));
+    }
+
+    auto lifecycleSubmit = frame.lifecycle->Submit(frame.token);
+    if (lifecycleSubmit.IsErr()) {
+        (void)runtime.EndFrame(frame.serial, false);
+        return abortFrame(lifecycleSubmit.GetError(),
+                          "RenderFrameLifecycle::Submit: " +
+                              std::string(lifecycleSubmit.GetMessage()));
+    }
+    auto runtimeEnd = runtime.EndFrame(frame.serial, true);
+    if (runtimeEnd.IsErr()) {
+        return abortFrame(runtimeEnd.GetError(), "RenderRuntimeInstance::EndFrame: " +
+                                                     std::string(runtimeEnd.GetMessage()));
+    }
+
+    auto submit = device.SubmitAndPresent(*commandList);
+    if (submit.IsErr()) {
+        return duct::Result<ViewportReadback>::Err(
+            submit.GetError(), "RHIDevice::SubmitAndPresent: " + std::string(submit.GetMessage()));
+    }
+    auto present = frame.lifecycle->Present();
+    if (present.IsErr()) {
+        return duct::Result<ViewportReadback>::Err(present.GetError(),
+                                                   "RenderFrameLifecycle::Present: " +
+                                                       std::string(present.GetMessage()));
+    }
+    auto retire = frame.lifecycle->RetireFrame(frame.serial);
+    if (retire.IsErr()) {
+        return duct::Result<ViewportReadback>::Err(retire.GetError(),
+                                                   "RenderFrameLifecycle::RetireFrame: " +
+                                                       std::string(retire.GetMessage()));
+    }
+
+    device.WaitIdle();
+    auto gpuRetired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
+    if (gpuRetired.IsErr()) {
+        return duct::Result<ViewportReadback>::Err(gpuRetired.GetError(),
+                                                   "RenderFrameLifecycle::MarkGpuFenceRetired: " +
+                                                       std::string(gpuRetired.GetMessage()));
+    }
+    return ReadViewportColor(device, runtime);
+}
+
+[[nodiscard]] auto ReadPixel(const ViewportReadback& image, std::uint32_t x, std::uint32_t y)
+    -> Rgba8 {
+    const std::size_t offset = (static_cast<std::size_t>(y) * image.width + x) * kBytesPerPixel;
+    return Rgba8{
+        .r = std::to_integer<std::uint8_t>(image.pixels[offset + 0]),
+        .g = std::to_integer<std::uint8_t>(image.pixels[offset + 1]),
+        .b = std::to_integer<std::uint8_t>(image.pixels[offset + 2]),
+        .a = std::to_integer<std::uint8_t>(image.pixels[offset + 3]),
+    };
+}
+
+} // namespace
+
+TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
+    duct::tests::rendering::InstallGpuTestCrashHandler();
+    auto logResult = duct::log::Init();
+    ASSERT_TRUE(logResult.IsOk()) << logResult.GetMessage();
+    LogScope logScope{.active = true};
+
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
+        duct::tests::rendering::GpuWindowTestContextDesc{
+            .appName = "Duct Test - Forward Transparency",
+            .probeAppName = "Duct Test - Forward Transparency Probe",
+            .windowTitle = "Forward Transparency Test",
+            .width = 320,
+            .height = 240,
+            .resizable = false,
+            .enableValidation = true,
+            .maxFramesInFlight = 2,
+        });
+    if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        GTEST_SKIP() << setup.step << ": " << setup.message;
+    }
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready)
+        << setup.step << ": " << setup.message;
+
+    auto& platform = *setup.context.platform;
+    auto& window = *setup.context.window;
+    auto& device = *setup.context.device;
+    auto& gpuRuntime = *setup.context.gpuRuntime;
+
+    duct::io::VFS vfs;
+    duct::resource::AssetRegistry assetRegistry;
+    duct::resource::ResourceRegistry resourceRegistry(vfs);
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::ComputeWorldTransforms computeWorldTransforms(world);
+    duct::jobs::JobSystem jobSystem;
+    auto jobInit = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
+    ASSERT_TRUE(jobInit.IsOk()) << jobInit.GetMessage();
+
+    const AssetId fullQuadMeshId{0x1101, 0};
+    const AssetId blockerMeshId{0x1102, 0};
+    const AssetId redMaterialId{0x2101, 0};
+    const AssetId greenMaterialId{0x2102, 0};
+    const AssetId blueMaterialId{0x2103, 0};
+
+    RegisterMesh(resourceRegistry, assetRegistry, fullQuadMeshId, "/test/full_quad.mesh",
+                 MakeQuadMesh(-0.85f, 0.85f, -0.85f, 0.85f));
+    RegisterMesh(resourceRegistry, assetRegistry, blockerMeshId, "/test/right_blocker.mesh",
+                 MakeQuadMesh(0.25f, 0.85f, -0.45f, 0.45f));
+    RegisterMaterial(resourceRegistry, assetRegistry, redMaterialId, "/test/red_blend.material",
+                     float4{1.0f, 0.0f, 0.0f, 0.5f}, MaterialAlphaMode::Blend);
+    RegisterMaterial(resourceRegistry, assetRegistry, greenMaterialId, "/test/green_blend.material",
+                     float4{0.0f, 1.0f, 0.0f, 0.5f}, MaterialAlphaMode::Blend);
+    RegisterMaterial(resourceRegistry, assetRegistry, blueMaterialId, "/test/blue_opaque.material",
+                     float4{0.0f, 0.0f, 1.0f, 1.0f}, MaterialAlphaMode::Opaque);
+
+    AddAmbientOnlyLight(sceneWorld, world);
+    AddRenderable(sceneWorld, world, blockerMeshId, blueMaterialId, 0.5f);
+    // Near transparent is inserted before far transparent. The readback assertion
+    // therefore proves depth sorting, not insertion-order blending.
+    AddRenderable(sceneWorld, world, fullQuadMeshId, greenMaterialId, 0.0f);
+    AddRenderable(sceneWorld, world, fullQuadMeshId, redMaterialId, -1.0f);
+
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetMessage();
+    auto shaderService = std::move(shaderLibrary).Unwrap();
+
+    duct::render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
+    auto provider = duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
+    auto providerRegistration = pipelineRegistry.Register(std::move(provider));
+    ASSERT_TRUE(providerRegistration.IsOk()) << providerRegistration.GetMessage();
+
+    duct::render_runtime::RenderRuntimeContext runtimeContext{
+        .window = &window,
+        .rhiDevice = &device,
+        .gpuRuntime = &gpuRuntime,
+        .vfs = &vfs,
+        .assetRegistry = &assetRegistry,
+        .resourceRegistry = &resourceRegistry,
+        .world = &world,
+        .sceneWorld = &sceneWorld,
+        .computeWorldTransforms = &computeWorldTransforms,
+        .cameraSystem = nullptr,
+        .jobSystem = &jobSystem,
+    };
+    duct::render_runtime::RenderRuntimeCreateOptions options;
+    options.output = duct::render_runtime::RuntimeViewportOutput::ViewportTexture;
+    options.bootstrapSampleScene = false;
+    options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
+    options.environmentPolicy = duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+
+    auto runtimeResult = duct::render_runtime::RenderRuntimeInstance::Create(
+        duct::render_runtime::RenderRuntimeCreateDesc{
+            .context = runtimeContext,
+            .shaderLibrary = shaderService,
+            .options = options,
+            .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
+            .pipelineRegistry = &pipelineRegistry,
+        });
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    auto viewportSize = runtime->SetViewportRenderSize(kCaptureWidth, kCaptureHeight);
+    ASSERT_TRUE(viewportSize.IsOk()) << viewportSize.GetMessage();
+
+    auto cameraView = MakeExternalCameraView();
+    ASSERT_TRUE(cameraView.IsOk()) << cameraView.GetMessage();
+    auto image = RenderAndReadViewport(platform, device, *runtime, cameraView.Unwrap());
+    ASSERT_TRUE(image.IsOk()) << image.GetMessage();
+
+    const auto viewport = std::move(image).Unwrap();
+    ASSERT_EQ(viewport.width, kCaptureWidth);
+    ASSERT_EQ(viewport.height, kCaptureHeight);
+    ASSERT_EQ(viewport.pixels.size(), kCaptureWidth * kCaptureHeight * kBytesPerPixel);
+
+    const Rgba8 transparentOnly = ReadPixel(viewport, 32, 64);
+    const Rgba8 depthBlocked = ReadPixel(viewport, 96, 64);
+
+    EXPECT_GT(transparentOnly.g, transparentOnly.r + 25)
+        << "near green transparent layer must blend over far red after depth sort";
+    EXPECT_GT(transparentOnly.r, 35)
+        << "far red transparent layer must still contribute to the blended pixel";
+    EXPECT_GT(transparentOnly.g, transparentOnly.b + 40)
+        << "transparent overlap sample should be dominated by sorted green, not clear/background";
+    EXPECT_EQ(transparentOnly.a, 255);
+
+    EXPECT_GT(depthBlocked.b, depthBlocked.g + 40)
+        << "opaque depth prepass must prevent transparent layers from blending over the blocker";
+    EXPECT_GT(depthBlocked.b, depthBlocked.r + 40)
+        << "depth-blocked sample should remain the opaque blue material";
+    EXPECT_EQ(depthBlocked.a, 255);
+
+    runtime->Shutdown();
+    auto shutdown = jobSystem.Shutdown();
+    EXPECT_TRUE(shutdown.IsOk()) << shutdown.GetMessage();
+}

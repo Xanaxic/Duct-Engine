@@ -249,6 +249,7 @@ struct GpuTextureUploadRequest {
 
 struct GpuUploadVisibilityProof {
     bool gpuRetirementComplete = false;
+    bool synchronousCopyComplete = false;
     bool directWriteVisible = false;
     bool nonCoherentRangeFlushed = false;
     std::uint64_t flushOffset = 0;

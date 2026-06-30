@@ -62,10 +62,14 @@ auto ValidateForwardStandardPBRMaterial(const resource::MaterialResource& materi
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Forward material capability supports only StandardPBR");
     }
-    if (material.GetAlphaMode() != resource::MaterialAlphaMode::Opaque) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Forward material capability does not support alpha mask or blend");
+    switch (material.GetAlphaMode()) {
+    case resource::MaterialAlphaMode::Opaque:
+    case resource::MaterialAlphaMode::Mask:
+    case resource::MaterialAlphaMode::Blend:
+        break;
+    default:
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Forward material alphaMode must be Opaque, Mask, or Blend");
     }
     if (material.IsDoubleSided()) {
         return Result<void>::Err(ErrorCode::InvalidData,

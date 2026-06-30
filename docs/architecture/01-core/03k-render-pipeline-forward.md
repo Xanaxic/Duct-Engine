@@ -34,11 +34,12 @@ forward pipeline and is not a public pipeline contract.
 
 RF-06 material capability boundary: the current Forward pipeline explicitly supports only the
 current `StandardPBR` material schema. `render_assets/material` owns the StandardPBR color-space,
-explicit optional texture fallback resources, and Forward capability validation policy. Material validation happens
-before GPU material upload; unknown schema/model, alpha mask/blend, double-sided rendering, or
-mismatched texture slot policy fail visibly. Optional null texture slots use the StandardPBR explicit
-texture fallback policy, but null/missing/corrupt material references and non-null missing/corrupt
-texture references are hard errors rather than cache-owned fallback.
+explicit optional texture fallback resources, and Forward capability validation policy. Material
+validation happens before GPU material upload; unknown schema/model, double-sided rendering, or
+mismatched texture slot policy fail visibly. Opaque, alpha-mask, and alpha-blend StandardPBR modes
+are routed through explicit Forward queues. Optional null texture slots use the StandardPBR
+explicit texture fallback policy, but null/missing/corrupt material references and non-null
+missing/corrupt texture references are hard errors rather than cache-owned fallback.
 
 ## 依赖
 
@@ -67,7 +68,7 @@ texture references are hard errors rather than cache-owned fallback.
 | `forward_render_pipeline.h` | Public forward pipeline id and `IRenderPipeline` implementation. It does not expose shader paths, descriptor layouts, fixed vertex strides or backend descriptor-set assumptions. |
 | `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `ForwardRenderPipelineInstance` and validation of backend support/resources. |
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. |
-| `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Forward PBR / sky / tonemap execution path; shader package lookup selects SPIR-V or DXIL by RHI backend, reflection-owned layout remains backend-neutral, and tonemap resource creation consumes explicit bytecode format instead of public `*Spirv` fields. Runtime-owned descriptors/samplers and tonemap resource retirement are handled here until later RF batches split the backend further. |
+| `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Forward PBR / sky / tonemap execution path; shader package lookup selects SPIR-V or DXIL by RHI backend, reflection-owned layout remains backend-neutral, opaque/alpha-test/transparent queues map to explicit pipeline state, and tonemap resource creation consumes explicit bytecode format instead of public `*Spirv` fields. Runtime-owned descriptors/samplers and tonemap resource retirement are handled here until later RF batches split the backend further. |
 | `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRenderRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `ForwardRuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
 
 ## 接口
@@ -82,7 +83,7 @@ RenderRuntimeInstance
        -> RenderItemBatch / VisibilitySet
        -> TraditionalGeometryBackend internal draw conversion
   -> ForwardRenderPipelineInstance::BuildGraph()
-       -> scene opaque / sky / tonemap / final output slots
+       -> scene opaque+alpha-test / optional scene_transparent / sky / tonemap / final output slots
   -> ForwardRenderPipelineInstance::EndFrame()
 ```
 
@@ -111,5 +112,6 @@ instance to Ready for the next frame.
 | Use ShaderLibrary for product shaders | Forward pipeline fails visibly on missing package, missing variant, unsupported bytecode, or reflection/layout mismatch instead of constructing a default shader or manual layout fallback. |
 | Reject unsupported product draw backends explicitly | D3D12 now has an RHI-level command/resource/draw path, but Forward must return a visible unsupported/error result until its D3D12 adapter and golden parity path consume that backend directly. No Vulkan or clear-only fallback is allowed. |
 | Declare material model support explicitly | RF-06 prevents shader path strings or GPU cache defaults from becoming the material model support contract; the pipeline supports current StandardPBR only until later RF batches add more models. |
+| Keep Forward transparency as an explicit pass | Alpha-mask draws share the depth-writing scene pass; alpha-blend draws are sorted far-to-near and executed in a separate color-load pass with read-only depth. Depth read/write state is declared in frame graph rather than hidden in backend fallback behavior. |
 | Keep tonemap descriptors runtime-owned | RF-10 requires the forward path, render residency and postprocess tonemap to share the same GPU lifecycle owner; postprocess pass code may describe rendering work but must not allocate/free bind groups or samplers directly from RHI. |
 | No material or environment silent fallback | Null material is a hard resource error. Missing environment is a hard product error unless the caller explicitly selects `AllowNoEnvironment`, in which case inert set=2 descriptors preserve shader ABI and `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount` records the policy use. |
