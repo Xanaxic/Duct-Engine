@@ -2231,29 +2231,91 @@ auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& /*desc*/) -> Result
 void D3D12Device::DestroyShaderModule(ShaderHandle /*handle*/) noexcept {}
 
 auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
+    if (!impl_ || !impl_->device_) {
+        return Result<PipelineHandle>::Err(
+            ErrorCode::InvalidData, "D3D12 CreatePipelineLayout requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
+                                           impl_->DeviceLostMessage("CreatePipelineLayout"));
+    }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<PipelineHandle>::Err(validation.GetError(),
                                            std::string(validation.GetMessage()));
     }
-    if (impl_) {
-        for (BindGroupLayoutHandle layout : desc.bindGroupLayouts) {
-            auto layoutRecord =
-                impl_->registries_.bindGroupLayouts.Lookup(layout, "CreatePipelineLayout");
-            if (layoutRecord.IsErr()) {
-                return Result<PipelineHandle>::Err(layoutRecord.GetError(),
-                                                   std::string(layoutRecord.GetMessage()));
-            }
+
+    std::vector<BindGroupLayoutHandle> bindGroupLayoutHandles;
+    bindGroupLayoutHandles.reserve(desc.bindGroupLayouts.size());
+    std::vector<std::vector<BindGroupLayoutEntry>> layoutBindingCopies;
+    layoutBindingCopies.reserve(desc.bindGroupLayouts.size());
+    std::vector<BindGroupLayoutDesc> bindGroupLayoutDescs;
+    bindGroupLayoutDescs.reserve(desc.bindGroupLayouts.size());
+
+    for (BindGroupLayoutHandle layout : desc.bindGroupLayouts) {
+        auto layoutRecord =
+            impl_->registries_.bindGroupLayouts.Lookup(layout, "CreatePipelineLayout");
+        if (layoutRecord.IsErr()) {
+            return Result<PipelineHandle>::Err(layoutRecord.GetError(),
+                                               std::string(layoutRecord.GetMessage()));
         }
+        const D3D12BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
+        bindGroupLayoutHandles.push_back(layout);
+        std::vector<BindGroupLayoutEntry>& bindingCopy =
+            layoutBindingCopies.emplace_back(layoutData.bindings);
+        bindGroupLayoutDescs.push_back(BindGroupLayoutDesc{
+            .bindings = std::span<const BindGroupLayoutEntry>(bindingCopy),
+            .debugName = layoutData.debugName.c_str(),
+        });
     }
-    return Result<PipelineHandle>::Err(
-        ErrorCode::InvalidData,
-        "D3D12 CreatePipelineLayout is intentionally unsupported until RF-11 descriptor/root "
-        "signature integration; backend-private pipeline layout registry is initialized");
+
+    std::vector<PushConstantRange> pushConstantRanges(desc.pushConstantRanges.begin(),
+                                                      desc.pushConstantRanges.end());
+
+    D3D12RootSignatureDesc rootSignatureDesc;
+    rootSignatureDesc.bindGroupLayouts = std::span<const BindGroupLayoutDesc>(bindGroupLayoutDescs);
+    rootSignatureDesc.pushConstantRanges = std::span<const PushConstantRange>(pushConstantRanges);
+    rootSignatureDesc.debugName = desc.debugName;
+    rootSignatureDesc.enableDebugLabels = impl_->enableDebugLabels_;
+
+    auto rootSignatureResult = D3D12RootSignature::Create(*impl_->device_.Get(), rootSignatureDesc);
+    if (rootSignatureResult.IsErr()) {
+        return Result<PipelineHandle>::Err(rootSignatureResult.GetError(),
+                                           "D3D12Device::CreatePipelineLayout: " +
+                                               std::string(rootSignatureResult.GetMessage()));
+    }
+    D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
+    D3D12RootSignaturePlan rootSignaturePlan = rootSignature.Plan();
+
+    const PipelineHandle handle = impl_->registries_.pipelineLayouts.Allocate(desc.debugName);
+    auto recordResult = impl_->registries_.pipelineLayouts.Lookup(handle, "CreatePipelineLayout");
+    if (recordResult.IsErr()) {
+        impl_->registries_.pipelineLayouts.Destroy(handle);
+        return Result<PipelineHandle>::Err(recordResult.GetError(),
+                                           std::string(recordResult.GetMessage()));
+    }
+
+    D3D12PipelineLayoutRecord& record = recordResult.Unwrap().get();
+    record.debugName = D3D12DebugName(desc.debugName);
+    record.bindGroupLayouts = std::move(bindGroupLayoutHandles);
+    record.pushConstantRanges = std::move(pushConstantRanges);
+    record.rootSignature = std::move(rootSignature);
+    record.rootSignaturePlan = std::move(rootSignaturePlan);
+
+    return Result<PipelineHandle>::Ok(handle);
 }
 
 void D3D12Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
     if (impl_) {
+        auto recordResult =
+            impl_->registries_.pipelineLayouts.Lookup(handle, "DestroyPipelineLayout");
+        if (recordResult.IsOk()) {
+            D3D12PipelineLayoutRecord& record = recordResult.Unwrap().get();
+            record.bindGroupLayouts.clear();
+            record.pushConstantRanges.clear();
+            record.rootSignature = D3D12RootSignature{};
+            record.rootSignaturePlan = D3D12RootSignaturePlan{};
+        }
         impl_->registries_.pipelineLayouts.Destroy(handle);
     }
 }

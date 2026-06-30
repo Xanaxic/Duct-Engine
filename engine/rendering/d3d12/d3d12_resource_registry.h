@@ -2,6 +2,7 @@
 
 #include "d3d12_descriptor_storage.h"
 #include "d3d12_gpu_allocator.h"
+#include "d3d12_root_signature.h"
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -155,6 +156,8 @@ struct D3D12PipelineLayoutRecord {
     std::string debugName;
     std::vector<BindGroupLayoutHandle> bindGroupLayouts;
     std::vector<PushConstantRange> pushConstantRanges;
+    D3D12RootSignature rootSignature{};
+    D3D12RootSignaturePlan rootSignaturePlan{};
 };
 
 struct D3D12GraphicsPipelineRecord {

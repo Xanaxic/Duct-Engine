@@ -41,6 +41,7 @@ using duct::rhi::BindGroupLayoutDesc;
 using duct::rhi::BindGroupLayoutEntry;
 using duct::rhi::BindingType;
 using duct::rhi::Format;
+using duct::rhi::PushConstantRange;
 using duct::rhi::ShaderBytecodeFormat;
 using duct::rhi::ShaderModuleDesc;
 using duct::rhi::ShaderStage;
@@ -174,6 +175,15 @@ BuildFixtureRootSignatureDesc(const BindGroupLayoutDesc& layout,
     desc.bindGroupLayouts = std::span<const BindGroupLayoutDesc>(&layout, 1);
     desc.shaderReflections = reflections;
     desc.debugName = "d3d12 fixture root signature";
+    return desc;
+}
+
+[[nodiscard]] auto
+BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange> pushConstantRanges)
+    -> D3D12RootSignatureDesc {
+    D3D12RootSignatureDesc desc;
+    desc.pushConstantRanges = pushConstantRanges;
+    desc.debugName = "d3d12 push constant root signature";
     return desc;
 }
 
@@ -434,6 +444,195 @@ TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
     ASSERT_NE(sampler, nullptr);
     EXPECT_EQ(sampler->shaderRegister, 1u);
     EXPECT_EQ(sampler->registerSpace, 0u);
+}
+
+TEST(D3D12RootSignature, PlansEmptyRootSignature) {
+    D3D12RootSignatureDesc desc;
+    desc.debugName = "d3d12 empty root signature";
+
+    auto planResult = BuildD3D12RootSignaturePlan(desc);
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const D3D12RootSignaturePlan plan = std::move(planResult).Unwrap();
+
+    EXPECT_TRUE(plan.tables.empty());
+    EXPECT_TRUE(plan.rootConstants.empty());
+    EXPECT_EQ(plan.rootDwordCost, 0u);
+    EXPECT_EQ(plan.maxBindGroups, 0u);
+    EXPECT_EQ(plan.maxPushConstantBytes, 0u);
+}
+
+TEST(D3D12RootSignature, CreatesEmptyNativeRootSignatureOnWarp) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    D3D12RootSignatureDesc desc;
+    desc.debugName = "d3d12 empty native root signature";
+    auto rootSignatureResult = D3D12RootSignature::Create(*device.Get(), desc);
+
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
+    EXPECT_TRUE(rootSignature.IsValid());
+    EXPECT_TRUE(rootSignature.Plan().tables.empty());
+    EXPECT_TRUE(rootSignature.Plan().rootConstants.empty());
+}
+
+TEST(D3D12RootSignature, PlansPushConstantsAsRootConstants) {
+    const std::array<PushConstantRange, 2> ranges{{
+        PushConstantRange{.stages = ShaderStageMask::Vertex, .offset = 0, .size = 64},
+        PushConstantRange{.stages = ShaderStageMask::Fragment, .offset = 64, .size = 16},
+    }};
+
+    auto planResult = BuildD3D12RootSignaturePlan(
+        BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange>(ranges)));
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const D3D12RootSignaturePlan plan = std::move(planResult).Unwrap();
+
+    ASSERT_EQ(plan.rootConstants.size(), 2u);
+    EXPECT_EQ(plan.rootConstants[0].rootParameterIndex, 0u);
+    EXPECT_EQ(plan.rootConstants[0].shaderRegister, 0u);
+    EXPECT_EQ(plan.rootConstants[0].registerSpace, 0u);
+    EXPECT_EQ(plan.rootConstants[0].offsetBytes, 0u);
+    EXPECT_EQ(plan.rootConstants[0].sizeBytes, 64u);
+    EXPECT_EQ(plan.rootConstants[0].dwordCount, 16u);
+    EXPECT_EQ(plan.rootConstants[0].stages, ShaderStageMask::Vertex);
+
+    EXPECT_EQ(plan.rootConstants[1].rootParameterIndex, 1u);
+    EXPECT_EQ(plan.rootConstants[1].shaderRegister, 0u);
+    EXPECT_EQ(plan.rootConstants[1].registerSpace, 1u);
+    EXPECT_EQ(plan.rootConstants[1].offsetBytes, 64u);
+    EXPECT_EQ(plan.rootConstants[1].sizeBytes, 16u);
+    EXPECT_EQ(plan.rootConstants[1].dwordCount, 4u);
+    EXPECT_EQ(plan.rootConstants[1].stages, ShaderStageMask::Fragment);
+
+    EXPECT_TRUE(plan.tables.empty());
+    EXPECT_EQ(plan.rootDwordCost, 20u);
+    EXPECT_EQ(plan.maxPushConstantBytes, 80u);
+}
+
+TEST(D3D12RootSignature, CreatesPushConstantNativeRootSignatureOnWarp) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    const std::array<PushConstantRange, 1> ranges{{
+        PushConstantRange{.stages = ShaderStageMask::Vertex, .offset = 0, .size = 64},
+    }};
+    auto rootSignatureResult = D3D12RootSignature::Create(
+        *device.Get(),
+        BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange>(ranges)));
+
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
+    EXPECT_TRUE(rootSignature.IsValid());
+    ASSERT_EQ(rootSignature.Plan().rootConstants.size(), 1u);
+    EXPECT_EQ(rootSignature.Plan().rootConstants[0].dwordCount, 16u);
+}
+
+TEST(D3D12RootSignature, PushConstantReflectionUsesSpaceAfterBindGroups) {
+    const auto entries = MakeFixtureLayoutEntries();
+    const BindGroupLayoutDesc layout{std::span<const BindGroupLayoutEntry>(entries),
+                                     "d3d12 fixture layout"};
+    const std::array<PushConstantRange, 1> ranges{{
+        PushConstantRange{.stages = ShaderStageMask::Vertex, .offset = 0, .size = 16},
+    }};
+
+    D3D12ShaderReflection reflection;
+    reflection.stage = ShaderStage::Vertex;
+    reflection.entryPoint = "VSMain";
+    reflection.resources.push_back(D3D12ShaderResourceBinding{
+        .name = "PushConstants",
+        .kind = D3D12ShaderResourceKind::ConstantBuffer,
+        .bindPoint = 0,
+        .space = 1,
+        .count = 1,
+        .stages = ShaderStageMask::Vertex,
+    });
+    const std::array<D3D12ShaderReflection, 1> reflections{reflection};
+
+    D3D12RootSignatureDesc desc;
+    desc.bindGroupLayouts = std::span<const BindGroupLayoutDesc>(&layout, 1);
+    desc.pushConstantRanges = std::span<const PushConstantRange>(ranges);
+    desc.shaderReflections = std::span<const D3D12ShaderReflection>(reflections);
+    desc.debugName = "d3d12 push constant reflection root signature";
+
+    auto planResult = BuildD3D12RootSignaturePlan(desc);
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const D3D12RootSignaturePlan plan = std::move(planResult).Unwrap();
+    ASSERT_EQ(plan.rootConstants.size(), 1u);
+    EXPECT_EQ(plan.rootConstants[0].registerSpace, 1u);
+}
+
+TEST(D3D12RootSignature, RejectsPushConstantReflectionStageMismatch) {
+    const std::array<PushConstantRange, 1> ranges{{
+        PushConstantRange{.stages = ShaderStageMask::Fragment, .offset = 0, .size = 16},
+    }};
+    D3D12ShaderReflection reflection;
+    reflection.stage = ShaderStage::Vertex;
+    reflection.entryPoint = "VSMain";
+    reflection.resources.push_back(D3D12ShaderResourceBinding{
+        .name = "PushConstants",
+        .kind = D3D12ShaderResourceKind::ConstantBuffer,
+        .bindPoint = 0,
+        .space = 0,
+        .count = 1,
+        .stages = ShaderStageMask::Vertex,
+    });
+    const std::array<D3D12ShaderReflection, 1> reflections{reflection};
+
+    D3D12RootSignatureDesc desc =
+        BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange>(ranges));
+    desc.shaderReflections = std::span<const D3D12ShaderReflection>(reflections);
+
+    auto planResult = BuildD3D12RootSignaturePlan(desc);
+    ASSERT_TRUE(planResult.IsErr());
+    EXPECT_EQ(planResult.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(planResult.GetMessage().find("push constant stage"), std::string_view::npos);
+}
+
+TEST(D3D12RootSignature, RejectsNonConstantBufferInPushConstantSpace) {
+    const std::array<PushConstantRange, 1> ranges{{
+        PushConstantRange{.stages = ShaderStageMask::Fragment, .offset = 0, .size = 16},
+    }};
+    D3D12ShaderReflection reflection;
+    reflection.stage = ShaderStage::Fragment;
+    reflection.entryPoint = "PSMain";
+    reflection.resources.push_back(D3D12ShaderResourceBinding{
+        .name = "TextureInPushConstantSpace",
+        .kind = D3D12ShaderResourceKind::TextureSrv,
+        .bindPoint = 0,
+        .space = 0,
+        .count = 1,
+        .stages = ShaderStageMask::Fragment,
+    });
+    const std::array<D3D12ShaderReflection, 1> reflections{reflection};
+
+    D3D12RootSignatureDesc desc =
+        BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange>(ranges));
+    desc.shaderReflections = std::span<const D3D12ShaderReflection>(reflections);
+
+    auto planResult = BuildD3D12RootSignaturePlan(desc);
+    ASSERT_TRUE(planResult.IsErr());
+    EXPECT_EQ(planResult.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(planResult.GetMessage().find("register space without a bind group"),
+              std::string_view::npos);
+}
+
+TEST(D3D12RootSignature, RejectsPushConstantsExceedingRootDwordBudget) {
+    const std::array<PushConstantRange, 1> ranges{{
+        PushConstantRange{.stages = ShaderStageMask::Vertex, .offset = 0, .size = 260},
+    }};
+
+    auto planResult = BuildD3D12RootSignaturePlan(
+        BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange>(ranges)));
+
+    ASSERT_TRUE(planResult.IsErr());
+    EXPECT_EQ(planResult.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(planResult.GetMessage().find("64 DWORD budget"), std::string_view::npos);
 }
 
 TEST(D3D12RootSignature, RejectsShaderRegisterMismatchBeforeDriverCall) {

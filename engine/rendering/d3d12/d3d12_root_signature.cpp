@@ -1,6 +1,7 @@
 #include "d3d12_root_signature.h"
 
 #include "d3d12_debug.h"
+#include "engine/core/error/assert.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -24,8 +25,7 @@ constexpr std::uint32_t kD3D12RootSignatureDwordBudget = 64;
     if (blob == nullptr || blob->GetBufferPointer() == nullptr || blob->GetBufferSize() == 0) {
         return {};
     }
-    return std::string(static_cast<const char*>(blob->GetBufferPointer()),
-                       blob->GetBufferSize());
+    return std::string(static_cast<const char*>(blob->GetBufferPointer()), blob->GetBufferSize());
 }
 
 [[nodiscard]] auto ToDescriptorRangeType(D3D12RootDescriptorTableKind kind) noexcept
@@ -38,11 +38,10 @@ constexpr std::uint32_t kD3D12RootSignatureDwordBudget = 64;
     case D3D12RootDescriptorTableKind::Sampler:
         return D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
     }
-    return D3D12_DESCRIPTOR_RANGE_TYPE_CBV;
+    ::duct::Fatal("D3D12RootSignature", "unknown descriptor table kind");
 }
 
-[[nodiscard]] auto ToShaderVisibility(ShaderStageMask stages) noexcept
-    -> D3D12_SHADER_VISIBILITY {
+[[nodiscard]] auto ToShaderVisibility(ShaderStageMask stages) noexcept -> D3D12_SHADER_VISIBILITY {
     if (stages == ShaderStageMask::Vertex) {
         return D3D12_SHADER_VISIBILITY_VERTEX;
     }
@@ -66,23 +65,29 @@ constexpr std::uint32_t kD3D12RootSignatureDwordBudget = 64;
 
 [[nodiscard]] auto FindBinding(const BindGroupLayoutDesc& layout, std::uint32_t binding)
     -> const BindGroupLayoutEntry* {
-    const auto it =
-        std::find_if(layout.bindings.begin(), layout.bindings.end(),
-                     [binding](const BindGroupLayoutEntry& entry) {
-                         return entry.binding == binding;
-                     });
+    const auto it = std::find_if(
+        layout.bindings.begin(), layout.bindings.end(),
+        [binding](const BindGroupLayoutEntry& entry) { return entry.binding == binding; });
     return it == layout.bindings.end() ? nullptr : &(*it);
 }
 
-[[nodiscard]] auto FindTable(const D3D12RootSignaturePlan& plan,
-                             D3D12RootDescriptorTableKind kind, std::uint32_t space,
-                             std::uint32_t shaderRegister)
+[[nodiscard]] auto FindTable(const D3D12RootSignaturePlan& plan, D3D12RootDescriptorTableKind kind,
+                             std::uint32_t space, std::uint32_t shaderRegister)
     -> const D3D12RootDescriptorTable* {
     const auto it = std::find_if(plan.tables.begin(), plan.tables.end(), [&](const auto& table) {
         return table.kind == kind && table.registerSpace == space &&
                table.shaderRegister == shaderRegister;
     });
     return it == plan.tables.end() ? nullptr : &(*it);
+}
+
+[[nodiscard]] auto FindRootConstant(const D3D12RootSignaturePlan& plan, std::uint32_t space,
+                                    std::uint32_t shaderRegister) -> const D3D12RootConstantRange* {
+    const auto it =
+        std::find_if(plan.rootConstants.begin(), plan.rootConstants.end(), [&](const auto& range) {
+            return range.registerSpace == space && range.shaderRegister == shaderRegister;
+        });
+    return it == plan.rootConstants.end() ? nullptr : &(*it);
 }
 
 [[nodiscard]] auto TableKindForResource(D3D12ShaderResourceKind kind)
@@ -99,18 +104,32 @@ constexpr std::uint32_t kD3D12RootSignatureDwordBudget = 64;
         ErrorCode::InvalidData, "D3D12 reflection contains an unknown resource kind");
 }
 
-[[nodiscard]] auto ValidateReflectionAgainstLayouts(
-    std::span<const BindGroupLayoutDesc> layouts, const D3D12ShaderReflection& reflection)
-    -> Result<void> {
+[[nodiscard]] auto
+ValidateReflectionAgainstLayouts(std::span<const BindGroupLayoutDesc> layouts,
+                                 std::span<const PushConstantRange> pushConstantRanges,
+                                 const D3D12ShaderReflection& reflection) -> Result<void> {
     for (const D3D12ShaderResourceBinding& resource : reflection.resources) {
         if (resource.space >= layouts.size()) {
+            const std::size_t pushConstantIndex =
+                static_cast<std::size_t>(resource.space) - layouts.size();
+            if (resource.kind == D3D12ShaderResourceKind::ConstantBuffer &&
+                resource.bindPoint == 0 && resource.count == 1 &&
+                pushConstantIndex < pushConstantRanges.size()) {
+                if (!HasAllFlags(pushConstantRanges[pushConstantIndex].stages, resource.stages)) {
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "D3D12 reflection push constant stage is not visible in RHI pipeline "
+                        "layout");
+                }
+                continue;
+            }
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "D3D12 reflection resource references a register space without a bind group");
         }
 
-        const BindGroupLayoutEntry* entry = FindBinding(layouts[resource.space],
-                                                        resource.bindPoint);
+        const BindGroupLayoutEntry* entry =
+            FindBinding(layouts[resource.space], resource.bindPoint);
         if (entry == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "D3D12 reflection resource has no matching RHI binding");
@@ -144,6 +163,8 @@ void AppendTable(D3D12RootSignaturePlan& plan, D3D12RootDescriptorTableKind kind
                  std::uint32_t groupIndex, const BindGroupLayoutEntry& entry) {
     D3D12RootDescriptorTable table;
     table.kind = kind;
+    table.rootParameterIndex =
+        static_cast<std::uint32_t>(plan.tables.size() + plan.rootConstants.size());
     table.groupIndex = groupIndex;
     table.binding = entry.binding;
     table.registerSpace = groupIndex;
@@ -153,27 +174,51 @@ void AppendTable(D3D12RootSignaturePlan& plan, D3D12RootDescriptorTableKind kind
     plan.tables.push_back(table);
 }
 
+void AppendRootConstant(D3D12RootSignaturePlan& plan, std::uint32_t registerSpace,
+                        const PushConstantRange& range) {
+    D3D12RootConstantRange rootConstant;
+    rootConstant.rootParameterIndex =
+        static_cast<std::uint32_t>(plan.tables.size() + plan.rootConstants.size());
+    rootConstant.shaderRegister = 0;
+    rootConstant.registerSpace = registerSpace;
+    rootConstant.offsetBytes = range.offset;
+    rootConstant.sizeBytes = range.size;
+    rootConstant.dwordCount = range.size / 4;
+    rootConstant.stages = range.stages;
+    plan.rootConstants.push_back(rootConstant);
+}
+
 [[nodiscard]] auto SerializeRootSignature(const D3D12RootSignaturePlan& plan)
     -> Result<Microsoft::WRL::ComPtr<ID3DBlob>> {
     std::vector<D3D12_DESCRIPTOR_RANGE1> ranges(plan.tables.size());
-    std::vector<D3D12_ROOT_PARAMETER1> parameters(plan.tables.size());
+    std::vector<D3D12_ROOT_PARAMETER1> parameters(plan.tables.size() + plan.rootConstants.size());
 
     for (std::size_t i = 0; i < plan.tables.size(); ++i) {
         const D3D12RootDescriptorTable& table = plan.tables[i];
+        D3D12_ROOT_PARAMETER1& parameter = parameters[table.rootParameterIndex];
 
         ranges[i].RangeType = ToDescriptorRangeType(table.kind);
         ranges[i].NumDescriptors = table.descriptorCount;
         ranges[i].BaseShaderRegister = table.shaderRegister;
         ranges[i].RegisterSpace = table.registerSpace;
         ranges[i].Flags = table.kind == D3D12RootDescriptorTableKind::Sampler
-                               ? D3D12_DESCRIPTOR_RANGE_FLAG_NONE
-                               : D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
+                              ? D3D12_DESCRIPTOR_RANGE_FLAG_NONE
+                              : D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
         ranges[i].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-        parameters[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        parameters[i].ShaderVisibility = ToShaderVisibility(table.stages);
-        parameters[i].DescriptorTable.NumDescriptorRanges = 1;
-        parameters[i].DescriptorTable.pDescriptorRanges = &ranges[i];
+        parameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        parameter.ShaderVisibility = ToShaderVisibility(table.stages);
+        parameter.DescriptorTable.NumDescriptorRanges = 1;
+        parameter.DescriptorTable.pDescriptorRanges = &ranges[i];
+    }
+
+    for (const D3D12RootConstantRange& rootConstant : plan.rootConstants) {
+        D3D12_ROOT_PARAMETER1& parameter = parameters[rootConstant.rootParameterIndex];
+        parameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        parameter.ShaderVisibility = ToShaderVisibility(rootConstant.stages);
+        parameter.Constants.ShaderRegister = rootConstant.shaderRegister;
+        parameter.Constants.RegisterSpace = rootConstant.registerSpace;
+        parameter.Constants.Num32BitValues = rootConstant.dwordCount;
     }
 
     D3D12_VERSIONED_ROOT_SIGNATURE_DESC desc{};
@@ -186,11 +231,10 @@ void AppendTable(D3D12RootSignaturePlan& plan, D3D12RootDescriptorTableKind kind
 
     Microsoft::WRL::ComPtr<ID3DBlob> signature;
     Microsoft::WRL::ComPtr<ID3DBlob> errors;
-    const HRESULT result = D3D12SerializeVersionedRootSignature(
-        &desc, signature.GetAddressOf(), errors.GetAddressOf());
+    const HRESULT result = D3D12SerializeVersionedRootSignature(&desc, signature.GetAddressOf(),
+                                                                errors.GetAddressOf());
     if (FAILED(result)) {
-        std::string message =
-            HResultMessage("D3D12SerializeVersionedRootSignature", result);
+        std::string message = HResultMessage("D3D12SerializeVersionedRootSignature", result);
         std::string errorText = BlobMessage(errors.Get());
         if (!errorText.empty()) {
             message += ": ";
@@ -207,11 +251,6 @@ void AppendTable(D3D12RootSignaturePlan& plan, D3D12RootDescriptorTableKind kind
 
 auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
     -> Result<D3D12RootSignaturePlan> {
-    if (desc.bindGroupLayouts.empty()) {
-        return Result<D3D12RootSignaturePlan>::Err(
-            ErrorCode::InvalidData, "D3D12 root signature requires at least one bind group layout");
-    }
-
     for (const BindGroupLayoutDesc& layout : desc.bindGroupLayouts) {
         auto validation = Validate(layout);
         if (validation.IsErr()) {
@@ -220,8 +259,19 @@ auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
         }
     }
 
+    const PipelineLayoutDesc layoutValidationDesc{
+        .pushConstantRanges = desc.pushConstantRanges,
+        .debugName = desc.debugName,
+    };
+    auto pushConstantValidation = Validate(layoutValidationDesc);
+    if (pushConstantValidation.IsErr()) {
+        return Result<D3D12RootSignaturePlan>::Err(
+            pushConstantValidation.GetError(), std::string(pushConstantValidation.GetMessage()));
+    }
+
     for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
-        auto validation = ValidateReflectionAgainstLayouts(desc.bindGroupLayouts, reflection);
+        auto validation = ValidateReflectionAgainstLayouts(desc.bindGroupLayouts,
+                                                           desc.pushConstantRanges, reflection);
         if (validation.IsErr()) {
             return Result<D3D12RootSignaturePlan>::Err(validation.GetError(),
                                                        std::string(validation.GetMessage()));
@@ -246,10 +296,29 @@ auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
         }
     }
 
+    for (std::uint32_t rangeIndex = 0; rangeIndex < desc.pushConstantRanges.size(); ++rangeIndex) {
+        const PushConstantRange& range = desc.pushConstantRanges[rangeIndex];
+        const std::uint32_t registerSpace = plan.maxBindGroups + rangeIndex;
+        AppendRootConstant(plan, registerSpace, range);
+        const std::uint32_t rangeEnd = range.offset + range.size;
+        plan.maxPushConstantBytes = (std::max)(plan.maxPushConstantBytes, rangeEnd);
+    }
+
     plan.rootDwordCost = static_cast<std::uint32_t>(plan.tables.size());
+    for (const D3D12RootConstantRange& rootConstant : plan.rootConstants) {
+        plan.rootDwordCost += rootConstant.dwordCount;
+    }
     if (plan.rootDwordCost > kD3D12RootSignatureDwordBudget) {
-        return Result<D3D12RootSignaturePlan>::Err(
-            ErrorCode::InvalidData, "D3D12 root signature exceeds 64 DWORD budget");
+        return Result<D3D12RootSignaturePlan>::Err(ErrorCode::InvalidData,
+                                                   "D3D12 root signature exceeds 64 DWORD budget");
+    }
+
+    for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
+        auto compatibility = ValidateD3D12RootSignatureCompatibility(plan, reflection);
+        if (compatibility.IsErr()) {
+            return Result<D3D12RootSignaturePlan>::Err(compatibility.GetError(),
+                                                       std::string(compatibility.GetMessage()));
+        }
     }
 
     return Result<D3D12RootSignaturePlan>::Ok(std::move(plan));
@@ -267,8 +336,22 @@ auto ValidateD3D12RootSignatureCompatibility(const D3D12RootSignaturePlan& plan,
         const D3D12RootDescriptorTable* table =
             FindTable(plan, tableKind.Unwrap(), resource.space, resource.bindPoint);
         if (table == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "D3D12 root signature does not cover shader reflection");
+            const D3D12RootConstantRange* rootConstant =
+                FindRootConstant(plan, resource.space, resource.bindPoint);
+            if (rootConstant == nullptr) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "D3D12 root signature does not cover shader reflection");
+            }
+            if (resource.kind != D3D12ShaderResourceKind::ConstantBuffer || resource.count != 1) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 root signature push constant reflection must be a single cbuffer");
+            }
+            if (!HasAllFlags(rootConstant->stages, resource.stages)) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "D3D12 root signature shader visibility mismatch");
+            }
+            continue;
         }
         if (table->descriptorCount != resource.count) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -282,10 +365,9 @@ auto ValidateD3D12RootSignatureCompatibility(const D3D12RootSignaturePlan& plan,
     return Result<void>::Ok();
 }
 
-D3D12RootSignature::D3D12RootSignature(
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature, D3D12RootSignaturePlan plan)
-    : rootSignature_(std::move(rootSignature)),
-      plan_(std::move(plan)) {}
+D3D12RootSignature::D3D12RootSignature(Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature,
+                                       D3D12RootSignaturePlan plan)
+    : rootSignature_(std::move(rootSignature)), plan_(std::move(plan)) {}
 
 auto D3D12RootSignature::Create(ID3D12Device& device, const D3D12RootSignatureDesc& desc)
     -> Result<D3D12RootSignature> {
@@ -304,9 +386,9 @@ auto D3D12RootSignature::Create(ID3D12Device& device, const D3D12RootSignatureDe
     Microsoft::WRL::ComPtr<ID3DBlob> blob = std::move(blobResult).Unwrap();
 
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature;
-    const HRESULT result = device.CreateRootSignature(
-        0, blob->GetBufferPointer(), blob->GetBufferSize(),
-        IID_PPV_ARGS(rootSignature.GetAddressOf()));
+    const HRESULT result =
+        device.CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                   IID_PPV_ARGS(rootSignature.GetAddressOf()));
     if (FAILED(result)) {
         return Result<D3D12RootSignature>::Err(
             ErrorCode::InvalidData, HResultMessage("ID3D12Device::CreateRootSignature", result));

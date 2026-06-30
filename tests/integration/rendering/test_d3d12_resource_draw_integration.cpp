@@ -597,6 +597,140 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupFreeRejectsActiveFrameRelease)
     EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
 
+TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutSucceedsWithCreatedBindGroupLayout) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 1> entries{{
+        {
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Vertex,
+            .count = 1,
+        },
+    }};
+    auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "public pipeline layout bind group layout",
+    });
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+
+    const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
+    auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
+        .debugName = "public d3d12 pipeline layout",
+    });
+
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    EXPECT_TRUE(pipelineLayout.Unwrap().IsValid());
+
+    device.DestroyPipelineLayout(pipelineLayout.Unwrap());
+    device.DestroyBindGroupLayout(bindGroupLayout.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutSucceedsWithPushConstants) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::array<duct::rhi::PushConstantRange, 1> pushConstants{{
+        duct::rhi::PushConstantRange{
+            .stages = duct::rhi::ShaderStageMask::Vertex,
+            .offset = 0,
+            .size = 64,
+        },
+    }};
+    auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .pushConstantRanges = std::span<const duct::rhi::PushConstantRange>(pushConstants),
+        .debugName = "public d3d12 push constant pipeline layout",
+    });
+
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    EXPECT_TRUE(pipelineLayout.Unwrap().IsValid());
+
+    device.DestroyPipelineLayout(pipelineLayout.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutRejectsStaleBindGroupLayout) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 1> entries{{
+        {
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Vertex,
+            .count = 1,
+        },
+    }};
+    auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "stale pipeline layout bind group layout",
+    });
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+    const duct::rhi::BindGroupLayoutHandle staleLayout = bindGroupLayout.Unwrap();
+    device.DestroyBindGroupLayout(staleLayout);
+
+    const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{staleLayout};
+    auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
+        .debugName = "stale d3d12 pipeline layout",
+    });
+
+    ASSERT_TRUE(pipelineLayout.IsErr());
+    EXPECT_EQ(pipelineLayout.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(pipelineLayout.GetMessage().find("stale or destroyed BindGroupLayout handle"),
+              std::string_view::npos);
+}
+
+TEST(D3D12ResourceDrawIntegration,
+     PublicPipelineLayoutDestroyedHandleRejectedByCreateGraphicsPipeline) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .debugName = "destroyed public d3d12 pipeline layout",
+    });
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    const duct::rhi::PipelineHandle stalePipelineLayout = pipelineLayout.Unwrap();
+    device.DestroyPipelineLayout(stalePipelineLayout);
+
+    auto graphicsPipeline = device.CreateGraphicsPipeline(duct::rhi::GraphicsPipelineDesc{
+        .vertexShader = duct::rhi::ShaderHandle{0, 1},
+        .fragmentShader = duct::rhi::ShaderHandle{1, 1},
+        .pipelineLayout = stalePipelineLayout,
+        .colorAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm,
+        .debugName = "stale pipeline layout graphics pipeline",
+    });
+
+    ASSERT_TRUE(graphicsPipeline.IsErr());
+    EXPECT_EQ(graphicsPipeline.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(graphicsPipeline.GetMessage().find("stale or destroyed PipelineLayout handle"),
+              std::string_view::npos);
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
 TEST(D3D12ResourceDrawIntegration, DeviceShutdownReleasesUndestroyedResourceRecords) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
