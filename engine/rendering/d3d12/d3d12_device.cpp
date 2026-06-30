@@ -6,6 +6,7 @@
 #include "d3d12_device_lost.h"
 #include "d3d12_frame_fence.h"
 #include "d3d12_gpu_allocator.h"
+#include "d3d12_pipeline.h"
 #include "d3d12_resource_registry.h"
 #include "d3d12_resource_state.h"
 #include "d3d12_window.h"
@@ -540,6 +541,20 @@ struct D3D12Device::Impl {
     }
 
     void ReleaseAllRegisteredResources() noexcept {
+        registries_.graphicsPipelines.ForEachRecord(
+            [](std::uint32_t, D3D12GraphicsPipelineRecord& record) {
+                record.pipeline = D3D12GraphicsPipeline{};
+            });
+        registries_.pipelineLayouts.ForEachRecord(
+            [](std::uint32_t, D3D12PipelineLayoutRecord& record) {
+                record.rootSignature = D3D12RootSignature{};
+                record.rootSignaturePlan = D3D12RootSignaturePlan{};
+                record.bindGroupLayouts.clear();
+                record.pushConstantRanges.clear();
+            });
+        registries_.shaderModules.ForEachRecord([](std::uint32_t, D3D12ShaderModuleRecord& record) {
+            record.module = D3D12ShaderModule{};
+        });
         registries_.buffers.ForEachRecord([this](std::uint32_t, D3D12BufferRecord& record) {
             record.resource.Reset();
             if (record.allocation.IsValid()) {
@@ -2224,11 +2239,51 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     return impl_->SubmitAndWaitInternalCopy(command, "CopyTextureToBuffer");
 }
 
-auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& /*desc*/) -> Result<ShaderHandle> {
-    return UnsupportedResult<ShaderHandle>("CreateShaderModule");
+auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
+    if (!impl_ || !impl_->device_) {
+        return Result<ShaderHandle>::Err(ErrorCode::InvalidData,
+                                         "D3D12 CreateShaderModule requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<ShaderHandle>::Err(ErrorCode::DeviceLost,
+                                         impl_->DeviceLostMessage("CreateShaderModule"));
+    }
+
+    auto moduleResult = D3D12ShaderModule::Create(desc);
+    if (moduleResult.IsErr()) {
+        return Result<ShaderHandle>::Err(moduleResult.GetError(),
+                                         "D3D12Device::CreateShaderModule: " +
+                                             std::string(moduleResult.GetMessage()));
+    }
+
+    const ShaderHandle handle = impl_->registries_.shaderModules.Allocate(desc.debugName);
+    auto recordResult = impl_->registries_.shaderModules.Lookup(handle, "CreateShaderModule");
+    if (recordResult.IsErr()) {
+        impl_->registries_.shaderModules.Destroy(handle);
+        return Result<ShaderHandle>::Err(recordResult.GetError(),
+                                         std::string(recordResult.GetMessage()));
+    }
+
+    D3D12ShaderModuleRecord& record = recordResult.Unwrap().get();
+    record.debugName = D3D12DebugName(desc.debugName);
+    record.stage = desc.stage;
+    record.format = desc.format;
+    record.module = std::move(moduleResult).Unwrap();
+
+    return Result<ShaderHandle>::Ok(handle);
 }
 
-void D3D12Device::DestroyShaderModule(ShaderHandle /*handle*/) noexcept {}
+void D3D12Device::DestroyShaderModule(ShaderHandle handle) noexcept {
+    if (!impl_) {
+        return;
+    }
+    auto recordResult = impl_->registries_.shaderModules.Lookup(handle, "DestroyShaderModule");
+    if (recordResult.IsOk()) {
+        D3D12ShaderModuleRecord& record = recordResult.Unwrap().get();
+        record.module = D3D12ShaderModule{};
+    }
+    impl_->registries_.shaderModules.Destroy(handle);
+}
 
 auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
     if (!impl_ || !impl_->device_) {
@@ -2322,27 +2377,103 @@ void D3D12Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
 
 auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
+    if (!impl_ || !impl_->device_) {
+        return Result<PipelineHandle>::Err(
+            ErrorCode::InvalidData, "D3D12 CreateGraphicsPipeline requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
+                                           impl_->DeviceLostMessage("CreateGraphicsPipeline"));
+    }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<PipelineHandle>::Err(validation.GetError(),
                                            std::string(validation.GetMessage()));
     }
-    if (impl_) {
-        auto layoutRecord = impl_->registries_.pipelineLayouts.Lookup(desc.pipelineLayout,
-                                                                      "CreateGraphicsPipeline");
-        if (layoutRecord.IsErr()) {
-            return Result<PipelineHandle>::Err(layoutRecord.GetError(),
-                                               std::string(layoutRecord.GetMessage()));
-        }
+
+    auto layoutRecord =
+        impl_->registries_.pipelineLayouts.Lookup(desc.pipelineLayout, "CreateGraphicsPipeline");
+    if (layoutRecord.IsErr()) {
+        return Result<PipelineHandle>::Err(layoutRecord.GetError(),
+                                           std::string(layoutRecord.GetMessage()));
     }
-    return Result<PipelineHandle>::Err(
-        ErrorCode::InvalidData,
-        "D3D12 CreateGraphicsPipeline is intentionally unsupported until RF-11 PSO/draw "
-        "integration; backend-private graphics pipeline registry is initialized");
+    auto vertexShaderRecord =
+        impl_->registries_.shaderModules.Lookup(desc.vertexShader, "CreateGraphicsPipeline");
+    if (vertexShaderRecord.IsErr()) {
+        return Result<PipelineHandle>::Err(vertexShaderRecord.GetError(),
+                                           std::string(vertexShaderRecord.GetMessage()));
+    }
+    auto fragmentShaderRecord =
+        impl_->registries_.shaderModules.Lookup(desc.fragmentShader, "CreateGraphicsPipeline");
+    if (fragmentShaderRecord.IsErr()) {
+        return Result<PipelineHandle>::Err(fragmentShaderRecord.GetError(),
+                                           std::string(fragmentShaderRecord.GetMessage()));
+    }
+
+    const D3D12PipelineLayoutRecord& layoutData = layoutRecord.Unwrap().get();
+    const D3D12ShaderModuleRecord& vertexShaderData = vertexShaderRecord.Unwrap().get();
+    const D3D12ShaderModuleRecord& fragmentShaderData = fragmentShaderRecord.Unwrap().get();
+    if (vertexShaderData.format != ShaderBytecodeFormat::Dxil ||
+        !vertexShaderData.module.IsValid()) {
+        return Result<PipelineHandle>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 CreateGraphicsPipeline requires a live DXIL vertex shader module");
+    }
+    if (fragmentShaderData.format != ShaderBytecodeFormat::Dxil ||
+        !fragmentShaderData.module.IsValid()) {
+        return Result<PipelineHandle>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 CreateGraphicsPipeline requires a live DXIL fragment shader module");
+    }
+
+    D3D12GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.vertexShader = &vertexShaderData.module;
+    pipelineDesc.fragmentShader = &fragmentShaderData.module;
+    pipelineDesc.rootSignature = &layoutData.rootSignature;
+    pipelineDesc.colorAttachmentFormat = desc.colorAttachmentFormat;
+    pipelineDesc.topology = desc.topology;
+    pipelineDesc.vertexBuffers = desc.vertexBuffers;
+    pipelineDesc.depthStencil = desc.depthStencil;
+    pipelineDesc.colorBlend = desc.colorBlend;
+    pipelineDesc.debugName = desc.debugName;
+    pipelineDesc.enableDebugLabels = impl_->enableDebugLabels_;
+
+    auto pipelineResult = D3D12GraphicsPipeline::Create(*impl_->device_.Get(), pipelineDesc);
+    if (pipelineResult.IsErr()) {
+        return Result<PipelineHandle>::Err(pipelineResult.GetError(),
+                                           "D3D12Device::CreateGraphicsPipeline: " +
+                                               std::string(pipelineResult.GetMessage()));
+    }
+
+    const PipelineHandle handle = impl_->registries_.graphicsPipelines.Allocate(desc.debugName);
+    auto recordResult =
+        impl_->registries_.graphicsPipelines.Lookup(handle, "CreateGraphicsPipeline");
+    if (recordResult.IsErr()) {
+        impl_->registries_.graphicsPipelines.Destroy(handle);
+        return Result<PipelineHandle>::Err(recordResult.GetError(),
+                                           std::string(recordResult.GetMessage()));
+    }
+
+    D3D12GraphicsPipelineRecord& record = recordResult.Unwrap().get();
+    record.debugName = D3D12DebugName(desc.debugName);
+    record.vertexShader = desc.vertexShader;
+    record.fragmentShader = desc.fragmentShader;
+    record.pipelineLayout = desc.pipelineLayout;
+    record.colorAttachmentFormat = desc.colorAttachmentFormat;
+    record.topology = desc.topology;
+    record.pipeline = std::move(pipelineResult).Unwrap();
+
+    return Result<PipelineHandle>::Ok(handle);
 }
 
 void D3D12Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
     if (impl_) {
+        auto recordResult =
+            impl_->registries_.graphicsPipelines.Lookup(handle, "DestroyGraphicsPipeline");
+        if (recordResult.IsOk()) {
+            D3D12GraphicsPipelineRecord& record = recordResult.Unwrap().get();
+            record.pipeline = D3D12GraphicsPipeline{};
+        }
         impl_->registries_.graphicsPipelines.Destroy(handle);
     }
 }

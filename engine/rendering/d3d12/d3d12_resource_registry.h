@@ -2,7 +2,9 @@
 
 #include "d3d12_descriptor_storage.h"
 #include "d3d12_gpu_allocator.h"
+#include "d3d12_pipeline.h"
 #include "d3d12_root_signature.h"
+#include "d3d12_shader.h"
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -113,6 +115,16 @@ struct D3D12SamplerRecord {
     SamplerDesc desc{};
 };
 
+struct D3D12ShaderModuleRecord {
+    std::uint32_t generation = 1;
+    D3D12RegistryRecordState state = D3D12RegistryRecordState::Free;
+    GpuProgressValue retireProgress{};
+    std::string debugName;
+    ShaderStage stage = ShaderStage::Vertex;
+    ShaderBytecodeFormat format = ShaderBytecodeFormat::Undefined;
+    D3D12ShaderModule module{};
+};
+
 struct D3D12BackingBlockRecord {
     std::uint32_t generation = 1;
     D3D12RegistryRecordState state = D3D12RegistryRecordState::Free;
@@ -170,6 +182,7 @@ struct D3D12GraphicsPipelineRecord {
     PipelineHandle pipelineLayout{};
     Format colorAttachmentFormat = Format::Undefined;
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
+    D3D12GraphicsPipeline pipeline{};
 };
 
 struct D3D12AccelerationStructureRecord {
@@ -346,6 +359,7 @@ struct D3D12ResourceRegistries {
     D3D12HandleRegistry<BufferHandle, D3D12BufferRecord> buffers{"Buffer"};
     D3D12HandleRegistry<TextureHandle, D3D12TextureRecord> textures{"Texture"};
     D3D12HandleRegistry<SamplerHandle, D3D12SamplerRecord> samplers{"Sampler"};
+    D3D12HandleRegistry<ShaderHandle, D3D12ShaderModuleRecord> shaderModules{"ShaderModule"};
     D3D12HandleRegistry<RhiBackingBlockHandle, D3D12BackingBlockRecord> backingBlocks{
         "BackingBlock"};
     D3D12HandleRegistry<BindGroupLayoutHandle, D3D12BindGroupLayoutRecord> bindGroupLayouts{

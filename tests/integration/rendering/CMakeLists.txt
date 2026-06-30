@@ -32,6 +32,9 @@ if(DUCT_RHI_ENABLE_D3D12)
         PROPERTIES
         DISABLED ${DUCT_GPU_TEST_DISABLED}
     )
+    target_compile_definitions(duct_test_d3d12_resource_draw_integration PRIVATE
+        DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
+    )
 endif()
 
 duct_add_gtest(duct_test_vulkan_clear

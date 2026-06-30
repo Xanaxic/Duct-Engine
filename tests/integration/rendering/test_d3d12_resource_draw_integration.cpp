@@ -16,6 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <span>
 #include <string>
@@ -76,6 +78,91 @@ struct LiveD3D12Device {
         .window = std::move(window),
         .device = std::move(deviceResult).Unwrap(),
     });
+}
+
+[[nodiscard]] auto FixturePath(const char* name) -> std::filesystem::path {
+    return std::filesystem::path(DUCT_D3D12_FIXTURE_DIR) / name;
+}
+
+[[nodiscard]] auto ReadFixture(const char* name) -> std::vector<std::byte> {
+    const std::filesystem::path path = FixturePath(name);
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        ADD_FAILURE() << "Failed to open fixture: " << path.string();
+        return {};
+    }
+
+    const std::streamsize size = file.tellg();
+    if (size < 0) {
+        ADD_FAILURE() << "Failed to read fixture size: " << path.string();
+        return {};
+    }
+
+    std::vector<std::byte> data(static_cast<std::size_t>(size));
+    file.seekg(0, std::ios::beg);
+    file.read(reinterpret_cast<char*>(data.data()), size);
+    if (!file) {
+        ADD_FAILURE() << "Failed to read fixture: " << path.string();
+        return {};
+    }
+    return data;
+}
+
+[[nodiscard]] auto IsMissingDxCompiler(std::string_view message) -> bool {
+    return message.find("dxcompiler.dll") != std::string_view::npos;
+}
+
+[[nodiscard]] auto MakeD3D12ShaderDesc(std::span<const std::byte> bytecode,
+                                       duct::rhi::ShaderStage stage, const char* entryPoint,
+                                       const char* debugName) -> duct::rhi::ShaderModuleDesc {
+    return duct::rhi::ShaderModuleDesc{
+        .format = duct::rhi::ShaderBytecodeFormat::Dxil,
+        .stage = stage,
+        .bytecode = bytecode,
+        .entryPoint = entryPoint,
+        .debugName = debugName,
+    };
+}
+
+[[nodiscard]] auto MakeD3D12FixtureLayoutEntries()
+    -> std::array<duct::rhi::BindGroupLayoutEntry, 2> {
+    return {{
+        duct::rhi::BindGroupLayoutEntry{
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        },
+        duct::rhi::BindGroupLayoutEntry{
+            .binding = 1,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .stages = duct::rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        },
+    }};
+}
+
+[[nodiscard]] auto MakeD3D12FixtureVertexBuffers()
+    -> std::array<duct::rhi::VertexBufferLayoutDesc, 1> {
+    static const std::array<duct::rhi::VertexAttributeDesc, 2> attributes{{
+        duct::rhi::VertexAttributeDesc{
+            .location = 0,
+            .format = duct::rhi::VertexFormat::Float32x3,
+            .offset = 0,
+        },
+        duct::rhi::VertexAttributeDesc{
+            .location = 1,
+            .format = duct::rhi::VertexFormat::Float32x2,
+            .offset = 12,
+        },
+    }};
+    return {{
+        duct::rhi::VertexBufferLayoutDesc{
+            .binding = 0,
+            .stride = 20,
+            .attributes = std::span<const duct::rhi::VertexAttributeDesc>(attributes),
+        },
+    }};
 }
 
 [[nodiscard]] auto
@@ -662,6 +749,168 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutSucceedsWithPushConstants
     EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
 
+TEST(D3D12ResourceDrawIntegration, PublicShaderModuleCreatesAndDestroysDxilFixture) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::vector<std::byte> bytecode = ReadFixture("d1_shader_reflection.vs.dxil");
+    ASSERT_FALSE(bytecode.empty());
+
+    auto shader = device.CreateShaderModule(
+        MakeD3D12ShaderDesc(std::span<const std::byte>(bytecode), duct::rhi::ShaderStage::Vertex,
+                            "VSMain", "public d3d12 vertex shader"));
+    if (shader.IsErr() && IsMissingDxCompiler(shader.GetMessage())) {
+        GTEST_SKIP() << shader.GetMessage();
+    }
+    ASSERT_TRUE(shader.IsOk()) << shader.GetMessage();
+    EXPECT_TRUE(shader.Unwrap().IsValid());
+
+    device.DestroyShaderModule(shader.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineCreatesFromDxilFixtures) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::vector<std::byte> vertexBytecode = ReadFixture("d1_shader_reflection.vs.dxil");
+    const std::vector<std::byte> pixelBytecode = ReadFixture("d1_shader_reflection.ps.dxil");
+    ASSERT_FALSE(vertexBytecode.empty());
+    ASSERT_FALSE(pixelBytecode.empty());
+
+    auto vertexShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
+        std::span<const std::byte>(vertexBytecode), duct::rhi::ShaderStage::Vertex, "VSMain",
+        "public d3d12 pso vertex shader"));
+    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetMessage())) {
+        GTEST_SKIP() << vertexShader.GetMessage();
+    }
+    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetMessage();
+
+    auto fragmentShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
+        std::span<const std::byte>(pixelBytecode), duct::rhi::ShaderStage::Fragment, "PSMain",
+        "public d3d12 pso fragment shader"));
+    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetMessage())) {
+        device.DestroyShaderModule(vertexShader.Unwrap());
+        GTEST_SKIP() << fragmentShader.GetMessage();
+    }
+    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetMessage();
+
+    const auto entries = MakeD3D12FixtureLayoutEntries();
+    auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "public d3d12 pso bind group layout",
+    });
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+
+    const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
+    auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
+        .debugName = "public d3d12 pso pipeline layout",
+    });
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+
+    const auto vertexBuffers = MakeD3D12FixtureVertexBuffers();
+    auto graphicsPipeline = device.CreateGraphicsPipeline(duct::rhi::GraphicsPipelineDesc{
+        .vertexShader = vertexShader.Unwrap(),
+        .fragmentShader = fragmentShader.Unwrap(),
+        .pipelineLayout = pipelineLayout.Unwrap(),
+        .colorAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm,
+        .vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(vertexBuffers),
+        .debugName = "public d3d12 graphics pipeline",
+    });
+    ASSERT_TRUE(graphicsPipeline.IsOk()) << graphicsPipeline.GetMessage();
+    EXPECT_TRUE(graphicsPipeline.Unwrap().IsValid());
+
+    device.DestroyGraphicsPipeline(graphicsPipeline.Unwrap());
+    device.DestroyPipelineLayout(pipelineLayout.Unwrap());
+    device.DestroyBindGroupLayout(bindGroupLayout.Unwrap());
+    device.DestroyShaderModule(fragmentShader.Unwrap());
+    device.DestroyShaderModule(vertexShader.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineRejectsDestroyedShaderModule) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::vector<std::byte> vertexBytecode = ReadFixture("d1_shader_reflection.vs.dxil");
+    const std::vector<std::byte> pixelBytecode = ReadFixture("d1_shader_reflection.ps.dxil");
+    ASSERT_FALSE(vertexBytecode.empty());
+    ASSERT_FALSE(pixelBytecode.empty());
+
+    auto vertexShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
+        std::span<const std::byte>(vertexBytecode), duct::rhi::ShaderStage::Vertex, "VSMain",
+        "public d3d12 stale pso vertex shader"));
+    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetMessage())) {
+        GTEST_SKIP() << vertexShader.GetMessage();
+    }
+    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetMessage();
+    const duct::rhi::ShaderHandle staleVertexShader = vertexShader.Unwrap();
+
+    auto fragmentShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
+        std::span<const std::byte>(pixelBytecode), duct::rhi::ShaderStage::Fragment, "PSMain",
+        "public d3d12 stale pso fragment shader"));
+    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetMessage())) {
+        device.DestroyShaderModule(staleVertexShader);
+        GTEST_SKIP() << fragmentShader.GetMessage();
+    }
+    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetMessage();
+
+    const auto entries = MakeD3D12FixtureLayoutEntries();
+    auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "public d3d12 stale shader bind group layout",
+    });
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+
+    const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
+    auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
+        .debugName = "public d3d12 stale shader pipeline layout",
+    });
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+
+    device.DestroyShaderModule(staleVertexShader);
+
+    const auto vertexBuffers = MakeD3D12FixtureVertexBuffers();
+    auto graphicsPipeline = device.CreateGraphicsPipeline(duct::rhi::GraphicsPipelineDesc{
+        .vertexShader = staleVertexShader,
+        .fragmentShader = fragmentShader.Unwrap(),
+        .pipelineLayout = pipelineLayout.Unwrap(),
+        .colorAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm,
+        .vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(vertexBuffers),
+        .debugName = "public d3d12 stale shader graphics pipeline",
+    });
+
+    ASSERT_TRUE(graphicsPipeline.IsErr());
+    EXPECT_EQ(graphicsPipeline.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(graphicsPipeline.GetMessage().find("stale or destroyed ShaderModule handle"),
+              std::string_view::npos);
+
+    device.DestroyPipelineLayout(pipelineLayout.Unwrap());
+    device.DestroyBindGroupLayout(bindGroupLayout.Unwrap());
+    device.DestroyShaderModule(fragmentShader.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
 TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutRejectsStaleBindGroupLayout) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
@@ -697,6 +946,81 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutRejectsStaleBindGroupLayo
     EXPECT_EQ(pipelineLayout.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(pipelineLayout.GetMessage().find("stale or destroyed BindGroupLayout handle"),
               std::string_view::npos);
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineRejectsMismatchedPipelineLayout) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::vector<std::byte> vertexBytecode = ReadFixture("d1_shader_reflection.vs.dxil");
+    const std::vector<std::byte> pixelBytecode = ReadFixture("d1_shader_reflection.ps.dxil");
+    ASSERT_FALSE(vertexBytecode.empty());
+    ASSERT_FALSE(pixelBytecode.empty());
+
+    auto vertexShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
+        std::span<const std::byte>(vertexBytecode), duct::rhi::ShaderStage::Vertex, "VSMain",
+        "public d3d12 mismatch vertex shader"));
+    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetMessage())) {
+        GTEST_SKIP() << vertexShader.GetMessage();
+    }
+    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetMessage();
+
+    auto fragmentShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
+        std::span<const std::byte>(pixelBytecode), duct::rhi::ShaderStage::Fragment, "PSMain",
+        "public d3d12 mismatch fragment shader"));
+    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetMessage())) {
+        device.DestroyShaderModule(vertexShader.Unwrap());
+        GTEST_SKIP() << fragmentShader.GetMessage();
+    }
+    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetMessage();
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 1> incompleteEntries{{
+        duct::rhi::BindGroupLayoutEntry{
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        },
+    }};
+    auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(incompleteEntries),
+        .debugName = "public d3d12 incomplete pso bind group layout",
+    });
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+
+    const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
+    auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
+        .debugName = "public d3d12 incomplete pso pipeline layout",
+    });
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+
+    const auto vertexBuffers = MakeD3D12FixtureVertexBuffers();
+    auto graphicsPipeline = device.CreateGraphicsPipeline(duct::rhi::GraphicsPipelineDesc{
+        .vertexShader = vertexShader.Unwrap(),
+        .fragmentShader = fragmentShader.Unwrap(),
+        .pipelineLayout = pipelineLayout.Unwrap(),
+        .colorAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm,
+        .vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(vertexBuffers),
+        .debugName = "public d3d12 mismatched graphics pipeline",
+    });
+
+    ASSERT_TRUE(graphicsPipeline.IsErr());
+    EXPECT_EQ(graphicsPipeline.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(graphicsPipeline.GetMessage().find("does not cover shader reflection"),
+              std::string_view::npos);
+
+    device.DestroyPipelineLayout(pipelineLayout.Unwrap());
+    device.DestroyBindGroupLayout(bindGroupLayout.Unwrap());
+    device.DestroyShaderModule(fragmentShader.Unwrap());
+    device.DestroyShaderModule(vertexShader.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
 
 TEST(D3D12ResourceDrawIntegration,

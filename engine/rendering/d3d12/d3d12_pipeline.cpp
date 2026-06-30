@@ -2,6 +2,8 @@
 
 #include "d3d12_debug.h"
 
+#include "engine/core/error/assert.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -58,6 +60,15 @@ namespace {
     return DXGI_FORMAT_UNKNOWN;
 }
 
+[[nodiscard]] auto IsValidPrimitiveTopology(PrimitiveTopology topology) noexcept -> bool {
+    switch (topology) {
+    case PrimitiveTopology::TriangleList:
+    case PrimitiveTopology::LineList:
+        return true;
+    }
+    return false;
+}
+
 [[nodiscard]] auto ToD3D12TopologyType(PrimitiveTopology topology) noexcept
     -> D3D12_PRIMITIVE_TOPOLOGY_TYPE {
     switch (topology) {
@@ -66,7 +77,22 @@ namespace {
     case PrimitiveTopology::LineList:
         return D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
     }
-    return D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED;
+    ::duct::Fatal("D3D12GraphicsPipeline", "unknown primitive topology");
+}
+
+[[nodiscard]] auto IsValidCompareOp(CompareOp op) noexcept -> bool {
+    switch (op) {
+    case CompareOp::Never:
+    case CompareOp::Less:
+    case CompareOp::Equal:
+    case CompareOp::LessOrEqual:
+    case CompareOp::Greater:
+    case CompareOp::NotEqual:
+    case CompareOp::GreaterOrEqual:
+    case CompareOp::Always:
+        return true;
+    }
+    return false;
 }
 
 [[nodiscard]] auto ToD3D12CompareFunc(CompareOp op) noexcept -> D3D12_COMPARISON_FUNC {
@@ -88,7 +114,24 @@ namespace {
     case CompareOp::Always:
         return D3D12_COMPARISON_FUNC_ALWAYS;
     }
-    return D3D12_COMPARISON_FUNC_NEVER;
+    ::duct::Fatal("D3D12GraphicsPipeline", "unknown compare operation");
+}
+
+[[nodiscard]] auto IsValidBlendFactor(BlendFactor factor) noexcept -> bool {
+    switch (factor) {
+    case BlendFactor::Zero:
+    case BlendFactor::One:
+    case BlendFactor::SrcAlpha:
+    case BlendFactor::OneMinusSrcAlpha:
+    case BlendFactor::DstAlpha:
+    case BlendFactor::OneMinusDstAlpha:
+    case BlendFactor::SrcColor:
+    case BlendFactor::OneMinusSrcColor:
+    case BlendFactor::DstColor:
+    case BlendFactor::OneMinusDstColor:
+        return true;
+    }
+    return false;
 }
 
 [[nodiscard]] auto ToD3D12Blend(BlendFactor factor) noexcept -> D3D12_BLEND {
@@ -114,7 +157,19 @@ namespace {
     case BlendFactor::OneMinusDstColor:
         return D3D12_BLEND_INV_DEST_COLOR;
     }
-    return D3D12_BLEND_ZERO;
+    ::duct::Fatal("D3D12GraphicsPipeline", "unknown blend factor");
+}
+
+[[nodiscard]] auto IsValidBlendOp(BlendOp op) noexcept -> bool {
+    switch (op) {
+    case BlendOp::Add:
+    case BlendOp::Subtract:
+    case BlendOp::ReverseSubtract:
+    case BlendOp::Min:
+    case BlendOp::Max:
+        return true;
+    }
+    return false;
 }
 
 [[nodiscard]] auto ToD3D12BlendOp(BlendOp op) noexcept -> D3D12_BLEND_OP {
@@ -130,7 +185,7 @@ namespace {
     case BlendOp::Max:
         return D3D12_BLEND_OP_MAX;
     }
-    return D3D12_BLEND_OP_ADD;
+    ::duct::Fatal("D3D12GraphicsPipeline", "unknown blend operation");
 }
 
 [[nodiscard]] auto MakeRasterizerDesc() noexcept -> D3D12_RASTERIZER_DESC {
@@ -178,9 +233,9 @@ namespace {
     desc.StencilEnable = FALSE;
     desc.StencilReadMask = D3D12_DEFAULT_STENCIL_READ_MASK;
     desc.StencilWriteMask = D3D12_DEFAULT_STENCIL_WRITE_MASK;
-    const D3D12_DEPTH_STENCILOP_DESC keepAlways = {
-        D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP,
-        D3D12_COMPARISON_FUNC_ALWAYS};
+    const D3D12_DEPTH_STENCILOP_DESC keepAlways = {D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP,
+                                                   D3D12_STENCIL_OP_KEEP,
+                                                   D3D12_COMPARISON_FUNC_ALWAYS};
     desc.FrontFace = keepAlways;
     desc.BackFace = keepAlways;
     return desc;
@@ -278,8 +333,7 @@ namespace {
     return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Ok(std::move(elements));
 }
 
-[[nodiscard]] auto ValidatePipelineDesc(const D3D12GraphicsPipelineProofDesc& desc)
-    -> Result<void> {
+[[nodiscard]] auto ValidatePipelineDesc(const D3D12GraphicsPipelineDesc& desc) -> Result<void> {
     if (desc.vertexShader == nullptr || !desc.vertexShader->IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 graphics pipeline requires a vertex shader");
@@ -316,14 +370,29 @@ namespace {
             ErrorCode::InvalidData,
             "D3D12 graphics pipeline depth test/write requires a depth format");
     }
-    if (ToD3D12TopologyType(desc.topology) == D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED) {
+    if (!IsValidPrimitiveTopology(desc.topology)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 graphics pipeline topology is unsupported");
     }
+    if (!IsValidCompareOp(desc.depthStencil.depthCompareOp)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 graphics pipeline depth compare operation is unsupported");
+    }
+    if (!IsValidBlendFactor(desc.colorBlend.srcColorBlendFactor) ||
+        !IsValidBlendFactor(desc.colorBlend.dstColorBlendFactor) ||
+        !IsValidBlendFactor(desc.colorBlend.srcAlphaBlendFactor) ||
+        !IsValidBlendFactor(desc.colorBlend.dstAlphaBlendFactor)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 graphics pipeline blend factor is unsupported");
+    }
+    if (!IsValidBlendOp(desc.colorBlend.colorBlendOp) ||
+        !IsValidBlendOp(desc.colorBlend.alphaBlendOp)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 graphics pipeline blend operation is unsupported");
+    }
 
-    auto vertexCompatibility =
-        ValidateD3D12RootSignatureCompatibility(desc.rootSignature->Plan(),
-                                                desc.vertexShader->Reflection());
+    auto vertexCompatibility = ValidateD3D12RootSignatureCompatibility(
+        desc.rootSignature->Plan(), desc.vertexShader->Reflection());
     if (vertexCompatibility.IsErr()) {
         return vertexCompatibility;
     }
@@ -333,27 +402,24 @@ namespace {
 
 } // namespace
 
-D3D12GraphicsPipelineProof::D3D12GraphicsPipelineProof(
+D3D12GraphicsPipeline::D3D12GraphicsPipeline(
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState)
     : pipelineState_(std::move(pipelineState)) {}
 
-auto D3D12GraphicsPipelineProof::Create(ID3D12Device& device,
-                                        const D3D12GraphicsPipelineProofDesc& desc)
-    -> Result<D3D12GraphicsPipelineProof> {
+auto D3D12GraphicsPipeline::Create(ID3D12Device& device, const D3D12GraphicsPipelineDesc& desc)
+    -> Result<D3D12GraphicsPipeline> {
     auto validation = ValidatePipelineDesc(desc);
     if (validation.IsErr()) {
-        return Result<D3D12GraphicsPipelineProof>::Err(validation.GetError(),
-                                                       std::string(validation.GetMessage()));
+        return Result<D3D12GraphicsPipeline>::Err(validation.GetError(),
+                                                  std::string(validation.GetMessage()));
     }
 
-    auto inputLayoutResult = BuildInputLayout(desc.vertexBuffers,
-                                              desc.vertexShader->Reflection());
+    auto inputLayoutResult = BuildInputLayout(desc.vertexBuffers, desc.vertexShader->Reflection());
     if (inputLayoutResult.IsErr()) {
-        return Result<D3D12GraphicsPipelineProof>::Err(inputLayoutResult.GetError(),
-                                                       std::string(inputLayoutResult.GetMessage()));
+        return Result<D3D12GraphicsPipeline>::Err(inputLayoutResult.GetError(),
+                                                  std::string(inputLayoutResult.GetMessage()));
     }
-    std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements =
-        std::move(inputLayoutResult).Unwrap();
+    std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements = std::move(inputLayoutResult).Unwrap();
 
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pipelineDesc{};
     pipelineDesc.pRootSignature = desc.rootSignature->Native();
@@ -377,14 +443,13 @@ auto D3D12GraphicsPipelineProof::Create(ID3D12Device& device,
     const HRESULT result = device.CreateGraphicsPipelineState(
         &pipelineDesc, IID_PPV_ARGS(pipelineState.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<D3D12GraphicsPipelineProof>::Err(
+        return Result<D3D12GraphicsPipeline>::Err(
             ErrorCode::PipelineCreationFailed,
             HResultMessage("ID3D12Device::CreateGraphicsPipelineState", result));
     }
     SetD3D12ObjectName(*pipelineState.Get(), desc.debugName, desc.enableDebugLabels);
 
-    return Result<D3D12GraphicsPipelineProof>::Ok(
-        D3D12GraphicsPipelineProof(std::move(pipelineState)));
+    return Result<D3D12GraphicsPipeline>::Ok(D3D12GraphicsPipeline(std::move(pipelineState)));
 }
 
 } // namespace duct::rhi::d3d12

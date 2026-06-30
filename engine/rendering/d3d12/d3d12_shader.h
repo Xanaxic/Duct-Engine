@@ -43,7 +43,7 @@ struct D3D12ShaderReflection {
 };
 
 // D3D12 consumes shader bytecode directly at PSO creation time. This wrapper owns
-// validated DXIL bytes plus the reflection data needed by the root-signature proof.
+// validated DXIL bytes plus the reflection data needed by root-signature and PSO validation.
 class D3D12ShaderModule {
   public:
     D3D12ShaderModule() noexcept = default;

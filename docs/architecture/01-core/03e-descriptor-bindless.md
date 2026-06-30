@@ -60,8 +60,9 @@ standards:
 
 RHI public API 只暴露 RHI-native bind group 类型。Vulkan descriptor pool、set layout flags 和 update-after-bind flags
 属于 backend-private 映射细节，D3D12 descriptor heap / root signature 也必须留在 backend-private 层。
-D3D12 D1 minimal storage 不得替代这里定义的长期 Global/Frame/Transient 分层；它只是防止
-root-signature/PSO proof 使用 throwaway heap，并验证 bounded budget、stale-safety 和 exhaustion policy。
+D3D12 bounded descriptor storage 不得替代这里定义的长期 Global/Frame/Transient 分层；当前
+public bind group/layout/PSO 创建路径使用它验证 bounded budget、stale-safety 和 exhaustion policy，
+command-list bind/draw/submit 接通前仍不能把它视为完整 GPU Runtime descriptor pool 分层。
 
 ### 2. Pool 分层
 

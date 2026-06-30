@@ -19,6 +19,7 @@ using duct::rhi::d3d12::D3D12PipelineLayoutRecord;
 using duct::rhi::d3d12::D3D12RegistryRecordState;
 using duct::rhi::d3d12::D3D12RequiredCapabilitySet;
 using duct::rhi::d3d12::D3D12ResourceRegistries;
+using duct::rhi::d3d12::D3D12ShaderModuleRecord;
 using duct::rhi::d3d12::MakeD3D12ClearPresentFeatureProfile;
 using duct::rhi::d3d12::ValidateD3D12RequiredCapabilities;
 
@@ -195,5 +196,6 @@ TEST(D3D12FeatureProfile, RequiredCapabilityValidationProducesSetupTimeErrors) {
 }
 
 static_assert(!std::is_same_v<D3D12PipelineLayoutRecord, D3D12GraphicsPipelineRecord>);
+static_assert(!std::is_same_v<D3D12ShaderModuleRecord, D3D12GraphicsPipelineRecord>);
 
 } // namespace

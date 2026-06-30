@@ -22,7 +22,7 @@
 
 namespace duct::rhi::d3d12 {
 
-struct D3D12GraphicsPipelineProofDesc {
+struct D3D12GraphicsPipelineDesc {
     const D3D12ShaderModule* vertexShader = nullptr;
     const D3D12ShaderModule* fragmentShader = nullptr;
     const D3D12RootSignature* rootSignature = nullptr;
@@ -35,32 +35,26 @@ struct D3D12GraphicsPipelineProofDesc {
     bool enableDebugLabels = true;
 };
 
-// Backend-private D1 construction proof. It intentionally stops at creating a real
-// ID3D12PipelineState; public RHIDevice integration remains outside B5.
-class D3D12GraphicsPipelineProof {
+class D3D12GraphicsPipeline {
   public:
-    D3D12GraphicsPipelineProof() noexcept = default;
+    D3D12GraphicsPipeline() noexcept = default;
 
-    D3D12GraphicsPipelineProof(const D3D12GraphicsPipelineProof&) = delete;
-    auto operator=(const D3D12GraphicsPipelineProof&) -> D3D12GraphicsPipelineProof& = delete;
-    D3D12GraphicsPipelineProof(D3D12GraphicsPipelineProof&&) noexcept = default;
-    auto operator=(D3D12GraphicsPipelineProof&&) noexcept -> D3D12GraphicsPipelineProof& = default;
+    D3D12GraphicsPipeline(const D3D12GraphicsPipeline&) = delete;
+    auto operator=(const D3D12GraphicsPipeline&) -> D3D12GraphicsPipeline& = delete;
+    D3D12GraphicsPipeline(D3D12GraphicsPipeline&&) noexcept = default;
+    auto operator=(D3D12GraphicsPipeline&&) noexcept -> D3D12GraphicsPipeline& = default;
 
-    [[nodiscard]] static auto Create(ID3D12Device& device,
-                                     const D3D12GraphicsPipelineProofDesc& desc)
-        -> Result<D3D12GraphicsPipelineProof>;
+    [[nodiscard]] static auto Create(ID3D12Device& device, const D3D12GraphicsPipelineDesc& desc)
+        -> Result<D3D12GraphicsPipeline>;
 
     [[nodiscard]] auto Native() const noexcept -> ID3D12PipelineState* {
         return pipelineState_.Get();
     }
 
-    [[nodiscard]] auto IsValid() const noexcept -> bool {
-        return pipelineState_ != nullptr;
-    }
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return pipelineState_ != nullptr; }
 
   private:
-    explicit D3D12GraphicsPipelineProof(
-        Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState);
+    explicit D3D12GraphicsPipeline(Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState);
 
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState_;
 };

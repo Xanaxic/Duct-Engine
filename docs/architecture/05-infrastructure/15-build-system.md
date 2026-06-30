@@ -1407,7 +1407,7 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_platform` -- L0 platform layer (SDL3 window, input, events, timing)
 - `duct_rhi` -- L2a backend-neutral RHI contract (handles, descriptors, feature profile, adapter seam, device-lost seam)
 - `duct_rhi_vulkan` -- L2a Vulkan backend (device, swapchain, pipeline, command list, shader, etc.)
-- `duct_rhi_d3d12` -- L2a Windows D3D12 backend clear-present slice (DXGI adapter enumeration/presentation query, ResourceState mapper, DXIL reflection seam, D1 descriptor/root-signature/PSO proof, device-lost/debug helper, public clear-only swapchain gate)
+- `duct_rhi_d3d12` -- L2a Windows D3D12 backend RF-11 slice (DXGI adapter enumeration/presentation query, ResourceState mapper, DXIL reflection, D3D12MA resources, descriptor/root-signature/PSO creation, device-lost/debug helper, clear-present gate; command-list draw/submit parity still in progress)
 - `duct_rhi_dispatch` -- L2a public RHI factory/adapter dispatch
 - `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
 - `duct_gpu_runtime` -- L2b GPU Runtime (lifecycle, descriptor, upload/readback ticket, retirement, diagnostics)

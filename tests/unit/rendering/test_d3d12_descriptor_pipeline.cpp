@@ -39,7 +39,10 @@ using duct::ErrorCode;
 using duct::Result;
 using duct::rhi::BindGroupLayoutDesc;
 using duct::rhi::BindGroupLayoutEntry;
+using duct::rhi::BlendFactor;
+using duct::rhi::BlendOp;
 using duct::rhi::BindingType;
+using duct::rhi::CompareOp;
 using duct::rhi::Format;
 using duct::rhi::PushConstantRange;
 using duct::rhi::ShaderBytecodeFormat;
@@ -54,8 +57,8 @@ using duct::rhi::d3d12::D3D12DescriptorAllocation;
 using duct::rhi::d3d12::D3D12DescriptorHeapKind;
 using duct::rhi::d3d12::D3D12DescriptorStorage;
 using duct::rhi::d3d12::D3D12DescriptorStorageBudget;
-using duct::rhi::d3d12::D3D12GraphicsPipelineProof;
-using duct::rhi::d3d12::D3D12GraphicsPipelineProofDesc;
+using duct::rhi::d3d12::D3D12GraphicsPipeline;
+using duct::rhi::d3d12::D3D12GraphicsPipelineDesc;
 using duct::rhi::d3d12::D3D12RootDescriptorTable;
 using duct::rhi::d3d12::D3D12RootDescriptorTableKind;
 using duct::rhi::d3d12::D3D12RootSignature;
@@ -684,7 +687,7 @@ TEST(D3D12RootSignature, RejectsPartialShaderStageVisibilityBeforeDriverCall) {
     EXPECT_NE(compatibility.GetMessage().find("visibility"), std::string_view::npos);
 }
 
-TEST(D3D12PipelineProof, CreatesRootSignatureAndGraphicsPsoOnWarp) {
+TEST(D3D12GraphicsPipeline, CreatesRootSignatureAndGraphicsPsoOnWarp) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
         GTEST_SKIP() << deviceResult.GetMessage();
@@ -730,7 +733,7 @@ TEST(D3D12PipelineProof, CreatesRootSignatureAndGraphicsPsoOnWarp) {
         VertexBufferLayoutDesc{0, 20, std::span<const VertexAttributeDesc>(attributes)},
     };
 
-    D3D12GraphicsPipelineProofDesc pipelineDesc;
+    D3D12GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.vertexShader = &vertexShader;
     pipelineDesc.fragmentShader = &pixelShader;
     pipelineDesc.rootSignature = &rootSignature;
@@ -738,13 +741,13 @@ TEST(D3D12PipelineProof, CreatesRootSignatureAndGraphicsPsoOnWarp) {
     pipelineDesc.vertexBuffers = std::span<const VertexBufferLayoutDesc>(vertexBuffers);
     pipelineDesc.debugName = "d3d12 fixture pipeline";
 
-    auto pipelineResult = D3D12GraphicsPipelineProof::Create(*device.Get(), pipelineDesc);
+    auto pipelineResult = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
     ASSERT_TRUE(pipelineResult.IsOk()) << pipelineResult.GetMessage();
-    const D3D12GraphicsPipelineProof pipeline = std::move(pipelineResult).Unwrap();
+    const D3D12GraphicsPipeline pipeline = std::move(pipelineResult).Unwrap();
     EXPECT_TRUE(pipeline.IsValid());
 }
 
-TEST(D3D12PipelineProof, RejectsMissingShaderInputBeforePsoCreate) {
+TEST(D3D12GraphicsPipeline, RejectsMissingShaderInputBeforePsoCreate) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
         GTEST_SKIP() << deviceResult.GetMessage();
@@ -788,20 +791,20 @@ TEST(D3D12PipelineProof, RejectsMissingShaderInputBeforePsoCreate) {
         VertexBufferLayoutDesc{0, 12, std::span<const VertexAttributeDesc>(attributes)},
     };
 
-    D3D12GraphicsPipelineProofDesc pipelineDesc;
+    D3D12GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.vertexShader = &vertexShader;
     pipelineDesc.fragmentShader = &pixelShader;
     pipelineDesc.rootSignature = &rootSignature;
     pipelineDesc.colorAttachmentFormat = Format::R8G8B8A8_UNorm;
     pipelineDesc.vertexBuffers = std::span<const VertexBufferLayoutDesc>(vertexBuffers);
 
-    auto pipelineResult = D3D12GraphicsPipelineProof::Create(*device.Get(), pipelineDesc);
+    auto pipelineResult = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
     ASSERT_TRUE(pipelineResult.IsErr());
     EXPECT_EQ(pipelineResult.GetError(), ErrorCode::InvalidData);
     EXPECT_NE(pipelineResult.GetMessage().find("shader input"), std::string_view::npos);
 }
 
-TEST(D3D12PipelineProof, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
+TEST(D3D12GraphicsPipeline, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
         GTEST_SKIP() << deviceResult.GetMessage();
@@ -834,15 +837,78 @@ TEST(D3D12PipelineProof, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
     ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
     const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
 
-    D3D12GraphicsPipelineProofDesc pipelineDesc;
+    D3D12GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.vertexShader = &vertexShader;
     pipelineDesc.fragmentShader = &pixelShader;
     pipelineDesc.rootSignature = &rootSignature;
     pipelineDesc.colorAttachmentFormat = Format::R8G8B8A8_UNorm;
 
-    auto pipelineResult = D3D12GraphicsPipelineProof::Create(*device.Get(), pipelineDesc);
+    auto pipelineResult = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
     ASSERT_TRUE(pipelineResult.IsErr());
     EXPECT_EQ(pipelineResult.GetError(), ErrorCode::InvalidData);
     EXPECT_NE(pipelineResult.GetMessage().find("does not cover shader reflection"),
               std::string_view::npos);
+}
+
+TEST(D3D12GraphicsPipeline, RejectsInvalidPipelineStateEnumsBeforePsoCreate) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    auto vertexShaderResult =
+        LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
+    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
+        GTEST_SKIP() << vertexShaderResult.GetMessage();
+    }
+    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
+    const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
+
+    auto pixelShaderResult =
+        LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
+        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    }
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
+
+    const auto entries = MakeFixtureLayoutEntries();
+    const BindGroupLayoutDesc layout{std::span<const BindGroupLayoutEntry>(entries),
+                                     "d3d12 fixture layout"};
+    const std::array<D3D12ShaderReflection, 2> reflections{
+        vertexShader.Reflection(),
+        pixelShader.Reflection(),
+    };
+    auto rootSignatureResult = D3D12RootSignature::Create(
+        *device.Get(),
+        BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
+
+    D3D12GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.vertexShader = &vertexShader;
+    pipelineDesc.fragmentShader = &pixelShader;
+    pipelineDesc.rootSignature = &rootSignature;
+    pipelineDesc.colorAttachmentFormat = Format::R8G8B8A8_UNorm;
+
+    pipelineDesc.colorBlend.srcColorBlendFactor = static_cast<BlendFactor>(255);
+    auto invalidBlendFactor = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
+    ASSERT_TRUE(invalidBlendFactor.IsErr());
+    EXPECT_EQ(invalidBlendFactor.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(invalidBlendFactor.GetMessage().find("blend factor"), std::string_view::npos);
+
+    pipelineDesc.colorBlend = {};
+    pipelineDesc.colorBlend.colorBlendOp = static_cast<BlendOp>(255);
+    auto invalidBlendOp = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
+    ASSERT_TRUE(invalidBlendOp.IsErr());
+    EXPECT_EQ(invalidBlendOp.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(invalidBlendOp.GetMessage().find("blend operation"), std::string_view::npos);
+
+    pipelineDesc.colorBlend = {};
+    pipelineDesc.depthStencil.depthCompareOp = static_cast<CompareOp>(255);
+    auto invalidCompareOp = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
+    ASSERT_TRUE(invalidCompareOp.IsErr());
+    EXPECT_EQ(invalidCompareOp.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(invalidCompareOp.GetMessage().find("depth compare"), std::string_view::npos);
 }
