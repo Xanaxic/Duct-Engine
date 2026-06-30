@@ -15,8 +15,7 @@
 
 namespace {
 
-template <typename ResultT>
-void PrintResultError(const char* operation, const ResultT& result) {
+template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
                 static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
 }
@@ -27,8 +26,7 @@ struct ClearFrameOutcome {
 };
 
 [[nodiscard]] ClearFrameOutcome ClearFrame(duct::rhi::RHIDevice& device,
-                                           const duct::rhi::ClearColor& color,
-                                           const char* label) {
+                                           const duct::rhi::ClearColor& color, const char* label) {
     auto beginResult = device.BeginFrame();
     if (beginResult.IsErr()) {
         PrintResultError("BeginFrame", beginResult);
@@ -103,9 +101,10 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::D3D12);
     const duct::rhi::RHIFeatureProfile& featureProfile = device->GetFeatureProfile();
     EXPECT_EQ(featureProfile.backend, duct::rhi::Backend::D3D12);
-    EXPECT_EQ(featureProfile.maxBindGroups, 0u);
+    EXPECT_EQ(featureProfile.maxPushConstantBytes, 128u);
+    EXPECT_EQ(featureProfile.maxBindGroups, 8u);
     EXPECT_FALSE(featureProfile.supportsSeparateTextureSampler);
-    EXPECT_FALSE(featureProfile.supportsCombinedImageSampler);
+    EXPECT_TRUE(featureProfile.supportsCombinedImageSampler);
 
     auto swapchainResult = device->GetSwapchain();
     ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetMessage();

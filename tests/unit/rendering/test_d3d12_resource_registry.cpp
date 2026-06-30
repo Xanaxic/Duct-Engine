@@ -20,7 +20,7 @@ using duct::rhi::d3d12::D3D12RegistryRecordState;
 using duct::rhi::d3d12::D3D12RequiredCapabilitySet;
 using duct::rhi::d3d12::D3D12ResourceRegistries;
 using duct::rhi::d3d12::D3D12ShaderModuleRecord;
-using duct::rhi::d3d12::MakeD3D12ClearPresentFeatureProfile;
+using duct::rhi::d3d12::MakeD3D12FeatureProfile;
 using duct::rhi::d3d12::ValidateD3D12RequiredCapabilities;
 
 TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) {
@@ -125,7 +125,7 @@ TEST(D3D12ResourceRegistry, AccelerationStructureRecordsAreTrackedSeparately) {
     EXPECT_TRUE(destroyed.IsErr());
 }
 
-TEST(D3D12FeatureProfile, ClearPresentProfileDoesNotAdvertisePhase3To8Capabilities) {
+TEST(D3D12FeatureProfile, ResourceDrawProfileAdvertisesImplementedCapabilitiesOnly) {
     D3D12BackendCapabilitySnapshot captured{};
     captured.resourceBindingTier = 3;
     captured.rootSignatureVersionMajor = 1;
@@ -138,15 +138,15 @@ TEST(D3D12FeatureProfile, ClearPresentProfileDoesNotAdvertisePhase3To8Capabiliti
     captured.placedTextureAlignment = 262144;
     captured.backingBlockAlignment = 524288;
 
-    const auto profile = MakeD3D12ClearPresentFeatureProfile(captured);
+    const auto profile = MakeD3D12FeatureProfile(captured);
 
     EXPECT_EQ(profile.backend, Backend::D3D12);
-    EXPECT_EQ(profile.maxPushConstantBytes, 0u);
-    EXPECT_EQ(profile.maxBindGroups, 0u);
-    EXPECT_FALSE(profile.supportsCombinedImageSampler);
+    EXPECT_EQ(profile.maxPushConstantBytes, 128u);
+    EXPECT_EQ(profile.maxBindGroups, 8u);
+    EXPECT_TRUE(profile.supportsCombinedImageSampler);
     EXPECT_FALSE(profile.supportsSeparateTextureSampler);
-    EXPECT_FALSE(profile.supportsAccelerationStructures);
-    EXPECT_FALSE(profile.supportsMemoryBudget);
+    EXPECT_TRUE(profile.supportsAccelerationStructures);
+    EXPECT_TRUE(profile.supportsMemoryBudget);
     EXPECT_EQ(profile.limits.bufferCopyOffsetAlignment, captured.copyOffsetAlignment);
     EXPECT_EQ(profile.limits.bufferCopyRowPitchAlignment, captured.copyRowPitchAlignment);
     EXPECT_EQ(profile.limits.placedBufferAlignment, captured.placedBufferAlignment);
@@ -189,10 +189,10 @@ TEST(D3D12FeatureProfile, RequiredCapabilityValidationProducesSetupTimeErrors) {
     ASSERT_TRUE(budget.IsErr());
     EXPECT_NE(budget.GetMessage().find("DXGI budget query unavailable"), std::string_view::npos);
 
-    D3D12RequiredCapabilitySet clearPresentRequirement{};
-    auto clearPresent =
-        ValidateD3D12RequiredCapabilities(captured, clearPresentRequirement, "clear-present setup");
-    EXPECT_TRUE(clearPresent.IsOk()) << clearPresent.GetMessage();
+    D3D12RequiredCapabilitySet resourceDrawRequirement{};
+    auto resourceDraw =
+        ValidateD3D12RequiredCapabilities(captured, resourceDrawRequirement, "resource-draw setup");
+    EXPECT_TRUE(resourceDraw.IsOk()) << resourceDraw.GetMessage();
 }
 
 static_assert(!std::is_same_v<D3D12PipelineLayoutRecord, D3D12GraphicsPipelineRecord>);

@@ -131,23 +131,23 @@ auto ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& cap
     return Result<void>::Ok();
 }
 
-auto MakeD3D12ClearPresentFeatureProfile(
-    const D3D12BackendCapabilitySnapshot& capabilities) noexcept -> RHIFeatureProfile {
+auto MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities) noexcept
+    -> RHIFeatureProfile {
     return RHIFeatureProfile{
         .backend = Backend::D3D12,
-        .maxPushConstantBytes = 0,
-        .maxBindGroups = 0,
+        .maxPushConstantBytes = 128,
+        .maxBindGroups = 8,
         .supportsSeparateTextureSampler = false,
-        .supportsCombinedImageSampler = false,
+        .supportsCombinedImageSampler = true,
         .supportsDedicatedCopyQueue = false,
         .supportsBindless = false,
         .supportsDeviceLocalHostVisibleMemory = false,
         .supportsBufferDeviceAddress = false,
-        .supportsAccelerationStructures = false,
+        .supportsAccelerationStructures = capabilities.dxrSupported,
         .supportsSparseTiledResources = false,
         .supportsTextureCompression = false,
         .supportsDefragRelocation = false,
-        .supportsMemoryBudget = false,
+        .supportsMemoryBudget = capabilities.memoryBudgetSupported,
         .limits =
             RHIDeviceLimits{
                 .nonCoherentAtomSize = 1,

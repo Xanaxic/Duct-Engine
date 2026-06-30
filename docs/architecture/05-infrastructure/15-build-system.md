@@ -149,7 +149,7 @@ duct_rhi_vulkan  (L2a: Vulkan RHI backend)
   |-- duct_platform
   |-- Vulkan::Vulkan (via vcpkg)
 
-duct_rhi_d3d12  (L2a: D3D12 RHI backend clear-present slice, Windows-only)
+duct_rhi_d3d12  (L2a: D3D12 RHI backend resource/draw slice, Windows-only)
   |-- duct_rhi
   |-- duct_platform
   |-- SDL3::SDL3 (private, for future HWND extraction)
@@ -553,28 +553,30 @@ duct_set_target_warnings(duct_rhi_d3d12)
 
 `duct_rhi_d3d12` is gated by `DUCT_RHI_ENABLE_D3D12`: Windows defaults to `ON`, non-Windows is
 forced `OFF`, and the `d3d12/` subdirectory is not added when the option is disabled. The current
-target is a D1 clear-present slice: it includes Windows/DXGI/D3D12 headers only in backend-private
-implementation files, enumerates DXGI adapters into backend-neutral `AdapterInfo`, validates
-selected adapter identity via LUID/vendor/device id, and answers the adapter/window presentation
-query. It also owns a backend-private `ResourceState` mapper with separate buffer/texture entry
-points so invalid state/context pairs return explicit `Result` errors, and a backend-private DXIL
-shader module seam that validates `DXBC` containers and dynamically loads `dxcompiler.dll` for
-CBV/SRV/Sampler resource reflection metadata plus VS input signature reflection. The D1 descriptor
-slice has minimal bounded CBV/SRV/UAV and SAMPLER shader-visible heaps, generation + free-list
-stale-safety, fence retirement, root signature table planning, and a backend-private WARP-tested
-graphics PSO construction proof. There is intentionally no `dxcompiler.lib` or `dxcapi.h`
-compile/link dependency: missing `dxcompiler.dll` is a runtime `Result` error on D3D12 shader
-module creation, not a configure-time fallback.
+target includes Windows/DXGI/D3D12 headers only in backend-private implementation files, enumerates
+DXGI adapters into backend-neutral `AdapterInfo`, validates selected adapter identity via
+LUID/vendor/device id, and answers the adapter/window presentation query. It owns a backend-private
+`ResourceState` mapper with separate buffer/texture entry points so invalid state/context pairs
+return explicit `Result` errors, and a backend-private DXIL shader module seam that validates
+`DXBC` containers and dynamically loads `dxcompiler.dll` for CBV/SRV/Sampler resource reflection
+metadata plus VS input signature reflection. The descriptor path has bounded CBV/SRV/UAV and
+SAMPLER shader-visible heaps, generation + free-list stale-safety, fence retirement, root signature
+table planning, public bind group update/bind support, and graphics PSO creation. There is
+intentionally no `dxcompiler.lib` or `dxcapi.h` compile/link dependency: missing `dxcompiler.dll` is
+a runtime `Result` error on D3D12 shader module creation, not a configure-time fallback.
 
-The public D3D12 `RHIDevice` gate is present-capable but intentionally narrow: it extracts the
-Win32 HWND from the SDL window inside backend-private code, creates the D3D12 device/graphics queue,
-fence, DXGI swapchain, RTV heap/backbuffers, supports `BeginFrame` + `ClearAndPresent`, and rebuilds
-the swapchain on framebuffer resize. `D3D12DeviceLostTracker` records D3D12/DXGI device-removed
-failures once through the public observer registry and is used by the clear-present/fence/present
-paths. `enableValidation` maps to `ID3D12Debug` + DXGI/device `InfoQueue` break-on-error/corruption,
-and `enableDebugLabels` maps to `ID3D12Object::SetName()`. Real command recording, resource
-creation, draw/PSO binding, full 03e descriptor allocator, and `SubmitAndPresent` remain unsupported
-until the D3D12 command/resource path lands.
+The public D3D12 `RHIDevice` is present-capable and executes the RF-11 resource/draw slice: it
+extracts the Win32 HWND from the SDL window inside backend-private code, creates the D3D12
+device/graphics queue/fence, DXGI swapchain, RTV heap/backbuffers, supports `BeginFrame`,
+`BeginCommandList`, batched texture/buffer/swapchain barriers, render pass begin/end, pipeline and
+bind group binding, draw/DrawIndexed, push constants, `SubmitAndPresent`, resource last-use
+retirement, and framebuffer resize. `D3D12DeviceLostTracker` records D3D12/DXGI device-removed
+failures once through the public observer registry and is used by command-list close/reset, frame
+fence signal, present, lifetime tracking and copy helper paths. `enableValidation` maps to
+`ID3D12Debug` + DXGI/device `InfoQueue` break-on-error/corruption, and `enableDebugLabels` maps to
+`ID3D12Object::SetName()`. Full 03e global/frame/transient descriptor allocator, native AS
+storage/build ownership, dedicated async transfer/readback queue and Forward product D3D12 golden
+parity remain follow-up work.
 
 #### duct_rhi_dispatch (L2a: Public RHI Backend Dispatch)
 
@@ -601,7 +603,7 @@ duct_set_target_warnings(duct_rhi_dispatch)
 link this target instead of a concrete backend just to obtain the factory. D3D12 support is gated by
 `DUCT_RHI_ENABLE_D3D12`: Windows defaults to `ON`, non-Windows is forced `OFF`. With the option ON,
 dispatch links `duct_rhi_d3d12` and routes D3D12 adapter enumeration, presentation queries, and
-present-capable clear-only device creation to the D3D12 named factory. With the option OFF, the
+present-capable resource/draw device creation to the D3D12 named factory. With the option OFF, the
 dispatch D3D12 branch compiles to explicit disabled errors and never falls back to Vulkan.
 
 #### duct_frame_graph (L2a: Frame Graph)
@@ -1407,7 +1409,7 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_platform` -- L0 platform layer (SDL3 window, input, events, timing)
 - `duct_rhi` -- L2a backend-neutral RHI contract (handles, descriptors, feature profile, adapter seam, device-lost seam)
 - `duct_rhi_vulkan` -- L2a Vulkan backend (device, swapchain, pipeline, command list, shader, etc.)
-- `duct_rhi_d3d12` -- L2a Windows D3D12 backend RF-11 slice (DXGI adapter enumeration/presentation query, ResourceState mapper, DXIL reflection, D3D12MA resources, descriptor/root-signature/PSO creation, device-lost/debug helper, clear-present gate; command-list draw/submit parity still in progress)
+- `duct_rhi_d3d12` -- L2a Windows D3D12 backend RF-11 slice (DXGI adapter enumeration/presentation query, ResourceState mapper, DXIL reflection, D3D12MA resources, descriptor/root-signature/PSO creation, command-list barrier/bind/draw/submit path, device-lost/debug helper)
 - `duct_rhi_dispatch` -- L2a public RHI factory/adapter dispatch
 - `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
 - `duct_gpu_runtime` -- L2b GPU Runtime (lifecycle, descriptor, upload/readback ticket, retirement, diagnostics)

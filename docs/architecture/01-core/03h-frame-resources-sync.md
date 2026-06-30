@@ -45,7 +45,7 @@ standards:
 | GPU Runtime ticket seam | `duct_gpu_runtime` 已实现 backend-neutral upload/readback ticket records：worker-safe staging/enqueue、render-owner-only submitted advancement、GPU progress retirement、illegal transition rejection、fixed-capacity logical staging ring allocation/retry diagnostics、direct-write last-use retired gate、RHI device-limit driven non-coherent flush/invalidate ranges、queue-family ownership-transfer fields，以及 readback mapping lease lifetime。它不提交 GPU copy command，也不实现 backend copy queue execution；当前物理 upload path 仍由 per-upload synchronous RHI staging buffer/copy/wait 承担。 |
 | Transient copy | `CopyBuffer` / `CopyBufferToTexture` 使用 transient command buffer + transient fence，并同步等待完成。 |
 | Frame pools | 当前已有基于 per-frame fence 的最小 deferred destruction queue（buffer / texture / sampler）；submit 失败且 fence 未交给 GPU 时会恢复 signaled fence，避免帧槽卡死；`duct_gpu_runtime` 拥有独立 upload staging ring accounting 合同；但仍没有 per-frame descriptor reset、dynamic UBO ring、physical persistent upload ring 或 backend-executed async copy queue。 |
-| D3D12 clear-present slice | 当前 public D3D12 backend 只承诺 clear-present gate；它使用 per-frame command allocator 与 per-frame fence slot。`maxFramesInFlight = 0` 归一为 1，超过 D3D12 flip-model 交换链上限 8 时返回显式 `InvalidData`。`ClearAndPresent()` 在 `ExecuteCommandLists()` 后立即 signal 并记录当前 slot fence，signal 失败会强制记录 device lost，因为 GPU work 已提交但 slot lifetime 无法再可靠追踪；`Present()` 失败也保留该 fence 并推进已提交 frame slot；下一次 `BeginFrame()` 复用该 slot 时才等待。`ID3D12CommandAllocator::Reset()`、`ID3D12GraphicsCommandList::Reset()`、非提交后 frame-signal 的 `ID3D12CommandQueue::Signal()` 和 `ID3D12Fence::SetEventOnCompletion()` 失败按 `deviceRemoved ? DeviceLost : InvalidData` 分类，普通 API/state failure 不伪装成 device lost。`ID3D12GraphicsCommandList::Close()` 失败会丢弃并重建 command list，避免复用不可再 reset 的对象。resize、`WaitIdle()` 与 teardown 仍执行全队列 fence flush。 |
+| D3D12 command submit slice | 当前 public D3D12 backend 使用 per-frame command allocator 与 per-frame fence slot 执行 command-list recording、barrier、render pass、bind/draw、submit/present。`maxFramesInFlight = 0` 归一为 1，超过 D3D12 flip-model 交换链上限 8 时返回显式 `InvalidData`。`SubmitAndPresent()` 在 `ExecuteCommandLists()` 后立即 signal 并记录当前 slot fence，signal 失败会强制记录 device lost，因为 GPU work 已提交但 slot lifetime 无法再可靠追踪；submitted command list 引用的 buffer/texture/bind group/pipeline layout/PSO 会记录 last-use progress，destroy/free 在 completed fence 后释放 native/descriptor resources；`Present()` 失败也保留该 fence 并推进已提交 frame slot；下一次 `BeginFrame()` 复用该 slot 时才等待。`ID3D12CommandAllocator::Reset()`、`ID3D12GraphicsCommandList::Reset()`、非提交后 frame-signal 的 `ID3D12CommandQueue::Signal()` 和 `ID3D12Fence::SetEventOnCompletion()` 失败按 `deviceRemoved ? DeviceLost : InvalidData` 分类，普通 API/state failure 不伪装成 device lost。`ID3D12GraphicsCommandList::Close()` 失败会丢弃并重建 command list，避免复用不可再 reset 的对象。resize、`WaitIdle()` 与 teardown 仍执行全队列 fence flush。 |
 
 ---
 
@@ -143,7 +143,7 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
   必须清理当前 command list 并推进 frame slot / swapchain frame，再把错误返回给上层。
 - `vkQueueSubmit2` 在 fence 交给 GPU 前失败时，backend 必须把该 frame slot 的 in-flight
   fence 恢复为 signaled 状态，并显式返回/记录原始 submit 错误。
-- D3D12 clear-present 在 `ExecuteCommandLists()` 成功返回后，必须先记录 frame slot fence，再处理
+- D3D12 command submit 在 `ExecuteCommandLists()` 成功返回后，必须先记录 frame slot fence，再处理
   `Present()` 结果；呈现失败不能丢弃 GPU work 已提交这一事实。非 device-removed/reset 的
   `Present()` 失败返回显式错误但不伪装成 device lost。
 - 如果 D3D12 `ExecuteCommandLists()` 已成功但 frame fence signal 失败，backend 必须把 device
@@ -176,7 +176,7 @@ Direct-write 到 `DeviceLocalHostVisible` 资源只有在初始 upload 或目标
 
 - 不得让 command list、frame bind group、dynamic UBO slice 或 upload chunk 跨 frame 保存。
 - 不得用 `WaitIdle()` 解决常规 frame-resource 复用、upload retirement 或 descriptor recycle。
-- D3D12 clear-present 不得在每个 `ClearAndPresent()` 末尾直接全队列 `WaitForGpu()`；常规复用只能等待当前 frame slot 的 recorded fence。
+- D3D12 submit/present 不得在每个 `SubmitAndPresent()` 末尾直接全队列 `WaitForGpu()`；常规复用只能等待当前 frame slot 的 recorded fence。
 - 不得在 upload copy 尚未 retired 时更新 bindless slot 为可采样资源。
 - 不得把当前 fence-based path 描述为完整 timeline model；timeline 是计划目标。
 - 不得启用 async transfer/compute queue，直到 queue ownership、timeline waits 和 barrier generation 有统一模型。

@@ -76,13 +76,15 @@ ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& capabili
                                   const D3D12RequiredCapabilitySet& requirements,
                                   const char* operation = nullptr) -> Result<void>;
 
-[[nodiscard]] auto MakeD3D12ClearPresentFeatureProfile(
-    const D3D12BackendCapabilitySnapshot& capabilities = {}) noexcept -> RHIFeatureProfile;
+[[nodiscard]] auto
+MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities = {}) noexcept
+    -> RHIFeatureProfile;
 
 struct D3D12BufferRecord {
     std::uint32_t generation = 1;
     D3D12RegistryRecordState state = D3D12RegistryRecordState::Free;
     GpuProgressValue retireProgress{};
+    GpuProgressValue lastUseProgress{};
     std::string debugName;
     BufferDesc desc{};
     BufferInfo info{};
@@ -97,6 +99,7 @@ struct D3D12TextureRecord {
     std::uint32_t generation = 1;
     D3D12RegistryRecordState state = D3D12RegistryRecordState::Free;
     GpuProgressValue retireProgress{};
+    GpuProgressValue lastUseProgress{};
     std::string debugName;
     TextureDesc desc{};
     TextureInfo info{};
@@ -105,6 +108,12 @@ struct D3D12TextureRecord {
     RhiBackingBlockHandle backingBlock{};
     ResourceState currentState = ResourceState::Undefined;
     D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap{};
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> dsvHeap{};
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
+    D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
+    bool hasRtv = false;
+    bool hasDsv = false;
 };
 
 struct D3D12SamplerRecord {
@@ -153,6 +162,9 @@ struct D3D12BindGroupRecord {
     struct DescriptorSlot {
         std::uint32_t binding = 0;
         BindingType type = BindingType::UniformBuffer;
+        BufferHandle bufferHandle{};
+        TextureHandle textureHandle{};
+        SamplerHandle samplerHandle{};
         D3D12DescriptorAllocation view{};
         D3D12DescriptorAllocation sampler{};
         bool hasView = false;
@@ -165,6 +177,7 @@ struct D3D12PipelineLayoutRecord {
     std::uint32_t generation = 1;
     D3D12RegistryRecordState state = D3D12RegistryRecordState::Free;
     GpuProgressValue retireProgress{};
+    GpuProgressValue lastUseProgress{};
     std::string debugName;
     std::vector<BindGroupLayoutHandle> bindGroupLayouts;
     std::vector<PushConstantRange> pushConstantRanges;
@@ -176,12 +189,15 @@ struct D3D12GraphicsPipelineRecord {
     std::uint32_t generation = 2;
     D3D12RegistryRecordState state = D3D12RegistryRecordState::Free;
     GpuProgressValue retireProgress{};
+    GpuProgressValue lastUseProgress{};
     std::string debugName;
     ShaderHandle vertexShader{};
     ShaderHandle fragmentShader{};
     PipelineHandle pipelineLayout{};
     Format colorAttachmentFormat = Format::Undefined;
+    Format depthAttachmentFormat = Format::Undefined;
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
+    std::uint32_t vertexStride = 0;
     D3D12GraphicsPipeline pipeline{};
 };
 

@@ -228,6 +228,18 @@ MakeBufferDesc(duct::rhi::MemoryUsage memoryUsage = duct::rhi::MemoryUsage::GpuO
     };
 }
 
+[[nodiscard]] auto MakeSwapchainRenderingInfo() -> duct::rhi::RenderingInfo {
+    duct::rhi::RenderingInfo info{};
+    info.colorAttachment.target.kind = duct::rhi::RenderingAttachmentTargetKind::Swapchain;
+    info.colorAttachment.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    info.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
+    info.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
+    info.colorAttachment.finalState = duct::rhi::ResourceState::Present;
+    info.renderWidth = 64;
+    info.renderHeight = 64;
+    return info;
+}
+
 [[nodiscard]] auto MakePattern(std::size_t size, std::uint32_t seed = 17)
     -> std::vector<std::byte> {
     std::vector<std::byte> bytes(size);
@@ -308,6 +320,394 @@ MakeBufferDesc(duct::rhi::MemoryUsage memoryUsage = duct::rhi::MemoryUsage::GpuO
 }
 
 } // namespace
+
+TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    auto noFrameCommandList = device.BeginCommandList();
+    ASSERT_TRUE(noFrameCommandList.IsErr());
+    EXPECT_EQ(noFrameCommandList.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(noFrameCommandList.GetMessage().find("BeginFrame"), std::string_view::npos);
+
+    auto beginFrame = device.BeginFrame();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+
+    auto commandList = device.BeginCommandList();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    ASSERT_NE(cmd, nullptr);
+
+    auto drawBeforeBegin = cmd->Draw(3);
+    ASSERT_TRUE(drawBeforeBegin.IsErr());
+    EXPECT_NE(drawBeforeBegin.GetMessage().find("not recording"), std::string_view::npos);
+
+    auto begin = cmd->Begin();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+
+    auto beginAgain = cmd->Begin();
+    ASSERT_TRUE(beginAgain.IsErr());
+    EXPECT_NE(beginAgain.GetMessage().find("already"), std::string_view::npos);
+
+    auto drawOutsidePass = cmd->Draw(3);
+    ASSERT_TRUE(drawOutsidePass.IsErr());
+    EXPECT_NE(drawOutsidePass.GetMessage().find("rendering"), std::string_view::npos);
+
+    auto endRenderingWithoutBegin = cmd->EndRendering();
+    ASSERT_TRUE(endRenderingWithoutBegin.IsErr());
+    EXPECT_NE(endRenderingWithoutBegin.GetMessage().find("rendering"), std::string_view::npos);
+
+    auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
+    ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetMessage();
+
+    auto endWhileRendering = cmd->End();
+    ASSERT_TRUE(endWhileRendering.IsErr());
+    EXPECT_NE(endWhileRendering.GetMessage().find("EndRendering"), std::string_view::npos);
+
+    auto endRendering = cmd->EndRendering();
+    ASSERT_TRUE(endRendering.IsOk()) << endRendering.GetMessage();
+    auto end = cmd->End();
+    ASSERT_TRUE(end.IsOk()) << end.GetMessage();
+
+    device.AbortFrame();
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsNonExecutableCommandList) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    auto beginFrame = device.BeginFrame();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+
+    auto commandList = device.BeginCommandList();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_NE(commandList.Unwrap(), nullptr);
+
+    auto submit = device.SubmitAndPresent(*commandList.Unwrap());
+    ASSERT_TRUE(submit.IsErr());
+    EXPECT_EQ(submit.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(submit.GetMessage().find("executable"), std::string_view::npos);
+
+    device.AbortFrame();
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::array<duct::rhi::BindGroupLayoutEntry, 1> entries{{
+        {
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Vertex,
+            .count = 1,
+        },
+    }};
+    auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "phase7 unwritten descriptor layout",
+    });
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+
+    auto bindGroup = device.AllocateBindGroup(bindGroupLayout.Unwrap());
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+
+    const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
+    auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
+        .debugName = "phase7 unwritten descriptor pipeline layout",
+    });
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+
+    auto beginFrame = device.BeginFrame();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+
+    auto commandList = device.BeginCommandList();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    ASSERT_NE(cmd, nullptr);
+
+    ASSERT_TRUE(cmd->Begin().IsOk());
+    auto bind = cmd->SetBindGroup(0, pipelineLayout.Unwrap(), bindGroup.Unwrap());
+    ASSERT_TRUE(bind.IsErr());
+    EXPECT_EQ(bind.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(bind.GetMessage().find("has not been written"), std::string_view::npos);
+
+    device.AbortFrame();
+    device.FreeBindGroup(bindGroup.Unwrap());
+    device.DestroyPipelineLayout(pipelineLayout.Unwrap());
+    device.DestroyBindGroupLayout(bindGroupLayout.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicCommandListClearSubmitSucceeds) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    auto& device = *setup.Unwrap().device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    auto beginFrame = device.BeginFrame();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+
+    auto commandList = device.BeginCommandList();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    ASSERT_NE(cmd, nullptr);
+
+    ASSERT_TRUE(cmd->Begin().IsOk());
+    auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
+    ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetMessage();
+    ASSERT_TRUE(cmd->EndRendering().IsOk());
+    ASSERT_TRUE(cmd->End().IsOk());
+
+    auto submit = device.SubmitAndPresent(*cmd);
+    ASSERT_TRUE(submit.IsOk()) << submit.GetMessage();
+    device.WaitIdle();
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLifetime) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetMessage();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    const std::vector<std::byte> vertexBytecode = ReadFixture("d1_shader_reflection.vs.dxil");
+    const std::vector<std::byte> pixelBytecode = ReadFixture("d1_shader_reflection.ps.dxil");
+    ASSERT_FALSE(vertexBytecode.empty());
+    ASSERT_FALSE(pixelBytecode.empty());
+
+    auto vertexShader = device.CreateShaderModule(
+        MakeD3D12ShaderDesc(std::span<const std::byte>(vertexBytecode),
+                            duct::rhi::ShaderStage::Vertex, "VSMain", "phase7 draw vertex shader"));
+    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetMessage())) {
+        GTEST_SKIP() << vertexShader.GetMessage();
+    }
+    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetMessage();
+
+    auto fragmentShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
+        std::span<const std::byte>(pixelBytecode), duct::rhi::ShaderStage::Fragment, "PSMain",
+        "phase7 draw fragment shader"));
+    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetMessage())) {
+        device.DestroyShaderModule(vertexShader.Unwrap());
+        GTEST_SKIP() << fragmentShader.GetMessage();
+    }
+    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetMessage();
+
+    const auto entries = MakeD3D12FixtureLayoutEntries();
+    auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+        .debugName = "phase7 draw bind group layout",
+    });
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+
+    const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
+    auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
+        .debugName = "phase7 draw pipeline layout",
+    });
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    auto alternatePipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
+        .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
+        .debugName = "phase7 alternate draw pipeline layout",
+    });
+    ASSERT_TRUE(alternatePipelineLayout.IsOk()) << alternatePipelineLayout.GetMessage();
+
+    const auto vertexBuffers = MakeD3D12FixtureVertexBuffers();
+    auto graphicsPipeline = device.CreateGraphicsPipeline(duct::rhi::GraphicsPipelineDesc{
+        .vertexShader = vertexShader.Unwrap(),
+        .fragmentShader = fragmentShader.Unwrap(),
+        .pipelineLayout = pipelineLayout.Unwrap(),
+        .colorAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm,
+        .vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(vertexBuffers),
+        .debugName = "phase7 draw graphics pipeline",
+    });
+    ASSERT_TRUE(graphicsPipeline.IsOk()) << graphicsPipeline.GetMessage();
+
+    struct Vertex {
+        float position[3];
+        float uv[2];
+    };
+    const std::array<Vertex, 3> vertices{{
+        {{-0.5f, -0.5f, 0.0f}, {0.0f, 1.0f}},
+        {{0.0f, 0.5f, 0.0f}, {0.5f, 0.0f}},
+        {{0.5f, -0.5f, 0.0f}, {1.0f, 1.0f}},
+    }};
+    const auto vertexBytes = std::as_bytes(std::span<const Vertex>(vertices));
+    auto vertexBuffer = device.CreateBuffer(duct::rhi::BufferDesc{
+        .size = vertexBytes.size_bytes(),
+        .usage = duct::rhi::BufferUsage::Vertex | duct::rhi::BufferUsage::TransferDst,
+        .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+        .debugName = "phase7 draw vertex buffer",
+    });
+    ASSERT_TRUE(vertexBuffer.IsOk()) << vertexBuffer.GetMessage();
+    auto vertexUpload = device.CreateBuffer(
+        MakeTransferBufferDesc(vertexBytes.size_bytes(), duct::rhi::BufferUsage::TransferSrc,
+                               duct::rhi::MemoryUsage::CpuToGpu, "phase7 draw vertex upload"));
+    ASSERT_TRUE(vertexUpload.IsOk()) << vertexUpload.GetMessage();
+    auto writeVertices = device.WriteBuffer(vertexUpload.Unwrap(), 0, vertexBytes);
+    ASSERT_TRUE(writeVertices.IsOk()) << writeVertices.GetMessage();
+    auto copyVertices = device.CopyBuffer(vertexUpload.Unwrap(), vertexBuffer.Unwrap(), 0, 0,
+                                          vertexBytes.size_bytes());
+    ASSERT_TRUE(copyVertices.IsOk()) << copyVertices.GetMessage();
+
+    auto uniformBuffer = device.CreateBuffer(duct::rhi::BufferDesc{
+        .size = 256,
+        .usage = duct::rhi::BufferUsage::Uniform | duct::rhi::BufferUsage::TransferDst,
+        .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+        .debugName = "phase7 draw uniform buffer",
+    });
+    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetMessage();
+    const std::array<std::byte, 256> uniformData{};
+    auto uniformUpload = device.CreateBuffer(
+        MakeTransferBufferDesc(uniformData.size(), duct::rhi::BufferUsage::TransferSrc,
+                               duct::rhi::MemoryUsage::CpuToGpu, "phase7 draw uniform upload"));
+    ASSERT_TRUE(uniformUpload.IsOk()) << uniformUpload.GetMessage();
+    auto writeUniform =
+        device.WriteBuffer(uniformUpload.Unwrap(), 0, std::span<const std::byte>(uniformData));
+    ASSERT_TRUE(writeUniform.IsOk()) << writeUniform.GetMessage();
+    auto copyUniform =
+        device.CopyBuffer(uniformUpload.Unwrap(), uniformBuffer.Unwrap(), 0, 0, uniformData.size());
+    ASSERT_TRUE(copyUniform.IsOk()) << copyUniform.GetMessage();
+    device.DestroyBuffer(uniformUpload.Unwrap());
+    device.DestroyBuffer(vertexUpload.Unwrap());
+
+    auto texture = device.CreateTexture(MakeTexture2DDesc());
+    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    duct::rhi::SamplerDesc samplerDesc{};
+    samplerDesc.maxLod = 1.0f;
+    samplerDesc.debugName = "phase7 draw sampler";
+    auto sampler = device.CreateSampler(samplerDesc);
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+
+    auto bindGroup = device.AllocateBindGroup(bindGroupLayout.Unwrap());
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    const std::array<duct::rhi::BindGroupWrite, 2> writes{{
+        duct::rhi::BindGroupWrite{
+            .bindGroup = bindGroup.Unwrap(),
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .buffer =
+                duct::rhi::BufferBinding{
+                    .buffer = uniformBuffer.Unwrap(),
+                    .offset = 0,
+                    .range = 256,
+                },
+        },
+        duct::rhi::BindGroupWrite{
+            .bindGroup = bindGroup.Unwrap(),
+            .binding = 1,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .image =
+                duct::rhi::CombinedImageSamplerBinding{
+                    .texture = texture.Unwrap(),
+                    .sampler = sampler.Unwrap(),
+                },
+        },
+    }};
+    auto update = device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(writes));
+    ASSERT_TRUE(update.IsOk()) << update.GetMessage();
+
+    auto beginFrame = device.BeginFrame();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+    auto commandList = device.BeginCommandList();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    ASSERT_NE(cmd, nullptr);
+    ASSERT_TRUE(cmd->Begin().IsOk());
+
+    const std::array<duct::rhi::ResourceBarrierDesc, 3> barriers{{
+        duct::rhi::ResourceBarrierDesc{
+            .kind = duct::rhi::ResourceBarrierKind::Buffer,
+            .buffer = vertexBuffer.Unwrap(),
+            .before = duct::rhi::ResourceState::Common,
+            .after = duct::rhi::ResourceState::VertexBuffer,
+            .debugName = "phase7 draw vertex buffer barrier",
+        },
+        duct::rhi::ResourceBarrierDesc{
+            .kind = duct::rhi::ResourceBarrierKind::Buffer,
+            .buffer = uniformBuffer.Unwrap(),
+            .before = duct::rhi::ResourceState::Common,
+            .after = duct::rhi::ResourceState::UniformBuffer,
+            .debugName = "phase7 draw uniform buffer barrier",
+        },
+        duct::rhi::ResourceBarrierDesc{
+            .kind = duct::rhi::ResourceBarrierKind::Texture,
+            .texture =
+                duct::rhi::RenderingAttachmentTarget{
+                    .kind = duct::rhi::RenderingAttachmentTargetKind::Texture,
+                    .texture = texture.Unwrap(),
+                },
+            .before = duct::rhi::ResourceState::Common,
+            .after = duct::rhi::ResourceState::ShaderRead,
+            .debugName = "phase7 draw texture barrier",
+        },
+    }};
+    auto transition =
+        cmd->TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc>(barriers));
+    ASSERT_TRUE(transition.IsOk()) << transition.GetMessage();
+
+    auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
+    ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetMessage();
+    ASSERT_TRUE(cmd->SetViewport(duct::rhi::Viewport{.x = 0.0f,
+                                                     .y = 0.0f,
+                                                     .width = 64.0f,
+                                                     .height = 64.0f,
+                                                     .minDepth = 0.0f,
+                                                     .maxDepth = 1.0f})
+                    .IsOk());
+    ASSERT_TRUE(
+        cmd->SetScissor(duct::rhi::ScissorRect{.x = 0, .y = 0, .width = 64, .height = 64}).IsOk());
+    ASSERT_TRUE(cmd->SetPipeline(graphicsPipeline.Unwrap()).IsOk());
+    auto mismatchedBind =
+        cmd->SetBindGroup(0, alternatePipelineLayout.Unwrap(), bindGroup.Unwrap());
+    ASSERT_TRUE(mismatchedBind.IsErr());
+    EXPECT_EQ(mismatchedBind.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(mismatchedBind.GetMessage().find("bound graphics pipeline"), std::string_view::npos);
+    ASSERT_TRUE(cmd->SetVertexBuffer(vertexBuffer.Unwrap()).IsOk());
+    ASSERT_TRUE(cmd->SetBindGroup(0, pipelineLayout.Unwrap(), bindGroup.Unwrap()).IsOk());
+    ASSERT_TRUE(cmd->Draw(3).IsOk());
+    ASSERT_TRUE(cmd->EndRendering().IsOk());
+    ASSERT_TRUE(cmd->End().IsOk());
+
+    auto submit = device.SubmitAndPresent(*cmd);
+    ASSERT_TRUE(submit.IsOk()) << submit.GetMessage();
+
+    device.DestroyGraphicsPipeline(graphicsPipeline.Unwrap());
+    device.DestroyPipelineLayout(alternatePipelineLayout.Unwrap());
+    device.DestroyPipelineLayout(pipelineLayout.Unwrap());
+    device.FreeBindGroup(bindGroup.Unwrap());
+    device.DestroyBindGroupLayout(bindGroupLayout.Unwrap());
+    device.DestroySampler(sampler.Unwrap());
+    device.DestroyTexture(texture.Unwrap());
+    device.DestroyBuffer(uniformBuffer.Unwrap());
+    device.DestroyBuffer(vertexBuffer.Unwrap());
+    device.DestroyShaderModule(fragmentShader.Unwrap());
+    device.DestroyShaderModule(vertexShader.Unwrap());
+    device.WaitIdle();
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
 
 TEST(D3D12ResourceDrawIntegration,
      DeviceCreatesAndDestroysBufferTextureSamplerAndBackingResources) {
