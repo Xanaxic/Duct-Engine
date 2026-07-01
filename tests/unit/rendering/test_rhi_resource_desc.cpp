@@ -1,3 +1,5 @@
+#include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #include <cmath>
@@ -534,6 +536,139 @@ TEST(RhiResourceDesc, CopyRegionRowLengthSmallerThanWidthFails) {
 
     const auto result = duct::rhi::Validate(region);
     EXPECT_TRUE(result.IsErr());
+}
+
+// ── Aliasing barrier validation ───────────────────────────────────────────
+
+using duct::rhi::BufferHandle;
+using duct::rhi::RhiAliasedResourceKind;
+using duct::rhi::RhiAliasedResourceRef;
+using duct::rhi::ResourceAliasingBarrierDesc;
+using duct::rhi::ResourceBarrierDesc;
+using duct::rhi::ResourceBarrierKind;
+using duct::rhi::RhiBackingBlockHandle;
+using duct::rhi::TextureHandle;
+
+TEST(RhiResourceDesc, AliasingBarrierValidWithBeforeAndAfterTexture) {
+    ResourceBarrierDesc desc{};
+    desc.kind = ResourceBarrierKind::Aliasing;
+    desc.aliasing.backingBlock = RhiBackingBlockHandle{1, 1};
+    desc.aliasing.offset = 0;
+    desc.aliasing.size = 4096;
+    desc.aliasing.before.kind = RhiAliasedResourceKind::Texture;
+    desc.aliasing.before.texture = TextureHandle{2, 1};
+    desc.aliasing.after.kind = RhiAliasedResourceKind::Texture;
+    desc.aliasing.after.texture = TextureHandle{3, 1};
+    EXPECT_TRUE(duct::rhi::ValidateResourceBarrierDesc(desc).IsOk());
+}
+
+TEST(RhiResourceDesc, AliasingBarrierValidWithFreshSlotAndAfterBuffer) {
+    // "before" is invalid-allowed when the slot is fresh.
+    ResourceBarrierDesc desc{};
+    desc.kind = ResourceBarrierKind::Aliasing;
+    desc.aliasing.backingBlock = RhiBackingBlockHandle{1, 1};
+    desc.aliasing.offset = 256;
+    desc.aliasing.size = 1024;
+    desc.aliasing.before.kind = RhiAliasedResourceKind::None;
+    desc.aliasing.after.kind = RhiAliasedResourceKind::Buffer;
+    desc.aliasing.after.buffer = BufferHandle{4, 1};
+    EXPECT_TRUE(duct::rhi::ValidateResourceBarrierDesc(desc).IsOk());
+}
+
+TEST(RhiResourceDesc, AliasingBarrierRejectsMissingBackingBlock) {
+    ResourceBarrierDesc desc{};
+    desc.kind = ResourceBarrierKind::Aliasing;
+    desc.aliasing.size = 1024;
+    desc.aliasing.after.kind = RhiAliasedResourceKind::Buffer;
+    desc.aliasing.after.buffer = BufferHandle{4, 1};
+    EXPECT_TRUE(duct::rhi::ValidateResourceBarrierDesc(desc).IsErr());
+}
+
+TEST(RhiResourceDesc, AliasingBarrierRejectsZeroSize) {
+    ResourceBarrierDesc desc{};
+    desc.kind = ResourceBarrierKind::Aliasing;
+    desc.aliasing.backingBlock = RhiBackingBlockHandle{1, 1};
+    desc.aliasing.size = 0;
+    desc.aliasing.after.kind = RhiAliasedResourceKind::Buffer;
+    desc.aliasing.after.buffer = BufferHandle{4, 1};
+    EXPECT_TRUE(duct::rhi::ValidateResourceBarrierDesc(desc).IsErr());
+}
+
+TEST(RhiResourceDesc, AliasingBarrierRejectsMissingAfterResource) {
+    ResourceBarrierDesc desc{};
+    desc.kind = ResourceBarrierKind::Aliasing;
+    desc.aliasing.backingBlock = RhiBackingBlockHandle{1, 1};
+    desc.aliasing.size = 1024;
+    desc.aliasing.after.kind = RhiAliasedResourceKind::None;
+    EXPECT_TRUE(duct::rhi::ValidateResourceBarrierDesc(desc).IsErr());
+}
+
+TEST(RhiResourceDesc, AliasingBarrierRejectsSetBeforeAfterState) {
+    ResourceBarrierDesc desc{};
+    desc.kind = ResourceBarrierKind::Aliasing;
+    desc.aliasing.backingBlock = RhiBackingBlockHandle{1, 1};
+    desc.aliasing.size = 1024;
+    desc.aliasing.after.kind = RhiAliasedResourceKind::Buffer;
+    desc.aliasing.after.buffer = BufferHandle{4, 1};
+    desc.before = duct::rhi::ResourceState::CopyDst;
+    EXPECT_TRUE(duct::rhi::ValidateResourceBarrierDesc(desc).IsErr());
+    desc.before = duct::rhi::ResourceState::Undefined;
+    desc.after = duct::rhi::ResourceState::CopyDst;
+    EXPECT_TRUE(duct::rhi::ValidateResourceBarrierDesc(desc).IsErr());
+}
+
+TEST(RhiResourceDesc, AliasingBarrierRejectsTextureHandleFieldSet) {
+    ResourceBarrierDesc desc{};
+    desc.kind = ResourceBarrierKind::Aliasing;
+    desc.aliasing.backingBlock = RhiBackingBlockHandle{1, 1};
+    desc.aliasing.size = 1024;
+    desc.aliasing.after.kind = RhiAliasedResourceKind::Buffer;
+    desc.aliasing.after.buffer = BufferHandle{4, 1};
+    desc.texture.kind = duct::rhi::RenderingAttachmentTargetKind::Texture;
+    desc.texture.texture = TextureHandle{5, 1};
+    EXPECT_TRUE(duct::rhi::ValidateResourceBarrierDesc(desc).IsErr());
+}
+
+TEST(RhiResourceDesc, AliasingBarrierRejectsAfterBufferWithTextureHandle) {
+    ResourceBarrierDesc desc{};
+    desc.kind = ResourceBarrierKind::Aliasing;
+    desc.aliasing.backingBlock = RhiBackingBlockHandle{1, 1};
+    desc.aliasing.size = 1024;
+    desc.aliasing.after.kind = RhiAliasedResourceKind::Buffer;
+    desc.aliasing.after.buffer = BufferHandle{4, 1};
+    desc.aliasing.after.texture = TextureHandle{5, 1};
+    EXPECT_TRUE(duct::rhi::ValidateResourceBarrierDesc(desc).IsErr());
+}
+
+TEST(RhiResourceDesc, MergedBackingRequirementValidatesCompatibleResult) {
+    duct::rhi::RhiMergedBackingRequirement merged{};
+    merged.compatible = true;
+    merged.resourceKind = duct::rhi::RhiPlacedResourceKind::Buffer;
+    merged.requiredAllocationSize = 4096;
+    merged.requiredAllocationAlignment = 256;
+    merged.memoryCompatibilityMask = 0x3;
+    merged.backingBlockAlignment = 256;
+    merged.memberCount = 2;
+    EXPECT_TRUE(duct::rhi::Validate(merged).IsOk());
+
+    merged.requiredAllocationSize = 0;
+    EXPECT_TRUE(duct::rhi::Validate(merged).IsErr());
+    merged.requiredAllocationSize = 4096;
+
+    merged.memoryCompatibilityMask = 0;
+    EXPECT_TRUE(duct::rhi::Validate(merged).IsErr());
+    merged.memoryCompatibilityMask = 0x3;
+
+    merged.memberCount = 0;
+    EXPECT_TRUE(duct::rhi::Validate(merged).IsErr());
+}
+
+TEST(RhiResourceDesc, MergedBackingRequirementSkipsValidationForIncompatible) {
+    duct::rhi::RhiMergedBackingRequirement merged{};
+    merged.compatible = false;
+    merged.rejectionReason = "test rejection";
+    // Incompatible merges carry only a reason; field validation is skipped.
+    EXPECT_TRUE(duct::rhi::Validate(merged).IsOk());
 }
 
 } // namespace

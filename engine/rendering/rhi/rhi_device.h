@@ -220,6 +220,15 @@ class RHIDevice {
     [[nodiscard]] virtual auto GetPlacedTextureRequirements(const TextureDesc& desc,
                                                             GpuMemoryDomain domain) const
         -> Result<RhiPlacedResourceRequirements> = 0;
+    // Merge a group of placed-resource requirements and answer whether they can share one backing
+    // block. Backend-specific memoryCompatibilityMask semantics stay inside the RHI: Vulkan
+    // intersects hardware memoryTypeBits (AND; empty intersection rejects the group), D3D12
+    // requires the synthetic domain/family key to match exactly. FrameGraph must consume only the
+    // merged result and never interpret mask bits. Per-resource `mask & mask != 0` is insufficient
+    // (Vulkan intersection trap) and must not be used as the aliasing safety gate.
+    [[nodiscard]] virtual auto
+    MergePlacedRequirements(std::span<const RhiPlacedResourceRequirements> requirements) const
+        -> Result<RhiMergedBackingRequirement> = 0;
     [[nodiscard]] virtual auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<RhiBackingBlockHandle> = 0;
     virtual void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept = 0;

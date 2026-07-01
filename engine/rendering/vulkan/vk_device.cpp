@@ -846,6 +846,15 @@ auto VulkanDevice::GetPlacedTextureRequirements(const TextureDesc& desc,
     return impl_->resourceManager_.GetPlacedTextureRequirements(desc, domain);
 }
 
+auto VulkanDevice::MergePlacedRequirements(
+    std::span<const RhiPlacedResourceRequirements> requirements) const
+    -> Result<RhiMergedBackingRequirement> {
+    if (!impl_) {
+        return Result<RhiMergedBackingRequirement>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    return impl_->resourceManager_.MergePlacedRequirements(requirements);
+}
+
 auto VulkanDevice::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
     if (!impl_) {

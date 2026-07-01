@@ -63,14 +63,15 @@ static void RecordImageTransition(VkCommandBuffer commandBuffer, VkImage image,
     CmdImageBarrier2(commandBuffer, barrier);
 }
 
-struct ResolvedTextureBarrier {
-    VkImage image = VK_NULL_HANDLE;
-    VkImageLayout oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    VkImageLayout newLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-    TextureHandle texture{};
-    bool tracksTextureLayout = false;
-};
+// Conservative src/dst scopes for aliasing barriers. The ResourceAliasingBarrierDesc does not
+// carry per-use stage/access masks (aliasing is a memory-reuse hazard, not a state transition),
+// so the backend uses a conservative superset that is correct for any prior write and any
+// subsequent read/write. Tighter scopes are a future optimizer's concern, not a correctness gap.
+constexpr VkPipelineStageFlags2 kAliasingSrcStage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+constexpr VkAccessFlags2 kAliasingSrcAccess = VK_ACCESS_2_MEMORY_WRITE_BIT;
+constexpr VkPipelineStageFlags2 kAliasingDstStage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+constexpr VkAccessFlags2 kAliasingDstAccess =
+    VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
 
 } // namespace
 
@@ -391,15 +392,22 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
         return validation;
     }
 
-    std::vector<ResolvedTextureBarrier> resolved;
-    resolved.reserve(barriers.size());
-    std::vector<std::pair<TextureHandle, VkImageLayout>> batchLayouts;
-
+    // Emit each barrier immediately in submission order so aliasing barriers precede the
+    // after-resource's first use even when interleaved with state-transition barriers.
     for (const auto& barrier : barriers) {
+        if (barrier.kind == ResourceBarrierKind::Aliasing) {
+            auto aliasingResult = RecordAliasingBarrier(barrier.aliasing);
+            if (aliasingResult.IsErr()) {
+                return aliasingResult;
+            }
+            continue;
+        }
+
         if (barrier.kind != ResourceBarrierKind::Texture) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "TransitionResources: Vulkan backend supports only texture "
-                                     "barriers in RF-11 Phase 1");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "TransitionResources: Vulkan backend supports only texture and aliasing barriers "
+                "(buffer/acceleration-structure state barriers are not yet implemented)");
         }
 
         const VkImageLayout requestedOldLayout = ToVkImageLayout(barrier.before);
@@ -419,12 +427,8 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "TransitionResources: swapchain image is not available");
             }
-            resolved.push_back(ResolvedTextureBarrier{
-                .image = currentImage_,
-                .oldLayout = requestedOldLayout,
-                .newLayout = newLayout,
-                .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
-            });
+            RecordImageTransition(commandBuffer_, currentImage_, requestedOldLayout, newLayout,
+                                  VK_IMAGE_ASPECT_COLOR_BIT);
             continue;
         }
 
@@ -443,13 +447,9 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
         }
 
         VkImageLayout oldLayout = requestedOldLayout;
-        if (auto batchPendingLayout =
-                detail::FindLatestPendingTextureLayout(batchLayouts, textureHandle);
-            batchPendingLayout.has_value()) {
-            oldLayout = *batchPendingLayout;
-        } else if (auto submittedPendingLayout = detail::FindLatestPendingTextureLayout(
-                       pendingTextureLayouts_, textureHandle);
-                   submittedPendingLayout.has_value()) {
+        if (auto submittedPendingLayout = detail::FindLatestPendingTextureLayout(
+                pendingTextureLayouts_, textureHandle);
+            submittedPendingLayout.has_value()) {
             oldLayout = *submittedPendingLayout;
         } else {
             auto layoutResult = device_.GetTextureLayout(textureHandle);
@@ -463,25 +463,95 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
 
         auto& texture = textureResult.Unwrap().get();
         const VkImageAspectFlags aspect = detail::DepthAspectForFormat(textureInfo.Unwrap().format);
-        resolved.push_back(ResolvedTextureBarrier{
-            .image = texture.GetVkImage(),
-            .oldLayout = oldLayout,
-            .newLayout = newLayout,
-            .aspect = aspect,
-            .texture = textureHandle,
-            .tracksTextureLayout = true,
-        });
-        batchLayouts.push_back({textureHandle, newLayout});
-    }
-
-    for (const auto& barrier : resolved) {
-        RecordImageTransition(commandBuffer_, barrier.image, barrier.oldLayout, barrier.newLayout,
-                              barrier.aspect);
-        if (barrier.tracksTextureLayout) {
-            pendingTextureLayouts_.push_back({barrier.texture, barrier.newLayout});
-        }
+        RecordImageTransition(commandBuffer_, texture.GetVkImage(), oldLayout, newLayout, aspect);
+        pendingTextureLayouts_.push_back({textureHandle, newLayout});
     }
     return Result<void>::Ok();
+}
+
+auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc& desc)
+    -> Result<void> {
+    // Validate the before-resource (if present) is resolvable. The barrier uses oldLayout=
+    // UNDEFINED which discards prior content regardless of the before-resource's image, but the
+    // before handle must still resolve to a live Vulkan resource to prove the alias pair is real.
+    if (desc.before.IsValid()) {
+        if (desc.before.kind == RhiAliasedResourceKind::Texture) {
+            auto beforeTexture = device_.GetTexture(desc.before.texture);
+            if (beforeTexture.IsErr()) {
+                return Result<void>::Err(beforeTexture.GetError(),
+                                         "TransitionResources aliasing: " +
+                                             std::string(beforeTexture.GetMessage()));
+            }
+        } else if (desc.before.kind == RhiAliasedResourceKind::Buffer) {
+            auto beforeBuffer = device_.GetBuffer(desc.before.buffer);
+            if (beforeBuffer.IsErr()) {
+                return Result<void>::Err(beforeBuffer.GetError(),
+                                         "TransitionResources aliasing: " +
+                                             std::string(beforeBuffer.GetMessage()));
+            }
+        }
+    }
+
+    if (desc.after.kind == RhiAliasedResourceKind::Texture) {
+        auto textureInfo = device_.GetTextureInfo(desc.after.texture);
+        if (textureInfo.IsErr()) {
+            return Result<void>::Err(textureInfo.GetError(),
+                                     "TransitionResources aliasing: " +
+                                         std::string(textureInfo.GetMessage()));
+        }
+        auto textureResult = device_.GetTexture(desc.after.texture);
+        if (textureResult.IsErr()) {
+            return Result<void>::Err(textureResult.GetError(),
+                                     "TransitionResources aliasing: " +
+                                         std::string(textureResult.GetMessage()));
+        }
+        auto& texture = textureResult.Unwrap().get();
+        const VkImageAspectFlags aspect =
+            detail::DepthAspectForFormat(textureInfo.Unwrap().format);
+        const VkImageMemoryBarrier2 barrier =
+            MakeImageBarrier2(texture.GetVkImage(), VK_IMAGE_LAYOUT_UNDEFINED,
+                              VK_IMAGE_LAYOUT_GENERAL, kAliasingSrcStage, kAliasingSrcAccess,
+                              kAliasingDstStage, kAliasingDstAccess,
+                              ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
+                                                    VK_REMAINING_ARRAY_LAYERS));
+        CmdImageBarrier2(commandBuffer_, barrier);
+        // Track the after-texture's pending layout as GENERAL so a subsequent state-transition
+        // barrier in the same command buffer resolves oldLayout=GENERAL instead of the stale
+        // pre-aliasing layout.
+        pendingTextureLayouts_.push_back({desc.after.texture, VK_IMAGE_LAYOUT_GENERAL});
+        return Result<void>::Ok();
+    }
+
+    if (desc.after.kind == RhiAliasedResourceKind::Buffer) {
+        auto bufferResult = device_.GetBuffer(desc.after.buffer);
+        if (bufferResult.IsErr()) {
+            return Result<void>::Err(bufferResult.GetError(),
+                                     "TransitionResources aliasing: " +
+                                         std::string(bufferResult.GetMessage()));
+        }
+        auto& buffer = bufferResult.Unwrap().get();
+        VkBufferMemoryBarrier2 barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+        barrier.srcStageMask = kAliasingSrcStage;
+        barrier.srcAccessMask = kAliasingSrcAccess;
+        barrier.dstStageMask = kAliasingDstStage;
+        barrier.dstAccessMask = kAliasingDstAccess;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.buffer = buffer.GetVkBuffer();
+        barrier.offset = desc.offset;
+        barrier.size = desc.size;
+        VkDependencyInfo dep{};
+        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep.bufferMemoryBarrierCount = 1;
+        dep.pBufferMemoryBarriers = &barrier;
+        vkCmdPipelineBarrier2(commandBuffer_, &dep);
+        return Result<void>::Ok();
+    }
+
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "TransitionResources aliasing: after resource kind must be Buffer or "
+                             "Texture");
 }
 
 // ── Pipeline ─────────────────────────────────────────────────────

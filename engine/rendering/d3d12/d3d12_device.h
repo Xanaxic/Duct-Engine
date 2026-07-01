@@ -56,6 +56,9 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto GetPlacedTextureRequirements(const TextureDesc& desc,
                                                     GpuMemoryDomain domain) const
         -> Result<RhiPlacedResourceRequirements> override;
+    [[nodiscard]] auto
+    MergePlacedRequirements(std::span<const RhiPlacedResourceRequirements> requirements) const
+        -> Result<RhiMergedBackingRequirement> override;
     [[nodiscard]] auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<RhiBackingBlockHandle> override;
     void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept override;

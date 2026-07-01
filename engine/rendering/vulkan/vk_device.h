@@ -76,6 +76,8 @@ class VulkanDevice final : public RHIDevice {
         -> Result<RhiPlacedResourceRequirements> override;
     auto GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDomain domain) const
         -> Result<RhiPlacedResourceRequirements> override;
+    auto MergePlacedRequirements(std::span<const RhiPlacedResourceRequirements> requirements) const
+        -> Result<RhiMergedBackingRequirement> override;
     auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<RhiBackingBlockHandle> override;
     void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept override;

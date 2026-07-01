@@ -52,6 +52,48 @@ enum class ResourceBarrierKind : std::uint8_t {
     Texture,
     Buffer,
     AccelerationStructure,
+    // Memory-reuse hazard between two placed resources sharing one backing block range. Distinct
+    // from Texture/Buffer/AccelerationStructure barriers: it does NOT carry before/after
+    // ResourceState (aliasing is a memory hazard, not a state transition) and instead carries a
+    // ResourceAliasingBarrierDesc identifying the backing range plus the before/after resource
+    // refs. Issued before the first use of a reused range; the "before" ref may be invalid when
+    // the slot is fresh.
+    Aliasing,
+};
+
+// A placed resource participating in an aliasing barrier. The "before" ref of a fresh slot is
+// allowed to be invalid (kind == None); the "after" ref must identify exactly one placed
+// Texture/Buffer handle.
+enum class RhiAliasedResourceKind : std::uint8_t {
+    None,
+    Buffer,
+    Texture,
+};
+
+struct RhiAliasedResourceRef {
+    RhiAliasedResourceKind kind = RhiAliasedResourceKind::None;
+    BufferHandle buffer{};
+    TextureHandle texture{};
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
+        return kind != RhiAliasedResourceKind::None;
+    }
+};
+
+// Descriptor for ResourceBarrierKind::Aliasing. Identifies a backing block range plus the
+// resource exiting that range ("before", invalid-allowed for a fresh slot) and the resource
+// taking it over ("after"). Handles are placed Texture/Buffer identifiers. The backend emits a
+// real aliasing barrier (D3D12_RESOURCE_BARRIER_TYPE_ALIASING / VkImageMemoryBarrier2 with
+// oldLayout=UNDEFINED, conservative src/dst scopes). Queue-family ownership transfer remains
+// unsupported; cross-queue alias pairs must be rejected by the planner before reaching the
+// barrier emission path.
+struct ResourceAliasingBarrierDesc {
+    RhiBackingBlockHandle backingBlock{};
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0;
+    RhiAliasedResourceRef before; // invalid-allowed
+    RhiAliasedResourceRef after;
+    const char* debugName = nullptr;
 };
 
 struct ResourceBarrierDesc {
@@ -62,6 +104,9 @@ struct ResourceBarrierDesc {
     AccelerationStructureHandle accelerationStructure{};
     ResourceState before = ResourceState::Undefined;
     ResourceState after = ResourceState::Undefined;
+    // Valid only when kind == Aliasing. Texture/Buffer/AccelerationStructure/before/after fields
+    // must be left at their defaults for aliasing barriers.
+    ResourceAliasingBarrierDesc aliasing{};
     const char* debugName = nullptr;
 };
 

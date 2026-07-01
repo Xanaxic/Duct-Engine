@@ -63,6 +63,11 @@ class VulkanResourceManager {
     [[nodiscard]] auto GetPlacedTextureRequirements(const TextureDesc& desc,
                                                     GpuMemoryDomain domain) const
         -> Result<RhiPlacedResourceRequirements>;
+    // Merge a group of placed-resource requirements. Vulkan intersects hardware memoryTypeBits
+    // (AND); an empty intersection rejects the group. Backend-private mask semantics stay here.
+    [[nodiscard]] auto
+    MergePlacedRequirements(std::span<const RhiPlacedResourceRequirements> requirements) const
+        -> Result<RhiMergedBackingRequirement>;
     [[nodiscard]] auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<RhiBackingBlockHandle>;
     void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept;

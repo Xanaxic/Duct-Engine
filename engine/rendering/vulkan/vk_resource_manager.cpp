@@ -513,6 +513,103 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
     return Result<RhiPlacedResourceRequirements>::Ok(requirements);
 }
 
+auto VulkanResourceManager::MergePlacedRequirements(
+    std::span<const RhiPlacedResourceRequirements> requirements) const
+    -> Result<RhiMergedBackingRequirement> {
+    if (device_ == VK_NULL_HANDLE) {
+        return Result<RhiMergedBackingRequirement>::Err(ErrorCode::Unknown,
+                                                       "Device not initialized");
+    }
+    if (IsDeviceLost()) {
+        return Result<RhiMergedBackingRequirement>::Err(
+            ErrorCode::DeviceLost, DeviceLostMessage("MergePlacedRequirements"));
+    }
+    if (requirements.empty()) {
+        return Result<RhiMergedBackingRequirement>::Err(
+            ErrorCode::InvalidData, "MergePlacedRequirements: requirements must not be empty");
+    }
+
+    // Common-field compatibility: every member must share resource kind, domain, coherency and
+    // budget class. Cross-kind aliasing is out of scope (D3D12 Tier-1 forbids it; Vulkan allows
+    // it via mask AND but FrameGraph forms single-kind groups).
+    const auto& first = requirements.front();
+    auto firstValidation = Validate(first);
+    if (firstValidation.IsErr()) {
+        return Result<RhiMergedBackingRequirement>::Err(
+            firstValidation.GetError(),
+            "MergePlacedRequirements: member[0] is invalid: " + std::string(firstValidation.GetMessage()));
+    }
+    const RhiPlacedResourceKind kind = first.resourceKind;
+    const GpuMemoryDomain domain = first.domain;
+    const GpuMappingCoherency coherency = first.mappingCoherency;
+    const GpuMemoryBudgetClass budgetClass = first.budgetClass;
+
+    // Vulkan mask intersection: AND of all hardware memoryTypeBits. Empty intersection rejects
+    // the group — per-resource `mask & mask != 0` is insufficient (the selected memory type may
+    // be excluded by the intersection even when pairwise intersections are non-empty).
+    std::uint32_t mergedMask = first.memoryCompatibilityMask;
+    std::uint64_t mergedSize = first.requiredAllocationSize;
+    std::uint64_t mergedAlignment = first.requiredAllocationAlignment;
+    std::uint64_t mergedBackingAlignment = first.backingBlockAlignment;
+
+    for (std::size_t i = 1; i < requirements.size(); ++i) {
+        const auto& member = requirements[i];
+        auto memberValidation = Validate(member);
+        if (memberValidation.IsErr()) {
+            return Result<RhiMergedBackingRequirement>::Err(
+                memberValidation.GetError(),
+                "MergePlacedRequirements: member[" + std::to_string(i) +
+                    "] is invalid: " + std::string(memberValidation.GetMessage()));
+        }
+        if (member.resourceKind != kind) {
+            return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
+                .compatible = false,
+                .rejectionReason = "MergePlacedRequirements: mixed resource kinds cannot share a "
+                                   "backing block",
+            });
+        }
+        if (member.domain != domain || member.mappingCoherency != coherency ||
+            member.budgetClass != budgetClass) {
+            return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
+                .compatible = false,
+                .rejectionReason = "MergePlacedRequirements: domain/coherency/budget class "
+                                   "mismatch",
+            });
+        }
+        mergedMask &= member.memoryCompatibilityMask;
+        mergedSize = (std::max)(mergedSize, member.requiredAllocationSize);
+        mergedAlignment = (std::max)(mergedAlignment, member.requiredAllocationAlignment);
+        mergedBackingAlignment = (std::max)(mergedBackingAlignment, member.backingBlockAlignment);
+    }
+
+    if (mergedMask == 0) {
+        return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
+            .compatible = false,
+            .rejectionReason = "MergePlacedRequirements: Vulkan memoryTypeBits intersection is "
+                               "empty",
+        });
+    }
+
+    RhiMergedBackingRequirement merged{
+        .compatible = true,
+        .resourceKind = kind,
+        .requiredAllocationSize = mergedSize,
+        .requiredAllocationAlignment = mergedAlignment,
+        .memoryCompatibilityMask = mergedMask,
+        .backingBlockAlignment = mergedBackingAlignment,
+        .domain = domain,
+        .mappingCoherency = coherency,
+        .budgetClass = budgetClass,
+        .memberCount = requirements.size(),
+    };
+    auto mergedValidation = Validate(merged);
+    if (mergedValidation.IsErr()) {
+        return Result<RhiMergedBackingRequirement>::Err(mergedValidation.GetError(),
+                                                       std::string(mergedValidation.GetMessage()));
+    }
+    return Result<RhiMergedBackingRequirement>::Ok(merged);
+}
+
 auto VulkanResourceManager::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
     if (device_ == VK_NULL_HANDLE) {

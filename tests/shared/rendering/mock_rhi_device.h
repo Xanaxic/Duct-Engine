@@ -65,7 +65,15 @@ class MockCommandList final : public duct::rhi::RHICommandList {
     auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
     auto TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc> barriers)
         -> duct::Result<void> override {
-        return duct::rhi::ValidateResourceBarrierBatch(barriers);
+        auto validation = duct::rhi::ValidateResourceBarrierBatch(barriers);
+        if (validation.IsErr()) {
+            return validation;
+        }
+        // Record every barrier (Texture/Buffer/AccelerationStructure/Aliasing) in submission
+        // order so tests can assert that an aliasing barrier precedes the after-resource's first
+        // use without a GPU. Never silently no-op the aliasing barrier.
+        recordedBarriers.insert(recordedBarriers.end(), barriers.begin(), barriers.end());
+        return duct::Result<void>::Ok();
     }
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
@@ -104,6 +112,8 @@ class MockCommandList final : public duct::rhi::RHICommandList {
                        std::span<const std::byte>) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
+
+    std::vector<duct::rhi::ResourceBarrierDesc> recordedBarriers;
 };
 
 [[nodiscard]] inline auto MockTextureBytesPerPixel(duct::rhi::Format format) -> std::size_t {
@@ -553,7 +563,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
                 .resourceKind = duct::rhi::RhiPlacedResourceKind::Buffer,
                 .requiredAllocationSize = desc.size,
                 .requiredAllocationAlignment = alignment,
-                .memoryCompatibilityMask = 0x1,
+                .memoryCompatibilityMask = bufferMaskProvider_(desc, domain),
                 .backingBlockAlignment = backingAlignment,
                 .domain = domain,
                 .mappingCoherency = duct::rhi::GpuMappingCoherencyForMemoryDomain(domain),
@@ -589,7 +599,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
                 .resourceKind = duct::rhi::RhiPlacedResourceKind::Texture,
                 .requiredAllocationSize = bytes.Unwrap(),
                 .requiredAllocationAlignment = alignment,
-                .memoryCompatibilityMask = 0x1,
+                .memoryCompatibilityMask = textureMaskProvider_(desc, domain),
                 .backingBlockAlignment = backingAlignment,
                 .domain = domain,
                 .mappingCoherency = duct::rhi::GpuMappingCoherencyForMemoryDomain(domain),
@@ -597,8 +607,123 @@ class MockDevice final : public duct::rhi::RHIDevice {
             });
     }
 
+    [[nodiscard]] auto
+    MergePlacedRequirements(std::span<const duct::rhi::RhiPlacedResourceRequirements> requirements)
+        const -> duct::Result<duct::rhi::RhiMergedBackingRequirement> override {
+        if (requirements.empty()) {
+            return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock MergePlacedRequirements: requirements must not be empty");
+        }
+        const auto& first = requirements.front();
+        auto firstValidation = duct::rhi::Validate(first);
+        if (firstValidation.IsErr()) {
+            return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
+                firstValidation.GetError(),
+                "mock MergePlacedRequirements: member[0] is invalid: " +
+                    std::string(firstValidation.GetMessage()));
+        }
+        const auto kind = first.resourceKind;
+        const auto domain = first.domain;
+        const auto coherency = first.mappingCoherency;
+        const auto budgetClass = first.budgetClass;
+
+        std::uint64_t mergedSize = first.requiredAllocationSize;
+        std::uint64_t mergedAlignment = first.requiredAllocationAlignment;
+        std::uint64_t mergedBackingAlignment = first.backingBlockAlignment;
+
+        // Branch on the configured backend: Vulkan intersects hardware memoryTypeBits (AND),
+        // D3D12 requires the synthetic domain/family key to match exactly. This lets a single
+        // mock exercise both backend semantics in merge-query tests.
+        const bool isVulkan = featureProfile_.backend == duct::rhi::Backend::Vulkan;
+        std::uint32_t mergedMask = first.memoryCompatibilityMask;
+
+        for (std::size_t i = 1; i < requirements.size(); ++i) {
+            const auto& member = requirements[i];
+            auto memberValidation = duct::rhi::Validate(member);
+            if (memberValidation.IsErr()) {
+                return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
+                    memberValidation.GetError(),
+                    "mock MergePlacedRequirements: member[" + std::to_string(i) +
+                        "] is invalid: " + std::string(memberValidation.GetMessage()));
+            }
+            if (member.resourceKind != kind) {
+                return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(
+                    duct::rhi::RhiMergedBackingRequirement{
+                        .compatible = false,
+                        .rejectionReason = "mock MergePlacedRequirements: mixed resource kinds "
+                                           "cannot share a backing block",
+                    });
+            }
+            if (member.domain != domain || member.mappingCoherency != coherency ||
+                member.budgetClass != budgetClass) {
+                return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(
+                    duct::rhi::RhiMergedBackingRequirement{
+                        .compatible = false,
+                        .rejectionReason = "mock MergePlacedRequirements: domain/coherency/budget "
+                                           "class mismatch",
+                    });
+            }
+            if (isVulkan) {
+                mergedMask &= member.memoryCompatibilityMask;
+            } else {
+                if (member.memoryCompatibilityMask != mergedMask) {
+                    return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(
+                        duct::rhi::RhiMergedBackingRequirement{
+                            .compatible = false,
+                            .rejectionReason = "mock MergePlacedRequirements: D3D12 domain/family "
+                                               "key mismatch",
+                        });
+                }
+            }
+            mergedSize = (std::max)(mergedSize, member.requiredAllocationSize);
+            mergedAlignment = (std::max)(mergedAlignment, member.requiredAllocationAlignment);
+            mergedBackingAlignment =
+                (std::max)(mergedBackingAlignment, member.backingBlockAlignment);
+        }
+
+        if (isVulkan && mergedMask == 0) {
+            return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(
+                duct::rhi::RhiMergedBackingRequirement{
+                    .compatible = false,
+                    .rejectionReason = "mock MergePlacedRequirements: Vulkan memoryTypeBits "
+                                       "intersection is empty",
+                });
+        }
+
+        duct::rhi::RhiMergedBackingRequirement merged{
+            .compatible = true,
+            .resourceKind = kind,
+            .requiredAllocationSize = mergedSize,
+            .requiredAllocationAlignment = mergedAlignment,
+            .memoryCompatibilityMask = mergedMask,
+            .backingBlockAlignment = mergedBackingAlignment,
+            .domain = domain,
+            .mappingCoherency = coherency,
+            .budgetClass = budgetClass,
+            .memberCount = requirements.size(),
+        };
+        auto mergedValidation = duct::rhi::Validate(merged);
+        if (mergedValidation.IsErr()) {
+            return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
+                mergedValidation.GetError(), std::string(mergedValidation.GetMessage()));
+        }
+        return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(merged);
+    }
+
     [[nodiscard]] auto AllocateBackingBlock(const duct::rhi::RhiBackingBlockDesc& desc)
         -> duct::Result<duct::rhi::RhiBackingBlockHandle> override {
+        ++allocateBackingBlockCount_;
+        if (failNextAllocateBackingBlock_) {
+            failNextAllocateBackingBlock_ = false;
+            return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: allocate backing block failure");
+        }
+        if (failAllocateBackingBlockOnCall_ > 0 &&
+            allocateBackingBlockCount_ == failAllocateBackingBlockOnCall_) {
+            return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: allocate backing block failure on call");
+        }
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
             return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
@@ -622,6 +747,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto CreatePlacedBuffer(const duct::rhi::RhiPlacedBufferDesc& desc)
         -> duct::Result<duct::rhi::BufferHandle> override {
+        ++createPlacedBufferCount_;
+        if (failNextCreatePlacedBuffer_) {
+            failNextCreatePlacedBuffer_ = false;
+            return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData,
+                                                              "mock: create placed buffer failure");
+        }
+        if (failCreatePlacedBufferOnCall_ > 0 &&
+            createPlacedBufferCount_ == failCreatePlacedBufferOnCall_) {
+            return duct::Result<duct::rhi::BufferHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: create placed buffer failure on call");
+        }
         if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size() ||
             backingBlocks_[desc.backingBlock.index].released) {
             return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData,
@@ -660,6 +796,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto CreatePlacedTexture(const duct::rhi::RhiPlacedTextureDesc& desc)
         -> duct::Result<duct::rhi::TextureHandle> override {
+        ++createPlacedTextureCount_;
+        if (failNextCreatePlacedTexture_) {
+            failNextCreatePlacedTexture_ = false;
+            return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData,
+                                                               "mock: create placed texture failure");
+        }
+        if (failCreatePlacedTextureOnCall_ > 0 &&
+            createPlacedTextureCount_ == failCreatePlacedTextureOnCall_) {
+            return duct::Result<duct::rhi::TextureHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: create placed texture failure on call");
+        }
         if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size() ||
             backingBlocks_[desc.backingBlock.index].released) {
             return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData,
@@ -1379,6 +1526,57 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailWriteOnCall(std::size_t index) { failWriteOnCall_ = index; }
     void SetFailCopyOnCall(std::size_t index) { failCopyOnCall_ = index; }
 
+    // Test configuration: override the per-resource memoryCompatibilityMask returned by the
+    // placed-requirement queries. Default returns 0x1 for every resource (the historical mock
+    // behavior). Tests set a provider to return distinct per-resource masks so the Vulkan
+    // mask-intersection-empty rejection and the D3D12 family-key-mismatch rejection are
+    // exercised for real instead of being vacuously satisfied by identical masks.
+    void SetBufferMaskProvider(
+        std::function<std::uint32_t(const duct::rhi::BufferDesc&, duct::rhi::GpuMemoryDomain)>
+            provider) {
+        bufferMaskProvider_ = std::move(provider);
+    }
+    void SetTextureMaskProvider(
+        std::function<std::uint32_t(const duct::rhi::TextureDesc&, duct::rhi::GpuMemoryDomain)>
+            provider) {
+        textureMaskProvider_ = std::move(provider);
+    }
+    // Convenience: set one constant mask for both buffers and textures.
+    void SetPlacedResourceCompatibilityMask(std::uint32_t mask) {
+        bufferMaskProvider_ = [mask](const duct::rhi::BufferDesc&, duct::rhi::GpuMemoryDomain) {
+            return mask;
+        };
+        textureMaskProvider_ = [mask](const duct::rhi::TextureDesc&, duct::rhi::GpuMemoryDomain) {
+            return mask;
+        };
+    }
+
+    // Test configuration: failure injection for backing-block allocation and placed-resource
+    // creation, mirroring the existing SetFailCreateOnCall pattern. Used by rollback and leak
+    // tests that exercise allocation-failure paths.
+    void SetFailNextAllocateBackingBlock(bool value) { failNextAllocateBackingBlock_ = value; }
+    void SetFailAllocateBackingBlockOnCall(std::size_t index) {
+        failAllocateBackingBlockOnCall_ = index;
+    }
+    void SetFailNextCreatePlacedBuffer(bool value) { failNextCreatePlacedBuffer_ = value; }
+    void SetFailCreatePlacedBufferOnCall(std::size_t index) {
+        failCreatePlacedBufferOnCall_ = index;
+    }
+    void SetFailNextCreatePlacedTexture(bool value) { failNextCreatePlacedTexture_ = value; }
+    void SetFailCreatePlacedTextureOnCall(std::size_t index) {
+        failCreatePlacedTextureOnCall_ = index;
+    }
+
+    [[nodiscard]] auto GetAllocateBackingBlockCount() const -> std::size_t {
+        return allocateBackingBlockCount_;
+    }
+    [[nodiscard]] auto GetCreatePlacedBufferCount() const -> std::size_t {
+        return createPlacedBufferCount_;
+    }
+    [[nodiscard]] auto GetCreatePlacedTextureCount() const -> std::size_t {
+        return createPlacedTextureCount_;
+    }
+
     // Test configuration: set frames-in-flight count and initial frame slot.
     void SetFrameConfig(std::uint32_t framesInFlight, std::uint32_t currentFrameSlot = 0) {
         framesInFlight_ = framesInFlight;
@@ -1431,6 +1629,27 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextReadBuffer_ = false;
     bool failNextCopyTextureToBuffer_ = false;
     bool failNextWaitForFrameCompletion_ = false;
+    bool failNextAllocateBackingBlock_ = false;
+    bool failNextCreatePlacedBuffer_ = false;
+    bool failNextCreatePlacedTexture_ = false;
+
+    std::size_t failAllocateBackingBlockOnCall_ = 0;
+    std::size_t failCreatePlacedBufferOnCall_ = 0;
+    std::size_t failCreatePlacedTextureOnCall_ = 0;
+    std::size_t allocateBackingBlockCount_ = 0;
+    std::size_t createPlacedBufferCount_ = 0;
+    std::size_t createPlacedTextureCount_ = 0;
+
+    // Per-resource memoryCompatibilityMask providers. Default returns 0x1 (historical mock
+    // behavior). Tests override to return distinct per-resource masks.
+    std::function<std::uint32_t(const duct::rhi::BufferDesc&, duct::rhi::GpuMemoryDomain)>
+        bufferMaskProvider_ = [](const duct::rhi::BufferDesc&, duct::rhi::GpuMemoryDomain) {
+            return std::uint32_t{0x1};
+        };
+    std::function<std::uint32_t(const duct::rhi::TextureDesc&, duct::rhi::GpuMemoryDomain)>
+        textureMaskProvider_ = [](const duct::rhi::TextureDesc&, duct::rhi::GpuMemoryDomain) {
+            return std::uint32_t{0x1};
+        };
 
     // Depth-format capability — defaults match a typical desktop GPU (D32 preferred).
     duct::rhi::Format preferredDepthFormat_ = duct::rhi::Format::D32_SFloat;

@@ -2,6 +2,7 @@
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
+#include <array>
 #include <gtest/gtest.h>
 
 namespace {
@@ -252,6 +253,182 @@ TEST(RhiBacking, PlacedTextureRejectsUndersizedAndIncompatibleBackingBeforeBind)
     placed.requiredAllocationSize = 1024;
     placed.memoryTypeBits = 0x2;
     EXPECT_TRUE(Validate(placed, block).IsErr());
+}
+
+// ── MergePlacedRequirements ───────────────────────────────────────────────
+
+using duct::rhi::Backend;
+using duct::rhi::RhiMergedBackingRequirement;
+using duct::tests::rendering::MockCommandList;
+
+TEST(RhiMergePlacedRequirements, VulkanEmptyInputRejected) {
+    MockDevice device;
+    device.SetBackend(Backend::Vulkan);
+    auto result = device.MergePlacedRequirements({});
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(RhiMergePlacedRequirements, VulkanMaskIntersectionEmptyRejectsGroup) {
+    // Two buffers report distinct Vulkan memoryTypeBits whose AND is empty. The merge query
+    // must reject the group because no single memory type satisfies both resources.
+    MockDevice device;
+    device.SetBackend(Backend::Vulkan);
+
+    BufferDesc descA{.size = 1024, .usage = BufferUsage::Vertex, .debugName = "resA"};
+    BufferDesc descB{.size = 1024, .usage = BufferUsage::Vertex, .debugName = "resB"};
+    auto reqA = device.GetPlacedBufferRequirements(descA, GpuMemoryDomain::TransientFrame).Unwrap();
+    reqA.memoryCompatibilityMask = 0b0110;
+    auto reqB = device.GetPlacedBufferRequirements(descB, GpuMemoryDomain::TransientFrame).Unwrap();
+    reqB.memoryCompatibilityMask = 0b0001;
+
+    std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
+    auto result = device.MergePlacedRequirements(group);
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_FALSE(result.Unwrap().compatible);
+    EXPECT_NE(result.Unwrap().rejectionReason, nullptr);
+}
+
+TEST(RhiMergePlacedRequirements, VulkanMaskIntersectionNonEmptyAcceptsGroup) {
+    MockDevice device;
+    device.SetBackend(Backend::Vulkan);
+    device.SetBufferMaskProvider(
+        [](const BufferDesc&, GpuMemoryDomain) { return std::uint32_t{0b0110}; });
+
+    BufferDesc descA{.size = 1024, .usage = BufferUsage::Vertex, .debugName = "resA"};
+    BufferDesc descB{.size = 2048, .usage = BufferUsage::Vertex, .debugName = "resB"};
+    auto reqA = device.GetPlacedBufferRequirements(descA, GpuMemoryDomain::TransientFrame).Unwrap();
+    auto reqB = device.GetPlacedBufferRequirements(descB, GpuMemoryDomain::TransientFrame).Unwrap();
+
+    std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
+    auto result = device.MergePlacedRequirements(group);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& merged = result.Unwrap();
+    EXPECT_TRUE(merged.compatible);
+    EXPECT_EQ(merged.memoryCompatibilityMask, 0b0110);
+    EXPECT_EQ(merged.requiredAllocationSize, 2048u); // max
+    EXPECT_EQ(merged.memberCount, 2u);
+}
+
+TEST(RhiMergePlacedRequirements, D3D12FamilyKeyMismatchRejectsGroup) {
+    // D3D12 uses a synthetic single-bit domain/family key. Two resources with different keys
+    // (different domain or family) cannot share a backing block — exact match required.
+    MockDevice device;
+    device.SetBackend(Backend::D3D12);
+
+    BufferDesc descA{.size = 1024, .usage = BufferUsage::Vertex, .debugName = "resA"};
+    BufferDesc descB{.size = 1024, .usage = BufferUsage::Vertex, .debugName = "resB"};
+    auto reqA = device.GetPlacedBufferRequirements(descA, GpuMemoryDomain::TransientFrame).Unwrap();
+    reqA.memoryCompatibilityMask = 0b0010;
+    auto reqB = device.GetPlacedBufferRequirements(descB, GpuMemoryDomain::TransientFrame).Unwrap();
+    reqB.memoryCompatibilityMask = 0b0100;
+
+    std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
+    auto result = device.MergePlacedRequirements(group);
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_FALSE(result.Unwrap().compatible);
+}
+
+TEST(RhiMergePlacedRequirements, D3D12FamilyKeyMatchAcceptsGroup) {
+    MockDevice device;
+    device.SetBackend(Backend::D3D12);
+    device.SetPlacedResourceCompatibilityMask(0b0010);
+
+    BufferDesc descA{.size = 1024, .usage = BufferUsage::Vertex, .debugName = "resA"};
+    BufferDesc descB{.size = 2048, .usage = BufferUsage::Vertex, .debugName = "resB"};
+    auto reqA = device.GetPlacedBufferRequirements(descA, GpuMemoryDomain::TransientFrame).Unwrap();
+    auto reqB = device.GetPlacedBufferRequirements(descB, GpuMemoryDomain::TransientFrame).Unwrap();
+
+    std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
+    auto result = device.MergePlacedRequirements(group);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& merged = result.Unwrap();
+    EXPECT_TRUE(merged.compatible);
+    EXPECT_EQ(merged.memoryCompatibilityMask, 0b0010);
+    EXPECT_EQ(merged.requiredAllocationSize, 2048u);
+}
+
+TEST(RhiMergePlacedRequirements, MixedResourceKindsRejected) {
+    MockDevice device;
+    device.SetBackend(Backend::Vulkan);
+    device.SetPlacedResourceCompatibilityMask(0x1);
+
+    BufferDesc bufferDesc{.size = 1024, .usage = BufferUsage::Vertex};
+    TextureDesc textureDesc{
+        .width = 32, .height = 32, .format = Format::R8G8B8A8_UNorm, .usage = TextureUsage::Sampled};
+    auto reqBuffer =
+        device.GetPlacedBufferRequirements(bufferDesc, GpuMemoryDomain::TransientFrame).Unwrap();
+    auto reqTexture =
+        device.GetPlacedTextureRequirements(textureDesc, GpuMemoryDomain::TransientFrame).Unwrap();
+
+    std::array<RhiPlacedResourceRequirements, 2> group{reqBuffer, reqTexture};
+    auto result = device.MergePlacedRequirements(group);
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_FALSE(result.Unwrap().compatible);
+}
+
+TEST(RhiMergePlacedRequirements, DomainMismatchRejected) {
+    MockDevice device;
+    device.SetBackend(Backend::Vulkan);
+    device.SetPlacedResourceCompatibilityMask(0x1);
+
+    BufferDesc desc{.size = 1024, .usage = BufferUsage::Vertex};
+    auto reqDevice =
+        device.GetPlacedBufferRequirements(desc, GpuMemoryDomain::DeviceLocal).Unwrap();
+    auto reqTransient =
+        device.GetPlacedBufferRequirements(desc, GpuMemoryDomain::TransientFrame).Unwrap();
+
+    std::array<RhiPlacedResourceRequirements, 2> group{reqDevice, reqTransient};
+    auto result = device.MergePlacedRequirements(group);
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_FALSE(result.Unwrap().compatible);
+}
+
+// ── Aliasing barrier mock recording ───────────────────────────────────────
+
+TEST(RhiAliasingBarrier, MockCommandListRecordsAliasingBarrierInOrder) {
+    MockCommandList cmdList;
+
+    duct::rhi::ResourceBarrierDesc aliasingBarrier{};
+    aliasingBarrier.kind = duct::rhi::ResourceBarrierKind::Aliasing;
+    aliasingBarrier.aliasing.backingBlock = duct::rhi::RhiBackingBlockHandle{1, 1};
+    aliasingBarrier.aliasing.offset = 0;
+    aliasingBarrier.aliasing.size = 4096;
+    aliasingBarrier.aliasing.before.kind = duct::rhi::RhiAliasedResourceKind::Texture;
+    aliasingBarrier.aliasing.before.texture = duct::rhi::TextureHandle{2, 1};
+    aliasingBarrier.aliasing.after.kind = duct::rhi::RhiAliasedResourceKind::Texture;
+    aliasingBarrier.aliasing.after.texture = duct::rhi::TextureHandle{3, 1};
+    aliasingBarrier.aliasing.debugName = "alias A->B";
+
+    duct::rhi::ResourceBarrierDesc textureBarrier{};
+    textureBarrier.kind = duct::rhi::ResourceBarrierKind::Texture;
+    textureBarrier.texture.kind = duct::rhi::RenderingAttachmentTargetKind::Texture;
+    textureBarrier.texture.texture = duct::rhi::TextureHandle{3, 1};
+    textureBarrier.before = ResourceState::Undefined;
+    textureBarrier.after = ResourceState::ColorAttachment;
+
+    // The aliasing barrier must be recorded before the after-resource's first-use texture
+    // barrier, proving the mock preserves submission order without a GPU.
+    std::array<duct::rhi::ResourceBarrierDesc, 2> barriers{aliasingBarrier, textureBarrier};
+    auto result = cmdList.TransitionResources(barriers);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_EQ(cmdList.recordedBarriers.size(), 2u);
+    EXPECT_EQ(cmdList.recordedBarriers[0].kind, duct::rhi::ResourceBarrierKind::Aliasing);
+    EXPECT_EQ(cmdList.recordedBarriers[1].kind, duct::rhi::ResourceBarrierKind::Texture);
+}
+
+TEST(RhiAliasingBarrier, MockCommandListRejectsInvalidAliasingBarrier) {
+    MockCommandList cmdList;
+    duct::rhi::ResourceBarrierDesc bad{};
+    bad.kind = duct::rhi::ResourceBarrierKind::Aliasing;
+    bad.aliasing.backingBlock = duct::rhi::RhiBackingBlockHandle{}; // invalid
+    bad.aliasing.size = 1024;
+    bad.aliasing.after.kind = duct::rhi::RhiAliasedResourceKind::Buffer;
+    bad.aliasing.after.buffer = duct::rhi::BufferHandle{4, 1};
+
+    std::array<duct::rhi::ResourceBarrierDesc, 1> badArr{bad};
+    auto result = cmdList.TransitionResources(badArr);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(cmdList.recordedBarriers.empty());
 }
 
 } // namespace

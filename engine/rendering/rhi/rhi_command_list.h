@@ -235,6 +235,86 @@ namespace duct::rhi {
                 "ResourceBarrierDesc: acceleration structure handle is invalid");
         }
         return ValidateBarrierStates(desc.kind, desc.before, desc.after, "acceleration structure");
+    case ResourceBarrierKind::Aliasing: {
+        // Aliasing is a memory-reuse hazard, not a state transition. before/after ResourceState
+        // must be left Undefined, and no Texture/Buffer/AccelerationStructure handle fields may
+        // be set (the aliasing pair lives in desc.aliasing).
+        if (desc.texture.kind != RenderingAttachmentTargetKind::Swapchain ||
+            desc.texture.texture.IsValid() || desc.buffer.IsValid() ||
+            desc.accelerationStructure.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceBarrierDesc: aliasing barrier must not carry texture/buffer/acceleration "
+                "structure handle fields");
+        }
+        if (desc.before != ResourceState::Undefined || desc.after != ResourceState::Undefined) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceBarrierDesc: aliasing barrier must leave before/after state Undefined "
+                "(aliasing is a memory hazard, not a state transition)");
+        }
+        const auto& a = desc.aliasing;
+        if (!a.backingBlock.IsValid()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResourceAliasingBarrierDesc: backing block handle is invalid");
+        }
+        if (a.size == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResourceAliasingBarrierDesc: size must be > 0");
+        }
+        // "before" is invalid-allowed (fresh slot). "after" must identify exactly one placed
+        // resource.
+        if (a.after.kind == RhiAliasedResourceKind::None) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceAliasingBarrierDesc: after resource kind must not be None");
+        }
+        if (a.after.kind == RhiAliasedResourceKind::Buffer && !a.after.buffer.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceAliasingBarrierDesc: after buffer handle is invalid");
+        }
+        if (a.after.kind == RhiAliasedResourceKind::Texture && !a.after.texture.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceAliasingBarrierDesc: after texture handle is invalid");
+        }
+        if (a.after.kind == RhiAliasedResourceKind::Buffer && a.after.texture.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceAliasingBarrierDesc: after buffer ref must not carry a texture handle");
+        }
+        if (a.after.kind == RhiAliasedResourceKind::Texture && a.after.buffer.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceAliasingBarrierDesc: after texture ref must not carry a buffer handle");
+        }
+        if (a.before.IsValid()) {
+            if (a.before.kind == RhiAliasedResourceKind::Buffer && !a.before.buffer.IsValid()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ResourceAliasingBarrierDesc: before buffer handle is invalid");
+            }
+            if (a.before.kind == RhiAliasedResourceKind::Texture && !a.before.texture.IsValid()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ResourceAliasingBarrierDesc: before texture handle is invalid");
+            }
+            if (a.before.kind == RhiAliasedResourceKind::Buffer && a.before.texture.IsValid()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ResourceAliasingBarrierDesc: before buffer ref must not carry a texture "
+                    "handle");
+            }
+            if (a.before.kind == RhiAliasedResourceKind::Texture && a.before.buffer.IsValid()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ResourceAliasingBarrierDesc: before texture ref must not carry a buffer "
+                    "handle");
+            }
+        }
+        return Result<void>::Ok();
+    }
     }
     return Result<void>::Err(ErrorCode::InvalidData, "ResourceBarrierDesc: unknown barrier kind");
 }

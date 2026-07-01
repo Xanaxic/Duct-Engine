@@ -1844,6 +1844,64 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
                 ErrorCode::InvalidData,
                 "TransitionResources: D3D12 acceleration structure barriers require native AS "
                 "resource ownership, which is not available in this RF-11 batch");
+        case ResourceBarrierKind::Aliasing: {
+            // D3D12_RESOURCE_BARRIER_TYPE_ALIASING declares a memory-reuse hazard between two
+            // placed resources sharing one heap range. pResourceBefore may be nullptr when the
+            // slot is fresh. This barrier does NOT update tracked resource state — the
+            // after-resource's state is established by a subsequent TransitionResources call or
+            // by the initialization policy (Discard/Clear/FullOverwrite).
+            const auto& a = barrier.aliasing;
+            ID3D12Resource* resourceBefore = nullptr;
+            if (a.before.IsValid()) {
+                if (a.before.kind == RhiAliasedResourceKind::Texture) {
+                    auto beforeResult = owner_.registries_.textures.Lookup(
+                        a.before.texture, "TransitionResources aliasing before texture");
+                    if (beforeResult.IsErr()) {
+                        return Result<void>::Err(beforeResult.GetError(),
+                                                 "TransitionResources: " +
+                                                     std::string(beforeResult.GetMessage()));
+                    }
+                    resourceBefore = beforeResult.Unwrap().get().resource.Get();
+                } else if (a.before.kind == RhiAliasedResourceKind::Buffer) {
+                    auto beforeResult = owner_.registries_.buffers.Lookup(
+                        a.before.buffer, "TransitionResources aliasing before buffer");
+                    if (beforeResult.IsErr()) {
+                        return Result<void>::Err(beforeResult.GetError(),
+                                                 "TransitionResources: " +
+                                                     std::string(beforeResult.GetMessage()));
+                    }
+                    resourceBefore = beforeResult.Unwrap().get().resource.Get();
+                }
+            }
+
+            ID3D12Resource* resourceAfter = nullptr;
+            if (a.after.kind == RhiAliasedResourceKind::Texture) {
+                auto afterResult = owner_.registries_.textures.Lookup(
+                    a.after.texture, "TransitionResources aliasing after texture");
+                if (afterResult.IsErr()) {
+                    return Result<void>::Err(afterResult.GetError(),
+                                             "TransitionResources: " +
+                                                 std::string(afterResult.GetMessage()));
+                }
+                resourceAfter = afterResult.Unwrap().get().resource.Get();
+            } else if (a.after.kind == RhiAliasedResourceKind::Buffer) {
+                auto afterResult = owner_.registries_.buffers.Lookup(
+                    a.after.buffer, "TransitionResources aliasing after buffer");
+                if (afterResult.IsErr()) {
+                    return Result<void>::Err(afterResult.GetError(),
+                                             "TransitionResources: " +
+                                                 std::string(afterResult.GetMessage()));
+                }
+                resourceAfter = afterResult.Unwrap().get().resource.Get();
+            }
+
+            D3D12_RESOURCE_BARRIER aliasingBarrier{};
+            aliasingBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+            aliasingBarrier.Aliasing.pResourceBefore = resourceBefore;
+            aliasingBarrier.Aliasing.pResourceAfter = resourceAfter;
+            nativeBarriers.push_back(aliasingBarrier);
+            break;
+        }
         }
     }
 
@@ -2836,6 +2894,102 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
     return MakeD3D12PlacedRequirements(allocationInfo, RhiPlacedResourceKind::Texture, domain,
                                        compatibilityMask.Unwrap(),
                                        impl_->featureProfile_.limits.backingBlockAlignment);
+}
+
+auto D3D12Device::MergePlacedRequirements(
+    std::span<const RhiPlacedResourceRequirements> requirements) const
+    -> Result<RhiMergedBackingRequirement> {
+    if (!impl_ || !impl_->device_) {
+        return Result<RhiMergedBackingRequirement>::Err(
+            ErrorCode::InvalidData, "D3D12 MergePlacedRequirements requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<RhiMergedBackingRequirement>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("MergePlacedRequirements"));
+    }
+    if (requirements.empty()) {
+        return Result<RhiMergedBackingRequirement>::Err(
+            ErrorCode::InvalidData, "MergePlacedRequirements: requirements must not be empty");
+    }
+
+    // Common-field compatibility: every member must share resource kind, domain, coherency and
+    // budget class.
+    const auto& first = requirements.front();
+    auto firstValidation = Validate(first);
+    if (firstValidation.IsErr()) {
+        return Result<RhiMergedBackingRequirement>::Err(
+            firstValidation.GetError(),
+            "MergePlacedRequirements: member[0] is invalid: " +
+                std::string(firstValidation.GetMessage()));
+    }
+    const RhiPlacedResourceKind kind = first.resourceKind;
+    const GpuMemoryDomain domain = first.domain;
+    const GpuMappingCoherency coherency = first.mappingCoherency;
+    const GpuMemoryBudgetClass budgetClass = first.budgetClass;
+
+    // D3D12 mask is a synthetic single-bit domain/family key
+    // (1u << (domain * kD3D12PlacedResourceFamilyCount + family)). All members must report the
+    // exact same key — a pairwise `& != 0` check is meaningless for single-bit keys and must not
+    // be used. Mismatched keys means different domain or family (Tier-1 forbids cross-family
+    // heap sharing), so the group is rejected and the planner must split it.
+    const std::uint32_t mergedMask = first.memoryCompatibilityMask;
+    std::uint64_t mergedSize = first.requiredAllocationSize;
+    std::uint64_t mergedAlignment = first.requiredAllocationAlignment;
+    std::uint64_t mergedBackingAlignment = first.backingBlockAlignment;
+
+    for (std::size_t i = 1; i < requirements.size(); ++i) {
+        const auto& member = requirements[i];
+        auto memberValidation = Validate(member);
+        if (memberValidation.IsErr()) {
+            return Result<RhiMergedBackingRequirement>::Err(
+                memberValidation.GetError(),
+                "MergePlacedRequirements: member[" + std::to_string(i) +
+                    "] is invalid: " + std::string(memberValidation.GetMessage()));
+        }
+        if (member.resourceKind != kind) {
+            return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
+                .compatible = false,
+                .rejectionReason = "MergePlacedRequirements: mixed resource kinds cannot share a "
+                                   "backing block",
+            });
+        }
+        if (member.domain != domain || member.mappingCoherency != coherency ||
+            member.budgetClass != budgetClass) {
+            return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
+                .compatible = false,
+                .rejectionReason = "MergePlacedRequirements: domain/coherency/budget class "
+                                   "mismatch",
+            });
+        }
+        if (member.memoryCompatibilityMask != mergedMask) {
+            return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
+                .compatible = false,
+                .rejectionReason = "MergePlacedRequirements: D3D12 domain/family key mismatch",
+            });
+        }
+        mergedSize = (std::max)(mergedSize, member.requiredAllocationSize);
+        mergedAlignment = (std::max)(mergedAlignment, member.requiredAllocationAlignment);
+        mergedBackingAlignment = (std::max)(mergedBackingAlignment, member.backingBlockAlignment);
+    }
+
+    RhiMergedBackingRequirement merged{
+        .compatible = true,
+        .resourceKind = kind,
+        .requiredAllocationSize = mergedSize,
+        .requiredAllocationAlignment = mergedAlignment,
+        .memoryCompatibilityMask = mergedMask,
+        .backingBlockAlignment = mergedBackingAlignment,
+        .domain = domain,
+        .mappingCoherency = coherency,
+        .budgetClass = budgetClass,
+        .memberCount = requirements.size(),
+    };
+    auto mergedValidation = Validate(merged);
+    if (mergedValidation.IsErr()) {
+        return Result<RhiMergedBackingRequirement>::Err(mergedValidation.GetError(),
+                                                       std::string(mergedValidation.GetMessage()));
+    }
+    return Result<RhiMergedBackingRequirement>::Ok(merged);
 }
 
 auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)

@@ -249,6 +249,29 @@ struct RhiPlacedResourceRequirements {
     GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
 };
 
+// Result of RHIDevice::MergePlacedRequirements. Answers whether a group of placed resources can
+// share one backing block, and if so, what merged size/alignment/compatibility simultaneously
+// satisfies every member. Backend-specific memoryCompatibilityMask semantics stay inside the RHI:
+// Vulkan intersects hardware memoryTypeBits (AND; empty intersection rejects the group), D3D12
+// requires the synthetic domain/family key to match exactly. FrameGraph never interprets mask bits.
+//
+// `compatible == false` carries a rejection reason in `rejectionReason`; the merged backing fields
+// are zeroed in that case. `compatible == true` carries the merged backing requirement that
+// FrameGraph feeds into MakeRhiBackingBlockDescForPlacedResource.
+struct RhiMergedBackingRequirement {
+    bool compatible = false;
+    RhiPlacedResourceKind resourceKind = RhiPlacedResourceKind::None;
+    std::uint64_t requiredAllocationSize = 0;      // max across members
+    std::uint64_t requiredAllocationAlignment = 1; // max across members
+    std::uint32_t memoryCompatibilityMask = 0;     // AND (Vulkan) / exact-match (D3D12)
+    std::uint64_t backingBlockAlignment = 1;       // max across members
+    GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
+    GpuMappingCoherency mappingCoherency = GpuMappingCoherency::NonMappable;
+    GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
+    std::size_t memberCount = 0;
+    const char* rejectionReason = nullptr;
+};
+
 [[nodiscard]] constexpr auto GpuMappingCoherencyForMemoryDomain(GpuMemoryDomain domain) noexcept
     -> GpuMappingCoherency {
     switch (domain) {
@@ -613,6 +636,51 @@ struct BufferTextureCopyRegion {
             ErrorCode::InvalidData,
             "RhiPlacedResourceRequirements: backing alignment is incompatible with allocation "
             "alignment");
+    }
+    return Result<void>::Ok();
+}
+
+// Validate a merged backing requirement produced by RHIDevice::MergePlacedRequirements.
+// Only meaningful when `compatible == true`; rejected merges (compatible == false) carry only a
+// reason string and are not subject to field validation.
+[[nodiscard]] inline auto Validate(const RhiMergedBackingRequirement& merged) -> Result<void> {
+    if (!merged.compatible) {
+        return Result<void>::Ok();
+    }
+    if (!IsSinglePlacedResourceKind(merged.resourceKind)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiMergedBackingRequirement: resource kind must be exactly Buffer or Texture");
+    }
+    if (merged.requiredAllocationSize == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiMergedBackingRequirement: required allocation size must be > 0");
+    }
+    if (!IsPowerOfTwo(merged.requiredAllocationAlignment)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiMergedBackingRequirement: required allocation alignment must be a power of two");
+    }
+    if (merged.memoryCompatibilityMask == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiMergedBackingRequirement: memory compatibility mask must not be zero");
+    }
+    if (!IsPowerOfTwo(merged.backingBlockAlignment)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiMergedBackingRequirement: backing block alignment must be a power of two");
+    }
+    if (merged.backingBlockAlignment < merged.requiredAllocationAlignment ||
+        merged.backingBlockAlignment % merged.requiredAllocationAlignment != 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiMergedBackingRequirement: backing alignment is incompatible with allocation "
+            "alignment");
+    }
+    if (merged.memberCount == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiMergedBackingRequirement: member count must be > 0");
     }
     return Result<void>::Ok();
 }
