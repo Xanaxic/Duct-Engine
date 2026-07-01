@@ -12,6 +12,7 @@
 
 namespace duct::frame_graph {
 class FrameGraph;
+struct FrameGraphPhysicalization;
 } // namespace duct::frame_graph
 
 namespace duct::app {
@@ -84,6 +85,37 @@ class IRenderFrameLifecyclePath {
     [[nodiscard]] virtual auto PresentRenderFrame() -> Result<void> = 0;
     [[nodiscard]] virtual auto RetireRenderFrame() -> Result<void> = 0;
     [[nodiscard]] virtual auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> = 0;
+};
+
+// Neutral physicalization hook. Resolved via dynamic_cast on IRenderPath (mirroring
+// IRenderFrameLifecyclePath). When a render path implements this interface, the product frame
+// driver calls PhysicalizeFrameGraph between Compile and Execute, passing the resulting
+// FrameGraphPhysicalization into Execute. When not implemented, the driver passes an empty
+// physicalization (preserving the pre-RF-11.2D behaviour for render paths that have no
+// transient resources).
+//
+// The render path impl owns the TransientResourcePool and the ledger sink (bridged to GpuRuntime).
+// The driver never sees or casts to ForwardRenderPipelineInstance.
+class IRenderFramePhysicalizationPath {
+  public:
+    virtual ~IRenderFramePhysicalizationPath() = default;
+
+    // Physicalize the compiled FrameGraph's transient resources for this frame. Called after
+    // FrameGraph::Compile() and before FrameGraph::Execute(). The returned physicalization is
+    // passed to Execute by the driver.
+    [[nodiscard]] virtual auto
+    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                          RenderFrameResourceContext frameResource)
+        -> Result<frame_graph::FrameGraphPhysicalization> = 0;
+
+    // Return the physicalized frame's resources to the pool. Called after a successful
+    // SubmitRenderFrame. The slot's resources stay cached and become reusable only after the
+    // frame's GPU progress is retired.
+    virtual void SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource) noexcept = 0;
+
+    // Roll back a physicalized frame that was never submitted (Execute failed or the frame was
+    // aborted). Newly created resources are destroyed; reused pool slots are left intact.
+    virtual void AbortPhysicalizedFrame(RenderFrameResourceContext frameResource) noexcept = 0;
 };
 
 } // namespace duct::app

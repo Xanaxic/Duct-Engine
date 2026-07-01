@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/application/render_path.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_setup.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 
@@ -15,7 +16,9 @@ namespace duct::app {
 [[nodiscard]] auto ValidateSceneProductRenderSetup(EngineContext& context)
     -> Result<render::RenderSetupValidationReport>;
 
-class AppSceneRenderPathAdapter final : public IRenderPath, public IRenderFrameLifecyclePath {
+class AppSceneRenderPathAdapter final : public IRenderPath,
+                                        public IRenderFrameLifecyclePath,
+                                        public IRenderFramePhysicalizationPath {
   public:
     [[nodiscard]] static auto Create(EngineContext& context, const std::string& shaderDir)
         -> Result<std::unique_ptr<AppSceneRenderPathAdapter>>;
@@ -44,6 +47,14 @@ class AppSceneRenderPathAdapter final : public IRenderPath, public IRenderFrameL
     [[nodiscard]] auto PresentRenderFrame() -> Result<void> override;
     [[nodiscard]] auto RetireRenderFrame() -> Result<void> override;
     [[nodiscard]] auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override;
+
+    // IRenderFramePhysicalizationPath
+    [[nodiscard]] auto
+    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                          RenderFrameResourceContext frameResource)
+        -> Result<frame_graph::FrameGraphPhysicalization> override;
+    void SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource) noexcept override;
+    void AbortPhysicalizedFrame(RenderFrameResourceContext frameResource) noexcept override;
 
   private:
     struct Impl;

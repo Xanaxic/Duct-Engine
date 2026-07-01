@@ -157,8 +157,33 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                                      std::string(compileResult.GetMessage()));
     }
 
-    auto executeResult = graph.Execute(*impl.rhiDevice_, *cmdList, {});
+    // RF-11.2D: neutral physicalization hook. When the render path implements
+    // IRenderFramePhysicalizationPath, physicalize transient resources between Compile and
+    // Execute. When not implemented, pass an empty physicalization (pre-RF-11.2D behaviour).
+    auto* physicalizationPath =
+        dynamic_cast<IRenderFramePhysicalizationPath*>(impl.renderPath_.get());
+    frame_graph::FrameGraphPhysicalization physicalization;
+    bool physicalizedThisFrame = false;
+    if (physicalizationPath != nullptr && renderFrameResource.has_value()) {
+        auto physicalizeResult =
+            physicalizationPath->PhysicalizeFrameGraph(graph, *renderFrameResource);
+        if (physicalizeResult.IsErr()) {
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
+            impl.rhiDevice_->AbortFrame();
+            return Result<void>::Err(
+                physicalizeResult.GetError(),
+                "FrameGraph physicalization failed: " +
+                    std::string(physicalizeResult.GetMessage()));
+        }
+        physicalization = std::move(physicalizeResult).Unwrap();
+        physicalizedThisFrame = true;
+    }
+
+    auto executeResult = graph.Execute(*impl.rhiDevice_, *cmdList, physicalization);
     if (executeResult.IsErr()) {
+        if (physicalizedThisFrame && renderFrameResource.has_value()) {
+            physicalizationPath->AbortPhysicalizedFrame(*renderFrameResource);
+        }
         AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         impl.rhiDevice_->AbortFrame();
         return Result<void>::Err(executeResult.GetError(),
@@ -183,6 +208,12 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                                      "Render lifecycle Submit failed: " +
                                          std::string(lifecycleSubmit.GetMessage()));
         }
+    }
+
+    // Return physicalized transient resources to the pool after a successful lifecycle submit.
+    // The slot's resources stay cached and become reusable only after GPU retirement.
+    if (physicalizedThisFrame && renderFrameResource.has_value()) {
+        physicalizationPath->SubmitPhysicalizedFrame(*renderFrameResource);
     }
 
     auto submitResult = impl.rhiDevice_->SubmitAndPresent(*cmdList);

@@ -57,6 +57,16 @@ namespace {
     return device.GetPlacedBufferRequirements(MakeRhiBufferDesc(resource), domain);
 }
 
+// Check whether a format has a stencil aspect in addition to depth. The current RHI Format enum
+// only has depth-only formats (D32_SFloat, D16_UNorm), so this always returns false today.
+// The rule exists so that when packed depth-stencil formats (e.g. D24_UNorm_S8_UInt) are added,
+// aliasing cannot silently approve a depth-only clear on a dual-aspect resource.
+[[nodiscard]] auto FormatHasStencilAspect(rhi::Format format) noexcept -> bool {
+    // No current Format has a stencil aspect. When one is added, list it here.
+    (void)format;
+    return false;
+}
+
 // Determine the first-use initialization policy for a resource by inspecting its first live use.
 // A resource aliasing a reused backing range must prove its first use fully overwrites, clears or
 // discards the range; otherwise it cannot join an alias group.
@@ -69,7 +79,6 @@ namespace {
     }
     switch (firstUse->kind) {
     case FrameGraphUseKind::ColorAttachment:
-    case FrameGraphUseKind::DepthAttachment:
         if (firstUse->loadOp == rhi::LoadOp::Clear) {
             return FrameGraphTransientInitializationPolicy::Clear;
         }
@@ -77,10 +86,35 @@ namespace {
             return FrameGraphTransientInitializationPolicy::Discard;
         }
         return FrameGraphTransientInitializationPolicy::Uninitialized;
+    case FrameGraphUseKind::DepthAttachment:
+        if (firstUse->loadOp == rhi::LoadOp::Clear) {
+            // Depth-stencil dual-aspect rule: a clear on a depth-stencil format must cover BOTH
+            // aspects. The current FrameGraph LoadOp/StoreOp model has no separate stencil
+            // loadOp, so a Clear on a dual-aspect format is only safe if the format has no
+            // stencil aspect. When stencil-bearing formats are added, a Clear that does not also
+            // clear stencil must return Uninitialized (rejecting aliasing).
+            if (FormatHasStencilAspect(resource.format)) {
+                return FrameGraphTransientInitializationPolicy::Uninitialized;
+            }
+            return FrameGraphTransientInitializationPolicy::Clear;
+        }
+        if (firstUse->loadOp == rhi::LoadOp::DontCare) {
+            if (FormatHasStencilAspect(resource.format)) {
+                return FrameGraphTransientInitializationPolicy::Uninitialized;
+            }
+            return FrameGraphTransientInitializationPolicy::Discard;
+        }
+        return FrameGraphTransientInitializationPolicy::Uninitialized;
     case FrameGraphUseKind::Write:
     case FrameGraphUseKind::AccelerationStructureBuild:
     case FrameGraphUseKind::AccelerationStructureUpdate:
-        return FrameGraphTransientInitializationPolicy::FullOverwrite;
+        // A generic Write/ASBuild/ASUpdate is only a safe aliasing initialization if the plan can
+        // prove it fully overwrites the entire backing range. The current FrameGraph use record
+        // does not carry a "full overwrite" proof flag, so we cannot prove full coverage and
+        // must reject aliasing. When a FullOverwrite proof is added to FrameGraphResourceUse
+        // (e.g. a bool flag set by Copy/write-during-pass that covers the whole resource), this
+        // branch can return FullOverwrite for proven cases.
+        return FrameGraphTransientInitializationPolicy::Uninitialized;
     default:
         return FrameGraphTransientInitializationPolicy::Uninitialized;
     }
@@ -251,9 +285,17 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
                     break;
                 }
             }
-            // Align offset to member alignment.
-            offset = (offset + memberAlignment - 1) & ~(memberAlignment - 1);
             const bool aliases = group.members.size() > 1;
+            if (aliases) {
+                // Aliasing: all members share the same backing range starting at offset 0.
+                // They do NOT sub-allocate sequential offsets — the whole point of aliasing is
+                // that their lifetimes don't overlap, so they reuse the same physical bytes.
+                offset = 0;
+            } else {
+                // Sole-occupant: align and advance for any future sole-occupant member (though
+                // a sole-occupant group has only one member, this keeps the loop generic).
+                offset = (offset + memberAlignment - 1) & ~(memberAlignment - 1);
+            }
             FrameGraphTransientAllocation allocation{
                 .resource = memberHandle,
                 .allocationIndex = allocIndex++,
@@ -271,7 +313,9 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
                 .compatibilityKey = compatKey,
             };
             result.allocations.push_back(allocation);
-            offset += memberSize;
+            if (!aliases) {
+                offset += memberSize;
+            }
         }
     }
 

@@ -472,3 +472,106 @@ TEST(EmptyPhysicalization, TransientTextureAccessFailsWithRequiresPhysicalHandle
     ASSERT_TRUE(execute.IsErr());
     EXPECT_EQ(execute.GetError(), duct::ErrorCode::InvalidData);
 }
+
+// ── Batch 4: aliasing barrier emission in Execute ──────────────────────────
+
+// Two non-overlapping transient color-attachment textures with LoadOp::Clear can share an alias
+// group. After Physicalize, Execute must emit a real ResourceBarrierKind::Aliasing barrier
+// before the after-resource's first use — not just record a hazard in the plan.
+TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceFirstUse) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder
+                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                               .width = 128,
+                               .height = 128,
+                               .usage = duct::rhi::TextureUsage::ColorAttachment,
+                               .format = duct::rhi::Format::B8G8R8A8_SRGB,
+                               .debugName = "alias_first",
+                           })
+                           .Unwrap();
+    const auto second = builder
+                            .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                                .width = 128,
+                                .height = 128,
+                                .usage = duct::rhi::TextureUsage::ColorAttachment,
+                                .format = duct::rhi::Format::B8G8R8A8_SRGB,
+                                .debugName = "alias_second",
+                            })
+                            .Unwrap();
+    ASSERT_TRUE(builder
+                    .BeginPass("write_first", duct::frame_graph::PassType::Graphics,
+                               [](duct::frame_graph::ExecuteContext&) {
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .SetColorAttachment(first, duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics,
+                               [](duct::frame_graph::ExecuteContext&) {
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .SetColorAttachment(second, duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    auto compile = graph.Compile();
+    ASSERT_TRUE(compile.IsOk()) << compile.GetMessage();
+    auto compilePlanResult = graph.GetCompilePlan();
+    ASSERT_TRUE(compilePlanResult.IsOk()) << compilePlanResult.GetMessage();
+    auto& compilePlan = compilePlanResult.Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+        .transientBudgetBytes = 0,
+        .enableAliasing = true,
+        .debugNamePrefix = "alias_barrier_test",
+    };
+    auto physPlanResult =
+        duct::frame_graph::BuildPhysicalizationPlan(compilePlan, device, budget);
+    ASSERT_TRUE(physPlanResult.IsOk()) << physPlanResult.GetMessage();
+    auto& physPlan = physPlanResult.Unwrap();
+
+    // Verify the plan actually formed a shared alias group.
+    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
+    ASSERT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
+
+    auto pool = MakePool(2);
+    FakeLedgerSink sink;
+    duct::render_transient_runtime::PhysicalizePolicy policy{
+        .enablePhysicalAliasing = true,
+        .debugNamePrefix = "alias_barrier_test",
+    };
+    auto physicalizeResult = duct::render_transient_runtime::Physicalize(
+        compilePlan, physPlan, *pool, device, sink, RenderFrameSlot{0}, policy);
+    ASSERT_TRUE(physicalizeResult.IsOk()) << physicalizeResult.GetMessage();
+    auto& physicalization = physicalizeResult.Unwrap().physicalization;
+
+    // The physicalization must have produced at least one alias barrier.
+    ASSERT_FALSE(physicalization.aliasBarriers.empty());
+
+    // Execute the graph with the physicalization. The MockCommandList records every barrier.
+    MockCommandList cmdList;
+    auto execute = graph.Execute(device, cmdList, physicalization);
+    ASSERT_TRUE(execute.IsOk()) << execute.GetMessage();
+
+    // At least one recorded barrier must be an Aliasing barrier.
+    bool foundAliasingBarrier = false;
+    for (const auto& barrier : cmdList.recordedBarriers) {
+        if (barrier.kind == duct::rhi::ResourceBarrierKind::Aliasing) {
+            foundAliasingBarrier = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(foundAliasingBarrier)
+        << "Execute must emit a real Aliasing barrier before the after-resource's first use";
+
+    (void)pool->Destroy(device, sink, duct::rhi::GpuRetirementToken{});
+}

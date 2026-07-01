@@ -1794,4 +1794,168 @@ TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
     }
 }
 
+// ── Batch 4: alias initialization enforcement ──────────────────────────────
+
+TEST(FrameGraphPhysicalization, ClearLoadOpAllowsAliasing) {
+    // Two non-overlapping color-attachment textures with LoadOp::Clear both prove their first
+    // use fully initializes the backing range, so they can share an alias group.
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(builder
+                    .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& physPlan = result.Unwrap();
+    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
+    EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
+    for (const auto& alloc : physPlan.allocations) {
+        EXPECT_TRUE(alloc.aliasesPhysicalMemory);
+    }
+}
+
+TEST(FrameGraphPhysicalization, LoadLoadOpRejectsAliasing) {
+    // A color attachment with LoadOp::Load does NOT prove initialization — it reads prior
+    // content. Two such resources cannot share an alias group even if lifetimes don't overlap.
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(builder
+                    .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("load_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    // LoadOp::Load reads prior content — no initialization proof.
+    ASSERT_TRUE(
+        builder.SetColorAttachment(second, duct::rhi::LoadOp::Load, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& physPlan = result.Unwrap();
+    // second has LoadOp::Load → Uninitialized init policy → cannot alias.
+    // Each resource gets its own sole-occupant group.
+    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
+    for (const auto& group : physPlan.aliasGroups) {
+        EXPECT_EQ(group.members.size(), 1U);
+    }
+    for (const auto& alloc : physPlan.allocations) {
+        EXPECT_FALSE(alloc.aliasesPhysicalMemory);
+    }
+}
+
+TEST(FrameGraphPhysicalization, GenericWriteDoesNotProveFullOverwrite) {
+    // A generic Write use (not a color/depth attachment with clear/discard) cannot prove it
+    // fully overwrites the backing range. The planner must reject aliasing for such resources.
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    // Pass 0: clear first (safe init).
+    ASSERT_TRUE(builder
+                    .BeginPass("clear_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    // Pass 1: generic Write to second (no full-overwrite proof).
+    ASSERT_TRUE(builder
+                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(second, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ColorAttachment,
+                           duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& physPlan = result.Unwrap();
+    // second's first use is a generic Write → Uninitialized → cannot alias.
+    // first's first use is Clear → can alias, but second cannot join.
+    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
+    for (const auto& alloc : physPlan.allocations) {
+        EXPECT_FALSE(alloc.aliasesPhysicalMemory);
+    }
+}
+
+TEST(FrameGraphPhysicalization, DontCareLoadOpAllowsAliasing) {
+    // LoadOp::DontCare declares the backing range content is discarded — safe for aliasing.
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(builder
+                    .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .SetColorAttachment(second, duct::rhi::LoadOp::DontCare,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& physPlan = result.Unwrap();
+    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
+    EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
+    for (const auto& alloc : physPlan.allocations) {
+        EXPECT_TRUE(alloc.aliasesPhysicalMemory);
+    }
+}
+
 } // namespace

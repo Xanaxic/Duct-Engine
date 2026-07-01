@@ -406,16 +406,20 @@ struct ColorBlendState {
     - 未使用输出 pass 可剔除；side-effect pass、present/imported-output pass 和 read-only inspection pass 会保留，避免 silent drop。
 4. **生命周期分析（RF-09 foundation 已实现，资源分配仍归 RF-10）**：
     - compile plan 记录 transient/imported/history/scratch/AS resources 的 first writer、last reader 和 lifetime interval。
-    - RF-10 前 aliasing/reuse 保守为不复用物理内存；`FrameGraphAliasPlan` 仍为每个 transient/scratch/AS resource 分配独立 allocation slot，并显式标记 `physicalAliasingEnabled=false`。
-5. **内存别名计算（RF-10+ 目标）**：
+    - RF-11.2 后 aliasing/reuse 已从 conservative-no-reuse 升级为真实 physical aliasing：`FrameGraphPhysicalizationPlan` 由 device-read-only planner (`BuildPhysicalizationPlan`) 基于 post-cull lifetime intervals、RHI `MergePlacedRequirements` 和 initialization proof 生成 alias groups；`Physicalize` 步骤通过持久化 `TransientResourcePool` 将 plan 绑定到真实 backing block 和 placed resource。Compile 仍保持 device-free，`FrameGraphAliasPlan` 仍为 conservative-no-reuse（physical aliasing 由 planner 决定，不是 Compile）。
+5. **内存别名计算（RF-11.2 已实现）**：
     - 基于生命周期区间，将不重叠的资源分配到同一块物理内存偏移上。
+    - alias group 成员共享 offset=0 的 backing range（aliasing 语义，不是 sub-allocation）。
+    - initialization proof 要求：color/depth attachment 的 `LoadOp::Clear` → `Clear`，`LoadOp::DontCare` → `Discard`；`LoadOp::Load` 或 generic `Write` 无法证明完全覆盖 → 拒绝 aliasing。depth-stencil dual-aspect 规则已就位（当前 RHI 只有 depth-only 格式，规则为前瞻性）。
+    - aliasing barrier 在 `Execute` 中于 after-resource 首次使用前发出（`ResourceBarrierKind::Aliasing`）。
+    - 持久化 `TransientResourcePool` 由 `AppSceneRenderPathAdapter` 持有，订阅 `RenderFrameLifecycle` 的 push retirement 通知，steady-state 帧复用 cached backing/placed resource。
 
 #### 2.2 资源句柄 (Resource Handles)
 - **虚拟资源 (Virtual Resources)**：
     - Frame Graph 中使用的句柄不等同于 `rhi::TextureHandle` 或 `rhi::BufferHandle`。
     - 句柄可以描述未来由 Frame Graph 分配的 transient resource，也可以描述通过 `ImportTexture()` / `ImportBuffer()` / `ImportBackbuffer()` 导入的现有 texture/buffer/backbuffer。
 - **瞬时资源 (Transient)**：
-    - 仅在单帧内有效的资源；RF-09 会记录 lifetime interval 和 conservative alias allocation slot，真实分配与 physical aliasing 仍归 RF-10。
+    - 仅在单帧内有效的资源；RF-11.2 后由 `BuildPhysicalizationPlan` + `Physicalize` 通过 RHI placed resource 分配真实物理内存，并通过持久化 `TransientResourcePool` 跨帧复用。alias group 内不重叠 lifetime 的资源共享同一 backing range。
 - **导入资源 (Imported)**：
     - 调用方或 backend 已拥有的 `rhi::TextureHandle`、`rhi::BufferHandle` 或 backbuffer。
     - Frame Graph 记录访问、attachment 和 first/last use 元数据，但不接管 lifetime。

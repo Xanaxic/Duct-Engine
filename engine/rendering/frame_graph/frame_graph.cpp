@@ -128,6 +128,7 @@ namespace {
 }
 
 [[nodiscard]] auto ResolveBarrierDesc(const FrameGraphCompilePlan& plan,
+                                      const FrameGraphPhysicalization& physicalization,
                                       const FrameGraphBarrier& barrier)
     -> Result<rhi::ResourceBarrierDesc> {
     const auto* record = FindResourceRecord(plan, barrier.resource);
@@ -144,7 +145,18 @@ namespace {
                 .kind = rhi::RenderingAttachmentTargetKind::Swapchain,
             };
         } else {
-            if (!record->texture.IsValid()) {
+            // Transient/history textures resolve their physical handle from the physicalization
+            // map, matching ExecuteContext::ResolveTexture. Imported textures use the compile
+            // plan's embedded handle.
+            rhi::TextureHandle physicalTexture = record->texture;
+            if (record->kind == FrameGraphResourceKind::TransientTexture ||
+                record->kind == FrameGraphResourceKind::HistoryTexture) {
+                const auto it = physicalization.textureHandles.find(barrier.resource);
+                if (it != physicalization.textureHandles.end()) {
+                    physicalTexture = it->second;
+                }
+            }
+            if (!physicalTexture.IsValid()) {
                 return Result<rhi::ResourceBarrierDesc>::Err(
                     ErrorCode::InvalidData, "FrameGraph::Execute: barrier for texture resource " +
                                                 std::to_string(barrier.resource) + " ('" +
@@ -153,7 +165,7 @@ namespace {
             }
             target = rhi::RenderingAttachmentTarget{
                 .kind = rhi::RenderingAttachmentTargetKind::Texture,
-                .texture = record->texture,
+                .texture = physicalTexture,
             };
         }
         return Result<rhi::ResourceBarrierDesc>::Ok(rhi::ResourceBarrierDesc{
@@ -166,7 +178,18 @@ namespace {
     }
 
     if (IsBufferBarrierResource(record->kind)) {
-        if (!record->buffer.IsValid()) {
+        // Transient buffers resolve their physical handle from the physicalization map,
+        // matching ExecuteContext::ResolveBuffer. Imported buffers use the compile plan's
+        // embedded handle.
+        rhi::BufferHandle physicalBuffer = record->buffer;
+        if (record->kind == FrameGraphResourceKind::TransientBuffer ||
+            record->kind == FrameGraphResourceKind::ScratchBuffer) {
+            const auto it = physicalization.bufferHandles.find(barrier.resource);
+            if (it != physicalization.bufferHandles.end()) {
+                physicalBuffer = it->second;
+            }
+        }
+        if (!physicalBuffer.IsValid()) {
             return Result<rhi::ResourceBarrierDesc>::Err(
                 ErrorCode::InvalidData, "FrameGraph::Execute: barrier for buffer resource " +
                                             std::to_string(barrier.resource) + " ('" +
@@ -174,7 +197,7 @@ namespace {
         }
         return Result<rhi::ResourceBarrierDesc>::Ok(rhi::ResourceBarrierDesc{
             .kind = rhi::ResourceBarrierKind::Buffer,
-            .buffer = record->buffer,
+            .buffer = physicalBuffer,
             .before = ToRhiResourceState(barrier.srcState),
             .after = ToRhiResourceState(barrier.dstState),
             .debugName = barrier.reason.c_str(),
@@ -195,6 +218,7 @@ namespace {
 }
 
 [[nodiscard]] auto ExecuteBarrierBatch(const FrameGraphCompilePlan& plan,
+                                       const FrameGraphPhysicalization& physicalization,
                                        rhi::RHICommandList& commandList,
                                        std::span<const FrameGraphBarrier> barriers)
     -> Result<void> {
@@ -205,7 +229,7 @@ namespace {
     std::vector<rhi::ResourceBarrierDesc> resolved;
     resolved.reserve(barriers.size());
     for (const auto& barrier : barriers) {
-        auto desc = ResolveBarrierDesc(plan, barrier);
+        auto desc = ResolveBarrierDesc(plan, physicalization, barrier);
         if (desc.IsErr()) {
             return Result<void>::Err(desc.GetError(), std::string(desc.GetMessage()));
         }
@@ -222,6 +246,7 @@ namespace {
 }
 
 [[nodiscard]] auto ExecuteBarriersBeforePass(const FrameGraphCompilePlan& plan,
+                                             const FrameGraphPhysicalization& physicalization,
                                              rhi::RHICommandList& commandList,
                                              std::uint32_t passIndex) -> Result<void> {
     std::vector<FrameGraphBarrier> barriers;
@@ -231,10 +256,11 @@ namespace {
         }
         barriers.push_back(barrier);
     }
-    return ExecuteBarrierBatch(plan, commandList, barriers);
+    return ExecuteBarrierBatch(plan, physicalization, commandList, barriers);
 }
 
 [[nodiscard]] auto ExecuteFinalBarriers(const FrameGraphCompilePlan& plan,
+                                        const FrameGraphPhysicalization& physicalization,
                                         rhi::RHICommandList& commandList) -> Result<void> {
     std::vector<FrameGraphBarrier> barriers;
     for (const auto& barrier : plan.barriers) {
@@ -243,7 +269,7 @@ namespace {
         }
         barriers.push_back(barrier);
     }
-    return ExecuteBarrierBatch(plan, commandList, barriers);
+    return ExecuteBarrierBatch(plan, physicalization, commandList, barriers);
 }
 
 } // namespace
@@ -1064,7 +1090,8 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
             }
         }
 
-        auto barriers = ExecuteBarriersBeforePass(plan, commandList, pass.passIndex);
+        auto barriers =
+            ExecuteBarriersBeforePass(plan, physicalization, commandList, pass.passIndex);
         if (barriers.IsErr()) {
             return failWithDebugDump(barriers.GetError(), std::string(barriers.GetMessage()));
         }
@@ -1080,7 +1107,7 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
         }
     }
 
-    auto finalBarriers = ExecuteFinalBarriers(plan, commandList);
+    auto finalBarriers = ExecuteFinalBarriers(plan, physicalization, commandList);
     if (finalBarriers.IsErr()) {
         return failWithDebugDump(finalBarriers.GetError(), std::string(finalBarriers.GetMessage()));
     }
