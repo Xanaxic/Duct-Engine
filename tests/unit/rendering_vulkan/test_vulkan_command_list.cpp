@@ -1,4 +1,5 @@
 #include "engine/rendering/vulkan/vk_command_list.h"
+#include "engine/rendering/vulkan/vk_descriptor_binder.h"
 #include "engine/rendering/vulkan/vk_device.h"
 
 #include <array>
@@ -10,8 +11,8 @@
 
 namespace {
 
-using duct::rhi::Format;
 using duct::rhi::BindGroupLayoutHandle;
+using duct::rhi::Format;
 using duct::rhi::LoadOp;
 using duct::rhi::RenderingAttachmentTargetKind;
 using duct::rhi::RenderingInfo;
@@ -22,8 +23,8 @@ using duct::rhi::TextureInfo;
 using duct::rhi::TextureUsage;
 using duct::rhi::vulkan::detail::DepthAspectForFormat;
 using duct::rhi::vulkan::detail::FindLatestPendingTextureLayout;
-using duct::rhi::vulkan::detail::ValidateDepthAttachment;
 using duct::rhi::vulkan::detail::ValidateBindGroupLayoutSlotCompatibility;
+using duct::rhi::vulkan::detail::ValidateDepthAttachment;
 using duct::rhi::vulkan::detail::ValidateRenderingInfo;
 using duct::rhi::vulkan::detail::ValidateRenderingPipelineCompatibility;
 

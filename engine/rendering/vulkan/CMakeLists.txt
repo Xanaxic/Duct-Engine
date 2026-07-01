@@ -10,6 +10,8 @@ add_library(duct_rhi_vulkan STATIC
     vk_debug.cpp
     vk_descriptor.h
     vk_descriptor.cpp
+    vk_descriptor_binder.h
+    vk_descriptor_binder.cpp
     vk_descriptor_pool_manager.h
     vk_descriptor_pool_manager.cpp
     vk_factory.h
@@ -24,6 +26,8 @@ add_library(duct_rhi_vulkan STATIC
     vk_instance.cpp
     vk_pipeline.h
     vk_pipeline.cpp
+    vk_pipeline_manager.h
+    vk_pipeline_manager.cpp
     vk_physical_device.h
     vk_physical_device.cpp
     vk_resource_manager.h
@@ -79,6 +83,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_debug.cpp
     vk_descriptor.h
     vk_descriptor.cpp
+    vk_descriptor_binder.h
+    vk_descriptor_binder.cpp
     vk_descriptor_pool_manager.h
     vk_descriptor_pool_manager.cpp
     vk_factory.h
@@ -93,6 +99,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_instance.cpp
     vk_pipeline.h
     vk_pipeline.cpp
+    vk_pipeline_manager.h
+    vk_pipeline_manager.cpp
     vk_physical_device.h
     vk_physical_device.cpp
     vk_resource_manager.h

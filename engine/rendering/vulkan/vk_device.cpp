@@ -3,16 +3,15 @@
 #include "vk_buffer.h"
 #include "vk_command_list.h"
 #include "vk_common.h"
-#include "vk_descriptor.h"
+#include "vk_descriptor_binder.h"
 #include "vk_descriptor_pool_manager.h"
 #include "vk_frame.h"
 #include "vk_frame_executor.h"
 #include "vk_instance.h"
 #include "vk_physical_device.h"
-#include "vk_pipeline.h"
+#include "vk_pipeline_manager.h"
 #include "vk_resource_manager.h"
 #include "vk_sampler.h"
-#include "vk_shader.h"
 #include "vk_swapchain.h"
 #include "vk_sync.h"
 #include "vk_texture.h"
@@ -123,26 +122,6 @@ namespace {
     return std::max(1u, baseExtent >> mipLevel);
 }
 
-[[nodiscard]] auto ToVkWriteDescriptorType(BindingType type) noexcept -> VkDescriptorType {
-    switch (type) {
-    case BindingType::UniformBuffer:
-        return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    case BindingType::CombinedImageSampler:
-        return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    }
-    return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-}
-
-[[nodiscard]] auto FindBindingEntry(const std::vector<BindGroupLayoutEntry>& bindings,
-                                    std::uint32_t binding) noexcept -> const BindGroupLayoutEntry* {
-    for (const auto& entry : bindings) {
-        if (entry.binding == binding) {
-            return &entry;
-        }
-    }
-    return nullptr;
-}
-
 [[nodiscard]] auto BuildBindlessFeatureSupport(const PhysicalDeviceInfo& info) noexcept
     -> VulkanBindlessFeatureSupport {
     const auto& features12 = info.features12;
@@ -247,56 +226,20 @@ struct VulkanDevice::Impl {
 
         frameExecutor_.Shutdown();
 
-        // 1. Destroy pipelines BEFORE pipeline layouts
-        for (auto& entry : pipelines_) {
-            entry.pipeline = VulkanGraphicsPipeline{};
-        }
-        pipelines_.clear();
-        freePipelineIndices_.clear();
-
-        // 2. Destroy pipeline layouts BEFORE shaders
-        for (auto& entry : pipelineLayouts_) {
-            entry.layout = VulkanPipelineLayout{};
-        }
-        pipelineLayouts_.clear();
-        freePipelineLayoutIndices_.clear();
-
-        // 3. Destroy bind group layouts
-        for (auto& entry : bindGroupLayouts_) {
-            entry.layout = VulkanDescriptorLayout{};
-        }
-        bindGroupLayouts_.clear();
-        freeDescriptorLayoutIndices_.clear();
-
-        // 4. Destroy descriptor pools (frees all allocated bind groups)
-        descriptorSets_.clear();
-        freeDescriptorSetIndices_.clear();
-        descriptorPoolManager_ = VulkanDescriptorPoolManager{};
-
-        // 5. Destroy shaders
-        for (auto& entry : shaders_) {
-            entry.shader = VulkanShaderModule{};
-        }
-        shaders_.clear();
-        freeShaderIndices_.clear();
-
-        // 6. Destroy buffers, textures, backing blocks, samplers, and allocator state.
+        pipelineManager_.Shutdown();
+        descriptorBinder_.Shutdown();
         resourceManager_.Shutdown();
 
-        // 7. Destroy transient resources (pool + fence for CopyBuffer)
         DestroyTransientResources();
 
-        // 8. Destroy swapchain
         rhiSwapchain_.reset();
         swapchain_.reset();
 
-        // 9. Destroy device
         if (device_ != VK_NULL_HANDLE) {
             vkDestroyDevice(device_, nullptr);
             device_ = VK_NULL_HANDLE;
         }
 
-        // 10. Destroy surface
         if (surface_ != VK_NULL_HANDLE && instance_.Get() != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(instance_.Get(), surface_, nullptr);
             surface_ = VK_NULL_HANDLE;
@@ -322,55 +265,8 @@ struct VulkanDevice::Impl {
     std::unique_ptr<VulkanRHISwapchain> rhiSwapchain_;
     VulkanFrameExecutor frameExecutor_;
     VulkanResourceManager resourceManager_;
-
-    // Shader registry
-    struct ShaderEntry {
-        VulkanShaderModule shader;
-        std::uint32_t generation = 0;
-    };
-    std::vector<ShaderEntry> shaders_;
-    std::vector<std::uint32_t> freeShaderIndices_;
-
-    // Pipeline layout registry
-    struct PipelineLayoutEntry {
-        VulkanPipelineLayout layout;
-        std::vector<BindGroupLayoutHandle> bindGroupLayouts;
-        std::uint32_t generation = 0;
-    };
-    std::vector<PipelineLayoutEntry> pipelineLayouts_;
-    std::vector<std::uint32_t> freePipelineLayoutIndices_;
-
-    // Graphics pipeline registry
-    struct PipelineEntry {
-        VulkanGraphicsPipeline pipeline;
-        std::uint32_t generation = 0;
-    };
-    std::vector<PipelineEntry> pipelines_;
-    std::vector<std::uint32_t> freePipelineIndices_;
-
-    // Bind group layout registry
-    struct DescriptorLayoutEntry {
-        VulkanDescriptorLayout layout;
-        std::vector<BindGroupLayoutEntry> bindings;
-        std::uint32_t generation = 0;
-        bool inUse = false;
-    };
-    std::vector<DescriptorLayoutEntry> bindGroupLayouts_;
-    std::vector<std::uint32_t> freeDescriptorLayoutIndices_;
-
-    // Bind group registry
-    struct DescriptorSetEntry {
-        VkDescriptorSet vkSet = VK_NULL_HANDLE;
-        std::uint32_t descriptorPoolIndex = 0;
-        BindGroupLayoutHandle layout;
-        std::uint32_t generation = 0;
-        bool inUse = false;
-    };
-    std::vector<DescriptorSetEntry> descriptorSets_;
-    std::vector<std::uint32_t> freeDescriptorSetIndices_;
-
-    // Growable descriptor pools owned by the Vulkan backend.
-    VulkanDescriptorPoolManager descriptorPoolManager_;
+    VulkanDescriptorBinder descriptorBinder_;
+    VulkanPipelineManager pipelineManager_;
 
     void RecordDeviceLost(std::string message) {
         if (deviceLostObservers_.HasDeviceLost()) {
@@ -694,6 +590,62 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->featureProfile_.supportsDeviceLocalHostVisibleMemory =
         impl->resourceManager_.SupportsDeviceLocalHostVisible();
 
+    auto descriptorBinderInit = impl->descriptorBinder_.Init(VulkanDescriptorBinderInitInfo{
+        .device = impl->device_,
+        .callbacks = VulkanDescriptorBinderCallbacks{
+            .isDeviceLost = [implRaw]() -> bool {
+                return implRaw->deviceLostObservers_.HasDeviceLost();
+            },
+            .deviceLostMessage = [implRaw](const char* operation) -> std::string {
+                return implRaw->DeviceLostMessage(operation);
+            },
+            .getBuffer =
+                [implRaw](BufferHandle handle) -> Result<std::reference_wrapper<VulkanBuffer>> {
+                return implRaw->resourceManager_.GetBuffer(handle);
+            },
+            .getBufferInfo = [implRaw](BufferHandle handle) -> Result<BufferInfo> {
+                return implRaw->resourceManager_.GetBufferInfo(handle);
+            },
+            .getTexture =
+                [implRaw](TextureHandle handle) -> Result<std::reference_wrapper<VulkanTexture>> {
+                return implRaw->resourceManager_.GetTexture(handle);
+            },
+            .getTextureInfo = [implRaw](TextureHandle handle) -> Result<TextureInfo> {
+                return implRaw->resourceManager_.GetTextureInfo(handle);
+            },
+            .getSampler =
+                [implRaw](SamplerHandle handle) -> Result<std::reference_wrapper<VulkanSampler>> {
+                return implRaw->resourceManager_.GetSampler(handle);
+            },
+        },
+    });
+    if (descriptorBinderInit.IsErr()) {
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            descriptorBinderInit.GetError(), std::string(descriptorBinderInit.GetMessage()));
+    }
+
+    auto pipelineManagerInit = impl->pipelineManager_.Init(VulkanPipelineManagerInitInfo{
+        .device = impl->device_,
+        .maxBindGroups = impl->featureProfile_.maxBindGroups,
+        .maxPushConstantBytes = impl->featureProfile_.maxPushConstantBytes,
+        .callbacks = VulkanPipelineManagerCallbacks{
+            .isDeviceLost = [implRaw]() -> bool {
+                return implRaw->deviceLostObservers_.HasDeviceLost();
+            },
+            .deviceLostMessage = [implRaw](const char* operation) -> std::string {
+                return implRaw->DeviceLostMessage(operation);
+            },
+            .getDescriptorLayout = [implRaw](BindGroupLayoutHandle handle)
+                -> Result<std::reference_wrapper<VulkanDescriptorLayout>> {
+                return implRaw->descriptorBinder_.GetDescriptorLayout(handle);
+            },
+        },
+    });
+    if (pipelineManagerInit.IsErr()) {
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            pipelineManagerInit.GetError(), std::string(pipelineManagerInit.GetMessage()));
+    }
+
     // ── Get queues ──────────────────────────────────────────────
     vkGetDeviceQueue(impl->device_, impl->graphicsQueueFamily_, 0, &impl->graphicsQueue_);
     vkGetDeviceQueue(impl->device_, impl->presentQueueFamily_, 0, &impl->presentQueue_);
@@ -964,370 +916,74 @@ auto VulkanDevice::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapp
 // ── Shader module ────────────────────────────────────────────────
 
 auto VulkanDevice::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<ShaderHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<ShaderHandle>::Err(ErrorCode::DeviceLost,
-                                         impl_->DeviceLostMessage("CreateShaderModule"));
-    }
-
-    // Validate descriptor.
-    auto validationResult = rhi::Validate(desc);
-    if (validationResult.IsErr()) {
-        return Result<ShaderHandle>::Err(validationResult.GetError(),
-                                         std::string(validationResult.GetMessage()));
-    }
-    if (desc.format != ShaderBytecodeFormat::Spirv) {
-        return Result<ShaderHandle>::Err(
-            ErrorCode::InvalidData,
-            "VulkanDevice::CreateShaderModule: only SPIR-V bytecode is supported");
-    }
-
-    VkShaderStageFlagBits vkStage = ToVkShaderStage(desc.stage);
-
-    auto shaderResult = VulkanShaderModule::Create(impl_->device_, vkStage, desc.bytecode,
-                                                   desc.entryPoint, desc.debugName);
-    if (shaderResult.IsErr()) {
-        return Result<ShaderHandle>::Err(shaderResult.GetError(),
-                                         std::string(shaderResult.GetMessage()));
-    }
-
-    auto shader = std::move(shaderResult).Unwrap();
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-
-    if (!impl_->freeShaderIndices_.empty()) {
-        index = impl_->freeShaderIndices_.back();
-        impl_->freeShaderIndices_.pop_back();
-        generation = ++impl_->shaders_[index].generation;
-        impl_->shaders_[index].shader = std::move(shader);
-    } else {
-        index = static_cast<std::uint32_t>(impl_->shaders_.size());
-        generation = 0;
-        impl_->shaders_.push_back({std::move(shader), generation});
-    }
-
-    return Result<ShaderHandle>::Ok(ShaderHandle(index, generation));
+    return impl_->pipelineManager_.CreateShaderModule(desc);
 }
 
 void VulkanDevice::DestroyShaderModule(ShaderHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return;
-    if (handle.index >= impl_->shaders_.size())
-        return;
-
-    auto& entry = impl_->shaders_[handle.index];
-    if (entry.generation != handle.generation)
-        return; // stale handle
-
-    entry.shader = VulkanShaderModule{}; // destroy the Vulkan shader module
-    ++entry.generation;                  // invalidate old handles
-    impl_->freeShaderIndices_.push_back(handle.index);
+    if (impl_) {
+        impl_->pipelineManager_.DestroyShaderModule(handle);
+    }
 }
 
 auto VulkanDevice::GetShaderModule(ShaderHandle handle)
     -> Result<std::reference_wrapper<VulkanShaderModule>> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(ErrorCode::InvalidData,
-                                                                       "Invalid shader handle");
+    if (!impl_) {
+        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(ErrorCode::Unknown,
+                                                                       "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetShaderModule"));
-    }
-    if (handle.index >= impl_->shaders_.size()) {
-        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
-            ErrorCode::InvalidData, "Shader handle index is out of range");
-    }
-    auto& entry = impl_->shaders_[handle.index];
-    if (entry.generation != handle.generation || !entry.shader.IsValid()) {
-        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
-            ErrorCode::InvalidData, "Shader handle is stale or destroyed");
-    }
-    return Result<std::reference_wrapper<VulkanShaderModule>>::Ok(std::ref(entry.shader));
+    return impl_->pipelineManager_.GetShaderModule(handle);
 }
 
 // ── Pipeline layout ──────────────────────────────────────────────
 
 auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
-                                           impl_->DeviceLostMessage("CreatePipelineLayout"));
-    }
-
-    // Validate push constant ranges.
-    auto pcValidation = rhi::Validate(desc);
-    if (pcValidation.IsErr()) {
-        return Result<PipelineHandle>::Err(pcValidation.GetError(),
-                                           std::string(pcValidation.GetMessage()));
-    }
-
-    if (desc.bindGroupLayouts.size() > impl_->featureProfile_.maxBindGroups) {
-        return Result<PipelineHandle>::Err(
-            ErrorCode::InvalidData,
-            "PipelineLayoutDesc: bind group layout count exceeds Vulkan device limit");
-    }
-
-    const auto maxPushConstantBytes = impl_->featureProfile_.maxPushConstantBytes;
-    for (const auto& pcRange : desc.pushConstantRanges) {
-        const auto end =
-            static_cast<std::uint64_t>(pcRange.offset) + static_cast<std::uint64_t>(pcRange.size);
-        if (end > maxPushConstantBytes) {
-            return Result<PipelineHandle>::Err(
-                ErrorCode::InvalidData,
-                "PipelineLayoutDesc: push constant range exceeds Vulkan device limit");
-        }
-    }
-
-    std::vector<VkDescriptorSetLayout> vkLayouts;
-    vkLayouts.reserve(desc.bindGroupLayouts.size());
-    std::vector<BindGroupLayoutHandle> bindGroupLayouts;
-    bindGroupLayouts.reserve(desc.bindGroupLayouts.size());
-    for (const auto& descriptorLayout : desc.bindGroupLayouts) {
-        auto layoutResult = GetDescriptorLayout(descriptorLayout);
-        if (layoutResult.IsErr()) {
-            return Result<PipelineHandle>::Err(layoutResult.GetError(),
-                                               "PipelineLayoutDesc: " +
-                                                   std::string(layoutResult.GetMessage()));
-        }
-        vkLayouts.push_back(layoutResult.Unwrap().get().GetVkDescriptorSetLayout());
-        bindGroupLayouts.push_back(descriptorLayout);
-    }
-
-    // Convert RHI push constant ranges to Vulkan push constant ranges.
-    std::vector<VkPushConstantRange> vkPushConstantRanges;
-    vkPushConstantRanges.reserve(desc.pushConstantRanges.size());
-    for (const auto& pcRange : desc.pushConstantRanges) {
-        VkPushConstantRange vkRange{};
-        vkRange.stageFlags = ToVkShaderStageFlags(pcRange.stages);
-        vkRange.offset = pcRange.offset;
-        vkRange.size = pcRange.size;
-        vkPushConstantRanges.push_back(vkRange);
-    }
-
-    auto layoutResult = VulkanPipelineLayout::Create(
-        impl_->device_, vkLayouts, vkPushConstantRanges, desc.pushConstantRanges, desc.debugName);
-    if (layoutResult.IsErr()) {
-        return Result<PipelineHandle>::Err(layoutResult.GetError(),
-                                           std::string(layoutResult.GetMessage()));
-    }
-
-    auto layout = std::move(layoutResult).Unwrap();
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-
-    if (!impl_->freePipelineLayoutIndices_.empty()) {
-        index = impl_->freePipelineLayoutIndices_.back();
-        impl_->freePipelineLayoutIndices_.pop_back();
-        generation = ++impl_->pipelineLayouts_[index].generation;
-        impl_->pipelineLayouts_[index].layout = std::move(layout);
-        impl_->pipelineLayouts_[index].bindGroupLayouts = std::move(bindGroupLayouts);
-    } else {
-        index = static_cast<std::uint32_t>(impl_->pipelineLayouts_.size());
-        generation = 0;
-        impl_->pipelineLayouts_.push_back(
-            {std::move(layout), std::move(bindGroupLayouts), generation});
-    }
-
-    return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
+    return impl_->pipelineManager_.CreatePipelineLayout(desc);
 }
 
 void VulkanDevice::DestroyPipelineLayout(PipelineHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return;
-    if (handle.index >= impl_->pipelineLayouts_.size())
-        return;
-
-    auto& entry = impl_->pipelineLayouts_[handle.index];
-    if (entry.generation != handle.generation)
-        return; // stale handle
-
-    entry.layout = VulkanPipelineLayout{}; // destroy the Vulkan pipeline layout
-    entry.bindGroupLayouts.clear();
-    ++entry.generation; // invalidate old handles
-    impl_->freePipelineLayoutIndices_.push_back(handle.index);
+    if (impl_) {
+        impl_->pipelineManager_.DestroyPipelineLayout(handle);
+    }
 }
 
 auto VulkanDevice::GetPipelineLayout(PipelineHandle handle)
     -> Result<std::reference_wrapper<VulkanPipelineLayout>> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
-            ErrorCode::InvalidData, "Invalid pipeline layout handle");
+    if (!impl_) {
+        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(ErrorCode::Unknown,
+                                                                         "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPipelineLayout"));
-    }
-    if (handle.index >= impl_->pipelineLayouts_.size()) {
-        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
-            ErrorCode::InvalidData, "Pipeline layout handle index is out of range");
-    }
-    auto& entry = impl_->pipelineLayouts_[handle.index];
-    if (entry.generation != handle.generation || !entry.layout.IsValid()) {
-        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
-            ErrorCode::InvalidData, "Pipeline layout handle is stale or destroyed");
-    }
-    return Result<std::reference_wrapper<VulkanPipelineLayout>>::Ok(std::ref(entry.layout));
+    return impl_->pipelineManager_.GetPipelineLayout(handle);
 }
 
 // ── Graphics pipeline ─────────────────────────────────────────────
 
 auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
-                                           impl_->DeviceLostMessage("CreateGraphicsPipeline"));
-    }
-
-    // Validate descriptor.
-    auto validationResult = rhi::Validate(desc);
-    if (validationResult.IsErr()) {
-        return Result<PipelineHandle>::Err(validationResult.GetError(),
-                                           std::string(validationResult.GetMessage()));
-    }
-
-    // Validate handle ownership — all handles must be from this device.
-    auto vertModule = GetShaderModule(desc.vertexShader);
-    if (vertModule.IsErr()) {
-        return Result<PipelineHandle>::Err(
-            vertModule.GetError(), "GraphicsPipelineDesc: " + std::string(vertModule.GetMessage()));
-    }
-    auto fragModule = GetShaderModule(desc.fragmentShader);
-    if (fragModule.IsErr()) {
-        return Result<PipelineHandle>::Err(
-            fragModule.GetError(), "GraphicsPipelineDesc: " + std::string(fragModule.GetMessage()));
-    }
-    auto pipelineLayout = GetPipelineLayout(desc.pipelineLayout);
-    if (pipelineLayout.IsErr()) {
-        return Result<PipelineHandle>::Err(pipelineLayout.GetError(),
-                                           "GraphicsPipelineDesc: " +
-                                               std::string(pipelineLayout.GetMessage()));
-    }
-
-    // Map RHI format to Vulkan format for the pipeline.
-    VkFormat vkFormat = ToVkFormat(desc.colorAttachmentFormat);
-    if (vkFormat == VK_FORMAT_UNDEFINED) {
-        return Result<PipelineHandle>::Err(
-            ErrorCode::InvalidData, "GraphicsPipelineDesc: unsupported color attachment format");
-    }
-
-    // Convert vertex buffer layouts.
-    std::vector<VkVertexInputBindingDescription> vkBindings;
-    std::vector<VkVertexInputAttributeDescription> vkAttrs;
-    for (const auto& vb : desc.vertexBuffers) {
-        VkVertexInputBindingDescription binding{};
-        binding.binding = vb.binding;
-        binding.stride = vb.stride;
-        binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-        vkBindings.push_back(binding);
-        for (const auto& attr : vb.attributes) {
-            VkVertexInputAttributeDescription vkAttr{};
-            vkAttr.location = attr.location;
-            vkAttr.binding = vb.binding;
-            vkAttr.format = ToVkVertexFormat(attr.format);
-            vkAttr.offset = attr.offset;
-            vkAttrs.push_back(vkAttr);
-        }
-    }
-
-    auto& vertexShader = vertModule.Unwrap().get();
-    auto& fragmentShader = fragModule.Unwrap().get();
-    auto& pipelineLayoutRef = pipelineLayout.Unwrap().get();
-
-    VulkanGraphicsPipeline::CreateInfo createInfo{};
-    createInfo.device = impl_->device_;
-    createInfo.vertexShader = vertexShader.GetVkShaderModule();
-    createInfo.fragmentShader = fragmentShader.GetVkShaderModule();
-    createInfo.vertexEntryPoint = vertexShader.GetEntryPoint();
-    createInfo.fragmentEntryPoint = fragmentShader.GetEntryPoint();
-    createInfo.pipelineLayout = pipelineLayoutRef.GetVkPipelineLayout();
-    createInfo.colorAttachmentFormat = vkFormat;
-    createInfo.topology = ToVkTopology(desc.topology);
-    createInfo.vertexBindings = std::move(vkBindings);
-    createInfo.vertexAttributes = std::move(vkAttrs);
-    createInfo.debugName = desc.debugName;
-    // Translate depth-stencil state from RHI desc.
-    createInfo.depthTestEnable = desc.depthStencil.depthTestEnable;
-    createInfo.depthWriteEnable = desc.depthStencil.depthWriteEnable;
-    createInfo.depthCompareOp = ConvertCompareOp(desc.depthStencil.depthCompareOp);
-    createInfo.depthAttachmentFormat = ToVkFormat(desc.depthStencil.depthAttachmentFormat);
-    // Translate color blend state from RHI desc.
-    createInfo.colorBlendAttachment = ToVkColorBlendAttachment(desc.colorBlend);
-
-    // width/height are not required by the RHI API — scope and viewport are dynamic state.
-    // Use a non-zero dummy for validation (backend requires > 0).
-    createInfo.width = 1;
-    createInfo.height = 1;
-
-    auto pipelineResult = VulkanGraphicsPipeline::Create(createInfo);
-    if (pipelineResult.IsErr()) {
-        return Result<PipelineHandle>::Err(pipelineResult.GetError(),
-                                           std::string(pipelineResult.GetMessage()));
-    }
-
-    auto pipeline = std::move(pipelineResult).Unwrap();
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-
-    if (!impl_->freePipelineIndices_.empty()) {
-        index = impl_->freePipelineIndices_.back();
-        impl_->freePipelineIndices_.pop_back();
-        generation = ++impl_->pipelines_[index].generation;
-        impl_->pipelines_[index].pipeline = std::move(pipeline);
-    } else {
-        index = static_cast<std::uint32_t>(impl_->pipelines_.size());
-        generation = 0;
-        impl_->pipelines_.push_back({std::move(pipeline), generation});
-    }
-
-    return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
+    return impl_->pipelineManager_.CreateGraphicsPipeline(desc);
 }
 
 void VulkanDevice::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return;
-    if (handle.index >= impl_->pipelines_.size())
-        return;
-
-    auto& entry = impl_->pipelines_[handle.index];
-    if (entry.generation != handle.generation)
-        return; // stale handle
-
-    entry.pipeline = VulkanGraphicsPipeline{}; // destroy the Vulkan pipeline
-    ++entry.generation;                        // invalidate old handles
-    impl_->freePipelineIndices_.push_back(handle.index);
+    if (impl_) {
+        impl_->pipelineManager_.DestroyGraphicsPipeline(handle);
+    }
 }
 
 auto VulkanDevice::GetGraphicsPipeline(PipelineHandle handle)
     -> Result<std::reference_wrapper<VulkanGraphicsPipeline>> {
-    if (!impl_ || !handle.IsValid()) {
+    if (!impl_) {
         return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::InvalidData, "Invalid graphics pipeline handle");
+            ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetGraphicsPipeline"));
-    }
-    if (handle.index >= impl_->pipelines_.size()) {
-        return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::InvalidData, "Graphics pipeline handle index is out of range");
-    }
-    auto& entry = impl_->pipelines_[handle.index];
-    if (entry.generation != handle.generation || !entry.pipeline.IsValid()) {
-        return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::InvalidData, "Graphics pipeline handle is stale or destroyed");
-    }
-    return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Ok(std::ref(entry.pipeline));
+    return impl_->pipelineManager_.GetGraphicsPipeline(handle);
 }
 
 // ── Buffer info / write / copy ──────────────────────────────────
@@ -2196,395 +1852,70 @@ auto VulkanDevice::GetSampler(SamplerHandle handle)
 
 auto VulkanDevice::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<BindGroupLayoutHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<BindGroupLayoutHandle>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("CreateBindGroupLayout"));
-    }
-
-    auto layoutResult = VulkanDescriptorLayout::Create(impl_->device_, desc);
-    if (layoutResult.IsErr()) {
-        return Result<BindGroupLayoutHandle>::Err(layoutResult.GetError(),
-                                                  std::string(layoutResult.GetMessage()));
-    }
-
-    auto layout = std::move(layoutResult).Unwrap();
-    std::vector<BindGroupLayoutEntry> bindings(desc.bindings.begin(), desc.bindings.end());
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-
-    if (!impl_->freeDescriptorLayoutIndices_.empty()) {
-        index = impl_->freeDescriptorLayoutIndices_.back();
-        impl_->freeDescriptorLayoutIndices_.pop_back();
-        generation = ++impl_->bindGroupLayouts_[index].generation;
-        impl_->bindGroupLayouts_[index].layout = std::move(layout);
-        impl_->bindGroupLayouts_[index].bindings = std::move(bindings);
-        impl_->bindGroupLayouts_[index].inUse = true;
-    } else {
-        index = static_cast<std::uint32_t>(impl_->bindGroupLayouts_.size());
-        generation = 0;
-        impl_->bindGroupLayouts_.push_back(
-            {std::move(layout), std::move(bindings), generation, true});
-    }
-
-    return Result<BindGroupLayoutHandle>::Ok(BindGroupLayoutHandle(index, generation));
+    return impl_->descriptorBinder_.CreateBindGroupLayout(desc);
 }
 
 void VulkanDevice::DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return;
-    if (handle.index >= impl_->bindGroupLayouts_.size())
-        return;
-
-    auto& entry = impl_->bindGroupLayouts_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse)
-        return; // stale handle
-
-    entry.layout = VulkanDescriptorLayout{}; // destroy the Vulkan bind group layout
-    entry.bindings.clear();
-    entry.inUse = false;
-    ++entry.generation; // invalidate old handles
-    impl_->freeDescriptorLayoutIndices_.push_back(handle.index);
+    if (impl_) {
+        impl_->descriptorBinder_.DestroyBindGroupLayout(handle);
+    }
 }
 
 auto VulkanDevice::GetDescriptorLayout(BindGroupLayoutHandle handle)
     -> Result<std::reference_wrapper<VulkanDescriptorLayout>> {
-    if (!impl_ || !handle.IsValid()) {
+    if (!impl_) {
         return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
-            ErrorCode::InvalidData, "Invalid bind group layout handle");
+            ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetDescriptorLayout"));
-    }
-    if (handle.index >= impl_->bindGroupLayouts_.size()) {
-        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
-            ErrorCode::InvalidData, "Bind group layout handle index is out of range");
-    }
-    auto& entry = impl_->bindGroupLayouts_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse) {
-        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
-            ErrorCode::InvalidData, "Bind group layout handle is stale or destroyed");
-    }
-    return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Ok(std::ref(entry.layout));
+    return impl_->descriptorBinder_.GetDescriptorLayout(handle);
 }
 
 // ── Bind group allocation ─────────────────────────────────────
 
 auto VulkanDevice::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<BindGroupHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<BindGroupHandle>::Err(ErrorCode::DeviceLost,
-                                            impl_->DeviceLostMessage("AllocateBindGroup"));
-    }
-
-    // Validate layout handle.
-    auto layoutResult = GetDescriptorLayout(layout);
-    if (layoutResult.IsErr()) {
-        return Result<BindGroupHandle>::Err(layoutResult.GetError(),
-                                            std::string(layoutResult.GetMessage()));
-    }
-
-    // Lazy-create descriptor pool manager on first allocation.
-    if (!impl_->descriptorPoolManager_.IsValid()) {
-        auto managerResult = VulkanDescriptorPoolManager::Create(impl_->device_);
-        if (managerResult.IsErr()) {
-            return Result<BindGroupHandle>::Err(managerResult.GetError(),
-                                                std::string(managerResult.GetMessage()));
-        }
-        impl_->descriptorPoolManager_ = std::move(managerResult).Unwrap();
-    }
-
-    VkDescriptorSetLayout vkLayout = layoutResult.Unwrap().get().GetVkDescriptorSetLayout();
-    auto setResult = impl_->descriptorPoolManager_.Allocate(vkLayout);
-    if (setResult.IsErr()) {
-        return Result<BindGroupHandle>::Err(setResult.GetError(),
-                                            std::string(setResult.GetMessage()));
-    }
-
-    const auto allocation = setResult.Unwrap();
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-
-    if (!impl_->freeDescriptorSetIndices_.empty()) {
-        index = impl_->freeDescriptorSetIndices_.back();
-        impl_->freeDescriptorSetIndices_.pop_back();
-        generation = ++impl_->descriptorSets_[index].generation;
-        impl_->descriptorSets_[index].vkSet = allocation.set;
-        impl_->descriptorSets_[index].descriptorPoolIndex = allocation.poolIndex;
-        impl_->descriptorSets_[index].layout = layout;
-        impl_->descriptorSets_[index].inUse = true;
-    } else {
-        index = static_cast<std::uint32_t>(impl_->descriptorSets_.size());
-        generation = 0;
-        impl_->descriptorSets_.push_back(
-            {allocation.set, allocation.poolIndex, layout, generation, true});
-    }
-
-    return Result<BindGroupHandle>::Ok(BindGroupHandle(index, generation));
+    return impl_->descriptorBinder_.AllocateBindGroup(layout);
 }
 
 void VulkanDevice::FreeBindGroup(BindGroupHandle set) noexcept {
-    if (!impl_ || !set.IsValid())
-        return;
-    if (set.index >= impl_->descriptorSets_.size())
-        return;
-
-    auto& entry = impl_->descriptorSets_[set.index];
-    if (entry.generation != set.generation || !entry.inUse)
-        return; // stale handle
-
-    impl_->descriptorPoolManager_.Free(
-        VulkanDescriptorSetAllocation{entry.vkSet, entry.descriptorPoolIndex});
-    entry.vkSet = VK_NULL_HANDLE;
-    entry.descriptorPoolIndex = 0;
-    entry.layout = BindGroupLayoutHandle{};
-    entry.inUse = false;
-    ++entry.generation; // invalidate old handles
-    impl_->freeDescriptorSetIndices_.push_back(set.index);
+    if (impl_) {
+        impl_->descriptorBinder_.FreeBindGroup(set);
+    }
 }
 
 auto VulkanDevice::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData, "Invalid bind group handle");
+    if (!impl_) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::DeviceLost,
-                                            impl_->DeviceLostMessage("GetDescriptorSet"));
-    }
-    if (handle.index >= impl_->descriptorSets_.size()) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
-                                            "Bind group handle index is out of range");
-    }
-    auto& entry = impl_->descriptorSets_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
-                                            "Bind group handle is stale or destroyed");
-    }
-    return Result<VkDescriptorSet>::Ok(entry.vkSet);
+    return impl_->descriptorBinder_.GetDescriptorSet(handle);
 }
 
 auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
                                             BindGroupHandle bindGroup) -> Result<VkDescriptorSet> {
-    if (!impl_ || !bindGroup.IsValid()) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
-                                            "SetBindGroup: invalid bind group handle");
+    if (!impl_) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::DeviceLost,
-                                            impl_->DeviceLostMessage("ValidateBindGroupBinding"));
+    auto slotsResult = impl_->pipelineManager_.GetPipelineLayoutBindGroupLayouts(pipelineLayout);
+    if (slotsResult.IsErr()) {
+        return Result<VkDescriptorSet>::Err(slotsResult.GetError(),
+                                            std::string(slotsResult.GetMessage()));
     }
-    if (bindGroup.index >= impl_->descriptorSets_.size()) {
-        return Result<VkDescriptorSet>::Err(
-            ErrorCode::InvalidData, "SetBindGroup: bind group handle index is out of range");
-    }
-    const auto& bindGroupEntry = impl_->descriptorSets_[bindGroup.index];
-    if (bindGroupEntry.generation != bindGroup.generation || !bindGroupEntry.inUse) {
-        return Result<VkDescriptorSet>::Err(
-            ErrorCode::InvalidData, "SetBindGroup: bind group handle is stale or destroyed");
-    }
-    if (!bindGroupEntry.layout.IsValid() ||
-        bindGroupEntry.layout.index >= impl_->bindGroupLayouts_.size()) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
-                                            "SetBindGroup: bind group layout handle is invalid");
-    }
-    const auto& bindGroupLayoutEntry = impl_->bindGroupLayouts_[bindGroupEntry.layout.index];
-    if (bindGroupLayoutEntry.generation != bindGroupEntry.layout.generation ||
-        !bindGroupLayoutEntry.inUse) {
-        return Result<VkDescriptorSet>::Err(
-            ErrorCode::InvalidData, "SetBindGroup: bind group layout handle is stale or destroyed");
-    }
-
-    if (!pipelineLayout.IsValid()) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
-                                            "SetBindGroup: invalid pipeline layout handle");
-    }
-    if (pipelineLayout.index >= impl_->pipelineLayouts_.size()) {
-        return Result<VkDescriptorSet>::Err(
-            ErrorCode::InvalidData, "SetBindGroup: pipeline layout handle index is out of range");
-    }
-    const auto& pipelineLayoutEntry = impl_->pipelineLayouts_[pipelineLayout.index];
-    if (pipelineLayoutEntry.generation != pipelineLayout.generation ||
-        !pipelineLayoutEntry.layout.IsValid()) {
-        return Result<VkDescriptorSet>::Err(
-            ErrorCode::InvalidData, "SetBindGroup: pipeline layout handle is stale or destroyed");
-    }
-    auto compatibility = detail::ValidateBindGroupLayoutSlotCompatibility(
-        pipelineLayoutEntry.bindGroupLayouts, groupIndex, bindGroupEntry.layout);
-    if (compatibility.IsErr()) {
-        return Result<VkDescriptorSet>::Err(compatibility.GetError(),
-                                            std::string(compatibility.GetMessage()));
-    }
-
-    return Result<VkDescriptorSet>::Ok(bindGroupEntry.vkSet);
+    return impl_->descriptorBinder_.ValidateBindGroupBinding(groupIndex, slotsResult.Unwrap().get(),
+                                                             bindGroup);
 }
 
 // ── UpdateBindGroup ───────────────────────────────────────────
 
 auto VulkanDevice::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("UpdateBindGroup"));
-    }
-
-    if (writes.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UpdateBindGroup: writes must not be empty");
-    }
-
-    // Accumulate write structures and keep descriptor infos alive during vkUpdateDescriptorSets.
-    std::vector<VkWriteDescriptorSet> vkWrites;
-    vkWrites.reserve(writes.size());
-
-    std::vector<VkDescriptorBufferInfo> bufferInfos;
-    std::vector<VkDescriptorImageInfo> imageInfos;
-    bufferInfos.reserve(writes.size());
-    imageInfos.reserve(writes.size());
-
-    for (const auto& write : writes) {
-        // Validate bind group handle.
-        auto setResult = GetDescriptorSet(write.bindGroup);
-        if (setResult.IsErr()) {
-            return Result<void>::Err(setResult.GetError(),
-                                     "UpdateBindGroup: " + std::string(setResult.GetMessage()));
-        }
-        VkDescriptorSet vkSet = setResult.Unwrap();
-        const auto& setEntry = impl_->descriptorSets_[write.bindGroup.index];
-        const auto layoutHandle = setEntry.layout;
-        if (!layoutHandle.IsValid() || layoutHandle.index >= impl_->bindGroupLayouts_.size()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UpdateBindGroup: bind group layout handle is invalid");
-        }
-        const auto& layoutEntry = impl_->bindGroupLayouts_[layoutHandle.index];
-        if (layoutEntry.generation != layoutHandle.generation || !layoutEntry.inUse) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "UpdateBindGroup: bind group layout handle is stale or destroyed");
-        }
-        const auto* bindingEntry = FindBindingEntry(layoutEntry.bindings, write.binding);
-        if (!bindingEntry) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UpdateBindGroup: binding is not declared by layout");
-        }
-        if (bindingEntry->type != write.type) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UpdateBindGroup: write type does not match layout binding");
-        }
-        if (bindingEntry->count != 1) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "UpdateBindGroup: descriptor array writes are not supported in v0");
-        }
-
-        VkWriteDescriptorSet vkWrite{};
-        vkWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        vkWrite.dstSet = vkSet;
-        vkWrite.dstBinding = write.binding;
-        vkWrite.dstArrayElement = 0;
-        vkWrite.descriptorCount = bindingEntry->count;
-        vkWrite.descriptorType = ToVkWriteDescriptorType(bindingEntry->type);
-
-        switch (bindingEntry->type) {
-        case BindingType::UniformBuffer: {
-            // Validate buffer handle.
-            auto bufferResult = GetBuffer(write.buffer.buffer);
-            if (bufferResult.IsErr()) {
-                return Result<void>::Err(bufferResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(bufferResult.GetMessage()));
-            }
-            auto& buffer = bufferResult.Unwrap().get();
-            auto bufferInfoResult = GetBufferInfo(write.buffer.buffer);
-            if (bufferInfoResult.IsErr()) {
-                return Result<void>::Err(bufferInfoResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(bufferInfoResult.GetMessage()));
-            }
-            const auto rhiBufferInfo = bufferInfoResult.Unwrap();
-            if (!HasAnyFlag(rhiBufferInfo.usage, BufferUsage::Uniform)) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "UpdateBindGroup: uniform buffer write requires Uniform usage");
-            }
-            if (write.buffer.range == 0) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "UpdateBindGroup: uniform buffer range must be > 0");
-            }
-            if (write.buffer.offset > rhiBufferInfo.size ||
-                write.buffer.range > rhiBufferInfo.size - write.buffer.offset) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "UpdateBindGroup: uniform buffer range exceeds buffer size");
-            }
-
-            VkDescriptorBufferInfo bufferInfo{};
-            bufferInfo.buffer = buffer.GetVkBuffer();
-            bufferInfo.offset = write.buffer.offset;
-            bufferInfo.range = write.buffer.range;
-
-            bufferInfos.push_back(bufferInfo);
-            vkWrite.pBufferInfo = &bufferInfos.back();
-            break;
-        }
-        case BindingType::CombinedImageSampler: {
-            // Validate texture handle.
-            auto textureResult = GetTexture(write.image.texture);
-            if (textureResult.IsErr()) {
-                return Result<void>::Err(textureResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(textureResult.GetMessage()));
-            }
-            auto& texture = textureResult.Unwrap().get();
-            auto textureInfoResult = GetTextureInfo(write.image.texture);
-            if (textureInfoResult.IsErr()) {
-                return Result<void>::Err(textureInfoResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(textureInfoResult.GetMessage()));
-            }
-            const auto textureInfo = textureInfoResult.Unwrap();
-            if (!HasAnyFlag(textureInfo.usage, TextureUsage::Sampled)) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "UpdateBindGroup: sampled image write requires Sampled texture usage");
-            }
-
-            // Validate sampler handle.
-            auto samplerResult = GetSampler(write.image.sampler);
-            if (samplerResult.IsErr()) {
-                return Result<void>::Err(samplerResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(samplerResult.GetMessage()));
-            }
-            auto& sampler = samplerResult.Unwrap().get();
-
-            VkDescriptorImageInfo imageInfo{};
-            imageInfo.sampler = sampler.GetVkSampler();
-            imageInfo.imageView = texture.GetVkImageView();
-            imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-            imageInfos.push_back(imageInfo);
-            vkWrite.pImageInfo = &imageInfos.back();
-            break;
-        }
-        }
-
-        vkWrites.push_back(vkWrite);
-    }
-
-    // Single vkUpdateDescriptorSets call for all writes.
-    vkUpdateDescriptorSets(impl_->device_, static_cast<std::uint32_t>(vkWrites.size()),
-                           vkWrites.data(), 0, nullptr);
-
-    return Result<void>::Ok();
+    return impl_->descriptorBinder_.UpdateBindGroup(writes);
 }
 
 } // namespace duct::rhi::vulkan
