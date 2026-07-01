@@ -75,7 +75,8 @@ class RenderRuntimeInstance final {
 
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle) -> Result<void>;
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                                             rhi::FrameResourceContext frameResource)
+                                             rhi::FrameResourceContext frameResource,
+                                             rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::FrameGraphPhysicalization>;
     [[nodiscard]] auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                rhi::GpuRetirementToken token) -> Result<void>;

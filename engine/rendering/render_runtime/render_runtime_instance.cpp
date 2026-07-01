@@ -150,18 +150,18 @@ auto RenderRuntimeInstance::BindFrameLifecycle(render::RenderFrameLifecycle& lif
 }
 
 auto RenderRuntimeInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                                                  rhi::FrameResourceContext frameResource)
+                                                  rhi::FrameResourceContext frameResource,
+                                                  rhi::GpuRetirementToken rollbackToken)
     -> Result<frame_graph::FrameGraphPhysicalization> {
     if (!controls_) {
         return Result<frame_graph::FrameGraphPhysicalization>::Err(
             ErrorCode::InvalidData, "RenderRuntimeInstance has no pipeline controls");
     }
-    return controls_->PhysicalizeFrameGraph(graph, frameResource);
+    return controls_->PhysicalizeFrameGraph(graph, frameResource, rollbackToken);
 }
 
 auto RenderRuntimeInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
-                                                    rhi::GpuRetirementToken token)
-    -> Result<void> {
+                                                    rhi::GpuRetirementToken token) -> Result<void> {
     if (!controls_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderRuntimeInstance has no pipeline controls");
@@ -170,8 +170,7 @@ auto RenderRuntimeInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext fr
 }
 
 auto RenderRuntimeInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
-                                                   rhi::GpuRetirementToken token)
-    -> Result<void> {
+                                                   rhi::GpuRetirementToken token) -> Result<void> {
     if (!controls_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderRuntimeInstance has no pipeline controls");

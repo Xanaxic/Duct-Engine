@@ -43,23 +43,28 @@ class AppSceneRenderPathAdapter final : public IRenderPath,
     [[nodiscard]] auto BeginFrameGraphBuild(EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto AbortRenderFrame(render::RenderFrameAbortReason reason)
         -> Result<void> override;
+    [[nodiscard]] auto
+    AbortSubmittedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+        -> Result<void> override;
+    [[nodiscard]] auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+        -> Result<void> override;
     [[nodiscard]] auto SubmitRenderFrame() -> Result<void> override;
     [[nodiscard]] auto PresentRenderFrame() -> Result<void> override;
     [[nodiscard]] auto RetireRenderFrame() -> Result<void> override;
     [[nodiscard]] auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override;
 
     // IRenderFramePhysicalizationPath
-    [[nodiscard]] auto
-    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                          RenderFrameResourceContext frameResource)
+    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                             RenderFrameResourceContext frameResource,
+                                             rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::FrameGraphPhysicalization> override;
-    [[nodiscard]] auto
-    SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
-                            rhi::GpuRetirementToken token) -> Result<void> override;
-    [[nodiscard]] auto
-    AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
-                           rhi::GpuRetirementToken token,
-                           PhysicalizedFrameAbortReason reason) -> Result<void> override;
+    [[nodiscard]] auto SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
+                                               rhi::GpuRetirementToken token)
+        -> Result<void> override;
+    [[nodiscard]] auto AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
+                                              rhi::GpuRetirementToken token,
+                                              PhysicalizedFrameAbortReason reason)
+        -> Result<void> override;
 
   private:
     struct Impl;

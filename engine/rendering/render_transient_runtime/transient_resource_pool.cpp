@@ -1,10 +1,18 @@
 #include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
 
+#include "engine/core/log/log.h"
+
 #include <algorithm>
 #include <iterator>
 #include <utility>
 
 namespace duct::render_transient_runtime {
+
+namespace {
+
+constexpr log::Category kLogCategory{"TransientResourcePool"};
+
+} // namespace
 
 auto TransientPlanKey::operator==(const TransientPlanKey& other) const noexcept -> bool {
     if (mergedBackingSize != other.mergedBackingSize ||
@@ -28,12 +36,11 @@ auto TransientPlanKey::operator==(const TransientPlanKey& other) const noexcept 
         const auto& a = members[i];
         const auto& b = other.members[i];
         if (a.kind != b.kind || a.placedSize != b.placedSize ||
-            a.placedAlignment != b.placedAlignment ||
-            a.backingOffset != b.backingOffset || a.compatibilityKey != b.compatibilityKey ||
-            a.width != b.width || a.height != b.height || a.depth != b.depth ||
-            a.mipLevels != b.mipLevels || a.arrayLayers != b.arrayLayers ||
-            a.dimension != b.dimension || a.textureUsage != b.textureUsage ||
-            a.samples != b.samples || a.format != b.format ||
+            a.placedAlignment != b.placedAlignment || a.backingOffset != b.backingOffset ||
+            a.compatibilityKey != b.compatibilityKey || a.width != b.width ||
+            a.height != b.height || a.depth != b.depth || a.mipLevels != b.mipLevels ||
+            a.arrayLayers != b.arrayLayers || a.dimension != b.dimension ||
+            a.textureUsage != b.textureUsage || a.samples != b.samples || a.format != b.format ||
             a.bufferSize != b.bufferSize || a.bufferUsage != b.bufferUsage ||
             a.memoryUsage != b.memoryUsage) {
             return false;
@@ -44,8 +51,8 @@ auto TransientPlanKey::operator==(const TransientPlanKey& other) const noexcept 
 
 TransientResourcePool::~TransientResourcePool() = default;
 
-auto TransientResourcePool::Initialize(std::uint32_t maxFramesInFlight,
-                                       TransientPoolPolicy policy) -> Result<void> {
+auto TransientResourcePool::Initialize(std::uint32_t maxFramesInFlight, TransientPoolPolicy policy)
+    -> Result<void> {
     if (maxFramesInFlight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: maxFramesInFlight must be non-zero");
@@ -94,8 +101,7 @@ auto TransientResourcePool::ValidateSlot(render::RenderFrameSlot slot) const noe
 }
 
 auto TransientResourcePool::IsActiveState(TransientSlotState state) noexcept -> bool {
-    return state == TransientSlotState::ActiveFresh ||
-           state == TransientSlotState::ActiveReused ||
+    return state == TransientSlotState::ActiveFresh || state == TransientSlotState::ActiveReused ||
            state == TransientSlotState::SubmittedPending;
 }
 
@@ -126,8 +132,7 @@ auto TransientResourcePool::FindEntry(render::RenderFrameSlot slot,
     return nullptr;
 }
 
-auto TransientResourcePool::Lookup(render::RenderFrameSlot slot,
-                                   const TransientPlanKey& key) const
+auto TransientResourcePool::Lookup(render::RenderFrameSlot slot, const TransientPlanKey& key) const
     -> Result<const TransientSlotEntry*> {
     if (!ValidateSlot(slot)) {
         return Result<const TransientSlotEntry*>::Err(
@@ -145,9 +150,8 @@ auto TransientResourcePool::Lookup(render::RenderFrameSlot slot,
     }
     if (IsActiveState(entry->state)) {
         return Result<const TransientSlotEntry*>::Err(
-            ErrorCode::InvalidData,
-            "TransientResourcePool: slot " + std::to_string(slot.value) +
-                " entry is still in-use (GPU work not retired)");
+            ErrorCode::InvalidData, "TransientResourcePool: slot " + std::to_string(slot.value) +
+                                        " entry is still in-use (GPU work not retired)");
     }
     if (entry->state != TransientSlotState::CachedRetired) {
         return Result<const TransientSlotEntry*>::Ok(nullptr);
@@ -184,9 +188,9 @@ auto TransientResourcePool::Store(render::RenderFrameSlot slot, TransientPlanKey
                                   std::vector<TransientLedgerRecord> ledgerRecords)
     -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
-                                     " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
+                                                             std::to_string(slot.value) +
+                                                             " out of range");
     }
     if (FindEntry(slot, key) != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -212,12 +216,12 @@ auto TransientResourcePool::Store(render::RenderFrameSlot slot, TransientPlanKey
 }
 
 auto TransientResourcePool::MarkReused(render::RenderFrameSlot slot, TransientPlanKey key,
-                                       std::vector<TransientLedgerRecord> ledgerRecords)
+                                       std::vector<TransientLedgerRecord>&& ledgerRecords)
     -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
-                                     " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
+                                                             std::to_string(slot.value) +
+                                                             " out of range");
     }
     auto* entry = FindEntry(slot, key);
     if (entry == nullptr || entry->state != TransientSlotState::CachedRetired) {
@@ -233,30 +237,41 @@ auto TransientResourcePool::MarkReused(render::RenderFrameSlot slot, TransientPl
     return Result<void>::Ok();
 }
 
-void TransientResourcePool::ReleaseActiveLedgerRecords(TransientSlotEntry& entry,
+auto TransientResourcePool::ReleaseActiveLedgerRecords(TransientSlotEntry& entry,
                                                        ITransientLedgerSink& sink,
-                                                       rhi::GpuRetirementToken token) noexcept {
+                                                       rhi::GpuRetirementToken token)
+    -> Result<void> {
     for (auto& record : entry.activeLedgerRecords) {
         if (record.allocation.IsValid()) {
-            (void)sink.Release(record.allocation, token);
+            auto release = sink.Release(record.allocation, token);
+            if (release.IsErr()) {
+                return Result<void>::Err(
+                    release.GetError(),
+                    "TransientResourcePool: ledger release failed for resource " +
+                        std::to_string(record.resource) + ": " + std::string(release.GetMessage()));
+            }
             record.allocation = {};
         }
     }
     entry.activeLedgerRecords.clear();
+    return Result<void>::Ok();
 }
 
 auto TransientResourcePool::Submit(render::RenderFrameSlot slot, ITransientLedgerSink& sink,
                                    rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
-                                     " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
+                                                             std::to_string(slot.value) +
+                                                             " out of range");
     }
     bool submittedAny = false;
     for (auto& entry : slots_[slot.value].entries) {
         if (entry.state == TransientSlotState::ActiveFresh ||
             entry.state == TransientSlotState::ActiveReused) {
-            ReleaseActiveLedgerRecords(entry, sink, token);
+            auto release = ReleaseActiveLedgerRecords(entry, sink, token);
+            if (release.IsErr()) {
+                return Result<void>::Err(release.GetError(), std::string(release.GetMessage()));
+            }
             entry.state = TransientSlotState::SubmittedPending;
             submittedAny = true;
         }
@@ -270,11 +285,13 @@ auto TransientResourcePool::Submit(render::RenderFrameSlot slot, ITransientLedge
     return Result<void>::Ok();
 }
 
-void TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry,
-                                                  rhi::RHIDevice& device,
+auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi::RHIDevice& device,
                                                   ITransientLedgerSink& sink,
-                                                  rhi::GpuRetirementToken token) noexcept {
-    ReleaseActiveLedgerRecords(entry, sink, token);
+                                                  rhi::GpuRetirementToken token) -> Result<void> {
+    auto releaseLedger = ReleaseActiveLedgerRecords(entry, sink, token);
+    if (releaseLedger.IsErr()) {
+        return Result<void>::Err(releaseLedger.GetError(), std::string(releaseLedger.GetMessage()));
+    }
     for (auto& placed : entry.placedResources) {
         if (placed.kind == frame_graph::FrameGraphResourceKind::TransientTexture &&
             placed.texture.IsValid()) {
@@ -293,51 +310,58 @@ void TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry,
     }
     entry.key.reset();
     entry.state = TransientSlotState::Empty;
+    return Result<void>::Ok();
 }
 
 auto TransientResourcePool::ReleaseSlotResources(render::RenderFrameSlot slot,
-                                                 rhi::RHIDevice& device,
-                                                 ITransientLedgerSink& sink,
+                                                 rhi::RHIDevice& device, ITransientLedgerSink& sink,
                                                  rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
-                                     " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
+                                                             std::to_string(slot.value) +
+                                                             " out of range");
     }
     for (const auto& entry : slots_[slot.value].entries) {
         if (IsActiveState(entry.state)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "TransientResourcePool: ReleaseSlotResources on in-use slot " +
-                    std::to_string(slot.value) +
-                    " (must wait for retirement or use AbortSlotResources)");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "TransientResourcePool: ReleaseSlotResources on in-use slot " +
+                                         std::to_string(slot.value) +
+                                         " (must wait for retirement or use AbortSlotResources)");
         }
     }
     for (auto& entry : slots_[slot.value].entries) {
-        ReleaseEntryResources(entry, device, sink, token);
+        auto release = ReleaseEntryResources(entry, device, sink, token);
+        if (release.IsErr()) {
+            return Result<void>::Err(release.GetError(), std::string(release.GetMessage()));
+        }
     }
     slots_[slot.value].entries.clear();
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::AbortSlotResources(render::RenderFrameSlot slot,
-                                               rhi::RHIDevice& device,
+auto TransientResourcePool::AbortSlotResources(render::RenderFrameSlot slot, rhi::RHIDevice& device,
                                                ITransientLedgerSink& sink,
                                                rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
-                                     " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
+                                                             std::to_string(slot.value) +
+                                                             " out of range");
     }
     bool abortedAny = false;
     auto& entries = slots_[slot.value].entries;
     for (auto& entry : entries) {
         if (entry.state == TransientSlotState::ActiveReused) {
-            ReleaseActiveLedgerRecords(entry, sink, token);
+            auto release = ReleaseActiveLedgerRecords(entry, sink, token);
+            if (release.IsErr()) {
+                return Result<void>::Err(release.GetError(), std::string(release.GetMessage()));
+            }
             entry.state = TransientSlotState::CachedRetired;
             abortedAny = true;
         } else if (entry.state == TransientSlotState::ActiveFresh) {
-            ReleaseEntryResources(entry, device, sink, token);
+            auto release = ReleaseEntryResources(entry, device, sink, token);
+            if (release.IsErr()) {
+                return Result<void>::Err(release.GetError(), std::string(release.GetMessage()));
+            }
             abortedAny = true;
         }
     }
@@ -367,7 +391,11 @@ void TransientResourcePool::Destroy(rhi::RHIDevice& device, ITransientLedgerSink
     }
     for (auto& frameSlot : slots_) {
         for (auto& entry : frameSlot.entries) {
-            ReleaseEntryResources(entry, device, sink, alreadyCompletedToken);
+            auto release = ReleaseEntryResources(entry, device, sink, alreadyCompletedToken);
+            if (release.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory, "Destroy ledger release failed: %s",
+                               std::string(release.GetMessage()).c_str());
+            }
         }
         frameSlot.entries.clear();
     }
@@ -379,9 +407,9 @@ void TransientResourcePool::Destroy(rhi::RHIDevice& device, ITransientLedgerSink
 auto TransientResourcePool::SlotState(render::RenderFrameSlot slot) const
     -> Result<std::pair<bool, bool>> {
     if (!ValidateSlot(slot)) {
-        return Result<std::pair<bool, bool>>::Err(
-            ErrorCode::InvalidData,
-            "TransientResourcePool: slot " + std::to_string(slot.value) + " out of range");
+        return Result<std::pair<bool, bool>>::Err(ErrorCode::InvalidData,
+                                                  "TransientResourcePool: slot " +
+                                                      std::to_string(slot.value) + " out of range");
     }
     bool anyActive = false;
     bool anyAllocated = false;
@@ -393,15 +421,21 @@ auto TransientResourcePool::SlotState(render::RenderFrameSlot slot) const
 }
 
 void TransientResourcePool::OnFrameSlotRetired(render::RenderFrameSlot slot,
-                                               render::RenderFrameSerial /*serial*/) {
+                                               render::RenderFrameSerial serial) {
     if (!ValidateSlot(slot)) {
         return;
     }
     for (auto& entry : slots_[slot.value].entries) {
-        if (entry.state == TransientSlotState::ActiveFresh ||
-            entry.state == TransientSlotState::ActiveReused ||
-            entry.state == TransientSlotState::SubmittedPending) {
+        if (entry.state == TransientSlotState::SubmittedPending) {
             entry.state = TransientSlotState::CachedRetired;
+        } else if (entry.state == TransientSlotState::ActiveFresh ||
+                   entry.state == TransientSlotState::ActiveReused) {
+            DUCT_LOG_ERROR(
+                kLogCategory,
+                "Retirement notification for slot %u serial %llu reached never-submitted active "
+                "transient resources; poisoning entry instead of recycling it",
+                slot.value, static_cast<unsigned long long>(serial.value));
+            entry.state = TransientSlotState::Poisoned;
         }
     }
 }

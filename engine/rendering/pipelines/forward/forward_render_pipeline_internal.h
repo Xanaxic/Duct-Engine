@@ -49,7 +49,8 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     [[nodiscard]] auto EndFrame(const render::RenderFrameEndContext& context)
         -> Result<void> override;
 
-    void SetFrameResourceContext(std::optional<rhi::FrameResourceContext> context) noexcept override;
+    void
+    SetFrameResourceContext(std::optional<rhi::FrameResourceContext> context) noexcept override;
     void OnFramebufferResized(std::uint32_t width, std::uint32_t height) override;
     void Shutdown() override;
 
@@ -69,8 +70,9 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     void ClearViewportRenderSize() noexcept override;
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> override;
-    [[nodiscard]] auto
-    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph, rhi::FrameResourceContext frameResource)
+    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                             rhi::FrameResourceContext frameResource,
+                                             rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::FrameGraphPhysicalization> override;
     [[nodiscard]] auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                rhi::GpuRetirementToken token)

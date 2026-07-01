@@ -1,6 +1,7 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -17,6 +18,7 @@ namespace {
 
 constexpr std::uint32_t kRequiredPushConstantBytes = 64;
 constexpr std::uint32_t kRequiredBindGroups = 3;
+constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
 
 [[nodiscard]] auto ValidateForwardFeatureProfile(const rhi::RHIFeatureProfile& profile)
     -> Result<void> {
@@ -170,7 +172,19 @@ void ForwardRenderPipelineInstance::Shutdown() {
     }
     if (transientPool_.has_value()) {
         if (ledgerSink_.has_value() && runtime_.rhiDevice != nullptr) {
-            transientPool_->Destroy(*runtime_.rhiDevice, *ledgerSink_, rhi::GpuRetirementToken{});
+            auto token =
+                runtime_.rhiDevice->IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+                    rhi::GpuQueueClass::Graphics, "forward_transient_pool_shutdown");
+            if (token.IsOk()) {
+                transientPool_->Destroy(*runtime_.rhiDevice, *ledgerSink_, token.Unwrap());
+            } else {
+                DUCT_LOG_ERROR(kLogCategory,
+                               "Forward transient pool shutdown token creation failed: %s",
+                               std::string(token.GetMessage()).c_str());
+                if (frameLifecycle_ != nullptr) {
+                    (void)transientPool_->UnsubscribeFrom(*frameLifecycle_);
+                }
+            }
         } else if (frameLifecycle_ != nullptr) {
             (void)transientPool_->UnsubscribeFrom(*frameLifecycle_);
         }
@@ -264,8 +278,8 @@ auto ForwardRenderPipelineInstance::BindFrameLifecycle(render::RenderFrameLifecy
     return Result<void>::Ok();
 }
 
-auto ForwardRenderPipelineInstance::EnsureTransientRuntime(
-    rhi::FrameResourceContext frameResource) -> Result<void> {
+auto ForwardRenderPipelineInstance::EnsureTransientRuntime(rhi::FrameResourceContext frameResource)
+    -> Result<void> {
     if (runtime_.gpuRuntime == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardRenderPipeline physicalization requires GpuRuntime");
@@ -292,9 +306,10 @@ auto ForwardRenderPipelineInstance::EnsureTransientRuntime(
     return Result<void>::Ok();
 }
 
-auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(
-    frame_graph::FrameGraph& graph,
-    rhi::FrameResourceContext frameResource) -> Result<frame_graph::FrameGraphPhysicalization> {
+auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                                          rhi::FrameResourceContext frameResource,
+                                                          rhi::GpuRetirementToken rollbackToken)
+    -> Result<frame_graph::FrameGraphPhysicalization> {
     auto planResult = graph.GetCompilePlan();
     if (planResult.IsErr()) {
         return Result<frame_graph::FrameGraphPhysicalization>::Err(
@@ -331,9 +346,14 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(
         .enablePhysicalAliasing = true,
         .debugNamePrefix = "forward_transient",
     };
+    if (!rollbackToken.IsValid()) {
+        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline physicalization requires a valid rollback token");
+    }
     auto result = render_transient_runtime::Physicalize(
         compilePlan, plan, *transientPool_, *runtime_.rhiDevice, *ledgerSink_,
-        render::RenderFrameSlot{.value = frameResource.frameSlot}, policy);
+        render::RenderFrameSlot{.value = frameResource.frameSlot}, rollbackToken, policy);
     if (result.IsErr()) {
         return Result<frame_graph::FrameGraphPhysicalization>::Err(
             result.GetError(),
@@ -343,9 +363,9 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(
         std::move(result.Unwrap().physicalization));
 }
 
-auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(
-    rhi::FrameResourceContext frameResource,
-    rhi::GpuRetirementToken token) -> Result<void> {
+auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                                            rhi::GpuRetirementToken token)
+    -> Result<void> {
     if (!token.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -363,9 +383,9 @@ auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(
                                   *ledgerSink_, token);
 }
 
-auto ForwardRenderPipelineInstance::AbortPhysicalizedFrame(
-    rhi::FrameResourceContext frameResource,
-    rhi::GpuRetirementToken token) -> Result<void> {
+auto ForwardRenderPipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                                           rhi::GpuRetirementToken token)
+    -> Result<void> {
     if (!token.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,

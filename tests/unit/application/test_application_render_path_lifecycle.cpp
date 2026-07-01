@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -156,6 +157,26 @@ class TestLifecyclePath final : public IRenderFrameLifecyclePath {
             return retired;
         }
         return fence;
+    }
+
+    auto AbortSubmittedRenderFrameWithoutGpuWork(RenderFrameAbortReason reason)
+        -> Result<void> override {
+        (void)reason;
+        auto retired = lifecycle_->RetireFrame(activeSerial_);
+        activeToken_.reset();
+        activeFrameResource_.reset();
+        auto fence = lifecycle_->MarkGpuFenceRetired(activeSerial_);
+        if (retired.IsErr()) {
+            return retired;
+        }
+        return fence;
+    }
+
+    auto NotifySubmittedRenderFrameDeviceLost(std::string_view message) -> Result<void> override {
+        auto notify = lifecycle_->NotifyDeviceLost(std::string(message));
+        activeToken_.reset();
+        activeFrameResource_.reset();
+        return notify;
     }
 
     auto SubmitRenderFrame() -> Result<void> override { return lifecycle_->Submit(*activeToken_); }

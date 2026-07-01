@@ -211,9 +211,8 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
         adapter->impl_->renderRuntime->BindFrameLifecycle(*adapter->impl_->lifecycle);
     if (bindLifecycle.IsErr()) {
         return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            bindLifecycle.GetError(),
-            "Scene product render runtime lifecycle binding failed: " +
-                std::string(bindLifecycle.GetMessage()));
+            bindLifecycle.GetError(), "Scene product render runtime lifecycle binding failed: " +
+                                          std::string(bindLifecycle.GetMessage()));
     }
 
     DUCT_LOG_INFO(kLogCategory, "Scene product adapter created through RenderSetup");
@@ -389,6 +388,34 @@ auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason 
     return fenceResult;
 }
 
+auto AppSceneRenderPathAdapter::AbortSubmittedRenderFrameWithoutGpuWork(
+    render::RenderFrameAbortReason reason) -> Result<void> {
+    (void)reason;
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Ok();
+    }
+    auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    impl_->activeToken.reset();
+    impl_->activeSnapshot.reset();
+    impl_->activeFrameResource.reset();
+    if (retireResult.IsErr()) {
+        return retireResult;
+    }
+    return impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+}
+
+auto AppSceneRenderPathAdapter::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+    -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Ok();
+    }
+    auto notify = impl_->lifecycle->NotifyDeviceLost(std::string(message));
+    impl_->activeToken.reset();
+    impl_->activeSnapshot.reset();
+    impl_->activeFrameResource.reset();
+    return notify;
+}
+
 auto AppSceneRenderPathAdapter::SubmitRenderFrame() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -440,19 +467,22 @@ auto AppSceneRenderPathAdapter::CurrentRenderFrameSlot() const -> Result<std::ui
 // ── IRenderFramePhysicalizationPath ────────────────────────────────────────
 
 auto AppSceneRenderPathAdapter::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                                                      RenderFrameResourceContext frameResource)
+                                                      RenderFrameResourceContext frameResource,
+                                                      rhi::GpuRetirementToken rollbackToken)
     -> Result<frame_graph::FrameGraphPhysicalization> {
     return impl_->renderRuntime->PhysicalizeFrameGraph(
-        graph, rhi::FrameResourceContext{
-                   .frameSlot = frameResource.frameSlot,
-                   .framesInFlight = frameResource.framesInFlight,
-                   .frameSerial = frameResource.frameSerial,
-               });
+        graph,
+        rhi::FrameResourceContext{
+            .frameSlot = frameResource.frameSlot,
+            .framesInFlight = frameResource.framesInFlight,
+            .frameSerial = frameResource.frameSerial,
+        },
+        rollbackToken);
 }
 
-auto AppSceneRenderPathAdapter::SubmitPhysicalizedFrame(
-    RenderFrameResourceContext frameResource,
-    rhi::GpuRetirementToken token) -> Result<void> {
+auto AppSceneRenderPathAdapter::SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
+                                                        rhi::GpuRetirementToken token)
+    -> Result<void> {
     return impl_->renderRuntime->SubmitPhysicalizedFrame(
         rhi::FrameResourceContext{
             .frameSlot = frameResource.frameSlot,
@@ -462,10 +492,10 @@ auto AppSceneRenderPathAdapter::SubmitPhysicalizedFrame(
         token);
 }
 
-auto AppSceneRenderPathAdapter::AbortPhysicalizedFrame(
-    RenderFrameResourceContext frameResource,
-    rhi::GpuRetirementToken token,
-    PhysicalizedFrameAbortReason reason) -> Result<void> {
+auto AppSceneRenderPathAdapter::AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
+                                                       rhi::GpuRetirementToken token,
+                                                       PhysicalizedFrameAbortReason reason)
+    -> Result<void> {
     (void)reason;
     return impl_->renderRuntime->AbortPhysicalizedFrame(
         rhi::FrameResourceContext{

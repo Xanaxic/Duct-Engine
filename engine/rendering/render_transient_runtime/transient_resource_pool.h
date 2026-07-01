@@ -40,7 +40,8 @@ struct TransientPlanKey {
     // footprint), so we round-trip only the placed requirement + FrameGraph record fields — not
     // raw RHI texture desc fields that the compile plan does not expose.
     struct MemberSignature {
-        frame_graph::FrameGraphResourceKind kind = frame_graph::FrameGraphResourceKind::TransientTexture;
+        frame_graph::FrameGraphResourceKind kind =
+            frame_graph::FrameGraphResourceKind::TransientTexture;
         std::uint64_t placedSize = 0;
         std::uint64_t placedAlignment = 1;
         std::uint64_t backingOffset = 0;
@@ -69,7 +70,8 @@ struct TransientPlanKey {
 // Placed resource cached for one member of a slot entry.
 struct TransientPlacedResource {
     frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
-    frame_graph::FrameGraphResourceKind kind = frame_graph::FrameGraphResourceKind::TransientTexture;
+    frame_graph::FrameGraphResourceKind kind =
+        frame_graph::FrameGraphResourceKind::TransientTexture;
     rhi::TextureHandle texture{};
     rhi::BufferHandle buffer{};
 };
@@ -126,8 +128,8 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // an already-initialized pool with a different slot count is rejected; the caller must Destroy
     // first. Destroying leaked resources is the caller's responsibility (call Destroy before
     // shutdown).
-    [[nodiscard]] auto Initialize(std::uint32_t maxFramesInFlight,
-                                  TransientPoolPolicy policy = {}) -> Result<void>;
+    [[nodiscard]] auto Initialize(std::uint32_t maxFramesInFlight, TransientPoolPolicy policy = {})
+        -> Result<void>;
 
     // Subscribe this pool to a lifecycle's retirement notifications. The lifecycle must outlive
     // the pool, or UnsubscribeFrom must be called first. Idempotent re-subscription to the same
@@ -159,7 +161,7 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // Mark that a physicalize reused an existing entry without allocating anything new. Cached
     // resources stay owned by the slot; only the current frame ledger records are new.
     [[nodiscard]] auto MarkReused(render::RenderFrameSlot slot, TransientPlanKey key,
-                                  std::vector<TransientLedgerRecord> ledgerRecords)
+                                  std::vector<TransientLedgerRecord>&& ledgerRecords)
         -> Result<void>;
 
     [[nodiscard]] auto Submit(render::RenderFrameSlot slot, ITransientLedgerSink& sink,
@@ -178,8 +180,8 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // token should be the already-completed token for never-submitted work; product driver obtains
     // it from RHIDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork.
     [[nodiscard]] auto AbortSlotResources(render::RenderFrameSlot slot, rhi::RHIDevice& device,
-                                          ITransientLedgerSink& sink,
-                                          rhi::GpuRetirementToken token) -> Result<void>;
+                                          ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
+        -> Result<void>;
 
     // Destroy all slot resources and detach from any lifecycle. Safe to call multiple times.
     // Must be called before the RHI device / GpuRuntime / lifecycle are destroyed.
@@ -207,10 +209,12 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
         -> TransientSlotEntry*;
     [[nodiscard]] auto FindEntry(render::RenderFrameSlot slot, const TransientPlanKey& key) const
         -> const TransientSlotEntry*;
-    void ReleaseActiveLedgerRecords(TransientSlotEntry& entry, ITransientLedgerSink& sink,
-                                    rhi::GpuRetirementToken token) noexcept;
-    void ReleaseEntryResources(TransientSlotEntry& entry, rhi::RHIDevice& device,
-                               ITransientLedgerSink& sink, rhi::GpuRetirementToken token) noexcept;
+    [[nodiscard]] auto ReleaseActiveLedgerRecords(TransientSlotEntry& entry,
+                                                  ITransientLedgerSink& sink,
+                                                  rhi::GpuRetirementToken token) -> Result<void>;
+    [[nodiscard]] auto ReleaseEntryResources(TransientSlotEntry& entry, rhi::RHIDevice& device,
+                                             ITransientLedgerSink& sink,
+                                             rhi::GpuRetirementToken token) -> Result<void>;
 
     std::uint32_t maxFramesInFlight_ = 0;
     TransientPoolPolicy policy_{};

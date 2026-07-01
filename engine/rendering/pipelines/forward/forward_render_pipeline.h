@@ -29,8 +29,8 @@ class ForwardRuntimeControls {
   public:
     virtual ~ForwardRuntimeControls() = default;
 
-    virtual void SetFrameResourceContext(
-        std::optional<rhi::FrameResourceContext> context) noexcept = 0;
+    virtual void
+    SetFrameResourceContext(std::optional<rhi::FrameResourceContext> context) noexcept = 0;
     virtual void OnFramebufferResized(std::uint32_t width, std::uint32_t height) = 0;
     virtual void Shutdown() = 0;
 
@@ -51,8 +51,9 @@ class ForwardRuntimeControls {
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto
-    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph, rhi::FrameResourceContext frameResource)
+    [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                                     rhi::FrameResourceContext frameResource,
+                                                     rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::FrameGraphPhysicalization> = 0;
     [[nodiscard]] virtual auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                        rhi::GpuRetirementToken token)

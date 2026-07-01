@@ -34,21 +34,21 @@ void AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
            !physicalization.aliasBarriers.empty() || !physicalization.aliasHazards.empty();
 }
 
-[[nodiscard]] auto IssueAlreadyCompletedToken(rhi::RHIDevice& device,
-                                              const char* debugName)
+[[nodiscard]] auto IssueAlreadyCompletedToken(rhi::RHIDevice& device, const char* debugName)
     -> Result<rhi::GpuRetirementToken> {
     return device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         rhi::GpuQueueClass::Graphics, debugName);
 }
 
 [[nodiscard]] auto BuildSubmittedFrameToken(rhi::RHIDevice& device,
-                                            RenderFrameResourceContext frameResource)
+                                            RenderFrameResourceContext frameResource,
+                                            rhi::GpuProgressValue progressBeforeSubmit)
     -> Result<rhi::GpuRetirementToken> {
     auto progress = device.GetLastSubmittedGpuProgress();
-    if (!progress.IsValid()) {
+    if (!progress.IsValid() || progress <= progressBeforeSubmit) {
         return Result<rhi::GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
-            "RHI did not report valid submitted GPU progress for the physicalized frame");
+            "RHI did not report new submitted GPU progress for the physicalized frame");
     }
     return Result<rhi::GpuRetirementToken>::Ok(rhi::GpuRetirementToken{
         .queue = rhi::GpuQueueClass::Graphics,
@@ -58,12 +58,9 @@ void AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
 }
 
 [[nodiscard]] auto AbortPhysicalizedNeverSubmitted(
-    IRenderFramePhysicalizationPath* physicalizationPath,
-    rhi::RHIDevice& device,
-    std::optional<RenderFrameResourceContext> frameResource,
-    bool physicalizedThisFrame,
-    PhysicalizedFrameAbortReason reason,
-    const char* tokenDebugName) -> Result<void> {
+    IRenderFramePhysicalizationPath* physicalizationPath, rhi::RHIDevice& device,
+    std::optional<RenderFrameResourceContext> frameResource, bool physicalizedThisFrame,
+    PhysicalizedFrameAbortReason reason, const char* tokenDebugName) -> Result<void> {
     if (!physicalizedThisFrame || physicalizationPath == nullptr || !frameResource.has_value()) {
         return Result<void>::Ok();
     }
@@ -74,6 +71,23 @@ void AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
                                      std::string(token.GetMessage()));
     }
     return physicalizationPath->AbortPhysicalizedFrame(*frameResource, token.Unwrap(), reason);
+}
+
+[[nodiscard]] auto AbortSubmittedLifecycleWithoutGpuWork(IRenderFrameLifecyclePath* lifecyclePath,
+                                                         render::RenderFrameAbortReason reason)
+    -> Result<void> {
+    if (lifecyclePath == nullptr) {
+        return Result<void>::Ok();
+    }
+    return lifecyclePath->AbortSubmittedRenderFrameWithoutGpuWork(reason);
+}
+
+[[nodiscard]] auto NotifySubmittedLifecycleDeviceLost(IRenderFrameLifecyclePath* lifecyclePath,
+                                                      std::string message) -> Result<void> {
+    if (lifecyclePath == nullptr) {
+        return Result<void>::Ok();
+    }
+    return lifecyclePath->NotifySubmittedRenderFrameDeviceLost(message);
 }
 
 } // namespace
@@ -90,7 +104,10 @@ auto RenderOneFrame(Application& app) -> Result<void> {
 
     auto context = impl.BuildEngineContext();
     auto* lifecyclePath = dynamic_cast<IRenderFrameLifecyclePath*>(impl.renderPath_.get());
+    auto* physicalizationPath =
+        dynamic_cast<IRenderFramePhysicalizationPath*>(impl.renderPath_.get());
     std::optional<RenderFrameResourceContext> renderFrameResource;
+    std::optional<rhi::GpuRetirementToken> physicalizeRollbackToken;
     if (lifecyclePath != nullptr) {
         auto lifecycleBegin = lifecyclePath->BeginRenderFrame(context);
         if (lifecycleBegin.IsErr()) {
@@ -106,6 +123,19 @@ auto RenderOneFrame(Application& app) -> Result<void> {
         return Result<void>::Err(tickResult.GetError(),
                                  "Render path '" + std::string(impl.renderPath_->Name()) +
                                      "' tick failed: " + std::string(tickResult.GetMessage()));
+    }
+
+    if (physicalizationPath != nullptr) {
+        auto rollbackToken =
+            IssueAlreadyCompletedToken(*impl.rhiDevice_, "physicalized_frame_rollback");
+        if (rollbackToken.IsErr()) {
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
+            return Result<void>::Err(
+                rollbackToken.GetError(),
+                "Physicalized frame rollback token creation failed before RHI BeginFrame: " +
+                    std::string(rollbackToken.GetMessage()));
+        }
+        physicalizeRollbackToken = rollbackToken.Unwrap();
     }
 
     auto beginResult = impl.rhiDevice_->BeginFrame();
@@ -205,20 +235,24 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                                      std::string(compileResult.GetMessage()));
     }
 
-    auto* physicalizationPath =
-        dynamic_cast<IRenderFramePhysicalizationPath*>(impl.renderPath_.get());
     frame_graph::FrameGraphPhysicalization physicalization;
     bool physicalizedThisFrame = false;
     if (physicalizationPath != nullptr && renderFrameResource.has_value()) {
-        auto physicalizeResult =
-            physicalizationPath->PhysicalizeFrameGraph(graph, *renderFrameResource);
-        if (physicalizeResult.IsErr()) {
+        if (!physicalizeRollbackToken.has_value()) {
             impl.rhiDevice_->AbortFrame();
             AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             return Result<void>::Err(
-                physicalizeResult.GetError(),
-                "FrameGraph physicalization failed: " +
-                    std::string(physicalizeResult.GetMessage()));
+                ErrorCode::InvalidData,
+                "Physicalized frame rollback token was not created before RHI BeginFrame");
+        }
+        auto physicalizeResult = physicalizationPath->PhysicalizeFrameGraph(
+            graph, *renderFrameResource, *physicalizeRollbackToken);
+        if (physicalizeResult.IsErr()) {
+            impl.rhiDevice_->AbortFrame();
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
+            return Result<void>::Err(physicalizeResult.GetError(),
+                                     "FrameGraph physicalization failed: " +
+                                         std::string(physicalizeResult.GetMessage()));
         }
         physicalization = std::move(physicalizeResult).Unwrap();
         physicalizedThisFrame = HasPhysicalizedTransientResources(physicalization);
@@ -287,16 +321,37 @@ auto RenderOneFrame(Application& app) -> Result<void> {
         }
     }
 
+    const auto progressBeforeSubmit = impl.rhiDevice_->GetLastSubmittedGpuProgress();
     auto submitResult = impl.rhiDevice_->SubmitAndPresent(*cmdList);
     if (submitResult.IsErr()) {
+        auto submittedToken =
+            renderFrameResource.has_value()
+                ? BuildSubmittedFrameToken(*impl.rhiDevice_, *renderFrameResource,
+                                           progressBeforeSubmit)
+                : Result<rhi::GpuRetirementToken>::Err(
+                      ErrorCode::InvalidData,
+                      "RHI submit failed before a render frame resource was bound");
         if (physicalizedThisFrame && physicalizationPath != nullptr &&
             renderFrameResource.has_value()) {
-            auto submittedToken = BuildSubmittedFrameToken(*impl.rhiDevice_, *renderFrameResource);
             if (submittedToken.IsOk()) {
                 auto physicalizedSubmit = physicalizationPath->SubmitPhysicalizedFrame(
                     *renderFrameResource, submittedToken.Unwrap());
                 if (physicalizedSubmit.IsErr()) {
-                    AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
+                    auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
+                        lifecyclePath,
+                        "RHI SubmitAndPresent failed after GPU submission, and physicalized "
+                        "frame submit tracking also failed: " +
+                            std::string(physicalizedSubmit.GetMessage()));
+                    if (notifyDeviceLost.IsErr()) {
+                        return Result<void>::Err(
+                            notifyDeviceLost.GetError(),
+                            "RHI SubmitAndPresent failed after GPU submission, then lifecycle "
+                            "device-lost notification failed: " +
+                                std::string(notifyDeviceLost.GetMessage()) +
+                                "; physicalized submit tracking error: " +
+                                std::string(physicalizedSubmit.GetMessage()) +
+                                "; submit error: " + std::string(submitResult.GetMessage()));
+                    }
                     return Result<void>::Err(
                         physicalizedSubmit.GetError(),
                         "RHI SubmitAndPresent failed after GPU submission, then physicalized "
@@ -305,10 +360,22 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                             "; submit error: " + std::string(submitResult.GetMessage()));
                 }
             } else {
-                auto completedToken = IssueAlreadyCompletedToken(
-                    *impl.rhiDevice_, "physicalized_rhi_submit_failed");
+                auto completedToken =
+                    IssueAlreadyCompletedToken(*impl.rhiDevice_, "physicalized_rhi_submit_failed");
                 if (completedToken.IsErr()) {
-                    AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
+                    auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
+                        lifecyclePath,
+                        "RHI SubmitAndPresent failed before physicalized frame ownership could "
+                        "be closed, and no completed abort token was available: " +
+                            std::string(completedToken.GetMessage()));
+                    if (notifyDeviceLost.IsErr()) {
+                        return Result<void>::Err(
+                            notifyDeviceLost.GetError(),
+                            "RHI SubmitAndPresent failed before physicalized frame ownership "
+                            "could be closed, and lifecycle device-lost notification failed: " +
+                                std::string(notifyDeviceLost.GetMessage()) +
+                                "; submit error: " + std::string(submitResult.GetMessage()));
+                    }
                     return Result<void>::Err(
                         completedToken.GetError(),
                         "RHI SubmitAndPresent failed before physicalized frame ownership could be "
@@ -318,9 +385,23 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                 }
                 auto physicalizedAbort = physicalizationPath->AbortPhysicalizedFrame(
                     *renderFrameResource, completedToken.Unwrap(),
-                    PhysicalizedFrameAbortReason::RhiSubmitFailed);
+                    PhysicalizedFrameAbortReason::RhiSubmitFailedBeforeSubmission);
                 if (physicalizedAbort.IsErr()) {
-                    AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
+                    auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
+                        lifecyclePath,
+                        "RHI SubmitAndPresent failed before GPU submission, then physicalized "
+                        "frame abort failed: " +
+                            std::string(physicalizedAbort.GetMessage()));
+                    if (notifyDeviceLost.IsErr()) {
+                        return Result<void>::Err(
+                            notifyDeviceLost.GetError(),
+                            "RHI SubmitAndPresent failed before GPU submission, physicalized "
+                            "frame abort failed, then lifecycle device-lost notification failed: " +
+                                std::string(notifyDeviceLost.GetMessage()) +
+                                "; physicalized abort error: " +
+                                std::string(physicalizedAbort.GetMessage()) +
+                                "; submit error: " + std::string(submitResult.GetMessage()));
+                    }
                     return Result<void>::Err(
                         physicalizedAbort.GetError(),
                         "RHI SubmitAndPresent failed, then physicalized frame abort failed: " +
@@ -329,7 +410,30 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                 }
             }
         }
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
+        if (submittedToken.IsOk()) {
+            auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
+                lifecyclePath, "RHI SubmitAndPresent failed after GPU submission: " +
+                                   std::string(submitResult.GetMessage()));
+            if (notifyDeviceLost.IsErr()) {
+                return Result<void>::Err(
+                    notifyDeviceLost.GetError(),
+                    "RHI SubmitAndPresent failed after GPU submission, then lifecycle "
+                    "device-lost notification failed: " +
+                        std::string(notifyDeviceLost.GetMessage()) +
+                        "; submit error: " + std::string(submitResult.GetMessage()));
+            }
+        } else {
+            auto closeSubmitted = AbortSubmittedLifecycleWithoutGpuWork(
+                lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
+            if (closeSubmitted.IsErr()) {
+                return Result<void>::Err(
+                    closeSubmitted.GetError(),
+                    "RHI SubmitAndPresent failed before GPU submission, then submitted "
+                    "lifecycle cleanup failed: " +
+                        std::string(closeSubmitted.GetMessage()) +
+                        "; submit error: " + std::string(submitResult.GetMessage()));
+            }
+        }
         return Result<void>::Err(submitResult.GetError(),
                                  "RHI SubmitAndPresent failed: " +
                                      std::string(submitResult.GetMessage()));
@@ -337,7 +441,8 @@ auto RenderOneFrame(Application& app) -> Result<void> {
 
     std::optional<Result<void>> physicalizedSubmitResult;
     if (physicalizedThisFrame && renderFrameResource.has_value()) {
-        auto retirementToken = BuildSubmittedFrameToken(*impl.rhiDevice_, *renderFrameResource);
+        auto retirementToken =
+            BuildSubmittedFrameToken(*impl.rhiDevice_, *renderFrameResource, progressBeforeSubmit);
         if (retirementToken.IsErr()) {
             physicalizedSubmitResult = Result<void>::Err(
                 retirementToken.GetError(),
@@ -365,10 +470,9 @@ auto RenderOneFrame(Application& app) -> Result<void> {
         }
     }
     if (physicalizedSubmitResult.has_value() && physicalizedSubmitResult->IsErr()) {
-        return Result<void>::Err(
-            physicalizedSubmitResult->GetError(),
-            "Physicalized frame submit tracking failed: " +
-                std::string(physicalizedSubmitResult->GetMessage()));
+        return Result<void>::Err(physicalizedSubmitResult->GetError(),
+                                 "Physicalized frame submit tracking failed: " +
+                                     std::string(physicalizedSubmitResult->GetMessage()));
     }
 
     return Result<void>::Ok();

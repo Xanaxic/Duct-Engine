@@ -146,13 +146,14 @@ through `AppSceneRenderPathAdapter`, which constructs and validates a `RenderSet
 `RenderFrameLifecycle`, and uses `app::IRenderPath` only as the application adapter.
 `product_render_runtime::RenderOneFrame()` is the RF-02 migration product RHI frame facade: it calls
 the lifecycle-aware adapter's `BeginRenderFrame()` first, runs render-path `Tick()` / runtime
-extraction before an RHI frame is active, then calls `RHIDevice::BeginFrame()`, binds the real
-`FrameResourceContext`, acquires outputs, builds/compiles the FrameGraph, asks the selected
-render-runtime pipeline to physicalize transient resources, executes the graph with that explicit
-physicalization, submits/presents, binds submitted transient records to the returned GPU progress
-token, and retires the lifecycle frame. This keeps render extraction and synchronous residency upload
-out of the active RHI command-recording interval while keeping frame-slot descriptor and transient
-resource ownership bound to the real RHI frame. Tick, graph build/compile/physicalize/execute
+extraction, obtains the completed rollback token required by transient physicalization before an
+RHI frame is active, then calls `RHIDevice::BeginFrame()`, binds the real `FrameResourceContext`,
+acquires outputs, builds/compiles the FrameGraph, asks the selected render-runtime pipeline to
+physicalize transient resources, executes the graph with that explicit physicalization,
+submits/presents, binds submitted transient records to the returned GPU progress token, and retires
+the lifecycle frame. This keeps render extraction, synchronous residency upload, and completed-token
+issuance out of the active RHI command-recording interval while keeping frame-slot descriptor and
+transient resource ownership bound to the real RHI frame. Tick, graph build/compile/physicalize/execute
 failures abort the render-core lifecycle before any live RHI frame is left active; token/frame-resource
 state must not survive a failed frame.
 This facade still lives in `duct_application` during RF-02 so the existing app loop can drive one
@@ -174,10 +175,14 @@ The built-in factory is also accessible for testing via `engine/application/crea
 RF-11.2 transient physicalization uses `IRenderFramePhysicalizationPath` as a neutral adapter seam.
 `AppSceneRenderPathAdapter` only delegates to `RenderRuntimeInstance`; it does not own
 `TransientResourcePool` or GPU Runtime transient ledger state. Successful submit uses the real
-submitted GPU progress token. Pre-submit aborts use an already-completed token after RHI frame abort;
-submit failures either bind the submitted token when progress is available or return an explicit
-error. Never-submitted lifecycle aborts are marked retired through `RenderFrameLifecycle`, while
-submitted frames become reusable only after the lifecycle observes GPU completion.
+submitted GPU progress token. `Physicalize()` receives an already-completed rollback token obtained
+before `RHIDevice::BeginFrame()`; later never-submitted aborts also require explicit completed tokens
+and must not invent empty retirement tokens. Submit failures split by observable RHI progress: if
+this frame advanced GPU progress, physicalized resources are bound to that submitted token and the
+lifecycle is not marked GPU-retired; if no new submitted progress exists, the frame is treated as
+never submitted and physicalized resources are aborted with a completed token. Never-submitted
+lifecycle aborts are marked retired through `RenderFrameLifecycle`, while submitted frames become
+reusable only after the lifecycle observes GPU completion.
 
 `render_runtime::RenderRuntimeInstance::Create` is the RF-05 product scene rendering entry. Runtime
 `"scene"` no longer creates or owns renderer technique details directly; `AppSceneRenderPathAdapter`
@@ -514,7 +519,9 @@ is available as an Application-owned service, but only opt-in renderer culling c
   - FrameGraph compile also rejects undeclared access, missing imported ownership/extent, invalid
     output policy, and stale represented output serial/extent instead of falling back to raw RHI state.
   - Command list begin/end failure aborts the frame.
-  - `SubmitAndPresent()` failure logs warning and continues to the next frame.
+  - `SubmitAndPresent()` failure closes the lifecycle according to whether this frame produced new
+    GPU progress: no progress means never-submitted cleanup with a completed token; new
+    progress means device-lost/submitted failure handling without marking the lifecycle GPU-retired.
 
 `System::OnUpdate()` remains nullary, so systems with fallible side effects surface deferred
 errors through `System::LastError()`. `SimulationDomain::Step()` aggregates the first scheduler

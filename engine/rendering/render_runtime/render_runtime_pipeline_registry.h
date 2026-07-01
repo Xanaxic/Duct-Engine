@@ -133,8 +133,9 @@ class RenderRuntimePipelineControls {
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto
-    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph, rhi::FrameResourceContext frameResource)
+    [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                                     rhi::FrameResourceContext frameResource,
+                                                     rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::FrameGraphPhysicalization> = 0;
     [[nodiscard]] virtual auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                        rhi::GpuRetirementToken token)

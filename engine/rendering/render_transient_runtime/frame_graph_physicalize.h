@@ -33,7 +33,7 @@ struct PhysicalizePolicy {
 struct PhysicalizeResult {
     frame_graph::FrameGraphPhysicalization physicalization;
     render::RenderFrameSlot slot{};
-    bool reusedAllFromPool = true;   // false if any new AllocateBackingBlock/CreatePlaced* ran
+    bool reusedAllFromPool = true; // false if any new AllocateBackingBlock/CreatePlaced* ran
     std::uint32_t newlyAllocatedBackingBlocks = 0;
     std::uint32_t newlyCreatedPlacedResources = 0;
     std::vector<std::string> diagnostics;
@@ -54,6 +54,8 @@ struct PhysicalizeResult {
 // On any per-group failure, the step rolls back ONLY the resources it created this call
 // (newly-allocated backing blocks, newly-created placed resources, newly-tracked ledger
 // records). Reused pool slot entries are left untouched (they were not created this call).
+// `rollbackToken` must be a valid already-completed GPU retirement token for never-submitted
+// physicalization work. Physicalize never invents an empty token internally.
 //
 // `slot` is the frame-in-flight slot the product driver has acquired for this frame. The pool
 // must already be subscribed to the lifecycle (Batch 5 wires this in the product driver).
@@ -61,6 +63,7 @@ struct PhysicalizeResult {
                                const frame_graph::FrameGraphPhysicalizationPlan& plan,
                                TransientResourcePool& pool, rhi::RHIDevice& device,
                                ITransientLedgerSink& sink, render::RenderFrameSlot slot,
-                               PhysicalizePolicy policy) -> Result<PhysicalizeResult>;
+                               rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy)
+    -> Result<PhysicalizeResult>;
 
 } // namespace duct::render_transient_runtime

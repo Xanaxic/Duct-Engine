@@ -115,10 +115,11 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
         return controls_->BindFrameLifecycle(lifecycle);
     }
 
-    [[nodiscard]] auto
-    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph, rhi::FrameResourceContext frameResource)
+    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                             rhi::FrameResourceContext frameResource,
+                                             rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::FrameGraphPhysicalization> override {
-        return controls_->PhysicalizeFrameGraph(graph, frameResource);
+        return controls_->PhysicalizeFrameGraph(graph, frameResource, rollbackToken);
     }
 
     [[nodiscard]] auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,

@@ -51,7 +51,7 @@ ledger owner.
 ```text
 FrameGraph::Compile()
   -> frame_graph::BuildPhysicalizationPlan(device, compilePlan)
-  -> render_transient_runtime::Physicalize(plan, pool, device, ledgerSink, frameResource)
+  -> render_transient_runtime::Physicalize(plan, pool, device, ledgerSink, frameResource, rollbackToken)
   -> FrameGraph::Execute(device, commandList, physicalization)
   -> SubmitPhysicalizedFrame(frameResource, gpuToken)
      or AbortPhysicalizedFrame(frameResource, completedToken)
@@ -59,10 +59,18 @@ FrameGraph::Compile()
   -> TransientResourcePool returns submitted entries to cached-retired state
 ```
 
-`Physicalize()` is a local transaction: newly created backing/placed resources are destroyed on
-failure, while reused cached entries are restored to the pool. Successful physicalization produces
-the exact buffer/texture handles consumed by `FrameGraph::Execute()` and never stores hidden mutable
+`Physicalize()` is a local transaction and requires a valid already-completed rollback token from
+the frame driver before any transient resources are tracked. Newly created backing/placed resources
+are destroyed on failure, reused cached entries are restored to the pool, and any ledger release
+failure is returned explicitly instead of being swallowed. Successful physicalization produces the
+exact buffer/texture handles consumed by `FrameGraph::Execute()` and never stores hidden mutable
 state inside the graph.
+
+`TransientResourcePool` has a strict slot state machine. Retirement notifications only transition
+`SubmittedPending -> CachedRetired`. A notification for `ActiveFresh` or `ActiveReused` means the
+frame was never submitted but someone attempted to retire the slot; the entry is poisoned and must
+not be reused. Submitted-failure paths that have a valid submitted GPU progress token must leave the
+pool pending (or device-lost/poisoned) until the real GPU boundary is known.
 
 ## 设计决策
 
@@ -72,5 +80,6 @@ state inside the graph.
 | Pool is owned by the concrete pipeline | Pool reuse policy is tied to the pipeline's frame lifecycle and frame-resource count. Application only drives the neutral hook and must not own render-domain transient resources. |
 | Reuse key includes full placed-resource signature | Reuse requires the same resource kind, memory usage, compatibility mask, placement alignment and canonical texture/buffer descriptor. Size-only reuse is forbidden. |
 | Submit and abort are explicit states | Submitted entries require a valid GPU retirement token before reuse. Abort destroys only resources created for the unsubmitted transaction and preserves reused cached entries. |
+| Rollback token is supplied by the frame driver | RHI completed tokens may be unavailable while a frame is in progress. The product driver obtains a valid completed token before `RHIDevice::BeginFrame()` and passes it through the render-runtime physicalization hook. |
+| Active retirement poisons instead of recycling | `ActiveFresh` / `ActiveReused` resources have no submitted GPU progress token. Treating a lifecycle retirement notification as proof of completion would silently reuse unsafe GPU memory. |
 | Unsupported domains fail visibly | Acceleration-structure and scratch physicalization still require a native AS/scratch owner. Until that lands, planner/runtime paths return explicit errors instead of substituting buffers or dropping barriers. |
-

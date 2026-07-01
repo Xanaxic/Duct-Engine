@@ -23,9 +23,9 @@ struct LocalGroupTransaction {
     std::vector<TransientLedgerRecord> ledgerRecords;
 };
 
-[[nodiscard]] auto FindAllocationForResource(
-    const std::vector<FrameGraphTransientAllocation>& allocations, ResourceHandle handle) noexcept
-    -> const FrameGraphTransientAllocation* {
+[[nodiscard]] auto
+FindAllocationForResource(const std::vector<FrameGraphTransientAllocation>& allocations,
+                          ResourceHandle handle) noexcept -> const FrameGraphTransientAllocation* {
     for (const auto& alloc : allocations) {
         if (alloc.resource == handle) {
             return &alloc;
@@ -34,9 +34,10 @@ struct LocalGroupTransaction {
     return nullptr;
 }
 
-[[nodiscard]] auto FindRequirementForResource(
-    const std::vector<FrameGraphPlacedResourceRequirement>& requirements,
-    ResourceHandle handle) noexcept -> const FrameGraphPlacedResourceRequirement* {
+[[nodiscard]] auto
+FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement>& requirements,
+                           ResourceHandle handle) noexcept
+    -> const FrameGraphPlacedResourceRequirement* {
     for (const auto& requirement : requirements) {
         if (requirement.resource == handle) {
             return &requirement;
@@ -66,10 +67,9 @@ struct LocalGroupTransaction {
             FindRequirementForResource(plan.placedResourceRequirements, memberHandle);
         if (allocation == nullptr || requirement == nullptr) {
             return Result<TransientPlanKey>::Err(
-                ErrorCode::InvalidData,
-                "Physicalize: group " + std::to_string(group.groupIndex) + " member " +
-                    std::to_string(memberHandle) +
-                    " is missing allocation or placed requirement data");
+                ErrorCode::InvalidData, "Physicalize: group " + std::to_string(group.groupIndex) +
+                                            " member " + std::to_string(memberHandle) +
+                                            " is missing allocation or placed requirement data");
         }
 
         TransientPlanKey::MemberSignature signature{
@@ -144,8 +144,7 @@ struct LocalGroupTransaction {
 [[nodiscard]] auto MakePlacedBufferDesc(const FrameGraphPlacedResourceRequirement& requirement,
                                         const FrameGraphTransientAllocation& allocation,
                                         rhi::RhiBackingBlockHandle backingBlock,
-                                        bool physicalAliasingEnabled)
-    -> rhi::RhiPlacedBufferDesc {
+                                        bool physicalAliasingEnabled) -> rhi::RhiPlacedBufferDesc {
     auto buffer = requirement.bufferDesc;
     buffer.debugName = requirement.debugName.c_str();
     return rhi::RhiPlacedBufferDesc{
@@ -161,12 +160,11 @@ struct LocalGroupTransaction {
     };
 }
 
-[[nodiscard]] auto MakeGpuAllocationDesc(
-    const FrameGraphAliasGroup& group,
-    const FrameGraphPlacedResourceRequirement& requirement,
-    const FrameGraphTransientAllocation& allocation,
-    rhi::RhiBackingBlockHandle backingBlock,
-    const char* debugName) -> gpu_runtime::GpuAllocationDesc {
+[[nodiscard]] auto MakeGpuAllocationDesc(const FrameGraphAliasGroup& group,
+                                         const FrameGraphPlacedResourceRequirement& requirement,
+                                         const FrameGraphTransientAllocation& allocation,
+                                         rhi::RhiBackingBlockHandle backingBlock,
+                                         const char* debugName) -> gpu_runtime::GpuAllocationDesc {
     return gpu_runtime::GpuAllocationDesc{
         .size = requirement.requirements.requiredAllocationSize,
         .alignment = requirement.requirements.requiredAllocationAlignment,
@@ -183,19 +181,31 @@ struct LocalGroupTransaction {
     };
 }
 
-void ReleaseLocalGroup(LocalGroupTransaction& group, rhi::RHIDevice& device,
-                       ITransientLedgerSink& sink,
-                       rhi::GpuRetirementToken token) noexcept {
+[[nodiscard]] auto ReleaseLocalGroup(LocalGroupTransaction& group, rhi::RHIDevice& device,
+                                     ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    bool releaseFailed = false;
+    ErrorCode releaseError = ErrorCode::Unknown;
+    std::string releaseMessage;
     for (auto& record : group.ledgerRecords) {
         if (record.allocation.IsValid()) {
-            (void)sink.Release(record.allocation, token);
-            record.allocation = {};
+            auto release = sink.Release(record.allocation, token);
+            if (release.IsErr()) {
+                if (!releaseFailed) {
+                    releaseFailed = true;
+                    releaseError = release.GetError();
+                    releaseMessage = "Physicalize: rollback ledger release failed for resource " +
+                                     std::to_string(record.resource) + ": " +
+                                     std::string(release.GetMessage());
+                }
+            } else {
+                record.allocation = {};
+            }
         }
     }
     group.ledgerRecords.clear();
     for (auto& placed : group.placedResources) {
-        if (placed.kind == FrameGraphResourceKind::TransientTexture &&
-            placed.texture.IsValid()) {
+        if (placed.kind == FrameGraphResourceKind::TransientTexture && placed.texture.IsValid()) {
             device.DestroyTexture(placed.texture);
             placed.texture = {};
         } else if (placed.kind == FrameGraphResourceKind::TransientBuffer &&
@@ -209,23 +219,43 @@ void ReleaseLocalGroup(LocalGroupTransaction& group, rhi::RHIDevice& device,
         device.ReleaseBackingBlock(group.backingBlock);
         group.backingBlock = {};
     }
+    if (releaseFailed) {
+        return Result<void>::Err(releaseError, std::move(releaseMessage));
+    }
+    return Result<void>::Ok();
 }
 
-void ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
-                          ITransientLedgerSink& sink,
-                          rhi::GpuRetirementToken token) noexcept {
+[[nodiscard]] auto ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
+                                        ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    bool releaseFailed = false;
+    ErrorCode releaseError = ErrorCode::Unknown;
+    std::string releaseMessage;
     for (auto& record : records) {
         if (record.allocation.IsValid()) {
-            (void)sink.Release(record.allocation, token);
-            record.allocation = {};
+            auto release = sink.Release(record.allocation, token);
+            if (release.IsErr()) {
+                if (!releaseFailed) {
+                    releaseFailed = true;
+                    releaseError = release.GetError();
+                    releaseMessage = "Physicalize: ledger release failed for resource " +
+                                     std::to_string(record.resource) + ": " +
+                                     std::string(release.GetMessage());
+                }
+            } else {
+                record.allocation = {};
+            }
         }
     }
     records.clear();
+    if (releaseFailed) {
+        return Result<void>::Err(releaseError, std::move(releaseMessage));
+    }
+    return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FindFirstUsePassIndex(
-    const frame_graph::FrameGraphCompilePlan& compilePlan,
-    ResourceHandle resource) noexcept -> std::uint32_t {
+[[nodiscard]] auto FindFirstUsePassIndex(const frame_graph::FrameGraphCompilePlan& compilePlan,
+                                         ResourceHandle resource) noexcept -> std::uint32_t {
     for (const auto passIndex : compilePlan.execution.passes) {
         if (passIndex >= compilePlan.passes.size()) {
             continue;
@@ -241,8 +271,7 @@ void ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
 }
 
 [[nodiscard]] auto BuildAliasRef(const FrameGraphPhysicalization& physicalization,
-                                 ResourceHandle resource) noexcept
-    -> rhi::RhiAliasedResourceRef {
+                                 ResourceHandle resource) noexcept -> rhi::RhiAliasedResourceRef {
     rhi::RhiAliasedResourceRef ref;
     auto texture = physicalization.textureHandles.find(resource);
     if (texture != physicalization.textureHandles.end()) {
@@ -258,12 +287,11 @@ void ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
     return ref;
 }
 
-[[nodiscard]] auto AppendAliasBarriers(
-    const frame_graph::FrameGraphCompilePlan& compilePlan,
-    const FrameGraphAliasGroup& group,
-    rhi::RhiBackingBlockHandle backingBlock,
-    FrameGraphPhysicalization& physicalization,
-    bool physicalAliasingEnabled) -> Result<void> {
+[[nodiscard]] auto AppendAliasBarriers(const frame_graph::FrameGraphCompilePlan& compilePlan,
+                                       const FrameGraphAliasGroup& group,
+                                       rhi::RhiBackingBlockHandle backingBlock,
+                                       FrameGraphPhysicalization& physicalization,
+                                       bool physicalAliasingEnabled) -> Result<void> {
     if (!physicalAliasingEnabled || group.members.size() <= 1) {
         return Result<void>::Ok();
     }
@@ -275,18 +303,18 @@ void ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
         const auto beforeRef = BuildAliasRef(physicalization, beforeResource);
         const auto afterRef = BuildAliasRef(physicalization, afterResource);
         if (!beforeRef.IsValid() || !afterRef.IsValid()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Physicalize: alias barrier for group " + std::to_string(group.groupIndex) +
-                    " cannot resolve before/after placed handles");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Physicalize: alias barrier for group " +
+                                         std::to_string(group.groupIndex) +
+                                         " cannot resolve before/after placed handles");
         }
 
         const auto afterPassIndex = FindFirstUsePassIndex(compilePlan, afterResource);
         if (afterPassIndex == frame_graph::kInvalidPassIndex) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Physicalize: alias barrier for resource " + std::to_string(afterResource) +
-                    " has no live first-use pass");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Physicalize: alias barrier for resource " +
+                                         std::to_string(afterResource) +
+                                         " has no live first-use pass");
         }
 
         physicalization.aliasHazards.push_back(frame_graph::FrameGraphAliasHazard{
@@ -313,8 +341,8 @@ void ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
 
 auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                  const FrameGraphPhysicalizationPlan& plan, TransientResourcePool& pool,
-                 rhi::RHIDevice& device, ITransientLedgerSink& sink,
-                 render::RenderFrameSlot slot, PhysicalizePolicy policy)
+                 rhi::RHIDevice& device, ITransientLedgerSink& sink, render::RenderFrameSlot slot,
+                 rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy)
     -> Result<PhysicalizeResult> {
     if (plan.aliasGroups.empty() && plan.allocations.empty()) {
         PhysicalizeResult result;
@@ -322,20 +350,67 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
         result.reusedAllFromPool = true;
         return Result<PhysicalizeResult>::Ok(std::move(result));
     }
+    if (!rollbackToken.IsValid()) {
+        return Result<PhysicalizeResult>::Err(
+            ErrorCode::InvalidData,
+            "Physicalize requires a valid already-completed rollback GPU retirement token");
+    }
 
     PhysicalizeResult result;
     result.slot = slot;
+    bool committedNeverSubmittedPoolEntry = false;
 
-    auto abortCommittedActive = [&]() {
-        (void)pool.AbortSlotResources(slot, device, sink, rhi::GpuRetirementToken{});
+    auto abortCommittedActive = [&]() -> Result<void> {
+        if (!committedNeverSubmittedPoolEntry) {
+            return Result<void>::Ok();
+        }
+        auto abort = pool.AbortSlotResources(slot, device, sink, rollbackToken);
+        if (abort.IsErr()) {
+            return Result<void>::Err(abort.GetError(),
+                                     "Physicalize rollback of committed pool entries failed: " +
+                                         std::string(abort.GetMessage()));
+        }
+        return Result<void>::Ok();
+    };
+
+    auto failAfterCommittedRollback = [&](ErrorCode code,
+                                          std::string message) -> Result<PhysicalizeResult> {
+        auto abort = abortCommittedActive();
+        if (abort.IsErr()) {
+            return Result<PhysicalizeResult>::Err(
+                abort.GetError(), std::string(abort.GetMessage()) + "; original error: " + message);
+        }
+        return Result<PhysicalizeResult>::Err(code, std::move(message));
+    };
+
+    auto failAfterLedgerRollback = [&](std::vector<TransientLedgerRecord>& ledgerRecords,
+                                       ErrorCode code,
+                                       std::string message) -> Result<PhysicalizeResult> {
+        auto release = ReleaseLedgerRecords(ledgerRecords, sink, rollbackToken);
+        if (release.IsErr()) {
+            return failAfterCommittedRollback(release.GetError(),
+                                              std::string(release.GetMessage()) +
+                                                  "; original error: " + message);
+        }
+        return failAfterCommittedRollback(code, std::move(message));
+    };
+
+    auto failAfterLocalRollback = [&](LocalGroupTransaction& local, ErrorCode code,
+                                      std::string message) -> Result<PhysicalizeResult> {
+        auto release = ReleaseLocalGroup(local, device, sink, rollbackToken);
+        if (release.IsErr()) {
+            return failAfterCommittedRollback(release.GetError(),
+                                              std::string(release.GetMessage()) +
+                                                  "; original error: " + message);
+        }
+        return failAfterCommittedRollback(code, std::move(message));
     };
 
     for (const auto& group : plan.aliasGroups) {
         auto keyResult = BuildPlanKey(group, plan);
         if (keyResult.IsErr()) {
-            abortCommittedActive();
-            return Result<PhysicalizeResult>::Err(keyResult.GetError(),
-                                                  std::string(keyResult.GetMessage()));
+            return failAfterCommittedRollback(keyResult.GetError(),
+                                              std::string(keyResult.GetMessage()));
         }
         auto key = std::move(keyResult).Unwrap();
         const bool physicalAliasingForMembers =
@@ -343,38 +418,31 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
 
         auto lookup = pool.Lookup(slot, key);
         if (lookup.IsErr()) {
-            abortCommittedActive();
-            return Result<PhysicalizeResult>::Err(lookup.GetError(),
-                                                  std::string(lookup.GetMessage()));
+            return failAfterCommittedRollback(lookup.GetError(), std::string(lookup.GetMessage()));
         }
         if (const auto* cachedEntry = lookup.Unwrap(); cachedEntry != nullptr) {
             std::vector<TransientLedgerRecord> ledgerRecords;
             ledgerRecords.reserve(cachedEntry->placedResources.size());
             for (const auto& placed : cachedEntry->placedResources) {
-                const auto* allocation = FindAllocationForResource(plan.allocations,
-                                                                   placed.resource);
-                const auto* requirement = FindRequirementForResource(
-                    plan.placedResourceRequirements, placed.resource);
+                const auto* allocation =
+                    FindAllocationForResource(plan.allocations, placed.resource);
+                const auto* requirement =
+                    FindRequirementForResource(plan.placedResourceRequirements, placed.resource);
                 if (allocation == nullptr || requirement == nullptr) {
-                    ReleaseLedgerRecords(ledgerRecords, sink, rhi::GpuRetirementToken{});
-                    abortCommittedActive();
-                    return Result<PhysicalizeResult>::Err(
-                        ErrorCode::InvalidData,
+                    return failAfterLedgerRollback(
+                        ledgerRecords, ErrorCode::InvalidData,
                         "Physicalize: pool hit member " + std::to_string(placed.resource) +
                             " is missing allocation or requirement data");
                 }
 
-                const auto* debugName =
-                    policy.debugNamePrefix != nullptr ? policy.debugNamePrefix
-                                                      : requirement->debugName.c_str();
-                auto track = sink.Track(MakeGpuAllocationDesc(group, *requirement, *allocation,
-                                                              cachedEntry->backingBlock,
-                                                              debugName));
+                const auto* debugName = policy.debugNamePrefix != nullptr
+                                            ? policy.debugNamePrefix
+                                            : requirement->debugName.c_str();
+                auto track = sink.Track(MakeGpuAllocationDesc(
+                    group, *requirement, *allocation, cachedEntry->backingBlock, debugName));
                 if (track.IsErr()) {
-                    ReleaseLedgerRecords(ledgerRecords, sink, rhi::GpuRetirementToken{});
-                    abortCommittedActive();
-                    return Result<PhysicalizeResult>::Err(
-                        track.GetError(),
+                    return failAfterLedgerRollback(
+                        ledgerRecords, track.GetError(),
                         "Physicalize: ledger Track failed on reused resource " +
                             std::to_string(placed.resource) + ": " +
                             std::string(track.GetMessage()));
@@ -388,28 +456,25 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                 }
             }
 
-            auto barrierResult = AppendAliasBarriers(compilePlan, group, cachedEntry->backingBlock,
-                                                     result.physicalization,
-                                                     physicalAliasingForMembers);
+            auto barrierResult =
+                AppendAliasBarriers(compilePlan, group, cachedEntry->backingBlock,
+                                    result.physicalization, physicalAliasingForMembers);
             if (barrierResult.IsErr()) {
-                ReleaseLedgerRecords(ledgerRecords, sink, rhi::GpuRetirementToken{});
-                abortCommittedActive();
-                return Result<PhysicalizeResult>::Err(barrierResult.GetError(),
-                                                      std::string(barrierResult.GetMessage()));
+                return failAfterLedgerRollback(ledgerRecords, barrierResult.GetError(),
+                                               std::string(barrierResult.GetMessage()));
             }
 
             auto markReused = pool.MarkReused(slot, std::move(key), std::move(ledgerRecords));
             if (markReused.IsErr()) {
-                abortCommittedActive();
-                return Result<PhysicalizeResult>::Err(markReused.GetError(),
-                                                      std::string(markReused.GetMessage()));
+                return failAfterLedgerRollback(ledgerRecords, markReused.GetError(),
+                                               std::string(markReused.GetMessage()));
             }
+            committedNeverSubmittedPoolEntry = true;
             continue;
         }
 
         if (pool.SlotHoldsIncompatibleKey(slot, key)) {
-            abortCommittedActive();
-            return Result<PhysicalizeResult>::Err(
+            return failAfterCommittedRollback(
                 ErrorCode::InvalidData,
                 "Physicalize: slot " + std::to_string(slot.value) +
                     " holds incompatible cached entries; call ReleaseSlotResources first");
@@ -417,11 +482,10 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
 
         auto backing = device.AllocateBackingBlock(MakeBackingBlockDesc(group));
         if (backing.IsErr()) {
-            abortCommittedActive();
-            return Result<PhysicalizeResult>::Err(
-                backing.GetError(),
-                "Physicalize: AllocateBackingBlock failed for group " +
-                    std::to_string(group.groupIndex) + ": " + std::string(backing.GetMessage()));
+            return failAfterCommittedRollback(
+                backing.GetError(), "Physicalize: AllocateBackingBlock failed for group " +
+                                        std::to_string(group.groupIndex) + ": " +
+                                        std::string(backing.GetMessage()));
         }
 
         LocalGroupTransaction local;
@@ -434,18 +498,16 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
             const auto* requirement =
                 FindRequirementForResource(plan.placedResourceRequirements, memberHandle);
             if (allocation == nullptr || requirement == nullptr) {
-                ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
-                abortCommittedActive();
-                return Result<PhysicalizeResult>::Err(
-                    ErrorCode::InvalidData,
-                    "Physicalize: group " + std::to_string(group.groupIndex) + " member " +
-                        std::to_string(memberHandle) +
-                        " is missing allocation or requirement data");
+                return failAfterLocalRollback(local, ErrorCode::InvalidData,
+                                              "Physicalize: group " +
+                                                  std::to_string(group.groupIndex) + " member " +
+                                                  std::to_string(memberHandle) +
+                                                  " is missing allocation or requirement data");
             }
 
-            const auto* debugName =
-                policy.debugNamePrefix != nullptr ? policy.debugNamePrefix
-                                                  : requirement->debugName.c_str();
+            const auto* debugName = policy.debugNamePrefix != nullptr
+                                        ? policy.debugNamePrefix
+                                        : requirement->debugName.c_str();
             TransientPlacedResource placedResource{
                 .resource = memberHandle,
                 .kind = requirement->kind,
@@ -455,13 +517,10 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                 auto placed = device.CreatePlacedTexture(MakePlacedTextureDesc(
                     *requirement, *allocation, local.backingBlock, physicalAliasingForMembers));
                 if (placed.IsErr()) {
-                    ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
-                    abortCommittedActive();
-                    return Result<PhysicalizeResult>::Err(
-                        placed.GetError(),
+                    return failAfterLocalRollback(
+                        local, placed.GetError(),
                         "Physicalize: CreatePlacedTexture failed for resource " +
-                            std::to_string(memberHandle) + ": " +
-                            std::string(placed.GetMessage()));
+                            std::to_string(memberHandle) + ": " + std::string(placed.GetMessage()));
                 }
                 placedResource.texture = placed.Unwrap();
                 result.physicalization.textureHandles[memberHandle] = placedResource.texture;
@@ -469,21 +528,16 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                 auto placed = device.CreatePlacedBuffer(MakePlacedBufferDesc(
                     *requirement, *allocation, local.backingBlock, physicalAliasingForMembers));
                 if (placed.IsErr()) {
-                    ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
-                    abortCommittedActive();
-                    return Result<PhysicalizeResult>::Err(
-                        placed.GetError(),
+                    return failAfterLocalRollback(
+                        local, placed.GetError(),
                         "Physicalize: CreatePlacedBuffer failed for resource " +
-                            std::to_string(memberHandle) + ": " +
-                            std::string(placed.GetMessage()));
+                            std::to_string(memberHandle) + ": " + std::string(placed.GetMessage()));
                 }
                 placedResource.buffer = placed.Unwrap();
                 result.physicalization.bufferHandles[memberHandle] = placedResource.buffer;
             } else {
-                ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
-                abortCommittedActive();
-                return Result<PhysicalizeResult>::Err(
-                    ErrorCode::InvalidData,
+                return failAfterLocalRollback(
+                    local, ErrorCode::InvalidData,
                     "Physicalize: unsupported transient placed kind for resource " +
                         std::to_string(memberHandle));
             }
@@ -499,38 +553,32 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                     device.DestroyBuffer(placedResource.buffer);
                     result.physicalization.bufferHandles.erase(memberHandle);
                 }
-                ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
-                abortCommittedActive();
-                return Result<PhysicalizeResult>::Err(
-                    track.GetError(),
-                    "Physicalize: ledger Track failed for resource " +
-                        std::to_string(memberHandle) + ": " + std::string(track.GetMessage()));
+                return failAfterLocalRollback(local, track.GetError(),
+                                              "Physicalize: ledger Track failed for resource " +
+                                                  std::to_string(memberHandle) + ": " +
+                                                  std::string(track.GetMessage()));
             }
 
-            local.ledgerRecords.push_back(TransientLedgerRecord{.resource = memberHandle,
-                                                                .allocation = track.Unwrap()});
+            local.ledgerRecords.push_back(
+                TransientLedgerRecord{.resource = memberHandle, .allocation = track.Unwrap()});
             local.placedResources.push_back(placedResource);
             ++result.newlyCreatedPlacedResources;
         }
 
-        auto barrierResult = AppendAliasBarriers(compilePlan, group, local.backingBlock,
-                                                 result.physicalization,
-                                                 physicalAliasingForMembers);
+        auto barrierResult =
+            AppendAliasBarriers(compilePlan, group, local.backingBlock, result.physicalization,
+                                physicalAliasingForMembers);
         if (barrierResult.IsErr()) {
-            ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
-            abortCommittedActive();
-            return Result<PhysicalizeResult>::Err(barrierResult.GetError(),
-                                                  std::string(barrierResult.GetMessage()));
+            return failAfterLocalRollback(local, barrierResult.GetError(),
+                                          std::string(barrierResult.GetMessage()));
         }
 
         auto store = pool.Store(slot, std::move(key), local.backingBlock, local.placedResources,
                                 local.ledgerRecords);
         if (store.IsErr()) {
-            ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
-            abortCommittedActive();
-            return Result<PhysicalizeResult>::Err(store.GetError(),
-                                                  std::string(store.GetMessage()));
+            return failAfterLocalRollback(local, store.GetError(), std::string(store.GetMessage()));
         }
+        committedNeverSubmittedPoolEntry = true;
     }
 
     return Result<PhysicalizeResult>::Ok(std::move(result));

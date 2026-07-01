@@ -28,7 +28,9 @@ enum class PhysicalizedFrameAbortReason : std::uint8_t {
     ExecuteFailed,
     CommandRecordingFailed,
     LifecycleSubmitFailed,
-    RhiSubmitFailed,
+    RhiSubmitFailedBeforeSubmission,
+    RhiSubmitFailedAfterSubmission,
+    DeviceLost,
     Shutdown,
 };
 
@@ -90,6 +92,11 @@ class IRenderFrameLifecyclePath {
     [[nodiscard]] virtual auto BeginFrameGraphBuild(EngineContext& engine) -> Result<void> = 0;
     [[nodiscard]] virtual auto AbortRenderFrame(render::RenderFrameAbortReason reason)
         -> Result<void> = 0;
+    [[nodiscard]] virtual auto
+    AbortSubmittedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+        -> Result<void> = 0;
     [[nodiscard]] virtual auto SubmitRenderFrame() -> Result<void> = 0;
     [[nodiscard]] virtual auto PresentRenderFrame() -> Result<void> = 0;
     [[nodiscard]] virtual auto RetireRenderFrame() -> Result<void> = 0;
@@ -112,24 +119,24 @@ class IRenderFramePhysicalizationPath {
     // Physicalize the compiled FrameGraph's transient resources for this frame. Called after
     // FrameGraph::Compile() and before FrameGraph::Execute(). The returned physicalization is
     // passed to Execute by the driver.
-    [[nodiscard]] virtual auto
-    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                          RenderFrameResourceContext frameResource)
+    [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                                     RenderFrameResourceContext frameResource,
+                                                     rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::FrameGraphPhysicalization> = 0;
 
     // Bind the physicalized frame's transient ledger records to the submitted GPU progress token.
     // The slot's cached resources become reusable only after RenderFrameLifecycle observes GPU
     // retirement for the frame serial.
-    [[nodiscard]] virtual auto
-    SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
-                            rhi::GpuRetirementToken token) -> Result<void> = 0;
+    [[nodiscard]] virtual auto SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
+                                                       rhi::GpuRetirementToken token)
+        -> Result<void> = 0;
 
     // Roll back a physicalized frame that was never submitted (Execute failed or the frame was
     // aborted). Newly created resources are destroyed; reused pool slots are left intact.
-    [[nodiscard]] virtual auto
-    AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
-                           rhi::GpuRetirementToken token,
-                           PhysicalizedFrameAbortReason reason) -> Result<void> = 0;
+    [[nodiscard]] virtual auto AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
+                                                      rhi::GpuRetirementToken token,
+                                                      PhysicalizedFrameAbortReason reason)
+        -> Result<void> = 0;
 };
 
 } // namespace duct::app
