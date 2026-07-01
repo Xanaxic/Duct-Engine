@@ -601,7 +601,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
             return 1;
         }
 
-        auto executeResult = graph.Execute(*device, *cmdList);
+        auto executeResult = graph.Execute(*device, *cmdList, {});
         if (executeResult.IsErr()) {
             PrintResultError("FrameGraph::Execute", executeResult);
             device->AbortFrame();

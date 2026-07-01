@@ -2354,7 +2354,7 @@ auto RenderForwardRealModelGoldenFrames(
             return planValidation;
         }
 
-        auto execute = graph.Execute(device, *commandList);
+        auto execute = graph.Execute(device, *commandList, {});
         if (execute.IsErr()) {
             abortRhiAndRuntimeFrame();
             runtime->Shutdown();

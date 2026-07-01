@@ -338,7 +338,7 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     auto addResult = AddTonemapPass(graph, resources, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
-    auto executeResult = graph.Execute(device, commandList);
+    auto executeResult = graph.Execute(device, commandList, {});
     EXPECT_TRUE(executeResult.IsOk());
 
     EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
@@ -666,7 +666,7 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     auto addResult = AddTonemapPass(graph, resources, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
-    auto executeResult = graph.Execute(device, commandList);
+    auto executeResult = graph.Execute(device, commandList, {});
     EXPECT_TRUE(executeResult.IsOk());
 
     EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.target.kind ==
@@ -699,7 +699,7 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
     auto addResult = AddTonemapPass(graph, resources, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
-    auto executeResult = graph.Execute(device, commandList);
+    auto executeResult = graph.Execute(device, commandList, {});
     EXPECT_TRUE(executeResult.IsOk());
 
     EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.target.kind ==
@@ -750,7 +750,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     auto addResult = AddTonemapPass(graph, resources, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
-    auto executeResult = graph.Execute(device, commandList);
+    auto executeResult = graph.Execute(device, commandList, {});
 
     // The forced SetPipeline failure must propagate out of Execute...
     EXPECT_TRUE(executeResult.IsErr());
@@ -785,7 +785,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     auto addResult = AddTonemapPass(graph, resources, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
-    auto executeResult = graph.Execute(device, commandList);
+    auto executeResult = graph.Execute(device, commandList, {});
 
     EXPECT_TRUE(executeResult.IsErr());
     EXPECT_TRUE(commandList.beginRenderingCount == 1);

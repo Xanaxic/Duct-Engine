@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace duct::rhi {
@@ -23,6 +24,7 @@ struct ExecuteContext {
     rhi::RHICommandList& commandList;
     const FrameGraphCompilePlan& plan;
     const FrameGraphPassRecord& pass;
+    const FrameGraphPhysicalization& physicalization;
 
     [[nodiscard]] auto ResolveTexture(ResourceHandle resource, FrameAccessIntent intent) const
         -> Result<rhi::TextureHandle>;
@@ -34,6 +36,31 @@ struct ExecuteContext {
 
 // Pass execute callback — receives the execution context.
 using ExecuteCallback = std::function<Result<void>(ExecuteContext& ctx)>;
+
+// Aliasing hazard record for diagnostics. The actual barrier is emitted by Execute before the
+// after-resource's first use; this record is for debug dump and failure attribution.
+struct FrameGraphAliasHazard {
+    std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
+    ResourceHandle beforeResource = kInvalidResourceHandle;
+    ResourceHandle afterResource = kInvalidResourceHandle;
+    std::uint32_t beforePassIndex = kInvalidPassIndex;
+    std::uint32_t afterPassIndex = kInvalidPassIndex;
+    std::string reason;
+};
+
+// Result of Physicalize. Maps FrameGraph resource handles to real RHI Texture/Buffer handles.
+// Default-constructed (empty) state is valid: imported/history resources resolve from the compile
+// plan's embedded handles, and transient resources without a physical handle fail with an
+// explicit "requires a physical handle" error. Execute receives this as a mandatory parameter.
+struct FrameGraphPhysicalization {
+    std::unordered_map<ResourceHandle, rhi::TextureHandle> textureHandles;
+    std::unordered_map<ResourceHandle, rhi::BufferHandle> bufferHandles;
+    std::vector<FrameGraphAliasHazard> aliasHazards;
+
+    [[nodiscard]] auto IsEmpty() const noexcept -> bool {
+        return textureHandles.empty() && bufferHandles.empty() && aliasHazards.empty();
+    }
+};
 
 // ── FrameGraphBuilder — declares resources for the graph ─────────
 
@@ -185,9 +212,11 @@ class FrameGraph {
     }
 
     // Execute all passes in order. Stops at the first pass that returns Err.
-    // The error message includes the pass name.
-    // Command list operations use the provided command list.
-    auto Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList) -> Result<void>;
+    // The physicalization parameter maps transient resource handles to real RHI handles;
+    // pass an empty FrameGraphPhysicalization{} when no transient resources have been
+    // physicalized (imported/history resources resolve from the compile plan).
+    auto Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList,
+                 const FrameGraphPhysicalization& physicalization) -> Result<void>;
 
     // Clear all passes (for reuse next frame).
     void Reset();

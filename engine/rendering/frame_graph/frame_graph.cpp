@@ -252,6 +252,23 @@ auto ExecuteContext::ResolveTexture(ResourceHandle resource, FrameAccessIntent i
                 ErrorCode::InvalidData,
                 "FrameGraph ExecuteContext: swapchain resource has no persistent texture handle");
         }
+        // Transient textures must be resolved from physicalization. If the physicalization is
+        // empty or does not contain this resource, fail explicitly.
+        if (record->kind == FrameGraphResourceKind::TransientTexture ||
+            record->kind == FrameGraphResourceKind::HistoryTexture) {
+            const auto it = physicalization.textureHandles.find(resource);
+            if (it == physicalization.textureHandles.end()) {
+                if (record->texture.IsValid()) {
+                    return Result<rhi::TextureHandle>::Ok(record->texture);
+                }
+                return Result<rhi::TextureHandle>::Err(
+                    ErrorCode::InvalidData,
+                    "FrameGraph ExecuteContext: transient texture resource " +
+                        std::to_string(resource) +
+                        " has no physical texture handle (physicalization required)");
+            }
+            return Result<rhi::TextureHandle>::Ok(it->second);
+        }
         if (!record->texture.IsValid()) {
             return Result<rhi::TextureHandle>::Err(ErrorCode::InvalidData,
                                                    "FrameGraph ExecuteContext: resource " +
@@ -286,10 +303,27 @@ auto ExecuteContext::ResolveBuffer(ResourceHandle resource, FrameAccessIntent in
     if (const auto* record = FindResourceRecord(plan, resource)) {
         if (record->kind != FrameGraphResourceKind::ImportedBuffer &&
             record->kind != FrameGraphResourceKind::TransientBuffer &&
-            record->kind != FrameGraphResourceKind::HistoryBuffer) {
+            record->kind != FrameGraphResourceKind::HistoryBuffer &&
+            record->kind != FrameGraphResourceKind::ScratchBuffer) {
             return Result<rhi::BufferHandle>::Err(
                 ErrorCode::InvalidData, "FrameGraph ExecuteContext: resource " +
                                             std::to_string(resource) + " is not a buffer");
+        }
+        // Transient/scratch buffers must be resolved from physicalization.
+        if (record->kind == FrameGraphResourceKind::TransientBuffer ||
+            record->kind == FrameGraphResourceKind::ScratchBuffer) {
+            const auto it = physicalization.bufferHandles.find(resource);
+            if (it == physicalization.bufferHandles.end()) {
+                if (record->buffer.IsValid()) {
+                    return Result<rhi::BufferHandle>::Ok(record->buffer);
+                }
+                return Result<rhi::BufferHandle>::Err(
+                    ErrorCode::InvalidData,
+                    "FrameGraph ExecuteContext: transient buffer resource " +
+                        std::to_string(resource) +
+                        " has no physical buffer handle (physicalization required)");
+            }
+            return Result<rhi::BufferHandle>::Ok(it->second);
         }
         if (!record->buffer.IsValid()) {
             return Result<rhi::BufferHandle>::Err(ErrorCode::InvalidData,
@@ -938,7 +972,8 @@ auto FrameGraph::GetCompilePlan() const
     return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Ok(std::cref(compilePlan_));
 }
 
-auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList) -> Result<void> {
+auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList,
+                         const FrameGraphPhysicalization& physicalization) -> Result<void> {
     auto planResult = GetCompilePlan();
     if (planResult.IsErr()) {
         return Result<void>::Err(planResult.GetError(), std::string(planResult.GetMessage()));
@@ -964,7 +999,7 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
     for (const auto passIndex : plan.execution.passes) {
         const auto& pass = plan.passes[passIndex];
         const auto& declaration = declarations[pass.declarationIndex];
-        ExecuteContext ctx{device, commandList, plan, pass};
+        ExecuteContext ctx{device, commandList, plan, pass, physicalization};
         DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", pass.name.c_str());
 
         auto barriers = ExecuteBarriersBeforePass(plan, commandList, pass.passIndex);

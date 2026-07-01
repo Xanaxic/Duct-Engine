@@ -208,7 +208,7 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
     ASSERT_NE(cmd, nullptr);
     ASSERT_TRUE(cmd->Begin().IsOk());
 
-    auto execute = graph.Execute(device, *cmd);
+    auto execute = graph.Execute(device, *cmd, {});
     ASSERT_TRUE(execute.IsOk()) << execute.GetMessage();
     EXPECT_TRUE(texturePassExecuted);
     EXPECT_TRUE(bufferPassExecuted);
@@ -255,7 +255,7 @@ TEST(D3D12FrameGraphBarriers, AccelerationStructureBarrierFailsBeforeCommonFallb
     ASSERT_NE(cmd, nullptr);
     ASSERT_TRUE(cmd->Begin().IsOk());
 
-    auto execute = graph.Execute(device, *cmd);
+    auto execute = graph.Execute(device, *cmd, {});
     ASSERT_TRUE(execute.IsErr());
     EXPECT_EQ(execute.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string_view(execute.GetMessage()).find("physical acceleration-structure handle"),

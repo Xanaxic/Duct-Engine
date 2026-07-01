@@ -829,7 +829,7 @@ auto RunSceneRendererIntegration() -> int {
             return 1;
         }
 
-        auto executeResult = graph.Execute(*device, *commandList);
+        auto executeResult = graph.Execute(*device, *commandList, {});
         if (executeResult.IsErr()) {
             PrintResultError("FrameGraph::Execute", executeResult);
             device->AbortFrame();

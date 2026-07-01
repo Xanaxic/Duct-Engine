@@ -157,7 +157,7 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                                      std::string(compileResult.GetMessage()));
     }
 
-    auto executeResult = graph.Execute(*impl.rhiDevice_, *cmdList);
+    auto executeResult = graph.Execute(*impl.rhiDevice_, *cmdList, {});
     if (executeResult.IsErr()) {
         AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         impl.rhiDevice_->AbortFrame();

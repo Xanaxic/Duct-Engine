@@ -351,7 +351,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
         PrintResultError("FrameGraph::Compile", compile);
         FAIL() << "FrameGraph compile failed.";
     }
-    auto execute = graph.Execute(device, *cmdList);
+    auto execute = graph.Execute(device, *cmdList, {});
     if (execute.IsErr()) {
         PrintResultError("FrameGraph::Execute", execute);
         FAIL() << "FrameGraph execute failed.";

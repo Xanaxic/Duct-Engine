@@ -750,7 +750,7 @@ auto RunTexturedQuadIntegration() -> int {
             return 1;
         }
 
-        auto executeResult = graph.Execute(*device, *cmdList);
+        auto executeResult = graph.Execute(*device, *cmdList, {});
         if (executeResult.IsErr()) {
             PrintResultError("FrameGraph::Execute", executeResult);
             device->AbortFrame();
@@ -1195,7 +1195,7 @@ auto RunGpuRetirementIntegration() -> int {
             return compileResult;
         }
 
-        auto executeResult = graph.Execute(*device, *cmdList);
+        auto executeResult = graph.Execute(*device, *cmdList, {});
         if (executeResult.IsErr()) {
             device->AbortFrame();
             return executeResult;

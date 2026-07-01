@@ -242,7 +242,7 @@ TEST(FrameGraph, ExecuteWithoutCompileFails) {
     MockDevice device;
     MockCommandList cmdList;
 
-    auto result = graph.Execute(device, cmdList);
+    auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -254,7 +254,7 @@ TEST(FrameGraph, ExecuteCompiledEmptyGraph) {
     MockDevice device;
     MockCommandList cmdList;
 
-    auto result = graph.Execute(device, cmdList);
+    auto result = graph.Execute(device, cmdList, {});
 
     EXPECT_TRUE(result.IsOk());
 }
@@ -274,7 +274,7 @@ TEST(FrameGraph, ExecuteSinglePass) {
     MockDevice device;
     MockCommandList cmdList;
 
-    EXPECT_TRUE(graph.Execute(device, cmdList).IsOk());
+    EXPECT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
     EXPECT_TRUE(executed);
 }
 
@@ -306,7 +306,7 @@ TEST(FrameGraph, ExecuteMultiplePassesInPlanOrder) {
     MockDevice device;
     MockCommandList cmdList;
 
-    EXPECT_TRUE(graph.Execute(device, cmdList).IsOk());
+    EXPECT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
     ASSERT_EQ(order.size(), 3U);
     EXPECT_EQ(order[0], 1);
     EXPECT_EQ(order[1], 2);
@@ -334,7 +334,7 @@ TEST(FrameGraph, ExecuteStopsAtFirstFailureAndReportsPassName) {
     MockDevice device;
     MockCommandList cmdList;
 
-    auto result = graph.Execute(device, cmdList);
+    auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::DeviceLost);
@@ -355,7 +355,7 @@ TEST(FrameGraph, MutationAfterCompileInvalidatesPlanAndExecute) {
     MockCommandList cmdList;
 
     EXPECT_TRUE(graph.GetCompilePlan().IsErr());
-    EXPECT_TRUE(graph.Execute(device, cmdList).IsErr());
+    EXPECT_TRUE(graph.Execute(device, cmdList, {}).IsErr());
 }
 
 TEST(FrameGraph, ResetClearsCompiledPlan) {
@@ -621,7 +621,7 @@ TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
     MockDevice device;
     MockCommandList cmdList;
 
-    EXPECT_TRUE(graph.Execute(device, cmdList).IsOk());
+    EXPECT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
     EXPECT_TRUE(executed);
 }
 
@@ -657,7 +657,7 @@ TEST(FrameGraph, ExecuteAppliesImportedBufferWriteReadBarriersThroughBatchedReso
 
     MockDevice device;
     MockCommandList cmdList;
-    ASSERT_TRUE(graph.Execute(device, cmdList).IsOk());
+    ASSERT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
 
     ASSERT_EQ(cmdList.events.size(), 2U);
     EXPECT_EQ(cmdList.events[0].barrierKind, duct::rhi::ResourceBarrierKind::Buffer);
@@ -744,7 +744,7 @@ TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite
 
     MockDevice device;
     MockCommandList commandList;
-    ASSERT_TRUE(graph.Execute(device, commandList).IsOk());
+    ASSERT_TRUE(graph.Execute(device, commandList, {}).IsOk());
     ASSERT_EQ(commandList.events.size(), 2U);
     EXPECT_EQ(commandList.events[1].before, duct::rhi::ResourceState::DepthWrite);
     EXPECT_EQ(commandList.events[1].after, duct::rhi::ResourceState::DepthRead);
@@ -1071,7 +1071,7 @@ TEST(FrameGraph, ExecuteAppliesTextureBarriersBeforePassAndFinalState) {
 
     MockDevice device;
     MockCommandList cmdList;
-    ASSERT_TRUE(graph.Execute(device, cmdList).IsOk());
+    ASSERT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
 
     ASSERT_EQ(callbacks.size(), 1U);
     EXPECT_EQ(callbacks[0], "scene");
@@ -1112,7 +1112,7 @@ TEST(FrameGraph, ExecuteAppliesImportedBufferBarriersThroughBatchedResourceTrans
 
     MockDevice device;
     MockCommandList cmdList;
-    ASSERT_TRUE(graph.Execute(device, cmdList).IsOk());
+    ASSERT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
 
     ASSERT_EQ(cmdList.events.size(), 1U);
     EXPECT_EQ(cmdList.events[0].barrierKind, duct::rhi::ResourceBarrierKind::Buffer);
@@ -1140,7 +1140,7 @@ TEST(FrameGraph, TransientBufferBarrierFailsExplicitlyWhenPhysicalBackingIsAbsen
 
     MockDevice device;
     MockCommandList cmdList;
-    auto result = graph.Execute(device, cmdList);
+    auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -1170,7 +1170,7 @@ TEST(FrameGraph, ExecuteAppliesBackbufferBarriersBeforePassAndFinalPresent) {
 
     MockDevice device;
     MockCommandList cmdList;
-    ASSERT_TRUE(graph.Execute(device, cmdList).IsOk());
+    ASSERT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
 
     ASSERT_EQ(cmdList.events.size(), 3U);
     EXPECT_EQ(cmdList.events[0].target.kind, duct::rhi::RenderingAttachmentTargetKind::Swapchain);
@@ -1203,7 +1203,7 @@ TEST(FrameGraph, ExecuteRejectsLiveTransientTextureBarrierWithoutPhysicalResourc
 
     MockDevice device;
     MockCommandList cmdList;
-    auto result = graph.Execute(device, cmdList);
+    auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -1394,7 +1394,7 @@ TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExec
 
     MockDevice device;
     MockCommandList cmdList;
-    ASSERT_TRUE(graph.Execute(device, cmdList).IsOk());
+    ASSERT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
     ASSERT_EQ(executed.size(), 2U);
     EXPECT_EQ(executed[0], "side_effect");
     EXPECT_EQ(executed[1], "present");
@@ -1434,7 +1434,7 @@ TEST(FrameGraph, QueueHazardProducesSyncPlan) {
 
     MockDevice device;
     MockCommandList cmdList;
-    auto execute = graph.Execute(device, cmdList);
+    auto execute = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(execute.IsErr());
     EXPECT_EQ(execute.GetError(), duct::ErrorCode::InvalidData);
@@ -1531,7 +1531,7 @@ TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingI
 
     MockDevice device;
     MockCommandList cmdList;
-    auto result = graph.Execute(device, cmdList);
+    auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);

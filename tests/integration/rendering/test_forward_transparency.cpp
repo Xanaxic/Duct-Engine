@@ -537,7 +537,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         return abortFrame(planValidation.GetError(), std::string(planValidation.GetMessage()));
     }
 
-    auto execute = graph.Execute(device, *commandList);
+    auto execute = graph.Execute(device, *commandList, {});
     if (execute.IsErr()) {
         return abortFrame(execute.GetError(),
                           "FrameGraph::Execute: " + std::string(execute.GetMessage()));

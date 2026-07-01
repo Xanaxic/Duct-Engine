@@ -251,7 +251,7 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     auto compileResult = graph.Compile();
     ASSERT_TRUE(compileResult.IsOk()) << compileResult.GetMessage();
 
-    auto executeResult = graph.Execute(*device, *cmdList);
+    auto executeResult = graph.Execute(*device, *cmdList, {});
     ASSERT_TRUE(executeResult.IsOk()) << executeResult.GetMessage();
 
     duct::rhi::RenderingInfo presentInfo;

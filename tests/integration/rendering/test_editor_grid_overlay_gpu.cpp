@@ -292,7 +292,7 @@ auto RunEditorGridOverlayGpu() -> int {
         (void)duct::log::Shutdown();
         return 1;
     }
-    if (auto e = graph.Execute(*device, *cmdList); e.IsErr()) {
+    if (auto e = graph.Execute(*device, *cmdList, {}); e.IsErr()) {
         std::printf("[FAIL] FrameGraph::Execute failed: %.*s\n",
                     static_cast<int>(e.GetMessage().size()), e.GetMessage().data());
         device->AbortFrame();
