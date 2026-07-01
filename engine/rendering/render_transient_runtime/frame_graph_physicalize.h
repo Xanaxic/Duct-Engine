@@ -14,9 +14,8 @@
 
 namespace duct::render_transient_runtime {
 
-// Policy for one Physicalize call. The physicalize step is mandatory before Execute can resolve
-// transient handles; this policy controls how alias barriers and initialization are handled this
-// frame. Batch 4 fills initialization enforcement; Batch 3 ships the conservative defaults.
+// Policy for one Physicalize call. Controls whether multi-member alias groups request physical
+// aliasing and produce executable aliasing barriers.
 struct PhysicalizePolicy {
     // When true, populated FrameGraphPhysicalization.aliasHazards and the physicalize step will
     // request RHI placed resources with physicalAliasingEnabled=true for members of multi-member
@@ -57,8 +56,8 @@ struct PhysicalizeResult {
 // `rollbackToken` must be a valid already-completed GPU retirement token for never-submitted
 // physicalization work. Physicalize never invents an empty token internally.
 //
-// `slot` is the frame-in-flight slot the product driver has acquired for this frame. The pool
-// must already be subscribed to the lifecycle (Batch 5 wires this in the product driver).
+// The caller supplies the frame-in-flight slot already acquired for this frame. The pool must be
+// subscribed to the lifecycle before reuse is expected.
 [[nodiscard]] auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                                const frame_graph::FrameGraphPhysicalizationPlan& plan,
                                TransientResourcePool& pool, rhi::RHIDevice& device,

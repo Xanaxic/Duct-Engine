@@ -453,6 +453,25 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                 *renderFrameResource, retirementToken.Unwrap());
         }
     }
+    if (physicalizedSubmitResult.has_value() && physicalizedSubmitResult->IsErr()) {
+        const auto trackingMessage = std::string(physicalizedSubmitResult->GetMessage());
+        auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
+            lifecyclePath,
+            "Physicalized frame submit tracking failed after successful RHI submission: " +
+                trackingMessage);
+        if (notifyDeviceLost.IsErr()) {
+            return Result<void>::Err(
+                notifyDeviceLost.GetError(),
+                "Physicalized frame submit tracking failed after successful RHI submission, then "
+                "lifecycle device-lost notification failed: " +
+                    std::string(notifyDeviceLost.GetMessage()) +
+                    "; physicalized submit tracking error: " + trackingMessage);
+        }
+        return Result<void>::Err(
+            physicalizedSubmitResult->GetError(),
+            "Physicalized frame submit tracking failed after successful RHI submission: " +
+                trackingMessage);
+    }
 
     if (lifecyclePath != nullptr) {
         auto presentResult = lifecyclePath->PresentRenderFrame();
@@ -468,11 +487,6 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                                      "Render lifecycle RetireFrame failed: " +
                                          std::string(retireResult.GetMessage()));
         }
-    }
-    if (physicalizedSubmitResult.has_value() && physicalizedSubmitResult->IsErr()) {
-        return Result<void>::Err(physicalizedSubmitResult->GetError(),
-                                 "Physicalized frame submit tracking failed: " +
-                                     std::string(physicalizedSubmitResult->GetMessage()));
     }
 
     return Result<void>::Ok();
