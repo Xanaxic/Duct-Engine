@@ -56,6 +56,15 @@ namespace duct::shader {
 class ShaderLibrary;
 } // namespace duct::shader
 
+namespace duct::frame_graph {
+class FrameGraph;
+struct FrameGraphPhysicalization;
+} // namespace duct::frame_graph
+
+namespace duct::render {
+class RenderFrameLifecycle;
+} // namespace duct::render
+
 namespace duct::render_runtime {
 
 struct RenderRuntimeContext {
@@ -121,6 +130,18 @@ class RenderRuntimePipelineControls {
     [[nodiscard]] virtual auto SetExternalCameraView(const scene::SceneCameraView& view)
         -> Result<void> = 0;
     virtual void ClearViewportRenderSize() noexcept = 0;
+
+    [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto
+    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph, rhi::FrameResourceContext frameResource)
+        -> Result<frame_graph::FrameGraphPhysicalization> = 0;
+    [[nodiscard]] virtual auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                                       rhi::GpuRetirementToken token)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                                      rhi::GpuRetirementToken token)
+        -> Result<void> = 0;
 };
 
 struct RenderRuntimePipelineCreateRequest {

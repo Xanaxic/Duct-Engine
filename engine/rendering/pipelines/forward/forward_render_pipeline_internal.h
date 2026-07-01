@@ -3,6 +3,8 @@
 #include "engine/rendering/pipelines/forward/forward_pipeline_frame_state.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/traditional_geometry_backend.h"
+#include "engine/rendering/render_transient_runtime/gpu_runtime_ledger_sink.h"
+#include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
 #include "engine/rendering/shader_system/shader_library.h"
 
 #include <memory>
@@ -65,15 +67,32 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     [[nodiscard]] auto SetExternalCameraView(const scene::SceneCameraView& view)
         -> Result<void> override;
     void ClearViewportRenderSize() noexcept override;
+    [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+        -> Result<void> override;
+    [[nodiscard]] auto
+    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph, rhi::FrameResourceContext frameResource)
+        -> Result<frame_graph::FrameGraphPhysicalization> override;
+    [[nodiscard]] auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                               rhi::GpuRetirementToken token)
+        -> Result<void> override;
+    [[nodiscard]] auto AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                              rhi::GpuRetirementToken token)
+        -> Result<void> override;
 
   private:
     ForwardRenderPipelineInstance(ForwardSceneRuntimeContext runtime,
                                   std::unique_ptr<TraditionalGeometryBackend> backend) noexcept;
 
+    [[nodiscard]] auto EnsureTransientRuntime(rhi::FrameResourceContext frameResource)
+        -> Result<void>;
+
     ForwardSceneRuntimeContext runtime_;
     std::unique_ptr<TraditionalGeometryBackend> backend_;
     std::optional<rhi::FrameResourceContext> frameResource_;
     ForwardPipelineFrameStateMachine frameState_;
+    std::optional<render_transient_runtime::TransientResourcePool> transientPool_;
+    std::optional<render_transient_runtime::GpuRuntimeLedgerSink> ledgerSink_;
+    render::RenderFrameLifecycle* frameLifecycle_ = nullptr;
 };
 
 } // namespace duct::render_pipeline_forward

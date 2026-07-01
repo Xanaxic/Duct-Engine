@@ -5,12 +5,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
-#include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
-#include "engine/rendering/render_transient_runtime/frame_graph_physicalize.h"
-#include "engine/rendering/render_transient_runtime/gpu_runtime_ledger_sink.h"
-#include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/shader_system/shader_library.h"
@@ -97,12 +93,6 @@ struct AppSceneRenderPathAdapter::Impl {
     std::optional<render::RenderFrameSnapshot> activeSnapshot;
     render::FrameContext frameContext;
     render::RenderFrameSerial activeSerial{};
-    // RF-11.2D: transient resource pool + GpuRuntime ledger sink. Owned here because the adapter
-    // already owns the lifecycle (for retirement subscription) and knows framesInFlight.
-    std::optional<render_transient_runtime::TransientResourcePool> transientPool;
-    std::optional<render_transient_runtime::GpuRuntimeLedgerSink> ledgerSink;
-    rhi::RHIDevice* rhiDevice = nullptr;
-    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
 };
 
 auto BuildSceneProductRenderSetupDesc(EngineContext& context) -> Result<render::RenderSetupDesc> {
@@ -216,29 +206,14 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
     adapter->impl_->setupReport = std::move(setupValidation).Unwrap();
     adapter->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
     adapter->impl_->renderRuntime = std::move(sceneResult).Unwrap();
-    adapter->impl_->rhiDevice = context.rhiDevice;
-    adapter->impl_->gpuRuntime = context.gpuRuntime;
 
-    // RF-11.2D: initialize the transient resource pool and ledger sink. The pool subscribes to
-    // the lifecycle for push-style retirement notifications. The ledger sink bridges to
-    // GpuRuntime tracking. Both are no-ops when the FrameGraph has no transient resources
-    // (current Forward pipeline imports all targets).
-    adapter->impl_->transientPool.emplace();
-    auto poolInit = adapter->impl_->transientPool->Initialize(kAppSceneFramesInFlight, {});
-    if (poolInit.IsErr()) {
+    auto bindLifecycle =
+        adapter->impl_->renderRuntime->BindFrameLifecycle(*adapter->impl_->lifecycle);
+    if (bindLifecycle.IsErr()) {
         return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            poolInit.GetError(), "Scene product transient pool init failed: " +
-                                     std::string(poolInit.GetMessage()));
-    }
-    if (context.gpuRuntime != nullptr) {
-        adapter->impl_->ledgerSink.emplace(*context.gpuRuntime);
-    }
-    auto subscribeResult = adapter->impl_->transientPool->SubscribeTo(*adapter->impl_->lifecycle);
-    if (subscribeResult.IsErr()) {
-        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            subscribeResult.GetError(),
-            "Scene product transient pool lifecycle subscription failed: " +
-                std::string(subscribeResult.GetMessage()));
+            bindLifecycle.GetError(),
+            "Scene product render runtime lifecycle binding failed: " +
+                std::string(bindLifecycle.GetMessage()));
     }
 
     DUCT_LOG_INFO(kLogCategory, "Scene product adapter created through RenderSetup");
@@ -295,16 +270,6 @@ void AppSceneRenderPathAdapter::Shutdown(EngineContext& engine) {
         (void)engine;
         impl_->renderRuntime->Shutdown();
         impl_->renderRuntime.reset();
-    }
-    // RF-11.2D: destroy the transient pool and release all cached backing blocks. The pool
-    // unsubscribes from the lifecycle inside Destroy.
-    if (impl_ && impl_->transientPool.has_value()) {
-        if (impl_->rhiDevice != nullptr && impl_->ledgerSink.has_value()) {
-            impl_->transientPool->Destroy(*impl_->rhiDevice, *impl_->ledgerSink,
-                                           rhi::GpuRetirementToken{});
-        }
-        impl_->transientPool.reset();
-        impl_->ledgerSink.reset();
     }
 }
 
@@ -409,12 +374,8 @@ auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason 
     auto pipelineEndResult = impl_->renderRuntime->EndFrame(impl_->activeSerial, false);
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
-    const auto frameResource = impl_->activeFrameResource;
     auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto fenceResult =
-        frameResource.has_value()
-            ? impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, *frameResource)
-            : impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    auto fenceResult = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
     impl_->activeFrameResource.reset();
     if (abortResult.IsErr()) {
         return abortResult;
@@ -457,14 +418,6 @@ auto AppSceneRenderPathAdapter::RetireRenderFrame() -> Result<void> {
     impl_->activeFrameResource.reset();
     auto trackResult =
         impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
-    // RF-11.2D: drive push-style retirement notifications so the transient pool marks this
-    // slot reusable. The wait-based retirementWaiter handles back-pressure; MarkGpuFenceRetired
-    // handles pool slot recycling.
-    auto retireNotify = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
-    if (retireNotify.IsErr()) {
-        DUCT_LOG_WARN(kLogCategory, "Scene product MarkGpuFenceRetired failed: %s",
-                      std::string(retireNotify.GetMessage()).c_str());
-    }
     if (retireResult.IsErr()) {
         return retireResult;
     }
@@ -489,89 +442,38 @@ auto AppSceneRenderPathAdapter::CurrentRenderFrameSlot() const -> Result<std::ui
 auto AppSceneRenderPathAdapter::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                       RenderFrameResourceContext frameResource)
     -> Result<frame_graph::FrameGraphPhysicalization> {
-    if (!impl_->transientPool.has_value()) {
-        // Pool not initialized — return empty physicalization (no transient resources).
-        return Result<frame_graph::FrameGraphPhysicalization>::Ok({});
-    }
-    auto planResult = graph.GetCompilePlan();
-    if (planResult.IsErr()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
-            planResult.GetError(), "PhysicalizeFrameGraph: compile plan not available: " +
-                                       std::string(planResult.GetMessage()));
-    }
-    const auto& compilePlan = planResult.Unwrap().get();
-
-    frame_graph::FrameGraphTransientBudgetInput budget{
-        .transientBudgetBytes = 0,
-        .enableAliasing = true,
-        .debugNamePrefix = "scene_transient",
-    };
-    auto physPlanResult =
-        frame_graph::BuildPhysicalizationPlan(compilePlan, *impl_->rhiDevice, budget);
-    if (physPlanResult.IsErr()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
-            physPlanResult.GetError(),
-            "PhysicalizeFrameGraph: BuildPhysicalizationPlan failed: " +
-                std::string(physPlanResult.GetMessage()));
-    }
-    const auto& physPlan = physPlanResult.Unwrap();
-
-    // When there are no transient resources, return an empty physicalization — Execute handles
-    // imported/history resources from the compile plan directly.
-    if (physPlan.aliasGroups.empty() && physPlan.allocations.empty()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Ok({});
-    }
-
-    render_transient_runtime::PhysicalizePolicy policy{
-        .enablePhysicalAliasing = true,
-        .debugNamePrefix = "scene_transient",
-    };
-    const render::RenderFrameSlot slot{.value = frameResource.frameSlot};
-
-    // Use the ledger sink if available (real GpuRuntime); otherwise the physicalize step
-    // cannot track allocations and must fail explicitly.
-    if (!impl_->ledgerSink.has_value()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
-            ErrorCode::InvalidData,
-            "PhysicalizeFrameGraph: GpuRuntime ledger sink is not available");
-    }
-
-    auto physicalizeResult = render_transient_runtime::Physicalize(
-        compilePlan, physPlan, *impl_->transientPool, *impl_->rhiDevice, *impl_->ledgerSink,
-        slot, policy);
-    if (physicalizeResult.IsErr()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
-            physicalizeResult.GetError(),
-            "PhysicalizeFrameGraph: Physicalize failed: " +
-                std::string(physicalizeResult.GetMessage()));
-    }
-    return Result<frame_graph::FrameGraphPhysicalization>::Ok(
-        std::move(physicalizeResult.Unwrap().physicalization));
+    return impl_->renderRuntime->PhysicalizeFrameGraph(
+        graph, rhi::FrameResourceContext{
+                   .frameSlot = frameResource.frameSlot,
+                   .framesInFlight = frameResource.framesInFlight,
+                   .frameSerial = frameResource.frameSerial,
+               });
 }
 
-void AppSceneRenderPathAdapter::SubmitPhysicalizedFrame(
-    RenderFrameResourceContext frameResource) noexcept {
-    // The pool slot's resources stay cached. They become reusable only after the lifecycle
-    // fires MarkGpuFenceRetired for this frame's serial (driven in RetireRenderFrame).
-    // No explicit action needed here — the pool's OnFrameSlotRetired callback handles recycling.
-    (void)frameResource;
+auto AppSceneRenderPathAdapter::SubmitPhysicalizedFrame(
+    RenderFrameResourceContext frameResource,
+    rhi::GpuRetirementToken token) -> Result<void> {
+    return impl_->renderRuntime->SubmitPhysicalizedFrame(
+        rhi::FrameResourceContext{
+            .frameSlot = frameResource.frameSlot,
+            .framesInFlight = frameResource.framesInFlight,
+            .frameSerial = frameResource.frameSerial,
+        },
+        token);
 }
 
-void AppSceneRenderPathAdapter::AbortPhysicalizedFrame(
-    RenderFrameResourceContext frameResource) noexcept {
-    // On abort, newly created resources were already rolled back inside Physicalize (it returns
-    // Err on failure). If Physicalize succeeded but Execute failed, the pool slot holds
-    // resources that were created this frame — release them to avoid leaking on a frame that
-    // will never be retired.
-    if (impl_->transientPool.has_value() && impl_->ledgerSink.has_value() && impl_->rhiDevice) {
-        const render::RenderFrameSlot slot{.value = frameResource.frameSlot};
-        auto releaseResult = impl_->transientPool->ReleaseSlotResources(
-            slot, *impl_->rhiDevice, *impl_->ledgerSink, rhi::GpuRetirementToken{});
-        if (releaseResult.IsErr()) {
-            DUCT_LOG_WARN(kLogCategory, "Scene product abort transient release failed: %s",
-                          std::string(releaseResult.GetMessage()).c_str());
-        }
-    }
+auto AppSceneRenderPathAdapter::AbortPhysicalizedFrame(
+    RenderFrameResourceContext frameResource,
+    rhi::GpuRetirementToken token,
+    PhysicalizedFrameAbortReason reason) -> Result<void> {
+    (void)reason;
+    return impl_->renderRuntime->AbortPhysicalizedFrame(
+        rhi::FrameResourceContext{
+            .frameSlot = frameResource.frameSlot,
+            .framesInFlight = frameResource.framesInFlight,
+            .frameSerial = frameResource.frameSerial,
+        },
+        token);
 }
 
 } // namespace duct::app

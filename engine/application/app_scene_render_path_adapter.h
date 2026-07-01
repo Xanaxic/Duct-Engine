@@ -53,8 +53,13 @@ class AppSceneRenderPathAdapter final : public IRenderPath,
     PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                           RenderFrameResourceContext frameResource)
         -> Result<frame_graph::FrameGraphPhysicalization> override;
-    void SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource) noexcept override;
-    void AbortPhysicalizedFrame(RenderFrameResourceContext frameResource) noexcept override;
+    [[nodiscard]] auto
+    SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
+                            rhi::GpuRetirementToken token) -> Result<void> override;
+    [[nodiscard]] auto
+    AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
+                           rhi::GpuRetirementToken token,
+                           PhysicalizedFrameAbortReason reason) -> Result<void> override;
 
   private:
     struct Impl;

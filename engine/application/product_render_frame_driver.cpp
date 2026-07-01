@@ -28,6 +28,54 @@ void AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
     }
 }
 
+[[nodiscard]] auto HasPhysicalizedTransientResources(
+    const frame_graph::FrameGraphPhysicalization& physicalization) noexcept -> bool {
+    return !physicalization.textureHandles.empty() || !physicalization.bufferHandles.empty() ||
+           !physicalization.aliasBarriers.empty() || !physicalization.aliasHazards.empty();
+}
+
+[[nodiscard]] auto IssueAlreadyCompletedToken(rhi::RHIDevice& device,
+                                              const char* debugName)
+    -> Result<rhi::GpuRetirementToken> {
+    return device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        rhi::GpuQueueClass::Graphics, debugName);
+}
+
+[[nodiscard]] auto BuildSubmittedFrameToken(rhi::RHIDevice& device,
+                                            RenderFrameResourceContext frameResource)
+    -> Result<rhi::GpuRetirementToken> {
+    auto progress = device.GetLastSubmittedGpuProgress();
+    if (!progress.IsValid()) {
+        return Result<rhi::GpuRetirementToken>::Err(
+            ErrorCode::InvalidData,
+            "RHI did not report valid submitted GPU progress for the physicalized frame");
+    }
+    return Result<rhi::GpuRetirementToken>::Ok(rhi::GpuRetirementToken{
+        .queue = rhi::GpuQueueClass::Graphics,
+        .progress = progress,
+        .frameSerial = frameResource.frameSerial,
+    });
+}
+
+[[nodiscard]] auto AbortPhysicalizedNeverSubmitted(
+    IRenderFramePhysicalizationPath* physicalizationPath,
+    rhi::RHIDevice& device,
+    std::optional<RenderFrameResourceContext> frameResource,
+    bool physicalizedThisFrame,
+    PhysicalizedFrameAbortReason reason,
+    const char* tokenDebugName) -> Result<void> {
+    if (!physicalizedThisFrame || physicalizationPath == nullptr || !frameResource.has_value()) {
+        return Result<void>::Ok();
+    }
+    auto token = IssueAlreadyCompletedToken(device, tokenDebugName);
+    if (token.IsErr()) {
+        return Result<void>::Err(token.GetError(),
+                                 "Physicalized frame abort token creation failed: " +
+                                     std::string(token.GetMessage()));
+    }
+    return physicalizationPath->AbortPhysicalizedFrame(*frameResource, token.Unwrap(), reason);
+}
+
 } // namespace
 
 auto RenderOneFrame(Application& app) -> Result<void> {
@@ -69,10 +117,10 @@ auto RenderOneFrame(Application& app) -> Result<void> {
 
     auto rhiFrameContext = impl.rhiDevice_->GetFrameResourceContext();
     if (rhiFrameContext.IsErr()) {
+        impl.rhiDevice_->AbortFrame();
         AbortLifecycle(lifecyclePath, rhiFrameContext.GetError() == ErrorCode::DeviceLost
                                           ? render::RenderFrameAbortReason::DeviceLost
                                           : render::RenderFrameAbortReason::ValidationFailed);
-        impl.rhiDevice_->AbortFrame();
         return Result<void>::Err(rhiFrameContext.GetError(),
                                  "RHI frame resource context query failed: " +
                                      std::string(rhiFrameContext.GetMessage()));
@@ -87,8 +135,8 @@ auto RenderOneFrame(Application& app) -> Result<void> {
     if (lifecyclePath != nullptr) {
         auto bindFrameResource = lifecyclePath->BindFrameResourceContext(*renderFrameResource);
         if (bindFrameResource.IsErr()) {
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             impl.rhiDevice_->AbortFrame();
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             return Result<void>::Err(bindFrameResource.GetError(),
                                      "Render lifecycle frame resource binding failed: " +
                                          std::string(bindFrameResource.GetMessage()));
@@ -96,8 +144,8 @@ auto RenderOneFrame(Application& app) -> Result<void> {
 
         auto acquireResult = lifecyclePath->AcquireFrameOutputs(context);
         if (acquireResult.IsErr()) {
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             impl.rhiDevice_->AbortFrame();
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             return Result<void>::Err(acquireResult.GetError(),
                                      "Render lifecycle AcquireOutputs failed: " +
                                          std::string(acquireResult.GetMessage()));
@@ -106,8 +154,8 @@ auto RenderOneFrame(Application& app) -> Result<void> {
 
     auto cmdListResult = impl.rhiDevice_->BeginCommandList();
     if (cmdListResult.IsErr()) {
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         impl.rhiDevice_->AbortFrame();
+        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         return Result<void>::Err(cmdListResult.GetError(),
                                  "RHI BeginCommandList failed: " +
                                      std::string(cmdListResult.GetMessage()));
@@ -116,8 +164,8 @@ auto RenderOneFrame(Application& app) -> Result<void> {
 
     auto recBegin = cmdList->Begin();
     if (recBegin.IsErr()) {
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         impl.rhiDevice_->AbortFrame();
+        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         return Result<void>::Err(recBegin.GetError(), "CommandList::Begin failed: " +
                                                           std::string(recBegin.GetMessage()));
     }
@@ -126,8 +174,8 @@ auto RenderOneFrame(Application& app) -> Result<void> {
     if (lifecyclePath != nullptr) {
         auto graphBegin = lifecyclePath->BeginFrameGraphBuild(context);
         if (graphBegin.IsErr()) {
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             impl.rhiDevice_->AbortFrame();
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             return Result<void>::Err(graphBegin.GetError(),
                                      "Render lifecycle BeginGraphBuild failed: " +
                                          std::string(graphBegin.GetMessage()));
@@ -140,8 +188,8 @@ auto RenderOneFrame(Application& app) -> Result<void> {
     };
     auto graphBuildResult = impl.renderPath_->BuildFrameGraph(frameContext);
     if (graphBuildResult.IsErr()) {
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         impl.rhiDevice_->AbortFrame();
+        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         return Result<void>::Err(
             graphBuildResult.GetError(),
             "Render path '" + std::string(impl.renderPath_->Name()) +
@@ -150,16 +198,13 @@ auto RenderOneFrame(Application& app) -> Result<void> {
 
     auto compileResult = graph.Compile();
     if (compileResult.IsErr()) {
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         impl.rhiDevice_->AbortFrame();
+        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         return Result<void>::Err(compileResult.GetError(),
                                  "FrameGraph::Compile failed: " +
                                      std::string(compileResult.GetMessage()));
     }
 
-    // RF-11.2D: neutral physicalization hook. When the render path implements
-    // IRenderFramePhysicalizationPath, physicalize transient resources between Compile and
-    // Execute. When not implemented, pass an empty physicalization (pre-RF-11.2D behaviour).
     auto* physicalizationPath =
         dynamic_cast<IRenderFramePhysicalizationPath*>(impl.renderPath_.get());
     frame_graph::FrameGraphPhysicalization physicalization;
@@ -168,24 +213,32 @@ auto RenderOneFrame(Application& app) -> Result<void> {
         auto physicalizeResult =
             physicalizationPath->PhysicalizeFrameGraph(graph, *renderFrameResource);
         if (physicalizeResult.IsErr()) {
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             impl.rhiDevice_->AbortFrame();
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             return Result<void>::Err(
                 physicalizeResult.GetError(),
                 "FrameGraph physicalization failed: " +
                     std::string(physicalizeResult.GetMessage()));
         }
         physicalization = std::move(physicalizeResult).Unwrap();
-        physicalizedThisFrame = true;
+        physicalizedThisFrame = HasPhysicalizedTransientResources(physicalization);
     }
 
     auto executeResult = graph.Execute(*impl.rhiDevice_, *cmdList, physicalization);
     if (executeResult.IsErr()) {
-        if (physicalizedThisFrame && renderFrameResource.has_value()) {
-            physicalizationPath->AbortPhysicalizedFrame(*renderFrameResource);
+        impl.rhiDevice_->AbortFrame();
+        auto physicalizedAbort = AbortPhysicalizedNeverSubmitted(
+            physicalizationPath, *impl.rhiDevice_, renderFrameResource, physicalizedThisFrame,
+            PhysicalizedFrameAbortReason::ExecuteFailed, "physicalized_execute_failed");
+        if (physicalizedAbort.IsErr()) {
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
+            return Result<void>::Err(
+                physicalizedAbort.GetError(),
+                "FrameGraph::Execute failed, then physicalized frame abort failed: " +
+                    std::string(physicalizedAbort.GetMessage()) +
+                    "; execute error: " + std::string(executeResult.GetMessage()));
         }
         AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-        impl.rhiDevice_->AbortFrame();
         return Result<void>::Err(executeResult.GetError(),
                                  "FrameGraph::Execute failed: " +
                                      std::string(executeResult.GetMessage()));
@@ -193,8 +246,20 @@ auto RenderOneFrame(Application& app) -> Result<void> {
 
     auto recEnd = cmdList->End();
     if (recEnd.IsErr()) {
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         impl.rhiDevice_->AbortFrame();
+        auto physicalizedAbort = AbortPhysicalizedNeverSubmitted(
+            physicalizationPath, *impl.rhiDevice_, renderFrameResource, physicalizedThisFrame,
+            PhysicalizedFrameAbortReason::CommandRecordingFailed,
+            "physicalized_command_end_failed");
+        if (physicalizedAbort.IsErr()) {
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
+            return Result<void>::Err(
+                physicalizedAbort.GetError(),
+                "CommandList::End failed, then physicalized frame abort failed: " +
+                    std::string(physicalizedAbort.GetMessage()) +
+                    "; command error: " + std::string(recEnd.GetMessage()));
+        }
+        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
         return Result<void>::Err(recEnd.GetError(),
                                  "CommandList::End failed: " + std::string(recEnd.GetMessage()));
     }
@@ -202,26 +267,86 @@ auto RenderOneFrame(Application& app) -> Result<void> {
     if (lifecyclePath != nullptr) {
         auto lifecycleSubmit = lifecyclePath->SubmitRenderFrame();
         if (lifecycleSubmit.IsErr()) {
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             impl.rhiDevice_->AbortFrame();
+            auto physicalizedAbort = AbortPhysicalizedNeverSubmitted(
+                physicalizationPath, *impl.rhiDevice_, renderFrameResource, physicalizedThisFrame,
+                PhysicalizedFrameAbortReason::LifecycleSubmitFailed,
+                "physicalized_lifecycle_submit_failed");
+            if (physicalizedAbort.IsErr()) {
+                AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
+                return Result<void>::Err(
+                    physicalizedAbort.GetError(),
+                    "Render lifecycle Submit failed, then physicalized frame abort failed: " +
+                        std::string(physicalizedAbort.GetMessage()) +
+                        "; lifecycle error: " + std::string(lifecycleSubmit.GetMessage()));
+            }
+            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             return Result<void>::Err(lifecycleSubmit.GetError(),
                                      "Render lifecycle Submit failed: " +
                                          std::string(lifecycleSubmit.GetMessage()));
         }
     }
 
-    // Return physicalized transient resources to the pool after a successful lifecycle submit.
-    // The slot's resources stay cached and become reusable only after GPU retirement.
-    if (physicalizedThisFrame && renderFrameResource.has_value()) {
-        physicalizationPath->SubmitPhysicalizedFrame(*renderFrameResource);
-    }
-
     auto submitResult = impl.rhiDevice_->SubmitAndPresent(*cmdList);
     if (submitResult.IsErr()) {
+        if (physicalizedThisFrame && physicalizationPath != nullptr &&
+            renderFrameResource.has_value()) {
+            auto submittedToken = BuildSubmittedFrameToken(*impl.rhiDevice_, *renderFrameResource);
+            if (submittedToken.IsOk()) {
+                auto physicalizedSubmit = physicalizationPath->SubmitPhysicalizedFrame(
+                    *renderFrameResource, submittedToken.Unwrap());
+                if (physicalizedSubmit.IsErr()) {
+                    AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
+                    return Result<void>::Err(
+                        physicalizedSubmit.GetError(),
+                        "RHI SubmitAndPresent failed after GPU submission, then physicalized "
+                        "frame submit tracking failed: " +
+                            std::string(physicalizedSubmit.GetMessage()) +
+                            "; submit error: " + std::string(submitResult.GetMessage()));
+                }
+            } else {
+                auto completedToken = IssueAlreadyCompletedToken(
+                    *impl.rhiDevice_, "physicalized_rhi_submit_failed");
+                if (completedToken.IsErr()) {
+                    AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
+                    return Result<void>::Err(
+                        completedToken.GetError(),
+                        "RHI SubmitAndPresent failed before physicalized frame ownership could be "
+                        "closed, and no completed abort token was available: " +
+                            std::string(completedToken.GetMessage()) +
+                            "; submit error: " + std::string(submitResult.GetMessage()));
+                }
+                auto physicalizedAbort = physicalizationPath->AbortPhysicalizedFrame(
+                    *renderFrameResource, completedToken.Unwrap(),
+                    PhysicalizedFrameAbortReason::RhiSubmitFailed);
+                if (physicalizedAbort.IsErr()) {
+                    AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
+                    return Result<void>::Err(
+                        physicalizedAbort.GetError(),
+                        "RHI SubmitAndPresent failed, then physicalized frame abort failed: " +
+                            std::string(physicalizedAbort.GetMessage()) +
+                            "; submit error: " + std::string(submitResult.GetMessage()));
+                }
+            }
+        }
         AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
         return Result<void>::Err(submitResult.GetError(),
                                  "RHI SubmitAndPresent failed: " +
                                      std::string(submitResult.GetMessage()));
+    }
+
+    std::optional<Result<void>> physicalizedSubmitResult;
+    if (physicalizedThisFrame && renderFrameResource.has_value()) {
+        auto retirementToken = BuildSubmittedFrameToken(*impl.rhiDevice_, *renderFrameResource);
+        if (retirementToken.IsErr()) {
+            physicalizedSubmitResult = Result<void>::Err(
+                retirementToken.GetError(),
+                "Physicalized frame submitted but retirement token creation failed: " +
+                    std::string(retirementToken.GetMessage()));
+        } else {
+            physicalizedSubmitResult = physicalizationPath->SubmitPhysicalizedFrame(
+                *renderFrameResource, retirementToken.Unwrap());
+        }
     }
 
     if (lifecyclePath != nullptr) {
@@ -238,6 +363,12 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                                      "Render lifecycle RetireFrame failed: " +
                                          std::string(retireResult.GetMessage()));
         }
+    }
+    if (physicalizedSubmitResult.has_value() && physicalizedSubmitResult->IsErr()) {
+        return Result<void>::Err(
+            physicalizedSubmitResult->GetError(),
+            "Physicalized frame submit tracking failed: " +
+                std::string(physicalizedSubmitResult->GetMessage()));
     }
 
     return Result<void>::Ok();

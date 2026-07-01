@@ -1,6 +1,10 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_transient_runtime/frame_graph_physicalize.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <memory>
@@ -164,6 +168,16 @@ void ForwardRenderPipelineInstance::Shutdown() {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return;
     }
+    if (transientPool_.has_value()) {
+        if (ledgerSink_.has_value() && runtime_.rhiDevice != nullptr) {
+            transientPool_->Destroy(*runtime_.rhiDevice, *ledgerSink_, rhi::GpuRetirementToken{});
+        } else if (frameLifecycle_ != nullptr) {
+            (void)transientPool_->UnsubscribeFrom(*frameLifecycle_);
+        }
+        transientPool_.reset();
+        ledgerSink_.reset();
+        frameLifecycle_ = nullptr;
+    }
     if (backend_) {
         backend_->Shutdown(runtime_);
         backend_.reset();
@@ -224,6 +238,150 @@ void ForwardRenderPipelineInstance::ClearViewportRenderSize() noexcept {
     if (frameState_.State() != ForwardPipelineFrameState::ShutDown && backend_) {
         backend_->ClearViewportRenderSize();
     }
+}
+
+auto ForwardRenderPipelineInstance::BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+    -> Result<void> {
+    if (frameLifecycle_ == &lifecycle) {
+        return Result<void>::Ok();
+    }
+    if (frameLifecycle_ != nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline transient pool is already bound to a lifecycle");
+    }
+    if (!transientPool_.has_value()) {
+        transientPool_.emplace();
+    }
+    auto subscribe = transientPool_->SubscribeTo(lifecycle);
+    if (subscribe.IsErr()) {
+        return Result<void>::Err(subscribe.GetError(),
+                                 "ForwardRenderPipeline transient pool lifecycle subscription "
+                                 "failed: " +
+                                     std::string(subscribe.GetMessage()));
+    }
+    frameLifecycle_ = &lifecycle;
+    return Result<void>::Ok();
+}
+
+auto ForwardRenderPipelineInstance::EnsureTransientRuntime(
+    rhi::FrameResourceContext frameResource) -> Result<void> {
+    if (runtime_.gpuRuntime == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ForwardRenderPipeline physicalization requires GpuRuntime");
+    }
+    if (!ledgerSink_.has_value()) {
+        ledgerSink_.emplace(*runtime_.gpuRuntime);
+    }
+    if (!transientPool_.has_value()) {
+        transientPool_.emplace();
+    }
+    if (transientPool_->SlotCount() == 0) {
+        auto init = transientPool_->Initialize(frameResource.framesInFlight, {});
+        if (init.IsErr()) {
+            return Result<void>::Err(init.GetError(),
+                                     "ForwardRenderPipeline transient pool init failed: " +
+                                         std::string(init.GetMessage()));
+        }
+    } else if (transientPool_->SlotCount() != frameResource.framesInFlight) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline frame resource framesInFlight changed after transient pool "
+            "initialization");
+    }
+    return Result<void>::Ok();
+}
+
+auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(
+    frame_graph::FrameGraph& graph,
+    rhi::FrameResourceContext frameResource) -> Result<frame_graph::FrameGraphPhysicalization> {
+    auto planResult = graph.GetCompilePlan();
+    if (planResult.IsErr()) {
+        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+            planResult.GetError(),
+            "ForwardRenderPipeline physicalization requires a compiled frame graph: " +
+                std::string(planResult.GetMessage()));
+    }
+    const auto& compilePlan = planResult.Unwrap().get();
+    frame_graph::FrameGraphTransientBudgetInput budget{
+        .transientBudgetBytes = 0,
+        .enableAliasing = true,
+        .debugNamePrefix = "forward_transient",
+    };
+    auto physicalizationPlan =
+        frame_graph::BuildPhysicalizationPlan(compilePlan, *runtime_.rhiDevice, budget);
+    if (physicalizationPlan.IsErr()) {
+        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+            physicalizationPlan.GetError(),
+            "ForwardRenderPipeline BuildPhysicalizationPlan failed: " +
+                std::string(physicalizationPlan.GetMessage()));
+    }
+    const auto& plan = physicalizationPlan.Unwrap();
+    if (plan.aliasGroups.empty() && plan.allocations.empty()) {
+        return Result<frame_graph::FrameGraphPhysicalization>::Ok({});
+    }
+
+    auto ensure = EnsureTransientRuntime(frameResource);
+    if (ensure.IsErr()) {
+        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+            ensure.GetError(), std::string(ensure.GetMessage()));
+    }
+
+    render_transient_runtime::PhysicalizePolicy policy{
+        .enablePhysicalAliasing = true,
+        .debugNamePrefix = "forward_transient",
+    };
+    auto result = render_transient_runtime::Physicalize(
+        compilePlan, plan, *transientPool_, *runtime_.rhiDevice, *ledgerSink_,
+        render::RenderFrameSlot{.value = frameResource.frameSlot}, policy);
+    if (result.IsErr()) {
+        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+            result.GetError(),
+            "ForwardRenderPipeline Physicalize failed: " + std::string(result.GetMessage()));
+    }
+    return Result<frame_graph::FrameGraphPhysicalization>::Ok(
+        std::move(result.Unwrap().physicalization));
+}
+
+auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(
+    rhi::FrameResourceContext frameResource,
+    rhi::GpuRetirementToken token) -> Result<void> {
+    if (!token.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline SubmitPhysicalizedFrame requires a valid GPU retirement token");
+    }
+    if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
+        return Result<void>::Ok();
+    }
+    if (!ledgerSink_.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline SubmitPhysicalizedFrame requires an initialized ledger sink");
+    }
+    return transientPool_->Submit(render::RenderFrameSlot{.value = frameResource.frameSlot},
+                                  *ledgerSink_, token);
+}
+
+auto ForwardRenderPipelineInstance::AbortPhysicalizedFrame(
+    rhi::FrameResourceContext frameResource,
+    rhi::GpuRetirementToken token) -> Result<void> {
+    if (!token.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline AbortPhysicalizedFrame requires a valid GPU retirement token");
+    }
+    if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
+        return Result<void>::Ok();
+    }
+    if (!ledgerSink_.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ForwardRenderPipeline AbortPhysicalizedFrame requires an initialized ledger sink");
+    }
+    return transientPool_->AbortSlotResources(
+        render::RenderFrameSlot{.value = frameResource.frameSlot}, *runtime_.rhiDevice,
+        *ledgerSink_, token);
 }
 
 auto ForwardRenderPipeline::PipelineId() const noexcept -> render::RenderPipelineId {

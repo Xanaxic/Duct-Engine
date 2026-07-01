@@ -15,7 +15,12 @@
 
 namespace duct::frame_graph {
 class FrameGraph;
+struct FrameGraphPhysicalization;
 } // namespace duct::frame_graph
+
+namespace duct::render {
+class RenderFrameLifecycle;
+} // namespace duct::render
 
 namespace duct::render_runtime {
 
@@ -67,6 +72,15 @@ class RenderRuntimeInstance final {
         -> Result<void>;
     [[nodiscard]] auto SetExternalCameraView(const scene::SceneCameraView& view) -> Result<void>;
     void ClearViewportRenderSize() noexcept;
+
+    [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle) -> Result<void>;
+    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                             rhi::FrameResourceContext frameResource)
+        -> Result<frame_graph::FrameGraphPhysicalization>;
+    [[nodiscard]] auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                               rhi::GpuRetirementToken token) -> Result<void>;
+    [[nodiscard]] auto AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                              rhi::GpuRetirementToken token) -> Result<void>;
 
   private:
     RenderRuntimeInstance(std::unique_ptr<render::RenderPipelineInstance> instance,

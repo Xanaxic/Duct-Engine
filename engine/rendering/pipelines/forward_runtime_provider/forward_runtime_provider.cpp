@@ -110,6 +110,29 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
 
     void ClearViewportRenderSize() noexcept override { controls_->ClearViewportRenderSize(); }
 
+    [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+        -> Result<void> override {
+        return controls_->BindFrameLifecycle(lifecycle);
+    }
+
+    [[nodiscard]] auto
+    PhysicalizeFrameGraph(frame_graph::FrameGraph& graph, rhi::FrameResourceContext frameResource)
+        -> Result<frame_graph::FrameGraphPhysicalization> override {
+        return controls_->PhysicalizeFrameGraph(graph, frameResource);
+    }
+
+    [[nodiscard]] auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                               rhi::GpuRetirementToken token)
+        -> Result<void> override {
+        return controls_->SubmitPhysicalizedFrame(frameResource, token);
+    }
+
+    [[nodiscard]] auto AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                              rhi::GpuRetirementToken token)
+        -> Result<void> override {
+        return controls_->AbortPhysicalizedFrame(frameResource, token);
+    }
+
   private:
     render_pipeline_forward::ForwardRuntimeControls* controls_ = nullptr;
 };

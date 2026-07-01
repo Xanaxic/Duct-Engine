@@ -1,6 +1,7 @@
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
 
 #include <string>
 #include <utility>
@@ -137,6 +138,45 @@ void RenderRuntimeInstance::ClearViewportRenderSize() noexcept {
     if (controls_) {
         controls_->ClearViewportRenderSize();
     }
+}
+
+auto RenderRuntimeInstance::BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+    -> Result<void> {
+    if (!controls_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderRuntimeInstance has no pipeline controls");
+    }
+    return controls_->BindFrameLifecycle(lifecycle);
+}
+
+auto RenderRuntimeInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                                  rhi::FrameResourceContext frameResource)
+    -> Result<frame_graph::FrameGraphPhysicalization> {
+    if (!controls_) {
+        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+            ErrorCode::InvalidData, "RenderRuntimeInstance has no pipeline controls");
+    }
+    return controls_->PhysicalizeFrameGraph(graph, frameResource);
+}
+
+auto RenderRuntimeInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                                    rhi::GpuRetirementToken token)
+    -> Result<void> {
+    if (!controls_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderRuntimeInstance has no pipeline controls");
+    }
+    return controls_->SubmitPhysicalizedFrame(frameResource, token);
+}
+
+auto RenderRuntimeInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+                                                   rhi::GpuRetirementToken token)
+    -> Result<void> {
+    if (!controls_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderRuntimeInstance has no pipeline controls");
+    }
+    return controls_->AbortPhysicalizedFrame(frameResource, token);
 }
 
 } // namespace duct::render_runtime
