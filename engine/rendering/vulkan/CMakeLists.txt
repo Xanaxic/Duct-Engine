@@ -4,6 +4,8 @@ add_library(duct_rhi_vulkan STATIC
     vk_buffer.cpp
     vk_command_list.h
     vk_command_list.cpp
+    vk_copy_service.h
+    vk_copy_service.cpp
     vk_device.h
     vk_device.cpp
     vk_debug.h
@@ -77,6 +79,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_buffer.cpp
     vk_command_list.h
     vk_command_list.cpp
+    vk_copy_service.h
+    vk_copy_service.cpp
     vk_device.h
     vk_device.cpp
     vk_debug.h

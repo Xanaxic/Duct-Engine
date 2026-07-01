@@ -6,6 +6,14 @@ duct_add_gtest(duct_test_vulkan_command_list
     LABELS "unit;vulkan"
 )
 
+duct_add_gtest(duct_test_vulkan_copy_service
+    SOURCES test_vulkan_copy_service.cpp
+    LIBS
+        duct_core
+        duct_rhi_vulkan
+    LABELS "unit;vulkan"
+)
+
 duct_add_gtest(duct_test_vulkan_physical_device
     SOURCES test_vulkan_physical_device.cpp
     LIBS
