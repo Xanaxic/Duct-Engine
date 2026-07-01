@@ -239,8 +239,12 @@ auto RenderFrameLifecycle::RetireFrame(RenderFrameSerial completedSerial) -> Res
 
 auto RenderFrameLifecycle::MarkGpuFenceRetired(RenderFrameSerial completedSerial) -> Result<void> {
     bool found = false;
+    RenderFrameSlot retiredSlot{};
+    RenderFrameSerial retiredSerial{};
     for (std::size_t i = 0; i < slotSerials_.size(); ++i) {
         if (slotInUse_[i] && slotSerials_[i].value == completedSerial.value) {
+            retiredSlot = RenderFrameSlot{static_cast<std::uint32_t>(i)};
+            retiredSerial = slotSerials_[i];
             slotInUse_[i] = false;
             slotSerials_[i] = RenderFrameSerial{};
             if (inFlightCount_ > 0) {
@@ -255,7 +259,45 @@ auto RenderFrameLifecycle::MarkGpuFenceRetired(RenderFrameSerial completedSerial
                                  "RenderFrameLifecycle: no in-flight frame for retired serial " +
                                      std::to_string(completedSerial.value));
     }
+    // Dispatch after lifecycle state is fully updated so subscribers observe the retired slot.
+    // Subscribers must not call back into the lifecycle from within OnFrameSlotRetired.
+    for (auto* subscriber : retirementSubscribers_) {
+        subscriber->OnFrameSlotRetired(retiredSlot, retiredSerial);
+    }
     return Result<void>::Ok();
+}
+
+auto RenderFrameLifecycle::RegisterRetirementSubscriber(IFrameRetirementSubscriber* subscriber)
+    -> Result<void> {
+    if (subscriber == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderFrameLifecycle: retirement subscriber must not be null");
+    }
+    for (auto* existing : retirementSubscribers_) {
+        if (existing == subscriber) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "RenderFrameLifecycle: retirement subscriber already registered");
+        }
+    }
+    retirementSubscribers_.push_back(subscriber);
+    return Result<void>::Ok();
+}
+
+auto RenderFrameLifecycle::UnregisterRetirementSubscriber(IFrameRetirementSubscriber* subscriber)
+    -> Result<void> {
+    if (subscriber == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderFrameLifecycle: retirement subscriber must not be null");
+    }
+    for (auto it = retirementSubscribers_.begin(); it != retirementSubscribers_.end(); ++it) {
+        if (*it == subscriber) {
+            retirementSubscribers_.erase(it);
+            return Result<void>::Ok();
+        }
+    }
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "RenderFrameLifecycle: retirement subscriber was not registered");
 }
 
 auto RenderFrameLifecycle::NotifyDeviceLost(std::string message) -> Result<void> {

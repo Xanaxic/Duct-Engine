@@ -388,8 +388,9 @@ void RebuildResourceIndex(FrameGraphCompilePlan& plan) {
            resource.kind == FrameGraphResourceKind::ScratchBuffer;
 }
 
-void NoteReader(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_t passIndex) {
-    if (auto* resource = FindResourceRecord(plan, handle)) {
+void NoteReader(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
+                std::uint32_t passIndex) {
+    if (auto* resource = FindResourceRecord(plan, use.resource)) {
         resource->lastReaderPassIndex = passIndex;
         if (resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
             resource->lifetimeInterval.firstUsePassIndex = passIndex;
@@ -398,11 +399,23 @@ void NoteReader(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_
     }
 }
 
-void NoteWriter(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_t passIndex) {
-    if (auto* resource = FindResourceRecord(plan, handle)) {
+void NoteWriter(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
+                std::uint32_t passIndex) {
+    if (auto* resource = FindResourceRecord(plan, use.resource)) {
         if (resource->firstWriterPassIndex == kInvalidPassIndex) {
             resource->firstWriterPassIndex = passIndex;
         }
+        if (resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
+            resource->lifetimeInterval.firstUsePassIndex = passIndex;
+        }
+        resource->lifetimeInterval.lastUsePassIndex = passIndex;
+    }
+}
+
+void NoteScratchReader(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
+                       std::uint32_t passIndex) {
+    if (auto* resource = FindResourceRecord(plan, use.scratch)) {
+        resource->lastReaderPassIndex = passIndex;
         if (resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
             resource->lifetimeInterval.firstUsePassIndex = passIndex;
         }
@@ -438,18 +451,18 @@ void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
     case FrameGraphUseKind::Read:
     case FrameGraphUseKind::DepthReadAttachment:
     case FrameGraphUseKind::AccelerationStructureRead:
-        NoteReader(plan, use.resource, passIndex);
+        NoteReader(plan, use, passIndex);
         break;
     case FrameGraphUseKind::Write:
     case FrameGraphUseKind::ColorAttachment:
     case FrameGraphUseKind::DepthAttachment:
     case FrameGraphUseKind::AccelerationStructureBuild:
     case FrameGraphUseKind::AccelerationStructureUpdate:
-        NoteWriter(plan, use.resource, passIndex);
+        NoteWriter(plan, use, passIndex);
         break;
     }
     if (use.scratch != kInvalidResourceHandle) {
-        NoteReader(plan, use.scratch, passIndex);
+        NoteScratchReader(plan, use, passIndex);
     }
 }
 
@@ -1139,6 +1152,12 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             .name = name,
             .width = resource.desc.width,
             .height = resource.desc.height,
+            .depth = resource.desc.depth,
+            .mipLevels = resource.desc.mipLevels,
+            .arrayLayers = resource.desc.arrayLayers,
+            .dimension = resource.desc.dimension,
+            .textureUsage = resource.desc.usage,
+            .samples = resource.desc.samples,
             .format = resource.desc.format,
             .texture = resource.texture,
             .buffer = resource.buffer,
@@ -1270,7 +1289,11 @@ auto GetDepthAttachments(const FrameGraphPassRecord& pass) -> std::vector<FrameG
 
 auto FindFirstUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
     -> const FrameGraphResourceUse* {
-    for (const auto& pass : plan.passes) {
+    for (const auto passIndex : plan.execution.passes) {
+        if (passIndex >= plan.passes.size()) {
+            continue;
+        }
+        const auto& pass = plan.passes[passIndex];
         for (const auto& use : pass.uses) {
             if (use.resource == resource) {
                 return &use;
@@ -1283,7 +1306,11 @@ auto FindFirstUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
 auto FindLastUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
     -> const FrameGraphResourceUse* {
     const FrameGraphResourceUse* lastUse = nullptr;
-    for (const auto& pass : plan.passes) {
+    for (const auto passIndex : plan.execution.passes) {
+        if (passIndex >= plan.passes.size()) {
+            continue;
+        }
+        const auto& pass = plan.passes[passIndex];
         for (const auto& use : pass.uses) {
             if (use.resource == resource) {
                 lastUse = &use;

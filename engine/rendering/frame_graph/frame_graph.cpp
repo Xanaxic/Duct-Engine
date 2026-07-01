@@ -48,6 +48,26 @@ namespace {
             ErrorCode::InvalidData,
             "FrameGraphBuilder::CreateTexture: transient texture must use Transient lifetime");
     }
+    if (desc.depth == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::CreateTexture: depth must be non-zero");
+    }
+    if (desc.mipLevels == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::CreateTexture: mipLevels must be non-zero");
+    }
+    if (desc.arrayLayers == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::CreateTexture: arrayLayers must be non-zero");
+    }
+    if (desc.samples == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::CreateTexture: samples must be non-zero");
+    }
+    if (desc.usage == rhi::TextureUsage::None) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::CreateTexture: usage must not be None");
+    }
     return Result<void>::Ok();
 }
 
@@ -1001,6 +1021,48 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
         const auto& declaration = declarations[pass.declarationIndex];
         ExecuteContext ctx{device, commandList, plan, pass, physicalization};
         DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", pass.name.c_str());
+
+        // Emit aliasing barriers for any reused backing range whose after-resource first
+        // becomes live in this pass. The physicalize step produced these; Execute is the
+        // correctness path (the alias hazard record in the plan is diagnostic-only).
+        if (!physicalization.aliasBarriers.empty()) {
+            std::vector<rhi::ResourceBarrierDesc> aliasBarriers;
+            for (const auto& alias : physicalization.aliasBarriers) {
+                if (alias.afterPassIndex != pass.passIndex) {
+                    continue;
+                }
+                rhi::ResourceBarrierDesc desc{
+                    .kind = rhi::ResourceBarrierKind::Aliasing,
+                    .aliasing =
+                        rhi::ResourceAliasingBarrierDesc{
+                            .backingBlock = alias.backingBlock,
+                            .offset = alias.offset,
+                            .size = alias.size,
+                            .before = alias.before,
+                            .after = alias.after,
+                            .debugName = alias.reason.c_str(),
+                        },
+                    .debugName = alias.reason.c_str(),
+                };
+                auto validation = rhi::ValidateResourceBarrierDesc(desc);
+                if (validation.IsErr()) {
+                    return failWithDebugDump(
+                        validation.GetError(),
+                        "FrameGraph::Execute: aliasing barrier validation failed: " +
+                            std::string(validation.GetMessage()));
+                }
+                aliasBarriers.push_back(desc);
+            }
+            if (!aliasBarriers.empty()) {
+                auto aliasTransition = commandList.TransitionResources(aliasBarriers);
+                if (aliasTransition.IsErr()) {
+                    return failWithDebugDump(
+                        aliasTransition.GetError(),
+                        "FrameGraph::Execute: aliasing barrier batch failed: " +
+                            std::string(aliasTransition.GetMessage()));
+                }
+            }
+        }
 
         auto barriers = ExecuteBarriersBeforePass(plan, commandList, pass.passIndex);
         if (barriers.IsErr()) {

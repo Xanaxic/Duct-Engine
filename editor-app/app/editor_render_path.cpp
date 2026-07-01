@@ -378,7 +378,7 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
 
     auto pipelineProvider = render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
     render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
-    auto providerRegistration = pipelineRegistry.Register(*pipelineProvider);
+    auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
     if (providerRegistration.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
             providerRegistration.GetError(), "EditorRenderPath forward provider registration: " +

@@ -93,6 +93,7 @@ auto MakeTextureDesc() -> duct::frame_graph::FrameGraphTextureDesc {
     return duct::frame_graph::FrameGraphTextureDesc{
         .width = 1280,
         .height = 720,
+        .usage = duct::rhi::TextureUsage::ColorAttachment,
         .format = duct::rhi::Format::B8G8R8A8_SRGB,
         .debugName = "test_texture",
     };

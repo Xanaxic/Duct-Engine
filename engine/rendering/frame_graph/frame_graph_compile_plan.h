@@ -2,7 +2,6 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
-#include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
@@ -117,6 +116,16 @@ struct FrameGraphValidationError {
 struct FrameGraphTextureDesc {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    // Full RHI texture dimension fields. These flow into the physicalize step's
+    // rhi::TextureDesc (RhiPlacedTextureDesc.texture) and into the TransientResourcePool reuse
+    // key. They must be present at the FrameGraph layer so placed-resource allocation and
+    // cross-frame reuse see the real RHI contract, not a width/height/format subset.
+    std::uint32_t depth = 1;
+    std::uint32_t mipLevels = 1;
+    std::uint32_t arrayLayers = 1;
+    rhi::TextureDimension dimension = rhi::TextureDimension::Texture2D;
+    rhi::TextureUsage usage = rhi::TextureUsage::None;
+    std::uint32_t samples = 1;
     rhi::Format format = rhi::Format::Undefined;
     rhi::ResourceState initialState = rhi::ResourceState::Undefined;
     const char* debugName = nullptr;
@@ -256,6 +265,15 @@ struct FrameGraphResourceRecord {
     std::string name;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    // Full RHI texture dimension fields, mirrored from FrameGraphTextureDesc. Physicalize and the
+    // transient pool read them to construct the real rhi::TextureDesc and to compute a stable
+    // cross-frame reuse signature.
+    std::uint32_t depth = 1;
+    std::uint32_t mipLevels = 1;
+    std::uint32_t arrayLayers = 1;
+    rhi::TextureDimension dimension = rhi::TextureDimension::Texture2D;
+    rhi::TextureUsage textureUsage = rhi::TextureUsage::None;
+    std::uint32_t samples = 1;
     rhi::Format format = rhi::Format::Undefined;
     rhi::TextureHandle texture{};
     rhi::BufferHandle buffer{};
@@ -408,6 +426,8 @@ struct FrameGraphCompilePlan {
     -> std::vector<FrameGraphResourceUse>;
 [[nodiscard]] auto GetDepthAttachments(const FrameGraphPassRecord& pass)
     -> std::vector<FrameGraphResourceUse>;
+// Query resource uses in the live execution plan. Culled passes are intentionally ignored so
+// post-cull lifetime and physicalization decisions cannot be extended by dead work.
 [[nodiscard]] auto FindFirstUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
     -> const FrameGraphResourceUse*;
 [[nodiscard]] auto FindLastUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)

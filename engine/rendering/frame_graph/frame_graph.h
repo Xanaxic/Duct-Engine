@@ -18,6 +18,10 @@ class RHICommandList;
 
 namespace duct::frame_graph {
 
+// Forward declaration: ExecuteContext references FrameGraphPhysicalization before its definition
+// below. The struct is defined in this same header.
+struct FrameGraphPhysicalization;
+
 // Execution context passed to each pass callback.
 struct ExecuteContext {
     rhi::RHIDevice& device;
@@ -48,6 +52,22 @@ struct FrameGraphAliasHazard {
     std::string reason;
 };
 
+// A ready-to-emit aliasing barrier produced by the physicalize step. The physicalize step
+// resolves the backing block range and before/after RHI handles; Execute emits one
+// ResourceBarrierDesc{kind=Aliasing} per entry whose afterPassIndex matches the pass about to
+// run. beforeRef may be invalid (kind=None) when the slot is fresh (no prior content to alias
+// over). afterRef must always identify exactly one placed Texture or Buffer handle.
+struct FrameGraphAliasBarrier {
+    std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
+    rhi::RhiBackingBlockHandle backingBlock{};
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0;
+    rhi::RhiAliasedResourceRef before;
+    rhi::RhiAliasedResourceRef after;
+    std::uint32_t afterPassIndex = kInvalidPassIndex;
+    std::string reason;
+};
+
 // Result of Physicalize. Maps FrameGraph resource handles to real RHI Texture/Buffer handles.
 // Default-constructed (empty) state is valid: imported/history resources resolve from the compile
 // plan's embedded handles, and transient resources without a physical handle fail with an
@@ -56,9 +76,13 @@ struct FrameGraphPhysicalization {
     std::unordered_map<ResourceHandle, rhi::TextureHandle> textureHandles;
     std::unordered_map<ResourceHandle, rhi::BufferHandle> bufferHandles;
     std::vector<FrameGraphAliasHazard> aliasHazards;
+    // Ready-to-emit aliasing barriers. The physicalize step fills these when physical aliasing
+    // is enabled; Execute emits them before first use of the after-resource.
+    std::vector<FrameGraphAliasBarrier> aliasBarriers;
 
     [[nodiscard]] auto IsEmpty() const noexcept -> bool {
-        return textureHandles.empty() && bufferHandles.empty() && aliasHazards.empty();
+        return textureHandles.empty() && bufferHandles.empty() && aliasHazards.empty() &&
+               aliasBarriers.empty();
     }
 };
 

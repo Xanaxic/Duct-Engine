@@ -223,6 +223,31 @@ RULES: List[Rule] = [
         ],
         "engine/rendering/render_runtime must not include application, editor-app, Vulkan, or D3D12 headers",
     ),
+    # render_transient_runtime owns the persistent TransientResourcePool, the physicalize step and
+    # the GpuRuntime ledger sink. It is the only new library allowed to link duct_gpu_runtime for
+    # transient aliasing. It must stay backend-neutral (no Vulkan/D3D12 internals), and must not
+    # reach into product adapters, scene, ECS, or asset cook paths.
+    (
+        "engine/rendering/render_transient_runtime/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/rendering/d3d12/',
+            r'"engine/application/',
+            r'"editor-app/',
+            r'"engine/scene/',
+            r'"engine/ecs/",
+            r'"engine/resource/',
+            r'"engine/serialization/',
+            r'"engine/rendering/render_assets/',
+            r'"engine/rendering/render_residency/',
+            r'"engine/rendering/scene_renderer/',
+            r'"engine/rendering/postprocess/',
+            r'"engine/rendering/gpu_upload/',
+        ],
+        "engine/rendering/render_transient_runtime must stay backend-neutral and must not include application, editor-app, scene, ECS, resource, serialization, render_assets, render_residency, scene_renderer, postprocess, gpu_upload, Vulkan, or D3D12 headers",
+    ),
     # gpu_runtime is the final L2 GPU lifecycle owner above RHI. It may use RHI and core only.
     (
         "engine/rendering/gpu_runtime/**",

@@ -20,19 +20,17 @@ namespace {
            kind == FrameGraphResourceKind::ScratchBuffer;
 }
 
-[[nodiscard]] auto RhiKindFor(FrameGraphResourceKind kind) noexcept -> rhi::RhiPlacedResourceKind {
-    if (kind == FrameGraphResourceKind::TransientTexture) {
-        return rhi::RhiPlacedResourceKind::Texture;
-    }
-    return rhi::RhiPlacedResourceKind::Buffer;
-}
-
 [[nodiscard]] auto MakeRhiTextureDesc(const FrameGraphResourceRecord& resource) -> rhi::TextureDesc {
     rhi::TextureDesc desc{};
     desc.width = resource.width;
     desc.height = resource.height;
+    desc.depth = resource.depth;
+    desc.mipLevels = resource.mipLevels;
+    desc.arrayLayers = resource.arrayLayers;
     desc.format = resource.format;
-    desc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::ColorAttachment;
+    desc.dimension = resource.dimension;
+    desc.usage = resource.textureUsage;
+    desc.samples = resource.samples;
     desc.debugName = resource.name.c_str();
     return desc;
 }
@@ -71,13 +69,6 @@ namespace {
     }
     switch (firstUse->kind) {
     case FrameGraphUseKind::ColorAttachment:
-        if (firstUse->loadOp == rhi::LoadOp::Clear) {
-            return FrameGraphTransientInitializationPolicy::Clear;
-        }
-        if (firstUse->loadOp == rhi::LoadOp::DontCare) {
-            return FrameGraphTransientInitializationPolicy::Discard;
-        }
-        return FrameGraphTransientInitializationPolicy::Uninitialized;
     case FrameGraphUseKind::DepthAttachment:
         if (firstUse->loadOp == rhi::LoadOp::Clear) {
             return FrameGraphTransientInitializationPolicy::Clear;
@@ -222,6 +213,7 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
                 .mergedBackingAlignment = candidate.requirements.backingBlockAlignment,
                 .mergedCompatibilityKey = candidate.requirements.memoryCompatibilityMask,
                 .budgetClass = rhi::GpuMemoryBudgetClass::Transient,
+                .rejectionReason = {},
             };
             result.aliasGroups.push_back(newGroup);
             groupMembers.push_back({candidate});

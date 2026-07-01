@@ -18,6 +18,18 @@ class IFrameRetirementWaiter {
         -> Result<void> = 0;
 };
 
+// Push notification seam: the lifecycle (timing authority) emits this whenever
+// RenderFrameLifecycle::MarkGpuFenceRetired transitions a slot from in-flight to retired.
+// Subscribers (e.g. TransientResourcePool) use it to mark pool slots reusable without inventing
+// a second retirement tracker. The lifecycle remains the sole owner of slot/serial state;
+// subscribers must not mutate lifecycle state from within the callback. Notifications are
+// delivered on the same thread that called MarkGpuFenceRetired.
+class IFrameRetirementSubscriber {
+  public:
+    virtual ~IFrameRetirementSubscriber() = default;
+    virtual void OnFrameSlotRetired(RenderFrameSlot slot, RenderFrameSerial serial) = 0;
+};
+
 class FrameToken {
   public:
     FrameToken() = default;
@@ -78,6 +90,16 @@ class RenderFrameLifecycle {
     [[nodiscard]] auto ValidateOwner(OwnerThreadToken token) const -> Result<void>;
     [[nodiscard]] auto ValidateToken(const FrameToken& token) const -> Result<void>;
 
+    // Subscribe to push notifications when a slot retires (see IFrameRetirementSubscriber).
+    // Multiple subscribers may be registered; registration order is preserved on dispatch.
+    // A nullptr subscriber is rejected. Duplicate registration of the same pointer is rejected.
+    // Subscribers must remain valid until unregistered; unregistering a never-registered pointer
+    // is rejected. All dispatch happens on the thread that calls MarkGpuFenceRetired.
+    [[nodiscard]] auto RegisterRetirementSubscriber(IFrameRetirementSubscriber* subscriber)
+        -> Result<void>;
+    [[nodiscard]] auto UnregisterRetirementSubscriber(IFrameRetirementSubscriber* subscriber)
+        -> Result<void>;
+
     [[nodiscard]] auto State() const noexcept -> RenderFrameLifecycleState { return state_; }
     [[nodiscard]] auto Diagnostics() const noexcept -> const RenderDiagnostics& {
         return diagnostics_;
@@ -106,6 +128,7 @@ class RenderFrameLifecycle {
     std::uint32_t inFlightCount_ = 0;
     std::vector<RenderFrameSerial> slotSerials_;
     std::vector<bool> slotInUse_;
+    std::vector<IFrameRetirementSubscriber*> retirementSubscribers_;
     RenderDiagnostics diagnostics_;
 };
 

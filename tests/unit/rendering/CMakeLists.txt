@@ -166,6 +166,18 @@ duct_add_gtest(duct_test_frame_graph
     LABELS unit
 )
 
+duct_add_gtest(duct_test_frame_graph_physicalize
+    SOURCES test_frame_graph_physicalize.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_frame_graph
+        duct_render_core
+        duct_render_transient_runtime
+        duct_test_shared
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_render_core
     SOURCES render_core/test_render_core.cpp
     LIBS
