@@ -7,10 +7,10 @@
 #include "vk_descriptor_pool_manager.h"
 #include "vk_frame.h"
 #include "vk_frame_executor.h"
-#include "vk_gpu_allocator.h"
 #include "vk_instance.h"
 #include "vk_physical_device.h"
 #include "vk_pipeline.h"
+#include "vk_resource_manager.h"
 #include "vk_sampler.h"
 #include "vk_shader.h"
 #include "vk_swapchain.h"
@@ -121,37 +121,6 @@ namespace {
 [[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
     -> std::uint32_t {
     return std::max(1u, baseExtent >> mipLevel);
-}
-
-[[nodiscard]] auto ApproxTextureBytes(const TextureDesc& desc) noexcept -> std::uint64_t {
-    std::uint64_t bytesPerTexel = 0;
-    switch (desc.format) {
-    case Format::B8G8R8A8_UNorm:
-    case Format::R8G8B8A8_UNorm:
-    case Format::B8G8R8A8_SRGB:
-    case Format::R8G8B8A8_SRGB:
-    case Format::R16G16_SFloat:
-    case Format::D32_SFloat:
-        bytesPerTexel = 4;
-        break;
-    case Format::D16_UNorm:
-        bytesPerTexel = 2;
-        break;
-    case Format::R16G16B16A16_SFloat:
-        bytesPerTexel = 8;
-        break;
-    case Format::Undefined:
-        return 0;
-    }
-
-    std::uint64_t total = 0;
-    for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
-        total += static_cast<std::uint64_t>(MipExtent(desc.width, mip)) *
-                 static_cast<std::uint64_t>(MipExtent(desc.height, mip)) *
-                 static_cast<std::uint64_t>(desc.depth) *
-                 static_cast<std::uint64_t>(desc.arrayLayers) * bytesPerTexel;
-    }
-    return total * static_cast<std::uint64_t>(desc.samples);
 }
 
 [[nodiscard]] auto ToVkWriteDescriptorType(BindingType type) noexcept -> VkDescriptorType {
@@ -277,7 +246,6 @@ struct VulkanDevice::Impl {
         }
 
         frameExecutor_.Shutdown();
-        FlushAllRetiredObjects();
 
         // 1. Destroy pipelines BEFORE pipeline layouts
         for (auto& entry : pipelines_) {
@@ -312,58 +280,23 @@ struct VulkanDevice::Impl {
         shaders_.clear();
         freeShaderIndices_.clear();
 
-        // 6. Destroy buffers
-        for (std::uint32_t index = 0; index < buffers_.size(); ++index) {
-            DestroyBufferNow(index);
-        }
-        buffers_.clear();
-        freeBufferIndices_.clear();
+        // 6. Destroy buffers, textures, backing blocks, samplers, and allocator state.
+        resourceManager_.Shutdown();
 
-        // 7. Destroy textures
-        for (std::uint32_t index = 0; index < textures_.size(); ++index) {
-            DestroyTextureNow(index);
-        }
-        textures_.clear();
-        freeTextureIndices_.clear();
-        for (auto& entry : backingBlocks_) {
-            if (entry.inUse) {
-                gpuAllocator_.Release(entry.allocation);
-                entry.inUse = false;
-                entry.livePlacedResourceCount = 0;
-            }
-        }
-        backingBlocks_.clear();
-        freeBackingBlockIndices_.clear();
-        auto allocatorReset = gpuAllocator_.Reset();
-        if (allocatorReset.IsErr()) {
-            DUCT_LOG_ERROR(log::Category{"Vulkan"},
-                           "GPU allocator reset failed during shutdown: %.*s",
-                           static_cast<int>(allocatorReset.GetMessage().size()),
-                           allocatorReset.GetMessage().data());
-        }
-
-        // 8. Destroy samplers
-        for (std::uint32_t index = 0; index < samplers_.size(); ++index) {
-            DestroySamplerNow(index);
-        }
-        samplers_.clear();
-        freeSamplerIndices_.clear();
-        retirementBuckets_.clear();
-
-        // 9. Destroy transient resources (pool + fence for CopyBuffer)
+        // 7. Destroy transient resources (pool + fence for CopyBuffer)
         DestroyTransientResources();
 
-        // 10. Destroy swapchain
+        // 8. Destroy swapchain
         rhiSwapchain_.reset();
         swapchain_.reset();
 
-        // 11. Destroy device
+        // 9. Destroy device
         if (device_ != VK_NULL_HANDLE) {
             vkDestroyDevice(device_, nullptr);
             device_ = VK_NULL_HANDLE;
         }
 
-        // 12. Destroy surface
+        // 10. Destroy surface
         if (surface_ != VK_NULL_HANDLE && instance_.Get() != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(instance_.Get(), surface_, nullptr);
             surface_ = VK_NULL_HANDLE;
@@ -388,18 +321,7 @@ struct VulkanDevice::Impl {
     std::unique_ptr<VulkanSwapchain> swapchain_;
     std::unique_ptr<VulkanRHISwapchain> rhiSwapchain_;
     VulkanFrameExecutor frameExecutor_;
-
-    // Buffer registry — maps Handle index → VulkanBuffer + generation
-    struct BufferEntry {
-        VulkanBuffer buffer;
-        std::uint32_t generation = 0;
-        BufferDesc desc;
-        RhiBackingBlockHandle backingBlock{};
-        bool inUse = false;
-        bool retiring = false;
-    };
-    std::vector<BufferEntry> buffers_;
-    std::vector<std::uint32_t> freeBufferIndices_;
+    VulkanResourceManager resourceManager_;
 
     // Shader registry
     struct ShaderEntry {
@@ -426,41 +348,6 @@ struct VulkanDevice::Impl {
     std::vector<PipelineEntry> pipelines_;
     std::vector<std::uint32_t> freePipelineIndices_;
 
-    // Texture registry
-    struct TextureEntry {
-        VulkanTexture texture;
-        std::uint32_t generation = 0;
-        TextureDesc desc;
-        std::string debugName;
-        RhiBackingBlockHandle backingBlock{};
-        VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
-        bool inUse = false;
-        bool retiring = false;
-    };
-    std::vector<TextureEntry> textures_;
-    std::vector<std::uint32_t> freeTextureIndices_;
-
-    struct BackingBlockEntry {
-        VulkanGpuAllocation allocation;
-        RhiBackingBlockDesc desc;
-        std::string debugName;
-        std::uint32_t generation = 0;
-        std::uint32_t livePlacedResourceCount = 0;
-        bool inUse = false;
-    };
-    std::vector<BackingBlockEntry> backingBlocks_;
-    std::vector<std::uint32_t> freeBackingBlockIndices_;
-
-    // Sampler registry
-    struct SamplerEntry {
-        VulkanSampler sampler;
-        std::uint32_t generation = 0;
-        bool inUse = false;
-        bool retiring = false;
-    };
-    std::vector<SamplerEntry> samplers_;
-    std::vector<std::uint32_t> freeSamplerIndices_;
-
     // Bind group layout registry
     struct DescriptorLayoutEntry {
         VulkanDescriptorLayout layout;
@@ -484,10 +371,6 @@ struct VulkanDevice::Impl {
 
     // Growable descriptor pools owned by the Vulkan backend.
     VulkanDescriptorPoolManager descriptorPoolManager_;
-
-    // Backend-private GPU allocation boundary. Buffer/texture wrappers own Vulkan resource
-    // objects, while allocation policy and stats are centralized here.
-    VulkanGpuAllocator gpuAllocator_;
 
     void RecordDeviceLost(std::string message) {
         if (deviceLostObservers_.HasDeviceLost()) {
@@ -517,19 +400,6 @@ struct VulkanDevice::Impl {
         }
         return message;
     }
-
-    enum class RetiredObjectKind : std::uint8_t {
-        Buffer,
-        Texture,
-        Sampler,
-    };
-
-    struct RetiredObject {
-        RetiredObjectKind kind = RetiredObjectKind::Buffer;
-        std::uint32_t index = 0;
-    };
-
-    std::vector<std::vector<RetiredObject>> retirementBuckets_;
 
     // Persistent transient resources for immediate copy operations (v0).
     VkCommandPool transientCommandPool_ = VK_NULL_HANDLE;
@@ -572,128 +442,6 @@ struct VulkanDevice::Impl {
         if (transientCommandPool_ != VK_NULL_HANDLE) {
             vkDestroyCommandPool(device_, transientCommandPool_, nullptr);
             transientCommandPool_ = VK_NULL_HANDLE;
-        }
-    }
-
-    [[nodiscard]] auto CanDestroyImmediately() const noexcept -> bool {
-        return frameExecutor_.CanDestroyImmediately();
-    }
-
-    [[nodiscard]] auto GetRetirementSlot() const noexcept -> std::uint32_t {
-        return frameExecutor_.GetRetirementSlot(
-            static_cast<std::uint32_t>(retirementBuckets_.size()));
-    }
-
-    auto DestroyBufferNow(std::uint32_t index) -> void {
-        if (index >= buffers_.size()) {
-            return;
-        }
-
-        auto& entry = buffers_[index];
-        if (!entry.inUse && !entry.buffer.IsValid()) {
-            return;
-        }
-
-        entry.buffer = VulkanBuffer{};
-        entry.desc = BufferDesc{};
-        if (entry.backingBlock.IsValid() && entry.backingBlock.index < backingBlocks_.size()) {
-            auto& backing = backingBlocks_[entry.backingBlock.index];
-            if (backing.livePlacedResourceCount > 0) {
-                --backing.livePlacedResourceCount;
-            }
-        }
-        entry.backingBlock = RhiBackingBlockHandle{};
-        entry.inUse = false;
-        entry.retiring = false;
-        freeBufferIndices_.push_back(index);
-    }
-
-    auto DestroyTextureNow(std::uint32_t index) -> void {
-        if (index >= textures_.size()) {
-            return;
-        }
-
-        auto& entry = textures_[index];
-        if (!entry.inUse && !entry.texture.IsValid()) {
-            return;
-        }
-
-        entry.texture = VulkanTexture{};
-        entry.desc = TextureDesc{};
-        entry.debugName.clear();
-        if (entry.backingBlock.IsValid() && entry.backingBlock.index < backingBlocks_.size()) {
-            auto& backing = backingBlocks_[entry.backingBlock.index];
-            if (backing.livePlacedResourceCount > 0) {
-                --backing.livePlacedResourceCount;
-            }
-        }
-        entry.backingBlock = RhiBackingBlockHandle{};
-        entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-        entry.inUse = false;
-        entry.retiring = false;
-        freeTextureIndices_.push_back(index);
-    }
-
-    auto DestroySamplerNow(std::uint32_t index) -> void {
-        if (index >= samplers_.size()) {
-            return;
-        }
-
-        auto& entry = samplers_[index];
-        if (!entry.inUse && !entry.sampler.IsValid()) {
-            return;
-        }
-
-        entry.sampler = VulkanSampler{};
-        entry.inUse = false;
-        entry.retiring = false;
-        freeSamplerIndices_.push_back(index);
-    }
-
-    auto QueueRetiredObject(RetiredObjectKind kind, std::uint32_t index) -> void {
-        if (retirementBuckets_.empty()) {
-            switch (kind) {
-            case RetiredObjectKind::Buffer:
-                DestroyBufferNow(index);
-                return;
-            case RetiredObjectKind::Texture:
-                DestroyTextureNow(index);
-                return;
-            case RetiredObjectKind::Sampler:
-                DestroySamplerNow(index);
-                return;
-            }
-        }
-
-        retirementBuckets_[GetRetirementSlot()].push_back({kind, index});
-    }
-
-    auto FlushRetirementBucket(std::uint32_t slot) -> void {
-        if (slot >= retirementBuckets_.size() || retirementBuckets_[slot].empty()) {
-            return;
-        }
-
-        std::vector<RetiredObject> retired = std::move(retirementBuckets_[slot]);
-        retirementBuckets_[slot].clear();
-
-        for (const auto& object : retired) {
-            switch (object.kind) {
-            case RetiredObjectKind::Buffer:
-                DestroyBufferNow(object.index);
-                break;
-            case RetiredObjectKind::Texture:
-                DestroyTextureNow(object.index);
-                break;
-            case RetiredObjectKind::Sampler:
-                DestroySamplerNow(object.index);
-                break;
-            }
-        }
-    }
-
-    auto FlushAllRetiredObjects() -> void {
-        for (std::uint32_t slot = 0; slot < retirementBuckets_.size(); ++slot) {
-            FlushRetirementBucket(slot);
         }
     }
 };
@@ -911,20 +659,40 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
             ErrorCode::PipelineCreationFailed, BuildVkErrorMessage("vkCreateDevice", deviceResult));
     }
     impl->device_ = logicalDevice;
-    auto allocatorInit = impl->gpuAllocator_.Init(VulkanGpuAllocatorInitInfo{
-        .instance = impl->instance_.Get(),
-        .physicalDevice = impl->physicalDevice_,
+    auto* implRaw = impl.get();
+    auto resourceManagerInit = impl->resourceManager_.Init(VulkanResourceManagerInitInfo{
         .device = impl->device_,
-        .vulkanApiVersion = VK_API_VERSION_1_3,
-        .enableMemoryBudget = supportsMemoryBudget,
-        .enableBufferDeviceAddress = supportsBufferDeviceAddress,
+        .physicalDevice = impl->physicalDevice_,
+        .allocatorInfo =
+            VulkanGpuAllocatorInitInfo{
+                .instance = impl->instance_.Get(),
+                .physicalDevice = impl->physicalDevice_,
+                .device = impl->device_,
+                .vulkanApiVersion = VK_API_VERSION_1_3,
+                .enableMemoryBudget = supportsMemoryBudget,
+                .enableBufferDeviceAddress = supportsBufferDeviceAddress,
+            },
+        .callbacks = VulkanResourceManagerCallbacks{
+            .isDeviceLost = [implRaw]() -> bool {
+                return implRaw->deviceLostObservers_.HasDeviceLost();
+            },
+            .deviceLostMessage = [implRaw](const char* operation) -> std::string {
+                return implRaw->DeviceLostMessage(operation);
+            },
+            .canDestroyImmediately = [implRaw]() -> bool {
+                return implRaw->frameExecutor_.CanDestroyImmediately();
+            },
+            .getRetirementSlot = [implRaw](std::uint32_t bucketCount) -> std::uint32_t {
+                return implRaw->frameExecutor_.GetRetirementSlot(bucketCount);
+            },
+        },
     });
-    if (allocatorInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(allocatorInit.GetError(),
-                                                          std::string(allocatorInit.GetMessage()));
+    if (resourceManagerInit.IsErr()) {
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            resourceManagerInit.GetError(), std::string(resourceManagerInit.GetMessage()));
     }
     impl->featureProfile_.supportsDeviceLocalHostVisibleMemory =
-        impl->gpuAllocator_.SupportsDeviceLocalHostVisible();
+        impl->resourceManager_.SupportsDeviceLocalHostVisible();
 
     // ── Get queues ──────────────────────────────────────────────
     vkGetDeviceQueue(impl->device_, impl->graphicsQueueFamily_, 0, &impl->graphicsQueue_);
@@ -956,7 +724,6 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
 
     // ── Build the device ────────────────────────────────────────
     auto device = std::make_unique<VulkanDevice>();
-    auto* implRaw = impl.get();
     auto frameExecutorInit = impl->frameExecutor_.Init(VulkanFrameExecutorInitInfo{
         .device = impl->device_,
         .graphicsQueue = impl->graphicsQueue_,
@@ -978,22 +745,18 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
                     implRaw->RecordVkFailure(operation, result);
                 },
             .flushRetirementBucket =
-                [implRaw](std::uint32_t slot) { implRaw->FlushRetirementBucket(slot); },
-            .flushAllRetiredObjects = [implRaw]() { implRaw->FlushAllRetiredObjects(); },
+                [implRaw](std::uint32_t slot) {
+                    implRaw->resourceManager_.FlushRetirementBucket(slot);
+                },
+            .flushAllRetiredObjects =
+                [implRaw]() { implRaw->resourceManager_.FlushAllRetiredObjects(); },
             .resizeRetirementBuckets =
                 [implRaw](std::uint32_t frameCount) {
-                    implRaw->retirementBuckets_.assign(frameCount, {});
+                    implRaw->resourceManager_.ResizeRetirementBuckets(frameCount);
                 },
             .commitTextureLayout =
                 [implRaw](TextureHandle handle, VkImageLayout layout) {
-                    if (!handle.IsValid() || handle.index >= implRaw->textures_.size()) {
-                        return;
-                    }
-                    auto& entry = implRaw->textures_[handle.index];
-                    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-                        return;
-                    }
-                    entry.layout = layout;
+                    implRaw->resourceManager_.SetTextureLayout(handle, layout);
                 },
         },
     });
@@ -1071,57 +834,10 @@ auto VulkanDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWo
 }
 
 auto VulkanDevice::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
-    RhiResourceLeakReport report;
     if (!impl_) {
-        return report;
+        return {};
     }
-    for (std::uint32_t index = 0; index < impl_->buffers_.size(); ++index) {
-        const auto& entry = impl_->buffers_[index];
-        if (!entry.inUse || entry.backingBlock.IsValid()) {
-            continue;
-        }
-        report.committedResources.push_back(RhiLiveResourceRecord{
-            .owner = "RHI/Vulkan",
-            .handleKind = "Buffer",
-            .debugName =
-                entry.desc.debugName == nullptr ? std::string{} : std::string(entry.desc.debugName),
-            .bytes = entry.desc.size,
-            .handleIndex = index,
-            .handleGeneration = entry.generation,
-            .lateDestroy = entry.retiring,
-        });
-    }
-    for (std::uint32_t index = 0; index < impl_->textures_.size(); ++index) {
-        const auto& entry = impl_->textures_[index];
-        if (!entry.inUse || entry.backingBlock.IsValid()) {
-            continue;
-        }
-        report.committedResources.push_back(RhiLiveResourceRecord{
-            .owner = "RHI/Vulkan",
-            .handleKind = "Texture",
-            .debugName = entry.debugName,
-            .bytes = ApproxTextureBytes(entry.desc),
-            .handleIndex = index,
-            .handleGeneration = entry.generation,
-            .lateDestroy = entry.retiring,
-        });
-    }
-    for (std::uint32_t index = 0; index < impl_->backingBlocks_.size(); ++index) {
-        const auto& entry = impl_->backingBlocks_[index];
-        if (!entry.inUse) {
-            continue;
-        }
-        report.backingResources.push_back(RhiLiveResourceRecord{
-            .owner = "RHI/Vulkan",
-            .handleKind = "BackingBlock",
-            .debugName = entry.debugName,
-            .bytes = entry.desc.size,
-            .handleIndex = index,
-            .handleGeneration = entry.generation,
-            .lateDestroy = entry.livePlacedResourceCount > 0,
-        });
-    }
-    return report;
+    return impl_->resourceManager_.CaptureResourceLeakReport();
 }
 
 auto VulkanDevice::CaptureDescriptorHeapDiagnostics() const -> RhiDescriptorHeapDiagnostics {
@@ -1197,264 +913,52 @@ VkFormat VulkanDevice::GetSwapchainFormat() const noexcept {
 // ── Resource creation ────────────────────────────────────────────
 
 auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
-                                         impl_->DeviceLostMessage("CreateBuffer"));
-    }
-
-    auto bufferResult = VulkanBuffer::Create(impl_->gpuAllocator_, impl_->device_, desc);
-    if (bufferResult.IsErr()) {
-        return Result<BufferHandle>::Err(bufferResult.GetError(),
-                                         std::string(bufferResult.GetMessage()));
-    }
-
-    auto buffer = std::move(bufferResult).Unwrap();
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-
-    if (!impl_->freeBufferIndices_.empty()) {
-        index = impl_->freeBufferIndices_.back();
-        impl_->freeBufferIndices_.pop_back();
-        generation = ++impl_->buffers_[index].generation;
-        impl_->buffers_[index].buffer = std::move(buffer);
-        impl_->buffers_[index].desc = desc;
-        impl_->buffers_[index].backingBlock = RhiBackingBlockHandle{};
-        impl_->buffers_[index].inUse = true;
-        impl_->buffers_[index].retiring = false;
-    } else {
-        index = static_cast<std::uint32_t>(impl_->buffers_.size());
-        generation = 0;
-        impl_->buffers_.push_back(
-            {std::move(buffer), generation, desc, RhiBackingBlockHandle{}, true, false});
-    }
-
-    return Result<BufferHandle>::Ok(BufferHandle(index, generation));
+    return impl_->resourceManager_.CreateBuffer(desc);
 }
 
 auto VulkanDevice::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<RhiBackingBlockHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<RhiBackingBlockHandle>::Err(ErrorCode::DeviceLost,
-                                                  impl_->DeviceLostMessage("AllocateBackingBlock"));
-    }
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(validation.GetError(),
-                                                  std::string(validation.GetMessage()));
-    }
-    auto allocationResult = impl_->gpuAllocator_.AllocateBackingBlock(desc);
-    if (allocationResult.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(allocationResult.GetError(),
-                                                  std::string(allocationResult.GetMessage()));
-    }
-
-    Impl::BackingBlockEntry entry;
-    entry.allocation = std::move(allocationResult).Unwrap();
-    entry.desc = desc;
-    entry.debugName = desc.debugName != nullptr ? desc.debugName : "";
-    entry.inUse = true;
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-    if (!impl_->freeBackingBlockIndices_.empty()) {
-        index = impl_->freeBackingBlockIndices_.back();
-        impl_->freeBackingBlockIndices_.pop_back();
-        generation = ++impl_->backingBlocks_[index].generation;
-        entry.generation = generation;
-        impl_->backingBlocks_[index] = std::move(entry);
-    } else {
-        index = static_cast<std::uint32_t>(impl_->backingBlocks_.size());
-        entry.generation = generation;
-        impl_->backingBlocks_.push_back(std::move(entry));
-    }
-    return Result<RhiBackingBlockHandle>::Ok(RhiBackingBlockHandle(index, generation));
+    return impl_->resourceManager_.AllocateBackingBlock(desc);
 }
 
 void VulkanDevice::ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid() || handle.index >= impl_->backingBlocks_.size()) {
-        return;
+    if (impl_) {
+        impl_->resourceManager_.ReleaseBackingBlock(handle);
     }
-    auto& entry = impl_->backingBlocks_[handle.index];
-    if (!entry.inUse || entry.generation != handle.generation) {
-        return;
-    }
-    if (entry.livePlacedResourceCount != 0) {
-        DUCT_LOG_ERROR(log::Category{"Vulkan"},
-                       "ReleaseBackingBlock rejected backing block with %u live placed resources: "
-                       "name=%s",
-                       entry.livePlacedResourceCount,
-                       entry.debugName.empty() ? "(unnamed)" : entry.debugName.c_str());
-        return;
-    }
-    impl_->gpuAllocator_.Release(entry.allocation);
-    entry.desc = RhiBackingBlockDesc{};
-    entry.debugName.clear();
-    entry.inUse = false;
-    ++entry.generation;
-    impl_->freeBackingBlockIndices_.push_back(handle.index);
 }
 
 auto VulkanDevice::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
-                                         impl_->DeviceLostMessage("CreatePlacedBuffer"));
-    }
-    if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= impl_->backingBlocks_.size()) {
-        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
-                                         "CreatePlacedBuffer: backing block handle is invalid");
-    }
-    auto& backing = impl_->backingBlocks_[desc.backingBlock.index];
-    if (!backing.inUse || backing.generation != desc.backingBlock.generation) {
-        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
-                                         "CreatePlacedBuffer: backing block handle is stale");
-    }
-    auto validation = Validate(desc, backing.desc);
-    if (validation.IsErr()) {
-        return Result<BufferHandle>::Err(validation.GetError(),
-                                         std::string(validation.GetMessage()));
-    }
-
-    auto bufferResult = VulkanBuffer::CreatePlaced(impl_->gpuAllocator_, impl_->device_,
-                                                   backing.allocation, desc.offset, desc.buffer);
-    if (bufferResult.IsErr()) {
-        return Result<BufferHandle>::Err(bufferResult.GetError(),
-                                         std::string(bufferResult.GetMessage()));
-    }
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-    if (!impl_->freeBufferIndices_.empty()) {
-        index = impl_->freeBufferIndices_.back();
-        impl_->freeBufferIndices_.pop_back();
-        generation = ++impl_->buffers_[index].generation;
-        impl_->buffers_[index].buffer = std::move(bufferResult).Unwrap();
-        impl_->buffers_[index].desc = desc.buffer;
-        impl_->buffers_[index].backingBlock = desc.backingBlock;
-        impl_->buffers_[index].inUse = true;
-        impl_->buffers_[index].retiring = false;
-    } else {
-        index = static_cast<std::uint32_t>(impl_->buffers_.size());
-        impl_->buffers_.push_back({std::move(bufferResult).Unwrap(), generation, desc.buffer,
-                                   desc.backingBlock, true, false});
-    }
-    ++backing.livePlacedResourceCount;
-    return Result<BufferHandle>::Ok(BufferHandle(index, generation));
+    return impl_->resourceManager_.CreatePlacedBuffer(desc);
 }
 
 auto VulkanDevice::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Result<TextureHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
-                                          impl_->DeviceLostMessage("CreatePlacedTexture"));
-    }
-    if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= impl_->backingBlocks_.size()) {
-        return Result<TextureHandle>::Err(ErrorCode::InvalidData,
-                                          "CreatePlacedTexture: backing block handle is invalid");
-    }
-    auto& backing = impl_->backingBlocks_[desc.backingBlock.index];
-    if (!backing.inUse || backing.generation != desc.backingBlock.generation) {
-        return Result<TextureHandle>::Err(ErrorCode::InvalidData,
-                                          "CreatePlacedTexture: backing block handle is stale");
-    }
-    auto validation = Validate(desc, backing.desc);
-    if (validation.IsErr()) {
-        return Result<TextureHandle>::Err(validation.GetError(),
-                                          std::string(validation.GetMessage()));
-    }
-
-    auto textureResult = VulkanTexture::CreatePlaced(impl_->gpuAllocator_, impl_->device_,
-                                                     backing.allocation, desc.offset, desc.texture);
-    if (textureResult.IsErr()) {
-        return Result<TextureHandle>::Err(textureResult.GetError(),
-                                          std::string(textureResult.GetMessage()));
-    }
-
-    TextureDesc storedDesc = desc.texture;
-    storedDesc.debugName = nullptr;
-    const std::string debugName = desc.texture.debugName ? desc.texture.debugName : "";
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-    if (!impl_->freeTextureIndices_.empty()) {
-        index = impl_->freeTextureIndices_.back();
-        impl_->freeTextureIndices_.pop_back();
-        generation = ++impl_->textures_[index].generation;
-        impl_->textures_[index].texture = std::move(textureResult).Unwrap();
-        impl_->textures_[index].desc = storedDesc;
-        impl_->textures_[index].debugName = debugName;
-        impl_->textures_[index].backingBlock = desc.backingBlock;
-        impl_->textures_[index].layout = VK_IMAGE_LAYOUT_UNDEFINED;
-        impl_->textures_[index].inUse = true;
-        impl_->textures_[index].retiring = false;
-    } else {
-        index = static_cast<std::uint32_t>(impl_->textures_.size());
-        Impl::TextureEntry entry;
-        entry.texture = std::move(textureResult).Unwrap();
-        entry.generation = generation;
-        entry.desc = storedDesc;
-        entry.debugName = debugName;
-        entry.backingBlock = desc.backingBlock;
-        entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-        entry.inUse = true;
-        impl_->textures_.push_back(std::move(entry));
-    }
-    ++backing.livePlacedResourceCount;
-    return Result<TextureHandle>::Ok(TextureHandle(index, generation));
+    return impl_->resourceManager_.CreatePlacedTexture(desc);
 }
 
 void VulkanDevice::DestroyBuffer(BufferHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return;
-    if (handle.index >= impl_->buffers_.size())
-        return;
-
-    auto& entry = impl_->buffers_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring)
-        return; // stale handle
-
-    ++entry.generation; // invalidate old handles immediately
-    entry.retiring = true;
-
-    if (impl_->CanDestroyImmediately()) {
-        impl_->DestroyBufferNow(handle.index);
-        return;
+    if (impl_) {
+        impl_->resourceManager_.DestroyBuffer(handle);
     }
-
-    impl_->QueueRetiredObject(Impl::RetiredObjectKind::Buffer, handle.index);
 }
 
 auto VulkanDevice::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<VulkanBuffer>> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::InvalidData,
-                                                                 "Invalid buffer handle");
+    if (!impl_) {
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::Unknown,
+                                                                 "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetBuffer"));
-    }
-    if (handle.index >= impl_->buffers_.size()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
-            ErrorCode::InvalidData, "Buffer handle index is out of range");
-    }
-    auto& entry = impl_->buffers_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring ||
-        !entry.buffer.IsValid()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
-            ErrorCode::InvalidData, "Buffer handle is stale or destroyed");
-    }
-    return Result<std::reference_wrapper<VulkanBuffer>>::Ok(std::ref(entry.buffer));
+    return impl_->resourceManager_.GetBuffer(handle);
 }
 
 // ── Shader module ────────────────────────────────────────────────
@@ -1829,75 +1333,18 @@ auto VulkanDevice::GetGraphicsPipeline(PipelineHandle handle)
 // ── Buffer info / write / copy ──────────────────────────────────
 
 auto VulkanDevice::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: invalid handle");
+    if (!impl_) {
+        return Result<BufferInfo>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<BufferInfo>::Err(ErrorCode::DeviceLost,
-                                       impl_->DeviceLostMessage("GetBufferInfo"));
-    }
-    if (handle.index >= impl_->buffers_.size()) {
-        return Result<BufferInfo>::Err(ErrorCode::InvalidData,
-                                       "GetBufferInfo: handle index out of range");
-    }
-    const auto& entry = impl_->buffers_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-        return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: stale handle");
-    }
-
-    BufferInfo info;
-    info.size = entry.desc.size;
-    info.usage = entry.desc.usage;
-    info.memoryUsage = entry.desc.memoryUsage;
-    return Result<BufferInfo>::Ok(info);
+    return impl_->resourceManager_.GetBufferInfo(handle);
 }
 
 auto VulkanDevice::WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                std::span<const std::byte> data) -> Result<void> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: invalid handle");
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("WriteBuffer"));
-    }
-    if (handle.index >= impl_->buffers_.size()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: handle index out of range");
-    }
-    auto& entry = impl_->buffers_[handle.index];
-    if (entry.generation != handle.generation) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: stale handle");
-    }
-
-    if (data.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: empty data span");
-    }
-
-    // Overflow check.
-    if (offset + data.size() < offset) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: offset + size overflow");
-    }
-
-    // Bounds check.
-    if (offset + data.size() > entry.desc.size) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: write exceeds buffer size");
-    }
-
-    // Only CPU-visible buffers can be written.
-    if (!entry.buffer.IsMappable()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WriteBuffer: buffer is GPU-only, use CopyBuffer instead");
-    }
-
-    auto mapResult = entry.buffer.Map();
-    if (mapResult.IsErr()) {
-        return Result<void>::Err(mapResult.GetError(), std::string(mapResult.GetMessage()));
-    }
-
-    auto* mappedPtr = static_cast<std::byte*>(mapResult.Unwrap()) + offset;
-    std::memcpy(mappedPtr, data.data(), data.size());
-    entry.buffer.Unmap();
-
-    return Result<void>::Ok();
+    return impl_->resourceManager_.WriteBuffer(handle, offset, data);
 }
 
 auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
@@ -1913,38 +1360,46 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
         return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: size must be > 0");
     }
 
-    // Validate src handle.
-    if (!src.IsValid() || src.index >= impl_->buffers_.size()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: invalid src handle");
+    auto srcResult = GetBuffer(src);
+    if (srcResult.IsErr()) {
+        return Result<void>::Err(srcResult.GetError(),
+                                 "CopyBuffer: " + std::string(srcResult.GetMessage()));
     }
-    auto& srcEntry = impl_->buffers_[src.index];
-    if (srcEntry.generation != src.generation) {
-        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: stale src handle");
+    auto& srcBuffer = srcResult.Unwrap().get();
+    auto srcInfoResult = GetBufferInfo(src);
+    if (srcInfoResult.IsErr()) {
+        return Result<void>::Err(srcInfoResult.GetError(),
+                                 "CopyBuffer: " + std::string(srcInfoResult.GetMessage()));
     }
-    if (!HasAnyFlag(srcEntry.desc.usage, BufferUsage::TransferSrc)) {
+    const auto srcInfo = srcInfoResult.Unwrap();
+    if (!HasAnyFlag(srcInfo.usage, BufferUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBuffer: src must have TransferSrc usage");
     }
 
-    // Validate dst handle.
-    if (!dst.IsValid() || dst.index >= impl_->buffers_.size()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: invalid dst handle");
+    auto dstResult = GetBuffer(dst);
+    if (dstResult.IsErr()) {
+        return Result<void>::Err(dstResult.GetError(),
+                                 "CopyBuffer: " + std::string(dstResult.GetMessage()));
     }
-    auto& dstEntry = impl_->buffers_[dst.index];
-    if (dstEntry.generation != dst.generation) {
-        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: stale dst handle");
+    auto& dstBuffer = dstResult.Unwrap().get();
+    auto dstInfoResult = GetBufferInfo(dst);
+    if (dstInfoResult.IsErr()) {
+        return Result<void>::Err(dstInfoResult.GetError(),
+                                 "CopyBuffer: " + std::string(dstInfoResult.GetMessage()));
     }
-    if (!HasAnyFlag(dstEntry.desc.usage, BufferUsage::TransferDst)) {
+    const auto dstInfo = dstInfoResult.Unwrap();
+    if (!HasAnyFlag(dstInfo.usage, BufferUsage::TransferDst)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBuffer: dst must have TransferDst usage");
     }
 
     // Bounds check.
-    if (srcOffset > srcEntry.desc.size || size > srcEntry.desc.size - srcOffset) {
+    if (srcOffset > srcInfo.size || size > srcInfo.size - srcOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBuffer: src range exceeds buffer size");
     }
-    if (dstOffset > dstEntry.desc.size || size > dstEntry.desc.size - dstOffset) {
+    if (dstOffset > dstInfo.size || size > dstInfo.size - dstOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBuffer: dst range exceeds buffer size");
     }
@@ -1996,8 +1451,7 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
     copyRegion.srcOffset = srcOffset;
     copyRegion.dstOffset = dstOffset;
     copyRegion.size = size;
-    vkCmdCopyBuffer(cmdBuf, srcEntry.buffer.GetVkBuffer(), dstEntry.buffer.GetVkBuffer(), 1,
-                    &copyRegion);
+    vkCmdCopyBuffer(cmdBuf, srcBuffer.GetVkBuffer(), dstBuffer.GetVkBuffer(), 1, &copyRegion);
 
     result = vkEndCommandBuffer(cmdBuf);
     if (result != VK_SUCCESS) {
@@ -2079,11 +1533,11 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
         return Result<void>::Err(srcInfo.GetError(),
                                  "CopyBufferToTexture: " + std::string(srcInfo.GetMessage()));
     }
-    if (!HasAnyFlag(srcInfo.Unwrap().usage, BufferUsage::TransferSrc)) {
+    const auto srcBufferInfo = srcInfo.Unwrap();
+    if (!HasAnyFlag(srcBufferInfo.usage, BufferUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: src buffer must have TransferSrc usage");
     }
-    const auto srcBufferInfo = srcInfo.Unwrap();
 
     // Validate dst texture.
     auto dstResult = GetTexture(dst);
@@ -2092,29 +1546,34 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                  "CopyBufferToTexture: " + std::string(dstResult.GetMessage()));
     }
     auto& dstTexture = dstResult.Unwrap().get();
-    auto& dstEntry = impl_->textures_[dst.index];
-    if (!HasAnyFlag(dstEntry.desc.usage, TextureUsage::TransferDst)) {
+    auto dstInfoResult = GetTextureInfo(dst);
+    if (dstInfoResult.IsErr()) {
+        return Result<void>::Err(dstInfoResult.GetError(),
+                                 "CopyBufferToTexture: " + std::string(dstInfoResult.GetMessage()));
+    }
+    const auto dstInfo = dstInfoResult.Unwrap();
+    if (!HasAnyFlag(dstInfo.usage, TextureUsage::TransferDst)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: dst texture must have TransferDst usage");
     }
-    auto bppResult = TextureCopyBytesPerPixel(dstEntry.desc.format);
+    auto bppResult = TextureCopyBytesPerPixel(dstInfo.format);
     if (bppResult.IsErr()) {
         return Result<void>::Err(bppResult.GetError(), std::string(bppResult.GetMessage()));
     }
     const std::uint32_t bytesPerPixel = bppResult.Unwrap();
 
-    if (region.subresource.mipLevel >= dstEntry.desc.mipLevels) {
+    if (region.subresource.mipLevel >= dstInfo.mipLevels) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: mipLevel exceeds texture mipLevels");
     }
-    if (region.subresource.arrayLayer >= dstEntry.desc.arrayLayers) {
+    if (region.subresource.arrayLayer >= dstInfo.arrayLayers) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: arrayLayer exceeds texture arrayLayers");
     }
 
     // Bounds check: region must fit within texture.
-    const std::uint32_t mipWidth = MipExtent(dstEntry.desc.width, region.subresource.mipLevel);
-    const std::uint32_t mipHeight = MipExtent(dstEntry.desc.height, region.subresource.mipLevel);
+    const std::uint32_t mipWidth = MipExtent(dstInfo.width, region.subresource.mipLevel);
+    const std::uint32_t mipHeight = MipExtent(dstInfo.height, region.subresource.mipLevel);
     if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: region width exceeds texture bounds");
@@ -2139,6 +1598,14 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: source range exceeds buffer size");
     }
+
+    auto oldLayoutResult = GetTextureLayout(dst);
+    if (oldLayoutResult.IsErr()) {
+        return Result<void>::Err(oldLayoutResult.GetError(),
+                                 "CopyBufferToTexture: " +
+                                     std::string(oldLayoutResult.GetMessage()));
+    }
+    const VkImageLayout oldLayout = oldLayoutResult.Unwrap();
 
     // Ensure transient resources.
     auto transientResult = impl_->EnsureTransientResources();
@@ -2187,12 +1654,11 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     // src stage/access are derived from the real tracked oldLayout via the shared layout helpers
     // (same discipline as CopyTextureToBuffer), not hardcoded — correct for any tracked layout,
     // not only SHADER_READ_ONLY. For UNDEFINED the helpers yield NONE/NONE (no prior writes).
-    const VkImageLayout oldLayout = dstEntry.layout;
     const VkPipelineStageFlags2 srcStage2 = PipelineStageForLayout2(oldLayout);
     const VkAccessFlags2 srcAccess2 = AccessMaskForLayout2(oldLayout);
     {
         const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
-            VK_IMAGE_ASPECT_COLOR_BIT, 0, dstEntry.desc.mipLevels, 0, dstEntry.desc.arrayLayers);
+            VK_IMAGE_ASPECT_COLOR_BIT, 0, dstInfo.mipLevels, 0, dstInfo.arrayLayers);
         const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
             dstTexture.GetVkImage(), oldLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, srcStage2,
             srcAccess2, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -2234,7 +1700,7 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     constexpr VkImageLayout kUploadFinalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     {
         const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
-            VK_IMAGE_ASPECT_COLOR_BIT, 0, dstEntry.desc.mipLevels, 0, dstEntry.desc.arrayLayers);
+            VK_IMAGE_ASPECT_COLOR_BIT, 0, dstInfo.mipLevels, 0, dstInfo.arrayLayers);
         const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
             dstTexture.GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, kUploadFinalLayout,
             VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -2289,7 +1755,7 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
             BuildVkErrorMessage("vkWaitForFences (CopyBufferToTexture)", result));
     }
 
-    dstEntry.layout = kUploadFinalLayout;
+    SetTextureLayout(dst, kUploadFinalLayout);
     freeCommandBuffer();
 
     return Result<void>::Ok();
@@ -2312,17 +1778,21 @@ auto VulkanDevice::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::sp
         return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: empty destination span");
     }
 
-    // Validate handle.
-    if (!handle.IsValid() || handle.index >= impl_->buffers_.size()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: invalid handle");
+    auto bufferResult = GetBuffer(handle);
+    if (bufferResult.IsErr()) {
+        return Result<void>::Err(bufferResult.GetError(),
+                                 "ReadBuffer: " + std::string(bufferResult.GetMessage()));
     }
-    auto& entry = impl_->buffers_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: stale handle");
+    auto& buffer = bufferResult.Unwrap().get();
+    auto bufferInfoResult = GetBufferInfo(handle);
+    if (bufferInfoResult.IsErr()) {
+        return Result<void>::Err(bufferInfoResult.GetError(),
+                                 "ReadBuffer: " + std::string(bufferInfoResult.GetMessage()));
     }
+    const auto bufferInfo = bufferInfoResult.Unwrap();
 
     // Readback requires a CPU-visible buffer optimized for GPU->CPU transfer.
-    if (entry.desc.memoryUsage != MemoryUsage::GpuToCpu) {
+    if (bufferInfo.memoryUsage != MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ReadBuffer: buffer must be MemoryUsage::GpuToCpu");
     }
@@ -2332,7 +1802,7 @@ auto VulkanDevice::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::sp
         return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: offset + size overflow");
     }
     // Bounds check.
-    if (offset + dst.size() > entry.desc.size) {
+    if (offset + dst.size() > bufferInfo.size) {
         return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: read exceeds buffer size");
     }
 
@@ -2348,7 +1818,7 @@ auto VulkanDevice::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::sp
 
     // GpuToCpu memory is HOST_VISIBLE | HOST_COHERENT (see MemoryPropertyFlagsForDomain), so the
     // mapped contents are visible without an explicit vkInvalidateMappedMemoryRanges.
-    auto mapResult = entry.buffer.Map();
+    auto mapResult = buffer.Map();
     if (mapResult.IsErr()) {
         return Result<void>::Err(mapResult.GetError(),
                                  "ReadBuffer: " + std::string(mapResult.GetMessage()));
@@ -2356,7 +1826,7 @@ auto VulkanDevice::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::sp
 
     const auto* mappedPtr = static_cast<const std::byte*>(mapResult.Unwrap()) + offset;
     std::memcpy(dst.data(), mappedPtr, dst.size());
-    entry.buffer.Unmap();
+    buffer.Unmap();
 
     return Result<void>::Ok();
 }
@@ -2401,8 +1871,13 @@ auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                  "CopyTextureToBuffer: " + std::string(srcResult.GetMessage()));
     }
     auto& srcTexture = srcResult.Unwrap().get();
-    auto& srcEntry = impl_->textures_[src.index];
-    if (!HasAnyFlag(srcEntry.desc.usage, TextureUsage::TransferSrc)) {
+    auto srcInfoResult = GetTextureInfo(src);
+    if (srcInfoResult.IsErr()) {
+        return Result<void>::Err(srcInfoResult.GetError(),
+                                 "CopyTextureToBuffer: " + std::string(srcInfoResult.GetMessage()));
+    }
+    const auto srcInfo = srcInfoResult.Unwrap();
+    if (!HasAnyFlag(srcInfo.usage, TextureUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureToBuffer: src texture must have TransferSrc usage");
     }
@@ -2410,7 +1885,7 @@ auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     // Only color formats supported by readback v0: RGBA8/BGRA8, RGBA16F, R16G16F. Depth/stencil
     // and compressed formats use a different aspect mask / layout and are an explicit follow-up
     // gap.
-    const auto bytesPerPixelResult = ReadbackBytesPerPixel(srcEntry.desc.format);
+    const auto bytesPerPixelResult = ReadbackBytesPerPixel(srcInfo.format);
     if (bytesPerPixelResult.IsErr()) {
         return Result<void>::Err(bytesPerPixelResult.GetError(),
                                  std::string(bytesPerPixelResult.GetMessage()));
@@ -2437,16 +1912,16 @@ auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     }
 
     // Subresource / region bounds against the source texture.
-    if (region.subresource.mipLevel >= srcEntry.desc.mipLevels) {
+    if (region.subresource.mipLevel >= srcInfo.mipLevels) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureToBuffer: mipLevel exceeds texture mipLevels");
     }
-    if (region.subresource.arrayLayer >= srcEntry.desc.arrayLayers) {
+    if (region.subresource.arrayLayer >= srcInfo.arrayLayers) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureToBuffer: arrayLayer exceeds texture arrayLayers");
     }
-    const std::uint32_t mipWidth = MipExtent(srcEntry.desc.width, region.subresource.mipLevel);
-    const std::uint32_t mipHeight = MipExtent(srcEntry.desc.height, region.subresource.mipLevel);
+    const std::uint32_t mipWidth = MipExtent(srcInfo.width, region.subresource.mipLevel);
+    const std::uint32_t mipHeight = MipExtent(srcInfo.height, region.subresource.mipLevel);
     if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureToBuffer: region width exceeds texture bounds");
@@ -2472,7 +1947,13 @@ auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
     // D5: snapshot the real current layout; we must restore it after the copy and must NOT
     // hardcode a transition back to SHADER_READ_ONLY_OPTIMAL.
-    const VkImageLayout oldLayout = srcEntry.layout;
+    auto oldLayoutResult = GetTextureLayout(src);
+    if (oldLayoutResult.IsErr()) {
+        return Result<void>::Err(oldLayoutResult.GetError(),
+                                 "CopyTextureToBuffer: " +
+                                     std::string(oldLayoutResult.GetMessage()));
+    }
+    const VkImageLayout oldLayout = oldLayoutResult.Unwrap();
     if (oldLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -2523,7 +2004,7 @@ auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     }
 
     const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
-        VK_IMAGE_ASPECT_COLOR_BIT, 0, srcEntry.desc.mipLevels, 0, srcEntry.desc.arrayLayers);
+        VK_IMAGE_ASPECT_COLOR_BIT, 0, srcInfo.mipLevels, 0, srcInfo.arrayLayers);
 
     // Barrier 1: oldLayout → TRANSFER_SRC_OPTIMAL. src stage/access are derived from the real
     // old layout via the Sync2 helpers — never a hardcoded default (spec D5).
@@ -2623,107 +2104,23 @@ auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 // ── Texture ──────────────────────────────────────────────────────
 
 auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
-                                          impl_->DeviceLostMessage("CreateTexture"));
-    }
-
-    auto textureResult = VulkanTexture::Create(impl_->gpuAllocator_, impl_->device_, desc);
-    if (textureResult.IsErr()) {
-        return Result<TextureHandle>::Err(textureResult.GetError(),
-                                          std::string(textureResult.GetMessage()));
-    }
-
-    auto texture = std::move(textureResult).Unwrap();
-    TextureDesc storedDesc = desc;
-    storedDesc.debugName = nullptr;
-    const std::string debugName = desc.debugName ? desc.debugName : "";
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-
-    if (!impl_->freeTextureIndices_.empty()) {
-        index = impl_->freeTextureIndices_.back();
-        impl_->freeTextureIndices_.pop_back();
-        generation = ++impl_->textures_[index].generation;
-        impl_->textures_[index].texture = std::move(texture);
-        impl_->textures_[index].desc = storedDesc;
-        impl_->textures_[index].debugName = debugName;
-        impl_->textures_[index].backingBlock = RhiBackingBlockHandle{};
-        impl_->textures_[index].layout = VK_IMAGE_LAYOUT_UNDEFINED;
-        impl_->textures_[index].inUse = true;
-        impl_->textures_[index].retiring = false;
-    } else {
-        index = static_cast<std::uint32_t>(impl_->textures_.size());
-        generation = 0;
-        Impl::TextureEntry entry;
-        entry.texture = std::move(texture);
-        entry.generation = generation;
-        entry.desc = storedDesc;
-        entry.debugName = debugName;
-        entry.backingBlock = RhiBackingBlockHandle{};
-        entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-        entry.inUse = true;
-        impl_->textures_.push_back(std::move(entry));
-    }
-
-    return Result<TextureHandle>::Ok(TextureHandle(index, generation));
+    return impl_->resourceManager_.CreateTexture(desc);
 }
 
 void VulkanDevice::DestroyTexture(TextureHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return;
-    if (handle.index >= impl_->textures_.size())
-        return;
-
-    auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring)
-        return; // stale handle
-
-    ++entry.generation; // invalidate old handles
-    entry.retiring = true;
-
-    if (impl_->CanDestroyImmediately()) {
-        impl_->DestroyTextureNow(handle.index);
-        return;
+    if (impl_) {
+        impl_->resourceManager_.DestroyTexture(handle);
     }
-
-    impl_->QueueRetiredObject(Impl::RetiredObjectKind::Texture, handle.index);
 }
 
 auto VulkanDevice::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<TextureInfo>::Err(ErrorCode::InvalidData, "GetTextureInfo: invalid handle");
+    if (!impl_) {
+        return Result<TextureInfo>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<TextureInfo>::Err(ErrorCode::DeviceLost,
-                                        impl_->DeviceLostMessage("GetTextureInfo"));
-    }
-    if (handle.index >= impl_->textures_.size()) {
-        return Result<TextureInfo>::Err(ErrorCode::InvalidData,
-                                        "GetTextureInfo: handle index out of range");
-    }
-
-    const auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-        return Result<TextureInfo>::Err(ErrorCode::InvalidData,
-                                        "GetTextureInfo: stale or destroyed handle");
-    }
-
-    TextureInfo info;
-    info.width = entry.desc.width;
-    info.height = entry.desc.height;
-    info.depth = entry.desc.depth;
-    info.mipLevels = entry.desc.mipLevels;
-    info.arrayLayers = entry.desc.arrayLayers;
-    info.format = entry.desc.format;
-    info.dimension = entry.desc.dimension;
-    info.usage = entry.desc.usage;
-    info.samples = entry.desc.samples;
-    return Result<TextureInfo>::Ok(info);
+    return impl_->resourceManager_.GetTextureInfo(handle);
 }
 
 auto VulkanDevice::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
@@ -2751,138 +2148,48 @@ auto VulkanDevice::GetAccelerationStructureInfo(AccelerationStructureHandle /*ha
 
 auto VulkanDevice::GetTexture(TextureHandle handle)
     -> Result<std::reference_wrapper<VulkanTexture>> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::InvalidData,
-                                                                  "Invalid texture handle");
+    if (!impl_) {
+        return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::Unknown,
+                                                                  "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetTexture"));
-    }
-    if (handle.index >= impl_->textures_.size()) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(
-            ErrorCode::InvalidData, "Texture handle index is out of range");
-    }
-    auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(
-            ErrorCode::InvalidData, "Texture handle is stale or destroyed");
-    }
-    return Result<std::reference_wrapper<VulkanTexture>>::Ok(std::ref(entry.texture));
+    return impl_->resourceManager_.GetTexture(handle);
 }
 
 auto VulkanDevice::GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
-                                          "GetTextureLayout: invalid handle");
+    if (!impl_) {
+        return Result<VkImageLayout>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<VkImageLayout>::Err(ErrorCode::DeviceLost,
-                                          impl_->DeviceLostMessage("GetTextureLayout"));
-    }
-    if (handle.index >= impl_->textures_.size()) {
-        return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
-                                          "GetTextureLayout: handle index out of range");
-    }
-
-    const auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-        return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
-                                          "GetTextureLayout: stale or destroyed handle");
-    }
-    return Result<VkImageLayout>::Ok(entry.layout);
+    return impl_->resourceManager_.GetTextureLayout(handle);
 }
 
 void VulkanDevice::SetTextureLayout(TextureHandle handle, VkImageLayout layout) noexcept {
-    if (!impl_ || !handle.IsValid() || handle.index >= impl_->textures_.size()) {
-        return;
+    if (impl_) {
+        impl_->resourceManager_.SetTextureLayout(handle, layout);
     }
-    auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-        return;
-    }
-    entry.layout = layout;
 }
 
 // ── Sampler ──────────────────────────────────────────────────────
 
 auto VulkanDevice::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
-    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+    if (!impl_) {
         return Result<SamplerHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<SamplerHandle>::Err(ErrorCode::DeviceLost,
-                                          impl_->DeviceLostMessage("CreateSampler"));
-    }
-
-    auto samplerResult = VulkanSampler::Create(impl_->physicalDevice_, impl_->device_, desc);
-    if (samplerResult.IsErr()) {
-        return Result<SamplerHandle>::Err(samplerResult.GetError(),
-                                          std::string(samplerResult.GetMessage()));
-    }
-
-    auto sampler = std::move(samplerResult).Unwrap();
-
-    std::uint32_t index = 0;
-    std::uint32_t generation = 0;
-
-    if (!impl_->freeSamplerIndices_.empty()) {
-        index = impl_->freeSamplerIndices_.back();
-        impl_->freeSamplerIndices_.pop_back();
-        generation = ++impl_->samplers_[index].generation;
-        impl_->samplers_[index].sampler = std::move(sampler);
-        impl_->samplers_[index].inUse = true;
-        impl_->samplers_[index].retiring = false;
-    } else {
-        index = static_cast<std::uint32_t>(impl_->samplers_.size());
-        generation = 0;
-        impl_->samplers_.push_back({std::move(sampler), generation, true, false});
-    }
-
-    return Result<SamplerHandle>::Ok(SamplerHandle(index, generation));
+    return impl_->resourceManager_.CreateSampler(desc);
 }
 
 void VulkanDevice::DestroySampler(SamplerHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return;
-    if (handle.index >= impl_->samplers_.size())
-        return;
-
-    auto& entry = impl_->samplers_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring)
-        return; // stale handle
-
-    ++entry.generation; // invalidate old handles
-    entry.retiring = true;
-
-    if (impl_->CanDestroyImmediately()) {
-        impl_->DestroySamplerNow(handle.index);
-        return;
+    if (impl_) {
+        impl_->resourceManager_.DestroySampler(handle);
     }
-
-    impl_->QueueRetiredObject(Impl::RetiredObjectKind::Sampler, handle.index);
 }
 
 auto VulkanDevice::GetSampler(SamplerHandle handle)
     -> Result<std::reference_wrapper<VulkanSampler>> {
-    if (!impl_ || !handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::InvalidData,
-                                                                  "Invalid sampler handle");
+    if (!impl_) {
+        return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::Unknown,
+                                                                  "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetSampler"));
-    }
-    if (handle.index >= impl_->samplers_.size()) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(
-            ErrorCode::InvalidData, "Sampler handle index is out of range");
-    }
-    auto& entry = impl_->samplers_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(
-            ErrorCode::InvalidData, "Sampler handle is stale or destroyed");
-    }
-    return Result<std::reference_wrapper<VulkanSampler>>::Ok(std::ref(entry.sampler));
+    return impl_->resourceManager_.GetSampler(handle);
 }
 
 // ── Bind group layout ────────────────────────────────────────────
@@ -3237,8 +2544,14 @@ auto VulkanDevice::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Re
                                              std::string(textureResult.GetMessage()));
             }
             auto& texture = textureResult.Unwrap().get();
-            const auto& textureEntry = impl_->textures_[write.image.texture.index];
-            if (!HasAnyFlag(textureEntry.desc.usage, TextureUsage::Sampled)) {
+            auto textureInfoResult = GetTextureInfo(write.image.texture);
+            if (textureInfoResult.IsErr()) {
+                return Result<void>::Err(textureInfoResult.GetError(),
+                                         "UpdateBindGroup: " +
+                                             std::string(textureInfoResult.GetMessage()));
+            }
+            const auto textureInfo = textureInfoResult.Unwrap();
+            if (!HasAnyFlag(textureInfo.usage, TextureUsage::Sampled)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "UpdateBindGroup: sampled image write requires Sampled texture usage");

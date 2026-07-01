@@ -26,6 +26,8 @@ add_library(duct_rhi_vulkan STATIC
     vk_pipeline.cpp
     vk_physical_device.h
     vk_physical_device.cpp
+    vk_resource_manager.h
+    vk_resource_manager.cpp
     vk_resource_state.h
     vk_resource_state.cpp
     vk_shader.h
@@ -93,6 +95,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_pipeline.cpp
     vk_physical_device.h
     vk_physical_device.cpp
+    vk_resource_manager.h
+    vk_resource_manager.cpp
     vk_resource_state.h
     vk_resource_state.cpp
     vk_shader.h
