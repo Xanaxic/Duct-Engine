@@ -678,7 +678,7 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
         }
         return Result<GpuTextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData,
-            "GpuTextureUploadLayout: block-compressed uploads are unsupported in RF-10.6");
+            "GpuTextureUploadLayout: block-compressed uploads are unsupported");
     }
 
     auto bppResult = UploadBytesPerPixel(desc.format);

@@ -6,7 +6,7 @@ namespace duct::resource {
 
 enum class ResourceState : std::uint8_t {
     NotLoaded,
-    Loading,   // Reserved for Phase 3+ async loading; unused in v0 synchronous path.
+    Loading,   // Reserved for async loading; unused in the current synchronous path.
     Ready,
     Failed,
 };

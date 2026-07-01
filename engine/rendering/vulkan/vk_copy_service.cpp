@@ -33,7 +33,7 @@ namespace {
                                       "CopyBufferToTexture: unsupported destination format");
 }
 
-// Bytes-per-pixel for the formats supported by texture readback v0 (spec §5.2):
+// Bytes-per-pixel for the formats supported by texture readback:
 // RGBA8/BGRA8 = R8G8B8A8/B8G8R8A8 UNorm/SRGB, RGBA16F = R16G16B16A16_SFloat,
 // R16G16F = R16G16_SFloat.
 // Depth/stencil and compressed formats use a different aspect mask / layout and are an explicit

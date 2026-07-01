@@ -28,7 +28,7 @@ using duct::rhi::vulkan::detail::ValidateDepthAttachment;
 using duct::rhi::vulkan::detail::ValidateRenderingInfo;
 using duct::rhi::vulkan::detail::ValidateRenderingPipelineCompatibility;
 
-// ── Pending layout tests (unchanged from Batch 25) ───────────────
+// ── Pending layout tests ─────────────────────────────────────
 
 TEST(VulkanCommandList, PendingLayoutLookupReturnsEmptyWhenTextureIsAbsent) {
     const std::vector<std::pair<TextureHandle, VkImageLayout>> layouts{

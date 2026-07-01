@@ -11,7 +11,7 @@ namespace duct::networking {
 
 // Maximum size of a single wire packet, in bytes. A fixed protocol-level
 // constant chosen near a conservative UDP MTU so a packet never relies on IP
-// fragmentation. Writing past it fails explicitly. See batch-N0 spec §6.1.
+// fragmentation. Writing past it fails explicitly.
 inline constexpr std::size_t kMaxPacketBytes = 1400;
 
 // PacketWriter encodes primitive values into a little-endian wire byte buffer.

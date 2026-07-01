@@ -1053,7 +1053,7 @@ auto VulkanDevice::CreateAccelerationStructure(const AccelerationStructureDesc& 
     }
     return Result<AccelerationStructureHandle>::Err(
         ErrorCode::InvalidData,
-        "Vulkan CreateAccelerationStructure is unsupported in RF-11 Phase 1; acceleration "
+        "Vulkan CreateAccelerationStructure is unsupported; acceleration "
         "structure resource ownership is not wired");
 }
 
@@ -1063,7 +1063,7 @@ auto VulkanDevice::GetAccelerationStructureInfo(AccelerationStructureHandle /*ha
     -> Result<AccelerationStructureInfo> {
     return Result<AccelerationStructureInfo>::Err(
         ErrorCode::InvalidData,
-        "Vulkan GetAccelerationStructureInfo is unsupported in RF-11 Phase 1; acceleration "
+        "Vulkan GetAccelerationStructureInfo is unsupported; acceleration "
         "structure resource ownership is not wired");
 }
 

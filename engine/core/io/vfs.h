@@ -22,7 +22,7 @@ struct MountDesc {
     int priority = 0;                   ///< Higher = checked first when resolving paths
 };
 
-/// Virtual File System — Phase 0 physical-directory-only implementation.
+/// Virtual File System — physical-directory-only implementation.
 ///
 /// Maps virtual paths (e.g. "/config/engine.toml") to physical filesystem paths
 /// via mount points. Supports priority-based resolution, path traversal prevention,

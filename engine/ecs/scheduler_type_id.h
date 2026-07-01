@@ -13,7 +13,7 @@
 //
 // For persistent / cross-run identity (editor, serialization, networking) use a
 // stable string type name hashed via core's stable-hash facility instead — do
-// NOT reach for these ids. See docs/architecture/01-core/ecs-scheduler.md.
+// NOT reach for these ids.
 //
 // Identity is derived from the address of a function-local static, which is
 // unique per instantiated type and requires no RTTI. typeid / hash_code /

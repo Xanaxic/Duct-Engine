@@ -12,7 +12,7 @@ namespace duct::networking {
 // produced by PacketWriter. It does not own the bytes — the caller must keep the
 // underlying buffer alive for the reader's lifetime.
 //
-// TRANSACTIONAL READS (fuzz-safety contract, spec §6.1): every read first
+// TRANSACTIONAL READS (fuzz-safety contract): every read first
 // bounds-checks. If there are not enough bytes remaining, the read returns
 // Err(InvalidData) AND leaves the cursor unchanged — never an out-of-bounds
 // read, never a silent truncation or zero-fill. A reader fed arbitrary or

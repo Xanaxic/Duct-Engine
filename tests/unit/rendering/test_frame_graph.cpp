@@ -1806,7 +1806,7 @@ TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
     }
 }
 
-// ── Batch 4: alias initialization enforcement ──────────────────────────────
+// ── Alias initialization enforcement ────────────────────────────────────────
 
 TEST(FrameGraphPhysicalization, ClearLoadOpAllowsAliasing) {
     // Two non-overlapping color-attachment textures with LoadOp::Clear both prove their first

@@ -171,7 +171,7 @@ class RHIDevice {
 
     // Backend-neutral monotonic GPU progress bridge.
     //
-    // RF-10.0 allows existing single-queue frame fences to feed this value. Backends that do not
+    // Allows existing single-queue frame fences to feed this value. Backends that do not
     // yet expose timeline-semaphore precision must still return a monotonic value and keep
     // async/multi-queue retirement unsupported until timeline precision is implemented.
     [[nodiscard]] virtual auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue = 0;

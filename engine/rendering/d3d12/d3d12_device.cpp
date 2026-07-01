@@ -1843,7 +1843,7 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "TransitionResources: D3D12 acceleration structure barriers require native AS "
-                "resource ownership, which is not available in this RF-11 batch");
+                "resource ownership, which is not available");
         case ResourceBarrierKind::Aliasing: {
             // D3D12_RESOURCE_BARRIER_TYPE_ALIASING declares a memory-reuse hazard between two
             // placed resources sharing one heap range. pResourceBefore may be nullptr when the

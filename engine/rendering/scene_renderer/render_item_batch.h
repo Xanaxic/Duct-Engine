@@ -18,9 +18,10 @@ struct RenderItemBatchDiagnostics {
     std::size_t conversionErrorCount = 0;
 };
 
-// Frame-local, backend-neutral scene extraction output. The first RF-04 producer emits static
-// mesh items only; the typed vectors below reserve stable contributor output slots for later
-// skinning, particle, terrain and procedural producers without reshaping the base contract.
+// Frame-local, backend-neutral scene extraction output. Emits static mesh
+// items; the typed vectors below reserve stable contributor output slots for
+// skinning, particle, terrain and procedural producers without changing the
+// base contract.
 class RenderItemBatch {
   public:
     void Clear() noexcept;

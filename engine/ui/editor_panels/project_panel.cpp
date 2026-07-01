@@ -43,7 +43,7 @@ auto ProjectPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<voi
 
     const auto& proj = *session->project;
 
-    // ---------- Project fields (plan §10.5) ----------
+    // ---------- Project fields ----------
     ImGui::SeparatorText("Project");
 
     ImGui::LabelText("Name", "%s", proj.name.c_str());

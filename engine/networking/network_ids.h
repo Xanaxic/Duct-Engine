@@ -6,7 +6,7 @@
 
 namespace duct::networking {
 
-// Wire-scoped runtime identity (see docs/plans/batch-N0-network-foundation-contract-spec.md §4).
+// Wire-scoped runtime identity.
 //
 // These ids identify connections, packets, channels, ticks, and replicated
 // entities for the duration of a single networking connection / session /
@@ -69,7 +69,7 @@ using ConnectionId = detail::StrongId<detail::ConnectionIdTag, std::uint32_t>;
 using PacketSequence = detail::StrongId<detail::PacketSequenceTag, std::uint32_t>;
 
 /// Transport channel index. On the wire; valid only within the negotiated
-/// protocol. Matches the 0-255 channel space described in 26-networking.md.
+/// protocol. Range 0–255 (u8), with 0 permanently invalid.
 using ChannelId = detail::StrongId<detail::ChannelIdTag, std::uint8_t>;
 
 /// Authoritative simulation tick counter. On the wire; valid only within a
@@ -81,8 +81,8 @@ using NetworkTick = detail::StrongId<detail::NetworkTickTag, std::uint64_t>;
 /// server-held runtime map. NEVER persisted, NEVER replaces SceneEntityId.
 using NetworkEntityId = detail::StrongId<detail::NetworkEntityIdTag, std::uint32_t>;
 
-/// Reserved invalid network entity id (0). The server allocates from 1 upward
-/// (see 26-networking.md); 0 is permanently invalid.
+/// Reserved invalid network entity id. The server allocates from 1 upward;
+/// 0 is permanently invalid.
 inline constexpr NetworkEntityId kInvalidNetworkEntityId{};
 
 } // namespace duct::networking

@@ -37,8 +37,8 @@ enum class PhysicalizedFrameAbortReason : std::uint8_t {
 struct RenderPathFrameContext {
     EngineContext& engine;
     frame_graph::FrameGraph& frameGraph;
-    // RF-02 migration seam: injected by the game loop from the active RHI frame
-    // so app/editor passes never query RHIDevice::GetFrameResourceContext().
+    // Injected by the game loop from the active RHI frame so app/editor passes
+    // never query RHIDevice::GetFrameResourceContext().
     std::optional<RenderFrameResourceContext> renderFrameResource;
 };
 

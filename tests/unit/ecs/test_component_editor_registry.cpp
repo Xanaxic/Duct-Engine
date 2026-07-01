@@ -1,4 +1,4 @@
-// Unit tests for ecs::ComponentEditorRegistry (spec §Batch-B Task 1).
+// Unit tests for ecs::ComponentEditorRegistry.
 //
 // Mirrors the read-only ComponentInspectorRegistry contract but asserts the
 // mutable path: the returned pointer lets the caller write the live component,

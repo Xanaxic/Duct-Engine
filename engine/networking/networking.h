@@ -2,11 +2,10 @@
 
 // Aggregate public header for duct_networking (layer 12).
 //
-// Batch N0+N1 foundation slice: wire-scoped runtime identity, an independent
-// wire codec, and an in-memory loopback transport. This module depends ONLY on
-// duct_core. Replication, RPC, prediction, real sockets, and related features
-// are deliberately deferred — see
-// docs/plans/batch-N0-network-foundation-contract-spec.md §7.
+// Provides wire-scoped runtime identity types, an independent wire codec
+// (PacketReader / PacketWriter), and an in-memory loopback transport. This
+// module depends ONLY on duct_core. Higher-level features such as replication,
+// RPC, prediction, and real sockets are built on top of this foundation.
 
 #include "engine/networking/loopback_transport.h"
 #include "engine/networking/network_ids.h"

@@ -7,7 +7,7 @@
 namespace duct::rhi {
 
 // Abstract swapchain handle.
-// Phase 0: minimal query-only interface.
+// Minimal query-only interface.
 class RHISwapchain {
   public:
     virtual ~RHISwapchain() = default;

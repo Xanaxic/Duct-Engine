@@ -201,7 +201,7 @@ struct ProjectLauncherRenderPath::Impl {
         if (!activeFrameResource.has_value()) {
             return Result<rhi::FrameResourceContext>::Err(
                 ErrorCode::InvalidData,
-                "ProjectLauncher RF-02 migration frame context requested before RHI binding");
+                "ProjectLauncher: frame context requested before RHI binding");
         }
         return Result<rhi::FrameResourceContext>::Ok(rhi::FrameResourceContext{
             .frameSlot = activeFrameResource->frameSlot,
@@ -597,7 +597,7 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
     if (!context.renderFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ProjectLauncher requires RF-02 migration frame resource context for UI descriptors");
+            "ProjectLauncher: requires frame resource context for UI descriptors");
     }
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
     const auto backbuffer = builder.ImportBackbuffer(

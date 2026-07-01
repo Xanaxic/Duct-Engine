@@ -39,7 +39,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     if (frameContext.framesInFlight == 0) {
         return Result<EditorProductUiBackendInitResult>::Err(
             ErrorCode::InvalidData,
-            Prefix(ownerName, "RF-02 migration frame context has zero framesInFlight"));
+            Prefix(ownerName, "frame context has zero framesInFlight"));
     }
 
     auto swapchainResult = engine.rhiDevice->GetSwapchain();

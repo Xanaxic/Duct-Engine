@@ -194,7 +194,7 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
     }
     if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 texture Storage usage is unsupported in RF-11 Phase 3");
+                                 "D3D12 texture Storage usage is unsupported");
     }
     if (desc.samples != 1) {
         return Result<void>::Err(ErrorCode::InvalidData,

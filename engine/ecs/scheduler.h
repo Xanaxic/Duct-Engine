@@ -16,7 +16,7 @@ namespace duct::ecs {
 class World;
 
 /// Fixed, ordered frame stages. Systems are registered into exactly one stage;
-/// stages always execute in this order. See ecs-scheduler.md.
+/// stages always execute in this order.
 enum class Stage : std::uint8_t {
     PreUpdate = 0, ///< Input snapshots, time, transient cleanup, event ingress.
     Update,        ///< Gameplay, AI, animation inputs, state machines.
@@ -27,12 +27,12 @@ enum class Stage : std::uint8_t {
 
 inline constexpr std::size_t kStageCount = 5;
 
-/// Sequential ECS scheduler (Batch 4).
+/// Sequential ECS scheduler.
 ///
 /// Turns registered systems + their declared access into a deterministic stage
 /// DAG, detects read/write conflicts and cycles, and executes systems bucket by
-/// bucket. Execution is strictly sequential in this batch: no JobSystem, no
-/// parallelism. The bucket structure is built so a later batch can parallelize
+/// bucket. Execution is strictly sequential: no JobSystem, no parallelism. The
+/// bucket structure is built so a future parallel scheduler can parallelize
 /// conflict-free buckets without changing the access contract.
 ///
 /// The scheduler owns an ECB exposed via GetECB(); systems that defer structural

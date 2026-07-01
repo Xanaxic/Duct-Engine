@@ -103,7 +103,7 @@ struct Event {
 };
 
 // ── Event Queue ────────────────────────────────────────────────────
-// Fixed-capacity ring buffer. Main-thread only (Phase 0).
+// Fixed-capacity ring buffer. Main-thread only.
 // When full, Push rejects the new event and returns an explicit error.
 
 class EventQueue {

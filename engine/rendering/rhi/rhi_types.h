@@ -4,7 +4,7 @@
 
 namespace duct::rhi {
 
-// Phase 0 minimal types — extended in later phases.
+// Minimal RHI types — extended as needed.
 
 struct ClearColor {
     float r = 0.05f;

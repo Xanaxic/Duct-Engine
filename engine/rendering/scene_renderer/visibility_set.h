@@ -32,8 +32,9 @@ struct VisibilityEntry {
     std::uint64_t cullingGeneration = 0;
 };
 
-// Frame-local visibility snapshot. RF-04 populates it from CPU frustum culling results;
-// RF-15 may replace the producer with GPU visibility without changing SceneRenderer output.
+// Frame-local visibility snapshot. Populated from CPU frustum culling results;
+// the producer may be replaced with GPU visibility without changing
+// SceneRenderer output.
 class VisibilitySet {
   public:
     void Clear() noexcept;

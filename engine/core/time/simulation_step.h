@@ -10,7 +10,8 @@ namespace duct::time {
 ///
 /// `fixedDeltaSeconds` is the constant simulation step duration (1 / tickRate).
 /// `tick` is the monotonic simulation step index since startup; it is the
-/// authoritative tick a future networking layer will read (see 26-networking).
+/// authoritative tick a networking layer reads for server-authoritative
+/// simulation.
 /// `interpolationAlpha` is the [0,1) fraction of a step accumulated but not yet
 /// consumed, for a future render-side interpolation consumer. No system reads
 /// alpha today — the field defines its producer/owner ahead of that work.

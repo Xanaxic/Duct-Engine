@@ -2,8 +2,7 @@
 // Uploads known pixels to a GPU texture, copies the texture back into a GpuToCpu readback buffer
 // via CopyTextureToBuffer, reads the bytes out via ReadBuffer, and compares byte-for-byte.
 //
-// Coverage (archived spec docs/archive/rendering-infrastructure/
-// batch-rhi-texture-readback-golden-spec.md §7 step 6):
+// Coverage:
 //   1. RGBA8 (R8G8B8A8_UNorm) 2D, mip 0 / layer 0           — exact bytes.
 //   2. BGRA8 (B8G8R8A8_UNorm) 2D, mip 0 / layer 0           — exact bytes.
 //   3. RGBA16F (R16G16B16A16_SFloat) 2D, mip 0 / layer 0    — exact bytes, raw half bit patterns.

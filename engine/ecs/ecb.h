@@ -28,11 +28,11 @@ namespace duct::ecs {
 /// state and replay order is fully determined by (stream index, in-stream
 /// submission order).
 ///
-/// Multi-stream: the buffer owns N logical streams. Batch 4 sequential execution
-/// only records into the owner stream (index 0); the merge/replay logic already
-/// handles N streams so a later parallel batch can map worker index → stream
-/// without changing replay determinism. Merge order is: all of stream 0 in
-/// submission order, then all of stream 1, and so on.
+/// Multi-stream: the buffer owns N logical streams. Sequential execution only
+/// records into the owner stream (index 0); the merge/replay logic already
+/// handles N streams so a future parallel scheduler can map worker index →
+/// stream without changing replay determinism. Merge order is: all of stream 0
+/// in submission order, then all of stream 1, and so on.
 ///
 /// Error policy: `Playback()` attempts every command, collects failures in
 /// deterministic order, and returns `Result<void>::Err` aggregating them. It

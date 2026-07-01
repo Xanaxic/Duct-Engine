@@ -9,7 +9,8 @@ namespace duct::ecs {
 class ECB::Impl {
 public:
     World& world;
-    // One command list per logical stream. Batch 4 records only into stream 0.
+    // One command list per logical stream. Sequential execution records only
+    // into stream 0.
     std::vector<std::vector<Command>> streams;
 
     Impl(World& w, std::size_t streamCount)

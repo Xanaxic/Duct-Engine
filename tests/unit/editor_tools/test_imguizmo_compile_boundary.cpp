@@ -1,4 +1,5 @@
-// Compile-boundary test (spec §8 / §19.4 / docs/engineering/ui-vendor-matrix.md rule R1).
+// Compile-boundary test: editor_gizmo.h must not leak ImGuizmo.h symbols
+// into downstream translation units.
 //
 // This translation unit MUST NOT include ImGuizmo.h.
 // If it compiles cleanly (with editor_gizmo.h, editor_view_gizmo.h, editor_tools.h

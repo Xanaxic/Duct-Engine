@@ -91,7 +91,7 @@ struct FrameGraphPhysicalization {
 class FrameGraphBuilder {
   public:
     // Create a transient texture declaration. C2 validates the descriptor and lifetime metadata;
-    // RF-11.2 physicalization later binds compiled transient declarations to RHI placed resources.
+    // Physicalize later binds compiled transient declarations to RHI placed resources.
     auto CreateTexture(const FrameGraphTextureDesc& desc) -> Result<ResourceHandle>;
     auto CreateBuffer(const FrameGraphBufferDesc& desc) -> Result<ResourceHandle>;
     auto CreateAccelerationStructure(const AccelerationStructureResourceDesc& desc)

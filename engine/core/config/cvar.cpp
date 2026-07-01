@@ -200,7 +200,7 @@ constexpr duct::log::Category kLogCategory{"CVar"};
 
 [[nodiscard]] Result<duct::math::float4> ParseFloat4CVarValue(const std::string& value,
                                                               const char* name) {
-    // Phase 0 supports only flat TOML arrays for float4 values: [x, y, z, w].
+    // Supports only flat TOML arrays for float4 values: [x, y, z, w].
     std::stringstream stream(Trim(value));
     float x = 0.0F;
     float y = 0.0F;

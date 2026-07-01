@@ -15,7 +15,7 @@ namespace duct::editor {
 /// via EditorPanelContext::services). If neither service is connected the panel
 /// shows an empty project state. Does not mutate project or scene state.
 ///
-/// Displayed fields (plan §10.5):
+/// Displayed fields:
 ///   Project name / ProjectId / Project file / Project root / Content root /
 ///   Default scene / Engine config / Scene save state / Layout path / Keymap path.
 class ProjectPanel final : public editor_framework::IEditorPanel {

@@ -133,8 +133,7 @@ auto Run(Application& app) -> Result<void> {
         // Pre-render system execution (transform flush, camera/render-data
         // extraction) is now owned by the active render path's ECS Scheduler and
         // runs inside RenderPath::Tick(), at the point where render-time inputs
-        // such as the viewport aspect ratio are known. See
-        // engine/ecs/scheduler.h and docs/architecture/01-core/ecs-scheduler.md.
+        // such as the viewport aspect ratio are known.
 
         // Skip rendering while the window is minimized.
         if (impl->window_.IsMinimized()) {

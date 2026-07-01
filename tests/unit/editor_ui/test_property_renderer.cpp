@@ -218,7 +218,8 @@ TEST(PropertyRenderer, DrawsUnsignedUint64HighBitEnumProperty) {
     EXPECT_EQ(name.Unwrap(), "High");
 }
 
-// Writeable DrawComponent overload (spec Batch-B Task 2).
+// Writeable DrawComponent overload: asserts the mutable contract where the
+// returned pointer allows callers to modify the live component.
 
 TEST(PropertyRendererWriteable, Float3NoInputDoesNotInvokeCallback) {
     ImGuiFrameFixture frame;

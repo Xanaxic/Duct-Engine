@@ -26,8 +26,9 @@ namespace duct::resource {
 //     mutation of the same ResourceRef instance also requires external synchronisation.
 //
 // Future work: splitting ResourceRef into a pure-data AssetRef (assetId only,
-// serializable) and a resolved handle type is tracked as a DEFER item in the
-// active industrialization gap register (docs/plans/industrialization-gap-register.md IG-007).
+// serializable) and a resolved handle type would separate the identity from the
+// runtime cache, but is deferred until a serialization migration path is
+// defined.
 
 template <typename T> struct ResourceRef {
     duct::core::AssetId assetId{};

@@ -40,7 +40,7 @@ struct LiveD3D12Device {
 
 [[nodiscard]] auto CreateLiveD3D12Device() -> duct::Result<LiveD3D12Device> {
     auto platformResult = duct::platform::Platform::Create(
-        duct::platform::PlatformInitDesc{.appName = "Duct D3D12 Phase 3 Test"});
+        duct::platform::PlatformInitDesc{.appName = "Duct D3D12 Resource Draw Test"});
     if (platformResult.IsErr()) {
         return duct::Result<LiveD3D12Device>::Err(platformResult.GetError(),
                                                   std::string(platformResult.GetMessage()));
@@ -48,7 +48,7 @@ struct LiveD3D12Device {
     auto platform = std::move(platformResult).Unwrap();
 
     auto windowResult = platform.CreateWindow(duct::platform::WindowDesc{
-        .title = "Duct D3D12 Phase 3 Test",
+        .title = "Duct D3D12 Resource Draw Test",
         .width = 64,
         .height = 64,
         .vsync = duct::platform::VsyncMode::Off,

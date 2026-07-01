@@ -64,7 +64,7 @@ class EditorInputSystem {
     auto operator=(EditorInputSystem&&) -> EditorInputSystem& = default;
 
     /// Resolve all active bindings for this frame.
-    /// Rules (spec §5.1, plan §12.6):
+    /// Rules:
     ///  - Process activeContexts high-priority first; a chord consumed by a
     ///    higher-priority context does not fire in a lower-priority context.
     ///  - Trigger: pressed = WasKeyPressed / WasMouseButtonPressed (edge only;

@@ -13,7 +13,7 @@
 namespace duct::networking {
 
 // Maximum number of packets buffered in the loopback queue before Send applies
-// backpressure. A fixed, visible bound — never unbounded growth. See spec §6.2.
+// backpressure. A fixed, visible bound — never unbounded growth.
 inline constexpr std::size_t kLoopbackQueueCapacity = 1024;
 
 // A packet received from the transport. Owns its bytes (copied on enqueue), so
@@ -26,17 +26,17 @@ struct ReceivedPacket {
 
 // LoopbackTransport is an in-memory, single-endpoint echo transport.
 //
-// It exists so the codec + transport INTERFACE and its tests can stand up
-// without any real socket (UDP / ENet / Steam are all out of scope for this
-// batch). A future real transport implements the same Send/Poll shape and
-// replaces loopback.
+// It exists so the codec + transport interface and its tests can stand up
+// without any real socket (UDP / ENet / Steam are all out of scope for the
+// current foundation). A future real transport implements the same Send/Poll
+// shape and replaces loopback.
 //
-// Semantics (spec §6.2):
+// Semantics:
 //   - Send copies the payload into the queue; the caller's span may be
 //     invalidated immediately after the call returns.
 //   - Single-endpoint echo: Send(to=X, ...) enqueues a packet whose `from == X`,
-//     so a subsequent Poll observes it. This batch does NOT model multi-endpoint
-//     routing or a LoopbackPair — that is the shape of a future real transport.
+//     so a subsequent Poll observes it. Multi-endpoint routing and
+//     LoopbackPair are the shape of a future real transport.
 //   - ConnectionId is local routing metadata; it is never placed into a packet
 //     payload and never travels on the wire.
 //   - An empty queue is a NORMAL state: Poll returns Ok(std::nullopt), data

@@ -25,29 +25,29 @@ enum class ErrorCode : std::uint32_t {
     InvalidPath,
     AlreadyExists,
 
-    // Serialization (Phase 2+)
+    // Serialization
     ComponentTypeNotFound,
     SchemaVersionMismatch,
 
-    // ECS (Phase 2+)
+    // ECS
     EntityNotFound,
     EntityVersionMismatch,
     ComponentRequired,
     ComponentTypeMismatch,
 
-    // Asset (Phase 2+)
+    // Asset
     AssetNotFound,
     AssetCorrupted,
     AssetVersionMismatch,
 
-    // Resource — runtime handle/registry errors (Phase 2+)
+    // Resource — runtime handle/registry errors.
     // Distinct from Asset* codes which cover pipeline/bundle/file-level errors.
     // Resource* codes cover handle validation, type-checking, and registry state.
     ResourceNotFound,
     ResourceTypeMismatch,
     ResourceNotLoaded,
 
-    // Jobs (Batch 1+)
+    // Jobs
     JobSystemNotInitialized,
     JobSystemAlreadyInitialized,
     JobSystemShuttingDown,

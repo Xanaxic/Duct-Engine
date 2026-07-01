@@ -34,8 +34,8 @@ struct RenderingConfig {
 /// Governs the fixed-timestep game loop. Pure data struct.
 struct SimulationConfig {
     /// Fixed simulation frequency in Hz. The game loop runs simulation systems
-    /// at this rate independently of the variable render rate. Networking's
-    /// authoritative server tick will read this value (see 26-networking.md).
+    /// at this rate independently of the variable render rate. The networking
+    /// authoritative server tick reads this value.
     /// Config files must keep this in [kMinSimulationTickRate, kMaxSimulationTickRate].
     int tickRate = 60;
 };
@@ -57,7 +57,7 @@ struct EngineConfig {
     ResourceConfig resources{};
 };
 
-/// Load EngineConfig from the Phase 0 TOML-compatible config file.
+/// Load EngineConfig from the TOML-compatible config file.
 /// Missing files return default config; malformed supported keys return Err.
 /// Unknown sections and keys are ignored for forward compatibility.
 [[nodiscard]] auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig>;
