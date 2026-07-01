@@ -78,11 +78,15 @@ Non-goals:
 - `engine/rendering/frame_graph/frame_graph.cpp::ResolveBarrierDesc()` and
   `ExecuteContext::ResolveTexture/ResolveBuffer()` currently fail for transient resources because
   there is no physical texture or buffer handle.
-- `engine/rendering/rhi/rhi_device.h` exposes `RHIDevice::AllocateBackingBlock`,
-  `ReleaseBackingBlock`, `CreatePlacedBuffer`, and `CreatePlacedTexture`. Current repo evidence does
-  not show a backend-neutral preflight query that returns placed buffer/texture allocation size,
-  alignment, and memory type compatibility before creating the placed resource; RF-11.2 must add
-  that contract before physical aliasing can execute.
+- `engine/rendering/rhi/rhi_device.h` exposes backend-neutral placed-resource requirement queries:
+  `RHIDevice::GetPlacedBufferRequirements(const BufferDesc&, GpuMemoryDomain)` and
+  `GetPlacedTextureRequirements(const TextureDesc&, GpuMemoryDomain)`. The queries return
+  `RhiPlacedResourceRequirements` with resource kind, required allocation size/alignment,
+  `memoryCompatibilityMask`, compatible domain, mapping coherency, and budget class. Vulkan derives
+  the values from temporary `VkBuffer`/`VkImage` memory requirements; D3D12 derives them from
+  `ID3D12Device::GetResourceAllocationInfo`. FrameGraph transient allocation must consume this
+  public query rather than reading backend-private allocator state or deriving requirements from
+  dimensions/device-limit constants.
 - `engine/rendering/rhi/rhi_resource_desc.h` exposes `RhiBackingBlockDesc`,
   `RhiPlacedBufferDesc`, `RhiPlacedTextureDesc`, `RhiPlacedResourceInitialization`, and
   `physicalAliasingEnabled`. Validation rejects physical aliasing with `Uninitialized`.
@@ -181,15 +185,15 @@ executing GPU allocation yet.
 
 Tasks:
 
-- Add backend-neutral placed-resource requirement queries before any alias allocator work:
+- RF-11.2 prep has already added the backend-neutral placed-resource requirement queries:
   `RHIDevice::GetPlacedBufferRequirements(const BufferDesc&, GpuMemoryDomain)` and
-  `RHIDevice::GetPlacedTextureRequirements(const TextureDesc&, GpuMemoryDomain)`, or an equivalent
-  naming that returns a new public `RhiPlacedResourceRequirements` value containing required
-  allocation size, required allocation alignment, memory type bits, resource kind, compatible domain,
-  and budget-class guidance.
-- Implement the requirement queries in Vulkan and D3D12 from real backend APIs/allocator metadata.
-  Mock/test devices must return deterministic values or explicit unsupported diagnostics; they must
-  not guess production alignment from test constants.
+  `RHIDevice::GetPlacedTextureRequirements(const TextureDesc&, GpuMemoryDomain)`. They return
+  public `RhiPlacedResourceRequirements` values containing required allocation size, required
+  allocation alignment, memory compatibility mask, resource kind, compatible domain, mapping
+  coherency, and budget-class guidance.
+- Vulkan and D3D12 requirement queries are implemented from real backend APIs. Mock/test devices
+  return deterministic values or explicit unsupported diagnostics; they do not guess production
+  alignment from test constants.
 - Use these requirements to fill `RhiBackingBlockDesc`, `RhiPlacedBufferDesc`, and
   `RhiPlacedTextureDesc`; do not derive required size/alignment/memory type from texture dimensions
   or generic device limits in FrameGraph.
@@ -484,7 +488,7 @@ Docs-only drafting of this RF-11.2 spec requires only `git diff --check` after t
 
 Recommended implementation commits:
 
-1. `feat(rhi): expose placed resource allocation requirements`
+1. Completed by RF-11.2 prep: `feat(rhi): expose placed resource allocation requirements`
 2. `feat(frame_graph): define transient physical allocation plan`
 3. `feat(frame_graph): add deterministic alias compatibility packing`
 4. `feat(frame_graph): physicalize transients through rhi placed resources`

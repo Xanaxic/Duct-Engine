@@ -33,6 +33,87 @@ namespace duct::rhi::vulkan {
     return flags;
 }
 
+auto MakeVulkanImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo> {
+    auto validateResult = rhi::Validate(desc);
+    if (validateResult.IsErr()) {
+        return Result<VkImageCreateInfo>::Err(validateResult.GetError(),
+                                              std::string(validateResult.GetMessage()));
+    }
+    if (desc.dimension != TextureDimension::Texture2D &&
+        desc.dimension != TextureDimension::TextureCube) {
+        return Result<VkImageCreateInfo>::Err(
+            ErrorCode::InvalidData, "VulkanTexture: only Texture2D and TextureCube are supported");
+    }
+    if (desc.samples != 1) {
+        return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
+                                              "VulkanTexture: samples must be 1");
+    }
+
+    const VkFormat vkFormat = ConvertTextureFormat(desc.format);
+    if (vkFormat == VK_FORMAT_UNDEFINED) {
+        return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
+                                              "VulkanTexture: unsupported format");
+    }
+
+    const auto supportedUsage = TextureUsage::Sampled | TextureUsage::TransferDst |
+                                TextureUsage::TransferSrc | TextureUsage::ColorAttachment |
+                                TextureUsage::DepthStencilAttachment;
+    if ((desc.usage & ~supportedUsage) != TextureUsage::None) {
+        return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
+                                              "VulkanTexture: unsupported texture usage");
+    }
+    const VkImageUsageFlags vkUsage = ConvertTextureUsage(desc.usage);
+    if (vkUsage == 0) {
+        return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
+                                              "VulkanTexture: usage must not be None");
+    }
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = vkFormat;
+    imageInfo.extent.width = desc.width;
+    imageInfo.extent.height = desc.height;
+    imageInfo.extent.depth = 1;
+    imageInfo.mipLevels = desc.mipLevels;
+    imageInfo.arrayLayers = desc.arrayLayers;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = vkUsage;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (desc.dimension == TextureDimension::TextureCube) {
+        imageInfo.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+    }
+    return Result<VkImageCreateInfo>::Ok(imageInfo);
+}
+
+auto MakeVulkanImageViewCreateInfo(VkImage image, const TextureDesc& desc, VkFormat vkFormat)
+    -> Result<VkImageViewCreateInfo> {
+    if (image == VK_NULL_HANDLE) {
+        return Result<VkImageViewCreateInfo>::Err(ErrorCode::InvalidData,
+                                                  "VulkanTexture: image view requires an image");
+    }
+    if (vkFormat == VK_FORMAT_UNDEFINED) {
+        return Result<VkImageViewCreateInfo>::Err(
+            ErrorCode::InvalidData, "VulkanTexture: image view requires a supported format");
+    }
+
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = image;
+    viewInfo.viewType = desc.dimension == TextureDimension::TextureCube ? VK_IMAGE_VIEW_TYPE_CUBE
+                                                                        : VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = vkFormat;
+    viewInfo.subresourceRange.aspectMask =
+        IsDepthFormat(desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    viewInfo.subresourceRange.baseMipLevel = 0;
+    viewInfo.subresourceRange.levelCount = desc.mipLevels;
+    viewInfo.subresourceRange.baseArrayLayer = 0;
+    viewInfo.subresourceRange.layerCount = desc.arrayLayers;
+    return Result<VkImageViewCreateInfo>::Ok(viewInfo);
+}
+
 // ── VulkanTexture ─────────────────────────────────────────────────
 
 VulkanTexture::VulkanTexture(VkDevice device, VulkanGpuAllocator* allocator, VkImage image,
@@ -96,66 +177,13 @@ auto VulkanTexture::operator=(VulkanTexture&& other) noexcept -> VulkanTexture& 
 
 auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
     -> Result<VulkanTexture> {
-    // 1. Validate descriptor
-    auto validateResult = rhi::Validate(desc);
-    if (validateResult.IsErr()) {
-        return Result<VulkanTexture>::Err(validateResult.GetError(),
-                                          std::string(validateResult.GetMessage()));
+    auto imageInfoResult = MakeVulkanImageCreateInfo(desc);
+    if (imageInfoResult.IsErr()) {
+        return Result<VulkanTexture>::Err(imageInfoResult.GetError(),
+                                          std::string(imageInfoResult.GetMessage()));
     }
-
-    // 2. Dimension support: 2D and cube. 1D/3D remain rejected by RHI Validate.
-    if (desc.dimension != TextureDimension::Texture2D &&
-        desc.dimension != TextureDimension::TextureCube) {
-        return Result<VulkanTexture>::Err(
-            ErrorCode::InvalidData, "VulkanTexture: only Texture2D and TextureCube are supported");
-    }
-
-    // 3. Multisampling has not been exposed through this texture path yet.
-    if (desc.samples != 1) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: samples must be 1");
-    }
-
-    // 4. Convert format
-    VkFormat vkFormat = ConvertTextureFormat(desc.format);
-    if (vkFormat == VK_FORMAT_UNDEFINED) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: unsupported format");
-    }
-
-    // 5. Convert usage flags
-    const auto supportedUsage = TextureUsage::Sampled | TextureUsage::TransferDst |
-                                TextureUsage::TransferSrc | TextureUsage::ColorAttachment |
-                                TextureUsage::DepthStencilAttachment;
-    if ((desc.usage & ~supportedUsage) != TextureUsage::None) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: unsupported texture usage");
-    }
-
-    VkImageUsageFlags vkUsage = ConvertTextureUsage(desc.usage);
-    if (vkUsage == 0) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: usage must not be None");
-    }
-
-    // 6. Create VkImage
-    VkImageCreateInfo imageInfo{};
-    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageInfo.imageType = VK_IMAGE_TYPE_2D;
-    imageInfo.format = vkFormat;
-    imageInfo.extent.width = desc.width;
-    imageInfo.extent.height = desc.height;
-    imageInfo.extent.depth = 1;
-    imageInfo.mipLevels = desc.mipLevels;
-    imageInfo.arrayLayers = desc.arrayLayers;
-    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
-    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.usage = vkUsage;
-    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    if (desc.dimension == TextureDimension::TextureCube) {
-        imageInfo.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-    }
+    VkImageCreateInfo imageInfo = std::move(imageInfoResult).Unwrap();
+    const VkFormat vkFormat = imageInfo.format;
 
     VkImage image = VK_NULL_HANDLE;
     DUCT_VK_CHECK_RET(vkCreateImage(device, &imageInfo, nullptr, &image), VulkanTexture);
@@ -184,19 +212,14 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
                                           std::string(bindResult.GetMessage()));
     }
 
-    // 8. Create image view
-    VkImageViewCreateInfo viewInfo{};
-    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    viewInfo.image = image;
-    viewInfo.viewType = desc.dimension == TextureDimension::TextureCube ? VK_IMAGE_VIEW_TYPE_CUBE
-                                                                        : VK_IMAGE_VIEW_TYPE_2D;
-    viewInfo.format = vkFormat;
-    viewInfo.subresourceRange.aspectMask =
-        IsDepthFormat(desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
-    viewInfo.subresourceRange.baseMipLevel = 0;
-    viewInfo.subresourceRange.levelCount = desc.mipLevels;
-    viewInfo.subresourceRange.baseArrayLayer = 0;
-    viewInfo.subresourceRange.layerCount = desc.arrayLayers;
+    auto viewInfoResult = MakeVulkanImageViewCreateInfo(image, desc, vkFormat);
+    if (viewInfoResult.IsErr()) {
+        allocator.Release(allocation);
+        vkDestroyImage(device, image, nullptr);
+        return Result<VulkanTexture>::Err(viewInfoResult.GetError(),
+                                          std::string(viewInfoResult.GetMessage()));
+    }
+    VkImageViewCreateInfo viewInfo = std::move(viewInfoResult).Unwrap();
 
     VkImageView imageView = VK_NULL_HANDLE;
     {
@@ -229,57 +252,13 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
 auto VulkanTexture::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
                                  VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
                                  const TextureDesc& desc) -> Result<VulkanTexture> {
-    auto validateResult = rhi::Validate(desc);
-    if (validateResult.IsErr()) {
-        return Result<VulkanTexture>::Err(validateResult.GetError(),
-                                          std::string(validateResult.GetMessage()));
+    auto imageInfoResult = MakeVulkanImageCreateInfo(desc);
+    if (imageInfoResult.IsErr()) {
+        return Result<VulkanTexture>::Err(imageInfoResult.GetError(),
+                                          std::string(imageInfoResult.GetMessage()));
     }
-    if (desc.dimension != TextureDimension::Texture2D &&
-        desc.dimension != TextureDimension::TextureCube) {
-        return Result<VulkanTexture>::Err(
-            ErrorCode::InvalidData, "VulkanTexture: only Texture2D and TextureCube are supported");
-    }
-    if (desc.samples != 1) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: samples must be 1");
-    }
-
-    VkFormat vkFormat = ConvertTextureFormat(desc.format);
-    if (vkFormat == VK_FORMAT_UNDEFINED) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: unsupported format");
-    }
-
-    const auto supportedUsage = TextureUsage::Sampled | TextureUsage::TransferDst |
-                                TextureUsage::TransferSrc | TextureUsage::ColorAttachment |
-                                TextureUsage::DepthStencilAttachment;
-    if ((desc.usage & ~supportedUsage) != TextureUsage::None) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: unsupported texture usage");
-    }
-    VkImageUsageFlags vkUsage = ConvertTextureUsage(desc.usage);
-    if (vkUsage == 0) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: usage must not be None");
-    }
-
-    VkImageCreateInfo imageInfo{};
-    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageInfo.imageType = VK_IMAGE_TYPE_2D;
-    imageInfo.format = vkFormat;
-    imageInfo.extent.width = desc.width;
-    imageInfo.extent.height = desc.height;
-    imageInfo.extent.depth = 1;
-    imageInfo.mipLevels = desc.mipLevels;
-    imageInfo.arrayLayers = desc.arrayLayers;
-    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
-    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.usage = vkUsage;
-    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    if (desc.dimension == TextureDimension::TextureCube) {
-        imageInfo.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-    }
+    VkImageCreateInfo imageInfo = std::move(imageInfoResult).Unwrap();
+    const VkFormat vkFormat = imageInfo.format;
 
     auto imageResult = allocator.CreateAliasingImage(backingAllocation, offset, imageInfo);
     if (imageResult.IsErr()) {
@@ -288,18 +267,13 @@ auto VulkanTexture::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
     }
     VkImage image = imageResult.Unwrap();
 
-    VkImageViewCreateInfo viewInfo{};
-    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    viewInfo.image = image;
-    viewInfo.viewType = desc.dimension == TextureDimension::TextureCube ? VK_IMAGE_VIEW_TYPE_CUBE
-                                                                        : VK_IMAGE_VIEW_TYPE_2D;
-    viewInfo.format = vkFormat;
-    viewInfo.subresourceRange.aspectMask =
-        IsDepthFormat(desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
-    viewInfo.subresourceRange.baseMipLevel = 0;
-    viewInfo.subresourceRange.levelCount = desc.mipLevels;
-    viewInfo.subresourceRange.baseArrayLayer = 0;
-    viewInfo.subresourceRange.layerCount = desc.arrayLayers;
+    auto viewInfoResult = MakeVulkanImageViewCreateInfo(image, desc, vkFormat);
+    if (viewInfoResult.IsErr()) {
+        vkDestroyImage(device, image, nullptr);
+        return Result<VulkanTexture>::Err(viewInfoResult.GetError(),
+                                          std::string(viewInfoResult.GetMessage()));
+    }
+    VkImageViewCreateInfo viewInfo = std::move(viewInfoResult).Unwrap();
 
     VkImageView imageView = VK_NULL_HANDLE;
     const VkResult viewResult = vkCreateImageView(device, &viewInfo, nullptr, &imageView);

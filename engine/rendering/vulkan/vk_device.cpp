@@ -466,6 +466,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     auto resourceManagerInit = impl->resourceManager_.Init(VulkanResourceManagerInitInfo{
         .device = impl->device_,
         .physicalDevice = impl->physicalDevice_,
+        .backingBlockAlignment = impl->featureProfile_.limits.backingBlockAlignment,
         .allocatorInfo =
             VulkanGpuAllocatorInitInfo{
                 .instance = impl->instance_.Get(),
@@ -824,6 +825,25 @@ auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
         return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
     return impl_->resourceManager_.CreateBuffer(desc);
+}
+
+auto VulkanDevice::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
+    -> Result<RhiPlacedResourceRequirements> {
+    if (!impl_) {
+        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::Unknown,
+                                                          "Device not initialized");
+    }
+    return impl_->resourceManager_.GetPlacedBufferRequirements(desc, domain);
+}
+
+auto VulkanDevice::GetPlacedTextureRequirements(const TextureDesc& desc,
+                                                GpuMemoryDomain domain) const
+    -> Result<RhiPlacedResourceRequirements> {
+    if (!impl_) {
+        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::Unknown,
+                                                          "Device not initialized");
+    }
+    return impl_->resourceManager_.GetPlacedTextureRequirements(desc, domain);
 }
 
 auto VulkanDevice::AllocateBackingBlock(const RhiBackingBlockDesc& desc)

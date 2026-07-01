@@ -50,6 +50,12 @@ class D3D12Device final : public RHIDevice {
 
     [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
     void DestroyBuffer(BufferHandle handle) noexcept override;
+    [[nodiscard]] auto GetPlacedBufferRequirements(const BufferDesc& desc,
+                                                   GpuMemoryDomain domain) const
+        -> Result<RhiPlacedResourceRequirements> override;
+    [[nodiscard]] auto GetPlacedTextureRequirements(const TextureDesc& desc,
+                                                    GpuMemoryDomain domain) const
+        -> Result<RhiPlacedResourceRequirements> override;
     [[nodiscard]] auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<RhiBackingBlockHandle> override;
     void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept override;

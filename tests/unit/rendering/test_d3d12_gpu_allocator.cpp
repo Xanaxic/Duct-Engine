@@ -6,11 +6,12 @@
 #include <span>
 #include <string>
 
-using duct::rhi::BufferDesc;
-using duct::rhi::BufferUsage;
 using duct::rhi::BindGroupLayoutDesc;
 using duct::rhi::BindGroupLayoutEntry;
 using duct::rhi::BindingType;
+using duct::rhi::BufferDesc;
+using duct::rhi::BufferUsage;
+using duct::rhi::Format;
 using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
@@ -19,6 +20,9 @@ using duct::rhi::MemoryUsage;
 using duct::rhi::RhiBackingBlockDesc;
 using duct::rhi::RhiPlacedResourceKind;
 using duct::rhi::ShaderStageMask;
+using duct::rhi::TextureDesc;
+using duct::rhi::TextureDimension;
+using duct::rhi::TextureUsage;
 using duct::rhi::d3d12::BuildD3D12GpuAllocationPolicy;
 using duct::rhi::d3d12::D3D12Device;
 using duct::rhi::d3d12::D3D12GpuAllocationDomain;
@@ -150,6 +154,39 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPublicResourceCreation) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string(result.GetMessage()).find("requires an initialized device"),
+              std::string::npos);
+}
+
+TEST(D3D12Device, DefaultConstructedDeviceRejectsPlacedRequirementQueries) {
+    D3D12Device device;
+    const BufferDesc buffer{
+        .size = 256,
+        .usage = BufferUsage::Vertex,
+        .memoryUsage = MemoryUsage::GpuOnly,
+        .debugName = "uninitialized placed buffer requirements",
+    };
+    auto bufferResult = device.GetPlacedBufferRequirements(buffer, GpuMemoryDomain::DeviceLocal);
+    ASSERT_TRUE(bufferResult.IsErr());
+    EXPECT_EQ(bufferResult.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(bufferResult.GetMessage()).find("requires an initialized device"),
+              std::string::npos);
+
+    const TextureDesc texture{
+        .width = 16,
+        .height = 16,
+        .depth = 1,
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .format = Format::R8G8B8A8_UNorm,
+        .dimension = TextureDimension::Texture2D,
+        .usage = TextureUsage::Sampled,
+        .samples = 1,
+        .debugName = "uninitialized placed texture requirements",
+    };
+    auto textureResult = device.GetPlacedTextureRequirements(texture, GpuMemoryDomain::DeviceLocal);
+    ASSERT_TRUE(textureResult.IsErr());
+    EXPECT_EQ(textureResult.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(textureResult.GetMessage()).find("requires an initialized device"),
               std::string::npos);
 }
 

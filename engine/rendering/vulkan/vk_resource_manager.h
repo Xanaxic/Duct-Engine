@@ -30,6 +30,7 @@ struct VulkanResourceManagerCallbacks {
 struct VulkanResourceManagerInitInfo {
     VkDevice device = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    std::uint64_t backingBlockAlignment = 1;
     VulkanGpuAllocatorInitInfo allocatorInfo{};
     VulkanResourceManagerCallbacks callbacks;
 };
@@ -57,6 +58,12 @@ class VulkanResourceManager {
 
     [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle>;
     void DestroyBuffer(BufferHandle handle) noexcept;
+    [[nodiscard]] auto GetPlacedBufferRequirements(const BufferDesc& desc,
+                                                   GpuMemoryDomain domain) const
+        -> Result<RhiPlacedResourceRequirements>;
+    [[nodiscard]] auto GetPlacedTextureRequirements(const TextureDesc& desc,
+                                                    GpuMemoryDomain domain) const
+        -> Result<RhiPlacedResourceRequirements>;
     [[nodiscard]] auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<RhiBackingBlockHandle>;
     void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept;
@@ -146,6 +153,7 @@ class VulkanResourceManager {
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
+    std::uint64_t backingBlockAlignment_ = 1;
     VulkanGpuAllocator gpuAllocator_;
     VulkanResourceManagerCallbacks callbacks_{};
     std::vector<BufferEntry> buffers_;

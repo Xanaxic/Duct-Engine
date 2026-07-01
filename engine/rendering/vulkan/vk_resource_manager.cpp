@@ -72,6 +72,13 @@ auto VulkanResourceManager::Init(VulkanResourceManagerInitInfo info) -> Result<v
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "VulkanResourceManager::Init: physical device is null");
     }
+    if (!IsPowerOfTwo(info.backingBlockAlignment)) {
+        Shutdown();
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "VulkanResourceManager::Init: backing block alignment must be a power of two");
+    }
+    backingBlockAlignment_ = info.backingBlockAlignment;
 
     auto callbackResult = ValidateCallbacks();
     if (callbackResult.IsErr()) {
@@ -129,6 +136,7 @@ void VulkanResourceManager::Shutdown() noexcept {
     freeSamplerIndices_.clear();
     retirementBuckets_.clear();
     callbacks_ = {};
+    backingBlockAlignment_ = 1;
     physicalDevice_ = VK_NULL_HANDLE;
     device_ = VK_NULL_HANDLE;
 }
@@ -282,6 +290,111 @@ void VulkanResourceManager::DestroyBuffer(BufferHandle handle) noexcept {
     QueueRetiredObject(RetiredObjectKind::Buffer, handle.index);
 }
 
+auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
+                                                        GpuMemoryDomain domain) const
+    -> Result<RhiPlacedResourceRequirements> {
+    if (device_ == VK_NULL_HANDLE) {
+        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::Unknown,
+                                                          "Device not initialized");
+    }
+    if (IsDeviceLost()) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::DeviceLost, DeviceLostMessage("GetPlacedBufferRequirements"));
+    }
+    if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
+        !gpuAllocator_.SupportsBufferDeviceAddress()) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::InvalidData,
+            "Vulkan GetPlacedBufferRequirements: DeviceAddressable usage requires "
+            "bufferDeviceAddress support");
+    }
+
+    auto createInfo = MakeVulkanBufferCreateInfo(desc);
+    if (createInfo.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError(),
+                                                          std::string(createInfo.GetMessage()));
+    }
+
+    VkBuffer buffer = VK_NULL_HANDLE;
+    const VkResult createResult = vkCreateBuffer(device_, &createInfo.Unwrap(), nullptr, &buffer);
+    if (createResult != VK_SUCCESS) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            VkResultToErrorCode(createResult), BuildVkErrorMessage("vkCreateBuffer", createResult));
+    }
+
+    VkMemoryRequirements nativeRequirements{};
+    vkGetBufferMemoryRequirements(device_, buffer, &nativeRequirements);
+    vkDestroyBuffer(device_, buffer, nullptr);
+
+    RhiPlacedResourceRequirements requirements{
+        .resourceKind = RhiPlacedResourceKind::Buffer,
+        .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
+        .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
+        .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
+        .backingBlockAlignment =
+            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
+                       backingBlockAlignment_),
+        .domain = domain,
+        .mappingCoherency = GpuMappingCoherencyForMemoryDomain(domain),
+        .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
+    };
+    auto validation = Validate(requirements);
+    if (validation.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError(),
+                                                          std::string(validation.GetMessage()));
+    }
+    return Result<RhiPlacedResourceRequirements>::Ok(requirements);
+}
+
+auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc,
+                                                         GpuMemoryDomain domain) const
+    -> Result<RhiPlacedResourceRequirements> {
+    if (device_ == VK_NULL_HANDLE) {
+        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::Unknown,
+                                                          "Device not initialized");
+    }
+    if (IsDeviceLost()) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::DeviceLost, DeviceLostMessage("GetPlacedTextureRequirements"));
+    }
+
+    auto createInfo = MakeVulkanImageCreateInfo(desc);
+    if (createInfo.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError(),
+                                                          std::string(createInfo.GetMessage()));
+    }
+
+    VkImage image = VK_NULL_HANDLE;
+    const VkResult createResult = vkCreateImage(device_, &createInfo.Unwrap(), nullptr, &image);
+    if (createResult != VK_SUCCESS) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            VkResultToErrorCode(createResult), BuildVkErrorMessage("vkCreateImage", createResult));
+    }
+
+    VkMemoryRequirements nativeRequirements{};
+    vkGetImageMemoryRequirements(device_, image, &nativeRequirements);
+    vkDestroyImage(device_, image, nullptr);
+
+    RhiPlacedResourceRequirements requirements{
+        .resourceKind = RhiPlacedResourceKind::Texture,
+        .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
+        .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
+        .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
+        .backingBlockAlignment =
+            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
+                       backingBlockAlignment_),
+        .domain = domain,
+        .mappingCoherency = GpuMappingCoherencyForMemoryDomain(domain),
+        .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
+    };
+    auto validation = Validate(requirements);
+    if (validation.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError(),
+                                                          std::string(validation.GetMessage()));
+    }
+    return Result<RhiPlacedResourceRequirements>::Ok(requirements);
+}
+
 auto VulkanResourceManager::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
     if (device_ == VK_NULL_HANDLE) {
@@ -371,6 +484,18 @@ auto VulkanResourceManager::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
         return Result<BufferHandle>::Err(validation.GetError(),
                                          std::string(validation.GetMessage()));
     }
+    auto requirements = GetPlacedBufferRequirements(desc.buffer, backing.desc.domain);
+    if (requirements.IsErr()) {
+        return Result<BufferHandle>::Err(requirements.GetError(),
+                                         std::string(requirements.GetMessage()));
+    }
+    auto requirementValidation = ValidatePlacedAllocationRequirements(
+        desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
+        requirements.Unwrap(), RhiPlacedResourceKind::Buffer, "CreatePlacedBuffer");
+    if (requirementValidation.IsErr()) {
+        return Result<BufferHandle>::Err(requirementValidation.GetError(),
+                                         std::string(requirementValidation.GetMessage()));
+    }
 
     auto bufferResult = VulkanBuffer::CreatePlaced(gpuAllocator_, device_, backing.allocation,
                                                    desc.offset, desc.buffer);
@@ -424,6 +549,18 @@ auto VulkanResourceManager::CreatePlacedTexture(const RhiPlacedTextureDesc& desc
     if (validation.IsErr()) {
         return Result<TextureHandle>::Err(validation.GetError(),
                                           std::string(validation.GetMessage()));
+    }
+    auto requirements = GetPlacedTextureRequirements(desc.texture, backing.desc.domain);
+    if (requirements.IsErr()) {
+        return Result<TextureHandle>::Err(requirements.GetError(),
+                                          std::string(requirements.GetMessage()));
+    }
+    auto requirementValidation = ValidatePlacedAllocationRequirements(
+        desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
+        requirements.Unwrap(), RhiPlacedResourceKind::Texture, "CreatePlacedTexture");
+    if (requirementValidation.IsErr()) {
+        return Result<TextureHandle>::Err(requirementValidation.GetError(),
+                                          std::string(requirementValidation.GetMessage()));
     }
 
     auto textureResult = VulkanTexture::CreatePlaced(gpuAllocator_, device_, backing.allocation,

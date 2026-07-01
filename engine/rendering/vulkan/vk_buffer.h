@@ -11,6 +11,8 @@
 
 namespace duct::rhi::vulkan {
 
+[[nodiscard]] auto MakeVulkanBufferCreateInfo(const BufferDesc& desc) -> Result<VkBufferCreateInfo>;
+
 // Vulkan buffer wrapper; memory allocation policy is owned by VulkanGpuAllocator.
 // Move-only. Destructor releases Vulkan resources.
 class VulkanBuffer {

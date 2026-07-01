@@ -11,6 +11,11 @@
 
 namespace duct::rhi::vulkan {
 
+[[nodiscard]] auto MakeVulkanImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo>;
+[[nodiscard]] auto MakeVulkanImageViewCreateInfo(VkImage image, const TextureDesc& desc,
+                                                 VkFormat vkFormat)
+    -> Result<VkImageViewCreateInfo>;
+
 // Vulkan image wrapper; memory allocation policy is owned by VulkanGpuAllocator.
 // Move-only. Destructor releases Vulkan resources.
 class VulkanTexture {

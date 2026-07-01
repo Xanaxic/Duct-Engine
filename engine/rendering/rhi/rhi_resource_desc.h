@@ -221,6 +221,88 @@ struct RhiBackingBlockDesc {
     const char* debugName = nullptr;
 };
 
+struct RhiPlacedResourceRequirements {
+    RhiPlacedResourceKind resourceKind = RhiPlacedResourceKind::None;
+    std::uint64_t requiredAllocationSize = 0;
+    std::uint64_t requiredAllocationAlignment = 1;
+    std::uint32_t memoryCompatibilityMask = 0;
+    std::uint64_t backingBlockAlignment = 1;
+    GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
+    GpuMappingCoherency mappingCoherency = GpuMappingCoherency::NonMappable;
+    GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
+};
+
+[[nodiscard]] constexpr auto GpuMappingCoherencyForMemoryDomain(GpuMemoryDomain domain) noexcept
+    -> GpuMappingCoherency {
+    switch (domain) {
+    case GpuMemoryDomain::DeviceLocal:
+    case GpuMemoryDomain::TransientFrame:
+    case GpuMemoryDomain::BackendPrivate:
+    case GpuMemoryDomain::AccelerationStructure:
+    case GpuMemoryDomain::AccelerationStructureScratch:
+        return GpuMappingCoherency::NonMappable;
+    case GpuMemoryDomain::DeviceLocalHostVisible:
+    case GpuMemoryDomain::Upload:
+    case GpuMemoryDomain::Readback:
+        return GpuMappingCoherency::PersistentMapped;
+    }
+    return GpuMappingCoherency::NonMappable;
+}
+
+[[nodiscard]] constexpr auto GpuMemoryBudgetClassForMemoryDomain(GpuMemoryDomain domain) noexcept
+    -> GpuMemoryBudgetClass {
+    switch (domain) {
+    case GpuMemoryDomain::TransientFrame:
+        return GpuMemoryBudgetClass::Transient;
+    case GpuMemoryDomain::Readback:
+        return GpuMemoryBudgetClass::Readback;
+    case GpuMemoryDomain::BackendPrivate:
+    case GpuMemoryDomain::AccelerationStructure:
+    case GpuMemoryDomain::AccelerationStructureScratch:
+        return GpuMemoryBudgetClass::BackendPrivate;
+    case GpuMemoryDomain::DeviceLocal:
+    case GpuMemoryDomain::DeviceLocalHostVisible:
+    case GpuMemoryDomain::Upload:
+        return GpuMemoryBudgetClass::Default;
+    }
+    return GpuMemoryBudgetClass::Default;
+}
+
+[[nodiscard]] constexpr auto GpuMemoryDomainForMemoryUsage(MemoryUsage usage) noexcept
+    -> GpuMemoryDomain {
+    switch (usage) {
+    case MemoryUsage::GpuOnly:
+        return GpuMemoryDomain::DeviceLocal;
+    case MemoryUsage::CpuToGpu:
+        return GpuMemoryDomain::Upload;
+    case MemoryUsage::GpuToCpu:
+        return GpuMemoryDomain::Readback;
+    }
+    return GpuMemoryDomain::DeviceLocal;
+}
+
+[[nodiscard]] constexpr auto GpuMappingCoherencyForMemoryUsage(MemoryUsage usage) noexcept
+    -> GpuMappingCoherency {
+    switch (usage) {
+    case MemoryUsage::GpuOnly:
+    case MemoryUsage::CpuToGpu:
+    case MemoryUsage::GpuToCpu:
+        return GpuMappingCoherencyForMemoryDomain(GpuMemoryDomainForMemoryUsage(usage));
+    }
+    return GpuMappingCoherency::NonMappable;
+}
+
+[[nodiscard]] constexpr auto GpuMemoryBudgetClassForMemoryUsage(MemoryUsage usage) noexcept
+    -> GpuMemoryBudgetClass {
+    switch (usage) {
+    case MemoryUsage::GpuOnly:
+    case MemoryUsage::CpuToGpu:
+    case MemoryUsage::GpuToCpu:
+        return GpuMemoryBudgetClassForMemoryDomain(GpuMemoryDomainForMemoryUsage(usage));
+    }
+    return GpuMemoryBudgetClass::Default;
+}
+
 // ---------------------------------------------------------------------------
 // Buffer descriptor
 // ---------------------------------------------------------------------------
@@ -479,6 +561,109 @@ struct BufferTextureCopyRegion {
             "RhiBackingBlockDesc: block alignment is incompatible with resource alignment");
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto Validate(const RhiPlacedResourceRequirements& requirements)
+    -> Result<void> {
+    if (requirements.resourceKind == RhiPlacedResourceKind::None) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiPlacedResourceRequirements: resource kind must not be None");
+    }
+    if (requirements.requiredAllocationSize == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiPlacedResourceRequirements: required allocation size must be > 0");
+    }
+    if (!IsPowerOfTwo(requirements.requiredAllocationAlignment)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiPlacedResourceRequirements: required allocation alignment must be a power of two");
+    }
+    if (requirements.memoryCompatibilityMask == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiPlacedResourceRequirements: memory compatibility mask must not be zero");
+    }
+    if (!IsPowerOfTwo(requirements.backingBlockAlignment)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiPlacedResourceRequirements: backing block alignment must be a power of two");
+    }
+    if (requirements.backingBlockAlignment < requirements.requiredAllocationAlignment ||
+        requirements.backingBlockAlignment % requirements.requiredAllocationAlignment != 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiPlacedResourceRequirements: backing alignment is incompatible with allocation "
+            "alignment");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto ValidatePlacedAllocationRequirements(
+    std::uint64_t requiredAllocationSize, std::uint64_t requiredAllocationAlignment,
+    std::uint32_t memoryCompatibilityMask, const RhiPlacedResourceRequirements& requirements,
+    RhiPlacedResourceKind requiredKind, const char* label) -> Result<void> {
+    auto validation = Validate(requirements);
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (!HasAnyFlag(requirements.resourceKind, requiredKind)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": queried requirements are for a different resource kind");
+    }
+    if (requiredAllocationSize != requirements.requiredAllocationSize) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": required allocation size does not match backend query");
+    }
+    if (requiredAllocationAlignment != requirements.requiredAllocationAlignment) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string(label) + ": required allocation alignment does not match backend query");
+    }
+    if (memoryCompatibilityMask != requirements.memoryCompatibilityMask) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": memory compatibility mask does not match backend query");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto
+MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& requirements,
+                                         std::uint64_t blockSize, const char* debugName)
+    -> Result<RhiBackingBlockDesc> {
+    auto validation = Validate(requirements);
+    if (validation.IsErr()) {
+        return Result<RhiBackingBlockDesc>::Err(validation.GetError(),
+                                                std::string(validation.GetMessage()));
+    }
+    if (blockSize < requirements.requiredAllocationSize) {
+        return Result<RhiBackingBlockDesc>::Err(
+            ErrorCode::InvalidData,
+            "MakeRhiBackingBlockDescForPlacedResource: block size is smaller than required "
+            "allocation size");
+    }
+
+    RhiBackingBlockDesc desc{
+        .size = blockSize,
+        .alignment = requirements.backingBlockAlignment,
+        .requiredResourceSize = requirements.requiredAllocationSize,
+        .requiredResourceAlignment = requirements.requiredAllocationAlignment,
+        .memoryTypeBits = requirements.memoryCompatibilityMask,
+        .domain = requirements.domain,
+        .allowedResourceKinds = requirements.resourceKind,
+        .mappingCoherency = requirements.mappingCoherency,
+        .budgetClass = requirements.budgetClass,
+        .debugName = debugName,
+    };
+    auto backingValidation = Validate(desc);
+    if (backingValidation.IsErr()) {
+        return Result<RhiBackingBlockDesc>::Err(backingValidation.GetError(),
+                                                std::string(backingValidation.GetMessage()));
+    }
+    return Result<RhiBackingBlockDesc>::Ok(desc);
 }
 
 [[nodiscard]] inline auto Validate(const TextureDesc& desc) -> Result<void> {

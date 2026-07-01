@@ -72,6 +72,10 @@ class VulkanDevice final : public RHIDevice {
     // ── Resource creation ────────────────────────────────────────
     auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
     void DestroyBuffer(BufferHandle handle) noexcept override;
+    auto GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
+        -> Result<RhiPlacedResourceRequirements> override;
+    auto GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDomain domain) const
+        -> Result<RhiPlacedResourceRequirements> override;
     auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<RhiBackingBlockHandle> override;
     void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept override;

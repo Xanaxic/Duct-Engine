@@ -303,20 +303,22 @@ MakeBufferDesc(duct::rhi::MemoryUsage memoryUsage = duct::rhi::MemoryUsage::GpuO
     return desc;
 }
 
-[[nodiscard]] auto MakeBackingDesc(duct::rhi::RhiPlacedResourceKind kinds)
-    -> duct::rhi::RhiBackingBlockDesc {
-    return duct::rhi::RhiBackingBlockDesc{
-        .size = 65536,
-        .alignment = 65536,
-        .requiredResourceSize = 4096,
-        .requiredResourceAlignment = 256,
-        .memoryTypeBits = 0x1,
-        .domain = duct::rhi::GpuMemoryDomain::DeviceLocal,
-        .allowedResourceKinds = kinds,
-        .mappingCoherency = duct::rhi::GpuMappingCoherency::NonMappable,
-        .budgetClass = duct::rhi::GpuMemoryBudgetClass::Default,
-        .debugName = "phase3 backing block",
-    };
+[[nodiscard]] auto MakeBackingDesc(const duct::rhi::RhiPlacedResourceRequirements& requirements,
+                                   duct::rhi::RhiPlacedResourceKind allowedKinds)
+    -> duct::Result<duct::rhi::RhiBackingBlockDesc> {
+    auto backing = duct::rhi::MakeRhiBackingBlockDescForPlacedResource(requirements, 65536,
+                                                                       "phase3 backing block");
+    if (backing.IsErr()) {
+        return backing;
+    }
+    duct::rhi::RhiBackingBlockDesc desc = backing.Unwrap();
+    desc.allowedResourceKinds = allowedKinds;
+    auto validation = duct::rhi::Validate(desc);
+    if (validation.IsErr()) {
+        return duct::Result<duct::rhi::RhiBackingBlockDesc>::Err(
+            validation.GetError(), std::string(validation.GetMessage()));
+    }
+    return duct::Result<duct::rhi::RhiBackingBlockDesc>::Ok(desc);
 }
 
 } // namespace
@@ -744,17 +746,23 @@ TEST(D3D12ResourceDrawIntegration,
     auto sampler = device.CreateSampler(samplerDesc);
     ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
 
-    auto backing =
-        device.AllocateBackingBlock(MakeBackingDesc(duct::rhi::RhiPlacedResourceKind::Buffer));
+    const duct::rhi::BufferDesc placedBufferDesc = MakeBufferDesc();
+    auto requirements = device.GetPlacedBufferRequirements(placedBufferDesc,
+                                                           duct::rhi::GpuMemoryDomain::DeviceLocal);
+    ASSERT_TRUE(requirements.IsOk()) << requirements.GetMessage();
+    const auto requirementDesc = requirements.Unwrap();
+    auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::RhiPlacedResourceKind::Buffer);
+    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetMessage();
+    auto backing = device.AllocateBackingBlock(backingDesc.Unwrap());
     ASSERT_TRUE(backing.IsOk()) << backing.GetMessage();
 
     duct::rhi::RhiPlacedBufferDesc placedBuffer{
         .backingBlock = backing.Unwrap(),
         .offset = 0,
-        .requiredAllocationSize = 4096,
-        .requiredAllocationAlignment = 256,
-        .memoryTypeBits = 0x1,
-        .buffer = MakeBufferDesc(),
+        .requiredAllocationSize = requirementDesc.requiredAllocationSize,
+        .requiredAllocationAlignment = requirementDesc.requiredAllocationAlignment,
+        .memoryTypeBits = requirementDesc.memoryCompatibilityMask,
+        .buffer = placedBufferDesc,
         .initialState = duct::rhi::ResourceState::CopyDst,
         .initialization = duct::rhi::RhiPlacedResourceInitialization::FullOverwrite,
         .physicalAliasingEnabled = true,
@@ -1525,17 +1533,23 @@ TEST(D3D12ResourceDrawIntegration, DeviceShutdownReleasesUndestroyedResourceReco
     auto texture = device.CreateTexture(MakeTexture2DDesc());
     ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
 
-    auto backing =
-        device.AllocateBackingBlock(MakeBackingDesc(duct::rhi::RhiPlacedResourceKind::Buffer));
+    const duct::rhi::BufferDesc placedBufferDesc = MakeBufferDesc();
+    auto requirements = device.GetPlacedBufferRequirements(placedBufferDesc,
+                                                           duct::rhi::GpuMemoryDomain::DeviceLocal);
+    ASSERT_TRUE(requirements.IsOk()) << requirements.GetMessage();
+    const auto requirementDesc = requirements.Unwrap();
+    auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::RhiPlacedResourceKind::Buffer);
+    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetMessage();
+    auto backing = device.AllocateBackingBlock(backingDesc.Unwrap());
     ASSERT_TRUE(backing.IsOk()) << backing.GetMessage();
 
     duct::rhi::RhiPlacedBufferDesc placedBuffer{
         .backingBlock = backing.Unwrap(),
         .offset = 0,
-        .requiredAllocationSize = 4096,
-        .requiredAllocationAlignment = 256,
-        .memoryTypeBits = 0x1,
-        .buffer = MakeBufferDesc(),
+        .requiredAllocationSize = requirementDesc.requiredAllocationSize,
+        .requiredAllocationAlignment = requirementDesc.requiredAllocationAlignment,
+        .memoryTypeBits = requirementDesc.memoryCompatibilityMask,
+        .buffer = placedBufferDesc,
         .initialState = duct::rhi::ResourceState::CopyDst,
         .initialization = duct::rhi::RhiPlacedResourceInitialization::FullOverwrite,
         .physicalAliasingEnabled = true,
@@ -1555,17 +1569,23 @@ TEST(D3D12ResourceDrawIntegration, PlacedResourceValidationRejectsIncompatibleBa
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
-    auto textureOnlyBacking =
-        device.AllocateBackingBlock(MakeBackingDesc(duct::rhi::RhiPlacedResourceKind::Texture));
+    const duct::rhi::BufferDesc placedBufferDesc = MakeBufferDesc();
+    auto requirements = device.GetPlacedBufferRequirements(placedBufferDesc,
+                                                           duct::rhi::GpuMemoryDomain::DeviceLocal);
+    ASSERT_TRUE(requirements.IsOk()) << requirements.GetMessage();
+    const auto requirementDesc = requirements.Unwrap();
+    auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::RhiPlacedResourceKind::Texture);
+    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetMessage();
+    auto textureOnlyBacking = device.AllocateBackingBlock(backingDesc.Unwrap());
     ASSERT_TRUE(textureOnlyBacking.IsOk()) << textureOnlyBacking.GetMessage();
 
     duct::rhi::RhiPlacedBufferDesc placedBuffer{
         .backingBlock = textureOnlyBacking.Unwrap(),
         .offset = 0,
-        .requiredAllocationSize = 4096,
-        .requiredAllocationAlignment = 256,
-        .memoryTypeBits = 0x1,
-        .buffer = MakeBufferDesc(),
+        .requiredAllocationSize = requirementDesc.requiredAllocationSize,
+        .requiredAllocationAlignment = requirementDesc.requiredAllocationAlignment,
+        .memoryTypeBits = requirementDesc.memoryCompatibilityMask,
+        .buffer = placedBufferDesc,
         .initialState = duct::rhi::ResourceState::Common,
         .initialization = duct::rhi::RhiPlacedResourceInitialization::FullOverwrite,
         .physicalAliasingEnabled = true,

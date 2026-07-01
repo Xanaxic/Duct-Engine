@@ -34,6 +34,21 @@ namespace duct::rhi::vulkan {
     return flags;
 }
 
+auto MakeVulkanBufferCreateInfo(const BufferDesc& desc) -> Result<VkBufferCreateInfo> {
+    auto validateResult = Validate(desc);
+    if (validateResult.IsErr()) {
+        return Result<VkBufferCreateInfo>::Err(validateResult.GetError(),
+                                               std::string(validateResult.GetMessage()));
+    }
+
+    VkBufferCreateInfo bufferInfo{};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = static_cast<VkDeviceSize>(desc.size);
+    bufferInfo.usage = ConvertBufferUsage(desc.usage);
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    return Result<VkBufferCreateInfo>::Ok(bufferInfo);
+}
+
 // ── VulkanBuffer ─────────────────────────────────────────────────
 
 VulkanBuffer::VulkanBuffer(VkDevice device, VulkanGpuAllocator* allocator, VkBuffer buffer,
@@ -84,12 +99,6 @@ auto VulkanBuffer::operator=(VulkanBuffer&& other) noexcept -> VulkanBuffer& {
 
 auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
     -> Result<VulkanBuffer> {
-    // 1. Validate descriptor
-    auto validateResult = Validate(desc);
-    if (validateResult.IsErr()) {
-        return Result<VulkanBuffer>::Err(validateResult.GetError(),
-                                         std::string(validateResult.GetMessage()));
-    }
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !allocator.SupportsBufferDeviceAddress()) {
         return Result<VulkanBuffer>::Err(
@@ -97,15 +106,14 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
             "VulkanBuffer: DeviceAddressable usage requires bufferDeviceAddress support");
     }
 
-    // 2. Create VkBuffer
-    VkBufferCreateInfo bufferInfo{};
-    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bufferInfo.size = static_cast<VkDeviceSize>(desc.size);
-    bufferInfo.usage = ConvertBufferUsage(desc.usage);
-    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    auto bufferInfo = MakeVulkanBufferCreateInfo(desc);
+    if (bufferInfo.IsErr()) {
+        return Result<VulkanBuffer>::Err(bufferInfo.GetError(),
+                                         std::string(bufferInfo.GetMessage()));
+    }
 
     VkBuffer buffer = VK_NULL_HANDLE;
-    DUCT_VK_CHECK_RET(vkCreateBuffer(device, &bufferInfo, nullptr, &buffer), VulkanBuffer);
+    DUCT_VK_CHECK_RET(vkCreateBuffer(device, &bufferInfo.Unwrap(), nullptr, &buffer), VulkanBuffer);
 
     // 3. Allocate and bind memory through the backend allocator boundary.
     auto allocationResult = allocator.AllocateForBuffer(
@@ -160,13 +168,14 @@ auto VulkanBuffer::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
             "VulkanBuffer: DeviceAddressable usage requires bufferDeviceAddress support");
     }
 
-    VkBufferCreateInfo bufferInfo{};
-    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bufferInfo.size = static_cast<VkDeviceSize>(desc.size);
-    bufferInfo.usage = ConvertBufferUsage(desc.usage);
-    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    auto bufferInfo = MakeVulkanBufferCreateInfo(desc);
+    if (bufferInfo.IsErr()) {
+        return Result<VulkanBuffer>::Err(bufferInfo.GetError(),
+                                         std::string(bufferInfo.GetMessage()));
+    }
 
-    auto bufferResult = allocator.CreateAliasingBuffer(backingAllocation, offset, bufferInfo);
+    auto bufferResult =
+        allocator.CreateAliasingBuffer(backingAllocation, offset, bufferInfo.Unwrap());
     if (bufferResult.IsErr()) {
         return Result<VulkanBuffer>::Err(bufferResult.GetError(),
                                          std::string(bufferResult.GetMessage()));

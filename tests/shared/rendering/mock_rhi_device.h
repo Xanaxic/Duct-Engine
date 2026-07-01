@@ -113,12 +113,13 @@ class MockCommandList final : public duct::rhi::RHICommandList {
     case duct::rhi::Format::B8G8R8A8_SRGB:
     case duct::rhi::Format::R8G8B8A8_SRGB:
     case duct::rhi::Format::R16G16_SFloat:
+    case duct::rhi::Format::D32_SFloat:
         return 4;
+    case duct::rhi::Format::D16_UNorm:
+        return 2;
     case duct::rhi::Format::R16G16B16A16_SFloat:
         return 8;
     case duct::rhi::Format::Undefined:
-    case duct::rhi::Format::D32_SFloat:
-    case duct::rhi::Format::D16_UNorm:
         break;
     }
     return 0;
@@ -134,6 +135,33 @@ class MockCommandList final : public duct::rhi::RHICommandList {
                                           std::size_t bytesPerPixel) noexcept -> std::size_t {
     return static_cast<std::size_t>(MockMipExtent(desc.width, mipLevel)) *
            static_cast<std::size_t>(MockMipExtent(desc.height, mipLevel)) * bytesPerPixel;
+}
+
+[[nodiscard]] inline auto MockTextureAllocationBytes(const duct::rhi::TextureDesc& desc)
+    -> duct::Result<std::uint64_t> {
+    const std::size_t bytesPerPixel = MockTextureBytesPerPixel(desc.format);
+    if (bytesPerPixel == 0) {
+        return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
+                                                "mock: unsupported texture format");
+    }
+
+    std::uint64_t total = 0;
+    for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
+        const std::uint64_t mipBytes =
+            static_cast<std::uint64_t>(MockMipByteSize(desc, mip, bytesPerPixel));
+        if (mipBytes > (std::numeric_limits<std::uint64_t>::max)() /
+                           static_cast<std::uint64_t>(desc.arrayLayers)) {
+            return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
+                                                    "mock: texture allocation size overflow");
+        }
+        const std::uint64_t layerBytes = mipBytes * static_cast<std::uint64_t>(desc.arrayLayers);
+        if (total > (std::numeric_limits<std::uint64_t>::max)() - layerBytes) {
+            return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
+                                                    "mock: texture allocation size overflow");
+        }
+        total += layerBytes;
+    }
+    return duct::Result<std::uint64_t>::Ok(total);
 }
 
 [[nodiscard]] inline auto MockTextureStorageOffset(const duct::rhi::TextureDesc& desc,
@@ -501,6 +529,74 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
     }
 
+    [[nodiscard]] auto GetPlacedBufferRequirements(const duct::rhi::BufferDesc& desc,
+                                                   duct::rhi::GpuMemoryDomain domain) const
+        -> duct::Result<duct::rhi::RhiPlacedResourceRequirements> override {
+        auto validation = duct::rhi::Validate(desc);
+        if (validation.IsErr()) {
+            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+                validation.GetError(), std::string(validation.GetMessage()));
+        }
+        if (duct::rhi::HasAnyFlag(desc.usage, duct::rhi::BufferUsage::DeviceAddressable) &&
+            !featureProfile_.supportsBufferDeviceAddress) {
+            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: DeviceAddressable usage requires bufferDeviceAddress support");
+        }
+
+        const std::uint64_t alignment =
+            (std::max)(std::uint64_t{1}, featureProfile_.limits.placedBufferAlignment);
+        const std::uint64_t backingAlignment =
+            (std::max)(alignment, featureProfile_.limits.backingBlockAlignment);
+        return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Ok(
+            duct::rhi::RhiPlacedResourceRequirements{
+                .resourceKind = duct::rhi::RhiPlacedResourceKind::Buffer,
+                .requiredAllocationSize = desc.size,
+                .requiredAllocationAlignment = alignment,
+                .memoryCompatibilityMask = 0x1,
+                .backingBlockAlignment = backingAlignment,
+                .domain = domain,
+                .mappingCoherency = duct::rhi::GpuMappingCoherencyForMemoryDomain(domain),
+                .budgetClass = duct::rhi::GpuMemoryBudgetClassForMemoryDomain(domain),
+            });
+    }
+
+    [[nodiscard]] auto GetPlacedTextureRequirements(const duct::rhi::TextureDesc& desc,
+                                                    duct::rhi::GpuMemoryDomain domain) const
+        -> duct::Result<duct::rhi::RhiPlacedResourceRequirements> override {
+        auto validation = duct::rhi::Validate(desc);
+        if (validation.IsErr()) {
+            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+                validation.GetError(), std::string(validation.GetMessage()));
+        }
+        if (desc.usage == duct::rhi::TextureUsage::None) {
+            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: placed texture requirements require non-empty usage");
+        }
+        auto bytes = MockTextureAllocationBytes(desc);
+        if (bytes.IsErr()) {
+            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+                bytes.GetError(), std::string(bytes.GetMessage()));
+        }
+
+        const std::uint64_t alignment =
+            (std::max)(std::uint64_t{1}, featureProfile_.limits.placedTextureAlignment);
+        const std::uint64_t backingAlignment =
+            (std::max)(alignment, featureProfile_.limits.backingBlockAlignment);
+        return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Ok(
+            duct::rhi::RhiPlacedResourceRequirements{
+                .resourceKind = duct::rhi::RhiPlacedResourceKind::Texture,
+                .requiredAllocationSize = bytes.Unwrap(),
+                .requiredAllocationAlignment = alignment,
+                .memoryCompatibilityMask = 0x1,
+                .backingBlockAlignment = backingAlignment,
+                .domain = domain,
+                .mappingCoherency = duct::rhi::GpuMappingCoherencyForMemoryDomain(domain),
+                .budgetClass = duct::rhi::GpuMemoryBudgetClassForMemoryDomain(domain),
+            });
+    }
+
     [[nodiscard]] auto AllocateBackingBlock(const duct::rhi::RhiBackingBlockDesc& desc)
         -> duct::Result<duct::rhi::RhiBackingBlockHandle> override {
         auto validation = duct::rhi::Validate(desc);
@@ -537,6 +633,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
             return duct::Result<duct::rhi::BufferHandle>::Err(validation.GetError(),
                                                               std::string(validation.GetMessage()));
         }
+        auto requirements = GetPlacedBufferRequirements(
+            desc.buffer, backingBlocks_[desc.backingBlock.index].desc.domain);
+        if (requirements.IsErr()) {
+            return duct::Result<duct::rhi::BufferHandle>::Err(
+                requirements.GetError(), std::string(requirements.GetMessage()));
+        }
+        auto requirementValidation = duct::rhi::ValidatePlacedAllocationRequirements(
+            desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
+            requirements.Unwrap(), duct::rhi::RhiPlacedResourceKind::Buffer,
+            "mock CreatePlacedBuffer");
+        if (requirementValidation.IsErr()) {
+            return duct::Result<duct::rhi::BufferHandle>::Err(
+                requirementValidation.GetError(), std::string(requirementValidation.GetMessage()));
+        }
 
         auto bufferResult = CreateBuffer(desc.buffer);
         if (bufferResult.IsErr()) {
@@ -560,6 +670,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (validation.IsErr()) {
             return duct::Result<duct::rhi::TextureHandle>::Err(
                 validation.GetError(), std::string(validation.GetMessage()));
+        }
+        auto requirements = GetPlacedTextureRequirements(
+            desc.texture, backingBlocks_[desc.backingBlock.index].desc.domain);
+        if (requirements.IsErr()) {
+            return duct::Result<duct::rhi::TextureHandle>::Err(
+                requirements.GetError(), std::string(requirements.GetMessage()));
+        }
+        auto requirementValidation = duct::rhi::ValidatePlacedAllocationRequirements(
+            desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
+            requirements.Unwrap(), duct::rhi::RhiPlacedResourceKind::Texture,
+            "mock CreatePlacedTexture");
+        if (requirementValidation.IsErr()) {
+            return duct::Result<duct::rhi::TextureHandle>::Err(
+                requirementValidation.GetError(), std::string(requirementValidation.GetMessage()));
         }
 
         auto textureResult = CreateTexture(desc.texture);

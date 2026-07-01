@@ -214,6 +214,12 @@ class RHIDevice {
     [[nodiscard]] virtual auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> = 0;
     virtual void DestroyBuffer(BufferHandle handle) noexcept = 0;
 
+    [[nodiscard]] virtual auto GetPlacedBufferRequirements(const BufferDesc& desc,
+                                                           GpuMemoryDomain domain) const
+        -> Result<RhiPlacedResourceRequirements> = 0;
+    [[nodiscard]] virtual auto GetPlacedTextureRequirements(const TextureDesc& desc,
+                                                            GpuMemoryDomain domain) const
+        -> Result<RhiPlacedResourceRequirements> = 0;
     [[nodiscard]] virtual auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         -> Result<RhiBackingBlockHandle> = 0;
     virtual void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept = 0;

@@ -103,6 +103,47 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
     return ToD3D12CopyFormat(format);
 }
 
+[[nodiscard]] auto ValidateD3D12ResourceAllocationInfo(const D3D12_RESOURCE_ALLOCATION_INFO& info,
+                                                       const char* operation) -> Result<void> {
+    if (info.SizeInBytes == 0 || info.Alignment == 0 ||
+        info.SizeInBytes == (std::numeric_limits<UINT64>::max)() ||
+        info.Alignment == (std::numeric_limits<UINT64>::max)()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) +
+                                     ": D3D12 returned invalid resource allocation info");
+    }
+    if (!IsPowerOfTwo(static_cast<std::uint64_t>(info.Alignment))) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) +
+                                     ": D3D12 resource allocation alignment is not a power of two");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto MakeD3D12PlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info,
+                                               RhiPlacedResourceKind resourceKind,
+                                               GpuMemoryDomain domain,
+                                               std::uint64_t backingBlockAlignment)
+    -> Result<RhiPlacedResourceRequirements> {
+    RhiPlacedResourceRequirements requirements{
+        .resourceKind = resourceKind,
+        .requiredAllocationSize = static_cast<std::uint64_t>(info.SizeInBytes),
+        .requiredAllocationAlignment = static_cast<std::uint64_t>(info.Alignment),
+        .memoryCompatibilityMask = 0x1,
+        .backingBlockAlignment =
+            (std::max)(static_cast<std::uint64_t>(info.Alignment), backingBlockAlignment),
+        .domain = domain,
+        .mappingCoherency = GpuMappingCoherencyForMemoryDomain(domain),
+        .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
+    };
+    auto validation = Validate(requirements);
+    if (validation.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError(),
+                                                          std::string(validation.GetMessage()));
+    }
+    return Result<RhiPlacedResourceRequirements>::Ok(requirements);
+}
+
 [[nodiscard]] auto ToD3D12PrimitiveTopology(PrimitiveTopology topology) noexcept
     -> D3D_PRIMITIVE_TOPOLOGY {
     switch (topology) {
@@ -2714,6 +2755,74 @@ void D3D12Device::DestroyBuffer(BufferHandle handle) noexcept {
     impl_->registries_.buffers.Destroy(handle);
 }
 
+auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
+    -> Result<RhiPlacedResourceRequirements> {
+    if (!impl_ || !impl_->device_) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 GetPlacedBufferRequirements requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPlacedBufferRequirements"));
+    }
+    if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
+        !impl_->featureProfile_.supportsBufferDeviceAddress) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 GetPlacedBufferRequirements: DeviceAddressable usage requires buffer device "
+            "address support");
+    }
+
+    auto resourceDesc = MakeD3D12BufferResourceDesc(desc);
+    if (resourceDesc.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(resourceDesc.GetError(),
+                                                          std::string(resourceDesc.GetMessage()));
+    }
+    const D3D12_RESOURCE_DESC nativeDesc = std::move(resourceDesc).Unwrap();
+    const D3D12_RESOURCE_ALLOCATION_INFO allocationInfo =
+        impl_->device_->GetResourceAllocationInfo(0, 1, &nativeDesc);
+    auto allocationValidation =
+        ValidateD3D12ResourceAllocationInfo(allocationInfo, "GetPlacedBufferRequirements");
+    if (allocationValidation.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            allocationValidation.GetError(), std::string(allocationValidation.GetMessage()));
+    }
+    return MakeD3D12PlacedRequirements(allocationInfo, RhiPlacedResourceKind::Buffer, domain,
+                                       impl_->featureProfile_.limits.backingBlockAlignment);
+}
+
+auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
+                                               GpuMemoryDomain domain) const
+    -> Result<RhiPlacedResourceRequirements> {
+    if (!impl_ || !impl_->device_) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 GetPlacedTextureRequirements requires an initialized device");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPlacedTextureRequirements"));
+    }
+
+    auto resourceDesc = MakeD3D12TextureResourceDesc(desc);
+    if (resourceDesc.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(resourceDesc.GetError(),
+                                                          std::string(resourceDesc.GetMessage()));
+    }
+    const D3D12_RESOURCE_DESC nativeDesc = std::move(resourceDesc).Unwrap();
+    const D3D12_RESOURCE_ALLOCATION_INFO allocationInfo =
+        impl_->device_->GetResourceAllocationInfo(0, 1, &nativeDesc);
+    auto allocationValidation =
+        ValidateD3D12ResourceAllocationInfo(allocationInfo, "GetPlacedTextureRequirements");
+    if (allocationValidation.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            allocationValidation.GetError(), std::string(allocationValidation.GetMessage()));
+    }
+    return MakeD3D12PlacedRequirements(allocationInfo, RhiPlacedResourceKind::Texture, domain,
+                                       impl_->featureProfile_.limits.backingBlockAlignment);
+}
+
 auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
     auto validation = Validate(desc);
@@ -2794,6 +2903,18 @@ auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<
         return Result<BufferHandle>::Err(validation.GetError(),
                                          std::string(validation.GetMessage()));
     }
+    auto requirements = GetPlacedBufferRequirements(desc.buffer, backing.desc.domain);
+    if (requirements.IsErr()) {
+        return Result<BufferHandle>::Err(requirements.GetError(),
+                                         std::string(requirements.GetMessage()));
+    }
+    auto requirementValidation = ValidatePlacedAllocationRequirements(
+        desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
+        requirements.Unwrap(), RhiPlacedResourceKind::Buffer, "D3D12 CreatePlacedBuffer");
+    if (requirementValidation.IsErr()) {
+        return Result<BufferHandle>::Err(requirementValidation.GetError(),
+                                         std::string(requirementValidation.GetMessage()));
+    }
     auto resourceDesc = MakeD3D12BufferResourceDesc(desc.buffer);
     if (resourceDesc.IsErr()) {
         return Result<BufferHandle>::Err(resourceDesc.GetError(),
@@ -2851,6 +2972,18 @@ auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Resul
     if (validation.IsErr()) {
         return Result<TextureHandle>::Err(validation.GetError(),
                                           std::string(validation.GetMessage()));
+    }
+    auto requirements = GetPlacedTextureRequirements(desc.texture, backing.desc.domain);
+    if (requirements.IsErr()) {
+        return Result<TextureHandle>::Err(requirements.GetError(),
+                                          std::string(requirements.GetMessage()));
+    }
+    auto requirementValidation = ValidatePlacedAllocationRequirements(
+        desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
+        requirements.Unwrap(), RhiPlacedResourceKind::Texture, "D3D12 CreatePlacedTexture");
+    if (requirementValidation.IsErr()) {
+        return Result<TextureHandle>::Err(requirementValidation.GetError(),
+                                          std::string(requirementValidation.GetMessage()));
     }
     auto resourceDesc = MakeD3D12TextureResourceDesc(desc.texture);
     if (resourceDesc.IsErr()) {
