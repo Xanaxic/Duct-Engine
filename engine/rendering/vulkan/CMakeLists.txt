@@ -16,6 +16,8 @@ add_library(duct_rhi_vulkan STATIC
     vk_factory.cpp
     vk_frame.h
     vk_frame.cpp
+    vk_frame_executor.h
+    vk_frame_executor.cpp
     vk_gpu_allocator.h
     vk_gpu_allocator.cpp
     vk_instance.h
@@ -81,6 +83,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_factory.cpp
     vk_frame.h
     vk_frame.cpp
+    vk_frame_executor.h
+    vk_frame_executor.cpp
     vk_gpu_allocator.h
     vk_gpu_allocator.cpp
     vk_instance.h

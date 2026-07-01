@@ -6,6 +6,7 @@
 #include "vk_descriptor.h"
 #include "vk_descriptor_pool_manager.h"
 #include "vk_frame.h"
+#include "vk_frame_executor.h"
 #include "vk_gpu_allocator.h"
 #include "vk_instance.h"
 #include "vk_physical_device.h"
@@ -273,11 +274,9 @@ struct VulkanDevice::Impl {
         if (device_ != VK_NULL_HANDLE) {
             const VkResult waitResult = vkDeviceWaitIdle(device_);
             RecordVkFailure("vkDeviceWaitIdle", waitResult);
-            gpuIdle_ = true;
         }
 
-        currentCommandList_.reset();
-        frameInProgress_ = false;
+        frameExecutor_.Shutdown();
         FlushAllRetiredObjects();
 
         // 1. Destroy pipelines BEFORE pipeline layouts
@@ -350,7 +349,6 @@ struct VulkanDevice::Impl {
         samplers_.clear();
         freeSamplerIndices_.clear();
         retirementBuckets_.clear();
-        submittedFrameSerials_.clear();
 
         // 9. Destroy transient resources (pool + fence for CopyBuffer)
         DestroyTransientResources();
@@ -389,6 +387,7 @@ struct VulkanDevice::Impl {
 
     std::unique_ptr<VulkanSwapchain> swapchain_;
     std::unique_ptr<VulkanRHISwapchain> rhiSwapchain_;
+    VulkanFrameExecutor frameExecutor_;
 
     // Buffer registry — maps Handle index → VulkanBuffer + generation
     struct BufferEntry {
@@ -490,25 +489,6 @@ struct VulkanDevice::Impl {
     // objects, while allocation policy and stats are centralized here.
     VulkanGpuAllocator gpuAllocator_;
 
-    bool framebufferResized_ = false;
-    std::uint32_t pendingWidth_ = 0;
-    std::uint32_t pendingHeight_ = 0;
-    std::uint32_t maxFramesInFlight_ = 2;
-    std::uint32_t currentFrameSlot_ = 0;
-    std::uint32_t lastSubmittedFrameSlot_ = 0;
-    bool frameInProgress_ = false;
-    std::vector<std::uint64_t> submittedFrameSerials_;
-    std::vector<GpuProgressValue> submittedFrameProgress_;
-    GpuProgressValue lastSubmittedGpuProgress_{};
-    GpuProgressValue completedGpuProgress_{};
-    std::uint64_t gpuProgressCounter_ = 0;
-    // Monotonically increasing counter. Incremented on each successful BeginFrame().
-    // Never reset; wraps at 2^64 (no practical concern).
-    std::uint64_t frameSerial_ = 0;
-    bool gpuIdle_ = true;
-
-    std::unique_ptr<VulkanCommandList> currentCommandList_;
-
     void RecordDeviceLost(std::string message) {
         if (deviceLostObservers_.HasDeviceLost()) {
             return;
@@ -596,47 +576,12 @@ struct VulkanDevice::Impl {
     }
 
     [[nodiscard]] auto CanDestroyImmediately() const noexcept -> bool {
-        return gpuIdle_ && !frameInProgress_;
+        return frameExecutor_.CanDestroyImmediately();
     }
 
     [[nodiscard]] auto GetRetirementSlot() const noexcept -> std::uint32_t {
-        if (retirementBuckets_.empty()) {
-            return 0;
-        }
-        const std::uint32_t slot = frameInProgress_ ? currentFrameSlot_ : lastSubmittedFrameSlot_;
-        return slot % static_cast<std::uint32_t>(retirementBuckets_.size());
-    }
-
-    auto AdvanceFrameSlot() -> void {
-        if (retirementBuckets_.empty()) {
-            currentFrameSlot_ = 0;
-            return;
-        }
-        currentFrameSlot_ =
-            (currentFrameSlot_ + 1U) % static_cast<std::uint32_t>(retirementBuckets_.size());
-    }
-
-    auto RequestSwapchainRecreationFromCurrentExtent() noexcept -> void {
-        if (!swapchain_) {
-            return;
-        }
-        framebufferResized_ = true;
-        pendingWidth_ = swapchain_->GetExtent().width;
-        pendingHeight_ = swapchain_->GetExtent().height;
-    }
-
-    auto FinishSubmittedFrame() -> void {
-        currentCommandList_.reset();
-        AdvanceFrameSlot();
-        if (swapchain_) {
-            swapchain_->AdvanceFrame();
-        }
-    }
-
-    void UpdateGpuIdleFromSubmittedFrames() noexcept {
-        gpuIdle_ = !frameInProgress_ &&
-                   std::all_of(submittedFrameSerials_.begin(), submittedFrameSerials_.end(),
-                               [](std::uint64_t serial) { return serial == 0; });
+        return frameExecutor_.GetRetirementSlot(
+            static_cast<std::uint32_t>(retirementBuckets_.size()));
     }
 
     auto DestroyBufferNow(std::uint32_t index) -> void {
@@ -815,12 +760,10 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
                           const platform::Window& window) -> Result<std::unique_ptr<VulkanDevice>> {
 
     auto impl = std::make_unique<Impl>();
-    impl->maxFramesInFlight_ = config.maxFramesInFlight;
-    if (impl->maxFramesInFlight_ == 0) {
-        impl->maxFramesInFlight_ = 1;
+    std::uint32_t requestedFramesInFlight = config.maxFramesInFlight;
+    if (requestedFramesInFlight == 0) {
+        requestedFramesInFlight = 1;
     }
-    impl->retirementBuckets_.resize(impl->maxFramesInFlight_);
-    impl->submittedFrameSerials_.assign(impl->maxFramesInFlight_, 0);
 
     // ── Get surface extensions from platform ────────────────────
     const auto surfaceExtensions = platform::GetRequiredVulkanInstanceExtensions(window);
@@ -1000,7 +943,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     // ── Create swapchain ────────────────────────────────────────
     auto swapchainResult = VulkanSwapchain::Create(
         impl->physicalDevice_, impl->device_, impl->surface_, impl->graphicsQueueFamily_,
-        impl->presentQueueFamily_, impl->maxFramesInFlight_, config.preferredPresentMode, fbWidth,
+        impl->presentQueueFamily_, requestedFramesInFlight, config.preferredPresentMode, fbWidth,
         fbHeight);
 
     if (swapchainResult.IsErr()) {
@@ -1009,14 +952,55 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     }
 
     impl->swapchain_ = std::make_unique<VulkanSwapchain>(std::move(swapchainResult).Unwrap());
-    impl->maxFramesInFlight_ = impl->swapchain_->GetMaxFramesInFlight();
-    impl->retirementBuckets_.assign(impl->maxFramesInFlight_, {});
-    impl->submittedFrameSerials_.assign(impl->maxFramesInFlight_, 0);
-    impl->submittedFrameProgress_.assign(impl->maxFramesInFlight_, {});
     impl->rhiSwapchain_ = std::make_unique<VulkanRHISwapchain>(*impl->swapchain_);
 
     // ── Build the device ────────────────────────────────────────
     auto device = std::make_unique<VulkanDevice>();
+    auto* implRaw = impl.get();
+    auto frameExecutorInit = impl->frameExecutor_.Init(VulkanFrameExecutorInitInfo{
+        .device = impl->device_,
+        .graphicsQueue = impl->graphicsQueue_,
+        .presentQueue = impl->presentQueue_,
+        .graphicsQueueFamily = impl->graphicsQueueFamily_,
+        .ownerDevice = *device,
+        .swapchain = *impl->swapchain_,
+        .callbacks = VulkanFrameExecutorCallbacks{
+            .isDeviceLost = [implRaw]() -> bool {
+                return implRaw->deviceLostObservers_.HasDeviceLost();
+            },
+            .deviceLostMessage = [implRaw](const char* operation) -> std::string {
+                return implRaw->DeviceLostMessage(operation);
+            },
+            .recordDeviceLost =
+                [implRaw](std::string message) { implRaw->RecordDeviceLost(std::move(message)); },
+            .recordVkFailure =
+                [implRaw](const char* operation, VkResult result) {
+                    implRaw->RecordVkFailure(operation, result);
+                },
+            .flushRetirementBucket =
+                [implRaw](std::uint32_t slot) { implRaw->FlushRetirementBucket(slot); },
+            .flushAllRetiredObjects = [implRaw]() { implRaw->FlushAllRetiredObjects(); },
+            .resizeRetirementBuckets =
+                [implRaw](std::uint32_t frameCount) {
+                    implRaw->retirementBuckets_.assign(frameCount, {});
+                },
+            .commitTextureLayout =
+                [implRaw](TextureHandle handle, VkImageLayout layout) {
+                    if (!handle.IsValid() || handle.index >= implRaw->textures_.size()) {
+                        return;
+                    }
+                    auto& entry = implRaw->textures_[handle.index];
+                    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
+                        return;
+                    }
+                    entry.layout = layout;
+                },
+        },
+    });
+    if (frameExecutorInit.IsErr()) {
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            frameExecutorInit.GetError(), std::string(frameExecutorInit.GetMessage()));
+    }
     device->impl_ = std::move(impl);
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "VulkanDevice initialized successfully");
@@ -1029,255 +1013,16 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("BeginFrame"));
-    }
-
-    auto& swapchain = *impl_->swapchain_;
-
-    // Handle explicit resize and deferred suboptimal/out-of-date recreation at the frame boundary.
-    if (impl_->framebufferResized_ || swapchain.NeedsRecreation()) {
-        const bool explicitResize = impl_->framebufferResized_;
-        const std::uint32_t newWidth =
-            explicitResize ? impl_->pendingWidth_ : swapchain.GetExtent().width;
-        const std::uint32_t newHeight =
-            explicitResize ? impl_->pendingHeight_ : swapchain.GetExtent().height;
-
-        if (newWidth == 0 || newHeight == 0) {
-            return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                     "Cannot recreate swapchain with zero-sized framebuffer");
-        }
-
-        DUCT_LOG_INFO(log::Category{"Vulkan"}, "Recreating swapchain: %ux%u", newWidth, newHeight);
-
-        // Wait for device to be idle before destroying old swapchain.
-        const VkResult waitIdleResult = vkDeviceWaitIdle(impl_->device_);
-        if (waitIdleResult != VK_SUCCESS) {
-            impl_->RecordVkFailure("vkDeviceWaitIdle", waitIdleResult);
-            return Result<void>::Err(VkResultToErrorCode(waitIdleResult),
-                                     BuildVkErrorMessage("vkDeviceWaitIdle", waitIdleResult));
-        }
-        impl_->gpuIdle_ = true;
-        impl_->FlushAllRetiredObjects();
-        impl_->currentCommandList_.reset();
-
-        auto recreateResult = swapchain.Recreate(newWidth, newHeight);
-        if (recreateResult.IsErr()) {
-            return recreateResult;
-        }
-        impl_->maxFramesInFlight_ = swapchain.GetMaxFramesInFlight();
-        impl_->retirementBuckets_.assign(impl_->maxFramesInFlight_, {});
-        impl_->submittedFrameSerials_.assign(impl_->maxFramesInFlight_, 0);
-        impl_->submittedFrameProgress_.assign(impl_->maxFramesInFlight_, {});
-        impl_->framebufferResized_ = false;
-        impl_->pendingWidth_ = 0;
-        impl_->pendingHeight_ = 0;
-        impl_->currentFrameSlot_ = 0;
-        impl_->lastSubmittedFrameSlot_ = 0;
-    }
-
-    // Wait for current frame fence (prevents CPU from getting too far ahead of GPU).
-    auto& frameData = swapchain.GetCurrentFrame();
-    const VkResult waitResult =
-        vkWaitForFences(impl_->device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
-    if (waitResult != VK_SUCCESS) {
-        impl_->RecordVkFailure("vkWaitForFences", waitResult);
-        return Result<void>::Err(VkResultToErrorCode(waitResult),
-                                 BuildVkErrorMessage("vkWaitForFences", waitResult));
-    }
-    impl_->FlushRetirementBucket(impl_->currentFrameSlot_);
-    if (impl_->currentFrameSlot_ < impl_->submittedFrameProgress_.size()) {
-        const auto submittedProgress = impl_->submittedFrameProgress_[impl_->currentFrameSlot_];
-        if (submittedProgress.value > impl_->completedGpuProgress_.value) {
-            impl_->completedGpuProgress_ = submittedProgress;
-        }
-        impl_->submittedFrameProgress_[impl_->currentFrameSlot_] = {};
-    }
-    if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
-        impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = 0;
-    }
-    impl_->UpdateGpuIdleFromSubmittedFrames();
-
-    // Acquire next image.
-    auto acquireResult =
-        swapchain.AcquireNextImage(frameData.imageAvailableSemaphore, VK_NULL_HANDLE);
-
-    if (acquireResult.IsErr()) {
-        if (acquireResult.GetError() == ErrorCode::DeviceLost) {
-            impl_->RecordDeviceLost("VulkanDevice::BeginFrame: swapchain image acquire reported "
-                                    "device lost");
-        }
-        // Swapchain out of date — flag for recreation next frame.
-        if (swapchain.NeedsRecreation()) {
-            impl_->RequestSwapchainRecreationFromCurrentExtent();
-        }
-        return Result<void>::Err(acquireResult.GetError(), std::string(acquireResult.GetMessage()));
-    }
-
-    // Reset only after acquire succeeds. If acquire reports out-of-date, the previous
-    // signaled fence must remain signaled so the next frame cannot deadlock.
-    const VkResult resetResult = vkResetFences(impl_->device_, 1, &frameData.inFlightFence);
-    if (resetResult != VK_SUCCESS) {
-        impl_->RecordVkFailure("vkResetFences", resetResult);
-        return Result<void>::Err(VkResultToErrorCode(resetResult),
-                                 BuildVkErrorMessage("vkResetFences", resetResult));
-    }
-    impl_->frameInProgress_ = true;
-    ++impl_->frameSerial_;
-
-    return Result<void>::Ok();
+    return impl_->frameExecutor_.BeginFrame();
 }
 
 // ── AbortFrame ──────────────────────────────────────────────────
 
 auto VulkanDevice::AbortFrame() noexcept -> void {
-    if (!impl_ || !impl_->swapchain_)
-        return;
-
-    auto& frameData = impl_->swapchain_->GetCurrentFrame();
-    VkSemaphore renderFinishedSem = impl_->swapchain_->GetCurrentRenderFinishedSemaphore();
-
-    VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
-    VkResult result = VK_SUCCESS;
-
-    auto transientResult = impl_->EnsureTransientResources();
-    if (transientResult.IsErr()) {
-        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame transient setup failed: %.*s",
-                       static_cast<int>(transientResult.GetMessage().size()),
-                       transientResult.GetMessage().data());
-        result = VK_ERROR_INITIALIZATION_FAILED;
-    } else {
-        VkCommandBufferAllocateInfo allocInfo{};
-        allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        allocInfo.commandPool = impl_->transientCommandPool_;
-        allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocInfo.commandBufferCount = 1;
-
-        result = vkAllocateCommandBuffers(impl_->device_, &allocInfo, &cmdBuf);
-    }
-
-    if (result == VK_SUCCESS) {
-        VkCommandBufferBeginInfo beginInfo{};
-        beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-
-        result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
-        if (result == VK_SUCCESS) {
-            // Barrier: UNDEFINED → PRESENT_SRC_KHR.
-            // srcStage/Access = NONE (image just acquired, no prior writes to wait for).
-            // dstStage/Access = NONE (present engine reads the image, no memory dependency needed).
-            const VkImageMemoryBarrier2 barrier =
-                MakeImageBarrier2(impl_->swapchain_->GetCurrentImage(), VK_IMAGE_LAYOUT_UNDEFINED,
-                                  VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE,
-                                  VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-                                  ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
-            CmdImageBarrier2(cmdBuf, barrier);
-
-            result = vkEndCommandBuffer(cmdBuf);
-        }
-    }
-
-    if (result != VK_SUCCESS) {
-        DUCT_LOG_ERROR(log::Category{"Vulkan"},
-                       "AbortFrame failed to record present transition: %s",
-                       BuildVkErrorMessage("AbortFrame", result).c_str());
-    }
-
-    // Submit: wait on imageAvailableSemaphore before TOP_OF_PIPE, signal renderFinishedSem.
-    VkSemaphoreSubmitInfo waitSemInfo{};
-    waitSemInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    waitSemInfo.semaphore = frameData.imageAvailableSemaphore;
-    waitSemInfo.stageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
-
-    VkSemaphoreSubmitInfo signalSemInfo{};
-    signalSemInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    signalSemInfo.semaphore = renderFinishedSem;
-    signalSemInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-
-    VkCommandBufferSubmitInfo cmdBufInfo{};
-    cmdBufInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    cmdBufInfo.commandBuffer = result == VK_SUCCESS ? cmdBuf : VK_NULL_HANDLE;
-
-    VkSubmitInfo2 submitInfo2{};
-    submitInfo2.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-    submitInfo2.waitSemaphoreInfoCount = 1;
-    submitInfo2.pWaitSemaphoreInfos = &waitSemInfo;
-    submitInfo2.commandBufferInfoCount = result == VK_SUCCESS ? 1u : 0u;
-    submitInfo2.pCommandBufferInfos = result == VK_SUCCESS ? &cmdBufInfo : nullptr;
-    submitInfo2.signalSemaphoreInfoCount = 1;
-    submitInfo2.pSignalSemaphoreInfos = &signalSemInfo;
-
-    const VkResult submitResult =
-        vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
-    if (submitResult != VK_SUCCESS) {
-        impl_->RecordVkFailure("vkQueueSubmit2", submitResult);
-        impl_->frameInProgress_ = false;
-        impl_->currentCommandList_.reset();
-        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame submit failed: %s",
-                       BuildVkErrorMessage("vkQueueSubmit2", submitResult).c_str());
-        auto fenceRecoveryResult = RecreateFrameFenceSignaled(impl_->device_, frameData);
-        if (fenceRecoveryResult.IsErr()) {
-            DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame fence recovery failed: %.*s",
-                           static_cast<int>(fenceRecoveryResult.GetMessage().size()),
-                           fenceRecoveryResult.GetMessage().data());
-        }
-        if (cmdBuf != VK_NULL_HANDLE) {
-            vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);
-        }
+    if (!impl_ || !impl_->swapchain_) {
         return;
     }
-    impl_->gpuIdle_ = false;
-    const auto submittedProgress = GpuProgressValue{++impl_->gpuProgressCounter_};
-    impl_->lastSubmittedGpuProgress_ = submittedProgress;
-    if (impl_->currentFrameSlot_ < impl_->submittedFrameProgress_.size()) {
-        impl_->submittedFrameProgress_[impl_->currentFrameSlot_] = submittedProgress;
-    }
-    if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
-        impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = impl_->frameSerial_;
-    }
-    impl_->frameInProgress_ = false;
-    impl_->lastSubmittedFrameSlot_ = impl_->currentFrameSlot_;
-
-    auto presentResult = impl_->swapchain_->Present(impl_->presentQueue_, renderFinishedSem);
-    if (presentResult.IsErr()) {
-        if (presentResult.GetError() == ErrorCode::DeviceLost) {
-            impl_->RecordDeviceLost("VulkanDevice::AbortFrame: present reported device lost");
-        }
-        if (impl_->swapchain_->NeedsRecreation()) {
-            impl_->RequestSwapchainRecreationFromCurrentExtent();
-        }
-        DUCT_LOG_WARN(log::Category{"Vulkan"}, "AbortFrame present failed: %.*s",
-                      static_cast<int>(presentResult.GetMessage().size()),
-                      presentResult.GetMessage().data());
-    }
-
-    const VkResult waitResult =
-        vkWaitForFences(impl_->device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
-    if (waitResult != VK_SUCCESS) {
-        impl_->RecordVkFailure("vkWaitForFences", waitResult);
-        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame fence wait failed: %s",
-                       BuildVkErrorMessage("vkWaitForFences", waitResult).c_str());
-    }
-
-    if (cmdBuf != VK_NULL_HANDLE) {
-        vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);
-    }
-
-    impl_->currentCommandList_.reset();
-    if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
-        impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = 0;
-    }
-    if (impl_->currentFrameSlot_ < impl_->submittedFrameProgress_.size()) {
-        const auto progress = impl_->submittedFrameProgress_[impl_->currentFrameSlot_];
-        if (progress.value > impl_->completedGpuProgress_.value) {
-            impl_->completedGpuProgress_ = progress;
-        }
-        impl_->submittedFrameProgress_[impl_->currentFrameSlot_] = {};
-    }
-    impl_->FlushRetirementBucket(impl_->currentFrameSlot_);
-    impl_->UpdateGpuIdleFromSubmittedFrames();
-    impl_->AdvanceFrameSlot();
-    impl_->swapchain_->AdvanceFrame();
+    impl_->frameExecutor_.AbortFrame();
 }
 
 // ── SubmitAndPresent ────────────────────────────────────────────
@@ -1286,111 +1031,14 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("SubmitAndPresent"));
-    }
-
-    // Verify the command list is the one created by BeginCommandList for the current frame.
-    if (!impl_->currentCommandList_ || &cmdList != impl_->currentCommandList_.get()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SubmitAndPresent: command list not from this device/frame");
-    }
-
-    auto* vkCmdList = impl_->currentCommandList_.get();
-
-    // Submit command buffer.
-    auto& frameData = impl_->swapchain_->GetCurrentFrame();
-
-    VkSemaphore renderFinishedSem = impl_->swapchain_->GetCurrentRenderFinishedSemaphore();
-    VkCommandBuffer cmdBuf = vkCmdList->GetVkCommandBuffer();
-
-    // Submit: wait on imageAvailableSemaphore before COLOR_ATTACHMENT_OUTPUT, signal
-    // renderFinishedSem.
-    VkSemaphoreSubmitInfo waitSemInfo{};
-    waitSemInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    waitSemInfo.semaphore = frameData.imageAvailableSemaphore;
-    waitSemInfo.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-
-    VkSemaphoreSubmitInfo signalSemInfo{};
-    signalSemInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    signalSemInfo.semaphore = renderFinishedSem;
-    signalSemInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-
-    VkCommandBufferSubmitInfo cmdBufInfo{};
-    cmdBufInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    cmdBufInfo.commandBuffer = cmdBuf;
-
-    VkSubmitInfo2 submitInfo2{};
-    submitInfo2.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-    submitInfo2.waitSemaphoreInfoCount = 1;
-    submitInfo2.pWaitSemaphoreInfos = &waitSemInfo;
-    submitInfo2.commandBufferInfoCount = 1;
-    submitInfo2.pCommandBufferInfos = &cmdBufInfo;
-    submitInfo2.signalSemaphoreInfoCount = 1;
-    submitInfo2.pSignalSemaphoreInfos = &signalSemInfo;
-
-    const VkResult submitResult =
-        vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
-    if (submitResult != VK_SUCCESS) {
-        impl_->RecordVkFailure("vkQueueSubmit2", submitResult);
-        impl_->frameInProgress_ = false;
-        impl_->currentCommandList_.reset();
-        auto fenceRecoveryResult = RecreateFrameFenceSignaled(impl_->device_, frameData);
-        if (fenceRecoveryResult.IsErr()) {
-            return Result<void>::Err(fenceRecoveryResult.GetError(),
-                                     BuildVkErrorMessage("vkQueueSubmit2", submitResult) +
-                                         "; frame fence recovery failed: " +
-                                         std::string(fenceRecoveryResult.GetMessage()));
-        }
-        return Result<void>::Err(VkResultToErrorCode(submitResult),
-                                 BuildVkErrorMessage("vkQueueSubmit2", submitResult));
-    }
-    impl_->gpuIdle_ = false;
-    const auto submittedProgress = GpuProgressValue{++impl_->gpuProgressCounter_};
-    impl_->lastSubmittedGpuProgress_ = submittedProgress;
-    if (impl_->currentFrameSlot_ < impl_->submittedFrameProgress_.size()) {
-        impl_->submittedFrameProgress_[impl_->currentFrameSlot_] = submittedProgress;
-    }
-    if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
-        impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = impl_->frameSerial_;
-    }
-    impl_->frameInProgress_ = false;
-    impl_->lastSubmittedFrameSlot_ = impl_->currentFrameSlot_;
-    for (const auto& pending : vkCmdList->GetPendingTextureLayouts()) {
-        SetTextureLayout(pending.first, pending.second);
-    }
-
-    // Present.
-    auto presentResult = impl_->swapchain_->Present(impl_->presentQueue_, renderFinishedSem);
-    if (presentResult.IsErr()) {
-        if (presentResult.GetError() == ErrorCode::DeviceLost) {
-            impl_->RecordDeviceLost("VulkanDevice::SubmitAndPresent: present reported device lost");
-        }
-        if (impl_->swapchain_->NeedsRecreation()) {
-            impl_->RequestSwapchainRecreationFromCurrentExtent();
-        }
-        impl_->FinishSubmittedFrame();
-        return presentResult;
-    }
-
-    impl_->FinishSubmittedFrame();
-
-    return Result<void>::Ok();
+    return impl_->frameExecutor_.SubmitAndPresent(cmdList);
 }
 
 // ── WaitIdle ────────────────────────────────────────────────────
 
 void VulkanDevice::WaitIdle() noexcept {
     if (impl_ && impl_->device_ != VK_NULL_HANDLE) {
-        const VkResult waitResult = vkDeviceWaitIdle(impl_->device_);
-        impl_->RecordVkFailure("vkDeviceWaitIdle", waitResult);
-        impl_->gpuIdle_ = true;
-        impl_->completedGpuProgress_ = impl_->lastSubmittedGpuProgress_;
-        std::fill(impl_->submittedFrameSerials_.begin(), impl_->submittedFrameSerials_.end(), 0);
-        std::fill(impl_->submittedFrameProgress_.begin(), impl_->submittedFrameProgress_.end(),
-                  GpuProgressValue{});
-        impl_->FlushAllRetiredObjects();
+        impl_->frameExecutor_.WaitIdle();
     }
 }
 
@@ -1398,75 +1046,19 @@ auto VulkanDevice::WaitForFrameCompletion(FrameResourceContext context) -> Resul
     if (!impl_ || !impl_->swapchain_) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("WaitForFrameCompletion"));
-    }
-    if (context.framesInFlight != impl_->maxFramesInFlight_) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "WaitForFrameCompletion: frame-resource context framesInFlight does not match device");
-    }
-    if (context.frameSlot >= impl_->maxFramesInFlight_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame slot is out of range");
-    }
-    if (context.frameSerial == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame serial must be non-zero");
-    }
-    if (context.frameSlot >= impl_->submittedFrameSerials_.size()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame slot is not tracked");
-    }
-
-    const auto submittedSerial = impl_->submittedFrameSerials_[context.frameSlot];
-    if (submittedSerial == 0 || submittedSerial > context.frameSerial) {
-        return Result<void>::Ok();
-    }
-    if (submittedSerial < context.frameSerial) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "WaitForFrameCompletion: requested frame serial was never submitted for this slot");
-    }
-
-    auto* frameData = impl_->swapchain_->GetFrame(context.frameSlot);
-    if (frameData == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame slot is not owned by swapchain");
-    }
-
-    const VkResult waitResult =
-        vkWaitForFences(impl_->device_, 1, &frameData->inFlightFence, VK_TRUE, UINT64_MAX);
-    if (waitResult != VK_SUCCESS) {
-        impl_->RecordVkFailure("vkWaitForFences", waitResult);
-        return Result<void>::Err(VkResultToErrorCode(waitResult),
-                                 BuildVkErrorMessage("vkWaitForFences", waitResult));
-    }
-
-    impl_->FlushRetirementBucket(context.frameSlot);
-    if (context.frameSlot < impl_->submittedFrameProgress_.size()) {
-        const auto progress = impl_->submittedFrameProgress_[context.frameSlot];
-        if (progress.value > impl_->completedGpuProgress_.value) {
-            impl_->completedGpuProgress_ = progress;
-        }
-        impl_->submittedFrameProgress_[context.frameSlot] = {};
-    }
-    impl_->submittedFrameSerials_[context.frameSlot] = 0;
-    impl_->UpdateGpuIdleFromSubmittedFrames();
-    return Result<void>::Ok();
+    return impl_->frameExecutor_.WaitForFrameCompletion(context);
 }
 
 auto VulkanDevice::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
-    return impl_ ? impl_->lastSubmittedGpuProgress_ : GpuProgressValue{};
+    return impl_ ? impl_->frameExecutor_.GetLastSubmittedGpuProgress() : GpuProgressValue{};
 }
 
 auto VulkanDevice::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
-    return impl_ ? impl_->completedGpuProgress_ : GpuProgressValue{};
+    return impl_ ? impl_->frameExecutor_.GetCompletedGpuProgress() : GpuProgressValue{};
 }
 
 auto VulkanDevice::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
-    return value.value <= GetCompletedGpuProgress().value;
+    return impl_ && impl_->frameExecutor_.IsGpuProgressRetired(value);
 }
 
 auto VulkanDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
@@ -1474,75 +1066,8 @@ auto VulkanDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWo
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<GpuRetirementToken>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<GpuRetirementToken>::Err(ErrorCode::DeviceLost,
-                                               impl_->DeviceLostMessage("GpuRetirementToken"));
-    }
-    if (impl_->frameInProgress_) {
-        return Result<GpuRetirementToken>::Err(
-            ErrorCode::InvalidData,
-            std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
-                ": cannot issue an already-completed retirement token while a frame is in "
-                "progress");
-    }
-    for (std::uint32_t frameSlot = 0; frameSlot < impl_->submittedFrameSerials_.size() &&
-                                      frameSlot < impl_->submittedFrameProgress_.size();
-         ++frameSlot) {
-        if (impl_->submittedFrameSerials_[frameSlot] == 0) {
-            continue;
-        }
-        if (!impl_->swapchain_) {
-            return Result<GpuRetirementToken>::Err(
-                ErrorCode::InvalidData,
-                std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
-                    ": cannot validate submitted frame progress without a swapchain");
-        }
-        auto* frameData = impl_->swapchain_->GetFrame(frameSlot);
-        if (frameData == nullptr) {
-            return Result<GpuRetirementToken>::Err(
-                ErrorCode::InvalidData,
-                std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
-                    ": cannot validate submitted frame progress for an invalid frame slot");
-        }
-        const VkResult fenceStatus = vkGetFenceStatus(impl_->device_, frameData->inFlightFence);
-        if (fenceStatus == VK_NOT_READY) {
-            return Result<GpuRetirementToken>::Err(
-                ErrorCode::InvalidData,
-                std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
-                    ": cannot issue an already-completed retirement token while submitted GPU "
-                    "work is still in flight");
-        }
-        if (fenceStatus != VK_SUCCESS) {
-            impl_->RecordVkFailure("vkGetFenceStatus", fenceStatus);
-            return Result<GpuRetirementToken>::Err(
-                VkResultToErrorCode(fenceStatus),
-                BuildVkErrorMessage("vkGetFenceStatus", fenceStatus));
-        }
-        const auto progress = impl_->submittedFrameProgress_[frameSlot];
-        if (progress.value > impl_->completedGpuProgress_.value) {
-            impl_->completedGpuProgress_ = progress;
-        }
-        impl_->submittedFrameSerials_[frameSlot] = 0;
-        impl_->submittedFrameProgress_[frameSlot] = {};
-        impl_->FlushRetirementBucket(frameSlot);
-    }
-    impl_->UpdateGpuIdleFromSubmittedFrames();
-    if (impl_->lastSubmittedGpuProgress_.value > impl_->completedGpuProgress_.value) {
-        return Result<GpuRetirementToken>::Err(
-            ErrorCode::InvalidData,
-            std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
-                ": cannot issue an already-completed retirement token while submitted GPU work "
-                "is still in flight");
-    }
-
-    const auto progress = GpuProgressValue{++impl_->gpuProgressCounter_};
-    impl_->lastSubmittedGpuProgress_ = progress;
-    impl_->completedGpuProgress_ = progress;
-    return Result<GpuRetirementToken>::Ok(GpuRetirementToken{
-        .queue = queue,
-        .progress = progress,
-        .frameSerial = impl_->frameSerial_,
-    });
+    return impl_->frameExecutor_.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        queue, debugName);
 }
 
 auto VulkanDevice::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
@@ -1609,12 +1134,10 @@ auto VulkanDevice::CaptureDescriptorHeapDiagnostics() const -> RhiDescriptorHeap
 // ── OnFramebufferResize ─────────────────────────────────────────
 
 void VulkanDevice::OnFramebufferResize(std::uint32_t width, std::uint32_t height) {
-    if (!impl_)
+    if (!impl_) {
         return;
-
-    impl_->framebufferResized_ = true;
-    impl_->pendingWidth_ = width;
-    impl_->pendingHeight_ = height;
+    }
+    impl_->frameExecutor_.OnFramebufferResize(width, height);
 }
 
 // ── GetSwapchain ────────────────────────────────────────────────
@@ -1637,21 +1160,7 @@ auto VulkanDevice::GetFrameResourceContext() const -> Result<FrameResourceContex
     if (!impl_) {
         return Result<FrameResourceContext>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<FrameResourceContext>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetFrameResourceContext"));
-    }
-    if (!impl_->frameInProgress_) {
-        return Result<FrameResourceContext>::Err(
-            ErrorCode::InvalidData,
-            "GetFrameResourceContext: no frame in progress. "
-            "Call BeginFrame() before querying the frame-resource context.");
-    }
-    return Result<FrameResourceContext>::Ok(FrameResourceContext{
-        .frameSlot = impl_->currentFrameSlot_,
-        .framesInFlight = impl_->maxFramesInFlight_,
-        .frameSerial = impl_->frameSerial_,
-    });
+    return impl_->frameExecutor_.GetFrameResourceContext();
 }
 
 // ── BeginCommandList ──────────────────────────────────────────────
@@ -1660,28 +1169,7 @@ auto VulkanDevice::BeginCommandList() -> Result<RHICommandList*> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<RHICommandList*>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<RHICommandList*>::Err(ErrorCode::DeviceLost,
-                                            impl_->DeviceLostMessage("BeginCommandList"));
-    }
-
-    auto& swapchain = *impl_->swapchain_;
-    auto& frameData = swapchain.GetCurrentFrame();
-
-    // Reset the command pool for this frame's command buffer.
-    VkResult result = vkResetCommandPool(impl_->device_, frameData.commandPool, 0);
-    if (result != VK_SUCCESS) {
-        impl_->RecordVkFailure("vkResetCommandPool", result);
-        return Result<RHICommandList*>::Err(VkResultToErrorCode(result),
-                                            BuildVkErrorMessage("vkResetCommandPool", result));
-    }
-
-    // Create a new command list borrowing the current frame's command buffer.
-    impl_->currentCommandList_ = std::make_unique<VulkanCommandList>(
-        *this, frameData.commandBuffer, swapchain.GetCurrentImage(),
-        swapchain.GetCurrentImageView(), swapchain.GetExtent());
-
-    return Result<RHICommandList*>::Ok(impl_->currentCommandList_.get());
+    return impl_->frameExecutor_.BeginCommandList();
 }
 
 // ── Vulkan-specific accessors ───────────────────────────────────
@@ -2856,8 +2344,7 @@ auto VulkanDevice::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::sp
         return Result<void>::Err(VkResultToErrorCode(waitResult),
                                  BuildVkErrorMessage("vkDeviceWaitIdle (ReadBuffer)", waitResult));
     }
-    impl_->gpuIdle_ = true;
-    impl_->FlushAllRetiredObjects();
+    impl_->frameExecutor_.MarkDeviceIdleAfterExternalWait();
 
     // GpuToCpu memory is HOST_VISIBLE | HOST_COHERENT (see MemoryPropertyFlagsForDomain), so the
     // mapped contents are visible without an explicit vkInvalidateMappedMemoryRanges.
