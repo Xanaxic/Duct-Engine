@@ -11,16 +11,18 @@
 
 ## 2. 非目标
 
-- 不把本地 GPU availability 当成 CI 必须条件；GPU CI 可以是 optional/self-hosted/preset-gated, but test definitions and artifacts must be real.
+- 不把 GPU/window availability 当成渲染相关 PR 的可选条件；执行任务的 GPU runner 必须有真实 GPU、显示环境、Vulkan driver、D3D12-capable adapter、MSVC 环境和 pinned asset fetch 网络能力。
+- 不把 GPU hard gate 扩大到所有 PR；纯 docs / 纯 CPU 非渲染改动不被重型 GPU 队列阻塞。
 - 不让 flaky/manual visual checks become acceptance proof.
 - 不把 benchmark 默认跑进普通 unit gate；benchmark remains opt-in/perf gate.
 - 不把 contract-ready capability 描述成 working renderer output。Ray tracing、HDR display、runtime eviction 等能力必须由 gate 决定状态。
 
 ## 3. 当前 repo 事实
 
-- `.github/workflows/ci.yml` exists and currently excludes GPU/window/vulkan labels for ordinary CI.
+- `.github/workflows/ci.yml` exists and ordinary hosted Linux jobs still exclude GPU/window/vulkan labels.
+- Rendering-related PRs must be routed through `gpu-gate-plan` -> self-hosted `gpu-rendering` -> always-on `gpu-gate-required`.
 - `CMakePresets.json` contains `debug-vcpkg-gpu` and `debug-gpu`.
-- Existing GPU integration tests live under `tests/integration/rendering/**` and are gated by `DUCT_ENABLE_GPU_TESTS`.
+- Existing GPU integration tests live under `tests/integration/rendering/**` and are gated by `DUCT_ENABLE_GPU_TESTS`; strict CI must configure `debug-vcpkg-gpu-assets` and treat zero-test, disabled, skipped, asset-missing, driver/display preflight failure as hard failures.
 - `tools/check_include_boundaries.py`, ArchMap, and benchmark directories exist.
 
 ## 4. Gate model
@@ -61,7 +63,7 @@ Required gate families:
    - architecture/docs
    - cook/pack
 3. Add or update CMake presets for gate clarity.
-4. Add CI steps without forcing unavailable GPU hardware on ordinary runners.
+4. Add CI steps that require the self-hosted GPU runner only for rendering-related PRs; the runner is not optional when the path classifier requires GPU.
 5. Add artifact upload paths and naming.
 6. Add golden diff threshold/profile config.
 7. Add benchmark collection/compare scripts if missing.
@@ -80,7 +82,11 @@ Required gate families:
 
 Fail visibly for:
 
-- GPU gate requested but no GPU/display/driver available.
+- GPU gate requested but no GPU/display/driver available on the self-hosted runner.
+- Required GPU target has zero discovered CTest entries.
+- Required GPU target is disabled.
+- Required GPU test reports `GTEST_SKIP()`.
+- Required real-content asset is absent after `duct_fetch_gltf_samples`.
 - golden missing deterministic profile.
 - perf baseline missing or incompatible.
 - artifact upload missing required diagnostic after failure.
@@ -180,8 +186,8 @@ foreach ($entry in $requiredCpuRenderingTargets) {
   .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R $entry.Pattern
 }
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu -DDUCT_FETCH_TEST_ASSETS=ON
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu-assets
+.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
 $requiredGpuRenderingTargets = @(
   @{ Target = "duct_test_scene_renderer"; Kind = "Aggregate" },
@@ -225,6 +231,7 @@ foreach ($entry in $requiredGpuRenderingTargets) {
   .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R $entry.Pattern
 }
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error
+python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
 .\tools\run_wsl_linux_verification.ps1 -Compiler both
 python tools/check_include_boundaries.py
 archmap check
@@ -244,6 +251,7 @@ Performance gate, opt-in:
 
 - CI/local docs define CPU, GPU, golden, perf, portability, architecture, cook gates.
 - GPU backend regressions have independent Vulkan and D3D12 signals.
+- Rendering-related PRs cannot merge unless `gpu-gate-required` observes a successful self-hosted `gpu-rendering` job.
 - Golden/perf failures produce actionable artifacts.
 - Linux portability is covered.
 - Rendering PR gate cannot be represented as compile-only.
@@ -256,6 +264,7 @@ Performance gate, opt-in:
 ## 11. Stop conditions
 
 - If a GPU test can only be judged manually, add screenshot/readback/diagnostic artifact first.
+- If a required GPU target skips because the runner lacks GPU/window/driver/assets, fix the runner or fetch step; do not weaken the gate.
 - If D3D12 parity tests are not addressable by labels/presets, fix test registration.
 - If perf gate lacks baseline/profile semantics, keep it opt-in and do not make unreliable blocking CI.
 - If any gate references `duct_test_d3d12`, stop and replace it with the exact RF-11 CPU/GPU targets from §7.0, especially `duct_test_d3d12_forward_shader_contract`.

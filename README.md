@@ -115,7 +115,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 | ------ | ------ |
 | 编译 | Windows 本地优先使用 `debug-vcpkg-nmake`；命令见下文 |
 | CTest | 默认非 GPU 测试走 `debug-nmake-no-benchmark` 或对应 preset |
-| CI | `.github/workflows/ci.yml` 覆盖 Windows + Linux 非 GPU 门禁 |
+| CI | `.github/workflows/ci.yml` 覆盖 hosted Ubuntu CPU/tooling 门禁；渲染相关 PR 额外要求 self-hosted Windows GPU 门禁 |
 | 代码格式 | `.clang-format` 规范 |
 | Include Boundary | `python tools/check_include_boundaries.py` |
 
@@ -153,9 +153,10 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 ### 已知限制
 
 - GPU/window 集成测试（Vulkan clear / triangle / textured quad / cube texture / real model，
-  以及 D3D12 clear / unsupported resource gates）需要本机 GPU + 显示环境。默认 `DISABLED`，
-  需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。
-  CI 不运行 GPU 测试。
+  以及 D3D12 clear / unsupported resource gates）需要本机 GPU + 显示环境。默认 local flow
+  仍 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。
+  渲染相关 PR 由 self-hosted Windows GPU runner 跑 strict gate；该 runner 缺 GPU、窗口、driver、
+  fetched assets 或出现 GTest skip 都是门禁失败。
 - GPU 集成测试通过 public RHI/dispatch 入口验证后端行为；backend-private 单元测试仍可直接链接具体后端 target。
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
@@ -268,12 +269,21 @@ Linux/GCC/Clang 可移植性由 CI 的 Ubuntu matrix 覆盖；Windows 本机可�
 
 要使用 LLDB 调试，请安装 CodeLLDB 扩展（`vadimcn.vscode-lldb`）。
 
-GPU/window 集成测试（需要 Vulkan GPU + 显示器）：
+GPU/window 集成测试（需要 Vulkan/D3D12 GPU + 显示环境）：
 
 ```powershell
 .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
 .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure
+```
+
+渲染相关 PR 的 strict GPU gate 使用 fetched real-content assets：
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu-assets
+.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
 ```
 
 ## 运行入口

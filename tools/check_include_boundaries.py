@@ -237,7 +237,7 @@ RULES: List[Rule] = [
             r'"engine/application/',
             r'"editor-app/',
             r'"engine/scene/',
-            r'"engine/ecs/",
+            r'"engine/ecs/',
             r'"engine/resource/',
             r'"engine/serialization/',
             r'"engine/rendering/render_assets/',

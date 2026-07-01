@@ -2,6 +2,17 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      run_gpu_gate:
+        description: Run the strict self-hosted GPU rendering gate
+        required: true
+        type: boolean
+        default: true
+      run_performance_gate:
+        description: Run the fixed-runner benchmark performance gate
+        required: true
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
 
@@ -212,3 +223,131 @@ jobs:
             build/linux-clang-release/benchmark-results.json
             build/linux-clang-release/compare-report.json
           if-no-files-found: error
+
+  gpu-gate-plan:
+    name: GPU gate plan
+    runs-on: ubuntu-latest
+    outputs:
+      requires_gpu: ${{ steps.classify.outputs.requires_gpu }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Classify changed paths
+        id: classify
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            python tools/ci/classify_changed_paths.py \
+              --base-ref "${{ github.event.pull_request.base.sha }}" \
+              --head-ref "${{ github.event.pull_request.head.sha }}" \
+              --format github
+          elif [[ "${{ inputs.run_gpu_gate }}" == "true" ]]; then
+            python tools/ci/classify_changed_paths.py \
+              --path "engine/rendering/manual-dispatch" \
+              --format github
+          else
+            python tools/ci/classify_changed_paths.py --format github
+          fi
+
+  gpu-rendering:
+    name: GPU rendering gate
+    needs: gpu-gate-plan
+    if: needs.gpu-gate-plan.outputs.requires_gpu == 'true'
+    runs-on: [self-hosted, Windows, gpu]
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Configure GPU gate preset
+        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu-assets
+
+      - name: Fetch real-content GPU test assets
+        run: .\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
+
+      - name: Build GPU gate targets
+        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+
+      - name: Run strict GPU rendering gate
+        run: python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
+
+      - name: Upload GPU rendering artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-rendering-artifacts
+          path: build/debug-vcpkg-gpu/gpu-rendering-artifacts
+          if-no-files-found: warn
+
+  gpu-gate-required:
+    name: GPU gate required
+    needs: [gpu-gate-plan, gpu-rendering]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Enforce required GPU gate result
+        shell: bash
+        run: |
+          if [[ "${{ needs.gpu-gate-plan.outputs.requires_gpu }}" == "true" ]]; then
+            if [[ "${{ needs.gpu-rendering.result }}" != "success" ]]; then
+              echo "Strict GPU rendering gate was required but result was '${{ needs.gpu-rendering.result }}'."
+              exit 1
+            fi
+            echo "Strict GPU rendering gate passed."
+          else
+            echo "Strict GPU rendering gate not required for this change set."
+          fi
+
+  benchmark-performance-gate:
+    name: Benchmark performance gate (fixed runner)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_performance_gate == true
+    runs-on: [self-hosted, Windows, perf-baseline]
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Configure Release benchmark preset
+        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset release-vcpkg-nmake
+
+      - name: Build Release benchmark targets
+        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-vcpkg-nmake
+
+      - name: Run Release benchmarks
+        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
+
+      - name: Aggregate benchmark results
+        run: python tools\benchmark\collect_results.py --input-dir build\release-nmake\benchmark-results --output build\release-nmake\benchmark-results.json
+
+      - name: Compare against fixed-runner baseline
+        run: python tools\benchmark\compare_results.py --gate --results build\release-nmake\benchmark-results.json --baseline-dir docs\reference\benchmark\baselines --output build\release-nmake\compare-report.json
+
+      - name: Upload benchmark gate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-performance-gate
+          path: |
+            build/release-nmake/benchmark-results.json
+            build/release-nmake/compare-report.json
+          if-no-files-found: warn

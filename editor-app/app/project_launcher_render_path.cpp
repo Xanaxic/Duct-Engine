@@ -763,6 +763,32 @@ auto ProjectLauncherRenderPath::AbortRenderFrame(render::RenderFrameAbortReason 
     return fence;
 }
 
+auto ProjectLauncherRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
+    render::RenderFrameAbortReason reason) -> Result<void> {
+    (void)reason;
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Ok();
+    }
+    auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    impl_->activeToken.reset();
+    impl_->activeFrameResource.reset();
+    if (retire.IsErr()) {
+        return retire;
+    }
+    return impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+}
+
+auto ProjectLauncherRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+    -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Ok();
+    }
+    auto notify = impl_->lifecycle->NotifyDeviceLost(std::string(message));
+    impl_->activeToken.reset();
+    impl_->activeFrameResource.reset();
+    return notify;
+}
+
 auto ProjectLauncherRenderPath::SubmitRenderFrame() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,

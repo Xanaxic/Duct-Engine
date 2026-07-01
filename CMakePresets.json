@@ -202,6 +202,15 @@
       }
     },
     {
+      "name": "debug-vcpkg-gpu-assets",
+      "displayName": "Debug with local vcpkg + GPU tests + fetched test assets",
+      "description": "Strict GPU rendering gate configure preset. Uses the same binaryDir as debug-vcpkg-gpu and enables optional real-content test assets.",
+      "inherits": "debug-vcpkg-gpu",
+      "cacheVariables": {
+        "DUCT_FETCH_TEST_ASSETS": "ON"
+      }
+    },
+    {
       "name": "debug-clangcl-vcpkg-gpu",
       "displayName": "Debug with clang-cl + local vcpkg + GPU tests",
       "inherits": "debug-clangcl-vcpkg",

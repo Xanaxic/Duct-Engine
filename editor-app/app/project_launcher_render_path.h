@@ -42,6 +42,11 @@ class ProjectLauncherRenderPath final : public app::IRenderPath,
     [[nodiscard]] auto BeginFrameGraphBuild(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto AbortRenderFrame(render::RenderFrameAbortReason reason)
         -> Result<void> override;
+    [[nodiscard]] auto
+    AbortSubmittedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+        -> Result<void> override;
+    [[nodiscard]] auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+        -> Result<void> override;
     [[nodiscard]] auto SubmitRenderFrame() -> Result<void> override;
     [[nodiscard]] auto PresentRenderFrame() -> Result<void> override;
     [[nodiscard]] auto RetireRenderFrame() -> Result<void> override;

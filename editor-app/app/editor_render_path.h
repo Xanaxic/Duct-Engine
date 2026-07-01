@@ -54,6 +54,11 @@ class EditorRenderPath final : public duct::app::IRenderPath,
         -> duct::Result<void> override;
     [[nodiscard]] auto AbortRenderFrame(duct::render::RenderFrameAbortReason reason)
         -> duct::Result<void> override;
+    [[nodiscard]] auto
+    AbortSubmittedRenderFrameWithoutGpuWork(duct::render::RenderFrameAbortReason reason)
+        -> duct::Result<void> override;
+    [[nodiscard]] auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+        -> duct::Result<void> override;
     [[nodiscard]] auto SubmitRenderFrame() -> duct::Result<void> override;
     [[nodiscard]] auto PresentRenderFrame() -> duct::Result<void> override;
     [[nodiscard]] auto RetireRenderFrame() -> duct::Result<void> override;

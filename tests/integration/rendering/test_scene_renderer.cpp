@@ -669,28 +669,83 @@ auto RunSceneRendererIntegration() -> int {
 
     // E3 — viewport render-size override contract (needs a constructed path):
     //   * zero width/height is rejected with an explicit error
-    //   * a valid size is accepted
-    // The full "offscreen targets follow the requested size" behavior is then
-    // exercised implicitly by the frame loop below (Tick recreates SceneColor /
-    // ViewportColor at fbWidth/fbHeight, which the override drives).
+    //   * swapchain output rejects an override that does not match the swapchain extent
+    // ViewportTexture output owns arbitrary offscreen sizing; this path validates the
+    // product swapchain contract before the frame loop below exercises the default size.
     if (scenePath->SetViewportRenderSize(0, 0).IsOk()) {
         std::printf("[FAIL] SetViewportRenderSize(0,0) must be rejected\n");
         scenePath.reset();
         (void)duct::log::Shutdown();
         return 1;
     }
-    if (scenePath->SetViewportRenderSize(640, 360).IsErr()) {
-        std::printf("[FAIL] SetViewportRenderSize(640,360) must be accepted\n");
+    auto mismatchedSwapchainSize = scenePath->SetViewportRenderSize(640, 360);
+    if (mismatchedSwapchainSize.IsOk()) {
+        std::printf(
+            "[FAIL] SetViewportRenderSize(640,360) must be rejected for swapchain output\n");
         scenePath.reset();
         (void)duct::log::Shutdown();
         return 1;
     }
-    scenePath->ClearViewportRenderSize();
+    const std::string mismatchMessage{mismatchedSwapchainSize.GetMessage()};
+    if (mismatchMessage.find("swapchain output requires") == std::string::npos) {
+        PrintResultError("SetViewportRenderSize(640,360)", mismatchedSwapchainSize);
+        scenePath.reset();
+        (void)duct::log::Shutdown();
+        return 1;
+    }
 
     std::vector<TestRuntimeFrame> submittedFrames;
     submittedFrames.reserve(2);
     for (int frame = 0; frame < 2; ++frame) {
         (void)platform.PollEvents(); // errors are non-fatal in smoke tests
+
+        duct::frame_graph::FrameGraph graph;
+        runtimeContext = ToRenderRuntimeContext(context);
+        auto runtimeFrameResult = BeginTestRuntimeFrame(duct::render::RenderFrameKind::Scene);
+        if (runtimeFrameResult.IsErr()) {
+            PrintResultError("BeginTestRuntimeFrame", runtimeFrameResult);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
+        auto pipelineBegin = scenePath->BeginFrame(runtimeFrame.snapshot, runtimeFrame.token);
+        if (pipelineBegin.IsErr()) {
+            PrintResultError("RenderRuntimeInstance::BeginFrame", pipelineBegin);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        auto tickResult = scenePath->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext);
+        if (tickResult.IsErr()) {
+            PrintResultError("RenderRuntimeInstance::Tick", tickResult);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        const auto visibleRenderableCount = CountVisibleRenderableEntities(world);
+        if (visibleRenderableCount != 1) {
+            std::printf("[FAIL] Scene preview expected 1 visible renderable after Tick, got %u\n",
+                        visibleRenderableCount);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+
+        auto noDefaultEnvironmentResult = ValidateScenePreviewHasNoDefaultEnvironment(world);
+        if (noDefaultEnvironmentResult.IsErr()) {
+            PrintResultError("Scene preview default environment validation",
+                             noDefaultEnvironmentResult);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        if (scenePath->GetFrameDiagnostics().allowedNoEnvironmentUseCount != 1U) {
+            std::printf("[FAIL] AllowNoEnvironment must record the inert environment policy use\n");
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
 
         auto beginResult = device->BeginFrame();
         if (beginResult.IsErr()) {
@@ -722,60 +777,6 @@ auto RunSceneRendererIntegration() -> int {
         auto recordBegin = commandList->Begin();
         if (recordBegin.IsErr()) {
             PrintResultError("RHICommandList::Begin", recordBegin);
-            device->AbortFrame();
-            scenePath.reset();
-            (void)duct::log::Shutdown();
-            return 1;
-        }
-
-        duct::frame_graph::FrameGraph graph;
-        runtimeContext = ToRenderRuntimeContext(context);
-        auto runtimeFrameResult = BeginTestRuntimeFrame(duct::render::RenderFrameKind::Scene);
-        if (runtimeFrameResult.IsErr()) {
-            PrintResultError("BeginTestRuntimeFrame", runtimeFrameResult);
-            device->AbortFrame();
-            scenePath.reset();
-            (void)duct::log::Shutdown();
-            return 1;
-        }
-        auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
-        auto pipelineBegin = scenePath->BeginFrame(runtimeFrame.snapshot, runtimeFrame.token);
-        if (pipelineBegin.IsErr()) {
-            PrintResultError("RenderRuntimeInstance::BeginFrame", pipelineBegin);
-            device->AbortFrame();
-            scenePath.reset();
-            (void)duct::log::Shutdown();
-            return 1;
-        }
-        auto tickResult = scenePath->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext);
-        if (tickResult.IsErr()) {
-            PrintResultError("RenderRuntimeInstance::Tick", tickResult);
-            device->AbortFrame();
-            scenePath.reset();
-            (void)duct::log::Shutdown();
-            return 1;
-        }
-        const auto visibleRenderableCount = CountVisibleRenderableEntities(world);
-        if (visibleRenderableCount != 1) {
-            std::printf("[FAIL] Scene preview expected 1 visible renderable after Tick, got %u\n",
-                        visibleRenderableCount);
-            device->AbortFrame();
-            scenePath.reset();
-            (void)duct::log::Shutdown();
-            return 1;
-        }
-
-        auto noDefaultEnvironmentResult = ValidateScenePreviewHasNoDefaultEnvironment(world);
-        if (noDefaultEnvironmentResult.IsErr()) {
-            PrintResultError("Scene preview default environment validation",
-                             noDefaultEnvironmentResult);
-            device->AbortFrame();
-            scenePath.reset();
-            (void)duct::log::Shutdown();
-            return 1;
-        }
-        if (scenePath->GetFrameDiagnostics().allowedNoEnvironmentUseCount != 1U) {
-            std::printf("[FAIL] AllowNoEnvironment must record the inert environment policy use\n");
             device->AbortFrame();
             scenePath.reset();
             (void)duct::log::Shutdown();
