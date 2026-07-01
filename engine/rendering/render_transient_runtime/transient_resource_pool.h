@@ -45,11 +45,15 @@ struct TransientPlanKey {
         std::uint64_t placedAlignment = 1;
         std::uint64_t backingOffset = 0;
         std::uint32_t compatibilityKey = 0;
-        // FrameGraph record canonical fields (texture subset: width/height/format).
         std::uint32_t width = 0;
         std::uint32_t height = 0;
+        std::uint32_t depth = 1;
+        std::uint32_t mipLevels = 1;
+        std::uint32_t arrayLayers = 1;
+        rhi::TextureDimension dimension = rhi::TextureDimension::Texture2D;
+        rhi::TextureUsage textureUsage = rhi::TextureUsage::None;
+        std::uint32_t samples = 1;
         rhi::Format format = rhi::Format::Undefined;
-        // Buffer subset.
         std::uint64_t bufferSize = 0;
         rhi::BufferUsage bufferUsage = rhi::BufferUsage::None;
         rhi::MemoryUsage memoryUsage = rhi::MemoryUsage::GpuOnly;
@@ -68,16 +72,33 @@ struct TransientPlacedResource {
     frame_graph::FrameGraphResourceKind kind = frame_graph::FrameGraphResourceKind::TransientTexture;
     rhi::TextureHandle texture{};
     rhi::BufferHandle buffer{};
+};
+
+struct TransientLedgerRecord {
+    frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
     gpu_runtime::GpuAllocationHandle allocation{};
+};
+
+enum class TransientSlotState : std::uint8_t {
+    Empty,
+    CachedRetired,
+    ActiveFresh,
+    ActiveReused,
+    SubmittedPending,
+    Poisoned,
 };
 
 // Cached physical allocation for one frame-in-flight slot.
 struct TransientSlotEntry {
-    bool inUse = false; // true between Physicalize store and OnFrameSlotRetired.
-    bool everAllocated = false; // true once a real RHI allocation has been stored into this slot.
+    TransientSlotState state = TransientSlotState::Empty;
     std::optional<TransientPlanKey> key{};
     rhi::RhiBackingBlockHandle backingBlock{};
     std::vector<TransientPlacedResource> placedResources;
+    std::vector<TransientLedgerRecord> activeLedgerRecords;
+};
+
+struct TransientFrameSlotEntries {
+    std::vector<TransientSlotEntry> entries;
 };
 
 // Policy controlling how the pool treats slot reuse.
@@ -88,9 +109,9 @@ struct TransientPoolPolicy {
 };
 
 // Persistent, cross-frame pool of transient backing blocks and placed resources, sized as a
-// per-slot ring of maxFramesInFlight entries. Owned by ForwardRenderPipelineInstance (Batch 5),
-// subscribed to RenderFrameLifecycle for retirement. The pool never owns GPU progress or fence
-// state; it only marks its own slot entries reusable when the lifecycle notifies retirement.
+// per-slot ring of maxFramesInFlight entries. The Forward runtime owns the pool and subscribes it
+// to RenderFrameLifecycle for retirement. The pool never owns GPU progress or fence state; it only
+// marks its own slot entries reusable when the lifecycle notifies retirement.
 class TransientResourcePool final : public render::IFrameRetirementSubscriber {
   public:
     TransientResourcePool() = default;
@@ -128,19 +149,21 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     [[nodiscard]] auto SlotHoldsIncompatibleKey(render::RenderFrameSlot slot,
                                                 const TransientPlanKey& key) const -> bool;
 
-    // Stage a freshly allocated backing block + placed resources into a slot. Marks the slot
-    // in-use. The pool takes ownership of the RHI handles; on failure the caller must call
-    // AbortSlotResources to release them.
+    // Stage a freshly allocated backing block + placed resources into a slot. The pool takes
+    // ownership of cached RHI handles and the current frame's ledger handles.
     [[nodiscard]] auto Store(render::RenderFrameSlot slot, TransientPlanKey key,
                              rhi::RhiBackingBlockHandle backingBlock,
-                             std::vector<TransientPlacedResource> placedResources)
+                             std::vector<TransientPlacedResource> placedResources,
+                             std::vector<TransientLedgerRecord> ledgerRecords) -> Result<void>;
+
+    // Mark that a physicalize reused an existing entry without allocating anything new. Cached
+    // resources stay owned by the slot; only the current frame ledger records are new.
+    [[nodiscard]] auto MarkReused(render::RenderFrameSlot slot, TransientPlanKey key,
+                                  std::vector<TransientLedgerRecord> ledgerRecords)
         -> Result<void>;
 
-    // Mark that a physicalize reused an existing entry without allocating anything new. Bumps
-    // inUse and refreshes the key in case a same-shaped plan reordered members. The placed
-    // resources stay owned by the pool slot; the caller must NOT release them.
-    [[nodiscard]] auto MarkReused(render::RenderFrameSlot slot, TransientPlanKey key)
-        -> Result<void>;
+    [[nodiscard]] auto Submit(render::RenderFrameSlot slot, ITransientLedgerSink& sink,
+                              rhi::GpuRetirementToken token) -> Result<void>;
 
     // Release the RHI backing/placed resources cached in a slot. Used on resize/topology change
     // or shutdown. The slot must NOT be in use (must have been retired or never allocated). The
@@ -173,18 +196,25 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
         -> Result<std::pair<bool, bool>>; // {inUse, everAllocated}
 
   private:
-    // IFrameRetirementSubscriber: lifecycle pushes slot retirement. Marks slot.inUse = false.
-    // Does NOT release resources — backing/placed resources stay cached for reuse.
+    // IFrameRetirementSubscriber: lifecycle pushes slot retirement. Backing/placed resources stay
+    // cached for reuse; ledger records are released by Submit or by explicit teardown/abort.
     void OnFrameSlotRetired(render::RenderFrameSlot slot,
                             render::RenderFrameSerial serial) override;
 
     [[nodiscard]] auto ValidateSlot(render::RenderFrameSlot slot) const noexcept -> bool;
+    [[nodiscard]] static auto IsActiveState(TransientSlotState state) noexcept -> bool;
+    [[nodiscard]] auto FindEntry(render::RenderFrameSlot slot, const TransientPlanKey& key)
+        -> TransientSlotEntry*;
+    [[nodiscard]] auto FindEntry(render::RenderFrameSlot slot, const TransientPlanKey& key) const
+        -> const TransientSlotEntry*;
+    void ReleaseActiveLedgerRecords(TransientSlotEntry& entry, ITransientLedgerSink& sink,
+                                    rhi::GpuRetirementToken token) noexcept;
     void ReleaseEntryResources(TransientSlotEntry& entry, rhi::RHIDevice& device,
                                ITransientLedgerSink& sink, rhi::GpuRetirementToken token) noexcept;
 
     std::uint32_t maxFramesInFlight_ = 0;
     TransientPoolPolicy policy_{};
-    std::vector<TransientSlotEntry> slots_;
+    std::vector<TransientFrameSlotEntries> slots_;
     render::RenderFrameLifecycle* subscribedLifecycle_ = nullptr;
     bool destroying_ = false;
 };

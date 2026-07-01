@@ -348,6 +348,18 @@ struct FrameGraphTransientAllocation {
     std::uint32_t compatibilityKey = 0;
 };
 
+struct FrameGraphPlacedResourceRequirement {
+    ResourceHandle resource = kInvalidResourceHandle;
+    FrameGraphResourceKind kind = FrameGraphResourceKind::TransientTexture;
+    rhi::RhiPlacedResourceRequirements requirements{};
+    FrameGraphResourceLifetimeInterval lifetimeInterval{};
+    FrameGraphTransientInitializationPolicy initializationPolicy =
+        FrameGraphTransientInitializationPolicy::Uninitialized;
+    rhi::TextureDesc textureDesc{};
+    rhi::BufferDesc bufferDesc{};
+    std::string debugName;
+};
+
 struct FrameGraphAliasGroup {
     std::uint32_t groupIndex = 0;
     std::vector<ResourceHandle> members;
@@ -461,6 +473,7 @@ struct FrameGraphPhysicalizationPlan {
     std::string policyReason;
     std::vector<FrameGraphAliasGroup> aliasGroups;
     std::vector<FrameGraphTransientAllocation> allocations;
+    std::vector<FrameGraphPlacedResourceRequirement> placedResourceRequirements;
     std::uint64_t totalTransientBytes = 0;
     std::uint64_t budgetBytes = 0;
     bool budgetExceeded = false;

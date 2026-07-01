@@ -1565,7 +1565,9 @@ TEST(FrameGraphPhysicalization, NonOverlappingTexturesShareAliasGroup) {
             .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
@@ -1612,7 +1614,9 @@ TEST(FrameGraphPhysicalization, OverlappingTexturesDoNotShareAliasGroup) {
             .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
@@ -1653,7 +1657,9 @@ TEST(FrameGraphPhysicalization, RhiMergeRejectionSplitsAliasGroup) {
             .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     // Give the two textures incompatible Vulkan masks so MergePlacedRequirements rejects the union.
@@ -1690,7 +1696,9 @@ TEST(FrameGraphPhysicalization, BudgetExceededFailsWithDiagnostic) {
             .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
@@ -1724,7 +1732,9 @@ TEST(FrameGraphPhysicalization, AliasingDisabledProducesSoleOccupantGroups) {
             .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
@@ -1771,7 +1781,9 @@ TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
                     .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     // Verify pass 0 was culled.
     bool pass0Culled = false;
@@ -1819,7 +1831,9 @@ TEST(FrameGraphPhysicalization, ClearLoadOpAllowsAliasing) {
             .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
@@ -1858,7 +1872,9 @@ TEST(FrameGraphPhysicalization, LoadLoadOpRejectsAliasing) {
             .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
@@ -1871,6 +1887,53 @@ TEST(FrameGraphPhysicalization, LoadLoadOpRejectsAliasing) {
     EXPECT_GE(physPlan.aliasGroups.size(), 2U);
     for (const auto& group : physPlan.aliasGroups) {
         EXPECT_EQ(group.members.size(), 1U);
+    }
+    for (const auto& alloc : physPlan.allocations) {
+        EXPECT_FALSE(alloc.aliasesPhysicalMemory);
+    }
+}
+
+TEST(FrameGraphPhysicalization, LoadFirstThenClearSecondDoesNotAlias) {
+    // Alias eligibility is a property of every member in the group, not only the candidate being
+    // inserted. A Load first-use member cannot become aliasable just because a later member clears.
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto loadFirst = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto clearSecond = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+
+    ASSERT_TRUE(builder
+                    .BeginPass("load_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(loadFirst, duct::rhi::LoadOp::Load, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(builder
+                    .BeginPass("clear_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .SetColorAttachment(clearSecond, duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& physPlan = result.Unwrap();
+
+    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
+    for (const auto& group : physPlan.aliasGroups) {
+        EXPECT_EQ(group.members.size(), 1U)
+            << "LoadOp::Load first-use member must not be pulled into an alias group";
     }
     for (const auto& alloc : physPlan.allocations) {
         EXPECT_FALSE(alloc.aliasesPhysicalMemory);
@@ -1904,7 +1967,9 @@ TEST(FrameGraphPhysicalization, GenericWriteDoesNotProveFullOverwrite) {
                     .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
@@ -1943,7 +2008,9 @@ TEST(FrameGraphPhysicalization, DontCareLoadOpAllowsAliasing) {
                     .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
-    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};

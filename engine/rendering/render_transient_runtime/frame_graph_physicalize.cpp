@@ -1,4 +1,6 @@
-#include "frame_graph_physicalize.h"
+#include "engine/rendering/render_transient_runtime/frame_graph_physicalize.h"
+
+#include "engine/core/error/error_code.h"
 
 #include <algorithm>
 #include <utility>
@@ -10,9 +12,16 @@ namespace {
 using frame_graph::FrameGraphAliasGroup;
 using frame_graph::FrameGraphPhysicalization;
 using frame_graph::FrameGraphPhysicalizationPlan;
+using frame_graph::FrameGraphPlacedResourceRequirement;
 using frame_graph::FrameGraphResourceKind;
 using frame_graph::FrameGraphTransientAllocation;
 using frame_graph::ResourceHandle;
+
+struct LocalGroupTransaction {
+    rhi::RhiBackingBlockHandle backingBlock{};
+    std::vector<TransientPlacedResource> placedResources;
+    std::vector<TransientLedgerRecord> ledgerRecords;
+};
 
 [[nodiscard]] auto FindAllocationForResource(
     const std::vector<FrameGraphTransientAllocation>& allocations, ResourceHandle handle) noexcept
@@ -25,11 +34,20 @@ using frame_graph::ResourceHandle;
     return nullptr;
 }
 
-// Build a TransientPlanKey from one alias group + the plan's per-resource allocations. Members
-// are sorted by handle for a stable canonical form regardless of the plan's group member order.
+[[nodiscard]] auto FindRequirementForResource(
+    const std::vector<FrameGraphPlacedResourceRequirement>& requirements,
+    ResourceHandle handle) noexcept -> const FrameGraphPlacedResourceRequirement* {
+    for (const auto& requirement : requirements) {
+        if (requirement.resource == handle) {
+            return &requirement;
+        }
+    }
+    return nullptr;
+}
+
 [[nodiscard]] auto BuildPlanKey(const FrameGraphAliasGroup& group,
-                                const std::vector<FrameGraphTransientAllocation>& allocations)
-    -> TransientPlanKey {
+                                const FrameGraphPhysicalizationPlan& plan)
+    -> Result<TransientPlanKey> {
     std::vector<ResourceHandle> members = group.members;
     std::sort(members.begin(), members.end());
 
@@ -43,118 +61,118 @@ using frame_graph::ResourceHandle;
 
     key.members.reserve(members.size());
     for (const auto memberHandle : members) {
-        const auto* alloc = FindAllocationForResource(allocations, memberHandle);
-        if (alloc == nullptr) {
-            // Plan invariant violation; surface as an empty signature that will not match any
-            // cached entry, forcing fresh allocation.
-            key.members.push_back({});
-            continue;
+        const auto* allocation = FindAllocationForResource(plan.allocations, memberHandle);
+        const auto* requirement =
+            FindRequirementForResource(plan.placedResourceRequirements, memberHandle);
+        if (allocation == nullptr || requirement == nullptr) {
+            return Result<TransientPlanKey>::Err(
+                ErrorCode::InvalidData,
+                "Physicalize: group " + std::to_string(group.groupIndex) + " member " +
+                    std::to_string(memberHandle) +
+                    " is missing allocation or placed requirement data");
         }
-        TransientPlanKey::MemberSignature sig{
-            .kind = alloc->placedResourceKind,
-            .placedSize = alloc->backingBlockSize,
-            .placedAlignment = alloc->backingBlockAlignment,
-            .backingOffset = alloc->backingBlockOffset,
-            .compatibilityKey = alloc->compatibilityKey,
+
+        TransientPlanKey::MemberSignature signature{
+            .kind = requirement->kind,
+            .placedSize = requirement->requirements.requiredAllocationSize,
+            .placedAlignment = requirement->requirements.requiredAllocationAlignment,
+            .backingOffset = allocation->backingBlockOffset,
+            .compatibilityKey = requirement->requirements.memoryCompatibilityMask,
         };
-        key.members.push_back(sig);
+        if (requirement->kind == FrameGraphResourceKind::TransientTexture) {
+            signature.width = requirement->textureDesc.width;
+            signature.height = requirement->textureDesc.height;
+            signature.depth = requirement->textureDesc.depth;
+            signature.mipLevels = requirement->textureDesc.mipLevels;
+            signature.arrayLayers = requirement->textureDesc.arrayLayers;
+            signature.dimension = requirement->textureDesc.dimension;
+            signature.textureUsage = requirement->textureDesc.usage;
+            signature.samples = requirement->textureDesc.samples;
+            signature.format = requirement->textureDesc.format;
+        } else if (requirement->kind == FrameGraphResourceKind::TransientBuffer) {
+            signature.bufferSize = requirement->bufferDesc.size;
+            signature.bufferUsage = requirement->bufferDesc.usage;
+            signature.memoryUsage = requirement->bufferDesc.memoryUsage;
+        } else {
+            return Result<TransientPlanKey>::Err(
+                ErrorCode::InvalidData,
+                "Physicalize: unsupported transient placed kind in plan key for resource " +
+                    std::to_string(memberHandle));
+        }
+        key.members.push_back(signature);
     }
-    return key;
+    return Result<TransientPlanKey>::Ok(std::move(key));
 }
 
-[[nodiscard]] auto MakeRhiTextureDescFromAllocation(
-    const frame_graph::FrameGraphCompilePlan& compilePlan,
-    const FrameGraphTransientAllocation& allocation) -> rhi::TextureDesc {
-    const auto* record = frame_graph::FindResourceRecord(compilePlan, allocation.resource);
-    if (record == nullptr) {
-        return rhi::TextureDesc{};
-    }
-    return rhi::TextureDesc{
-        .width = record->width,
-        .height = record->height,
-        .depth = record->depth,
-        .mipLevels = record->mipLevels,
-        .arrayLayers = record->arrayLayers,
-        .format = record->format,
-        .dimension = record->dimension,
-        .usage = record->textureUsage,
-        .samples = record->samples,
-        .debugName = record->name.c_str(),
-    };
-}
-
-[[nodiscard]] auto MakeBackingBlockDesc(const FrameGraphAliasGroup& group) -> rhi::RhiBackingBlockDesc {
-    rhi::RhiBackingBlockDesc desc{
+[[nodiscard]] auto MakeBackingBlockDesc(const FrameGraphAliasGroup& group)
+    -> rhi::RhiBackingBlockDesc {
+    return rhi::RhiBackingBlockDesc{
         .size = group.mergedBackingSize,
         .alignment = group.mergedBackingAlignment,
         .requiredResourceSize = group.mergedBackingSize,
         .requiredResourceAlignment = group.mergedBackingAlignment,
         .memoryTypeBits = group.mergedCompatibilityKey,
         .domain = rhi::GpuMemoryDomain::TransientFrame,
-        .allowedResourceKinds = rhi::RhiPlacedResourceKind::Buffer | rhi::RhiPlacedResourceKind::Texture,
-        .mappingCoherency = rhi::GpuMappingCoherencyForMemoryDomain(rhi::GpuMemoryDomain::TransientFrame),
+        .allowedResourceKinds =
+            rhi::RhiPlacedResourceKind::Buffer | rhi::RhiPlacedResourceKind::Texture,
+        .mappingCoherency =
+            rhi::GpuMappingCoherencyForMemoryDomain(rhi::GpuMemoryDomain::TransientFrame),
         .budgetClass = group.budgetClass,
     };
-    return desc;
 }
 
-[[nodiscard]] auto MakePlacedTextureDesc(const frame_graph::FrameGraphCompilePlan& compilePlan,
-                                         const FrameGraphAliasGroup& group,
+[[nodiscard]] auto MakePlacedTextureDesc(const FrameGraphPlacedResourceRequirement& requirement,
                                          const FrameGraphTransientAllocation& allocation,
                                          rhi::RhiBackingBlockHandle backingBlock,
                                          bool physicalAliasingEnabled)
     -> rhi::RhiPlacedTextureDesc {
-    rhi::RhiPlacedTextureDesc desc{
+    auto texture = requirement.textureDesc;
+    texture.debugName = requirement.debugName.c_str();
+    return rhi::RhiPlacedTextureDesc{
         .backingBlock = backingBlock,
         .offset = allocation.backingBlockOffset,
-        .requiredAllocationSize = allocation.backingBlockSize,
-        .requiredAllocationAlignment = allocation.backingBlockAlignment,
-        .memoryTypeBits = allocation.compatibilityKey,
-        .texture = MakeRhiTextureDescFromAllocation(compilePlan, allocation),
+        .requiredAllocationSize = requirement.requirements.requiredAllocationSize,
+        .requiredAllocationAlignment = requirement.requirements.requiredAllocationAlignment,
+        .memoryTypeBits = requirement.requirements.memoryCompatibilityMask,
+        .texture = texture,
         .initialState = rhi::ResourceState::Undefined,
         .initialization = rhi::RhiPlacedResourceInitialization::Discard,
         .physicalAliasingEnabled = physicalAliasingEnabled,
     };
-    (void)group;
-    return desc;
 }
 
-[[nodiscard]] auto MakePlacedBufferDesc(const FrameGraphAliasGroup& group,
+[[nodiscard]] auto MakePlacedBufferDesc(const FrameGraphPlacedResourceRequirement& requirement,
                                         const FrameGraphTransientAllocation& allocation,
                                         rhi::RhiBackingBlockHandle backingBlock,
-                                        bool physicalAliasingEnabled) -> rhi::RhiPlacedBufferDesc {
-    rhi::RhiPlacedBufferDesc desc{
+                                        bool physicalAliasingEnabled)
+    -> rhi::RhiPlacedBufferDesc {
+    auto buffer = requirement.bufferDesc;
+    buffer.debugName = requirement.debugName.c_str();
+    return rhi::RhiPlacedBufferDesc{
         .backingBlock = backingBlock,
         .offset = allocation.backingBlockOffset,
-        .requiredAllocationSize = allocation.backingBlockSize,
-        .requiredAllocationAlignment = allocation.backingBlockAlignment,
-        .memoryTypeBits = allocation.compatibilityKey,
-        .buffer =
-            rhi::BufferDesc{
-                .size = allocation.backingBlockSize,
-                .usage = rhi::BufferUsage::Storage,
-                .memoryUsage = rhi::MemoryUsage::GpuOnly,
-                .debugName = "transient_buffer",
-            },
+        .requiredAllocationSize = requirement.requirements.requiredAllocationSize,
+        .requiredAllocationAlignment = requirement.requirements.requiredAllocationAlignment,
+        .memoryTypeBits = requirement.requirements.memoryCompatibilityMask,
+        .buffer = buffer,
         .initialState = rhi::ResourceState::Undefined,
         .initialization = rhi::RhiPlacedResourceInitialization::Discard,
         .physicalAliasingEnabled = physicalAliasingEnabled,
     };
-    (void)group;
-    return desc;
 }
 
-[[nodiscard]] auto MakeGpuAllocationDesc(const FrameGraphAliasGroup& group,
-                                         const FrameGraphTransientAllocation& allocation,
-                                         rhi::RhiBackingBlockHandle backingBlock,
-                                         FrameGraphResourceKind kind, const char* debugName)
-    -> gpu_runtime::GpuAllocationDesc {
-    gpu_runtime::GpuAllocationDesc desc{
-        .size = allocation.backingBlockSize,
-        .alignment = allocation.backingBlockAlignment,
+[[nodiscard]] auto MakeGpuAllocationDesc(
+    const FrameGraphAliasGroup& group,
+    const FrameGraphPlacedResourceRequirement& requirement,
+    const FrameGraphTransientAllocation& allocation,
+    rhi::RhiBackingBlockHandle backingBlock,
+    const char* debugName) -> gpu_runtime::GpuAllocationDesc {
+    return gpu_runtime::GpuAllocationDesc{
+        .size = requirement.requirements.requiredAllocationSize,
+        .alignment = requirement.requirements.requiredAllocationAlignment,
         .domain = rhi::GpuMemoryDomain::TransientFrame,
         .usage = gpu_runtime::GpuAllocationUsage::TransientAliasable,
-        .resourceKind = kind == FrameGraphResourceKind::TransientTexture
+        .resourceKind = requirement.kind == FrameGraphResourceKind::TransientTexture
                             ? gpu_runtime::GpuAllocationResourceKind::PlacedTransientTexture
                             : gpu_runtime::GpuAllocationResourceKind::PlacedTransientBuffer,
         .allocationStrategy = gpu_runtime::GpuAllocationStrategy::BackingBlockPlaced,
@@ -163,7 +181,132 @@ using frame_graph::ResourceHandle;
         .backingOffset = allocation.backingBlockOffset,
         .debugName = debugName,
     };
-    return desc;
+}
+
+void ReleaseLocalGroup(LocalGroupTransaction& group, rhi::RHIDevice& device,
+                       ITransientLedgerSink& sink,
+                       rhi::GpuRetirementToken token) noexcept {
+    for (auto& record : group.ledgerRecords) {
+        if (record.allocation.IsValid()) {
+            (void)sink.Release(record.allocation, token);
+            record.allocation = {};
+        }
+    }
+    group.ledgerRecords.clear();
+    for (auto& placed : group.placedResources) {
+        if (placed.kind == FrameGraphResourceKind::TransientTexture &&
+            placed.texture.IsValid()) {
+            device.DestroyTexture(placed.texture);
+            placed.texture = {};
+        } else if (placed.kind == FrameGraphResourceKind::TransientBuffer &&
+                   placed.buffer.IsValid()) {
+            device.DestroyBuffer(placed.buffer);
+            placed.buffer = {};
+        }
+    }
+    group.placedResources.clear();
+    if (group.backingBlock.IsValid()) {
+        device.ReleaseBackingBlock(group.backingBlock);
+        group.backingBlock = {};
+    }
+}
+
+void ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
+                          ITransientLedgerSink& sink,
+                          rhi::GpuRetirementToken token) noexcept {
+    for (auto& record : records) {
+        if (record.allocation.IsValid()) {
+            (void)sink.Release(record.allocation, token);
+            record.allocation = {};
+        }
+    }
+    records.clear();
+}
+
+[[nodiscard]] auto FindFirstUsePassIndex(
+    const frame_graph::FrameGraphCompilePlan& compilePlan,
+    ResourceHandle resource) noexcept -> std::uint32_t {
+    for (const auto passIndex : compilePlan.execution.passes) {
+        if (passIndex >= compilePlan.passes.size()) {
+            continue;
+        }
+        const auto& pass = compilePlan.passes[passIndex];
+        for (const auto& use : pass.uses) {
+            if (use.resource == resource) {
+                return pass.passIndex;
+            }
+        }
+    }
+    return frame_graph::kInvalidPassIndex;
+}
+
+[[nodiscard]] auto BuildAliasRef(const FrameGraphPhysicalization& physicalization,
+                                 ResourceHandle resource) noexcept
+    -> rhi::RhiAliasedResourceRef {
+    rhi::RhiAliasedResourceRef ref;
+    auto texture = physicalization.textureHandles.find(resource);
+    if (texture != physicalization.textureHandles.end()) {
+        ref.kind = rhi::RhiAliasedResourceKind::Texture;
+        ref.texture = texture->second;
+        return ref;
+    }
+    auto buffer = physicalization.bufferHandles.find(resource);
+    if (buffer != physicalization.bufferHandles.end()) {
+        ref.kind = rhi::RhiAliasedResourceKind::Buffer;
+        ref.buffer = buffer->second;
+    }
+    return ref;
+}
+
+[[nodiscard]] auto AppendAliasBarriers(
+    const frame_graph::FrameGraphCompilePlan& compilePlan,
+    const FrameGraphAliasGroup& group,
+    rhi::RhiBackingBlockHandle backingBlock,
+    FrameGraphPhysicalization& physicalization,
+    bool physicalAliasingEnabled) -> Result<void> {
+    if (!physicalAliasingEnabled || group.members.size() <= 1) {
+        return Result<void>::Ok();
+    }
+
+    for (std::size_t memberIndex = 1; memberIndex < group.members.size(); ++memberIndex) {
+        const auto beforeResource = group.members[memberIndex - 1];
+        const auto afterResource = group.members[memberIndex];
+
+        const auto beforeRef = BuildAliasRef(physicalization, beforeResource);
+        const auto afterRef = BuildAliasRef(physicalization, afterResource);
+        if (!beforeRef.IsValid() || !afterRef.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Physicalize: alias barrier for group " + std::to_string(group.groupIndex) +
+                    " cannot resolve before/after placed handles");
+        }
+
+        const auto afterPassIndex = FindFirstUsePassIndex(compilePlan, afterResource);
+        if (afterPassIndex == frame_graph::kInvalidPassIndex) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Physicalize: alias barrier for resource " + std::to_string(afterResource) +
+                    " has no live first-use pass");
+        }
+
+        physicalization.aliasHazards.push_back(frame_graph::FrameGraphAliasHazard{
+            .aliasGroupIndex = group.groupIndex,
+            .beforeResource = beforeResource,
+            .afterResource = afterResource,
+            .reason = "aliasing enabled: backing range reuse between group members",
+        });
+        physicalization.aliasBarriers.push_back(frame_graph::FrameGraphAliasBarrier{
+            .aliasGroupIndex = group.groupIndex,
+            .backingBlock = backingBlock,
+            .offset = 0,
+            .size = group.mergedBackingSize,
+            .before = beforeRef,
+            .after = afterRef,
+            .afterPassIndex = afterPassIndex,
+            .reason = "aliasing barrier: backing range reuse between group members",
+        });
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -174,9 +317,6 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                  render::RenderFrameSlot slot, PhysicalizePolicy policy)
     -> Result<PhysicalizeResult> {
     if (plan.aliasGroups.empty() && plan.allocations.empty()) {
-        // No transient resources this frame. Empty physicalization is a valid state — Execute
-        // returns immediately for empty graphs and resolves imported/history resources from
-        // the compile plan.
         PhysicalizeResult result;
         result.slot = slot;
         result.reusedAllFromPool = true;
@@ -186,528 +326,213 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
     PhysicalizeResult result;
     result.slot = slot;
 
-    // Rollback state for this call only. On any failure we destroy only what we created here.
-    struct CreatedResource {
-        ResourceHandle resource = frame_graph::kInvalidResourceHandle;
-        FrameGraphResourceKind kind = FrameGraphResourceKind::TransientTexture;
-        rhi::TextureHandle texture{};
-        rhi::BufferHandle buffer{};
-        gpu_runtime::GpuAllocationHandle allocation{};
+    auto abortCommittedActive = [&]() {
+        (void)pool.AbortSlotResources(slot, device, sink, rhi::GpuRetirementToken{});
     };
-    struct CreatedGroup {
-        rhi::RhiBackingBlockHandle backingBlock{};
-        std::vector<CreatedResource> resources;
-    };
-    std::vector<CreatedGroup> createdThisCall;
-    bool anyNewAllocation = false;
 
-    for (std::uint32_t gi = 0; gi < plan.aliasGroups.size(); ++gi) {
-        const auto& group = plan.aliasGroups[gi];
-        TransientPlanKey key = BuildPlanKey(group, plan.allocations);
+    for (const auto& group : plan.aliasGroups) {
+        auto keyResult = BuildPlanKey(group, plan);
+        if (keyResult.IsErr()) {
+            abortCommittedActive();
+            return Result<PhysicalizeResult>::Err(keyResult.GetError(),
+                                                  std::string(keyResult.GetMessage()));
+        }
+        auto key = std::move(keyResult).Unwrap();
+        const bool physicalAliasingForMembers =
+            policy.enablePhysicalAliasing && group.members.size() > 1;
 
         auto lookup = pool.Lookup(slot, key);
         if (lookup.IsErr()) {
-            // Roll back everything we created so far.
-            for (auto& created : createdThisCall) {
-                for (auto& res : created.resources) {
-                    if (res.allocation.IsValid()) {
-                        (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                    }
-                    if (res.texture.IsValid()) {
-                        device.DestroyTexture(res.texture);
-                    }
-                    if (res.buffer.IsValid()) {
-                        device.DestroyBuffer(res.buffer);
-                    }
-                }
-                if (created.backingBlock.IsValid()) {
-                    device.ReleaseBackingBlock(created.backingBlock);
-                }
-            }
+            abortCommittedActive();
             return Result<PhysicalizeResult>::Err(lookup.GetError(),
                                                   std::string(lookup.GetMessage()));
         }
-        const auto* cachedEntry = lookup.Unwrap();
-        if (cachedEntry != nullptr) {
-            // Pool hit: reuse cached backing + placed resources. Map them into the result and
-            // re-track each in the ledger. The pool slot is still marked inUse=false here; we
-            // MarkReused after all members are re-tracked.
-            bool anyTrackFailed = false;
+        if (const auto* cachedEntry = lookup.Unwrap(); cachedEntry != nullptr) {
+            std::vector<TransientLedgerRecord> ledgerRecords;
+            ledgerRecords.reserve(cachedEntry->placedResources.size());
             for (const auto& placed : cachedEntry->placedResources) {
-                // Find this member's allocation desc for the ledger track.
-                const auto* alloc = FindAllocationForResource(plan.allocations, placed.resource);
-                if (alloc == nullptr) {
-                    result.diagnostics.push_back(
-                        "Physicalize: pool hit but member " + std::to_string(placed.resource) +
-                        " missing from plan allocations");
-                    anyTrackFailed = true;
-                    break;
+                const auto* allocation = FindAllocationForResource(plan.allocations,
+                                                                   placed.resource);
+                const auto* requirement = FindRequirementForResource(
+                    plan.placedResourceRequirements, placed.resource);
+                if (allocation == nullptr || requirement == nullptr) {
+                    ReleaseLedgerRecords(ledgerRecords, sink, rhi::GpuRetirementToken{});
+                    abortCommittedActive();
+                    return Result<PhysicalizeResult>::Err(
+                        ErrorCode::InvalidData,
+                        "Physicalize: pool hit member " + std::to_string(placed.resource) +
+                            " is missing allocation or requirement data");
                 }
-                const auto debugName = policy.debugNamePrefix ? policy.debugNamePrefix
-                                                              : "transient_retrack";
-                auto trackDesc = MakeGpuAllocationDesc(group, *alloc, cachedEntry->backingBlock,
-                                                       placed.kind, debugName);
-                auto track = sink.Track(trackDesc);
+
+                const auto* debugName =
+                    policy.debugNamePrefix != nullptr ? policy.debugNamePrefix
+                                                      : requirement->debugName.c_str();
+                auto track = sink.Track(MakeGpuAllocationDesc(group, *requirement, *allocation,
+                                                              cachedEntry->backingBlock,
+                                                              debugName));
                 if (track.IsErr()) {
-                    result.diagnostics.push_back(
+                    ReleaseLedgerRecords(ledgerRecords, sink, rhi::GpuRetirementToken{});
+                    abortCommittedActive();
+                    return Result<PhysicalizeResult>::Err(
+                        track.GetError(),
                         "Physicalize: ledger Track failed on reused resource " +
-                        std::to_string(placed.resource) + ": " + std::string(track.GetMessage()));
-                    anyTrackFailed = true;
-                    break;
+                            std::to_string(placed.resource) + ": " +
+                            std::string(track.GetMessage()));
                 }
-                // Stash the new allocation handle for rollback if a later member fails.
-                createdThisCall.push_back(CreatedGroup{
-                    .backingBlock = {},
-                    .resources =
-                        {CreatedResource{
-                            .resource = placed.resource,
-                            .kind = placed.kind,
-                            .texture = placed.texture,
-                            .buffer = placed.buffer,
-                            .allocation = track.Unwrap(),
-                        }},
-                });
+                ledgerRecords.push_back(TransientLedgerRecord{.resource = placed.resource,
+                                                              .allocation = track.Unwrap()});
                 if (placed.kind == FrameGraphResourceKind::TransientTexture) {
                     result.physicalization.textureHandles[placed.resource] = placed.texture;
-                } else {
+                } else if (placed.kind == FrameGraphResourceKind::TransientBuffer) {
                     result.physicalization.bufferHandles[placed.resource] = placed.buffer;
                 }
             }
-            if (anyTrackFailed) {
-                // Roll back the retracked allocations from this group (we did not create the
-                // underlying RHI resources — those stay cached — but we must release the ledger
-                // records we just created).
-                for (auto& created : createdThisCall) {
-                    for (auto& res : created.resources) {
-                        if (res.allocation.IsValid()) {
-                            (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                            res.allocation = {};
-                        }
-                    }
-                }
-                // Clear partial physicalization state for this group.
-                for (const auto memberHandle : group.members) {
-                    result.physicalization.textureHandles.erase(memberHandle);
-                    result.physicalization.bufferHandles.erase(memberHandle);
-                }
-                return Result<PhysicalizeResult>::Err(
-                    ErrorCode::InvalidData,
-                    "Physicalize: pool reuse failed during ledger re-track for group " +
-                        std::to_string(gi));
+
+            auto barrierResult = AppendAliasBarriers(compilePlan, group, cachedEntry->backingBlock,
+                                                     result.physicalization,
+                                                     physicalAliasingForMembers);
+            if (barrierResult.IsErr()) {
+                ReleaseLedgerRecords(ledgerRecords, sink, rhi::GpuRetirementToken{});
+                abortCommittedActive();
+                return Result<PhysicalizeResult>::Err(barrierResult.GetError(),
+                                                      std::string(barrierResult.GetMessage()));
             }
-            auto markReused = pool.MarkReused(slot, key);
+
+            auto markReused = pool.MarkReused(slot, std::move(key), std::move(ledgerRecords));
             if (markReused.IsErr()) {
-                // Roll back retracks.
-                for (auto& created : createdThisCall) {
-                    for (auto& res : created.resources) {
-                        if (res.allocation.IsValid()) {
-                            (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                            res.allocation = {};
-                        }
-                    }
-                }
+                abortCommittedActive();
                 return Result<PhysicalizeResult>::Err(markReused.GetError(),
                                                       std::string(markReused.GetMessage()));
             }
             continue;
         }
 
-        // Pool miss: allocate fresh backing block + placed resources.
-        anyNewAllocation = true;
-        result.reusedAllFromPool = false;
-
-        // Short-circuit a topology/size change: if the slot is everAllocated with a different
-        // key, fail before allocating anything. The caller must ReleaseSlotResources and retry.
         if (pool.SlotHoldsIncompatibleKey(slot, key)) {
+            abortCommittedActive();
             return Result<PhysicalizeResult>::Err(
                 ErrorCode::InvalidData,
                 "Physicalize: slot " + std::to_string(slot.value) +
-                    " holds an incompatible cached allocation (topology/size change); call "
-                    "ReleaseSlotResources first");
+                    " holds incompatible cached entries; call ReleaseSlotResources first");
         }
 
-        auto backingDesc = MakeBackingBlockDesc(group);
-        auto backing = device.AllocateBackingBlock(backingDesc);
+        auto backing = device.AllocateBackingBlock(MakeBackingBlockDesc(group));
         if (backing.IsErr()) {
-            // Roll back everything so far.
-            for (auto& created : createdThisCall) {
-                for (auto& res : created.resources) {
-                    if (res.allocation.IsValid()) {
-                        (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                    }
-                    if (res.texture.IsValid()) {
-                        device.DestroyTexture(res.texture);
-                    }
-                    if (res.buffer.IsValid()) {
-                        device.DestroyBuffer(res.buffer);
-                    }
-                }
-                if (created.backingBlock.IsValid()) {
-                    device.ReleaseBackingBlock(created.backingBlock);
-                }
-            }
+            abortCommittedActive();
             return Result<PhysicalizeResult>::Err(
                 backing.GetError(),
-                "Physicalize: AllocateBackingBlock failed for group " + std::to_string(gi) +
-                    ": " + std::string(backing.GetMessage()));
+                "Physicalize: AllocateBackingBlock failed for group " +
+                    std::to_string(group.groupIndex) + ": " + std::string(backing.GetMessage()));
         }
-        CreatedGroup created;
-        created.backingBlock = backing.Unwrap();
-        result.newlyAllocatedBackingBlocks++;
 
-        const bool physicalAliasingForMembers =
-            policy.enablePhysicalAliasing && group.members.size() > 1;
+        LocalGroupTransaction local;
+        local.backingBlock = backing.Unwrap();
+        ++result.newlyAllocatedBackingBlocks;
+        result.reusedAllFromPool = false;
 
         for (const auto memberHandle : group.members) {
-            const auto* alloc = FindAllocationForResource(plan.allocations, memberHandle);
-            if (alloc == nullptr) {
-                // Roll back.
-                for (auto& res : created.resources) {
-                    if (res.allocation.IsValid()) {
-                        (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                    }
-                    if (res.texture.IsValid()) {
-                        device.DestroyTexture(res.texture);
-                    }
-                    if (res.buffer.IsValid()) {
-                        device.DestroyBuffer(res.buffer);
-                    }
-                }
-                device.ReleaseBackingBlock(created.backingBlock);
-                for (auto& prior : createdThisCall) {
-                    for (auto& res : prior.resources) {
-                        if (res.allocation.IsValid()) {
-                            (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                        }
-                        if (res.texture.IsValid()) {
-                            device.DestroyTexture(res.texture);
-                        }
-                        if (res.buffer.IsValid()) {
-                            device.DestroyBuffer(res.buffer);
-                        }
-                    }
-                    if (prior.backingBlock.IsValid()) {
-                        device.ReleaseBackingBlock(prior.backingBlock);
-                    }
-                }
+            const auto* allocation = FindAllocationForResource(plan.allocations, memberHandle);
+            const auto* requirement =
+                FindRequirementForResource(plan.placedResourceRequirements, memberHandle);
+            if (allocation == nullptr || requirement == nullptr) {
+                ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
+                abortCommittedActive();
                 return Result<PhysicalizeResult>::Err(
                     ErrorCode::InvalidData,
-                    "Physicalize: group " + std::to_string(gi) + " member " +
-                        std::to_string(memberHandle) + " missing from plan allocations");
+                    "Physicalize: group " + std::to_string(group.groupIndex) + " member " +
+                        std::to_string(memberHandle) +
+                        " is missing allocation or requirement data");
             }
 
-            CreatedResource createdRes;
-            createdRes.resource = memberHandle;
-            createdRes.kind = alloc->placedResourceKind;
+            const auto* debugName =
+                policy.debugNamePrefix != nullptr ? policy.debugNamePrefix
+                                                  : requirement->debugName.c_str();
+            TransientPlacedResource placedResource{
+                .resource = memberHandle,
+                .kind = requirement->kind,
+            };
 
-            const auto debugName = policy.debugNamePrefix ? policy.debugNamePrefix
-                                                          : "transient_placed";
-
-            if (alloc->placedResourceKind == FrameGraphResourceKind::TransientTexture) {
-                auto placedDesc = MakePlacedTextureDesc(compilePlan, group, *alloc,
-                                                        created.backingBlock,
-                                                        physicalAliasingForMembers);
-                auto placed = device.CreatePlacedTexture(placedDesc);
+            if (requirement->kind == FrameGraphResourceKind::TransientTexture) {
+                auto placed = device.CreatePlacedTexture(MakePlacedTextureDesc(
+                    *requirement, *allocation, local.backingBlock, physicalAliasingForMembers));
                 if (placed.IsErr()) {
-                    for (auto& res : created.resources) {
-                        if (res.allocation.IsValid()) {
-                            (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                        }
-                        if (res.texture.IsValid()) {
-                            device.DestroyTexture(res.texture);
-                        }
-                        if (res.buffer.IsValid()) {
-                            device.DestroyBuffer(res.buffer);
-                        }
-                    }
-                    device.ReleaseBackingBlock(created.backingBlock);
-                    for (auto& prior : createdThisCall) {
-                        for (auto& res : prior.resources) {
-                            if (res.allocation.IsValid()) {
-                                (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                            }
-                            if (res.texture.IsValid()) {
-                                device.DestroyTexture(res.texture);
-                            }
-                            if (res.buffer.IsValid()) {
-                                device.DestroyBuffer(res.buffer);
-                            }
-                        }
-                        if (prior.backingBlock.IsValid()) {
-                            device.ReleaseBackingBlock(prior.backingBlock);
-                        }
-                    }
+                    ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
+                    abortCommittedActive();
                     return Result<PhysicalizeResult>::Err(
                         placed.GetError(),
                         "Physicalize: CreatePlacedTexture failed for resource " +
-                            std::to_string(memberHandle) + ": " + std::string(placed.GetMessage()));
+                            std::to_string(memberHandle) + ": " +
+                            std::string(placed.GetMessage()));
                 }
-                createdRes.texture = placed.Unwrap();
-                result.physicalization.textureHandles[memberHandle] = placed.Unwrap();
-            } else if (alloc->placedResourceKind == FrameGraphResourceKind::TransientBuffer) {
-                auto placedDesc = MakePlacedBufferDesc(group, *alloc, created.backingBlock,
-                                                       physicalAliasingForMembers);
-                auto placed = device.CreatePlacedBuffer(placedDesc);
+                placedResource.texture = placed.Unwrap();
+                result.physicalization.textureHandles[memberHandle] = placedResource.texture;
+            } else if (requirement->kind == FrameGraphResourceKind::TransientBuffer) {
+                auto placed = device.CreatePlacedBuffer(MakePlacedBufferDesc(
+                    *requirement, *allocation, local.backingBlock, physicalAliasingForMembers));
                 if (placed.IsErr()) {
-                    for (auto& res : created.resources) {
-                        if (res.allocation.IsValid()) {
-                            (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                        }
-                        if (res.texture.IsValid()) {
-                            device.DestroyTexture(res.texture);
-                        }
-                        if (res.buffer.IsValid()) {
-                            device.DestroyBuffer(res.buffer);
-                        }
-                    }
-                    device.ReleaseBackingBlock(created.backingBlock);
-                    for (auto& prior : createdThisCall) {
-                        for (auto& res : prior.resources) {
-                            if (res.allocation.IsValid()) {
-                                (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                            }
-                            if (res.texture.IsValid()) {
-                                device.DestroyTexture(res.texture);
-                            }
-                            if (res.buffer.IsValid()) {
-                                device.DestroyBuffer(res.buffer);
-                            }
-                        }
-                        if (prior.backingBlock.IsValid()) {
-                            device.ReleaseBackingBlock(prior.backingBlock);
-                        }
-                    }
+                    ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
+                    abortCommittedActive();
                     return Result<PhysicalizeResult>::Err(
                         placed.GetError(),
                         "Physicalize: CreatePlacedBuffer failed for resource " +
-                            std::to_string(memberHandle) + ": " + std::string(placed.GetMessage()));
+                            std::to_string(memberHandle) + ": " +
+                            std::string(placed.GetMessage()));
                 }
-                createdRes.buffer = placed.Unwrap();
-                result.physicalization.bufferHandles[memberHandle] = placed.Unwrap();
+                placedResource.buffer = placed.Unwrap();
+                result.physicalization.bufferHandles[memberHandle] = placedResource.buffer;
             } else {
-                // AS/scratch unsupported in Batch 3 — spec stop condition. Roll back and fail
-                // with an explicit diagnostic.
-                for (auto& res : created.resources) {
-                    if (res.allocation.IsValid()) {
-                        (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                    }
-                    if (res.texture.IsValid()) {
-                        device.DestroyTexture(res.texture);
-                    }
-                    if (res.buffer.IsValid()) {
-                        device.DestroyBuffer(res.buffer);
-                    }
-                }
-                device.ReleaseBackingBlock(created.backingBlock);
-                for (auto& prior : createdThisCall) {
-                    for (auto& res : prior.resources) {
-                        if (res.allocation.IsValid()) {
-                            (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                        }
-                        if (res.texture.IsValid()) {
-                            device.DestroyTexture(res.texture);
-                        }
-                        if (res.buffer.IsValid()) {
-                            device.DestroyBuffer(res.buffer);
-                        }
-                    }
-                    if (prior.backingBlock.IsValid()) {
-                        device.ReleaseBackingBlock(prior.backingBlock);
-                    }
-                }
+                ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
+                abortCommittedActive();
                 return Result<PhysicalizeResult>::Err(
                     ErrorCode::InvalidData,
-                    "Physicalize: placed kind " +
-                        std::to_string(static_cast<unsigned>(alloc->placedResourceKind)) +
-                        " for resource " + std::to_string(memberHandle) +
-                        " is not supported in RF-11.2C Batch 3 (AS/scratch deferred)");
+                    "Physicalize: unsupported transient placed kind for resource " +
+                        std::to_string(memberHandle));
             }
 
-            // Track in ledger.
-            auto trackDesc = MakeGpuAllocationDesc(group, *alloc, created.backingBlock,
-                                                   createdRes.kind, debugName);
-            auto track = sink.Track(trackDesc);
+            auto track = sink.Track(MakeGpuAllocationDesc(group, *requirement, *allocation,
+                                                          local.backingBlock, debugName));
             if (track.IsErr()) {
-                if (createdRes.texture.IsValid()) {
-                    device.DestroyTexture(createdRes.texture);
+                if (placedResource.texture.IsValid()) {
+                    device.DestroyTexture(placedResource.texture);
+                    result.physicalization.textureHandles.erase(memberHandle);
                 }
-                if (createdRes.buffer.IsValid()) {
-                    device.DestroyBuffer(createdRes.buffer);
+                if (placedResource.buffer.IsValid()) {
+                    device.DestroyBuffer(placedResource.buffer);
+                    result.physicalization.bufferHandles.erase(memberHandle);
                 }
-                for (auto& res : created.resources) {
-                    if (res.allocation.IsValid()) {
-                        (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                    }
-                    if (res.texture.IsValid()) {
-                        device.DestroyTexture(res.texture);
-                    }
-                    if (res.buffer.IsValid()) {
-                        device.DestroyBuffer(res.buffer);
-                    }
-                }
-                device.ReleaseBackingBlock(created.backingBlock);
-                for (auto& prior : createdThisCall) {
-                    for (auto& res : prior.resources) {
-                        if (res.allocation.IsValid()) {
-                            (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                        }
-                        if (res.texture.IsValid()) {
-                            device.DestroyTexture(res.texture);
-                        }
-                        if (res.buffer.IsValid()) {
-                            device.DestroyBuffer(res.buffer);
-                        }
-                    }
-                    if (prior.backingBlock.IsValid()) {
-                        device.ReleaseBackingBlock(prior.backingBlock);
-                    }
-                }
+                ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
+                abortCommittedActive();
                 return Result<PhysicalizeResult>::Err(
                     track.GetError(),
                     "Physicalize: ledger Track failed for resource " +
                         std::to_string(memberHandle) + ": " + std::string(track.GetMessage()));
             }
-            createdRes.allocation = track.Unwrap();
-            created.resources.push_back(createdRes);
-            result.newlyCreatedPlacedResources++;
+
+            local.ledgerRecords.push_back(TransientLedgerRecord{.resource = memberHandle,
+                                                                .allocation = track.Unwrap()});
+            local.placedResources.push_back(placedResource);
+            ++result.newlyCreatedPlacedResources;
         }
 
-        // Store the freshly created group into the pool slot for future reuse.
-        std::vector<TransientPlacedResource> poolResources;
-        poolResources.reserve(created.resources.size());
-        for (const auto& res : created.resources) {
-            poolResources.push_back(TransientPlacedResource{
-                .resource = res.resource,
-                .kind = res.kind,
-                .texture = res.texture,
-                .buffer = res.buffer,
-                .allocation = res.allocation,
-            });
+        auto barrierResult = AppendAliasBarriers(compilePlan, group, local.backingBlock,
+                                                 result.physicalization,
+                                                 physicalAliasingForMembers);
+        if (barrierResult.IsErr()) {
+            ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
+            abortCommittedActive();
+            return Result<PhysicalizeResult>::Err(barrierResult.GetError(),
+                                                  std::string(barrierResult.GetMessage()));
         }
-        auto store = pool.Store(slot, key, created.backingBlock, std::move(poolResources));
+
+        auto store = pool.Store(slot, std::move(key), local.backingBlock, local.placedResources,
+                                local.ledgerRecords);
         if (store.IsErr()) {
-            // Store failed (slot holds an incompatible cached entry). Roll back our new
-            // resources and surface the error — caller must ReleaseSlotResources and retry.
-            for (auto& res : created.resources) {
-                if (res.allocation.IsValid()) {
-                    (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                }
-                if (res.texture.IsValid()) {
-                    device.DestroyTexture(res.texture);
-                }
-                if (res.buffer.IsValid()) {
-                    device.DestroyBuffer(res.buffer);
-                }
-            }
-            device.ReleaseBackingBlock(created.backingBlock);
-            for (auto& prior : createdThisCall) {
-                for (auto& res : prior.resources) {
-                    if (res.allocation.IsValid()) {
-                        (void)sink.Release(res.allocation, rhi::GpuRetirementToken{});
-                    }
-                    if (res.texture.IsValid()) {
-                        device.DestroyTexture(res.texture);
-                    }
-                    if (res.buffer.IsValid()) {
-                        device.DestroyBuffer(res.buffer);
-                    }
-                }
-                if (prior.backingBlock.IsValid()) {
-                    device.ReleaseBackingBlock(prior.backingBlock);
-                }
-            }
-            return Result<PhysicalizeResult>::Err(store.GetError(), std::string(store.GetMessage()));
-        }
-
-        createdThisCall.push_back(std::move(created));
-
-        // Record alias hazards for diagnostics if physical aliasing is enabled. The actual
-        // barrier is emitted by Execute (Batch 4) — this record is for debug dump and failure
-        // attribution.
-        if (physicalAliasingForMembers && group.members.size() > 1) {
-            // For each consecutive pair in member order, record an alias hazard.
-            for (std::size_t mi = 1; mi < group.members.size(); ++mi) {
-                frame_graph::FrameGraphAliasHazard hazard{
-                    .aliasGroupIndex = gi,
-                    .beforeResource = group.members[mi - 1],
-                    .afterResource = group.members[mi],
-                    .reason = "aliasing enabled: backing range reuse between group members",
-                };
-                result.physicalization.aliasHazards.push_back(hazard);
-            }
-
-            // Build ready-to-emit alias barriers. Each barrier covers the full backing range
-            // (the group's merged backing size); D3D12 / Vulkan aliasing barriers operate on the
-            // whole backing region between the before and after resources. The after-resource's
-            // first-use pass index drives when Execute emits the barrier.
-            for (std::size_t mi = 1; mi < group.members.size(); ++mi) {
-                const auto beforeHandle = group.members[mi - 1];
-                const auto afterHandle = group.members[mi];
-
-                rhi::RhiAliasedResourceRef beforeRef;
-                auto beforeTexIt = result.physicalization.textureHandles.find(beforeHandle);
-                auto beforeBufIt = result.physicalization.bufferHandles.find(beforeHandle);
-                if (beforeTexIt != result.physicalization.textureHandles.end()) {
-                    beforeRef.kind = rhi::RhiAliasedResourceKind::Texture;
-                    beforeRef.texture = beforeTexIt->second;
-                } else if (beforeBufIt != result.physicalization.bufferHandles.end()) {
-                    beforeRef.kind = rhi::RhiAliasedResourceKind::Buffer;
-                    beforeRef.buffer = beforeBufIt->second;
-                }
-
-                rhi::RhiAliasedResourceRef afterRef;
-                auto afterTexIt = result.physicalization.textureHandles.find(afterHandle);
-                auto afterBufIt = result.physicalization.bufferHandles.find(afterHandle);
-                if (afterTexIt != result.physicalization.textureHandles.end()) {
-                    afterRef.kind = rhi::RhiAliasedResourceKind::Texture;
-                    afterRef.texture = afterTexIt->second;
-                } else if (afterBufIt != result.physicalization.bufferHandles.end()) {
-                    afterRef.kind = rhi::RhiAliasedResourceKind::Buffer;
-                    afterRef.buffer = afterBufIt->second;
-                }
-                if (!afterRef.IsValid()) {
-                    // Without an after handle we cannot emit a real barrier; skip and rely on
-                    // the hazard record for diagnostics.
-                    continue;
-                }
-
-                std::uint32_t afterPassIndex = frame_graph::kInvalidPassIndex;
-                const auto* firstUse = frame_graph::FindFirstUse(compilePlan, afterHandle);
-                if (firstUse != nullptr) {
-                    // FindFirstUse iterates live passes in execution order; locate the pass index.
-                    for (const auto passIndex : compilePlan.execution.passes) {
-                        if (passIndex >= compilePlan.passes.size()) {
-                            continue;
-                        }
-                        const auto& pass = compilePlan.passes[passIndex];
-                        for (const auto& use : pass.uses) {
-                            if (use.resource == afterHandle) {
-                                afterPassIndex = pass.passIndex;
-                                break;
-                            }
-                        }
-                        if (afterPassIndex != frame_graph::kInvalidPassIndex) {
-                            break;
-                        }
-                    }
-                }
-
-                frame_graph::FrameGraphAliasBarrier barrier{
-                    .aliasGroupIndex = gi,
-                    .backingBlock = created.backingBlock,
-                    .offset = 0,
-                    .size = group.mergedBackingSize,
-                    .before = beforeRef,
-                    .after = afterRef,
-                    .afterPassIndex = afterPassIndex,
-                    .reason = "aliasing barrier: backing range reuse between group members",
-                };
-                result.physicalization.aliasBarriers.push_back(barrier);
-            }
+            ReleaseLocalGroup(local, device, sink, rhi::GpuRetirementToken{});
+            abortCommittedActive();
+            return Result<PhysicalizeResult>::Err(store.GetError(),
+                                                  std::string(store.GetMessage()));
         }
     }
 
-    (void)anyNewAllocation;
     return Result<PhysicalizeResult>::Ok(std::move(result));
 }
 

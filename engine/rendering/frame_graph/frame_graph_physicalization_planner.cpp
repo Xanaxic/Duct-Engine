@@ -13,11 +13,14 @@ namespace duct::frame_graph {
 namespace {
 
 [[nodiscard]] auto IsPlacedAllocatableKind(FrameGraphResourceKind kind) noexcept -> bool {
-    // Only textures and buffers have a placed-requirement query. Acceleration structures need
-    // native AS ownership (not yet available) and are left as sole-occupant, non-aliased.
     return kind == FrameGraphResourceKind::TransientTexture ||
-           kind == FrameGraphResourceKind::TransientBuffer ||
-           kind == FrameGraphResourceKind::ScratchBuffer;
+           kind == FrameGraphResourceKind::TransientBuffer;
+}
+
+[[nodiscard]] auto IsUnsupportedTransientPhysicalizationKind(
+    FrameGraphResourceKind kind) noexcept -> bool {
+    return kind == FrameGraphResourceKind::ScratchBuffer ||
+           kind == FrameGraphResourceKind::AccelerationStructure;
 }
 
 [[nodiscard]] auto MakeRhiTextureDesc(const FrameGraphResourceRecord& resource) -> rhi::TextureDesc {
@@ -39,9 +42,6 @@ namespace {
     rhi::BufferDesc desc{};
     desc.size = resource.sizeBytes;
     desc.usage = resource.bufferUsage;
-    if (desc.usage == rhi::BufferUsage::None) {
-        desc.usage = rhi::BufferUsage::Storage;
-    }
     desc.memoryUsage = resource.memoryUsage;
     desc.debugName = resource.name.c_str();
     return desc;
@@ -124,6 +124,9 @@ struct PlannableResource {
     ResourceHandle handle = kInvalidResourceHandle;
     std::uint32_t resourceIndex = 0;
     rhi::RhiPlacedResourceRequirements requirements{};
+    rhi::TextureDesc textureDesc{};
+    rhi::BufferDesc bufferDesc{};
+    std::string debugName;
     FrameGraphResourceLifetimeInterval interval{};
     FrameGraphTransientInitializationPolicy initPolicy =
         FrameGraphTransientInitializationPolicy::Uninitialized;
@@ -137,13 +140,24 @@ struct PlannableResource {
     return !(a.lastUsePassIndex < b.firstUsePassIndex || b.lastUsePassIndex < a.firstUsePassIndex);
 }
 
+[[nodiscard]] auto CanAliasBackingRange(
+    const PlannableResource& resource) noexcept -> bool {
+    return resource.initPolicy != FrameGraphTransientInitializationPolicy::Uninitialized;
+}
+
 // Check whether a candidate can join an existing alias group: intervals must not overlap with any
 // current member, and the RHI must accept the merged requirements.
 [[nodiscard]] auto
 TryMergeIntoGroup(rhi::RHIDevice& device,
                   const std::vector<PlannableResource>& groupMembers,
                   const PlannableResource& candidate) -> std::optional<rhi::RhiMergedBackingRequirement> {
+    if (!CanAliasBackingRange(candidate)) {
+        return std::nullopt;
+    }
     for (const auto& member : groupMembers) {
+        if (!CanAliasBackingRange(member)) {
+            return std::nullopt;
+        }
         if (IntervalsOverlap(member.interval, candidate.interval)) {
             return std::nullopt;
         }
@@ -172,26 +186,45 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
     std::vector<PlannableResource> plannable;
     for (std::uint32_t resourceIdx = 0; resourceIdx < plan.resources.size(); ++resourceIdx) {
         const auto& resource = plan.resources[resourceIdx];
-        if (!IsPlacedAllocatableKind(resource.kind)) {
+        if (resource.lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
             continue;
         }
-        if (resource.lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
+        if (IsUnsupportedTransientPhysicalizationKind(resource.kind)) {
+            return Result<FrameGraphPhysicalizationPlan>::Err(
+                ErrorCode::InvalidData,
+                "BuildPhysicalizationPlan: resource " + resource.name + " (" +
+                    std::to_string(resource.handle) +
+                    ") requires transient physicalization for unsupported scratch/acceleration "
+                    "structure storage");
+        }
+        if (!IsPlacedAllocatableKind(resource.kind)) {
             continue;
         }
         auto reqResult = QueryPlacedRequirements(device, resource);
         if (reqResult.IsErr()) {
-            result.diagnostics.push_back("resource " + resource.name + " (" +
-                                         std::to_string(resource.handle) +
-                                         "): placed requirement query failed: " +
-                                         std::string(reqResult.GetMessage()));
-            continue;
+            return Result<FrameGraphPhysicalizationPlan>::Err(
+                reqResult.GetError(),
+                "BuildPhysicalizationPlan: resource " + resource.name + " (" +
+                    std::to_string(resource.handle) + ") placed requirement query failed: " +
+                    std::string(reqResult.GetMessage()));
+        }
+        const auto initPolicy = ComputeInitializationPolicy(plan, resource);
+        rhi::TextureDesc textureDesc{};
+        rhi::BufferDesc bufferDesc{};
+        if (resource.kind == FrameGraphResourceKind::TransientTexture) {
+            textureDesc = MakeRhiTextureDesc(resource);
+        } else {
+            bufferDesc = MakeRhiBufferDesc(resource);
         }
         plannable.push_back(PlannableResource{
             .handle = resource.handle,
             .resourceIndex = resourceIdx,
             .requirements = reqResult.Unwrap(),
+            .textureDesc = textureDesc,
+            .bufferDesc = bufferDesc,
+            .debugName = resource.name,
             .interval = resource.lifetimeInterval,
-            .initPolicy = ComputeInitializationPolicy(plan, resource),
+            .initPolicy = initPolicy,
         });
     }
 
@@ -214,9 +247,7 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
     std::uint32_t nextGroupIndex = 0;
 
     for (const auto& candidate : plannable) {
-        const bool canAlias = budgetInput.enableAliasing &&
-                              candidate.initPolicy !=
-                                  FrameGraphTransientInitializationPolicy::Uninitialized;
+        const bool canAlias = budgetInput.enableAliasing && CanAliasBackingRange(candidate);
 
         std::uint32_t joinedGroupIndex = kInvalidResourceIndex;
         rhi::RhiMergedBackingRequirement merged{};
@@ -274,16 +305,19 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
                 continue;
             }
             // Find this member's requirements for the offset/alignment.
-            std::uint64_t memberSize = 0;
-            std::uint64_t memberAlignment = 1;
-            std::uint32_t compatKey = 0;
+            const PlannableResource* member = nullptr;
             for (const auto& p : plannable) {
                 if (p.handle == memberHandle) {
-                    memberSize = p.requirements.requiredAllocationSize;
-                    memberAlignment = p.requirements.requiredAllocationAlignment;
-                    compatKey = p.requirements.memoryCompatibilityMask;
+                    member = &p;
                     break;
                 }
+            }
+            if (member == nullptr) {
+                return Result<FrameGraphPhysicalizationPlan>::Err(
+                    ErrorCode::InvalidData,
+                    "BuildPhysicalizationPlan: group " + std::to_string(group.groupIndex) +
+                        " member " + std::to_string(memberHandle) +
+                        " has no placed requirement record");
             }
             const bool aliases = group.members.size() > 1;
             if (aliases) {
@@ -294,6 +328,7 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
             } else {
                 // Sole-occupant: align and advance for any future sole-occupant member (though
                 // a sole-occupant group has only one member, this keeps the loop generic).
+                const auto memberAlignment = member->requirements.requiredAllocationAlignment;
                 offset = (offset + memberAlignment - 1) & ~(memberAlignment - 1);
             }
             FrameGraphTransientAllocation allocation{
@@ -307,14 +342,22 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
                 .backingBlockOffset = offset,
                 .placedResourceKind = resource->kind,
                 .budgetClass = rhi::GpuMemoryBudgetClass::Transient,
-                .initializationPolicy =
-                    aliases ? ComputeInitializationPolicy(plan, *resource)
-                            : FrameGraphTransientInitializationPolicy::Uninitialized,
-                .compatibilityKey = compatKey,
+                .initializationPolicy = member->initPolicy,
+                .compatibilityKey = member->requirements.memoryCompatibilityMask,
             };
             result.allocations.push_back(allocation);
+            result.placedResourceRequirements.push_back(FrameGraphPlacedResourceRequirement{
+                .resource = memberHandle,
+                .kind = resource->kind,
+                .requirements = member->requirements,
+                .lifetimeInterval = member->interval,
+                .initializationPolicy = member->initPolicy,
+                .textureDesc = member->textureDesc,
+                .bufferDesc = member->bufferDesc,
+                .debugName = member->debugName,
+            });
             if (!aliases) {
-                offset += memberSize;
+                offset += member->requirements.requiredAllocationSize;
             }
         }
     }

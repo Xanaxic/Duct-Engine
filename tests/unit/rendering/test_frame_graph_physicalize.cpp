@@ -1,7 +1,6 @@
-// Unit tests for RF-11.2C Batch 3: transient resource pool, physicalize step, alias barrier
-// emission in FrameGraph::Execute. These tests exercise the pool/physicalize/ledger-sink
-// surface in isolation against the mock RHI device, without a real GpuRuntime. The product path
-// (Batch 5) wires the same surface into ForwardRenderPipelineInstance.
+// Unit tests for transient frame-graph physicalization, the persistent transient pool, and
+// aliasing-barrier emission in FrameGraph::Execute. These tests exercise the
+// pool/physicalize/ledger-sink surface in isolation against the mock RHI device.
 
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
@@ -19,7 +18,9 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -166,8 +167,9 @@ struct BuiltGraph {
     ResourceHandle transient = duct::frame_graph::kInvalidResourceHandle;
 };
 
-[[nodiscard]] auto BuildSingleTransientTexturePhysPlan(MockDevice& device, std::uint32_t width,
-                                                       std::uint32_t height) -> BuiltGraph {
+[[nodiscard]] auto BuildSingleTransientTexturePhysPlan(
+    MockDevice& device, std::uint32_t width, std::uint32_t height,
+    duct::rhi::Format format = duct::rhi::Format::B8G8R8A8_SRGB) -> BuiltGraph {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder
@@ -175,7 +177,7 @@ struct BuiltGraph {
                                    .width = width,
                                    .height = height,
                                    .usage = duct::rhi::TextureUsage::ColorAttachment,
-                                   .format = duct::rhi::Format::B8G8R8A8_SRGB,
+                                   .format = format,
                                    .debugName = "transient_color",
                                })
                                .Unwrap();
@@ -210,6 +212,74 @@ struct BuiltGraph {
         .physPlan = std::move(physPlanResult).Unwrap(),
         .transient = transient,
     };
+}
+
+[[nodiscard]] auto BuildSingleTransientBufferPhysPlan(MockDevice& device,
+                                                      duct::rhi::BufferUsage usage) -> BuiltGraph {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto transient = builder
+                               .CreateBuffer(duct::frame_graph::FrameGraphBufferDesc{
+                                   .sizeBytes = 4096,
+                                   .usage = usage,
+                                   .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+                                   .debugName = "transient_buffer",
+                               })
+                               .Unwrap();
+    EXPECT_TRUE(builder
+                    .BeginPass("write_buffer", duct::frame_graph::PassType::Graphics,
+                               [](duct::frame_graph::ExecuteContext&) {
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    EXPECT_TRUE(builder
+                    .Write(transient, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+
+    auto compile = graph.Compile();
+    EXPECT_TRUE(compile.IsOk()) << compile.GetMessage();
+    auto compilePlanResult = graph.GetCompilePlan();
+    EXPECT_TRUE(compilePlanResult.IsOk()) << compilePlanResult.GetMessage();
+    auto compilePlan = std::move(compilePlanResult).Unwrap().get();
+
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+        .transientBudgetBytes = 0,
+        .enableAliasing = false,
+        .debugNamePrefix = "buffer_test",
+    };
+    auto physPlanResult =
+        duct::frame_graph::BuildPhysicalizationPlan(compilePlan, device, budget);
+    EXPECT_TRUE(physPlanResult.IsOk()) << physPlanResult.GetMessage();
+    return BuiltGraph{
+        .compilePlan = compilePlan,
+        .physPlan = std::move(physPlanResult).Unwrap(),
+        .transient = transient,
+    };
+}
+
+void RetirePoolSlot(TransientResourcePool& pool, RenderFrameSlot slot) {
+    duct::render::RenderFrameLifecycleDesc lifecycleDesc{
+        .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::ExplicitRenderThread,
+        .ownerToken{1},
+    };
+    auto lifecycleCreate = duct::render::RenderFrameLifecycle::Create(lifecycleDesc);
+    ASSERT_TRUE(lifecycleCreate.IsOk()) << lifecycleCreate.GetMessage();
+    auto lifecycle = std::move(lifecycleCreate).Unwrap();
+    ASSERT_TRUE(pool.SubscribeTo(lifecycle).IsOk());
+
+    auto token = lifecycle.BeginFrame(MakeLifecycleBeginDesc());
+    ASSERT_TRUE(token.IsOk());
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{slot.value + 1})
+                    .IsOk());
+    ASSERT_TRUE(pool.UnsubscribeFrom(lifecycle).IsOk());
 }
 
 } // namespace
@@ -335,6 +405,229 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     (void)pool->Destroy(*device, sink, duct::rhi::GpuRetirementToken{});
 }
 
+TEST(FrameGraphPhysicalization, PoolHitStillEmitsAliasingBarrier) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder
+                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                               .width = 128,
+                               .height = 128,
+                               .usage = duct::rhi::TextureUsage::ColorAttachment,
+                               .format = duct::rhi::Format::B8G8R8A8_SRGB,
+                               .debugName = "pool_hit_alias_first",
+                           })
+                           .Unwrap();
+    const auto second = builder
+                            .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                                .width = 128,
+                                .height = 128,
+                                .usage = duct::rhi::TextureUsage::ColorAttachment,
+                                .format = duct::rhi::Format::B8G8R8A8_SRGB,
+                                .debugName = "pool_hit_alias_second",
+                            })
+                            .Unwrap();
+    ASSERT_TRUE(builder
+                    .BeginPass("write_first", duct::frame_graph::PassType::Graphics,
+                               [](duct::frame_graph::ExecuteContext&) {
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics,
+                               [](duct::frame_graph::ExecuteContext&) {
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto compilePlanResult = graph.GetCompilePlan();
+    ASSERT_TRUE(compilePlanResult.IsOk()) << compilePlanResult.GetMessage();
+    const auto& compilePlan = compilePlanResult.Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+        .transientBudgetBytes = 0,
+        .enableAliasing = true,
+        .debugNamePrefix = "pool_hit_alias",
+    };
+    auto physPlanResult =
+        duct::frame_graph::BuildPhysicalizationPlan(compilePlan, device, budget);
+    ASSERT_TRUE(physPlanResult.IsOk()) << physPlanResult.GetMessage();
+    auto physPlan = std::move(physPlanResult).Unwrap();
+    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
+    ASSERT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
+
+    auto pool = MakePool(2);
+    FakeLedgerSink sink;
+    PhysicalizePolicy policy{
+        .enablePhysicalAliasing = true,
+        .debugNamePrefix = "pool_hit_alias",
+    };
+
+    auto firstPhysicalize = Physicalize(compilePlan, physPlan, *pool, device, sink,
+                                        RenderFrameSlot{0}, policy);
+    ASSERT_TRUE(firstPhysicalize.IsOk()) << firstPhysicalize.GetMessage();
+    ASSERT_FALSE(firstPhysicalize.Unwrap().physicalization.aliasBarriers.empty());
+
+    RetirePoolSlot(*pool, RenderFrameSlot{0});
+
+    auto secondPhysicalize = Physicalize(compilePlan, physPlan, *pool, device, sink,
+                                         RenderFrameSlot{0}, policy);
+    ASSERT_TRUE(secondPhysicalize.IsOk()) << secondPhysicalize.GetMessage();
+    auto secondResult = std::move(secondPhysicalize).Unwrap();
+    ASSERT_TRUE(secondResult.reusedAllFromPool);
+    EXPECT_FALSE(secondResult.physicalization.aliasBarriers.empty())
+        << "Pool-hit alias groups must emit the same real aliasing barrier as fresh groups";
+
+    (void)pool->Destroy(device, sink, duct::rhi::GpuRetirementToken{});
+}
+
+TEST(FrameGraphPhysicalization, SameFootprintDifferentTextureFormatDoesNotReusePoolEntry) {
+    auto device = std::make_unique<MockDevice>();
+    device->SetPlacedResourceCompatibilityMask(0x1);
+    FakeLedgerSink sink;
+    auto pool = MakePool(2);
+
+    auto srgb = BuildSingleTransientTexturePhysPlan(*device, 64, 64,
+                                                    duct::rhi::Format::B8G8R8A8_SRGB);
+    auto rgba = BuildSingleTransientTexturePhysPlan(*device, 64, 64,
+                                                    duct::rhi::Format::R8G8B8A8_UNorm);
+    PhysicalizePolicy policy;
+    auto first = Physicalize(srgb.compilePlan, srgb.physPlan, *pool, *device, sink,
+                             RenderFrameSlot{0}, policy);
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+
+    RetirePoolSlot(*pool, RenderFrameSlot{0});
+
+    auto second = Physicalize(rgba.compilePlan, rgba.physPlan, *pool, *device, sink,
+                              RenderFrameSlot{0}, policy);
+    if (second.IsOk()) {
+        auto secondResult = std::move(second).Unwrap();
+        EXPECT_FALSE(secondResult.reusedAllFromPool)
+            << "Texture format is part of the canonical placed-resource desc; equal footprint is "
+               "not sufficient for pool reuse";
+    } else {
+        EXPECT_NE(std::string(second.GetMessage()).find("incompatible"), std::string::npos);
+    }
+
+    (void)pool->Destroy(*device, sink, duct::rhi::GpuRetirementToken{});
+}
+
+TEST(FrameGraphPhysicalization, SameFootprintDifferentBufferUsageDoesNotReusePoolEntry) {
+    auto device = std::make_unique<MockDevice>();
+    device->SetPlacedResourceCompatibilityMask(0x1);
+    FakeLedgerSink sink;
+    auto pool = MakePool(2);
+
+    auto storage = BuildSingleTransientBufferPhysPlan(*device, duct::rhi::BufferUsage::Storage);
+    auto vertex = BuildSingleTransientBufferPhysPlan(*device, duct::rhi::BufferUsage::Vertex);
+    PhysicalizePolicy policy;
+    auto first = Physicalize(storage.compilePlan, storage.physPlan, *pool, *device, sink,
+                             RenderFrameSlot{0}, policy);
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+
+    RetirePoolSlot(*pool, RenderFrameSlot{0});
+
+    auto second = Physicalize(vertex.compilePlan, vertex.physPlan, *pool, *device, sink,
+                              RenderFrameSlot{0}, policy);
+    if (second.IsOk()) {
+        auto secondResult = std::move(second).Unwrap();
+        EXPECT_FALSE(secondResult.reusedAllFromPool)
+            << "Buffer usage is part of the canonical placed-resource desc; equal footprint is "
+               "not sufficient for pool reuse";
+    } else {
+        EXPECT_NE(std::string(second.GetMessage()).find("incompatible"), std::string::npos);
+    }
+
+    (void)pool->Destroy(*device, sink, duct::rhi::GpuRetirementToken{});
+}
+
+TEST(FrameGraphPhysicalization, GroupMembersKeepExactPlacedRequirements) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto small = builder
+                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                               .width = 64,
+                               .height = 64,
+                               .usage = duct::rhi::TextureUsage::ColorAttachment,
+                               .format = duct::rhi::Format::B8G8R8A8_SRGB,
+                               .debugName = "small_alias_member",
+                           })
+                           .Unwrap();
+    const auto large = builder
+                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                               .width = 128,
+                               .height = 64,
+                               .usage = duct::rhi::TextureUsage::ColorAttachment,
+                               .format = duct::rhi::Format::B8G8R8A8_SRGB,
+                               .debugName = "large_alias_member",
+                           })
+                           .Unwrap();
+    ASSERT_TRUE(builder
+                    .BeginPass("write_small", duct::frame_graph::PassType::Graphics,
+                               [](duct::frame_graph::ExecuteContext&) {
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(small, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_large", duct::frame_graph::PassType::Graphics,
+                               [](duct::frame_graph::ExecuteContext&) {
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(large, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto compilePlanResult = graph.GetCompilePlan();
+    ASSERT_TRUE(compilePlanResult.IsOk()) << compilePlanResult.GetMessage();
+    const auto& compilePlan = compilePlanResult.Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+        .transientBudgetBytes = 0,
+        .enableAliasing = true,
+        .debugNamePrefix = "exact_requirements",
+    };
+    auto physPlanResult =
+        duct::frame_graph::BuildPhysicalizationPlan(compilePlan, device, budget);
+    ASSERT_TRUE(physPlanResult.IsOk()) << physPlanResult.GetMessage();
+    auto physPlan = std::move(physPlanResult).Unwrap();
+    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
+    ASSERT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
+
+    auto pool = MakePool(2);
+    FakeLedgerSink sink;
+    PhysicalizePolicy policy{
+        .enablePhysicalAliasing = true,
+        .debugNamePrefix = "exact_requirements",
+    };
+    auto result = Physicalize(compilePlan, physPlan, *pool, device, sink, RenderFrameSlot{0},
+                              policy);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    const auto& placedDescs = device.GetPlacedTextureDescs();
+    ASSERT_EQ(placedDescs.size(), 2U);
+    EXPECT_EQ(placedDescs[0].requiredAllocationSize, 64U * 64U * 4U);
+    EXPECT_EQ(placedDescs[1].requiredAllocationSize, 128U * 64U * 4U);
+
+    (void)pool->Destroy(device, sink, duct::rhi::GpuRetirementToken{});
+}
+
 // ── Resize forces reallocation ─────────────────────────────────────────────
 
 TEST(Physicalize, ResizeForcesReallocation) {
@@ -430,6 +723,143 @@ TEST(Physicalize, FailedCreatePlacedTextureRollsBackWithoutLeak) {
     (void)pool->Destroy(*device, sink, duct::rhi::GpuRetirementToken{});
 }
 
+TEST(TransientResourcePool, ReusedGroupFailureDoesNotDestroyCachedResources) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto cached = builder
+                            .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                                .width = 64,
+                                .height = 64,
+                                .usage = duct::rhi::TextureUsage::ColorAttachment,
+                                .format = duct::rhi::Format::B8G8R8A8_SRGB,
+                                .debugName = "cached_group",
+                            })
+                            .Unwrap();
+    const auto later = builder
+                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                               .width = 32,
+                               .height = 32,
+                               .usage = duct::rhi::TextureUsage::ColorAttachment,
+                               .format = duct::rhi::Format::B8G8R8A8_SRGB,
+                               .debugName = "later_group",
+                           })
+                           .Unwrap();
+    ASSERT_TRUE(builder
+                    .BeginPass("write_cached", duct::frame_graph::PassType::Graphics,
+                               [](duct::frame_graph::ExecuteContext&) {
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(cached, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_later", duct::frame_graph::PassType::Graphics,
+                               [](duct::frame_graph::ExecuteContext&) {
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(later, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto compilePlanResult = graph.GetCompilePlan();
+    ASSERT_TRUE(compilePlanResult.IsOk()) << compilePlanResult.GetMessage();
+    const auto& compilePlan = compilePlanResult.Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+        .transientBudgetBytes = 0,
+        .enableAliasing = false,
+        .debugNamePrefix = "reused_failure",
+    };
+    auto fullPlanResult =
+        duct::frame_graph::BuildPhysicalizationPlan(compilePlan, device, budget);
+    ASSERT_TRUE(fullPlanResult.IsOk()) << fullPlanResult.GetMessage();
+    auto fullPlan = std::move(fullPlanResult).Unwrap();
+    ASSERT_GE(fullPlan.aliasGroups.size(), 2U);
+
+    FrameGraphPhysicalizationPlan cachedOnly;
+    cachedOnly.policy = fullPlan.policy;
+    cachedOnly.policyReason = fullPlan.policyReason;
+    cachedOnly.aliasGroups.push_back(fullPlan.aliasGroups[0]);
+    for (const auto& alloc : fullPlan.allocations) {
+        if (alloc.aliasGroupIndex == fullPlan.aliasGroups[0].groupIndex) {
+            cachedOnly.allocations.push_back(alloc);
+        }
+    }
+    for (const auto& requirement : fullPlan.placedResourceRequirements) {
+        if (requirement.resource == fullPlan.aliasGroups[0].members[0]) {
+            cachedOnly.placedResourceRequirements.push_back(requirement);
+        }
+    }
+    ASSERT_EQ(cachedOnly.aliasGroups[0].members[0], cached);
+    ASSERT_EQ(cachedOnly.allocations.size(), 1U);
+    ASSERT_EQ(cachedOnly.placedResourceRequirements.size(), 1U);
+
+    auto pool = MakePool(2);
+    FakeLedgerSink sink;
+    PhysicalizePolicy policy{
+        .enablePhysicalAliasing = false,
+        .debugNamePrefix = "reused_failure",
+    };
+
+    auto first = Physicalize(compilePlan, cachedOnly, *pool, device, sink, RenderFrameSlot{0},
+                             policy);
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    auto firstResult = std::move(first).Unwrap();
+    const auto cachedHandle = firstResult.physicalization.textureHandles.at(cached);
+    ASSERT_TRUE(cachedHandle.IsValid());
+
+    RetirePoolSlot(*pool, RenderFrameSlot{0});
+
+    device.SetFailCreatePlacedTextureOnCall(2);
+    auto second = Physicalize(compilePlan, fullPlan, *pool, device, sink, RenderFrameSlot{0},
+                              policy);
+    ASSERT_TRUE(second.IsErr());
+    EXPECT_FALSE(device.GetTextureDestroyed(cachedHandle.index))
+        << "Rollback after a pool hit may release fresh ledger records, but must not destroy "
+           "cached RHI resources owned by the pool";
+
+    (void)pool->Destroy(device, sink, duct::rhi::GpuRetirementToken{});
+}
+
+TEST(TransientResourcePool, ReusedLedgerHandlesAreReleasedOnSubmitRetire) {
+    auto device = std::make_unique<MockDevice>();
+    device->SetPlacedResourceCompatibilityMask(0x1);
+    FakeLedgerSink sink;
+    auto pool = MakePool(2);
+    auto built = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
+    PhysicalizePolicy policy;
+
+    auto first = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
+                             RenderFrameSlot{0}, policy);
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    EXPECT_EQ(sink.TrackCount(), 1U);
+
+    RetirePoolSlot(*pool, RenderFrameSlot{0});
+
+    auto second = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
+                              RenderFrameSlot{0}, policy);
+    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    EXPECT_TRUE(second.Unwrap().reusedAllFromPool);
+    ASSERT_EQ(sink.TrackCount(), 2U);
+
+    RetirePoolSlot(*pool, RenderFrameSlot{0});
+    auto release = pool->ReleaseSlotResources(RenderFrameSlot{0}, *device, sink,
+                                              duct::rhi::GpuRetirementToken{});
+    ASSERT_TRUE(release.IsOk()) << release.GetMessage();
+    EXPECT_EQ(sink.ReleaseCount(), sink.TrackCount())
+        << "Every pool-hit re-track handle needs a pool owner and must be released on "
+           "submit/retire/release";
+    EXPECT_TRUE(sink.AllReleased());
+
+    (void)pool->Destroy(*device, sink, duct::rhi::GpuRetirementToken{});
+}
+
 // ── Empty physicalization: transient resource access fails ────────────────
 
 TEST(EmptyPhysicalization, TransientTextureAccessFailsWithRequiresPhysicalHandle) {
@@ -473,7 +903,7 @@ TEST(EmptyPhysicalization, TransientTextureAccessFailsWithRequiresPhysicalHandle
     EXPECT_EQ(execute.GetError(), duct::ErrorCode::InvalidData);
 }
 
-// ── Batch 4: aliasing barrier emission in Execute ──────────────────────────
+// ── Aliasing barrier emission in Execute ───────────────────────────────────
 
 // Two non-overlapping transient color-attachment textures with LoadOp::Clear can share an alias
 // group. After Physicalize, Execute must emit a real ResourceBarrierKind::Aliasing barrier

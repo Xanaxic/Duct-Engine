@@ -33,6 +33,7 @@ struct MockBuffer {
     std::uint64_t backingOffset = 0;
     std::vector<std::byte> storage{};
     bool destroyed = false;
+    std::uint32_t destroyCount = 0;
 };
 
 struct MockTexture {
@@ -536,6 +537,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void DestroyBuffer(duct::rhi::BufferHandle handle) noexcept override {
         if (handle.IsValid() && handle.index < buffers_.size()) {
             buffers_[handle.index].destroyed = true;
+            ++buffers_[handle.index].destroyCount;
         }
     }
 
@@ -748,6 +750,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     [[nodiscard]] auto CreatePlacedBuffer(const duct::rhi::RhiPlacedBufferDesc& desc)
         -> duct::Result<duct::rhi::BufferHandle> override {
         ++createPlacedBufferCount_;
+        placedBufferDescs_.push_back(desc);
+        lastPlacedBufferDesc_ = desc;
         if (failNextCreatePlacedBuffer_) {
             failNextCreatePlacedBuffer_ = false;
             return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData,
@@ -797,6 +801,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     [[nodiscard]] auto CreatePlacedTexture(const duct::rhi::RhiPlacedTextureDesc& desc)
         -> duct::Result<duct::rhi::TextureHandle> override {
         ++createPlacedTextureCount_;
+        placedTextureDescs_.push_back(desc);
+        lastPlacedTextureDesc_ = desc;
         if (failNextCreatePlacedTexture_) {
             failNextCreatePlacedTexture_ = false;
             return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData,
@@ -1423,6 +1429,14 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return count;
     }
 
+    [[nodiscard]] auto GetBufferDestroyed(std::uint32_t index) const -> bool {
+        return index < buffers_.size() && buffers_[index].destroyed;
+    }
+
+    [[nodiscard]] auto GetBufferDestroyCount(std::uint32_t index) const -> std::uint32_t {
+        return index < buffers_.size() ? buffers_[index].destroyCount : 0U;
+    }
+
     [[nodiscard]] auto GetTextureCreateCount() const -> std::size_t { return textureCreateCount_; }
 
     [[nodiscard]] auto GetSamplerCreateCount() const -> std::size_t { return samplerCreateCount_; }
@@ -1576,6 +1590,22 @@ class MockDevice final : public duct::rhi::RHIDevice {
     [[nodiscard]] auto GetCreatePlacedTextureCount() const -> std::size_t {
         return createPlacedTextureCount_;
     }
+    [[nodiscard]] auto GetLastPlacedBufferDesc() const
+        -> const duct::rhi::RhiPlacedBufferDesc& {
+        return lastPlacedBufferDesc_;
+    }
+    [[nodiscard]] auto GetLastPlacedTextureDesc() const
+        -> const duct::rhi::RhiPlacedTextureDesc& {
+        return lastPlacedTextureDesc_;
+    }
+    [[nodiscard]] auto GetPlacedBufferDescs() const
+        -> const std::vector<duct::rhi::RhiPlacedBufferDesc>& {
+        return placedBufferDescs_;
+    }
+    [[nodiscard]] auto GetPlacedTextureDescs() const
+        -> const std::vector<duct::rhi::RhiPlacedTextureDesc>& {
+        return placedTextureDescs_;
+    }
 
     // Test configuration: set frames-in-flight count and initial frame slot.
     void SetFrameConfig(std::uint32_t framesInFlight, std::uint32_t currentFrameSlot = 0) {
@@ -1639,6 +1669,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t allocateBackingBlockCount_ = 0;
     std::size_t createPlacedBufferCount_ = 0;
     std::size_t createPlacedTextureCount_ = 0;
+    duct::rhi::RhiPlacedBufferDesc lastPlacedBufferDesc_{};
+    duct::rhi::RhiPlacedTextureDesc lastPlacedTextureDesc_{};
+    std::vector<duct::rhi::RhiPlacedBufferDesc> placedBufferDescs_{};
+    std::vector<duct::rhi::RhiPlacedTextureDesc> placedTextureDescs_{};
 
     // Per-resource memoryCompatibilityMask providers. Default returns 0x1 (historical mock
     // behavior). Tests override to return distinct per-resource masks.
