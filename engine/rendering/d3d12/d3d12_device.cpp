@@ -123,13 +123,14 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 [[nodiscard]] auto MakeD3D12PlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info,
                                                RhiPlacedResourceKind resourceKind,
                                                GpuMemoryDomain domain,
+                                               std::uint32_t memoryCompatibilityMask,
                                                std::uint64_t backingBlockAlignment)
     -> Result<RhiPlacedResourceRequirements> {
     RhiPlacedResourceRequirements requirements{
         .resourceKind = resourceKind,
         .requiredAllocationSize = static_cast<std::uint64_t>(info.SizeInBytes),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(info.Alignment),
-        .memoryCompatibilityMask = 0x1,
+        .memoryCompatibilityMask = memoryCompatibilityMask,
         .backingBlockAlignment =
             (std::max)(static_cast<std::uint64_t>(info.Alignment), backingBlockAlignment),
         .domain = domain,
@@ -2788,7 +2789,14 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
         return Result<RhiPlacedResourceRequirements>::Err(
             allocationValidation.GetError(), std::string(allocationValidation.GetMessage()));
     }
+    auto compatibilityMask =
+        D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind::Buffer, domain, nativeDesc);
+    if (compatibilityMask.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            compatibilityMask.GetError(), std::string(compatibilityMask.GetMessage()));
+    }
     return MakeD3D12PlacedRequirements(allocationInfo, RhiPlacedResourceKind::Buffer, domain,
+                                       compatibilityMask.Unwrap(),
                                        impl_->featureProfile_.limits.backingBlockAlignment);
 }
 
@@ -2819,7 +2827,14 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
         return Result<RhiPlacedResourceRequirements>::Err(
             allocationValidation.GetError(), std::string(allocationValidation.GetMessage()));
     }
+    auto compatibilityMask =
+        D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind::Texture, domain, nativeDesc);
+    if (compatibilityMask.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(
+            compatibilityMask.GetError(), std::string(compatibilityMask.GetMessage()));
+    }
     return MakeD3D12PlacedRequirements(allocationInfo, RhiPlacedResourceKind::Texture, domain,
+                                       compatibilityMask.Unwrap(),
                                        impl_->featureProfile_.limits.backingBlockAlignment);
 }
 

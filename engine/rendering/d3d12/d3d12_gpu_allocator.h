@@ -86,6 +86,10 @@ struct D3D12GpuAllocationCreateInfo {
     -> Result<D3D12_RESOURCE_DESC>;
 [[nodiscard]] auto MakeD3D12TextureResourceDesc(const TextureDesc& desc)
     -> Result<D3D12_RESOURCE_DESC>;
+[[nodiscard]] auto D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind resourceKind,
+                                                        GpuMemoryDomain domain,
+                                                        const D3D12_RESOURCE_DESC& resourceDesc)
+    -> Result<std::uint32_t>;
 
 struct D3D12GpuAllocatorStats {
     std::uint32_t liveAllocationCount = 0;

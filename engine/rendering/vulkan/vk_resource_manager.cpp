@@ -13,6 +13,8 @@ namespace duct::rhi::vulkan {
 
 namespace {
 
+constexpr std::size_t kPlacedRequirementCacheLimit = 256;
+
 [[nodiscard]] auto ApproxTextureBytes(const TextureDesc& desc) noexcept -> std::uint64_t {
     std::uint64_t bytesPerTexel = 0;
     switch (desc.format) {
@@ -47,7 +49,7 @@ namespace {
         height = std::max(1u, height >> 1u);
         depth = std::max(1u, depth >> 1u);
     }
-    return total;
+    return total * static_cast<std::uint64_t>(desc.samples);
 }
 
 } // namespace
@@ -135,18 +137,112 @@ void VulkanResourceManager::Shutdown() noexcept {
     samplers_.clear();
     freeSamplerIndices_.clear();
     retirementBuckets_.clear();
+    bufferRequirementsCache_.clear();
+    textureRequirementsCache_.clear();
     callbacks_ = {};
     backingBlockAlignment_ = 1;
     physicalDevice_ = VK_NULL_HANDLE;
     device_ = VK_NULL_HANDLE;
 }
 
-auto VulkanResourceManager::IsInitialized() const noexcept -> bool {
-    return device_ != VK_NULL_HANDLE;
-}
-
 auto VulkanResourceManager::SupportsDeviceLocalHostVisible() const noexcept -> bool {
     return gpuAllocator_.SupportsDeviceLocalHostVisible();
+}
+
+auto VulkanResourceManager::MakeBufferRequirementsCacheKey(const BufferDesc& desc,
+                                                           GpuMemoryDomain domain) noexcept
+    -> BufferRequirementsCacheKey {
+    return BufferRequirementsCacheKey{
+        .size = desc.size,
+        .usage = desc.usage,
+        .memoryUsage = desc.memoryUsage,
+        .domain = domain,
+    };
+}
+
+auto VulkanResourceManager::MakeTextureRequirementsCacheKey(const TextureDesc& desc,
+                                                            GpuMemoryDomain domain) noexcept
+    -> TextureRequirementsCacheKey {
+    return TextureRequirementsCacheKey{
+        .width = desc.width,
+        .height = desc.height,
+        .depth = desc.depth,
+        .mipLevels = desc.mipLevels,
+        .arrayLayers = desc.arrayLayers,
+        .format = desc.format,
+        .dimension = desc.dimension,
+        .usage = desc.usage,
+        .samples = desc.samples,
+        .domain = domain,
+    };
+}
+
+auto VulkanResourceManager::FindCachedPlacedBufferRequirements(
+    const BufferDesc& desc, GpuMemoryDomain domain) const noexcept
+    -> const RhiPlacedResourceRequirements* {
+    const BufferRequirementsCacheKey key = MakeBufferRequirementsCacheKey(desc, domain);
+    for (const auto& entry : bufferRequirementsCache_) {
+        if (entry.key.size == key.size && entry.key.usage == key.usage &&
+            entry.key.memoryUsage == key.memoryUsage && entry.key.domain == key.domain) {
+            return &entry.requirements;
+        }
+    }
+    return nullptr;
+}
+
+auto VulkanResourceManager::FindCachedPlacedTextureRequirements(
+    const TextureDesc& desc, GpuMemoryDomain domain) const noexcept
+    -> const RhiPlacedResourceRequirements* {
+    const TextureRequirementsCacheKey key = MakeTextureRequirementsCacheKey(desc, domain);
+    for (const auto& entry : textureRequirementsCache_) {
+        if (entry.key.width == key.width && entry.key.height == key.height &&
+            entry.key.depth == key.depth && entry.key.mipLevels == key.mipLevels &&
+            entry.key.arrayLayers == key.arrayLayers && entry.key.format == key.format &&
+            entry.key.dimension == key.dimension && entry.key.usage == key.usage &&
+            entry.key.samples == key.samples && entry.key.domain == key.domain) {
+            return &entry.requirements;
+        }
+    }
+    return nullptr;
+}
+
+void VulkanResourceManager::CachePlacedBufferRequirements(
+    const BufferDesc& desc, GpuMemoryDomain domain,
+    const RhiPlacedResourceRequirements& requirements) const {
+    const BufferRequirementsCacheKey key = MakeBufferRequirementsCacheKey(desc, domain);
+    for (auto& entry : bufferRequirementsCache_) {
+        if (entry.key.size == key.size && entry.key.usage == key.usage &&
+            entry.key.memoryUsage == key.memoryUsage && entry.key.domain == key.domain) {
+            entry.requirements = requirements;
+            return;
+        }
+    }
+    if (bufferRequirementsCache_.size() >= kPlacedRequirementCacheLimit) {
+        bufferRequirementsCache_.erase(bufferRequirementsCache_.begin());
+    }
+    bufferRequirementsCache_.push_back(
+        BufferRequirementsCacheEntry{.key = key, .requirements = requirements});
+}
+
+void VulkanResourceManager::CachePlacedTextureRequirements(
+    const TextureDesc& desc, GpuMemoryDomain domain,
+    const RhiPlacedResourceRequirements& requirements) const {
+    const TextureRequirementsCacheKey key = MakeTextureRequirementsCacheKey(desc, domain);
+    for (auto& entry : textureRequirementsCache_) {
+        if (entry.key.width == key.width && entry.key.height == key.height &&
+            entry.key.depth == key.depth && entry.key.mipLevels == key.mipLevels &&
+            entry.key.arrayLayers == key.arrayLayers && entry.key.format == key.format &&
+            entry.key.dimension == key.dimension && entry.key.usage == key.usage &&
+            entry.key.samples == key.samples && entry.key.domain == key.domain) {
+            entry.requirements = requirements;
+            return;
+        }
+    }
+    if (textureRequirementsCache_.size() >= kPlacedRequirementCacheLimit) {
+        textureRequirementsCache_.erase(textureRequirementsCache_.begin());
+    }
+    textureRequirementsCache_.push_back(
+        TextureRequirementsCacheEntry{.key = key, .requirements = requirements});
 }
 
 void VulkanResourceManager::ResizeRetirementBuckets(std::uint32_t frameCount) {
@@ -314,6 +410,9 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
         return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError(),
                                                           std::string(createInfo.GetMessage()));
     }
+    if (const auto* cached = FindCachedPlacedBufferRequirements(desc, domain); cached != nullptr) {
+        return Result<RhiPlacedResourceRequirements>::Ok(*cached);
+    }
 
     VkBuffer buffer = VK_NULL_HANDLE;
     const VkResult createResult = vkCreateBuffer(device_, &createInfo.Unwrap(), nullptr, &buffer);
@@ -326,6 +425,13 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
     vkGetBufferMemoryRequirements(device_, buffer, &nativeRequirements);
     vkDestroyBuffer(device_, buffer, nullptr);
 
+    auto coherency =
+        gpuAllocator_.GetMappingCoherencyForRequirements(nativeRequirements.memoryTypeBits, domain);
+    if (coherency.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(coherency.GetError(),
+                                                          std::string(coherency.GetMessage()));
+    }
+
     RhiPlacedResourceRequirements requirements{
         .resourceKind = RhiPlacedResourceKind::Buffer,
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
@@ -335,7 +441,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
             (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
                        backingBlockAlignment_),
         .domain = domain,
-        .mappingCoherency = GpuMappingCoherencyForMemoryDomain(domain),
+        .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
     };
     auto validation = Validate(requirements);
@@ -343,6 +449,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
         return Result<RhiPlacedResourceRequirements>::Err(validation.GetError(),
                                                           std::string(validation.GetMessage()));
     }
+    CachePlacedBufferRequirements(desc, domain, requirements);
     return Result<RhiPlacedResourceRequirements>::Ok(requirements);
 }
 
@@ -363,6 +470,9 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
         return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError(),
                                                           std::string(createInfo.GetMessage()));
     }
+    if (const auto* cached = FindCachedPlacedTextureRequirements(desc, domain); cached != nullptr) {
+        return Result<RhiPlacedResourceRequirements>::Ok(*cached);
+    }
 
     VkImage image = VK_NULL_HANDLE;
     const VkResult createResult = vkCreateImage(device_, &createInfo.Unwrap(), nullptr, &image);
@@ -375,6 +485,13 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
     vkGetImageMemoryRequirements(device_, image, &nativeRequirements);
     vkDestroyImage(device_, image, nullptr);
 
+    auto coherency =
+        gpuAllocator_.GetMappingCoherencyForRequirements(nativeRequirements.memoryTypeBits, domain);
+    if (coherency.IsErr()) {
+        return Result<RhiPlacedResourceRequirements>::Err(coherency.GetError(),
+                                                          std::string(coherency.GetMessage()));
+    }
+
     RhiPlacedResourceRequirements requirements{
         .resourceKind = RhiPlacedResourceKind::Texture,
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
@@ -384,7 +501,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
             (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
                        backingBlockAlignment_),
         .domain = domain,
-        .mappingCoherency = GpuMappingCoherencyForMemoryDomain(domain),
+        .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
     };
     auto validation = Validate(requirements);
@@ -392,6 +509,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
         return Result<RhiPlacedResourceRequirements>::Err(validation.GetError(),
                                                           std::string(validation.GetMessage()));
     }
+    CachePlacedTextureRequirements(desc, domain, requirements);
     return Result<RhiPlacedResourceRequirements>::Ok(requirements);
 }
 

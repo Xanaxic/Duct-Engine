@@ -46,6 +46,10 @@ TEST(RhiBacking, BackingBlockDescRejectsInvalidSizeAlignmentAndKind) {
     desc.alignment = 256;
     desc.allowedResourceKinds = RhiPlacedResourceKind::None;
     EXPECT_TRUE(Validate(desc).IsErr());
+    desc.allowedResourceKinds = static_cast<RhiPlacedResourceKind>(0x8);
+    EXPECT_TRUE(Validate(desc).IsErr());
+    desc.allowedResourceKinds = RhiPlacedResourceKind::Buffer | RhiPlacedResourceKind::Texture;
+    EXPECT_TRUE(Validate(desc).IsOk());
 }
 
 TEST(RhiBacking, PlacedBufferRequiresValidBackingAndAliasingInitialization) {
@@ -108,6 +112,11 @@ TEST(RhiBacking, RequirementsBuildBackingBlockDescWithoutCallerGuessing) {
 
     auto undersized = MakeRhiBackingBlockDescForPlacedResource(requirements, 1024, "too small");
     EXPECT_TRUE(undersized.IsErr());
+
+    RhiPlacedResourceRequirements invalidKind = requirements;
+    invalidKind.resourceKind = RhiPlacedResourceKind::Buffer | RhiPlacedResourceKind::Texture;
+    EXPECT_TRUE(
+        MakeRhiBackingBlockDescForPlacedResource(invalidKind, 4096, "invalid kind").IsErr());
 }
 
 TEST(RhiBacking, MockDeviceQueriesPlacedRequirementsFromDeviceLimits) {

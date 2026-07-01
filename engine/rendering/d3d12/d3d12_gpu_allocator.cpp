@@ -23,6 +23,8 @@ namespace duct::rhi::d3d12 {
 
 namespace {
 
+constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
+
 [[nodiscard]] auto DomainIndex(D3D12GpuAllocationDomain domain) noexcept -> std::size_t {
     return static_cast<std::size_t>(domain);
 }
@@ -150,6 +152,32 @@ namespace {
         return D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
     }
     return D3D12_HEAP_FLAG_NONE;
+}
+
+[[nodiscard]] auto D3D12PlacedResourceFamily(RhiPlacedResourceKind resourceKind,
+                                             const D3D12_RESOURCE_DESC& resourceDesc)
+    -> Result<std::uint32_t> {
+    if (resourceKind == RhiPlacedResourceKind::Buffer) {
+        if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) {
+            return Result<std::uint32_t>::Err(
+                ErrorCode::InvalidData,
+                "D3D12 placed compatibility mask: buffer kind requires a buffer resource desc");
+        }
+        return Result<std::uint32_t>::Ok(0);
+    }
+    if (resourceKind == RhiPlacedResourceKind::Texture) {
+        if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D) {
+            return Result<std::uint32_t>::Err(
+                ErrorCode::InvalidData,
+                "D3D12 placed compatibility mask: texture kind requires a texture2D resource desc");
+        }
+        constexpr D3D12_RESOURCE_FLAGS kRtDsFlags =
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+        return Result<std::uint32_t>::Ok((resourceDesc.Flags & kRtDsFlags) != 0 ? 2 : 1);
+    }
+    return Result<std::uint32_t>::Err(
+        ErrorCode::InvalidData,
+        "D3D12 placed compatibility mask: resource kind must be exactly Buffer or Texture");
 }
 
 [[nodiscard]] auto IsResidencyRiskDomain(D3D12GpuAllocationDomain domain) noexcept -> bool {
@@ -387,6 +415,32 @@ auto MakeD3D12TextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOU
     resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     resourceDesc.Flags = TextureFlags(desc.usage);
     return Result<D3D12_RESOURCE_DESC>::Ok(resourceDesc);
+}
+
+auto D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind resourceKind,
+                                          GpuMemoryDomain domain,
+                                          const D3D12_RESOURCE_DESC& resourceDesc)
+    -> Result<std::uint32_t> {
+    auto family = D3D12PlacedResourceFamily(resourceKind, resourceDesc);
+    if (family.IsErr()) {
+        return Result<std::uint32_t>::Err(family.GetError(), std::string(family.GetMessage()));
+    }
+
+    const auto allocationDomain = DomainForGpuMemoryDomain(domain);
+    if (allocationDomain == D3D12GpuAllocationDomain::Count) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          "D3D12 placed compatibility mask: invalid memory domain");
+    }
+
+    const std::uint32_t bit =
+        static_cast<std::uint32_t>(allocationDomain) * kD3D12PlacedResourceFamilyCount +
+        family.Unwrap();
+    if (bit >= 32) {
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 placed compatibility mask: domain/family key exceeds uint32 mask capacity");
+    }
+    return Result<std::uint32_t>::Ok(1u << bit);
 }
 
 void D3D12GpuAllocatorStats::RecordAllocation(D3D12GpuAllocationDomain domain,

@@ -157,6 +157,19 @@ auto IsMappableDomain(VulkanGpuAllocationDomain domain) noexcept -> bool {
     return BuildVulkanGpuAllocationPolicy(domain).mappable;
 }
 
+auto VulkanMappingCoherencyForMemoryProperties(VkMemoryPropertyFlags properties,
+                                               GpuMemoryDomain domain) noexcept
+    -> GpuMappingCoherency {
+    if ((properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0) {
+        return GpuMappingCoherency::NonMappable;
+    }
+    if ((properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0) {
+        return GpuMappingCoherency::PersistentMapped;
+    }
+    return domain == GpuMemoryDomain::Readback ? GpuMappingCoherency::ExplicitInvalidateRequired
+                                               : GpuMappingCoherency::ExplicitFlushRequired;
+}
+
 auto BuildVulkanGpuAllocationPolicy(VulkanGpuAllocationDomain domain) noexcept
     -> VulkanGpuAllocationPolicy {
     switch (domain) {
@@ -473,6 +486,61 @@ auto VulkanGpuAllocator::Allocate(const VkMemoryRequirements& requirements,
                             memoryTypeIndex, resolvedInfo.domain, resolvedInfo.resourceKind,
                             resolvedInfo.debugName != nullptr ? resolvedInfo.debugName : "",
                             creationSerial, resolvedInfo.budgetClass, mappable));
+}
+
+auto VulkanGpuAllocator::GetMappingCoherencyForRequirements(std::uint32_t memoryTypeBits,
+                                                            GpuMemoryDomain domain) const
+    -> Result<GpuMappingCoherency> {
+    if (allocator_ == nullptr) {
+        return Result<GpuMappingCoherency>::Err(
+            ErrorCode::InvalidData,
+            "VulkanGpuAllocator: mapping coherency query requires initialized allocator");
+    }
+
+    const auto allocationDomain = DomainForGpuMemoryDomain(domain);
+    const auto policy = BuildVulkanGpuAllocationPolicy(allocationDomain);
+    if (!policy.mappable) {
+        return Result<GpuMappingCoherency>::Ok(GpuMappingCoherency::NonMappable);
+    }
+    if (memoryTypeBits == 0) {
+        return Result<GpuMappingCoherency>::Err(
+            ErrorCode::InvalidData,
+            "VulkanGpuAllocator: mapping coherency query requires non-zero memory type bits");
+    }
+    if (allocationDomain == VulkanGpuAllocationDomain::DeviceLocalHostVisible &&
+        !supportsDeviceLocalHostVisible_) {
+        return Result<GpuMappingCoherency>::Err(
+            ErrorCode::InvalidData,
+            "VulkanGpuAllocator: DeviceLocalHostVisible requested but no compatible memory type is "
+            "available");
+    }
+
+    bool foundCompatibleType = false;
+    bool mayUseNonCoherentMemory = false;
+    for (std::uint32_t i = 0; i < memoryProperties_.memoryTypeCount; ++i) {
+        if ((memoryTypeBits & (1u << i)) == 0) {
+            continue;
+        }
+        const VkMemoryPropertyFlags properties = memoryProperties_.memoryTypes[i].propertyFlags;
+        if ((properties & policy.requiredFlags) != policy.requiredFlags) {
+            continue;
+        }
+        foundCompatibleType = true;
+        if ((properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0) {
+            mayUseNonCoherentMemory = true;
+        }
+    }
+    if (!foundCompatibleType) {
+        return Result<GpuMappingCoherency>::Err(
+            ErrorCode::OutOfGPUMemory,
+            "VulkanGpuAllocator: no compatible memory type for mapping coherency query");
+    }
+
+    const VkMemoryPropertyFlags representativeProperties =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+        (mayUseNonCoherentMemory ? 0 : VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    return Result<GpuMappingCoherency>::Ok(
+        VulkanMappingCoherencyForMemoryProperties(representativeProperties, domain));
 }
 
 auto VulkanGpuAllocator::AllocateForBuffer(VkBuffer buffer,

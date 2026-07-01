@@ -36,6 +36,19 @@ if(DUCT_RHI_ENABLE_D3D12)
         DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
     )
 
+    duct_add_gtest(duct_test_d3d12_descriptor_device_config
+        SOURCES test_d3d12_descriptor_device_config.cpp
+        LIBS
+        duct_core
+        duct_platform
+        SDL3::SDL3
+        duct_rhi
+        duct_rhi_d3d12
+        LABELS "integration;d3d12;gpu;window"
+        PROPERTIES
+        DISABLED ${DUCT_GPU_TEST_DISABLED}
+    )
+
     duct_add_gtest(duct_test_d3d12_frame_graph_barriers
         SOURCES test_d3d12_frame_graph_barriers.cpp
         LIBS

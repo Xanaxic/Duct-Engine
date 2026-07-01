@@ -47,6 +47,9 @@ constexpr auto kVulkanGpuAllocationDomainCount =
 [[nodiscard]] auto MemoryPropertyFlagsForDomain(VulkanGpuAllocationDomain domain) noexcept
     -> VkMemoryPropertyFlags;
 [[nodiscard]] auto IsMappableDomain(VulkanGpuAllocationDomain domain) noexcept -> bool;
+[[nodiscard]] auto VulkanMappingCoherencyForMemoryProperties(VkMemoryPropertyFlags properties,
+                                                             GpuMemoryDomain domain) noexcept
+    -> GpuMappingCoherency;
 
 struct VulkanGpuAllocationPolicy {
     VkMemoryPropertyFlags requiredFlags = 0;
@@ -74,8 +77,7 @@ struct VulkanGpuAllocatorStats {
     void RecordNonPreferredHeapPlacement(VulkanGpuAllocationDomain domain,
                                          VulkanGpuAllocationResourceKind resourceKind,
                                          const char* debugName, VkDeviceSize size);
-    [[nodiscard]] auto CapturePlacementDiagnostics() const
-        -> std::vector<GpuPressureDiagnostic>;
+    [[nodiscard]] auto CapturePlacementDiagnostics() const -> std::vector<GpuPressureDiagnostic>;
     [[nodiscard]] auto LiveBytesForDomain(VulkanGpuAllocationDomain domain) const noexcept
         -> VkDeviceSize;
 };
@@ -205,6 +207,9 @@ class VulkanGpuAllocator {
     [[nodiscard]] auto SupportsMemoryBudget() const noexcept -> bool {
         return supportsMemoryBudget_;
     }
+    [[nodiscard]] auto GetMappingCoherencyForRequirements(std::uint32_t memoryTypeBits,
+                                                          GpuMemoryDomain domain) const
+        -> Result<GpuMappingCoherency>;
 
   private:
     [[nodiscard]] auto Allocate(const VkMemoryRequirements& requirements,

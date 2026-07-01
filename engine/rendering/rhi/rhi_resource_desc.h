@@ -128,6 +128,19 @@ enum class RhiPlacedResourceKind : std::uint32_t {
     return (value & flag) != RhiPlacedResourceKind::None;
 }
 
+[[nodiscard]] constexpr auto IsKnownPlacedResourceKindMask(RhiPlacedResourceKind value) noexcept
+    -> bool {
+    constexpr std::uint32_t kKnownMask = static_cast<std::uint32_t>(RhiPlacedResourceKind::Buffer) |
+                                         static_cast<std::uint32_t>(RhiPlacedResourceKind::Texture);
+    const std::uint32_t bits = static_cast<std::uint32_t>(value);
+    return bits != 0 && (bits & ~kKnownMask) == 0;
+}
+
+[[nodiscard]] constexpr auto IsSinglePlacedResourceKind(RhiPlacedResourceKind value) noexcept
+    -> bool {
+    return value == RhiPlacedResourceKind::Buffer || value == RhiPlacedResourceKind::Texture;
+}
+
 enum class RhiPlacedResourceInitialization : std::uint8_t {
     Uninitialized,
     FullOverwrite,
@@ -213,6 +226,8 @@ struct RhiBackingBlockDesc {
     std::uint64_t alignment = 1;
     std::uint64_t requiredResourceSize = 0;
     std::uint64_t requiredResourceAlignment = 1;
+    // Backend-specific compatibility key copied from RhiPlacedResourceRequirements. Vulkan uses
+    // native memoryTypeBits; D3D12 uses a private domain/resource-family mask.
     std::uint32_t memoryTypeBits = 0;
     GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
     RhiPlacedResourceKind allowedResourceKinds = RhiPlacedResourceKind::None;
@@ -225,6 +240,8 @@ struct RhiPlacedResourceRequirements {
     RhiPlacedResourceKind resourceKind = RhiPlacedResourceKind::None;
     std::uint64_t requiredAllocationSize = 0;
     std::uint64_t requiredAllocationAlignment = 1;
+    // Backend-specific compatibility key. Callers must round-trip it through RHI backing/placed
+    // APIs and compare it exactly; it is not a portable heap or memory-type index.
     std::uint32_t memoryCompatibilityMask = 0;
     std::uint64_t backingBlockAlignment = 1;
     GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
@@ -542,9 +559,9 @@ struct BufferTextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RhiBackingBlockDesc: memoryTypeBits must not be zero");
     }
-    if (desc.allowedResourceKinds == RhiPlacedResourceKind::None) {
+    if (!IsKnownPlacedResourceKindMask(desc.allowedResourceKinds)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiBackingBlockDesc: allowed resource kind must not be None");
+                                 "RhiBackingBlockDesc: allowed resource kind mask is invalid");
     }
     if (desc.size > (std::numeric_limits<std::uint64_t>::max)() - desc.alignment) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -565,9 +582,10 @@ struct BufferTextureCopyRegion {
 
 [[nodiscard]] inline auto Validate(const RhiPlacedResourceRequirements& requirements)
     -> Result<void> {
-    if (requirements.resourceKind == RhiPlacedResourceKind::None) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiPlacedResourceRequirements: resource kind must not be None");
+    if (!IsSinglePlacedResourceKind(requirements.resourceKind)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiPlacedResourceRequirements: resource kind must be exactly Buffer or Texture");
     }
     if (requirements.requiredAllocationSize == 0) {
         return Result<void>::Err(

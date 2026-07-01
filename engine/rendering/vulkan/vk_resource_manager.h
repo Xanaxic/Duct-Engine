@@ -48,7 +48,6 @@ class VulkanResourceManager {
     [[nodiscard]] auto Init(VulkanResourceManagerInitInfo info) -> Result<void>;
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto SupportsDeviceLocalHostVisible() const noexcept -> bool;
     void ResizeRetirementBuckets(std::uint32_t frameCount);
     void FlushRetirementBucket(std::uint32_t slot);
@@ -138,6 +137,36 @@ class VulkanResourceManager {
         bool retiring = false;
     };
 
+    struct BufferRequirementsCacheKey {
+        std::uint64_t size = 0;
+        BufferUsage usage = BufferUsage::None;
+        MemoryUsage memoryUsage = MemoryUsage::GpuOnly;
+        GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
+    };
+
+    struct BufferRequirementsCacheEntry {
+        BufferRequirementsCacheKey key;
+        RhiPlacedResourceRequirements requirements{};
+    };
+
+    struct TextureRequirementsCacheKey {
+        std::uint32_t width = 1;
+        std::uint32_t height = 1;
+        std::uint32_t depth = 1;
+        std::uint32_t mipLevels = 1;
+        std::uint32_t arrayLayers = 1;
+        Format format = Format::Undefined;
+        TextureDimension dimension = TextureDimension::Texture2D;
+        TextureUsage usage = TextureUsage::Sampled;
+        std::uint32_t samples = 1;
+        GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
+    };
+
+    struct TextureRequirementsCacheEntry {
+        TextureRequirementsCacheKey key;
+        RhiPlacedResourceRequirements requirements{};
+    };
+
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
     [[nodiscard]] auto IsDeviceLost() const noexcept -> bool;
     [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string;
@@ -150,6 +179,22 @@ class VulkanResourceManager {
     void QueueRetiredObject(RetiredObjectKind kind, std::uint32_t index);
     void ReleasePlacedBackingReference(RhiBackingBlockHandle backingBlock,
                                        const char* operation) noexcept;
+    [[nodiscard]] static auto MakeBufferRequirementsCacheKey(const BufferDesc& desc,
+                                                             GpuMemoryDomain domain) noexcept
+        -> BufferRequirementsCacheKey;
+    [[nodiscard]] static auto MakeTextureRequirementsCacheKey(const TextureDesc& desc,
+                                                              GpuMemoryDomain domain) noexcept
+        -> TextureRequirementsCacheKey;
+    [[nodiscard]] auto FindCachedPlacedBufferRequirements(const BufferDesc& desc,
+                                                          GpuMemoryDomain domain) const noexcept
+        -> const RhiPlacedResourceRequirements*;
+    [[nodiscard]] auto FindCachedPlacedTextureRequirements(const TextureDesc& desc,
+                                                           GpuMemoryDomain domain) const noexcept
+        -> const RhiPlacedResourceRequirements*;
+    void CachePlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain,
+                                       const RhiPlacedResourceRequirements& requirements) const;
+    void CachePlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDomain domain,
+                                        const RhiPlacedResourceRequirements& requirements) const;
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
@@ -165,6 +210,8 @@ class VulkanResourceManager {
     std::vector<SamplerEntry> samplers_;
     std::vector<std::uint32_t> freeSamplerIndices_;
     std::vector<std::vector<RetiredObject>> retirementBuckets_;
+    mutable std::vector<BufferRequirementsCacheEntry> bufferRequirementsCache_;
+    mutable std::vector<TextureRequirementsCacheEntry> textureRequirementsCache_;
 };
 
 } // namespace duct::rhi::vulkan

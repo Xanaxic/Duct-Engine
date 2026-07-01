@@ -47,8 +47,8 @@ class VulkanFrameExecutor {
 
     VulkanFrameExecutor(const VulkanFrameExecutor&) = delete;
     auto operator=(const VulkanFrameExecutor&) -> VulkanFrameExecutor& = delete;
-    VulkanFrameExecutor(VulkanFrameExecutor&& other) noexcept;
-    auto operator=(VulkanFrameExecutor&& other) noexcept -> VulkanFrameExecutor&;
+    VulkanFrameExecutor(VulkanFrameExecutor&& other) = delete;
+    auto operator=(VulkanFrameExecutor&& other) -> VulkanFrameExecutor& = delete;
 
     [[nodiscard]] auto Init(VulkanFrameExecutorInitInfo info) -> Result<void>;
     void Shutdown() noexcept;

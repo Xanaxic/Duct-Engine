@@ -19,52 +19,6 @@ VulkanFrameExecutor::~VulkanFrameExecutor() {
     Shutdown();
 }
 
-VulkanFrameExecutor::VulkanFrameExecutor(VulkanFrameExecutor&& other) noexcept {
-    *this = std::move(other);
-}
-
-auto VulkanFrameExecutor::operator=(VulkanFrameExecutor&& other) noexcept -> VulkanFrameExecutor& {
-    if (this == &other) {
-        return *this;
-    }
-
-    Shutdown();
-
-    device_ = other.device_;
-    graphicsQueue_ = other.graphicsQueue_;
-    presentQueue_ = other.presentQueue_;
-    graphicsQueueFamily_ = other.graphicsQueueFamily_;
-    ownerDevice_ = other.ownerDevice_;
-    swapchain_ = other.swapchain_;
-    callbacks_ = std::move(other.callbacks_);
-    framebufferResized_ = other.framebufferResized_;
-    pendingWidth_ = other.pendingWidth_;
-    pendingHeight_ = other.pendingHeight_;
-    maxFramesInFlight_ = other.maxFramesInFlight_;
-    currentFrameSlot_ = other.currentFrameSlot_;
-    lastSubmittedFrameSlot_ = other.lastSubmittedFrameSlot_;
-    frameInProgress_ = other.frameInProgress_;
-    submittedFrameSerials_ = std::move(other.submittedFrameSerials_);
-    submittedFrameProgress_ = std::move(other.submittedFrameProgress_);
-    lastSubmittedGpuProgress_ = other.lastSubmittedGpuProgress_;
-    completedGpuProgress_ = other.completedGpuProgress_;
-    gpuProgressCounter_ = other.gpuProgressCounter_;
-    frameSerial_ = other.frameSerial_;
-    gpuIdle_ = other.gpuIdle_;
-    currentCommandList_ = std::move(other.currentCommandList_);
-    abortCommandPool_ = other.abortCommandPool_;
-
-    other.device_ = VK_NULL_HANDLE;
-    other.graphicsQueue_ = VK_NULL_HANDLE;
-    other.presentQueue_ = VK_NULL_HANDLE;
-    other.ownerDevice_ = nullptr;
-    other.swapchain_ = nullptr;
-    other.abortCommandPool_ = VK_NULL_HANDLE;
-    other.frameInProgress_ = false;
-    other.gpuIdle_ = true;
-    return *this;
-}
-
 auto VulkanFrameExecutor::Init(VulkanFrameExecutorInitInfo info) -> Result<void> {
     Shutdown();
 

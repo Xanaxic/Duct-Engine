@@ -28,9 +28,12 @@ using duct::rhi::d3d12::D3D12Device;
 using duct::rhi::d3d12::D3D12GpuAllocationDomain;
 using duct::rhi::d3d12::D3D12GpuAllocationResourceKind;
 using duct::rhi::d3d12::D3D12GpuAllocator;
+using duct::rhi::d3d12::D3D12PlacedResourceCompatibilityMask;
 using duct::rhi::d3d12::DomainForGpuMemoryDomain;
 using duct::rhi::d3d12::DomainForMemoryUsage;
 using duct::rhi::d3d12::MakeD3D12BackingAllocationCreateInfo;
+using duct::rhi::d3d12::MakeD3D12BufferResourceDesc;
+using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
 using duct::rhi::d3d12::RequiresD3D12GpuVirtualAddress;
 
 TEST(D3D12GpuAllocator, MapsRf10DomainsToD3D12Policies) {
@@ -100,6 +103,68 @@ TEST(D3D12GpuAllocator, DeviceAddressableBuffersRequireGpuVirtualAddressCapabili
 
     EXPECT_TRUE(RequiresD3D12GpuVirtualAddress(deviceAddressable));
     EXPECT_FALSE(RequiresD3D12GpuVirtualAddress(ordinary));
+}
+
+TEST(D3D12GpuAllocator, PlacedCompatibilityMaskSeparatesDomainAndResourceFamily) {
+    const BufferDesc buffer{
+        .size = 1024,
+        .usage = BufferUsage::Vertex,
+        .memoryUsage = MemoryUsage::GpuOnly,
+        .debugName = "compat buffer",
+    };
+    const TextureDesc sampledTexture{
+        .width = 16,
+        .height = 16,
+        .depth = 1,
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .format = Format::R8G8B8A8_UNorm,
+        .dimension = TextureDimension::Texture2D,
+        .usage = TextureUsage::Sampled,
+        .samples = 1,
+        .debugName = "compat sampled texture",
+    };
+    const TextureDesc renderTargetTexture{
+        .width = 16,
+        .height = 16,
+        .depth = 1,
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .format = Format::R8G8B8A8_UNorm,
+        .dimension = TextureDimension::Texture2D,
+        .usage = TextureUsage::ColorAttachment,
+        .samples = 1,
+        .debugName = "compat rt texture",
+    };
+
+    auto bufferDesc = MakeD3D12BufferResourceDesc(buffer);
+    ASSERT_TRUE(bufferDesc.IsOk()) << bufferDesc.GetMessage();
+    auto sampledDesc = MakeD3D12TextureResourceDesc(sampledTexture);
+    ASSERT_TRUE(sampledDesc.IsOk()) << sampledDesc.GetMessage();
+    auto renderTargetDesc = MakeD3D12TextureResourceDesc(renderTargetTexture);
+    ASSERT_TRUE(renderTargetDesc.IsOk()) << renderTargetDesc.GetMessage();
+
+    auto deviceLocalBuffer = D3D12PlacedResourceCompatibilityMask(
+        RhiPlacedResourceKind::Buffer, GpuMemoryDomain::DeviceLocal, bufferDesc.Unwrap());
+    ASSERT_TRUE(deviceLocalBuffer.IsOk()) << deviceLocalBuffer.GetMessage();
+    auto uploadBuffer = D3D12PlacedResourceCompatibilityMask(
+        RhiPlacedResourceKind::Buffer, GpuMemoryDomain::Upload, bufferDesc.Unwrap());
+    ASSERT_TRUE(uploadBuffer.IsOk()) << uploadBuffer.GetMessage();
+    auto sampledTextureMask = D3D12PlacedResourceCompatibilityMask(
+        RhiPlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, sampledDesc.Unwrap());
+    ASSERT_TRUE(sampledTextureMask.IsOk()) << sampledTextureMask.GetMessage();
+    auto renderTargetTextureMask = D3D12PlacedResourceCompatibilityMask(
+        RhiPlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, renderTargetDesc.Unwrap());
+    ASSERT_TRUE(renderTargetTextureMask.IsOk()) << renderTargetTextureMask.GetMessage();
+
+    EXPECT_NE(deviceLocalBuffer.Unwrap(), uploadBuffer.Unwrap());
+    EXPECT_NE(deviceLocalBuffer.Unwrap(), sampledTextureMask.Unwrap());
+    EXPECT_NE(sampledTextureMask.Unwrap(), renderTargetTextureMask.Unwrap());
+
+    auto invalidKind = D3D12PlacedResourceCompatibilityMask(
+        RhiPlacedResourceKind::Buffer | RhiPlacedResourceKind::Texture,
+        GpuMemoryDomain::DeviceLocal, bufferDesc.Unwrap());
+    EXPECT_TRUE(invalidKind.IsErr());
 }
 
 TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {

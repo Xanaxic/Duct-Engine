@@ -5,7 +5,9 @@
 namespace {
 
 using duct::ErrorCode;
+using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryBudgetClass;
+using duct::rhi::GpuMemoryDomain;
 using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
 using duct::rhi::vulkan::BuildVulkanGpuAllocationPolicy;
@@ -17,6 +19,7 @@ using duct::rhi::vulkan::VulkanGpuAllocationCreateInfo;
 using duct::rhi::vulkan::VulkanGpuAllocationDomain;
 using duct::rhi::vulkan::VulkanGpuAllocationResourceKind;
 using duct::rhi::vulkan::VulkanGpuAllocatorStats;
+using duct::rhi::vulkan::VulkanMappingCoherencyForMemoryProperties;
 
 [[nodiscard]] auto MakeMemoryProperties() -> VkPhysicalDeviceMemoryProperties {
     VkPhysicalDeviceMemoryProperties properties{};
@@ -105,6 +108,27 @@ TEST(VulkanGpuAllocator, SelectMemoryTypeRejectsMissingProperties) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), ErrorCode::OutOfGPUMemory);
+}
+
+TEST(VulkanGpuAllocator, MappingCoherencyReflectsNativeMemoryProperties) {
+    constexpr VkMemoryPropertyFlags kHostCoherent =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    constexpr VkMemoryPropertyFlags kHostNonCoherent = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+
+    EXPECT_EQ(VulkanMappingCoherencyForMemoryProperties(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                                        GpuMemoryDomain::DeviceLocal),
+              GpuMappingCoherency::NonMappable);
+    EXPECT_EQ(VulkanMappingCoherencyForMemoryProperties(kHostCoherent, GpuMemoryDomain::Upload),
+              GpuMappingCoherency::PersistentMapped);
+    EXPECT_EQ(VulkanMappingCoherencyForMemoryProperties(kHostNonCoherent, GpuMemoryDomain::Upload),
+              GpuMappingCoherency::ExplicitFlushRequired);
+    EXPECT_EQ(
+        VulkanMappingCoherencyForMemoryProperties(kHostNonCoherent, GpuMemoryDomain::Readback),
+        GpuMappingCoherency::ExplicitInvalidateRequired);
+    EXPECT_EQ(VulkanMappingCoherencyForMemoryProperties(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                                                            kHostNonCoherent,
+                                                        GpuMemoryDomain::DeviceLocalHostVisible),
+              GpuMappingCoherency::ExplicitFlushRequired);
 }
 
 TEST(VulkanGpuAllocator, StatsTrackLiveBytesByDomain) {
