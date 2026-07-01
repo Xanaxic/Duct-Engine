@@ -216,10 +216,17 @@ TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
     auto instance = duct::render_runtime::RenderRuntimeInstance::Create(std::move(desc));
 
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
-    EXPECT_EQ(instance.Unwrap()->PipelineId(),
-              duct::render_pipeline_forward::kForwardRenderPipelineId);
+    auto runtime = std::move(instance).Unwrap();
+    EXPECT_EQ(runtime->PipelineId(), duct::render_pipeline_forward::kForwardRenderPipelineId);
     EXPECT_EQ(world.GetEntityCount(), 0U);
-    instance.Unwrap()->Shutdown();
+
+    auto viewportOverride = runtime->SetViewportRenderSize(640, 360);
+    ASSERT_TRUE(viewportOverride.IsErr());
+    EXPECT_EQ(viewportOverride.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(viewportOverride.GetMessage()).find("swapchain output requires"),
+              std::string::npos);
+
+    runtime->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 

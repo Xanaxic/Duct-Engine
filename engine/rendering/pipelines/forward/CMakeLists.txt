@@ -1,4 +1,6 @@
 add_library(duct_render_pipeline_forward STATIC
+    forward_frame_target_manager.cpp
+    forward_frame_target_manager.h
     forward_pipeline_frame_state.cpp
     forward_pipeline_diagnostics.h
     forward_pipeline_frame_state.h
@@ -41,6 +43,8 @@ duct_set_target_warnings(duct_render_pipeline_forward)
 duct_target_precompiled_headers(duct_render_pipeline_forward)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    forward_frame_target_manager.cpp
+    forward_frame_target_manager.h
     forward_pipeline_frame_state.cpp
     forward_pipeline_frame_state.h
     forward_render_pipeline.cpp

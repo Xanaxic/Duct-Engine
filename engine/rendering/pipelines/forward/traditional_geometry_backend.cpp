@@ -17,7 +17,7 @@
 #include "engine/ecs/world.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
-#include "engine/rendering/postprocess/tonemap_pass.h"
+#include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -74,8 +74,6 @@
 namespace duct::render_pipeline_forward {
 
 static constexpr log::Category kLogCategory{"TraditionalGeometryBackend"};
-static constexpr rhi::Format kSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
-static constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_UNorm;
 
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -362,29 +360,11 @@ struct TraditionalGeometryBackend::Impl {
     rhi::PipelineHandle skyboxPipeline;
     rhi::BufferHandle frameUBO;
     rhi::BindGroupHandle frameBindGroup;
-    rhi::TextureHandle sceneColor;
-    rhi::TextureHandle sceneDepth;
-    rhi::ResourceState sceneColorState = rhi::ResourceState::Common;
-    rhi::ResourceState sceneDepthState = rhi::ResourceState::Common;
-    frame_graph::ResourceHandle sceneColorResource = frame_graph::kInvalidResourceHandle;
-    frame_graph::ResourceHandle sceneDepthResource = frame_graph::kInvalidResourceHandle;
-    postprocess::TonemapPassResources tonemapResources;
-    std::vector<std::byte> tonemapVertexShaderBytecode;
-    std::vector<std::byte> tonemapFragmentShaderBytecode;
-    rhi::ShaderBytecodeFormat tonemapVertexShaderFormat = rhi::ShaderBytecodeFormat::Undefined;
-    rhi::ShaderBytecodeFormat tonemapFragmentShaderFormat = rhi::ShaderBytecodeFormat::Undefined;
-    std::string tonemapVertexEntryPoint = "main";
-    std::string tonemapFragmentEntryPoint = "main";
+    ForwardFrameTargetManager frameTargets;
 
-    ForwardViewportOutput output = ForwardViewportOutput::Swapchain;
     ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
     ForwardEnvironmentPolicy environmentPolicy = ForwardEnvironmentPolicy::RequireActiveEnvironment;
     std::optional<scene::SceneCameraView> pendingExternalCameraView;
-    rhi::TextureHandle viewportColor;
-    rhi::ResourceState viewportColorState = rhi::ResourceState::Common;
-    frame_graph::ResourceHandle viewportColorResource = frame_graph::kInvalidResourceHandle;
-    std::uint32_t viewportColorWidth = 0;
-    std::uint32_t viewportColorHeight = 0;
 
     std::unique_ptr<scene_renderer::RenderCameraSystem> renderCameraSystem;
     std::unique_ptr<scene_renderer::CullingSystem> cullingSystem;
@@ -402,80 +382,18 @@ struct TraditionalGeometryBackend::Impl {
     ecs::EntityHandle previewMeshEntity = ecs::EntityHandle::Null();
     ecs::EntityHandle previewCameraEntity = ecs::EntityHandle::Null();
     ecs::EntityHandle previewLightEntity = ecs::EntityHandle::Null();
-    std::uint32_t fbWidth = 0;
-    std::uint32_t fbHeight = 0;
-    rhi::Format fbFormat = rhi::Format::Undefined;
     // Optional editor override: when set, the offscreen targets (SceneColor /
     // SceneDepth / ViewportColor) follow this size instead of the swapchain
     // extent. Runtime "scene" mode leaves it unset (behaviour unchanged).
     bool hasRequestedSize = false;
     std::uint32_t requestedWidth = 0;
     std::uint32_t requestedHeight = 0;
-    std::uint32_t sceneColorWidth = 0;
-    std::uint32_t sceneColorHeight = 0;
-    rhi::Format sceneColorFormat = kSceneColorFormat;
-    rhi::Format sceneDepthFormat = rhi::Format::Undefined;
-    std::uint32_t sceneDepthWidth = 0;
-    std::uint32_t sceneDepthHeight = 0;
-    bool hasPendingTargetStates = false;
-    rhi::ResourceState pendingSceneColorState = rhi::ResourceState::Common;
-    rhi::ResourceState pendingSceneDepthState = rhi::ResourceState::Common;
-    rhi::ResourceState pendingViewportColorState = rhi::ResourceState::Common;
-    bool pendingFrameHasViewportColor = false;
     bool previewBootstrapped = false;
     resource::ResourceHandle<resource::MeshResource> sampleMeshHandle;
     resource::ResourceHandle<resource::TextureResource> sampleTextureHandle;
     resource::ResourceHandle<resource::MaterialResource> sampleMaterialHandle;
     resource::ResourceHandle<resource::TextureResource> brdfLutHandle;
 };
-
-[[nodiscard]] auto IssueTonemapRetirementTokenForAlreadyCompletedWork(auto& impl,
-                                                                      const char* debugName)
-    -> Result<rhi::GpuRetirementToken> {
-    if (impl.gpuRuntime == nullptr) {
-        return Result<rhi::GpuRetirementToken>::Err(
-            ErrorCode::InvalidData,
-            "Forward traditional geometry backend: missing GpuRuntime for resource retirement");
-    }
-    return impl.gpuRuntime->GetDevice()
-        .IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
-            rhi::GpuQueueClass::Graphics, debugName);
-}
-
-[[nodiscard]] auto RetireTonemapResourcesWithToken(auto& impl, rhi::GpuRetirementToken token)
-    -> Result<void> {
-    auto retired =
-        postprocess::DestroyTonemapPassResources(*impl.gpuRuntime, impl.tonemapResources, token);
-    if (retired.IsErr()) {
-        return retired;
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto RetireTonemapResourcesAfterAlreadyCompletedWork(auto& impl,
-                                                                   const char* debugName)
-    -> Result<void> {
-    auto token = IssueTonemapRetirementTokenForAlreadyCompletedWork(impl, debugName);
-    if (token.IsErr()) {
-        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
-    }
-    return RetireTonemapResourcesWithToken(impl, token.Unwrap());
-}
-
-void RetireTextureOrFatal(auto& impl, rhi::TextureHandle handle, const char* debugName) noexcept {
-    if (!handle.IsValid()) {
-        return;
-    }
-    if (impl.gpuRuntime == nullptr) {
-        Fatal("TraditionalGeometryBackend",
-              "Forward traditional geometry backend: missing GpuRuntime for resource retirement");
-    }
-    auto retired =
-        gpu_runtime::RetireAfterAlreadyCompletedWork(*impl.gpuRuntime, handle, debugName);
-    if (retired.IsErr()) {
-        Fatal("TraditionalGeometryBackend", retired.GetMessage());
-    }
-}
 
 void RetireBufferOrFatal(auto& impl, rhi::BufferHandle handle, const char* debugName) noexcept {
     if (!handle.IsValid()) {
@@ -503,13 +421,6 @@ void RetireBindGroupOrFatal(auto& impl, rhi::BindGroupHandle handle,
     }
     auto retired =
         gpu_runtime::RetireAfterAlreadyCompletedWork(*impl.gpuRuntime, handle, debugName);
-    if (retired.IsErr()) {
-        Fatal("TraditionalGeometryBackend", retired.GetMessage());
-    }
-}
-
-void RetireTonemapResourcesOrFatal(auto& impl, const char* debugName) noexcept {
-    auto retired = RetireTonemapResourcesAfterAlreadyCompletedWork(impl, debugName);
     if (retired.IsErr()) {
         Fatal("TraditionalGeometryBackend", retired.GetMessage());
     }
@@ -1144,215 +1055,6 @@ auto RegisterForwardTraditionalGeometryScene(TraditionalGeometryBackend::Impl& i
     return Result<void>::Ok();
 }
 
-void DestroySceneColor(auto& impl) noexcept {
-    if (impl.gpuRuntime != nullptr && impl.sceneColor.IsValid()) {
-        RetireTextureOrFatal(impl, impl.sceneColor, "forward_scene_color_destroy");
-        impl.sceneColor.Reset();
-    }
-    impl.sceneColorWidth = 0;
-    impl.sceneColorHeight = 0;
-    impl.sceneColorState = rhi::ResourceState::Common;
-}
-
-void DestroySceneDepth(auto& impl) noexcept {
-    if (impl.gpuRuntime != nullptr && impl.sceneDepth.IsValid()) {
-        RetireTextureOrFatal(impl, impl.sceneDepth, "forward_scene_depth_destroy");
-        impl.sceneDepth.Reset();
-    }
-    impl.sceneDepthWidth = 0;
-    impl.sceneDepthHeight = 0;
-    impl.sceneDepthState = rhi::ResourceState::Common;
-}
-
-auto EnsureSceneColor(auto& impl) -> Result<void> {
-    if (impl.fbWidth == 0 || impl.fbHeight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneColor: swapchain extent must be non-zero");
-    }
-    if (impl.sceneColor.IsValid() && impl.sceneColorWidth == impl.fbWidth &&
-        impl.sceneColorHeight == impl.fbHeight && impl.sceneColorFormat == kSceneColorFormat) {
-        return Result<void>::Ok();
-    }
-
-    if (impl.sceneColor.IsValid()) {
-        impl.device->WaitIdle();
-        DestroySceneColor(impl);
-    }
-
-    rhi::TextureDesc desc;
-    desc.width = impl.fbWidth;
-    desc.height = impl.fbHeight;
-    desc.format = kSceneColorFormat;
-    desc.dimension = rhi::TextureDimension::Texture2D;
-    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled |
-                 rhi::TextureUsage::TransferSrc;
-    desc.debugName = "forward_scene_color";
-
-    auto textureResult = impl.gpuRuntime->CreateTexture(desc);
-    if (textureResult.IsErr()) {
-        return Result<void>::Err(textureResult.GetError(),
-                                 "SceneColor: " + std::string(textureResult.GetMessage()));
-    }
-    impl.sceneColor = textureResult.Unwrap();
-    impl.sceneColorWidth = impl.fbWidth;
-    impl.sceneColorHeight = impl.fbHeight;
-    impl.sceneColorFormat = kSceneColorFormat;
-    impl.sceneColorState = rhi::ResourceState::Common;
-    return Result<void>::Ok();
-}
-
-auto EnsureSceneDepth(auto& impl) -> Result<void> {
-    if (impl.fbWidth == 0 || impl.fbHeight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneDepth: swapchain extent must be non-zero");
-    }
-    if (impl.sceneDepth.IsValid() && impl.sceneDepthWidth == impl.fbWidth &&
-        impl.sceneDepthHeight == impl.fbHeight) {
-        return Result<void>::Ok();
-    }
-
-    if (impl.sceneDepth.IsValid()) {
-        impl.device->WaitIdle();
-        DestroySceneDepth(impl);
-    }
-
-    rhi::TextureDesc desc;
-    desc.width = impl.fbWidth;
-    desc.height = impl.fbHeight;
-    desc.format = impl.sceneDepthFormat;
-    desc.dimension = rhi::TextureDimension::Texture2D;
-    desc.usage = rhi::TextureUsage::DepthStencilAttachment;
-    desc.debugName = "forward_scene_depth";
-
-    auto textureResult = impl.gpuRuntime->CreateTexture(desc);
-    if (textureResult.IsErr()) {
-        return Result<void>::Err(textureResult.GetError(),
-                                 "SceneDepth: " + std::string(textureResult.GetMessage()));
-    }
-    impl.sceneDepth = textureResult.Unwrap();
-    impl.sceneDepthWidth = impl.fbWidth;
-    impl.sceneDepthHeight = impl.fbHeight;
-    impl.sceneDepthState = rhi::ResourceState::Common;
-    return Result<void>::Ok();
-}
-
-void DestroyViewportColor(auto& impl) noexcept {
-    if (impl.gpuRuntime != nullptr && impl.viewportColor.IsValid()) {
-        RetireTextureOrFatal(impl, impl.viewportColor, "forward_viewport_color_destroy");
-        impl.viewportColor.Reset();
-    }
-    impl.viewportColorWidth = 0;
-    impl.viewportColorHeight = 0;
-    impl.viewportColorState = rhi::ResourceState::Common;
-}
-
-auto EnsureViewportColor(auto& impl) -> Result<void> {
-    if (impl.fbWidth == 0 || impl.fbHeight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ViewportColor: swapchain extent must be non-zero");
-    }
-    if (impl.viewportColor.IsValid() && impl.viewportColorWidth == impl.fbWidth &&
-        impl.viewportColorHeight == impl.fbHeight) {
-        return Result<void>::Ok();
-    }
-    if (impl.viewportColor.IsValid()) {
-        impl.device->WaitIdle();
-        DestroyViewportColor(impl);
-    }
-    rhi::TextureDesc desc;
-    desc.width = impl.fbWidth;
-    desc.height = impl.fbHeight;
-    desc.format = kViewportColorFormat;
-    desc.dimension = rhi::TextureDimension::Texture2D;
-    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled |
-                 rhi::TextureUsage::TransferSrc;
-    desc.debugName = "forward_viewport_color";
-    auto textureResult = impl.gpuRuntime->CreateTexture(desc);
-    if (textureResult.IsErr()) {
-        return Result<void>::Err(textureResult.GetError(),
-                                 "ViewportColor: " + std::string(textureResult.GetMessage()));
-    }
-    impl.viewportColor = textureResult.Unwrap();
-    impl.viewportColorWidth = impl.fbWidth;
-    impl.viewportColorHeight = impl.fbHeight;
-    impl.viewportColorState = rhi::ResourceState::Common;
-    return Result<void>::Ok();
-}
-
-auto RecreateTonemapResources(auto& impl) -> Result<void> {
-    const rhi::Format targetFormat = impl.output == ForwardViewportOutput::ViewportTexture
-                                         ? kViewportColorFormat
-                                         : impl.fbFormat;
-    if (impl.tonemapResources.outputFormat == targetFormat &&
-        impl.tonemapResources.pipeline.IsValid()) {
-        return Result<void>::Ok();
-    }
-    if (impl.tonemapResources.pipeline.IsValid()) {
-        impl.device->WaitIdle();
-    }
-    auto destroyResult =
-        RetireTonemapResourcesAfterAlreadyCompletedWork(impl, "forward_tonemap_recreate");
-    if (destroyResult.IsErr()) {
-        return Result<void>::Err(destroyResult.GetError(),
-                                 "Tonemap resource destroy: " +
-                                     std::string(destroyResult.GetMessage()));
-    }
-
-    postprocess::TonemapPassCreateDesc desc;
-    desc.vertexShader.format = impl.tonemapVertexShaderFormat;
-    desc.vertexShader.bytecode = impl.tonemapVertexShaderBytecode;
-    desc.vertexShader.entryPoint = impl.tonemapVertexEntryPoint.c_str();
-    desc.vertexShader.debugName = "tonemap_vert";
-    desc.fragmentShader.format = impl.tonemapFragmentShaderFormat;
-    desc.fragmentShader.bytecode = impl.tonemapFragmentShaderBytecode;
-    desc.fragmentShader.entryPoint = impl.tonemapFragmentEntryPoint.c_str();
-    desc.fragmentShader.debugName = "tonemap_frag";
-    desc.outputFormat = targetFormat;
-    auto resources = postprocess::CreateTonemapPassResources(*impl.gpuRuntime, desc);
-    if (resources.IsErr()) {
-        return Result<void>::Err(resources.GetError(),
-                                 "Tonemap resources: " + std::string(resources.GetMessage()));
-    }
-    impl.tonemapResources = resources.Unwrap();
-    return Result<void>::Ok();
-}
-
-auto BindTonemapInput(auto& impl) -> Result<void> {
-    auto bindResult =
-        postprocess::BindTonemapPassInput(*impl.gpuRuntime, impl.tonemapResources, impl.sceneColor);
-    if (bindResult.IsErr()) {
-        return Result<void>::Err(bindResult.GetError(),
-                                 "Tonemap input: " + std::string(bindResult.GetMessage()));
-    }
-    return Result<void>::Ok();
-}
-
-auto EnsureFrameTargetsAndTonemap(auto& impl) -> Result<void> {
-    auto sceneColorResult = EnsureSceneColor(impl);
-    if (sceneColorResult.IsErr()) {
-        return sceneColorResult;
-    }
-    auto sceneDepthResult = EnsureSceneDepth(impl);
-    if (sceneDepthResult.IsErr()) {
-        return sceneDepthResult;
-    }
-    if (impl.output == ForwardViewportOutput::ViewportTexture) {
-        auto viewportColorResult = EnsureViewportColor(impl);
-        if (viewportColorResult.IsErr()) {
-            return viewportColorResult;
-        }
-    }
-    auto tonemapResult = RecreateTonemapResources(impl);
-    if (tonemapResult.IsErr()) {
-        return tonemapResult;
-    }
-    auto tonemapInput = BindTonemapInput(impl);
-    if (tonemapInput.IsErr()) {
-        return tonemapInput;
-    }
-    return Result<void>::Ok();
-}
-
 auto ValidateTraditionalGeometryContext(const ForwardSceneRuntimeContext& context,
                                         ForwardCameraSource cameraSource) -> Result<void> {
     if (!context.window) {
@@ -1407,7 +1109,6 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     impl->sceneWorld = context.sceneWorld;
     impl->cameraSystem = context.cameraSystem;
     impl->computeWorldTransforms = context.computeWorldTransforms;
-    impl->output = options.output;
     impl->cameraSource = options.cameraSource;
     impl->environmentPolicy = options.environmentPolicy;
 
@@ -1423,8 +1124,8 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
 
     // Forward traditional geometry backend always renders with depth, so it requires a negotiated
     // format.
-    impl->sceneDepthFormat = device.GetPreferredDepthFormat();
-    if (impl->sceneDepthFormat == rhi::Format::Undefined) {
+    const rhi::Format sceneDepthFormat = device.GetPreferredDepthFormat();
+    if (sceneDepthFormat == rhi::Format::Undefined) {
         return fail(ErrorCode::InvalidData,
                     "TraditionalGeometryBackend requires a depth attachment format, but the device "
                     "supports none of the preferred depth formats");
@@ -1515,12 +1216,25 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     }
     impl->skyboxFragShader = skyboxFragResult.Unwrap();
 
-    impl->tonemapVertexShaderBytecode = tonemapVertPackage.Unwrap().bytecode.bytes;
-    impl->tonemapVertexShaderFormat = tonemapVertPackage.Unwrap().bytecode.format;
-    impl->tonemapVertexEntryPoint = tonemapVertPackage.Unwrap().entryPoint.value;
-    impl->tonemapFragmentShaderBytecode = tonemapFragPackage.Unwrap().bytecode.bytes;
-    impl->tonemapFragmentShaderFormat = tonemapFragPackage.Unwrap().bytecode.format;
-    impl->tonemapFragmentEntryPoint = tonemapFragPackage.Unwrap().entryPoint.value;
+    auto frameTargetConfig = impl->frameTargets.Configure(ForwardFrameTargetManagerConfig{
+        .device = impl->device,
+        .gpuRuntime = impl->gpuRuntime,
+        .output = options.output,
+        .sceneColorFormat = kForwardSceneColorFormat,
+        .sceneDepthFormat = sceneDepthFormat,
+        .viewportColorFormat = kForwardViewportColorFormat,
+        .tonemapVertexShaderFormat = tonemapVertPackage.Unwrap().bytecode.format,
+        .tonemapFragmentShaderFormat = tonemapFragPackage.Unwrap().bytecode.format,
+        .tonemapVertexShaderBytecode =
+            std::span<const std::byte>{tonemapVertPackage.Unwrap().bytecode.bytes},
+        .tonemapFragmentShaderBytecode =
+            std::span<const std::byte>{tonemapFragPackage.Unwrap().bytecode.bytes},
+        .tonemapVertexEntryPoint = tonemapVertPackage.Unwrap().entryPoint.value,
+        .tonemapFragmentEntryPoint = tonemapFragPackage.Unwrap().entryPoint.value,
+    });
+    if (frameTargetConfig.IsErr()) {
+        return fail(frameTargetConfig.GetError(), std::string(frameTargetConfig.GetMessage()));
+    }
 
     {
         auto groupResult = FindLayoutGroup(sceneLayout, "Frame");
@@ -1632,26 +1346,15 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
         return fail(swapchainResult.GetError(), std::string(swapchainResult.GetMessage()));
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
-    impl->fbWidth = swapchain.GetWidth();
-    impl->fbHeight = swapchain.GetHeight();
-    impl->fbFormat = swapchain.GetFormat();
-
-    auto sceneColorResult = EnsureSceneColor(*impl);
-    if (sceneColorResult.IsErr()) {
-        return fail(sceneColorResult.GetError(), std::string(sceneColorResult.GetMessage()));
+    auto targetDesc = impl->frameTargets.UpdateRenderTargets(
+        swapchain.GetWidth(), swapchain.GetHeight(), swapchain.GetWidth(), swapchain.GetHeight(),
+        swapchain.GetFormat());
+    if (targetDesc.IsErr()) {
+        return fail(targetDesc.GetError(), std::string(targetDesc.GetMessage()));
     }
-
-    auto sceneDepthResult = EnsureSceneDepth(*impl);
-    if (sceneDepthResult.IsErr()) {
-        return fail(sceneDepthResult.GetError(), std::string(sceneDepthResult.GetMessage()));
-    }
-
-    if (impl->output == ForwardViewportOutput::ViewportTexture) {
-        auto viewportColorResult = EnsureViewportColor(*impl);
-        if (viewportColorResult.IsErr()) {
-            return fail(viewportColorResult.GetError(),
-                        std::string(viewportColorResult.GetMessage()));
-        }
+    auto targetResult = impl->frameTargets.EnsureFrameTargetsAndTonemap();
+    if (targetResult.IsErr()) {
+        return fail(targetResult.GetError(), std::string(targetResult.GetMessage()));
     }
 
     std::array<rhi::VertexAttributeDesc, 4> attrs{{
@@ -1669,11 +1372,11 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     pipelineDesc.vertexShader = impl->vertShader;
     pipelineDesc.fragmentShader = impl->fragShader;
     pipelineDesc.pipelineLayout = impl->pipelineLayout;
-    pipelineDesc.colorAttachmentFormat = kSceneColorFormat;
+    pipelineDesc.colorAttachmentFormat = impl->frameTargets.SceneColorFormat();
     pipelineDesc.topology = rhi::PrimitiveTopology::TriangleList;
     pipelineDesc.vertexBuffers = std::span<const rhi::VertexBufferLayoutDesc>(&vbLayout, 1);
     auto opaquePipelineState = MakeForwardDrawQueuePipelineState(
-        scene_renderer::RenderQueue::Opaque, impl->sceneDepthFormat);
+        scene_renderer::RenderQueue::Opaque, impl->frameTargets.SceneDepthFormat());
     if (opaquePipelineState.IsErr()) {
         return fail(opaquePipelineState.GetError(), std::string(opaquePipelineState.GetMessage()));
     }
@@ -1689,7 +1392,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
 
     rhi::GraphicsPipelineDesc transparentPipelineDesc = pipelineDesc;
     auto transparentPipelineState = MakeForwardDrawQueuePipelineState(
-        scene_renderer::RenderQueue::Transparent, impl->sceneDepthFormat);
+        scene_renderer::RenderQueue::Transparent, impl->frameTargets.SceneDepthFormat());
     if (transparentPipelineState.IsErr()) {
         return fail(transparentPipelineState.GetError(),
                     std::string(transparentPipelineState.GetMessage()));
@@ -1709,9 +1412,9 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     skyboxDesc.vertexShader = impl->skyboxVertShader;
     skyboxDesc.fragmentShader = impl->skyboxFragShader;
     skyboxDesc.pipelineLayout = impl->pipelineLayout;
-    skyboxDesc.colorAttachmentFormat = kSceneColorFormat;
+    skyboxDesc.colorAttachmentFormat = impl->frameTargets.SceneColorFormat();
     skyboxDesc.topology = rhi::PrimitiveTopology::TriangleList;
-    skyboxDesc.depthStencil.depthAttachmentFormat = impl->sceneDepthFormat;
+    skyboxDesc.depthStencil.depthAttachmentFormat = impl->frameTargets.SceneDepthFormat();
     skyboxDesc.debugName = "scene_skybox_pipeline";
 
     auto skyboxPipelineResult = device.CreateGraphicsPipeline(skyboxDesc);
@@ -1720,15 +1423,6 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
                     std::string(skyboxPipelineResult.GetMessage()));
     }
     impl->skyboxPipeline = skyboxPipelineResult.Unwrap();
-
-    auto tonemapResources = RecreateTonemapResources(*impl);
-    if (tonemapResources.IsErr()) {
-        return fail(tonemapResources.GetError(), std::string(tonemapResources.GetMessage()));
-    }
-    auto tonemapInput = BindTonemapInput(*impl);
-    if (tonemapInput.IsErr()) {
-        return fail(tonemapInput.GetError(), std::string(tonemapInput.GetMessage()));
-    }
 
     impl->residency = std::make_unique<render_residency::RenderResidencyManager>(
         device, *impl->gpuRuntime, impl->materialBindGroupLayout, impl->environmentBindGroupLayout);
@@ -1801,8 +1495,8 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     }
 
     log::Write(log::Level::Info, kLogCategory,
-               "Forward traditional geometry backend render path created (%ux%u)", impl->fbWidth,
-               impl->fbHeight);
+               "Forward traditional geometry backend render path created (%ux%u)",
+               impl->frameTargets.OffscreenWidth(), impl->frameTargets.OffscreenHeight());
 
     path->impl_ = std::move(impl);
     return Result<std::unique_ptr<TraditionalGeometryBackend>>::Ok(std::move(path));
@@ -1860,10 +1554,7 @@ void TraditionalGeometryBackend::DestroyImpl() noexcept {
         impl_->frameUBO.Reset();
     }
 
-    RetireTonemapResourcesOrFatal(*impl_, "forward_tonemap_destroy");
-    DestroySceneColor(*impl_);
-    DestroySceneDepth(*impl_);
-    DestroyViewportColor(*impl_);
+    impl_->frameTargets.DestroyResourcesOrFatal();
 
     device->DestroyGraphicsPipeline(impl_->skyboxPipeline);
     impl_->skyboxPipeline.Reset();
@@ -1913,25 +1604,27 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsOk()) {
         const auto& swapchain = swapchainResult.Unwrap().get();
-        impl_->fbWidth = swapchain.GetWidth();
-        impl_->fbHeight = swapchain.GetHeight();
-        impl_->fbFormat = swapchain.GetFormat();
+        const std::uint32_t swapchainWidth = swapchain.GetWidth();
+        const std::uint32_t swapchainHeight = swapchain.GetHeight();
+        const rhi::Format swapchainFormat = swapchain.GetFormat();
+        std::uint32_t targetWidth = swapchainWidth;
+        std::uint32_t targetHeight = swapchainHeight;
+        if (impl_->hasRequestedSize) {
+            targetWidth = impl_->requestedWidth;
+            targetHeight = impl_->requestedHeight;
+        }
+        auto targetDesc = impl_->frameTargets.UpdateRenderTargets(
+            targetWidth, targetHeight, swapchainWidth, swapchainHeight, swapchainFormat);
+        if (targetDesc.IsErr()) {
+            return targetDesc;
+        }
     } else {
         return Result<void>::Err(swapchainResult.GetError(),
                                  "Forward traditional geometry backend swapchain query failed: " +
                                      std::string(swapchainResult.GetMessage()));
     }
 
-    // Editor override: drive the offscreen targets from the viewport panel size
-    // instead of the swapchain extent. fbFormat still comes from the swapchain;
-    // only the offscreen resolution changes. The swapchain pass reads the
-    // swapchain's own extent, so it is unaffected.
-    if (impl_->hasRequestedSize) {
-        impl_->fbWidth = impl_->requestedWidth;
-        impl_->fbHeight = impl_->requestedHeight;
-    }
-
-    auto targetResult = EnsureFrameTargetsAndTonemap(*impl_);
+    auto targetResult = impl_->frameTargets.EnsureFrameTargetsAndTonemap();
     if (targetResult.IsErr()) {
         return targetResult;
     }
@@ -1940,8 +1633,9 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     if (impl_->cameraSource == ForwardCameraSource::EcsWorldCamera) {
         aspectRatio = 16.0F / 9.0F;
     }
-    if (impl_->fbWidth > 0 && impl_->fbHeight > 0) {
-        aspectRatio = static_cast<float>(impl_->fbWidth) / static_cast<float>(impl_->fbHeight);
+    if (impl_->frameTargets.OffscreenWidth() > 0 && impl_->frameTargets.OffscreenHeight() > 0) {
+        aspectRatio = static_cast<float>(impl_->frameTargets.OffscreenWidth()) /
+                      static_cast<float>(impl_->frameTargets.OffscreenHeight());
     }
     impl_->world->SetSingleton<scene::SceneViewport>(scene::SceneViewport{aspectRatio});
 
@@ -2030,48 +1724,20 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
 auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& context)
     -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
-    impl_->hasPendingTargetStates = false;
     const auto frameSerial =
         context.frameResource.has_value() ? context.frameResource->frameSerial : 0U;
     const auto frameSlot = context.frameResource.has_value() ? context.frameResource->frameSlot
                                                              : frame_graph::kInvalidFrameSlot;
-    impl_->sceneColorResource = builder.ImportTexture(
-        "SceneColor", impl_->sceneColor,
-        frame_graph::FrameGraphTextureDesc{
-            .width = impl_->sceneColorWidth,
-            .height = impl_->sceneColorHeight,
-            .format = kSceneColorFormat,
-            .initialState = impl_->sceneColorState,
-            .debugName = "SceneColor",
-            .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
-            .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
-            .outputKind = frame_graph::FrameOutputKind::Offscreen,
-            .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
-            .frameSerial = frameSerial,
-            .frameSlot = frameSlot,
-        });
-    impl_->sceneDepthResource = builder.ImportTexture(
-        "SceneDepth", impl_->sceneDepth,
-        frame_graph::FrameGraphTextureDesc{
-            .width = impl_->sceneDepthWidth,
-            .height = impl_->sceneDepthHeight,
-            .format = impl_->sceneDepthFormat,
-            .initialState = impl_->sceneDepthState,
-            .debugName = "SceneDepth",
-            .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
-            .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
-            .outputKind = frame_graph::FrameOutputKind::Offscreen,
-            .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
-            .frameSerial = frameSerial,
-            .frameSlot = frameSlot,
-        });
-    impl_->viewportColorResource = frame_graph::kInvalidResourceHandle;
+    auto importResult = impl_->frameTargets.ImportSceneTargets(builder, frameSerial, frameSlot);
+    if (importResult.IsErr()) {
+        return importResult;
+    }
     const bool hasTransparentPass = !impl_->transparentDrawCommands.empty();
 
     auto scenePassResult = builder.BeginPass(
         "scene_color", frame_graph::PassType::Graphics,
         [this, hasTransparentPass](frame_graph::ExecuteContext& ctx) -> Result<void> {
-            auto sceneColor = ctx.ResolveTexture(impl_->sceneColorResource,
+            auto sceneColor = ctx.ResolveTexture(impl_->frameTargets.SceneColorResource(),
                                                  frame_graph::FrameAccessIntent::Write);
             if (sceneColor.IsErr()) {
                 return Result<void>::Err(
@@ -2079,7 +1745,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                     "Forward traditional geometry backend SceneColor resolve failed: " +
                         std::string(sceneColor.GetMessage()));
             }
-            auto sceneDepth = ctx.ResolveTexture(impl_->sceneDepthResource,
+            auto sceneDepth = ctx.ResolveTexture(impl_->frameTargets.SceneDepthResource(),
                                                  frame_graph::FrameAccessIntent::Write);
             if (sceneDepth.IsErr()) {
                 return Result<void>::Err(
@@ -2087,19 +1753,19 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                     "Forward traditional geometry backend SceneDepth resolve failed: " +
                         std::string(sceneDepth.GetMessage()));
             }
-            const auto renderWidth = impl_->sceneColorWidth;
-            const auto renderHeight = impl_->sceneColorHeight;
+            const auto renderWidth = impl_->frameTargets.SceneColorWidth();
+            const auto renderHeight = impl_->frameTargets.SceneColorHeight();
 
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
             renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
-            renderingInfo.colorAttachment.format = kSceneColorFormat;
+            renderingInfo.colorAttachment.format = impl_->frameTargets.SceneColorFormat();
             renderingInfo.colorAttachment.clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
             if (hasTransparentPass) {
                 renderingInfo.colorAttachment.finalState = rhi::ResourceState::ColorAttachment;
             } else {
                 auto sceneColorFinalState =
-                    ctx.ResolveAttachmentFinalState(impl_->sceneColorResource);
+                    ctx.ResolveAttachmentFinalState(impl_->frameTargets.SceneColorResource());
                 if (sceneColorFinalState.IsErr()) {
                     return Result<void>::Err(sceneColorFinalState.GetError(),
                                              "Forward traditional geometry backend SceneColor "
@@ -2113,7 +1779,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             renderingInfo.hasDepth = true;
             renderingInfo.depthAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
             renderingInfo.depthAttachment.target.texture = sceneDepth.Unwrap();
-            renderingInfo.depthAttachment.format = impl_->sceneDepthFormat;
+            renderingInfo.depthAttachment.format = impl_->frameTargets.SceneDepthFormat();
             renderingInfo.depthAttachment.clearDepth = 1.0F;
             renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
@@ -2191,13 +1857,13 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
     if (scenePassResult.IsErr()) {
         return scenePassResult;
     }
-    auto sceneColorAttachment = builder.SetColorAttachment(impl_->sceneColorResource,
+    auto sceneColorAttachment = builder.SetColorAttachment(impl_->frameTargets.SceneColorResource(),
                                                            rhi::LoadOp::Clear, rhi::StoreOp::Store);
     if (sceneColorAttachment.IsErr()) {
         return sceneColorAttachment;
     }
     auto sceneDepthAttachment = builder.SetDepthAttachment(
-        impl_->sceneDepthResource, rhi::LoadOp::Clear, rhi::StoreOp::DontCare);
+        impl_->frameTargets.SceneDepthResource(), rhi::LoadOp::Clear, rhi::StoreOp::DontCare);
     if (sceneDepthAttachment.IsErr()) {
         return sceneDepthAttachment;
     }
@@ -2206,7 +1872,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         auto transparentPassResult = builder.BeginPass(
             "scene_transparent", frame_graph::PassType::Graphics,
             [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
-                auto sceneColor = ctx.ResolveTexture(impl_->sceneColorResource,
+                auto sceneColor = ctx.ResolveTexture(impl_->frameTargets.SceneColorResource(),
                                                      frame_graph::FrameAccessIntent::Write);
                 if (sceneColor.IsErr()) {
                     return Result<void>::Err(
@@ -2215,7 +1881,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                         "failed: " +
                             std::string(sceneColor.GetMessage()));
                 }
-                auto sceneDepth = ctx.ResolveTexture(impl_->sceneDepthResource,
+                auto sceneDepth = ctx.ResolveTexture(impl_->frameTargets.SceneDepthResource(),
                                                      frame_graph::FrameAccessIntent::Read);
                 if (sceneDepth.IsErr()) {
                     return Result<void>::Err(
@@ -2225,18 +1891,18 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                             std::string(sceneDepth.GetMessage()));
                 }
 
-                const auto renderWidth = impl_->sceneColorWidth;
-                const auto renderHeight = impl_->sceneColorHeight;
+                const auto renderWidth = impl_->frameTargets.SceneColorWidth();
+                const auto renderHeight = impl_->frameTargets.SceneColorHeight();
 
                 rhi::RenderingInfo renderingInfo;
                 renderingInfo.colorAttachment.target.kind =
                     rhi::RenderingAttachmentTargetKind::Texture;
                 renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
-                renderingInfo.colorAttachment.format = kSceneColorFormat;
+                renderingInfo.colorAttachment.format = impl_->frameTargets.SceneColorFormat();
                 renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Load;
                 renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
                 auto sceneColorFinalState =
-                    ctx.ResolveAttachmentFinalState(impl_->sceneColorResource);
+                    ctx.ResolveAttachmentFinalState(impl_->frameTargets.SceneColorResource());
                 if (sceneColorFinalState.IsErr()) {
                     return Result<void>::Err(sceneColorFinalState.GetError(),
                                              "Forward traditional geometry backend transparent "
@@ -2250,7 +1916,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                 renderingInfo.depthAttachment.target.kind =
                     rhi::RenderingAttachmentTargetKind::Texture;
                 renderingInfo.depthAttachment.target.texture = sceneDepth.Unwrap();
-                renderingInfo.depthAttachment.format = impl_->sceneDepthFormat;
+                renderingInfo.depthAttachment.format = impl_->frameTargets.SceneDepthFormat();
                 renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Load;
                 renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
                 renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthRead;
@@ -2311,104 +1977,37 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             return transparentPassResult;
         }
         auto transparentColorAttachment = builder.SetColorAttachment(
-            impl_->sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store);
+            impl_->frameTargets.SceneColorResource(), rhi::LoadOp::Load, rhi::StoreOp::Store);
         if (transparentColorAttachment.IsErr()) {
             return transparentColorAttachment;
         }
         auto transparentDepthAttachment = builder.SetDepthReadAttachment(
-            impl_->sceneDepthResource, rhi::LoadOp::Load, rhi::StoreOp::DontCare);
+            impl_->frameTargets.SceneDepthResource(), rhi::LoadOp::Load, rhi::StoreOp::DontCare);
         if (transparentDepthAttachment.IsErr()) {
             return transparentDepthAttachment;
         }
     }
 
-    postprocess::TonemapPassDesc tonemapDesc;
-    tonemapDesc.hdrInput = postprocess::PostProcessImage{
-        .texture = impl_->sceneColor,
-        .resource = impl_->sceneColorResource,
-        .width = impl_->sceneColorWidth,
-        .height = impl_->sceneColorHeight,
-        .format = kSceneColorFormat,
-    };
-    if (impl_->output == ForwardViewportOutput::ViewportTexture) {
-        impl_->viewportColorResource = builder.ImportTexture(
-            "ViewportColor", impl_->viewportColor,
-            frame_graph::FrameGraphTextureDesc{
-                .width = impl_->viewportColorWidth,
-                .height = impl_->viewportColorHeight,
-                .format = kViewportColorFormat,
-                .initialState = impl_->viewportColorState,
-                .debugName = "ViewportColor",
-                .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
-                .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
-                .outputKind = frame_graph::FrameOutputKind::Viewport,
-                .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
-                .frameSerial = frameSerial,
-                .frameSlot = frameSlot,
-            });
-        tonemapDesc.ldrOutput = postprocess::PostProcessImage{
-            .texture = impl_->viewportColor,
-            .resource = impl_->viewportColorResource,
-            .width = impl_->viewportColorWidth,
-            .height = impl_->viewportColorHeight,
-            .format = kViewportColorFormat,
-        };
-    } else {
-        tonemapDesc.ldrOutput = postprocess::PostProcessImage{
-            .resource = builder.ImportBackbuffer(
-                "swapchain",
-                frame_graph::FrameGraphTextureDesc{
-                    .width = impl_->fbWidth,
-                    .height = impl_->fbHeight,
-                    .format = impl_->fbFormat,
-                    .initialState = rhi::ResourceState::Present,
-                    .debugName = "swapchain",
-                    .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
-                    .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
-                    .outputKind = frame_graph::FrameOutputKind::Swapchain,
-                    .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
-                    .frameSerial = frameSerial,
-                    .frameSlot = frameSlot,
-                }),
-            .width = impl_->fbWidth,
-            .height = impl_->fbHeight,
-            .format = impl_->fbFormat,
-        };
-    }
-    tonemapDesc.exposure = 1.0F;
-    auto tonemapResult =
-        postprocess::AddTonemapPass(context.frameGraph, impl_->tonemapResources, tonemapDesc);
+    auto tonemapResult = impl_->frameTargets.AddTonemapPass(context.frameGraph, frameSerial,
+                                                            frameSlot, hasTransparentPass);
     if (tonemapResult.IsErr()) {
         return Result<void>::Err(tonemapResult.GetError(), std::string(tonemapResult.GetMessage()));
     }
-    impl_->pendingSceneColorState = rhi::ResourceState::ShaderRead;
-    impl_->pendingSceneDepthState =
-        hasTransparentPass ? rhi::ResourceState::DepthRead : rhi::ResourceState::DepthWrite;
-    impl_->pendingViewportColorState = rhi::ResourceState::ShaderRead;
-    impl_->pendingFrameHasViewportColor = impl_->output == ForwardViewportOutput::ViewportTexture;
-    impl_->hasPendingTargetStates = true;
     return Result<void>::Ok();
 }
 
 void TraditionalGeometryBackend::EndFrame(bool submitted) noexcept {
-    if (!impl_ || !impl_->hasPendingTargetStates) {
+    if (!impl_) {
         return;
     }
-    if (submitted) {
-        impl_->sceneColorState = impl_->pendingSceneColorState;
-        impl_->sceneDepthState = impl_->pendingSceneDepthState;
-        if (impl_->pendingFrameHasViewportColor) {
-            impl_->viewportColorState = impl_->pendingViewportColorState;
-        }
-    }
-    impl_->hasPendingTargetStates = false;
-    impl_->pendingFrameHasViewportColor = false;
+    impl_->frameTargets.EndFrame(submitted);
 }
 
 void TraditionalGeometryBackend::OnFramebufferResized(ForwardSceneRuntimeContext&,
                                                       std::uint32_t width, std::uint32_t height) {
-    impl_->fbWidth = width;
-    impl_->fbHeight = height;
+    const std::uint32_t offscreenWidth = impl_->hasRequestedSize ? impl_->requestedWidth : width;
+    const std::uint32_t offscreenHeight = impl_->hasRequestedSize ? impl_->requestedHeight : height;
+    impl_->frameTargets.SetExtentsForResize(offscreenWidth, offscreenHeight, width, height);
 }
 
 void TraditionalGeometryBackend::Shutdown(ForwardSceneRuntimeContext&) {
@@ -2416,24 +2015,25 @@ void TraditionalGeometryBackend::Shutdown(ForwardSceneRuntimeContext&) {
 }
 
 auto TraditionalGeometryBackend::GetViewportColor() const noexcept -> rhi::TextureHandle {
-    return impl_ ? impl_->viewportColor : rhi::TextureHandle{};
+    return impl_ ? impl_->frameTargets.ViewportColor() : rhi::TextureHandle{};
 }
 
 auto TraditionalGeometryBackend::GetViewportColorWidth() const noexcept -> std::uint32_t {
-    return impl_ ? impl_->viewportColorWidth : 0;
+    return impl_ ? impl_->frameTargets.ViewportColorWidth() : 0;
 }
 
 auto TraditionalGeometryBackend::GetViewportColorHeight() const noexcept -> std::uint32_t {
-    return impl_ ? impl_->viewportColorHeight : 0;
+    return impl_ ? impl_->frameTargets.ViewportColorHeight() : 0;
 }
 
 auto TraditionalGeometryBackend::GetViewportColorFormat() const noexcept -> rhi::Format {
-    return kViewportColorFormat;
+    return impl_ ? impl_->frameTargets.ViewportColorFormat() : kForwardViewportColorFormat;
 }
 
 auto TraditionalGeometryBackend::GetViewportColorFrameGraphResource() const noexcept
     -> frame_graph::ResourceHandle {
-    return impl_ ? impl_->viewportColorResource : frame_graph::kInvalidResourceHandle;
+    return impl_ ? impl_->frameTargets.ViewportColorResource()
+                 : frame_graph::kInvalidResourceHandle;
 }
 
 auto TraditionalGeometryBackend::GetFrameDiagnostics() const noexcept
@@ -2452,12 +2052,17 @@ auto TraditionalGeometryBackend::SetViewportRenderSize(std::uint32_t width, std:
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SetViewportRenderSize: width and height must be non-zero");
     }
+    auto targetDesc = impl_->frameTargets.UpdateRenderTargets(
+        width, height, impl_->frameTargets.SwapchainWidth(), impl_->frameTargets.SwapchainHeight(),
+        impl_->frameTargets.SwapchainFormat());
+    if (targetDesc.IsErr()) {
+        return Result<void>::Err(targetDesc.GetError(),
+                                 "SetViewportRenderSize: " + std::string(targetDesc.GetMessage()));
+    }
     impl_->hasRequestedSize = true;
     impl_->requestedWidth = width;
     impl_->requestedHeight = height;
-    impl_->fbWidth = width;
-    impl_->fbHeight = height;
-    auto targetResult = EnsureFrameTargetsAndTonemap(*impl_);
+    auto targetResult = impl_->frameTargets.EnsureFrameTargetsAndTonemap();
     if (targetResult.IsErr()) {
         return Result<void>::Err(targetResult.GetError(),
                                  "SetViewportRenderSize: " +
