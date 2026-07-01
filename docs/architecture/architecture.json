@@ -821,6 +821,7 @@
         "rendering-rhi",
         "render-core",
         "render-runtime",
+        "render-transient-runtime",
         "scene-renderer",
         "render-assets",
         "post-processing",
@@ -864,6 +865,31 @@
         "gpu-memory",
         "descriptor-bindless"
       ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "render-transient-runtime",
+      "layer": 6,
+      "title": "Render Transient Runtime",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_render_transient_runtime"
+      ],
+      "doc": "01-core/03m-render-transient-runtime.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "render-core",
+        "gpu-runtime"
+      ],
+      "depends_on_planned": [],
       "peer_of": [],
       "standards": {
         "layer-discipline": "implements",
@@ -2243,6 +2269,11 @@
     },
     {
       "from": "render-pipeline-forward",
+      "to": "render-transient-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
       "to": "scene-renderer",
       "kind": "depends_on"
     },
@@ -2330,6 +2361,26 @@
       "from": "render-runtime",
       "to": "descriptor-bindless",
       "kind": "depends_on_planned"
+    },
+    {
+      "from": "render-transient-runtime",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-transient-runtime",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-transient-runtime",
+      "to": "render-core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-transient-runtime",
+      "to": "gpu-runtime",
+      "kind": "depends_on"
     },
     {
       "from": "save",
@@ -3087,6 +3138,7 @@
       "physics",
       "render-pipeline-forward",
       "render-runtime",
+      "render-transient-runtime",
       "save"
     ],
     "7": [

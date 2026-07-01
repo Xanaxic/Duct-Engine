@@ -53,6 +53,7 @@ flowchart TB
     m_physics["Physics"]
     m_render_pipeline_forward["Forward Render Pipeline"]
     m_render_runtime["Render Runtime"]
+    m_render_transient_runtime["Render Transient Runtime"]
     m_save["Save System"]
   end
   subgraph L7[L7]
@@ -211,6 +212,7 @@ flowchart TB
   m_render_pipeline_forward --> m_rendering_rhi
   m_render_pipeline_forward --> m_render_core
   m_render_pipeline_forward --> m_render_runtime
+  m_render_pipeline_forward --> m_render_transient_runtime
   m_render_pipeline_forward --> m_scene_renderer
   m_render_pipeline_forward --> m_render_assets
   m_render_pipeline_forward --> m_post_processing
@@ -229,6 +231,10 @@ flowchart TB
   m_render_runtime --> m_scene
   m_render_runtime -. planned .-> m_gpu_memory
   m_render_runtime -. planned .-> m_descriptor_bindless
+  m_render_transient_runtime --> m_core
+  m_render_transient_runtime --> m_rendering_rhi
+  m_render_transient_runtime --> m_render_core
+  m_render_transient_runtime --> m_gpu_runtime
   m_save --> m_ecs
   m_save --> m_serialization
   m_save --> m_resource
@@ -446,6 +452,8 @@ flowchart TB
   click m_render_pipeline_forward "01-core/03k-render-pipeline-forward.md" "Forward Render Pipeline"
   class m_render_runtime v0
   click m_render_runtime "01-core/03j-render-runtime.md" "Render Runtime"
+  class m_render_transient_runtime v0
+  click m_render_transient_runtime "01-core/03m-render-transient-runtime.md" "Render Transient Runtime"
   class m_save planned
   click m_save "02-systems/25-save-system.md" "Save System"
   class m_ai_navigation planned
@@ -552,8 +560,9 @@ flowchart TB
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
-| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward, duct_render_pipeline_forward_runtime_provider | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, render-runtime, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-runtime, ecs, job-system, resource |
+| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward, duct_render_pipeline_forward_runtime_provider | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, render-runtime, render-transient-runtime, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-runtime, ecs, job-system, resource |
 | render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, scene |
+| render-transient-runtime | L6 | Render Transient Runtime | v0 | duct_render_transient_runtime | [01-core/03m-render-transient-runtime.md](01-core/03m-render-transient-runtime.md) | core, rendering-rhi, render-core, gpu-runtime |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
 | audio | L7 | Audio | planned |  | [02-systems/09-audio.md](02-systems/09-audio.md) | ecs, resource, scene |

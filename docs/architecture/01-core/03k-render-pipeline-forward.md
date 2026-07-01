@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/pipelines/forward/
 group: renderer
 cmake_targets: [duct_render_pipeline_forward, duct_render_pipeline_forward_runtime_provider]
-depends_on: [core, platform, rendering-rhi, render-core, render-runtime, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-runtime, ecs, job-system, resource]
+depends_on: [core, platform, rendering-rhi, render-core, render-runtime, render-transient-runtime, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-runtime, ecs, job-system, resource]
 depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
@@ -27,6 +27,11 @@ the RF-01 `IRenderPipeline` / `RenderPipelineInstance` frame contract and consum
 `duct_render_runtime`; it depends on both targets, but `duct_render_runtime` does not depend back on
 Forward.
 
+RF-11.2 transient physicalization ownership also lives here: `ForwardRenderPipelineInstance` owns the
+`TransientResourcePool`, binds it to the real `RenderFrameLifecycle`, and exposes only neutral
+physicalization controls through render runtime. Application/editor code never owns or directly
+mutates the transient pool.
+
 The module still contains a `TraditionalGeometryBackend` bridge for the existing fixed vertex
 format and indexed draw path used by the current Vulkan and D3D12 product paths. Shader bytecode and pipeline layout now come through the RF-08
 ShaderLibrary / ShaderPackage / reflection-owned layout contract. The bridge is internal to the
@@ -46,6 +51,8 @@ missing/corrupt texture references are hard errors rather than cache-owned fallb
 - `render-core`：pipeline id, instance lifecycle contexts, frame context and render frame snapshot.
 - `render-runtime`：provider adapter implements `RenderRuntimePipelineProvider` and adapts Forward
   controls/diagnostics into runtime-neutral controls/diagnostics.
+- `render-transient-runtime`：transactional FrameGraph physicalization, transient pool reuse and GPU
+  Runtime transient ledger binding.
 - `scene-renderer`：`RenderItemBatch` / `VisibilitySet` extraction. The migration draw-command
   accessor remains for legacy tests/metrics, not as this pipeline's input.
 - `post-processing`：tonemap pass creation and execution; tonemap descriptor/sampler lifecycle is
@@ -66,7 +73,7 @@ missing/corrupt texture references are hard errors rather than cache-owned fallb
 | 文件 | 职责 |
 |---|---|
 | `forward_render_pipeline.h` | Public forward pipeline id and `IRenderPipeline` implementation. It does not expose shader paths, descriptor layouts, fixed vertex strides or backend descriptor-set assumptions. |
-| `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `ForwardRenderPipelineInstance` and validation of backend support/resources. |
+| `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `ForwardRenderPipelineInstance`, transient pool ownership and validation of backend support/resources. |
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. |
 | `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Forward PBR / sky / tonemap execution path on Vulkan and D3D12; shader package lookup selects SPIR-V or DXIL by RHI backend, reflection-owned layout remains backend-neutral, opaque/alpha-test/transparent queues map to explicit pipeline state, and tonemap resource creation consumes explicit bytecode format instead of public `*Spirv` fields. Persistent SceneColor/SceneDepth/ViewportColor targets track their last submitted RHI state and feed that concrete state back into FrameGraph imports each frame. Runtime-owned descriptors/samplers and tonemap resource retirement are handled here until later RF batches split the backend further. |
 | `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRenderRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `ForwardRuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
@@ -84,6 +91,10 @@ RenderRuntimeInstance
        -> TraditionalGeometryBackend internal draw conversion
   -> ForwardRenderPipelineInstance::BuildGraph()
        -> scene opaque+alpha-test / optional scene_transparent / sky / tonemap / final output slots
+  -> ForwardRenderPipelineInstance::PhysicalizeFrameGraph()
+       -> BuildPhysicalizationPlan / TransientResourcePool / GpuRuntime ledger sink
+  -> ForwardRenderPipelineInstance::SubmitPhysicalizedFrame()
+       or ForwardRenderPipelineInstance::AbortPhysicalizedFrame()
   -> ForwardRenderPipelineInstance::EndFrame()
 ```
 
@@ -114,5 +125,6 @@ instance to Ready for the next frame.
 | Declare material model support explicitly | RF-06 prevents shader path strings or GPU cache defaults from becoming the material model support contract; the pipeline supports current StandardPBR only until later RF batches add more models. |
 | Keep Forward transparency as an explicit pass | Alpha-mask draws share the depth-writing scene pass; alpha-blend draws are sorted far-to-near and executed in a separate color-load pass with read-only depth. Depth read/write state is declared in frame graph rather than hidden in backend fallback behavior. |
 | Track persistent target state at the Forward owner | FrameGraph owns pass-local state transitions, but persistent targets live across frames under the Forward backend. The Forward owner records the final submitted states for SceneColor, SceneDepth and ViewportColor and provides them as imported initial states on the next graph build; failed or aborted frames do not commit pending states. |
+| Own transient physicalization below the pipeline boundary | FrameGraph owns the virtual plan and RHI owns native allocation, but pool reuse and GPU Runtime ledger binding must live with the concrete pipeline lifecycle. This keeps application adapters thin and prevents a product frame driver from becoming a renderer memory owner. |
 | Keep tonemap descriptors runtime-owned | RF-10 requires the forward path, render residency and postprocess tonemap to share the same GPU lifecycle owner; postprocess pass code may describe rendering work but must not allocate/free bind groups or samplers directly from RHI. |
 | No material or environment silent fallback | Null material is a hard resource error. Missing environment is a hard product error unless the caller explicitly selects `AllowNoEnvironment`, in which case inert set=2 descriptors preserve shader ABI and `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount` records the policy use. |

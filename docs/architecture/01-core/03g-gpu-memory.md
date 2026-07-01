@@ -46,7 +46,7 @@ standards:
 | RHI leak diagnostics | `RHIDevice::CaptureResourceLeakReport()` 分开报告 committed buffer/texture resource ledger 与 backing block ledger；记录 owner、handle kind、debug name、bytes、handle generation 和 late-destroy 标志。GPU Runtime 的 pool/descriptor/ticket/transient ledger 与 RHI committed/backing ledger 是两个独立报告，不能互相 mirror。 |
 | Backend allocator diagnostics | `VulkanGpuAllocator` 记录 live allocation count、live bytes、按 domain 聚合的 live bytes、budget class、VMA heap budget/usage 采样、非首选 heap placement diagnostic 和 pressure escalation；当 `VK_EXT_memory_budget` 可用时通过 VMA 采样 heap budget/usage，缺失时返回显式 unsupported diagnostic，不伪造 zero budget。`D3D12GpuAllocator` 记录 D3D12MA metadata/budget capability、live allocation ledger 与 residency-risk placement diagnostics，并由 public D3D12 resource/backing/placed path 消费。 |
 | Owner/reset contract | `VulkanGpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
-| Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
+| Transient/aliasing | RF-11.2 已把 FrameGraph transient texture/buffer physicalization 接到 RHI placed-resource seam：`BuildPhysicalizationPlan` 查询真实 requirements，`duct_render_transient_runtime` 通过 concrete pipeline-owned `TransientResourcePool` 创建/复用 backing block 与 placed resources，并用 GPU Runtime ledger 绑定 submit/abort/retirement。AS/scratch native backing、packed transient budget/suballocation、async queue ownership 和 product debug UI 仍未完成。 |
 | Upload staging | `duct_gpu_runtime` 已拥有 RF-10.6 固定容量 logical staging ring 合同：alignment、in-flight bytes、retire records、ring-full retry diagnostics、direct-write last-use retired gate、non-coherent flush/invalidate range 计算、padded rowPitch copy execution 和 resident ticket consume contract。当前物理上传仍是每次 upload 创建 RHI staging buffer、写入、同步 submit+wait 后释放；persistent mapped physical staging chunks / suballocation / flush-range reuse 仍未实现。 |
 
 ---
@@ -120,13 +120,17 @@ GPU resource CPU-side destroy 不得立即释放仍可能被 GPU 使用的 memor
 
 ### 5. Frame Graph Aliasing 前置条件
 
-Frame Graph aliasing 只有在以下能力存在后才能启用：
+RF-11.2 texture/buffer physical aliasing 已满足并启用以下基础条件：
 
 - transient resource lifetime analysis。
 - resource hazard/barrier model。
 - allocator 支持 alignment、heap compatibility、aliasing metadata。
 - pass 编译结果能证明 aliased resources 生命周期不重叠。
 - alias transition 产生明确 barrier，并由 sync contract 验证。
+
+后续 packed transient allocator、budget 收缩、AS/scratch physicalization、queue ownership transfer
+和多队列 timeline 精度仍必须继续沿用这些前置条件，不能用 size-only pool key、magic heap
+选择或默认资源替代。
 
 ---
 

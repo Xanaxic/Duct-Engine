@@ -147,12 +147,14 @@ through `AppSceneRenderPathAdapter`, which constructs and validates a `RenderSet
 `product_render_runtime::RenderOneFrame()` is the RF-02 migration product RHI frame facade: it calls
 the lifecycle-aware adapter's `BeginRenderFrame()` first, runs render-path `Tick()` / runtime
 extraction before an RHI frame is active, then calls `RHIDevice::BeginFrame()`, binds the real
-`FrameResourceContext`, acquires outputs, builds/compiles/executes the FrameGraph, submits/presents,
-and retires the lifecycle frame. This keeps render extraction and synchronous residency upload out
-of the active RHI command-recording interval while keeping frame-slot descriptor ownership bound to
-the real RHI frame. Tick, graph build/compile/execute failures abort the render-core lifecycle
-before any live RHI frame is left active; token/frame-resource state must not survive a failed
-frame.
+`FrameResourceContext`, acquires outputs, builds/compiles the FrameGraph, asks the selected
+render-runtime pipeline to physicalize transient resources, executes the graph with that explicit
+physicalization, submits/presents, binds submitted transient records to the returned GPU progress
+token, and retires the lifecycle frame. This keeps render extraction and synchronous residency upload
+out of the active RHI command-recording interval while keeping frame-slot descriptor and transient
+resource ownership bound to the real RHI frame. Tick, graph build/compile/physicalize/execute
+failures abort the render-core lifecycle before any live RHI frame is left active; token/frame-resource
+state must not survive a failed frame.
 This facade still lives in `duct_application` during RF-02 so the existing app loop can drive one
 single-threaded frame; RF-05 must move this composition into the renderer/runtime layer with the
 final `RenderPipelineInstance` owner instead of treating the application helper as the permanent
@@ -168,6 +170,14 @@ adapter may bind real RHI frame resources after `BeginFrame()`, but it must not 
 abstraction or expose long-lived owner state to pass callbacks.
 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
+
+RF-11.2 transient physicalization uses `IRenderFramePhysicalizationPath` as a neutral adapter seam.
+`AppSceneRenderPathAdapter` only delegates to `RenderRuntimeInstance`; it does not own
+`TransientResourcePool` or GPU Runtime transient ledger state. Successful submit uses the real
+submitted GPU progress token. Pre-submit aborts use an already-completed token after RHI frame abort;
+submit failures either bind the submitted token when progress is available or return an explicit
+error. Never-submitted lifecycle aborts are marked retired through `RenderFrameLifecycle`, while
+submitted frames become reusable only after the lifecycle observes GPU completion.
 
 `render_runtime::RenderRuntimeInstance::Create` is the RF-05 product scene rendering entry. Runtime
 `"scene"` no longer creates or owns renderer technique details directly; `AppSceneRenderPathAdapter`
