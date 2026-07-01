@@ -113,10 +113,19 @@ Non-goals:
   `GpuAllocationUsage::TransientAliasable`, `GpuAllocationStrategy::BackingBlockPlaced`,
   `GpuAllocationDesc::backingBlock`, `backingOffset`, budget snapshots, pressure diagnostics, and
   transient suballocation leak reports.
-- `tests/unit/rendering/test_frame_graph.cpp` currently has
-  `TransientAliasPlanIsConservativeUntilGpuAllocatorOwnsReuse`,
-  `ExecuteRejectsLiveTransientTextureBarrierWithoutPhysicalResource`, and equivalent transient
-  buffer/AS physical-handle failure coverage. These are current debt locks, not final acceptance.
+- `tests/unit/rendering/test_frame_graph.cpp` currently has these debt-lock tests, exact names:
+  `TransientAliasPlanIsConservativeUntilGpuAllocatorOwnsReuse` (asserts
+  `physicalAliasingEnabled==false` and one non-aliasing allocation per transient),
+  `ExecuteRejectsLiveTransientTextureBarrierWithoutPhysicalResource` (Execute fails, message contains
+  "physical texture"), `TransientBufferBarrierFailsExplicitlyWhenPhysicalBackingIsAbsent` (message
+  contains "physical buffer handle"), and
+  `AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingIsAbsent` (message contains
+  "physical acceleration-structure handle"). These are current debt locks, not final acceptance, and
+  RF-11.2 must convert them into positive coverage or explicit disabled-policy assertions.
+- The failure origin is `frame_graph.cpp::ResolveBarrierDesc()` (~110-175) and
+  `ExecuteContext::ResolveTexture/ResolveBuffer` (~231-305), which return
+  `ErrorCode::InvalidData` when `record->texture/buffer` is not `IsValid()`. Physicalization must
+  populate those handles so these paths stop failing.
 - Existing nearby targets are registered in CMake:
   `duct_test_frame_graph`, `duct_test_rhi_backing`, `duct_test_gpu_runtime`, and
   `duct_test_d3d12_frame_graph_barriers`.
@@ -172,24 +181,30 @@ reallocating.
 Real product path:
 
 ```text
-Application / Editor frame owner
-  -> RenderFrameLifecycle / RenderRuntimeInstance
-       -> owns the persistent TransientResourcePool (survives across frames, keyed by alias slot)
-  -> ForwardRenderPipelineInstance::BuildFrameGraph
-  -> FrameGraph compile (pure CPU, no device)
-       -> lifetime (post-cull), culling, barriers, alias compatibility, transient allocation plan
-  -> FrameGraph physicalize (explicit, takes device + pool + ledger sink)
-       -> pool lookup: reuse cached backing block + placed resource if plan slot matches
-       -> on miss/resize/topology change: RHI MergePlacedRequirements -> AllocateBackingBlock
-          -> CreatePlacedBuffer / CreatePlacedTexture
-       -> transient ledger sink bridged by product owner to GpuRuntime tracking
-  -> FrameGraph execute
+Application / Editor frame owner (product_render_frame_driver.cpp::RenderOneFrame)
+  -> works ONLY through abstractions: impl.renderPath_ (RenderPath) and lifecyclePath (RenderFrameLifecycle).
+     It must NOT see or dynamic_cast to ForwardRenderPipelineInstance.
+  -> RenderFrameLifecycle: owns frame-in-flight slot ring + MarkGpuFenceRetired(slot) timing only
+  -> renderPath_->BuildFrameGraph(frameContext)            // Forward pipeline populates the stack FrameGraph
+  -> FrameGraph::Compile()                                 // pure CPU, no device
+       -> culling, lifetime (post-cull), logical barriers, transient logical descriptors
+  -> renderPath_->PhysicalizeFrameGraph(graph, device, frameResourceContext)   // NEUTRAL hook on the interface
+       -> the RenderPath impl (Forward) owns the TransientResourcePool and drives:
+          -> FrameGraph::BuildPhysicalizationPlan(device, budget)   // device read-only: GetPlaced*Requirements + MergePlacedRequirements
+          -> FrameGraph::Physicalize(plan, pool, device, ledgerSink)
+               -> pool lookup: reuse cached backing + placed resource if slot key matches and slot retired
+               -> on miss/resize/topology change: MergePlacedRequirements -> AllocateBackingBlock
+                  -> CreatePlacedBuffer / CreatePlacedTexture
+               -> ledger sink bridged by the Forward layer to GpuRuntime tracking
+  -> FrameGraph::Execute(device, cmdList, physicalization)  // physicalization passed explicitly
        -> RHI TransitionResources for placed transient/imported/history resources
-       -> RHI aliasing barrier emitted before first use of a reused backing range
+       -> RHI aliasing barrier (ResourceBarrierKind::Aliasing) emitted before first use of a reused range
        -> pass ExecuteContext resolves declared transient handles
-  -> SubmitAndPresent / AbortFrame
-  -> transient records return to the pool tagged with submitted GPU progress (not freed)
-  -> pool releases underlying backing only on resize/shutdown/eviction, proven by GPU progress
+  -> lifecyclePath->SubmitRenderFrame / rhiDevice_->SubmitAndPresent / AbortFrame
+  -> renderPath_->SubmitPhysicalizedFrame(frameResourceContext, retirementToken)  // or AbortPhysicalizedFrame
+       -> transients return to their pool slot (not freed)
+  -> lifecyclePath->RetireRenderFrame -> MarkGpuFenceRetired(slot): pool marks that slot reusable
+  -> pool releases underlying backing only on resize/shutdown/eviction, proven by that slot's GPU progress
   -> GpuRuntime and RHI leak/budget diagnostics
 ```
 
@@ -200,9 +215,22 @@ Hard owner boundaries:
 - FrameGraph defines the transient plan and a narrow physicalization/ledger-sink context in
   backend-neutral terms. The product owner that already has both services, such as RenderRuntime or
   the Forward runtime adapter, bridges that context to `GpuRuntime` tracking.
-- The persistent transient pool is owned by the product/runtime layer (the frame lifecycle owner),
-  NOT by FrameGraph. FrameGraph is rebuilt per frame and must stay poolless; it receives the pool as
-  a physicalization input. The pool holds RHI backing/placed handles and their reuse keys only.
+- The persistent transient pool is IMPLEMENTED in a small reusable module
+  `engine/rendering/render_transient_runtime/` (`duct_render_transient_runtime`, links
+  `duct_frame_graph duct_rhi duct_gpu_runtime`) so Deferred/shadow/postprocess/capture pipelines can
+  reuse it later. `ForwardRenderPipelineInstance` HOLDS an instance of it (does not inline pool code
+  into `traditional_geometry_backend.cpp`). It is NOT owned by FrameGraph and NOT by
+  `RenderFrameLifecycle` — see "Resolved Ownership Decision". FrameGraph stays poolless and receives
+  the pool as a `Physicalize` input; `RenderFrameLifecycle` supplies only the slot ring and retirement
+  timing.
+- The Application-layer frame driver must reach physicalization through a NEUTRAL interface on the
+  existing render-path/lifecycle abstraction, never by casting to `ForwardRenderPipelineInstance`.
+  Define, on the render-path (or a physicalization-provider interface it implements):
+  `PhysicalizeFrameGraph(FrameGraph&, rhi::RHIDevice&, const RenderFrameResourceContext&) -> Result<void>`,
+  `SubmitPhysicalizedFrame(const RenderFrameResourceContext&, rhi::GpuRetirementToken) -> Result<void>`,
+  and `AbortPhysicalizedFrame(const RenderFrameResourceContext&) noexcept -> void`. The Forward path
+  implements these and owns the pool behind them. `RenderOneFrame()` only detects and calls the hook,
+  preserving the RF-00 render-runtime/pipeline abstraction.
 - Backend `memoryCompatibilityMask` semantics stay inside RHI. FrameGraph builds alias groups only
   from backend-neutral desc fields (kind, format, dimensions, usage, samples, domain, initialization
   policy) and asks RHI `MergePlacedRequirements` whether a group may share a backing block. FrameGraph
@@ -261,42 +289,234 @@ Hard invariants:
 - Device-lost after submission poisons transient retirement state and the affected pool slots; no
   backing block may be reused unless retirement can be proven.
 
+## Verified Interface Contract (as of this spec)
+
+These are the real current signatures the implementation binds against, verified from code. Bind to
+these exactly; do not invent parallel APIs. Line numbers drift, so re-grep the symbol, not the line.
+
+RHI device (`engine/rendering/rhi/rhi_device.h`, `RHIDevice` is a pure-virtual ABC):
+
+```cpp
+[[nodiscard]] virtual auto GetPlacedBufferRequirements(const BufferDesc&, GpuMemoryDomain) const
+    -> Result<RhiPlacedResourceRequirements> = 0;
+[[nodiscard]] virtual auto GetPlacedTextureRequirements(const TextureDesc&, GpuMemoryDomain) const
+    -> Result<RhiPlacedResourceRequirements> = 0;
+[[nodiscard]] virtual auto AllocateBackingBlock(const RhiBackingBlockDesc&)
+    -> Result<RhiBackingBlockHandle> = 0;
+virtual void ReleaseBackingBlock(RhiBackingBlockHandle) noexcept = 0;
+[[nodiscard]] virtual auto CreatePlacedBuffer(const RhiPlacedBufferDesc&) -> Result<BufferHandle> = 0;
+[[nodiscard]] virtual auto CreatePlacedTexture(const RhiPlacedTextureDesc&) -> Result<TextureHandle> = 0;
+virtual void DestroyBuffer(BufferHandle) noexcept = 0;
+virtual void DestroyTexture(TextureHandle) noexcept = 0;
+[[nodiscard]] virtual auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue = 0;
+[[nodiscard]] virtual auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue = 0;
+[[nodiscard]] virtual auto IsGpuProgressRetired(GpuProgressValue) const noexcept -> bool = 0;
+[[nodiscard]] virtual auto CaptureResourceLeakReport() const -> RhiResourceLeakReport; // default {}
+```
+
+Barriers live on the COMMAND LIST, not the device
+(`engine/rendering/rhi/rhi_command_list.h`, `rhi_rendering.h`):
+
+```cpp
+virtual auto TransitionResources(std::span<const ResourceBarrierDesc>) -> Result<void> = 0;
+enum class ResourceBarrierKind : std::uint8_t { Texture, Buffer, AccelerationStructure };
+// ResourceBarrierDesc { kind; RenderingAttachmentTarget texture; TextureSubresourceRange textureRange;
+//   BufferHandle buffer; AccelerationStructureHandle accelerationStructure; ResourceState before, after;
+//   const char* debugName; }
+```
+
+The new aliasing barrier (Batch 0) extends this set with ONE chosen design (no "or"):
+`ResourceBarrierKind::Aliasing` plus a sibling `ResourceAliasingBarrierDesc`, carried through the same
+`TransitionResources` submission path — do NOT reuse the `before`/`after` `ResourceState` fields
+(aliasing expresses a memory-reuse hazard, not a state transition) and do NOT add a separate device
+method:
+
+```cpp
+enum class ResourceBarrierKind : std::uint8_t { Texture, Buffer, AccelerationStructure, Aliasing };
+struct ResourceAliasingBarrierDesc {
+    RhiBackingBlockHandle backingBlock;
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0;
+    // "before" = the resource whose memory is being vacated (may be invalid on first pool acquisition);
+    // "after"  = the resource taking the range. Handles are the placed Texture/Buffer identities.
+    RhiAliasedResourceRef before;  // invalid-allowed
+    RhiAliasedResourceRef after;
+    const char* debugName = nullptr;
+};
+```
+
+`TransitionResources` either takes a variant batch or a parallel aliasing-barrier span; pick the
+variant/sibling-span form that fits the existing signature and state it in Batch 0 — but the
+descriptor is `ResourceAliasingBarrierDesc`, decided.
+
+GPU Runtime (`engine/rendering/gpu_runtime/gpu_runtime.h`) — the tracking/budget owner, NOT the device:
+
+```cpp
+explicit GpuRuntime(const GpuRuntimeCreateDesc&); // GpuRuntimeCreateDesc { rhi::RHIDevice* device; ...
+                                                  //   std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider; }
+[[nodiscard]] auto TrackAllocation(const GpuAllocationDesc&) -> Result<GpuAllocationHandle>;
+[[nodiscard]] auto ReleaseAllocation(GpuAllocationHandle, rhi::GpuRetirementToken) -> Result<void>;
+[[nodiscard]] auto CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot; // <-- here, not RHIDevice
+[[nodiscard]] auto CaptureLeakReport() const -> GpuRuntimeLeakReport; // has .transientSuballocations, .HasLeaks()
+// GpuAllocationDesc { size; alignment; domain; GpuAllocationUsage usage; GpuAllocationResourceKind resourceKind;
+//   GpuAllocationStrategy allocationStrategy; budgetClass; RhiBackingBlockHandle backingBlock; backingOffset; debugName; }
+```
+
+Retirement is a real state machine, mirror it — do not free eagerly:
+`ReleaseAllocation(handle, token)` moves a record to `Retiring`; a later `CollectRetired` pass frees it
+only once `device->IsGpuProgressRetired(token.progress)` is true, then bumps `handle.generation`
+(`gpu_runtime_retirement.cpp` ~92-137; `AllocationRecordState { Free, Live, Retiring }`).
+`GpuRetirementToken { GpuQueueClass queue; GpuProgressValue progress; std::uint64_t frameSerial; }`.
+
+The placed-requirement queries below are VERIFIED PRESENT in the current tree (added by commit
+`9c12c788 feat(rhi): expose placed resource requirements`, the RF-11.2 prep this spec credits). Do
+not plan them as new work or treat them as absent — re-grep `GetPlacedBufferRequirements` before
+doubting this. Only `MergePlacedRequirements` and the aliasing barrier are genuinely new (Batch 0).
+
+FrameGraph (`engine/rendering/frame_graph/frame_graph.h`) — CURRENT API:
+
+```cpp
+auto Compile() -> Result<void>;                       // pure CPU, no device — KEEP device-free
+auto Execute(rhi::RHIDevice&, rhi::RHICommandList&) -> Result<void>;
+void Reset();
+[[nodiscard]] auto GetCompilePlan() const -> Result<std::reference_wrapper<const FrameGraphCompilePlan>>;
+// members: FrameGraphBuilder builder_; FrameGraphCompilePlan compilePlan_; ...
+// ExecuteContext { rhi::RHIDevice& device; rhi::RHICommandList& commandList;
+//   const FrameGraphCompilePlan& plan; const FrameGraphPassRecord& pass;
+//   ResolveTexture(...); ResolveBuffer(...); ResolveAttachmentFinalState(...); }
+```
+
+FrameGraph — PLANNED phase split (this batch). `Compile()` MUST stay pure CPU (no device, no budget
+query), so the device-dependent planning and allocation are separate explicit steps:
+
+```cpp
+// 1. Pure CPU, no device. Culling, lifetime intervals (post-cull), logical state/barrier plan,
+//    transient logical descriptors. Testable with no GPU. Produces immutable FrameGraphCompilePlan.
+auto Compile() -> Result<void>;
+
+// 2. Device-dependent PLAN ONLY (no GPU resources created). Takes RHIDevice& (for
+//    GetPlaced*Requirements + MergePlacedRequirements) and a budget snapshot/policy. Produces a
+//    FrameGraphPhysicalizationPlan: alias groups, backing-slot layout, aliasing-barrier hazards.
+auto BuildPhysicalizationPlan(rhi::RHIDevice&, const TransientBudgetInput&)
+    -> Result<FrameGraphPhysicalizationPlan>;
+
+// 3. Creates/reuses real backing + placed resources through the pool. Produces FrameGraphPhysicalization
+//    (resourceHandle -> Texture/BufferHandle table, alias barriers, rollback ledger).
+auto Physicalize(const FrameGraphPhysicalizationPlan&, TransientResourcePool&, rhi::RHIDevice&,
+                 TransientLedgerSink&) -> Result<FrameGraphPhysicalization>;
+
+// 4. Execute consumes the physicalization explicitly (no hidden mutable state).
+auto Execute(rhi::RHIDevice&, rhi::RHICommandList&, const FrameGraphPhysicalization&) -> Result<void>;
+```
+
+(Method names are indicative; bind them to the actual symbols added, but preserve the boundary:
+Compile device-free, planning device-read-only, Physicalize allocation-only, Execute takes the
+physicalization as an explicit argument — no `or`.)
+
+`duct_frame_graph` currently links `duct_core duct_rhi` only (its `CMakeLists.txt`), NOT
+`duct_gpu_runtime`. Keep it that way; the pool and GpuRuntime bridge live in the product/runtime layer.
+
+Test mock (`tests/shared/rendering/mock_rhi_device.h`, `class MockDevice final : public RHIDevice`):
+
+- `GetPlacedBufferRequirements`/`GetPlacedTextureRequirements` return a HARDCODED
+  `memoryCompatibilityMask = 0x1`. This is the critical test hazard: a naive intersection-trap unit
+  test written against today's mock is VACUOUS because every resource reports the same mask. Batch 0
+  MUST extend the mock so requirement masks are configurable per resource before any aliasing test can
+  be meaningful.
+- Failure injection exists: `SetFailNextCreateBuffer(bool)`, `SetFailCreateOnCall(size_t N)`,
+  `SetDeviceLimits(RHIDeviceLimits)`. Use `SetFailCreateOnCall(N)` to force mid-physicalization failure
+  for rollback/leak tests. Extend equivalently for backing-block and placed-texture failure points.
+
 ## Batches
+
+Milestone grouping (for reviewable slices — each milestone is independently shippable and reviewable;
+do not land a 5k-line mega-change). The batches below map onto four milestones:
+
+- **RF-11.2A — RHI prerequisites**: Batch 0A (merge query) + Batch 0B (aliasing barrier) + mock
+  support + backend smoke. Requirement queries ALREADY exist; not part of this work.
+- **RF-11.2B — FrameGraph logical physicalization plan**: Batch 1 (contract/data model) + Batch 2
+  (CPU planner). Pure CPU / device-read-only planning; creates no GPU resources.
+- **RF-11.2C — Pool + physicalization**: Batch 3 (`TransientResourcePool` + `Physicalize` + GpuRuntime
+  ledger + two-frame reuse) + Batch 4 (alias initialization + emitted barriers + rollback).
+- **RF-11.2D — Product integration + gates**: Batch 5 (neutral hook wiring, Forward path) + Batch 6
+  (diagnostics, GPU aliasing gates with validation-clean, docs sync).
 
 ### Batch 0 - RHI Prerequisites: Merge Query And Aliasing Barrier
 
-These two RHI capabilities do not exist today and physical aliasing cannot be correct without them.
-They must land first, inside `duct_rhi` and the backends, before FrameGraph tries to alias. Doing
-them here keeps backend semantics out of FrameGraph and closes the verified intersection and
-missing-barrier traps.
+NOTE ON EXISTING CODE: `GetPlacedBufferRequirements`/`GetPlacedTextureRequirements` and
+`RhiPlacedResourceRequirements` ALREADY EXIST (commit `9c12c788`). This batch does NOT re-add them.
+The two genuinely new capabilities are the merge query (0A) and the aliasing barrier (0B); both are
+absent today (verified) and physical aliasing cannot be correct without them. They land first, inside
+`duct_rhi` and the backends, before FrameGraph tries to alias, keeping backend semantics out of
+FrameGraph. Split into 0A/0B so each is independently reviewable.
+
+#### Batch 0A - Placed-Requirement Merge Query
 
 Tasks:
 
-- Add `RHIDevice::MergePlacedRequirements(std::span<const RhiPlacedResourceRequirements>) ->
-  Result<RhiMergedBackingRequirement>` (or an equivalent RHI-owned merge). It answers: may these
-  resources share one backing block, and if so, what backing size/alignment/compatibility satisfies
-  ALL of them simultaneously. The Vulkan implementation intersects hardware `memoryTypeBits` (AND)
-  and rejects an empty intersection; the D3D12 implementation requires identical domain/family keys
-  and rejects mismatches. FrameGraph consumes only the merged result and never inspects mask bits.
+- Add `RHIDevice::MergePlacedRequirements(std::span<const RhiPlacedResourceRequirements>)
+  -> Result<RhiMergedBackingRequirement>`. It answers: may these resources share one backing block,
+  and if so, what backing size/alignment/compatibility satisfies ALL of them simultaneously. The
+  Vulkan implementation intersects hardware `memoryTypeBits` (AND) and rejects an empty intersection;
+  the D3D12 implementation requires identical domain/family keys and rejects mismatches. FrameGraph
+  consumes only the merged result and never inspects mask bits.
 - The merged backing requirement carries the intersected memory compatibility, the max alignment,
   and the max required size, so a single backing block is valid for every member of the group.
-- Add a real aliasing-barrier concept to the barrier API. On D3D12 emit
-  `D3D12_RESOURCE_BARRIER_TYPE_ALIASING` (before/after resource, or null-before for pool acquisition)
-  before the first use of a resource reusing a backing range. On Vulkan emit the equivalent
-  layout/undefined + memory dependency that makes reused memory safe. This is a first-class barrier
-  kind, not a FrameGraph-only diagnostic string.
-- Extend the FrameGraph->RHI barrier submission path so an aliasing barrier can be requested for a
-  specific backing range / resource pair without leaking backend types upward.
+- Extend `tests/shared/rendering/mock_rhi_device.h` so per-resource requirement masks are
+  configurable (today both placed-requirement queries return a hardcoded `memoryCompatibilityMask
+  = 0x1`, which makes any intersection-trap test vacuous). Add a deterministic mock implementation of
+  the merge query, plus failure injection for `AllocateBackingBlock` and `CreatePlacedTexture`
+  mirroring the existing `SetFailCreateOnCall`.
+
+#### Batch 0B - Aliasing Barrier (executable semantics, not a diagnostic string)
+
+Tasks:
+
+- Add `ResourceBarrierKind::Aliasing` + `ResourceAliasingBarrierDesc` (see Verified Interface
+  Contract) carried through the existing `TransitionResources` submission path. Do NOT reuse
+  `before`/`after` `ResourceState`; do NOT add a separate device method. This is one decided design,
+  no `or`.
+- D3D12: emit `D3D12_RESOURCE_BARRIER_TYPE_ALIASING` with `pResourceBefore` = the vacating resource
+  (nullptr allowed for first pool acquisition) and `pResourceAfter` = the resource taking the range,
+  before the first use of the after-resource.
+- Vulkan, executable-level (do not stop at "layout/undefined + memory dependency"):
+  - image after-resource: `VkImageMemoryBarrier2` with `oldLayout = VK_IMAGE_LAYOUT_UNDEFINED`,
+    `srcStage/srcAccess` = the before-resource's last write scope, `dstStage/dstAccess` = the
+    after-resource's first-use scope, over the full subresource range.
+  - buffer after-resource: `VkBufferMemoryBarrier2` (or a global `VkMemoryBarrier2`) covering the
+    before-resource's last write scope -> after-resource's first-use scope on the shared range.
+  - if there is no before-resource (fresh slot), still transition the after image from
+    `UNDEFINED` with a first-use `dstStage/dstAccess`.
+  - queue-family ownership transfer stays UNSUPPORTED: if the alias pair crosses queue families or a
+    queue sync point is involved, fail visibly (consistent with the existing `syncPoints` policy).
+- Extend the FrameGraph->RHI submission path so an aliasing barrier can be requested for a specific
+  backing range / resource pair without leaking backend types upward.
+- Extend the mock to record aliasing barriers deterministically (for ordering assertions); it must
+  not silently no-op them.
 
 Acceptance:
 
-- `duct_test_rhi_backing` (or a sibling) proves `MergePlacedRequirements` rejects an empty Vulkan
+- (0A) `duct_test_rhi_backing` (or a sibling) proves `MergePlacedRequirements` rejects an empty Vulkan
   mask intersection and mismatched D3D12 family keys, and accepts a compatible group with correct
-  merged size/alignment/compatibility.
-- A backend test proves an aliasing barrier is actually emitted (D3D12 debug layer clean; Vulkan
-  validation clean) when two placed resources share a backing range across a reuse boundary.
+  merged size/alignment/compatibility. The mock is driven with DIFFERING per-resource masks so the
+  rejection path is actually exercised (not `0x1` for everything).
+- (0B) A backend test proves an aliasing barrier is actually emitted (D3D12 debug layer clean; Vulkan
+  validation clean) when two placed resources share a backing range across a reuse boundary, with the
+  before/after scopes wired as specified. The mock records the barrier so an ordering assertion (alias
+  barrier precedes the after-resource's first use) can run without a GPU.
+- (0B) Crossing a queue family / queue sync point on an alias pair fails visibly rather than emitting
+  an unsound barrier.
 - Mock/test devices implement the merge query and aliasing barrier deterministically or return
-  explicit unsupported diagnostics; they do not silently no-op the aliasing barrier.
+  explicit unsupported diagnostics; they never silently no-op the aliasing barrier.
+
+Debug-layer observability (applies to every GPU gate that exercises aliasing, here and in Batch 5):
+
+- D3D12: clear the `ID3D12InfoQueue` before the test, drain it after; any message of severity
+  ERROR or CORRUPTION fails the test.
+- Vulkan: install a validation messenger that counts messages; assert the error/warning count is 0
+  after the test.
+- If the validation/debug layer is UNAVAILABLE on the runner, the aliasing gate FAILS (is not
+  skipped) — a green run without validation does not count as coverage.
 
 ### Batch 1 - Contract And Data Model
 
@@ -317,10 +537,14 @@ Tasks:
 - Use these requirements to fill `RhiBackingBlockDesc`, `RhiPlacedBufferDesc`, and
   `RhiPlacedTextureDesc`; do not derive required size/alignment/memory type from texture dimensions
   or generic device limits in FrameGraph.
-- Extend `FrameGraphTransientAllocation` with at least: resource, allocation index, backing block
-  group/index, offset, size, alignment, resource kind, budget class, compatibility key,
-  initialization policy, physical handle fields or resource handle references, alias group, and
-  first-use initialization proof.
+- Extend `FrameGraphTransientAllocation` (LOGICAL plan, no device handles) with: resource, allocation
+  index, backing block group/index, offset, size, alignment, resource kind, budget class,
+  compatibility key (opaque RHI token), initialization policy, alias group, and first-use
+  initialization proof. It carries NO `TextureHandle`/`BufferHandle` — the logical plan stays
+  device-free and immutable after `Compile()`. Physical handles live only in the separate
+  `FrameGraphPhysicalization` object produced by `Physicalize()` (a `resourceHandle -> Texture/BufferHandle`
+  table + alias-barrier list + rollback ledger). This is the decided split, not "handle fields or
+  references".
 - Extend `FrameGraphAliasPlan` with mode/policy enum instead of free-form string only:
   conservative no-reuse, alias reuse disabled by capability/budget, and physical aliasing enabled.
 - Add a `FrameGraphTransientAllocationDesc` or equivalent internal descriptor that maps
@@ -386,10 +610,13 @@ plan to real backing blocks and placed resources through that pool.
 
 Tasks:
 
-- Add a `TransientResourcePool` owned by the product/runtime layer (frame lifecycle owner), living
-  across frames. It maps a plan slot key (resource desc + alias group identity) to cached
-  `RhiBackingBlockHandle` + placed `TextureHandle`/`BufferHandle`, each tagged with the last GPU
-  progress that used it. It is NOT owned by FrameGraph and holds no asset identity.
+- Add a `TransientResourcePool` owned by `ForwardRenderPipelineInstance` (in
+  `duct_render_pipeline_forward`, the layer that already holds `RHIDevice*` and `GpuRuntime*` and
+  already links both `duct_frame_graph` and `duct_gpu_runtime`) — see "Resolved Ownership Decision".
+  It is a per-slot ring of size `maxFramesInFlight` (currently 2). Each slot maps a plan key
+  (resource desc canonical form + alias group identity) to cached `RhiBackingBlockHandle` + placed
+  `TextureHandle`/`BufferHandle`. It is NOT owned by FrameGraph or `RenderFrameLifecycle`, and holds
+  no asset identity.
 - Add an explicit API such as `FrameGraph::PhysicalizeTransientResources(...)` or a pre-execute call
   that takes `rhi::RHIDevice&`, the `TransientResourcePool&`, a backend-neutral transient ledger
   sink, frame serial/progress context, and policy. Do not hide allocation inside `Compile()` because
@@ -409,12 +636,17 @@ Tasks:
 - Roll back only freshly-created placed resources, backing blocks, and GPU Runtime records on
   failure; pool slots that were reused (not created this frame) are returned to the pool intact, not
   destroyed.
-- Store resulting handles in the FrameGraph execution plan or a separate physicalized plan that
-  `ExecuteContext` and barrier resolution can consume.
-- Add a retirement path (`FrameGraph::ReleaseTransientResources(...)` / pool return) that, on normal
-  submit, RETURNS backing blocks and placed resources to the pool tagged with the submitted
-  `GpuRetirementToken` instead of freeing them. The pool frees underlying RHI backing only on
-  resize/shutdown/eviction, and only after the tag's GPU progress is retired.
+- Store resulting handles in the separate `FrameGraphPhysicalization` object (NOT mutated into the
+  immutable `FrameGraphCompilePlan`). `Execute(device, cmdList, physicalization)` takes it as an
+  explicit argument; `ExecuteContext` and barrier resolution read handles from it. This is the decided
+  storage location, not "execution plan or a separate plan".
+- Add a retirement path that, on normal submit, RETURNS backing blocks and placed resources to the
+  pool slot instead of freeing them. The pool slot is marked reusable only when
+  `RenderFrameLifecycle::MarkGpuFenceRetired(slot)` fires for that slot (the lifecycle is the timing
+  authority; the pool subscribes via the existing retirement-waiter callback and does not add a
+  `gpu_runtime` dependency into `render_core`). The pool frees underlying RHI backing only on
+  resize/shutdown/eviction, and only after that slot's GPU progress is retired. Do not invent a second
+  retirement mechanism parallel to the lifecycle slot ring.
 
 Acceptance:
 
@@ -466,11 +698,17 @@ Wire transient allocation into the real Forward product path without backend-spe
 
 Tasks:
 
+- Wire the physicalize call into `engine/application/product_render_frame_driver.cpp::RenderOneFrame()`
+  between `graph.Compile()` and `graph.Execute()` (~lines 151-160), passing the
+  `ForwardRenderPipelineInstance`-owned `TransientResourcePool`, `RHIDevice&`, and the GpuRuntime
+  ledger sink.
 - Update Forward/postprocess FrameGraph usage where live transient color/depth/intermediate buffers
   currently rely on imported/backed resources or fail without physical handles.
 - Keep Forward and postprocess code backend-neutral; no `if backend == D3D12` upper-layer branch.
-- Make frame lifecycle submit/abort decide whether transient allocations retire with submitted GPU
-  progress or roll back as never-submitted allocations.
+- Hook pool return to `RenderFrameLifecycle`'s per-slot retirement signal (the `RetireRenderFrame` /
+  `MarkGpuFenceRetired` path, ~lines 204/240): on normal submit the slot's transients return to the
+  pool and become reusable only when that slot's fence is retired; on abort they roll back as
+  never-submitted. Lifecycle stays in `render_core` with no `gpu_runtime` dependency.
 - Ensure debug dump/artifacts include transient allocation plan and budget diagnostics on failure.
 
 Acceptance:
@@ -522,20 +760,29 @@ Primary implementation targets:
 
 Expected supporting targets:
 
-- `engine/rendering/render_runtime/**` or the current Forward runtime adapter if it is the real
-  owner that holds both FrameGraph and GpuRuntime for product execution, and the new owner of the
-  persistent `TransientResourcePool`
+- `engine/rendering/render_transient_runtime/**` (NEW module `duct_render_transient_runtime`: the
+  `TransientResourcePool` implementation; links `duct_frame_graph duct_rhi duct_gpu_runtime`)
+- `engine/rendering/pipelines/forward/**` (`ForwardRenderPipelineInstance` holds the pool and
+  implements the neutral physicalization hook)
+- `engine/application/product_render_frame_driver.cpp` (calls the neutral hook between Compile and
+  Execute; no Forward cast)
+- `engine/rendering/render_core/**` (`RenderPath`/physicalization-provider interface gains the neutral
+  `PhysicalizeFrameGraph`/`SubmitPhysicalizedFrame`/`AbortPhysicalizedFrame` methods; render_core does
+  NOT gain a `duct_gpu_runtime` link)
 - `engine/rendering/gpu_runtime/gpu_runtime.h`
 - `engine/rendering/gpu_runtime/gpu_runtime.cpp`
 - `engine/rendering/gpu_runtime/gpu_runtime_diagnostics.cpp`
 - `engine/rendering/gpu_runtime/gpu_runtime_internal.h`
-- `engine/rendering/rhi/rhi_device.h` (new `MergePlacedRequirements`, aliasing-barrier request seam)
+- `engine/rendering/rhi/rhi_device.h` (new `MergePlacedRequirements`; requirement queries already exist)
 - `engine/rendering/rhi/rhi_resource_desc.h` (new `RhiMergedBackingRequirement`)
-- `engine/rendering/rhi/rhi_rendering.h` or the barrier header (new aliasing barrier kind)
-- `engine/rendering/vulkan/**` (merge intersection, `vmaCreateAliasingImage2`/buffer aliasing barrier)
-- `engine/rendering/d3d12/**` (family-key merge, `D3D12_RESOURCE_BARRIER_TYPE_ALIASING`)
+- `engine/rendering/rhi/rhi_rendering.h` (new `ResourceBarrierKind::Aliasing` + `ResourceAliasingBarrierDesc`)
+- `engine/rendering/rhi/rhi_command_list.h` (aliasing-barrier submission on `TransitionResources` path)
+- `engine/rendering/vulkan/**` (merge intersection; `VkImageMemoryBarrier2`/`VkBufferMemoryBarrier2`
+  aliasing semantics via the vk command list; `vmaCreateAliasingImage2`/aliasing-buffer binding)
+- `engine/rendering/d3d12/**` (family-key merge; `D3D12_RESOURCE_BARRIER_TYPE_ALIASING`)
 - `engine/rendering/rhi/rhi_gpu_diagnostics.h`
-- `tests/shared/rendering/mock_rhi_device.h` (mock merge query + aliasing barrier)
+- `tests/shared/rendering/mock_rhi_device.h` (configurable per-resource masks, mock merge query,
+  recorded aliasing barrier, backing/placed failure injection)
 - `tests/unit/rendering/test_frame_graph.cpp`
 - `tests/unit/rendering/test_rhi_resource_desc.cpp`
 - `tests/unit/rendering/test_rhi_backing.cpp`
@@ -601,32 +848,52 @@ Required CPU/unit coverage:
 - `duct_test_frame_graph`
   - alias plan groups non-overlapping compatible transient textures/buffers.
   - overlapping resources do not alias.
-  - incompatible format/usage/domain/alignment/memory type does not alias.
+  - incompatible format/usage/domain/alignment does not alias.
+  - a group the RHI merge query rejects (empty Vulkan intersection / mismatched D3D12 family key)
+    splits into separate backing blocks with a named reason.
+  - lifetime intervals are post-cull: a culled pass does not change surviving resources' alias groups.
+  - greedy linear-scan packing is deterministic and stable across runs.
   - out-of-budget transient plan fails visibly.
   - transient physicalization fills texture/buffer handles used by `ExecuteContext`.
-  - physicalization rollback has no RHI/GPU Runtime leaks.
-  - aliasing requires clear/full-overwrite/discard initialization.
+  - physicalization rollback has no RHI/GPU Runtime leaks and preserves reused pool slots.
+  - steady state: two identical frames reuse pooled backing/placed objects with zero reallocation on
+    the second frame; a resize forces reallocation.
+  - aliasing requires clear/full-overwrite/discard initialization, including depth-stencil dual-aspect.
+  - a real aliasing barrier is emitted (not just recorded) before first use of a reused range.
   - old conservative no-reuse behavior is tested only as an explicit disabled policy.
-- `duct_test_rhi_backing`
+- `duct_test_rhi_backing` / `duct_test_rhi_resource_desc`
   - placed buffer/texture validation still rejects aliasing with `Uninitialized`.
   - placed resource compatibility rules cover any new fields required by FrameGraph.
+  - `MergePlacedRequirements` rejects empty Vulkan mask intersection and mismatched D3D12 family keys,
+    and returns correct merged size/alignment/compatibility for a compatible group.
 - `duct_test_gpu_runtime`
   - transient suballocation records include backing block/offset/debug name.
   - transient suballocation leak records clear after retired release.
+  - pool reuse re-tracks the same underlying allocation instead of double-counting a new one.
   - deterministic budget provider drives transient planning pressure.
 
 Required GPU/integration coverage:
 
 - `duct_test_d3d12_frame_graph_barriers`
-  - extend or add a sibling target to prove a physicalized transient buffer/texture barrier executes
-    through FrameGraph on D3D12.
+  - extend or add a sibling target to prove two transient resources sharing one backing block, with a
+    real `D3D12_RESOURCE_BARRIER_TYPE_ALIASING` emitted before the second's first use, execute through
+    FrameGraph on D3D12. The D3D12 debug layer must be enabled and clean; a missing/misordered
+    aliasing barrier must fail the test.
+  - a single non-aliased placed resource is NOT sufficient coverage for this gate.
 - Existing Vulkan/default FrameGraph or Forward GPU gate
-  - add a transient placed texture path if no current target exercises it.
+  - add a transient placed texture aliasing path with Vulkan validation enabled and clean if no
+    current target exercises it.
 - Existing Forward product tests
   - keep `duct_test_forward_transparency` and D3D12 Forward gates green; RF-11.2 must not regress
     Forward path behavior.
 
 Verification commands for implementation:
+
+Note on the `-R "^duct_test_frame_graph::"` filter form: this repo registers gtest cases via
+`gtest_discover_tests` with `TEST_PREFIX "${target}::"` (`cmake/DuctTests.cmake:70`), so real CTest
+names are `duct_test_frame_graph::Suite.Case`. The `::` prefix filter is correct and intentional; do
+NOT "fix" it to `^duct_test_frame_graph$` — that anchored form matches zero discovered tests and, with
+`--no-tests=error`, fails the run.
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
@@ -669,20 +936,94 @@ Docs-only drafting of this RF-11.2 spec requires only `git diff --check` after t
 
 ## Commit Slicing
 
-Recommended implementation commits:
+Recommended implementation commits (grouped by milestone):
 
-1. Completed by RF-11.2 prep: `feat(rhi): expose placed resource allocation requirements`
-2. `feat(frame_graph): define transient physical allocation plan`
-3. `feat(frame_graph): add deterministic alias compatibility packing`
-4. `feat(frame_graph): physicalize transients through rhi placed resources`
-5. `feat(frame_graph): enforce alias initialization and rollback`
-6. `feat(rendering): track frame graph transient allocations in gpu runtime`
-7. `test(rendering): cover frame graph transient aliasing and leaks`
-8. `test(rendering): add gpu transient frame graph barrier gates`
-9. `docs(rendering): sync frame graph transient allocation architecture`
+RF-11.2A — RHI prerequisites:
+1. Completed by RF-11.2 prep: `feat(rhi): expose placed resource allocation requirements` (already landed)
+2. `feat(rhi): add placed-requirement merge query` (Batch 0A)
+3. `feat(rhi): add aliasing resource barrier` (Batch 0B)
 
-Do not merge an intermediate commit that enables aliasing without initialization proof, leak-free
-rollback, and explicit diagnostics.
+RF-11.2B — logical physicalization plan:
+4. `feat(frame_graph): define transient physical allocation plan` (device-free logical plan)
+5. `feat(frame_graph): add deterministic alias compatibility packing` (post-cull, RHI-merge-gated)
+
+RF-11.2C — pool + physicalization:
+6. `feat(rendering): add reusable transient resource pool module`
+7. `feat(frame_graph): physicalize transients through rhi placed resources`
+8. `feat(frame_graph): enforce alias initialization, barriers, and rollback`
+9. `feat(rendering): track frame graph transient allocations in gpu runtime`
+
+RF-11.2D — product integration + gates:
+10. `feat(rendering): add neutral frame-graph physicalization hook on render path`
+11. `test(rendering): cover frame graph transient aliasing, pool reuse, and leaks`
+12. `test(rendering): add gpu transient aliasing barrier gates`
+13. `docs(rendering): sync frame graph transient allocation architecture`
+
+Ordering rule: 0A + 0B (merge query + aliasing barrier) must land before any commit that enables
+physical aliasing; they close the Vulkan intersection trap and the missing-barrier defect. Do not
+merge an intermediate commit that enables aliasing without: the RHI merge query gating compatibility,
+a real emitted aliasing barrier, initialization proof, leak-free rollback that preserves reused pool
+slots, and explicit diagnostics. The neutral hook (10) must land with — not after — the first product
+wiring, so the Application layer never temporarily casts to the Forward type.
+
+## Resolved Ownership Decision (verified against the real frame path)
+
+This was an open question; it is now decided from code, not deferred. The real product frame path is
+`engine/application/product_render_frame_driver.cpp::RenderOneFrame()`, which drives
+`AppSceneRenderPathAdapter` -> `RenderRuntimeInstance` -> `ForwardRenderPipelineInstance`. Verified
+facts that force the decision:
+
+- `FrameGraph` is a per-frame STACK local in `RenderOneFrame()` (~line 125). It is poolless and dies
+  each frame. It must not own persistent memory. Confirmed.
+- `RenderFrameLifecycle` (`engine/rendering/render_core/render_frame_lifecycle.h`) owns the
+  frame-in-flight ring (`slotSerials_`, `slotInUse_`, `activeSlot_`) and the retirement signal
+  (`MarkGpuFenceRetired`). But it lives in `duct_render_core`, which links
+  `duct_core duct_rhi duct_frame_graph` and NOT `duct_gpu_runtime`, and it touches no `RHIDevice`,
+  fence, or `GpuProgress` directly. It is a device-abstracted slot orchestrator.
+- `GpuRuntime` is owned by the application and reaches the render path as a `GpuRuntime*` inside
+  `ForwardSceneRuntimeContext` on `ForwardRenderPipelineInstance`. Only `duct_render_pipeline_forward`
+  links `duct_gpu_runtime` (PRIVATE); `render_runtime` does not.
+- Frames in flight = 2 (`kAppSceneFramesInFlight`); slot index = `(serial - 1) % maxFramesInFlight`.
+  D3D12 already keeps per-slot command allocators, so a per-slot ring is the established shape.
+
+Decision: DO NOT put the pool in `RenderFrameLifecycle` (it would drag device allocation and a
+`gpu_runtime` link into a deliberately device-abstracted orchestrator — a reverse-dependency
+violation). Split the responsibility:
+
+- The **pool implementation** lives in a small reusable module
+  `engine/rendering/render_transient_runtime/` (new target `duct_render_transient_runtime`, links
+  `duct_frame_graph duct_rhi duct_gpu_runtime`). `ForwardRenderPipelineInstance` (in
+  `duct_render_pipeline_forward`, which already holds `RHIDevice*` + `GpuRuntime*` and links both
+  libs) HOLDS an instance — it does not inline pool code into `traditional_geometry_backend.cpp`.
+  Putting the impl in its own module keeps allocation + tracking where they are already legal, adds no
+  new cross-library dependency to `render_core`, and lets future Deferred/shadow/capture pipelines
+  reuse the exact same pool instead of copying Forward's.
+- `RenderFrameLifecycle` remains the **timing authority only**: it owns the slot ring and emits
+  begin-slot and `MarkGpuFenceRetired(slot)` signals. The pool subscribes to those signals (via the
+  existing retirement-waiter/callback seam, not by taking a `gpu_runtime` dependency into
+  render_core). Lifecycle says WHEN a slot is safe to reuse; the pool decides WHAT to recycle.
+- The Application frame driver must NOT know the Forward concrete type. It calls a neutral
+  physicalization hook on the render-path/lifecycle interface
+  (`PhysicalizeFrameGraph` / `SubmitPhysicalizedFrame` / `AbortPhysicalizedFrame`); the Forward path
+  implements it and owns the pool behind it. No `dynamic_cast` to `ForwardRenderPipelineInstance` in
+  `product_render_frame_driver.cpp`.
+- The pool is a per-slot ring of size `maxFramesInFlight`. Reuse key =
+  `(resource desc canonical form + alias-group identity + frame-in-flight slot)`. A slot's transients
+  are only handed out again after that slot's `MarkGpuFenceRetired` fires, satisfying the
+  "no in-flight reuse" invariant without inventing a second retirement mechanism.
+- Physicalization is split so `Compile()` stays pure CPU: `BuildPhysicalizationPlan(device, budget)`
+  reads device requirements + merge query (no GPU resources), `Physicalize(plan, pool, device, sink)`
+  creates/reuses resources, and `Execute(device, cmdList, physicalization)` takes the result
+  explicitly. The neutral hook drives these between `graph.Compile()` and `graph.Execute()` in
+  `RenderOneFrame()`. Pool return happens on the lifecycle retirement signal for the slot. This
+  matches the existing Compile -> (new physicalize) -> Execute -> Submit -> Present -> Retire sequence.
+
+Consequences for the batches: Batch 3's `TransientResourcePool` is a new
+`duct_render_transient_runtime` target, HELD BY `ForwardRenderPipelineInstance`, NOT a
+`render_core`/lifecycle member and NOT inlined into the Forward backend cpp. Batch 5 adds the neutral
+physicalization hook to the render-path interface and wires it into `product_render_frame_driver.cpp`
+(no Forward cast), with pool-return on the lifecycle retirement callback. `duct_render_transient_runtime`
+is the only new library permitted to link `duct_gpu_runtime`.
 
 ## Stop Conditions / Open Questions
 
@@ -692,11 +1033,19 @@ Stop immediately if:
 - RHI placed resource requirement queries cannot be implemented from real Vulkan/D3D12 backend APIs
   or allocator metadata. Stop and solve that RHI prerequisite first; do not guess sizes or use magic
   constants.
-- Physical aliasing cannot prove first-use full overwrite, clear, or discard.
+- `RHIDevice::MergePlacedRequirements` cannot be implemented to soundly decide shared-backing
+  compatibility on both backends (Vulkan mask intersection, D3D12 family-key match). Do not fall back
+  to a per-resource `mask & mask != 0` test in FrameGraph — that is the known-unsound Vulkan trap.
+- A real aliasing barrier cannot be emitted by the RHI on the target backend. Physical aliasing must
+  stay disabled (explicit conservative policy) until the barrier exists; do not alias without it.
+- Physical aliasing cannot prove first-use full overwrite, clear, or discard (both aspects for
+  depth-stencil).
+- The persistent transient pool cannot guarantee a slot is only reused after its prior GPU progress
+  is retired. Do not hand out an in-flight backing range.
 - The implementation needs to use committed resources as a hidden fallback after backing block
-  allocation fails.
+  allocation fails, or needs to reallocate transient resources every frame instead of pooling.
 - Transient retirement cannot be tied to a submitted `GpuRetirementToken`.
-- Device-lost state after submit cannot prevent unsafe backing reuse.
+- Device-lost state after submit cannot prevent unsafe backing/pool-slot reuse.
 - Queue aliasing/reuse requires async queue waits/signals that are not implemented.
 - AS/scratch physicalization requires native AS ownership that is still absent; keep AS/scratch
   unsupported with explicit diagnostics or split a prerequisite AS batch.
@@ -705,9 +1054,11 @@ Stop immediately if:
 
 Open questions to answer from repo evidence before coding:
 
-- Should FrameGraph physicalization be a separate explicit call, or should `RenderFrameLifecycle`
-  own it as part of submit preparation? Default plan: keep it explicit and testable, then have
-  lifecycle call it.
 - What is the first production transient resource set to wire: Forward scene color/depth, tonemap
   intermediate, or a dedicated test-only graph? Default plan: start with a focused test graph, then
   wire the smallest real Forward transient that currently goes through FrameGraph.
+- Does the pool evict on a fixed budget or only on resize/topology change? Default plan: evict only on
+  resize/topology/budget-pressure change first; add LRU eviction later behind the same pool API.
+
+(Resolved and moved to "Resolved Ownership Decision": where the pool lives, and whether
+physicalization is an explicit call. Do not re-open these without new repo evidence.)
