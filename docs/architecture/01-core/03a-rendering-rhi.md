@@ -175,7 +175,11 @@ standards:
     - D3D12 backend 已有 D1 minimal bounded descriptor storage：一个 shader-visible
       CBV/SRV/UAV heap + 一个 shader-visible SAMPLER heap，固定预算、free-list、generation 和
       non-zero fence retirement，耗尽返回包含 heap type/capacity/high-water 的
-      `DescriptorPoolExhausted`。Resource Binding Tier 3 是 bindless material/scene table 的显式 gate。
+      `DescriptorPoolExhausted`。`RHIConfig::descriptorHeapBudget` 是产品可见的创建期预算输入，
+      D3D12 device creation 直接用该预算创建 descriptor storage；zero budget 通过同一 storage
+      validation 返回显式 `InvalidData`，不会 clamp 或 fallback 到默认值。`RHIDevice::CaptureDescriptorHeapDiagnostics()`
+      暴露 descriptor heap capacity/live/high-water/free 诊断；非固定 heap backend 必须返回显式
+      unsupported diagnostic，不伪造 D3D12 heap 数值。Resource Binding Tier 3 是 bindless material/scene table 的显式 gate。
       `UniformBuffer` 映射为 CBV table；`CombinedImageSampler` 拆成 SRV table + sampler table；public root signature / PSO 创建会用
       DXIL reflection 校验 register/space/stage visibility 与 `BindGroupLayoutDesc` 一致；
       layout/table 的 stage mask 必须完整覆盖 shader resource 的 stage mask。

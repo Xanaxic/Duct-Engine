@@ -85,6 +85,8 @@ class VulkanDevice final : public RHIDevice {
     [[nodiscard]] auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> override;
     [[nodiscard]] auto CaptureResourceLeakReport() const -> RhiResourceLeakReport override;
+    [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
+        -> RhiDescriptorHeapDiagnostics override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] auto GetSwapchain() const
         -> Result<std::reference_wrapper<const RHISwapchain>> override;

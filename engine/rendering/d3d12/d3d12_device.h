@@ -29,6 +29,8 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> Format override;
     [[nodiscard]] auto IsDepthFormatSupported(Format format) const noexcept -> bool override;
     [[nodiscard]] auto CaptureResourceLeakReport() const -> RhiResourceLeakReport override;
+    [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
+        -> RhiDescriptorHeapDiagnostics override;
 
     auto BeginFrame() -> Result<void> override;
     auto AbortFrame() noexcept -> void override;

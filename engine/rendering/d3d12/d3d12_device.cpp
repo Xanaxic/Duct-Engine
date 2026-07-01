@@ -2223,6 +2223,14 @@ namespace {
     return Result<ComPtr<IDXGIFactory6>>::Ok(std::move(factory));
 }
 
+[[nodiscard]] auto ToD3D12DescriptorStorageBudget(const RHIDescriptorHeapBudget& budget) noexcept
+    -> D3D12DescriptorStorageBudget {
+    return D3D12DescriptorStorageBudget{
+        .viewDescriptors = budget.viewDescriptors,
+        .samplerDescriptors = budget.samplerDescriptors,
+    };
+}
+
 } // namespace
 
 D3D12Device::D3D12Device() noexcept = default;
@@ -2292,7 +2300,8 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     }
     SetD3D12ObjectName(*impl->device_.Get(), "Duct D3D12 device", config.enableDebugLabels);
 
-    auto descriptorStorageResult = D3D12DescriptorStorage::Create(*impl->device_.Get());
+    auto descriptorStorageResult = D3D12DescriptorStorage::Create(
+        *impl->device_.Get(), ToD3D12DescriptorStorageBudget(config.descriptorHeapBudget));
     if (descriptorStorageResult.IsErr()) {
         return Result<std::unique_ptr<D3D12Device>>::Err(
             descriptorStorageResult.GetError(), std::string(descriptorStorageResult.GetMessage()));
@@ -2461,6 +2470,15 @@ auto D3D12Device::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
             });
         });
     return report;
+}
+
+auto D3D12Device::CaptureDescriptorHeapDiagnostics() const -> RhiDescriptorHeapDiagnostics {
+    RhiDescriptorHeapDiagnostics diagnostics;
+    if (!impl_) {
+        diagnostics.diagnostic = "D3D12 descriptor heap diagnostics require an initialized device";
+        return diagnostics;
+    }
+    return impl_->descriptorStorage_.CaptureDescriptorHeapDiagnostics();
 }
 
 auto D3D12Device::BeginFrame() -> Result<void> {

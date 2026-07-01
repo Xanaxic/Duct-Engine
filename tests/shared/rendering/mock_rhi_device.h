@@ -429,6 +429,14 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return report;
     }
 
+    [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
+        -> duct::rhi::RhiDescriptorHeapDiagnostics override {
+        duct::rhi::RhiDescriptorHeapDiagnostics diagnostics;
+        diagnostics.diagnostic =
+            "mock RHI device does not emulate fixed descriptor heap diagnostics";
+        return diagnostics;
+    }
+
     void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
 
     [[nodiscard]] auto GetSwapchain() const

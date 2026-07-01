@@ -90,6 +90,20 @@ struct RhiResourceLeakReport {
     }
 };
 
+struct RhiDescriptorHeapUsage {
+    std::uint32_t capacity = 0;
+    std::uint32_t liveCount = 0;
+    std::uint32_t highWaterMark = 0;
+    std::uint32_t freeCount = 0;
+};
+
+struct RhiDescriptorHeapDiagnostics {
+    bool supported = false;
+    RhiDescriptorHeapUsage viewDescriptors{};
+    RhiDescriptorHeapUsage samplerDescriptors{};
+    std::string diagnostic{};
+};
+
 struct GpuDefragRelocationRecord {
     RhiBackingBlockHandle oldBackingBlock{};
     RhiBackingBlockHandle newBackingBlock{};

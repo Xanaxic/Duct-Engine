@@ -1599,6 +1599,13 @@ auto VulkanDevice::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
     return report;
 }
 
+auto VulkanDevice::CaptureDescriptorHeapDiagnostics() const -> RhiDescriptorHeapDiagnostics {
+    RhiDescriptorHeapDiagnostics diagnostics;
+    diagnostics.diagnostic =
+        "Vulkan uses bounded descriptor pools, not fixed D3D12-style descriptor heaps";
+    return diagnostics;
+}
+
 // ── OnFramebufferResize ─────────────────────────────────────────
 
 void VulkanDevice::OnFramebufferResize(std::uint32_t width, std::uint32_t height) {

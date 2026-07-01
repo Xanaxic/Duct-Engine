@@ -1,7 +1,13 @@
+#include "engine/platform/platform.h"
+#include "engine/platform/window.h"
+#include "engine/rendering/d3d12/d3d12_adapter.h"
 #include "engine/rendering/d3d12/d3d12_descriptor_storage.h"
+#include "engine/rendering/d3d12/d3d12_device.h"
 #include "engine/rendering/d3d12/d3d12_pipeline.h"
 #include "engine/rendering/d3d12/d3d12_root_signature.h"
 #include "engine/rendering/d3d12/d3d12_shader.h"
+#include "engine/rendering/rhi/rhi_adapter.h"
+#include "engine/rendering/rhi/rhi_config.h"
 
 #include <gtest/gtest.h>
 
@@ -17,6 +23,9 @@
 
 #ifdef GetMessage
 #undef GetMessage
+#endif
+#ifdef CreateWindow
+#undef CreateWindow
 #endif
 
 #include <algorithm>
@@ -39,12 +48,14 @@ using duct::ErrorCode;
 using duct::Result;
 using duct::rhi::BindGroupLayoutDesc;
 using duct::rhi::BindGroupLayoutEntry;
+using duct::rhi::BindingType;
 using duct::rhi::BlendFactor;
 using duct::rhi::BlendOp;
-using duct::rhi::BindingType;
 using duct::rhi::CompareOp;
 using duct::rhi::Format;
 using duct::rhi::PushConstantRange;
+using duct::rhi::RHIConfig;
+using duct::rhi::RHIDescriptorHeapBudget;
 using duct::rhi::ShaderBytecodeFormat;
 using duct::rhi::ShaderModuleDesc;
 using duct::rhi::ShaderStage;
@@ -57,6 +68,7 @@ using duct::rhi::d3d12::D3D12DescriptorAllocation;
 using duct::rhi::d3d12::D3D12DescriptorHeapKind;
 using duct::rhi::d3d12::D3D12DescriptorStorage;
 using duct::rhi::d3d12::D3D12DescriptorStorageBudget;
+using duct::rhi::d3d12::D3D12Device;
 using duct::rhi::d3d12::D3D12GraphicsPipeline;
 using duct::rhi::d3d12::D3D12GraphicsPipelineDesc;
 using duct::rhi::d3d12::D3D12RootDescriptorTable;
@@ -145,6 +157,61 @@ using duct::rhi::d3d12::ValidateD3D12RootSignatureCompatibility;
     return Result<ComPtr<ID3D12Device>>::Ok(std::move(device));
 }
 
+struct D3D12DeviceTestSetup {
+    duct::platform::Platform platform;
+    duct::platform::Window window;
+    duct::rhi::AdapterInfo adapter;
+};
+
+[[nodiscard]] auto CreateD3D12DeviceTestSetup() -> Result<D3D12DeviceTestSetup> {
+    auto adaptersResult = duct::rhi::d3d12::EnumerateAdapterInfos();
+    if (adaptersResult.IsErr()) {
+        return Result<D3D12DeviceTestSetup>::Err(adaptersResult.GetError(),
+                                                 std::string(adaptersResult.GetMessage()));
+    }
+    auto adapterResult = duct::rhi::SelectDefaultAdapter(adaptersResult.Unwrap());
+    if (adapterResult.IsErr()) {
+        return Result<D3D12DeviceTestSetup>::Err(adapterResult.GetError(),
+                                                 std::string(adapterResult.GetMessage()));
+    }
+
+    auto platformResult = duct::platform::Platform::Create(duct::platform::PlatformInitDesc{
+        .appName = "Duct Test - D3D12 Descriptor Config",
+    });
+    if (platformResult.IsErr()) {
+        return Result<D3D12DeviceTestSetup>::Err(platformResult.GetError(),
+                                                 std::string(platformResult.GetMessage()));
+    }
+    duct::platform::Platform platform = std::move(platformResult).Unwrap();
+
+    auto windowResult = platform.CreateWindow(duct::platform::WindowDesc{
+        .title = "D3D12 Descriptor Config Test",
+        .width = 64,
+        .height = 64,
+        .resizable = false,
+        .highDpi = false,
+    });
+    if (windowResult.IsErr()) {
+        return Result<D3D12DeviceTestSetup>::Err(windowResult.GetError(),
+                                                 std::string(windowResult.GetMessage()));
+    }
+
+    return Result<D3D12DeviceTestSetup>::Ok(D3D12DeviceTestSetup{
+        .platform = std::move(platform),
+        .window = std::move(windowResult).Unwrap(),
+        .adapter = adapterResult.Unwrap(),
+    });
+}
+
+[[nodiscard]] auto MakeD3D12Config(RHIDescriptorHeapBudget descriptorHeapBudget) -> RHIConfig {
+    RHIConfig config;
+    config.enableValidation = false;
+    config.enableDebugLabels = false;
+    config.preferredBackend = duct::rhi::Backend::D3D12;
+    config.descriptorHeapBudget = descriptorHeapBudget;
+    return config;
+}
+
 [[nodiscard]] auto LoadShader(const char* fixture, ShaderStage stage, const char* entryPoint)
     -> Result<D3D12ShaderModule> {
     const std::vector<std::byte> bytecode = ReadFixture(fixture);
@@ -229,6 +296,7 @@ TEST(D3D12DescriptorStorage, BoundedHeapsRejectExhaustionAndReuseAfterFence) {
     const D3D12DescriptorAllocation second = secondResult.Unwrap();
     EXPECT_TRUE(storage.IsLive(second));
     EXPECT_EQ(storage.LiveCount(D3D12DescriptorHeapKind::View), 2u);
+    EXPECT_EQ(storage.FreeCount(D3D12DescriptorHeapKind::View), 0u);
 
     auto exhausted = storage.Allocate(D3D12DescriptorHeapKind::View);
     ASSERT_TRUE(exhausted.IsErr());
@@ -262,6 +330,27 @@ TEST(D3D12DescriptorStorage, BoundedHeapsRejectExhaustionAndReuseAfterFence) {
     auto samplerExhausted = storage.Allocate(D3D12DescriptorHeapKind::Sampler);
     ASSERT_TRUE(samplerExhausted.IsErr());
     EXPECT_EQ(samplerExhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
+}
+
+TEST(D3D12DescriptorStorage, RejectsZeroDescriptorBudgets) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    auto zeroView =
+        D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{0, 1});
+    ASSERT_TRUE(zeroView.IsErr());
+    EXPECT_EQ(zeroView.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(zeroView.GetMessage().find("viewDescriptors must be > 0"), std::string_view::npos);
+
+    auto zeroSampler =
+        D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 0});
+    ASSERT_TRUE(zeroSampler.IsErr());
+    EXPECT_EQ(zeroSampler.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(zeroSampler.GetMessage().find("samplerDescriptors must be > 0"),
+              std::string_view::npos);
 }
 
 TEST(D3D12DescriptorStorage, ReleaseUnreferencedReusesLiveAllocationAndRejectsInvalidState) {
@@ -385,6 +474,105 @@ TEST(D3D12DescriptorStorage, ExhaustionReportsHeapCapacityAndHighWater) {
     EXPECT_NE(message.find("type=CBV/SRV/UAV"), std::string::npos);
     EXPECT_NE(message.find("capacity=1"), std::string::npos);
     EXPECT_NE(message.find("highWater=1"), std::string::npos);
+}
+
+TEST(D3D12DescriptorStorage, DescriptorDiagnosticsReportCapacityLiveHighWaterAndFree) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    auto storageResult =
+        D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{2, 1});
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
+
+    auto initial = storage.CaptureDescriptorHeapDiagnostics();
+    ASSERT_TRUE(initial.supported);
+    EXPECT_EQ(initial.viewDescriptors.capacity, 2u);
+    EXPECT_EQ(initial.viewDescriptors.liveCount, 0u);
+    EXPECT_EQ(initial.viewDescriptors.highWaterMark, 0u);
+    EXPECT_EQ(initial.viewDescriptors.freeCount, 2u);
+    EXPECT_EQ(initial.samplerDescriptors.capacity, 1u);
+    EXPECT_EQ(initial.samplerDescriptors.freeCount, 1u);
+
+    auto firstView = storage.Allocate(D3D12DescriptorHeapKind::View);
+    ASSERT_TRUE(firstView.IsOk()) << firstView.GetMessage();
+    auto secondView = storage.Allocate(D3D12DescriptorHeapKind::View);
+    ASSERT_TRUE(secondView.IsOk()) << secondView.GetMessage();
+    auto sampler = storage.Allocate(D3D12DescriptorHeapKind::Sampler);
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+
+    auto full = storage.CaptureDescriptorHeapDiagnostics();
+    EXPECT_EQ(full.viewDescriptors.liveCount, 2u);
+    EXPECT_EQ(full.viewDescriptors.highWaterMark, 2u);
+    EXPECT_EQ(full.viewDescriptors.freeCount, 0u);
+    EXPECT_EQ(full.samplerDescriptors.liveCount, 1u);
+    EXPECT_EQ(full.samplerDescriptors.highWaterMark, 1u);
+    EXPECT_EQ(full.samplerDescriptors.freeCount, 0u);
+
+    auto retire = storage.Retire(firstView.Unwrap(), 3);
+    ASSERT_TRUE(retire.IsOk()) << retire.GetMessage();
+    auto retired = storage.CaptureDescriptorHeapDiagnostics();
+    EXPECT_EQ(retired.viewDescriptors.liveCount, 1u);
+    EXPECT_EQ(retired.viewDescriptors.highWaterMark, 2u);
+    EXPECT_EQ(retired.viewDescriptors.freeCount, 0u);
+
+    storage.ReleaseCompleted(3);
+    auto released = storage.CaptureDescriptorHeapDiagnostics();
+    EXPECT_EQ(released.viewDescriptors.liveCount, 1u);
+    EXPECT_EQ(released.viewDescriptors.highWaterMark, 2u);
+    EXPECT_EQ(released.viewDescriptors.freeCount, 1u);
+}
+
+TEST(D3D12Device, CustomDescriptorHeapBudgetIsReportedByRhiDiagnostics) {
+    auto setupResult = CreateD3D12DeviceTestSetup();
+    if (setupResult.IsErr()) {
+        GTEST_SKIP() << setupResult.GetMessage();
+    }
+    D3D12DeviceTestSetup setup = std::move(setupResult).Unwrap();
+
+    auto deviceResult = D3D12Device::Create(
+        MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 3, .samplerDescriptors = 2}),
+        setup.adapter, setup.window);
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    auto device = std::move(deviceResult).Unwrap();
+
+    const auto diagnostics = device->CaptureDescriptorHeapDiagnostics();
+    ASSERT_TRUE(diagnostics.supported);
+    EXPECT_EQ(diagnostics.viewDescriptors.capacity, 3u);
+    EXPECT_EQ(diagnostics.viewDescriptors.liveCount, 0u);
+    EXPECT_EQ(diagnostics.viewDescriptors.highWaterMark, 0u);
+    EXPECT_EQ(diagnostics.viewDescriptors.freeCount, 3u);
+    EXPECT_EQ(diagnostics.samplerDescriptors.capacity, 2u);
+    EXPECT_EQ(diagnostics.samplerDescriptors.freeCount, 2u);
+}
+
+TEST(D3D12Device, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
+    auto setupResult = CreateD3D12DeviceTestSetup();
+    if (setupResult.IsErr()) {
+        GTEST_SKIP() << setupResult.GetMessage();
+    }
+    D3D12DeviceTestSetup setup = std::move(setupResult).Unwrap();
+
+    auto controlDevice = D3D12Device::Create(
+        MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 1, .samplerDescriptors = 1}),
+        setup.adapter, setup.window);
+    if (controlDevice.IsErr()) {
+        GTEST_SKIP() << controlDevice.GetMessage();
+    }
+    auto control = std::move(controlDevice).Unwrap();
+    control.reset();
+
+    auto zeroView = D3D12Device::Create(
+        MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 0, .samplerDescriptors = 1}),
+        setup.adapter, setup.window);
+    ASSERT_TRUE(zeroView.IsErr());
+    EXPECT_EQ(zeroView.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(zeroView.GetMessage().find("viewDescriptors must be > 0"), std::string_view::npos);
 }
 
 TEST(D3D12DescriptorStorage, BindlessMaterialSceneTablesRequireResourceBindingTier3) {

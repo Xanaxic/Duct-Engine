@@ -274,6 +274,29 @@ auto D3D12DescriptorStorage::HighWaterMark(D3D12DescriptorHeapKind kind) const n
     return Heap(kind).highWaterMark;
 }
 
+auto D3D12DescriptorStorage::FreeCount(D3D12DescriptorHeapKind kind) const noexcept
+    -> std::uint32_t {
+    return static_cast<std::uint32_t>(Heap(kind).freeList.size());
+}
+
+auto D3D12DescriptorStorage::CaptureDescriptorHeapDiagnostics() const noexcept
+    -> RhiDescriptorHeapDiagnostics {
+    auto captureHeap = [&](D3D12DescriptorHeapKind kind) {
+        return RhiDescriptorHeapUsage{
+            .capacity = Capacity(kind),
+            .liveCount = LiveCount(kind),
+            .highWaterMark = HighWaterMark(kind),
+            .freeCount = FreeCount(kind),
+        };
+    };
+
+    return RhiDescriptorHeapDiagnostics{
+        .supported = true,
+        .viewDescriptors = captureHeap(D3D12DescriptorHeapKind::View),
+        .samplerDescriptors = captureHeap(D3D12DescriptorHeapKind::Sampler),
+    };
+}
+
 auto D3D12DescriptorStorage::Heap(D3D12DescriptorHeapKind kind) noexcept -> HeapState& {
     switch (kind) {
     case D3D12DescriptorHeapKind::View:

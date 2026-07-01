@@ -188,6 +188,8 @@ class RHIDevice {
     [[nodiscard]] virtual auto CaptureResourceLeakReport() const -> RhiResourceLeakReport {
         return {};
     }
+    [[nodiscard]] virtual auto CaptureDescriptorHeapDiagnostics() const
+        -> RhiDescriptorHeapDiagnostics = 0;
 
     // Notify the device that the framebuffer has been resized.
     // Triggers swapchain recreation on next frame.
