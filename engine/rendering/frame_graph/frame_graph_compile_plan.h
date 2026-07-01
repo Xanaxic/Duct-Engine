@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_types.h"
@@ -60,6 +61,21 @@ enum class FrameResourceLifetime : std::uint8_t {
     ImportedCurrentFrame,
     HistoryPersistent,
     Scratch,
+};
+
+enum class FrameGraphTransientInitializationPolicy : std::uint8_t {
+    // No first-use initialization proof. Required to be Uninitialized only when the resource is
+    // NOT aliasing a reused backing range. Aliasing a reused range requires FullOverwrite, Clear
+    // or Discard — enforced by the physicalization planner, not by Compile().
+    Uninitialized,
+    // The first use of this resource fully overwrites every byte of its backing range (e.g. a
+    // color attachment with LoadOp::Clear, or a full copy/write). Safe to alias a reused range.
+    FullOverwrite,
+    // The first use clears the backing range via a Clear pass. Safe to alias a reused range.
+    Clear,
+    // The first use declares the backing range content is discarded (LoadOp::DontCare on every
+    // aspect). Safe to alias a reused range.
+    Discard,
 };
 
 enum class FrameOutputKind : std::uint8_t {
@@ -296,12 +312,54 @@ struct FrameGraphTransientAllocation {
     std::uint32_t allocationIndex = 0;
     FrameGraphResourceLifetimeInterval lifetimeInterval{};
     bool aliasesPhysicalMemory = false;
+
+    // Logical physicalization fields. Populated by the physicalization planner (device-read-only),
+    // not by Compile(). These describe the intended backing layout without holding any device
+    // handle — physical Texture/Buffer handles live in FrameGraphPhysicalization (created later by
+    // the pool-backed Physicalize step).
+    std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
+    std::uint64_t backingBlockSize = 0;
+    std::uint64_t backingBlockAlignment = 0;
+    std::uint64_t backingBlockOffset = 0;
+    FrameGraphResourceKind placedResourceKind = FrameGraphResourceKind::TransientTexture;
+    rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Transient;
+    FrameGraphTransientInitializationPolicy initializationPolicy =
+        FrameGraphTransientInitializationPolicy::Uninitialized;
+    // Opaque compatibility token from RHIDevice::MergePlacedRequirements. FrameGraph round-trips
+    // it for backing block allocation; it never interprets the bits.
+    std::uint32_t compatibilityKey = 0;
+};
+
+struct FrameGraphAliasGroup {
+    std::uint32_t groupIndex = 0;
+    std::vector<ResourceHandle> members;
+    std::uint64_t mergedBackingSize = 0;
+    std::uint64_t mergedBackingAlignment = 0;
+    std::uint32_t mergedCompatibilityKey = 0;
+    rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Transient;
+    // Non-empty when the group could not be merged (RHI rejected the union). The planner splits
+    // such candidates into sole-occupant groups and records the reason here for diagnostics.
+    std::string rejectionReason;
+};
+
+enum class FrameGraphAliasPolicy : std::uint8_t {
+    // Compile() default. Compile is pure CPU and cannot query device capabilities or budget, so it
+    // cannot enable physical aliasing. Every transient resource gets a sole-occupant allocation.
+    ConservativeNoReuse,
+    // A physicalization planner examined device capabilities and/or budget and decided aliasing
+    // must stay disabled for this frame (e.g. budget pressure too high, or aliasing disabled by
+    // policy).
+    AliasDisabledByCapabilityOrBudget,
+    // A physicalization planner examined device capabilities, budget and lifetime intervals and
+    // produced alias groups that reuse backing ranges where safe.
+    PhysicalAliasingEnabled,
 };
 
 struct FrameGraphAliasPlan {
-    bool physicalAliasingEnabled = false;
-    std::string policy;
+    FrameGraphAliasPolicy policy = FrameGraphAliasPolicy::ConservativeNoReuse;
+    std::string policyReason;
     std::vector<FrameGraphTransientAllocation> allocations;
+    std::vector<FrameGraphAliasGroup> aliasGroups;
 };
 
 struct AccelerationStructureBarrier {
@@ -354,5 +412,39 @@ struct FrameGraphCompilePlan {
     -> const FrameGraphResourceUse*;
 [[nodiscard]] auto FindLastUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
     -> const FrameGraphResourceUse*;
+
+// ── Physicalization planning (device-read-only, no GPU resources created) ──
+
+// Advisory budget input for the physicalization planner. The snapshot is captured early in the
+// frame and may be stale by the time physicalization runs; DXGI and VMA budget semantics differ.
+// The authoritative failure is the real RHI allocation failure at physicalization time, not this
+// snapshot. The planner treats the snapshot as a pressure hint, not as a hard gate.
+struct FrameGraphTransientBudgetInput {
+    // Hard ceiling on total transient backing bytes the planner may reserve. Zero means
+    // unbounded (planner will not reject on byte count alone; RHI allocation failure is
+    // authoritative).
+    std::uint64_t transientBudgetBytes = 0;
+    // When false, the planner produces sole-occupant allocations (no alias reuse) regardless of
+    // device capability. When true, the planner queries the device and forms alias groups.
+    bool enableAliasing = true;
+    const char* debugNamePrefix = nullptr;
+    // Advisory snapshot. May be default-constructed when the caller has no budget provider.
+    rhi::GpuMemoryBudgetSnapshot budgetSnapshot{};
+};
+
+// Result of BuildPhysicalizationPlan. Describes alias groups, per-resource backing layout and
+// aliasing-barrier hazards WITHOUT creating any GPU resource. Physical Texture/Buffer handles are
+// materialized later by the pool-backed Physicalize step into a separate FrameGraphPhysicalization
+// object. This plan is immutable once produced.
+struct FrameGraphPhysicalizationPlan {
+    FrameGraphAliasPolicy policy = FrameGraphAliasPolicy::ConservativeNoReuse;
+    std::string policyReason;
+    std::vector<FrameGraphAliasGroup> aliasGroups;
+    std::vector<FrameGraphTransientAllocation> allocations;
+    std::uint64_t totalTransientBytes = 0;
+    std::uint64_t budgetBytes = 0;
+    bool budgetExceeded = false;
+    std::vector<std::string> diagnostics;
+};
 
 } // namespace duct::frame_graph

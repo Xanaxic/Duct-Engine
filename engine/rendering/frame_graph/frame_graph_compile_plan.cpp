@@ -597,6 +597,45 @@ void AnalyzePassCulling(FrameGraphCompilePlan& plan) {
     }
 }
 
+// Recompute lifetime intervals from live (non-culled) passes only. The initial interval set
+// during pass build includes culled passes; a culled pass must not extend or split a resource's
+// interval. This runs after culling so the physicalization planner consumes post-cull intervals.
+// Only lifetimeInterval is recomputed — firstWriterPassIndex and lastReaderPassIndex are left
+// as-is because they are consumed by barrier analysis which already ran on the pre-cull pass set.
+void RecomputeLifetimeIntervalsPostCull(FrameGraphCompilePlan& plan) {
+    for (auto& resource : plan.resources) {
+        resource.lifetimeInterval.firstUsePassIndex = kInvalidPassIndex;
+        resource.lifetimeInterval.lastUsePassIndex = kInvalidPassIndex;
+    }
+    for (const auto passIndex : plan.execution.passes) {
+        if (passIndex >= plan.passes.size()) {
+            continue;
+        }
+        const auto& pass = plan.passes[passIndex];
+        for (const auto& use : pass.uses) {
+            if (use.resource != kInvalidResourceHandle) {
+                if (auto* resource = FindResourceRecord(plan, use.resource)) {
+                    if (resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
+                        resource->lifetimeInterval.firstUsePassIndex = passIndex;
+                    }
+                    resource->lifetimeInterval.lastUsePassIndex = passIndex;
+                }
+            }
+            // Acceleration-structure build/update uses carry a scratch buffer handle in use.scratch.
+            // The scratch's lifetime must be recomputed too, otherwise it stays at kInvalidPassIndex
+            // and the physicalization planner skips it.
+            if (use.scratch != kInvalidResourceHandle) {
+                if (auto* scratchResource = FindResourceRecord(plan, use.scratch)) {
+                    if (scratchResource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
+                        scratchResource->lifetimeInterval.firstUsePassIndex = passIndex;
+                    }
+                    scratchResource->lifetimeInterval.lastUsePassIndex = passIndex;
+                }
+            }
+        }
+    }
+}
+
 [[nodiscard]] auto ValidateReadBeforeWrite(const FrameGraphCompilePlan& plan) -> Result<void> {
     std::unordered_set<ResourceHandle> written;
     for (const auto& pass : plan.passes) {
@@ -727,19 +766,25 @@ void AnalyzeBarriers(FrameGraphCompilePlan& plan) {
 }
 
 void AnalyzeAliasPlan(FrameGraphCompilePlan& plan) {
-    plan.aliasPlan.physicalAliasingEnabled = false;
-    plan.aliasPlan.policy =
-        "conservative-no-reuse: RF-10 owns physical GPU allocator and alias reuse";
+    plan.aliasPlan.policy = FrameGraphAliasPolicy::ConservativeNoReuse;
+    plan.aliasPlan.policyReason =
+        "Compile is device-free; physical aliasing is decided by the physicalization planner";
+    plan.aliasPlan.aliasGroups.clear();
+    plan.aliasPlan.allocations.clear();
     for (const auto& resource : plan.resources) {
         if (!IsTransientAllocatableResource(resource)) {
             continue;
         }
-        plan.aliasPlan.allocations.push_back(FrameGraphTransientAllocation{
+        FrameGraphTransientAllocation allocation{
             .resource = resource.handle,
             .allocationIndex = static_cast<std::uint32_t>(plan.aliasPlan.allocations.size()),
             .lifetimeInterval = resource.lifetimeInterval,
             .aliasesPhysicalMemory = false,
-        });
+            .aliasGroupIndex = kInvalidResourceIndex,
+            .placedResourceKind = resource.kind,
+            .budgetClass = rhi::GpuMemoryBudgetClass::Transient,
+        };
+        plan.aliasPlan.allocations.push_back(allocation);
     }
 }
 
@@ -943,11 +988,35 @@ auto BuildFrameGraphDebugDump(const FrameGraphCompilePlan& plan, const std::stri
         out << "  resource=" << barrier.resource << " before=" << barrier.beforePassIndex
             << " reason=" << barrier.reason << "\n";
     }
-    out << "alias-plan: "
-        << (plan.aliasPlan.physicalAliasingEnabled ? "physical-aliasing" : "no-reuse") << "\n";
+    const char* policyName = "no-reuse";
+    switch (plan.aliasPlan.policy) {
+    case FrameGraphAliasPolicy::ConservativeNoReuse: policyName = "conservative-no-reuse"; break;
+    case FrameGraphAliasPolicy::AliasDisabledByCapabilityOrBudget:
+        policyName = "alias-disabled"; break;
+    case FrameGraphAliasPolicy::PhysicalAliasingEnabled: policyName = "physical-aliasing"; break;
+    }
+    out << "alias-plan: " << policyName;
+    if (!plan.aliasPlan.policyReason.empty()) {
+        out << " (" << plan.aliasPlan.policyReason << ")";
+    }
+    out << "\n";
     for (const auto& allocation : plan.aliasPlan.allocations) {
         out << "  allocation=" << allocation.allocationIndex << " resource=" << allocation.resource
-            << " aliases=" << (allocation.aliasesPhysicalMemory ? "true" : "false") << "\n";
+            << " aliases=" << (allocation.aliasesPhysicalMemory ? "true" : "false");
+        if (allocation.aliasGroupIndex != kInvalidResourceIndex) {
+            out << " group=" << allocation.aliasGroupIndex
+                << " offset=" << allocation.backingBlockOffset
+                << " size=" << allocation.backingBlockSize;
+        }
+        out << "\n";
+    }
+    for (const auto& group : plan.aliasPlan.aliasGroups) {
+        out << "  alias-group=" << group.groupIndex << " members=" << group.members.size()
+            << " size=" << group.mergedBackingSize;
+        if (!group.rejectionReason.empty()) {
+            out << " rejected: " << group.rejectionReason;
+        }
+        out << "\n";
     }
     return FrameGraphDebugDump{.text = out.str()};
 }
@@ -1171,6 +1240,7 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
                                                   std::string(finalStateValidation.GetMessage()));
     }
     AnalyzePassCulling(plan);
+    RecomputeLifetimeIntervalsPostCull(plan);
     AnalyzeBarriers(plan);
     AnalyzeAliasPlan(plan);
     plan.debugDump = BuildFrameGraphDebugDump(plan);

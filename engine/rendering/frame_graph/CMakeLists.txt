@@ -3,6 +3,8 @@ add_library(duct_frame_graph STATIC
     frame_graph.cpp
     frame_graph_compile_plan.h
     frame_graph_compile_plan.cpp
+    frame_graph_physicalization_planner.h
+    frame_graph_physicalization_planner.cpp
 )
 
 target_include_directories(duct_frame_graph PUBLIC
@@ -20,4 +22,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     frame_graph.cpp
     frame_graph_compile_plan.h
     frame_graph_compile_plan.cpp
+    frame_graph_physicalization_planner.h
+    frame_graph_physicalization_planner.cpp
 )

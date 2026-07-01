@@ -1,4 +1,5 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
@@ -1210,7 +1211,7 @@ TEST(FrameGraph, ExecuteRejectsLiveTransientTextureBarrierWithoutPhysicalResourc
     EXPECT_FALSE(executed);
 }
 
-TEST(FrameGraph, TransientAliasPlanIsConservativeUntilGpuAllocatorOwnsReuse) {
+TEST(FrameGraph, CompileProducesConservativeNoReuseAliasPolicy) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1233,14 +1234,19 @@ TEST(FrameGraph, TransientAliasPlanIsConservativeUntilGpuAllocatorOwnsReuse) {
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
     const auto& plan = planResult.Unwrap().get();
 
-    EXPECT_FALSE(plan.aliasPlan.physicalAliasingEnabled);
+    EXPECT_EQ(plan.aliasPlan.policy,
+              duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
     ASSERT_EQ(plan.aliasPlan.allocations.size(), 2U);
     EXPECT_EQ(plan.aliasPlan.allocations[0].resource, first);
     EXPECT_EQ(plan.aliasPlan.allocations[0].allocationIndex, 0U);
     EXPECT_FALSE(plan.aliasPlan.allocations[0].aliasesPhysicalMemory);
+    EXPECT_EQ(plan.aliasPlan.allocations[0].aliasGroupIndex,
+              duct::frame_graph::kInvalidResourceIndex);
     EXPECT_EQ(plan.aliasPlan.allocations[1].resource, second);
     EXPECT_EQ(plan.aliasPlan.allocations[1].allocationIndex, 1U);
     EXPECT_FALSE(plan.aliasPlan.allocations[1].aliasesPhysicalMemory);
+    EXPECT_EQ(plan.aliasPlan.allocations[1].aliasGroupIndex,
+              duct::frame_graph::kInvalidResourceIndex);
 }
 
 TEST(FrameGraph, TransientReadBeforeWriteFailsWithDebugDump) {
@@ -1531,6 +1537,260 @@ TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingI
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string(result.GetMessage()).find("physical acceleration-structure handle"),
               std::string::npos);
+}
+
+// ── Physicalization planner tests ──────────────────────────────────────────
+
+TEST(FrameGraphPhysicalization, NonOverlappingTexturesShareAliasGroup) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(
+        builder
+            .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                       {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(
+        builder
+            .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                       {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& physPlan = result.Unwrap();
+    EXPECT_EQ(physPlan.policy,
+              duct::frame_graph::FrameGraphAliasPolicy::PhysicalAliasingEnabled);
+    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
+    EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
+    ASSERT_EQ(physPlan.allocations.size(), 2U);
+    EXPECT_EQ(physPlan.allocations[0].aliasGroupIndex, 0U);
+    EXPECT_EQ(physPlan.allocations[1].aliasGroupIndex, 0U);
+    EXPECT_TRUE(physPlan.allocations[0].aliasesPhysicalMemory);
+    EXPECT_TRUE(physPlan.allocations[1].aliasesPhysicalMemory);
+}
+
+TEST(FrameGraphPhysicalization, OverlappingTexturesDoNotShareAliasGroup) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    // Pass 0: produce first (color attachment) with side effects — keeps the pass live.
+    ASSERT_TRUE(builder
+                    .BeginPass("produce_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    // Pass 1: read first AND produce second — both textures are live in this pass, so their
+    // lifetimes overlap and they cannot share an alias group.
+    ASSERT_TRUE(builder
+                    .BeginPass("use_first_produce_second", duct::frame_graph::PassType::Graphics,
+                               OkCallback(), {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder.Read(first, duct::rhi::ResourceState::ShaderRead,
+                             duct::frame_graph::FrameAccessStage::FragmentShader,
+                             duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& physPlan = result.Unwrap();
+    // Overlapping lifetimes → each resource gets its own sole-occupant group.
+    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
+    for (const auto& group : physPlan.aliasGroups) {
+        EXPECT_EQ(group.members.size(), 1U);
+    }
+    for (const auto& alloc : physPlan.allocations) {
+        EXPECT_FALSE(alloc.aliasesPhysicalMemory);
+    }
+}
+
+TEST(FrameGraphPhysicalization, RhiMergeRejectionSplitsAliasGroup) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(
+        builder
+            .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                       {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(
+        builder
+            .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                       {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    MockDevice device;
+    // Give the two textures incompatible Vulkan masks so MergePlacedRequirements rejects the union.
+    device.SetBackend(duct::rhi::Backend::Vulkan);
+    int callCount = 0;
+    device.SetTextureMaskProvider(
+        [&callCount](const duct::rhi::TextureDesc&, duct::rhi::GpuMemoryDomain) {
+            ++callCount;
+            return callCount == 1 ? std::uint32_t{0b0010} : std::uint32_t{0b0001};
+        });
+
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& physPlan = result.Unwrap();
+    // RHI merge rejected → two sole-occupant groups instead of one shared group.
+    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
+    for (const auto& group : physPlan.aliasGroups) {
+        EXPECT_EQ(group.members.size(), 1U);
+    }
+}
+
+TEST(FrameGraphPhysicalization, BudgetExceededFailsWithDiagnostic) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto tex = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(
+        builder.BeginPass("write_tex", duct::frame_graph::PassType::Graphics, OkCallback(),
+                          {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(tex, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    budget.transientBudgetBytes = 1; // impossibly small
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(std::string(result.GetMessage()).find("budget exceeded"), std::string::npos);
+}
+
+TEST(FrameGraphPhysicalization, AliasingDisabledProducesSoleOccupantGroups) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(
+        builder
+            .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                       {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(
+        builder
+            .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                       {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = false;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& physPlan = result.Unwrap();
+    EXPECT_EQ(physPlan.policy,
+              duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
+    for (const auto& group : physPlan.aliasGroups) {
+        EXPECT_EQ(group.members.size(), 1U);
+    }
+    for (const auto& alloc : physPlan.allocations) {
+        EXPECT_FALSE(alloc.aliasesPhysicalMemory);
+    }
+}
+
+TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
+    // A pass that writes to a texture but whose output is never consumed gets culled. The
+    // surviving texture's lifetime interval must reflect only live passes, so it can alias with
+    // another texture whose lifetime is in a different live pass range.
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto culledTex = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    const auto survivor = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+
+    // Pass 0: writes culledTex (output unused → culled). Mark side-effect-free.
+    ASSERT_TRUE(builder
+                    .BeginPass("produce_culled", duct::frame_graph::PassType::Graphics, OkCallback())
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .SetColorAttachment(culledTex, duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    // Pass 1: writes survivor with side effects (kept).
+    ASSERT_TRUE(builder
+                    .BeginPass("produce_survivor", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .SetColorAttachment(survivor, duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+
+    // Verify pass 0 was culled.
+    bool pass0Culled = false;
+    for (const auto& diag : plan.culling) {
+        if (diag.passIndex == 0 && diag.reason == duct::frame_graph::FrameGraphPassCullReason::UnusedOutputs) {
+            pass0Culled = true;
+        }
+    }
+    EXPECT_TRUE(pass0Culled);
+
+    MockDevice device;
+    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    // culledTex should have no lifetime interval (no live use) and thus not appear in the plan.
+    const auto& physPlan = result.Unwrap();
+    for (const auto& alloc : physPlan.allocations) {
+        EXPECT_NE(alloc.resource, culledTex);
+    }
 }
 
 } // namespace
