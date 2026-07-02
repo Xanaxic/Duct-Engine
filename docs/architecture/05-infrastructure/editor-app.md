@@ -6,7 +6,7 @@ status: v0
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime]
+depends_on: [core, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -42,7 +42,7 @@ v0 scene binding、Save 菜单、Edit → Undo/Redo 菜单、View → Reset Layo
 editor-side event routing，以及 `EditorThemeRuntimeStore`。`EditorWorkbench` 不持有 `EngineContext`，
 每帧通过参数借用 Application-owned services；`EditorServices` 由 `EditorWorkbench` 填充
 theme/reflection/editContext、panel/menu/command registries、layout、input、tool manager、
-document registry 和 project session。Workspace dockspace 由 `EditorShell` 生成稳定 id
+document registry、project session 和 owner window。Workspace dockspace 由 `EditorShell` 生成稳定 id
 (`duct.editor.main_dockspace`)，panel 绘制主路径是 `EditorPanelRegistry::DrawAll()`。
 `EditorWorkbench::Initialize` 解析 global user layout、project-recommended layout 和 project-scoped
 user config 路径；`EditorRenderPath::Tick` 在 ImGui backend/context 初始化后、首次 `BeginFrame`
@@ -68,8 +68,8 @@ Application 挂载项目 `content_root` 到 `/project`。启动时读取
 空场景并注册 `ProjectSceneFile` document source，要求首次 Save。无项目开发路径注册 0 实体
 `Unsaved` dirty scene document，document identity 为 transient handle，不把 `Untitled.ductscene`
 冒充为项目相对路径。File -> Save 对 `ProjectSceneFile` 仍经同一 defaultScene 写入项目内容根；对
-`Unsaved` 返回显式 SaveAs-required 状态（当前 command 边界在 native SaveAs dialog 接入前报告
-显式错误，不静默写默认路径）。写盘先落同目录 temp 文件，flush/close 成功后原子替换目标，避免普通
+`Unsaved` 返回显式 SaveAs-required 状态并进入 owner-window native Save As dialog，不静默写默认路径。
+写盘先落同目录 temp 文件，flush/close 成功后原子替换目标，避免普通
 保存失败截断旧 scene 文件。该 v0 不是断电/进程崩溃级 durability 合同；那需要后续补平台级
 file/directory sync 策略。保存成功后命令栈
 `MarkSavePoint()`，后续 dirty 状态由 `EditorCommandStack::IsDirty()` 与首次保存要求共同决定。Ctrl+Z/Ctrl+Y
@@ -84,6 +84,10 @@ Application 对 `Quit` / `WindowClose` 不再直接退出，而是调用当前 r
 document 时记录 `EditorPendingCloseState`（source / requestedAtFrame / errorMessage）并返回
 `CloseDecision::Defer`。pending close 的 Cancel、DiscardChanges、SaveAndClose 都是显式动作；
 SaveAndClose 失败时保留 pending close、写入 errorMessage，且不调用 `IApplicationControl::RequestQuit()`。
+Workbench 下一帧 Draw 会渲染最小 dirty decision surface，承载 Save / Discard / Cancel；dirty
+Open Scene 也进入 `EditorPendingDocumentActionState`，复用同一用户决策 surface，只有用户选择
+Save 或 Discard 后才调用 native Open Scene dialog。底层 `EditorSceneDocumentController::OpenScene`
+默认仍拒绝 dirty active document；Workbench 在用户确认 Discard 后显式传入 replace-dirty policy。
 render path close callback 自身返回 Err 时，application fail-open 继续退出并记录 warning，避免窗口被永久卡死。
 启动入口由 `EditorBootstrap` 决策：`--project <path>` 校验成功后进入 workspace；无参数启动进入
 Project Launcher；`--project <path>` 校验失败时进入 Project Launcher 并显示阻塞错误。Launcher
@@ -103,8 +107,8 @@ repair/reset 流程（repair/reset UI 尚未实现）。
 空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入；Release build 下该 flag 不进入
 workspace，而是回到 Project Launcher 并显示阻塞错误。
 dev-empty workspace 是 0 个 scene 实体、`Unsaved` dirty scene document；Save 不会写默认路径，
-而是显式要求 SaveAs。native SaveAs / Open Scene document command 接入前，command 边界仍把该状态
-报告为显式错误。
+而是显式要求 SaveAs 并走 owner-window native Save As dialog。Open Scene 在 dirty 状态下不返回
+用户决策错误，而是进入 Workbench dirty decision surface。
 编辑器相机不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。
 Workspace `EditorRenderPath` 从配置的 shader package root 加载 `ShaderLibrary` 后再创建
 `RenderRuntimeInstance`；它创建 runtime pipeline registry，注册内置 Forward provider，选择
@@ -121,7 +125,7 @@ recent row 打开失败按 `LoadProject` 错误分类：`FileNotFound` 标记 Mi
 dialog；cancel 为非错误 `Ok(nullopt)`，dialog/backend/copy 失败作为 launcher 可恢复诊断显示，不绕过
 `ProjectLauncherController` 的 load/create 校验、recent index 原子写和 corrupt-index guard。文本输入控件
 仍保留为产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget 毕业。Document
-Open/SaveAs、多场景 tab 尚未接入。
+Open/SaveAs 已接入；多场景 tab 尚未接入。
 `ProjectLauncherRenderPath::Shutdown` tear down ImGui backend 后会清理 font dpi、frame time、
 icon/effect texture descriptors、texture policy 和 `EditorUiRuntime`，下一次初始化会重新创建 backend；
 当前窗口 DPI 在 backend 初始化后变化仍显式返回 Err，要求重启/重建路径而不是 silent rescale。

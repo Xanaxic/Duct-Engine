@@ -88,6 +88,16 @@ struct EditorPendingCloseState {
     std::string errorMessage;
 };
 
+enum class EditorPendingDocumentActionKind : std::uint8_t {
+    OpenScene,
+};
+
+struct EditorPendingDocumentActionState {
+    EditorPendingDocumentActionKind kind = EditorPendingDocumentActionKind::OpenScene;
+    std::uint64_t requestedAtFrame = 0;
+    std::string errorMessage;
+};
+
 class EditorWorkbench {
   public:
     EditorWorkbench() noexcept;
@@ -123,6 +133,9 @@ class EditorWorkbench {
 
     [[nodiscard]] auto PendingClose() const noexcept
         -> const std::optional<EditorPendingCloseState>&;
+
+    [[nodiscard]] auto PendingDocumentAction() const noexcept
+        -> const std::optional<EditorPendingDocumentActionState>&;
 
     void Shutdown(app::EngineContext& engine) noexcept;
 

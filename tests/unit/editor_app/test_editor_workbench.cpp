@@ -8,6 +8,7 @@
 #include "engine/platform/input.h"
 #include "engine/scene/scene_world.h"
 #include "engine/tools/editor_project/project_template.h"
+#include "engine/ui/editor_framework/editor_command_registry.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_document_types.h"
@@ -327,6 +328,30 @@ TEST(EditorWorkbench, FailedSavePendingCloseKeepsPendingErrorAndDoesNotQuit) {
     EXPECT_FALSE(harness.applicationControl.quitRequested);
     ASSERT_TRUE(workbench.PendingClose().has_value());
     EXPECT_FALSE(workbench.PendingClose()->errorMessage.empty());
+
+    workbench.Shutdown(harness.engine);
+}
+
+TEST(EditorWorkbench, DirtyOpenSceneCommandEntersDocumentActionGuard) {
+    auto harness = ProjectWorkbenchHarness::Create("editor_workbench_dirty_open_scene", true);
+    duct::editor::EditorWorkbench workbench;
+    auto init = workbench.Initialize(harness.engine, duct::editor::EditorWorkbenchDesc{});
+    ASSERT_TRUE(init.IsOk()) << init.GetMessage();
+
+    auto services = workbench.Services();
+    ASSERT_TRUE(services.IsOk()) << services.GetMessage();
+    auto serviceValue = services.Unwrap();
+    ASSERT_NE(serviceValue.commands, nullptr);
+    auto command = serviceValue.commands->Find("duct.command.file.open_scene");
+    ASSERT_TRUE(command.IsOk()) << command.GetMessage();
+    duct::editor_framework::EditorCommandInvokeContext context{.services = &serviceValue};
+
+    auto opened = serviceValue.commands->Execute(command.Unwrap(), context);
+
+    ASSERT_TRUE(opened.IsOk()) << opened.GetMessage();
+    ASSERT_TRUE(workbench.PendingDocumentAction().has_value());
+    EXPECT_EQ(workbench.PendingDocumentAction()->kind,
+              duct::editor::EditorPendingDocumentActionKind::OpenScene);
 
     workbench.Shutdown(harness.engine);
 }

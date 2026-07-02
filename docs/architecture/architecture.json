@@ -1511,6 +1511,7 @@
       "doc": "05-infrastructure/editor-app.md",
       "depends_on": [
         "core",
+        "platform",
         "application",
         "render-runtime",
         "render-pipeline-forward",
@@ -2900,6 +2901,11 @@
     {
       "from": "editor-app",
       "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "platform",
       "kind": "depends_on"
     },
     {

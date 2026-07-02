@@ -108,6 +108,15 @@ duct_add_gtest(duct_test_editor_workbench
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_pending_close_surface
+    SOURCES test_editor_pending_close_surface.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+        imgui::imgui
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_ui_runtime_assets
     SOURCES test_editor_ui_runtime_assets.cpp
     LIBS

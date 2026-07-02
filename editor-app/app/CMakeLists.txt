@@ -25,6 +25,8 @@ add_library(duct_editor_app STATIC
     editor_scene_document_controller.cpp
     editor_scene_document_source.h
     editor_scene_document_source.cpp
+    editor_pending_close_surface.h
+    editor_pending_close_surface.cpp
     editor_chrome_controller.h
     editor_chrome_controller.cpp
     editor_project_paths.h
@@ -96,6 +98,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_scene_document_controller.cpp
     editor_scene_document_source.h
     editor_scene_document_source.cpp
+    editor_pending_close_surface.h
+    editor_pending_close_surface.cpp
     editor_chrome_controller.h
     editor_chrome_controller.cpp
     editor_project_paths.h

@@ -25,8 +25,7 @@ struct EditorSceneDocumentController::ActiveSceneDocument {
     EditorSceneDocument* document = nullptr;
 };
 
-EditorSceneDocumentController::EditorSceneDocumentController(
-    EditorSceneDocumentControllerDesc desc)
+EditorSceneDocumentController::EditorSceneDocumentController(EditorSceneDocumentControllerDesc desc)
     : desc_(desc) {}
 
 auto EditorSceneDocumentController::Validate() const -> Result<void> {
@@ -69,8 +68,7 @@ auto EditorSceneDocumentController::ProjectContentRoot() const
     return std::nullopt;
 }
 
-auto EditorSceneDocumentController::GetActiveSceneDocument() const
-    -> Result<ActiveSceneDocument> {
+auto EditorSceneDocumentController::GetActiveSceneDocument() const -> Result<ActiveSceneDocument> {
     if (auto valid = Validate(); valid.IsErr()) {
         return Result<ActiveSceneDocument>::Err(valid.GetError(), std::string(valid.GetMessage()));
     }
@@ -83,12 +81,13 @@ auto EditorSceneDocumentController::GetActiveSceneDocument() const
     auto document = desc_.documents->Get(handle);
     if (document.IsErr()) {
         return Result<ActiveSceneDocument>::Err(document.GetError(),
-                                               std::string(document.GetMessage()));
+                                                std::string(document.GetMessage()));
     }
     auto* sceneDocument = dynamic_cast<EditorSceneDocument*>(document.Unwrap());
     if (sceneDocument == nullptr) {
         return Result<ActiveSceneDocument>::Err(
-            ErrorCode::InvalidData, "EditorSceneDocumentController: active document is not a scene");
+            ErrorCode::InvalidData,
+            "EditorSceneDocumentController: active document is not a scene");
     }
 
     return Result<ActiveSceneDocument>::Ok(ActiveSceneDocument{
@@ -109,9 +108,9 @@ auto EditorSceneDocumentController::EnsureDocumentIdAvailableForActive(
     return Result<void>::Ok();
 }
 
-void EditorSceneDocumentController::UpdateBindingFromSource(
-    const EditorSceneDocumentSource& source, bool loadedFromDisk,
-    bool requiresInitialSave) const {
+void EditorSceneDocumentController::UpdateBindingFromSource(const EditorSceneDocumentSource& source,
+                                                            bool loadedFromDisk,
+                                                            bool requiresInitialSave) const {
     if (source.kind == EditorSceneDocumentSourceKind::Unsaved) {
         desc_.binding->scenePath.clear();
         desc_.binding->loadedFromDisk = false;
@@ -147,8 +146,7 @@ auto EditorSceneDocumentController::SaveActiveScene() -> Result<SaveSceneDocumen
 }
 
 auto EditorSceneDocumentController::SaveActiveSceneAs(
-    const std::optional<std::filesystem::path>& selectedPath)
-    -> Result<SaveSceneDocumentStatus> {
+    const std::optional<std::filesystem::path>& selectedPath) -> Result<SaveSceneDocumentStatus> {
     auto active = GetActiveSceneDocument();
     if (active.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(active.GetError(),
@@ -168,8 +166,7 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
         return Result<SaveSceneDocumentStatus>::Err(targetId.GetError(),
                                                     std::string(targetId.GetMessage()));
     }
-    if (auto available = EnsureDocumentIdAvailableForActive(targetId.Unwrap());
-        available.IsErr()) {
+    if (auto available = EnsureDocumentIdAvailableForActive(targetId.Unwrap()); available.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(available.GetError(),
                                                     std::string(available.GetMessage()));
     }
@@ -203,7 +200,7 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
 }
 
 auto EditorSceneDocumentController::OpenScene(
-    const std::optional<std::filesystem::path>& selectedPath)
+    const std::optional<std::filesystem::path>& selectedPath, OpenSceneDirtyPolicy dirtyPolicy)
     -> Result<OpenSceneDocumentResult> {
     auto active = GetActiveSceneDocument();
     if (active.IsErr()) {
@@ -215,7 +212,8 @@ auto EditorSceneDocumentController::OpenScene(
             .status = OpenSceneDocumentStatus::Cancelled,
         });
     }
-    if (active.Unwrap().document->IsDirty()) {
+    const auto activeValue = active.Unwrap();
+    if (dirtyPolicy == OpenSceneDirtyPolicy::RequireClean && activeValue.document->IsDirty()) {
         return Result<OpenSceneDocumentResult>::Err(
             ErrorCode::InvalidData,
             "EditorSceneDocumentController::OpenScene requires the active scene to be clean");
@@ -241,37 +239,41 @@ auto EditorSceneDocumentController::OpenScene(
                                                     std::string(source.GetMessage()));
     }
     auto sourceValue = std::move(source).Unwrap();
-    auto document = EditorSceneDocument::Create(sourceValue, *desc_.sceneWorld, *desc_.serializer,
-                                                *desc_.commandStack, ProjectContentRoot(), 0,
-                                                false);
+    auto document =
+        EditorSceneDocument::Create(sourceValue, *desc_.sceneWorld, *desc_.serializer,
+                                    *desc_.commandStack, ProjectContentRoot(), 0, false);
     if (document.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(document.GetError(),
-                                                   std::string(document.GetMessage()));
+                                                    std::string(document.GetMessage()));
     }
-    if (auto available = EnsureDocumentIdAvailableForActive(document.Unwrap()->Id());
+    auto documentValue = std::move(document).Unwrap();
+    if (auto available = EnsureDocumentIdAvailableForActive(documentValue->Id());
         available.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(available.GetError(),
                                                     std::string(available.GetMessage()));
     }
 
+    ecs::World previousWorld = std::move(desc_.sceneWorld->GetWorld());
     desc_.sceneWorld->GetWorld() = std::move(loadedWorld);
     auto rebuilt = desc_.sceneWorld->RebuildIndices();
     if (rebuilt.IsErr()) {
+        desc_.sceneWorld->GetWorld() = std::move(previousWorld);
+        (void)desc_.sceneWorld->RebuildIndices();
         return Result<OpenSceneDocumentResult>::Err(rebuilt.GetError(),
                                                     std::string(rebuilt.GetMessage()));
+    }
+
+    auto replaced = desc_.documents->ReplaceDocument(activeValue.handle, std::move(documentValue));
+    if (replaced.IsErr()) {
+        desc_.sceneWorld->GetWorld() = std::move(previousWorld);
+        (void)desc_.sceneWorld->RebuildIndices();
+        return Result<OpenSceneDocumentResult>::Err(replaced.GetError(),
+                                                    std::string(replaced.GetMessage()));
     }
 
     *desc_.commandStack = editor_framework::EditorCommandStack{};
     desc_.commandStack->MarkSavePoint();
     desc_.selection->Clear();
-
-    auto replaced = desc_.documents->ReplaceDocument(active.Unwrap().handle,
-                                                     std::move(document).Unwrap());
-    if (replaced.IsErr()) {
-        return Result<OpenSceneDocumentResult>::Err(replaced.GetError(),
-                                                    std::string(replaced.GetMessage()));
-    }
-
     UpdateBindingFromSource(sourceValue, true, false);
     return Result<OpenSceneDocumentResult>::Ok(OpenSceneDocumentResult{
         .status = OpenSceneDocumentStatus::Opened,

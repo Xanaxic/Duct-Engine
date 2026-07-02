@@ -104,8 +104,8 @@ struct ControllerHarness {
 };
 
 [[nodiscard]] auto SaveFixtureSceneFile(duct::scene::SceneSerializer& serializer,
-                                        const std::filesystem::path& path,
-                                        std::size_t entityCount) -> duct::Result<void> {
+                                        const std::filesystem::path& path, std::size_t entityCount)
+    -> duct::Result<void> {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     for (std::size_t i = 0; i < entityCount; ++i) {
@@ -198,6 +198,31 @@ TEST(EditorSceneDocumentController, OpenSceneRejectsDirtyActiveDocument) {
     EXPECT_EQ(opened.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(harness.world.GetEntityCount(), 0U);
     EXPECT_TRUE(harness.documents.GetActiveDocument()->IsDirty());
+}
+
+TEST(EditorSceneDocumentController, OpenSceneReplaceDirtyPolicyCommitsSelectedScene) {
+    auto temp =
+        duct::tests::TempDir::Create("editor_scene_doc_controller_replace_dirty_open").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto target = contentRoot / "Scenes" / "Opened.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    const auto handle = harness.RegisterUnsaved();
+    ASSERT_TRUE(handle.IsValid());
+    ASSERT_TRUE(SaveFixtureSceneFile(harness.serializer, target, 2).IsOk());
+    auto controller = harness.Controller();
+
+    auto opened = controller.OpenScene(target, duct::editor::OpenSceneDirtyPolicy::ReplaceDirty);
+
+    ASSERT_TRUE(opened.IsOk()) << opened.GetMessage();
+    EXPECT_EQ(opened.Unwrap().status, duct::editor::OpenSceneDocumentStatus::Opened);
+    EXPECT_EQ(harness.world.GetEntityCount(), 2U);
+    auto* active = harness.documents.GetActiveDocument();
+    ASSERT_NE(active, nullptr);
+    EXPECT_EQ(active->Id().projectRelativeSourcePath, "Scenes/Opened.ductscene");
+    EXPECT_FALSE(active->IsDirty());
+    EXPECT_FALSE(harness.selection.HasSelection());
+    EXPECT_EQ(harness.binding.scenePath, std::filesystem::weakly_canonical(target));
 }
 
 TEST(EditorSceneDocumentController, OpenSceneInvalidFileKeepsWorldAndDocument) {

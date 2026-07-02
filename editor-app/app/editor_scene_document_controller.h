@@ -30,6 +30,11 @@ enum class OpenSceneDocumentStatus : std::uint8_t {
     Cancelled,
 };
 
+enum class OpenSceneDirtyPolicy : std::uint8_t {
+    RequireClean,
+    ReplaceDirty,
+};
+
 struct OpenSceneDocumentResult {
     OpenSceneDocumentStatus status = OpenSceneDocumentStatus::Cancelled;
     EditorSceneDocumentSource source;
@@ -51,11 +56,12 @@ class EditorSceneDocumentController {
 
     [[nodiscard]] auto SaveActiveScene() -> Result<SaveSceneDocumentStatus>;
 
-    [[nodiscard]] auto SaveActiveSceneAs(
-        const std::optional<std::filesystem::path>& selectedPath)
+    [[nodiscard]] auto SaveActiveSceneAs(const std::optional<std::filesystem::path>& selectedPath)
         -> Result<SaveSceneDocumentStatus>;
 
-    [[nodiscard]] auto OpenScene(const std::optional<std::filesystem::path>& selectedPath)
+    [[nodiscard]] auto
+    OpenScene(const std::optional<std::filesystem::path>& selectedPath,
+              OpenSceneDirtyPolicy dirtyPolicy = OpenSceneDirtyPolicy::RequireClean)
         -> Result<OpenSceneDocumentResult>;
 
   private:
@@ -64,8 +70,9 @@ class EditorSceneDocumentController {
     [[nodiscard]] auto Validate() const -> Result<void>;
     [[nodiscard]] auto ProjectContentRoot() const -> std::optional<std::filesystem::path>;
     [[nodiscard]] auto GetActiveSceneDocument() const -> Result<ActiveSceneDocument>;
-    [[nodiscard]] auto EnsureDocumentIdAvailableForActive(
-        const editor_framework::EditorDocumentId& id) const -> Result<void>;
+    [[nodiscard]] auto
+    EnsureDocumentIdAvailableForActive(const editor_framework::EditorDocumentId& id) const
+        -> Result<void>;
     void UpdateBindingFromSource(const EditorSceneDocumentSource& source, bool loadedFromDisk,
                                  bool requiresInitialSave) const;
 

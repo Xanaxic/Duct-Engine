@@ -1,6 +1,7 @@
 #include "editor_workbench.h"
 
 #include "editor_chrome_controller.h"
+#include "editor_pending_close_surface.h"
 #include "editor_project_paths.h"
 #include "editor_scene_binding.h"
 #include "editor_scene_document.h"
@@ -256,21 +257,22 @@ class LambdaCommandHandler final : public editor_framework::IEditorCommandHandle
     Fn fn_;
 };
 
-class ActiveEngineContextScope {
+class ScopedSceneWorldBorrow {
   public:
-    ActiveEngineContextScope(app::EngineContext*& slot, app::EngineContext& engine) noexcept
-        : slot_(slot), previous_(slot) {
-        slot_ = &engine;
+    ScopedSceneWorldBorrow(editor_framework::EditContext& editContext,
+                           scene::SceneWorld* sceneWorld) noexcept
+        : editContext_(editContext), previous_(editContext.sceneWorld) {
+        editContext_.sceneWorld = sceneWorld;
     }
 
-    ~ActiveEngineContextScope() { slot_ = previous_; }
+    ~ScopedSceneWorldBorrow() { editContext_.sceneWorld = previous_; }
 
-    ActiveEngineContextScope(const ActiveEngineContextScope&) = delete;
-    auto operator=(const ActiveEngineContextScope&) -> ActiveEngineContextScope& = delete;
+    ScopedSceneWorldBorrow(const ScopedSceneWorldBorrow&) = delete;
+    auto operator=(const ScopedSceneWorldBorrow&) -> ScopedSceneWorldBorrow& = delete;
 
   private:
-    app::EngineContext*& slot_;
-    app::EngineContext* previous_ = nullptr;
+    editor_framework::EditContext& editContext_;
+    scene::SceneWorld* previous_ = nullptr;
 };
 
 [[nodiscard]] auto SceneFileFilter() -> platform::NativeDialogFilter {
@@ -348,7 +350,6 @@ struct EditorWorkbench::Impl {
     std::optional<EditorViewportSize> lastValidCameraSize;
     EditorInputCaptureState inputCapture{};
     float frameDeltaSeconds = 1.0F / 60.0F;
-    app::EngineContext* activeEngineContext = nullptr;
 
     // Project session and document registry.
     EditorProjectSession projectSession{};
@@ -382,6 +383,7 @@ struct EditorWorkbench::Impl {
     render_overlays::AnalyticGridOverlayConfig gridConfig{};
     ui_runtime::UiDrawContext uiDrawContext{};
     std::optional<EditorPendingCloseState> pendingClose;
+    std::optional<EditorPendingDocumentActionState> pendingDocumentAction;
 
     /// Persist editor_settings.toml (atomic). No-op when no settings path was
     /// resolved. Errors are logged, not fatal — a transient write failure must
@@ -408,17 +410,14 @@ struct EditorWorkbench::Impl {
         }
     }
 
-    void PersistCameraTuning() {
-        PersistEditorSettings(activeEngineContext != nullptr ? activeEngineContext->window
-                                                             : nullptr);
-    }
+    void PersistCameraTuning(platform::Window* window) { PersistEditorSettings(window); }
 
     /// Drive the RMB fly camera from this frame's input snapshot.
     /// Gated on: input present, ImGui not capturing keyboard text, and the
     /// viewport panel hovered (so navigation only starts over the 3D view).
     /// Persists tuning when the wheel changed move speed this frame.
-    [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds)
-        -> Result<void> {
+    [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds,
+                                              platform::Window* window) -> Result<void> {
         if (!inputSystem.has_value()) {
             return Result<void>::Ok();
         }
@@ -457,7 +456,7 @@ struct EditorWorkbench::Impl {
         navTool.Tick(navDesc, viewportCamera, cameraTuning);
 
         if (navTool.IsSpeedDirty()) {
-            PersistCameraTuning();
+            PersistCameraTuning(window);
         }
         return Result<void>::Ok();
     }
@@ -494,7 +493,8 @@ struct EditorWorkbench::Impl {
         return toolManager.Tick(toolDesc);
     }
 
-    [[nodiscard]] auto BuildServices() -> Result<editor_framework::EditorServices> {
+    [[nodiscard]] auto BuildServices(platform::Window* ownerWindow = nullptr)
+        -> Result<editor_framework::EditorServices> {
         uiDrawContext = ui_runtime::UiDrawContext{};
         const ui_runtime::UiDrawContext* ui = nullptr;
         if (uiRuntime.IsInitialized()) {
@@ -521,6 +521,7 @@ struct EditorWorkbench::Impl {
             .activeToolName = toolManager.ActiveToolName(),
             .documents = &documentRegistry,
             .projectSession = &projectSession,
+            .ownerWindow = ownerWindow,
         });
     }
 
@@ -652,9 +653,6 @@ struct EditorWorkbench::Impl {
         if (sceneWorld == nullptr && engine != nullptr) {
             sceneWorld = engine->sceneWorld;
         }
-        if (sceneWorld == nullptr && activeEngineContext != nullptr) {
-            sceneWorld = activeEngineContext->sceneWorld;
-        }
 
         return EditorSceneDocumentController(EditorSceneDocumentControllerDesc{
             .documents = &documentRegistry,
@@ -681,22 +679,8 @@ struct EditorWorkbench::Impl {
         return Result<EditorSceneDocument*>::Ok(sceneDoc);
     }
 
-    [[nodiscard]] auto RequireActiveEngineContext(std::string_view operation)
-        -> Result<app::EngineContext*> {
-        if (activeEngineContext == nullptr) {
-            return Result<app::EngineContext*>::Err(ErrorCode::InvalidData,
-                                                    std::string(operation) +
-                                                        " requires an active EngineContext");
-        }
-        return Result<app::EngineContext*>::Ok(activeEngineContext);
-    }
-
-    [[nodiscard]] auto BuildSaveSceneDialogDesc(app::EngineContext& engine)
+    [[nodiscard]] auto BuildSaveSceneDialogDesc(platform::Window& ownerWindow)
         -> Result<platform::NativeFileDialogDesc> {
-        if (engine.window == nullptr) {
-            return Result<platform::NativeFileDialogDesc>::Err(
-                ErrorCode::InvalidData, "Save Scene As requires a platform window");
-        }
         auto sceneDoc = ActiveSceneDocumentForDialog();
         if (sceneDoc.IsErr()) {
             return Result<platform::NativeFileDialogDesc>::Err(sceneDoc.GetError(),
@@ -704,7 +688,7 @@ struct EditorWorkbench::Impl {
         }
 
         platform::NativeFileDialogDesc dialogDesc;
-        dialogDesc.owner = engine.window;
+        dialogDesc.owner = &ownerWindow;
         dialogDesc.title = "Save Scene As";
         dialogDesc.filters.push_back(SceneFileFilter());
         dialogDesc.initialDirectory =
@@ -713,12 +697,8 @@ struct EditorWorkbench::Impl {
         return Result<platform::NativeFileDialogDesc>::Ok(std::move(dialogDesc));
     }
 
-    [[nodiscard]] auto BuildOpenSceneDialogDesc(app::EngineContext& engine)
+    [[nodiscard]] auto BuildOpenSceneDialogDesc(platform::Window& ownerWindow)
         -> Result<platform::NativeFileDialogDesc> {
-        if (engine.window == nullptr) {
-            return Result<platform::NativeFileDialogDesc>::Err(
-                ErrorCode::InvalidData, "Open Scene requires a platform window");
-        }
         auto sceneDoc = ActiveSceneDocumentForDialog();
         if (sceneDoc.IsErr()) {
             return Result<platform::NativeFileDialogDesc>::Err(sceneDoc.GetError(),
@@ -726,7 +706,7 @@ struct EditorWorkbench::Impl {
         }
 
         platform::NativeFileDialogDesc dialogDesc;
-        dialogDesc.owner = engine.window;
+        dialogDesc.owner = &ownerWindow;
         dialogDesc.title = "Open Scene";
         dialogDesc.filters.push_back(SceneFileFilter());
         dialogDesc.initialDirectory =
@@ -734,9 +714,13 @@ struct EditorWorkbench::Impl {
         return Result<platform::NativeFileDialogDesc>::Ok(std::move(dialogDesc));
     }
 
-    [[nodiscard]] auto SaveSceneAsWithDialog(app::EngineContext& engine)
+    [[nodiscard]] auto SaveSceneAsWithDialog(platform::Window* ownerWindow)
         -> Result<SaveSceneDocumentStatus> {
-        auto descResult = BuildSaveSceneDialogDesc(engine);
+        if (ownerWindow == nullptr) {
+            return Result<SaveSceneDocumentStatus>::Err(ErrorCode::InvalidData,
+                                                        "Save Scene As requires a platform window");
+        }
+        auto descResult = BuildSaveSceneDialogDesc(*ownerWindow);
         if (descResult.IsErr()) {
             return Result<SaveSceneDocumentStatus>::Err(descResult.GetError(),
                                                         std::string(descResult.GetMessage()));
@@ -746,30 +730,31 @@ struct EditorWorkbench::Impl {
             return Result<SaveSceneDocumentStatus>::Err(selectedPath.GetError(),
                                                         std::string(selectedPath.GetMessage()));
         }
-        return MakeSceneDocumentController(&engine).SaveActiveSceneAs(selectedPath.Unwrap());
+        return MakeSceneDocumentController().SaveActiveSceneAs(selectedPath.Unwrap());
     }
 
     /// Save through the document controller. Unsaved documents enter the
     /// product SaveAs flow; cancel is observable and non-error.
-    [[nodiscard]] auto SaveSceneNow(app::EngineContext& engine) -> Result<SaveSceneDocumentStatus> {
-        auto saved = MakeSceneDocumentController(&engine).SaveActiveScene();
+    [[nodiscard]] auto SaveSceneNow(platform::Window* ownerWindow)
+        -> Result<SaveSceneDocumentStatus> {
+        auto saved = MakeSceneDocumentController().SaveActiveScene();
         if (saved.IsErr()) {
             return saved;
         }
         if (saved.Unwrap() == SaveSceneDocumentStatus::SaveAsRequired) {
-            return SaveSceneAsWithDialog(engine);
+            return SaveSceneAsWithDialog(ownerWindow);
         }
         return saved;
     }
 
-    [[nodiscard]] auto OpenSceneWithDialog(app::EngineContext& engine)
+    [[nodiscard]] auto OpenSceneWithDialog(platform::Window* ownerWindow,
+                                           OpenSceneDirtyPolicy dirtyPolicy)
         -> Result<OpenSceneDocumentStatus> {
-        if (HasUnsavedDocument()) {
-            return Result<OpenSceneDocumentStatus>::Err(
-                ErrorCode::InvalidData,
-                "Open Scene requires saving or discarding the active scene first");
+        if (ownerWindow == nullptr) {
+            return Result<OpenSceneDocumentStatus>::Err(ErrorCode::InvalidData,
+                                                        "Open Scene requires a platform window");
         }
-        auto descResult = BuildOpenSceneDialogDesc(engine);
+        auto descResult = BuildOpenSceneDialogDesc(*ownerWindow);
         if (descResult.IsErr()) {
             return Result<OpenSceneDocumentStatus>::Err(descResult.GetError(),
                                                         std::string(descResult.GetMessage()));
@@ -779,12 +764,33 @@ struct EditorWorkbench::Impl {
             return Result<OpenSceneDocumentStatus>::Err(selectedPath.GetError(),
                                                         std::string(selectedPath.GetMessage()));
         }
-        auto opened = MakeSceneDocumentController(&engine).OpenScene(selectedPath.Unwrap());
+        auto opened = MakeSceneDocumentController().OpenScene(selectedPath.Unwrap(), dirtyPolicy);
         if (opened.IsErr()) {
             return Result<OpenSceneDocumentStatus>::Err(opened.GetError(),
                                                         std::string(opened.GetMessage()));
         }
         return Result<OpenSceneDocumentStatus>::Ok(opened.Unwrap().status);
+    }
+
+    [[nodiscard]] auto RequestOpenScene(editor_framework::EditorCommandInvokeContext& ctx)
+        -> Result<void> {
+        if (HasUnsavedDocument()) {
+            if (!pendingClose.has_value() && !pendingDocumentAction.has_value()) {
+                pendingDocumentAction = EditorPendingDocumentActionState{
+                    .kind = EditorPendingDocumentActionKind::OpenScene,
+                    .requestedAtFrame = frameSerial,
+                };
+            }
+            return Result<void>::Ok();
+        }
+
+        auto opened =
+            OpenSceneWithDialog(ctx.services != nullptr ? ctx.services->ownerWindow : nullptr,
+                                OpenSceneDirtyPolicy::RequireClean);
+        if (opened.IsErr()) {
+            return Result<void>::Err(opened.GetError(), std::string(opened.GetMessage()));
+        }
+        return Result<void>::Ok();
     }
 
     [[nodiscard]] auto HasUnsavedDocument() const noexcept -> bool {
@@ -795,6 +801,12 @@ struct EditorWorkbench::Impl {
     void RecordPendingCloseError(std::string message) {
         if (pendingClose.has_value()) {
             pendingClose->errorMessage = std::move(message);
+        }
+    }
+
+    void RecordPendingDocumentActionError(std::string message) {
+        if (pendingDocumentAction.has_value()) {
+            pendingDocumentAction->errorMessage = std::move(message);
         }
     }
 
@@ -815,6 +827,7 @@ struct EditorWorkbench::Impl {
         }
 
         if (!pendingClose.has_value()) {
+            pendingDocumentAction.reset();
             pendingClose = EditorPendingCloseState{
                 .source = source,
                 .requestedAtFrame = frameSerial,
@@ -828,6 +841,7 @@ struct EditorWorkbench::Impl {
         if (!pendingClose.has_value()) {
             return Result<void>::Err(ErrorCode::InvalidData, "No pending editor close request");
         }
+        ScopedSceneWorldBorrow sceneWorldBorrow{editContext, engine.sceneWorld};
 
         switch (action) {
         case EditorPendingCloseAction::Cancel:
@@ -845,7 +859,7 @@ struct EditorWorkbench::Impl {
         }
 
         case EditorPendingCloseAction::SaveAndClose: {
-            auto saved = SaveSceneNow(engine);
+            auto saved = SaveSceneNow(engine.window);
             if (saved.IsErr()) {
                 const std::string message =
                     "Save before close failed: " + std::string(saved.GetMessage());
@@ -867,6 +881,73 @@ struct EditorWorkbench::Impl {
         }
 
         return Result<void>::Err(ErrorCode::InvalidData, "Unknown pending close action");
+    }
+
+    [[nodiscard]] auto CompletePendingDocumentAction(platform::Window* ownerWindow,
+                                                     EditorDirtyDecisionAction action)
+        -> Result<void> {
+        if (!pendingDocumentAction.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidData, "No pending editor document action");
+        }
+
+        switch (action) {
+        case EditorDirtyDecisionAction::Cancel:
+            pendingDocumentAction.reset();
+            return Result<void>::Ok();
+
+        case EditorDirtyDecisionAction::DiscardChanges: {
+            auto opened = OpenSceneWithDialog(ownerWindow, OpenSceneDirtyPolicy::ReplaceDirty);
+            if (opened.IsErr()) {
+                RecordPendingDocumentActionError(std::string(opened.GetMessage()));
+                return Result<void>::Err(opened.GetError(), std::string(opened.GetMessage()));
+            }
+            pendingDocumentAction.reset();
+            return Result<void>::Ok();
+        }
+
+        case EditorDirtyDecisionAction::SaveAndContinue: {
+            auto saved = SaveSceneNow(ownerWindow);
+            if (saved.IsErr()) {
+                const std::string message =
+                    "Save before opening scene failed: " + std::string(saved.GetMessage());
+                RecordPendingDocumentActionError(message);
+                return Result<void>::Err(saved.GetError(), message);
+            }
+            if (saved.Unwrap() == SaveSceneDocumentStatus::Cancelled) {
+                RecordPendingDocumentActionError({});
+                return Result<void>::Ok();
+            }
+
+            auto opened = OpenSceneWithDialog(ownerWindow, OpenSceneDirtyPolicy::RequireClean);
+            if (opened.IsErr()) {
+                RecordPendingDocumentActionError(std::string(opened.GetMessage()));
+                return Result<void>::Err(opened.GetError(), std::string(opened.GetMessage()));
+            }
+            pendingDocumentAction.reset();
+            return Result<void>::Ok();
+        }
+        }
+
+        return Result<void>::Err(ErrorCode::InvalidData, "Unknown pending document action");
+    }
+
+    [[nodiscard]] auto CompletePendingDirtyDecision(app::EngineContext& engine,
+                                                    EditorDirtyDecisionAction action)
+        -> Result<void> {
+        if (pendingClose.has_value()) {
+            switch (action) {
+            case EditorDirtyDecisionAction::Cancel:
+                return CompletePendingClose(engine, EditorPendingCloseAction::Cancel);
+            case EditorDirtyDecisionAction::DiscardChanges:
+                return CompletePendingClose(engine, EditorPendingCloseAction::DiscardChanges);
+            case EditorDirtyDecisionAction::SaveAndContinue:
+                return CompletePendingClose(engine, EditorPendingCloseAction::SaveAndClose);
+            }
+        }
+        if (pendingDocumentAction.has_value()) {
+            return CompletePendingDocumentAction(engine.window, action);
+        }
+        return Result<void>::Ok();
     }
 
     [[nodiscard]] auto UndoSceneEdit() -> Result<void> {
@@ -898,18 +979,8 @@ struct EditorWorkbench::Impl {
                                                 .displayName = "Open Scene",
                                                 .defaultActionName = ""},
             std::make_unique<LambdaCommandHandler>(
-                [this](editor_framework::EditorCommandInvokeContext&) -> Result<void> {
-                    auto engine = RequireActiveEngineContext("Open Scene");
-                    if (engine.IsErr()) {
-                        return Result<void>::Err(engine.GetError(),
-                                                 std::string(engine.GetMessage()));
-                    }
-                    auto opened = OpenSceneWithDialog(*engine.Unwrap());
-                    if (opened.IsErr()) {
-                        return Result<void>::Err(opened.GetError(),
-                                                 std::string(opened.GetMessage()));
-                    }
-                    return Result<void>::Ok();
+                [this](editor_framework::EditorCommandInvokeContext& ctx) -> Result<void> {
+                    return RequestOpenScene(ctx);
                 }));
         if (openScene.IsErr()) {
             return Result<void>::Err(openScene.GetError(), std::string(openScene.GetMessage()));
@@ -920,13 +991,9 @@ struct EditorWorkbench::Impl {
                                                 .displayName = "Save",
                                                 .defaultActionName = "duct.action.save"},
             std::make_unique<LambdaCommandHandler>(
-                [this](editor_framework::EditorCommandInvokeContext&) -> Result<void> {
-                    auto engine = RequireActiveEngineContext("Save");
-                    if (engine.IsErr()) {
-                        return Result<void>::Err(engine.GetError(),
-                                                 std::string(engine.GetMessage()));
-                    }
-                    auto saved = SaveSceneNow(*engine.Unwrap());
+                [this](editor_framework::EditorCommandInvokeContext& ctx) -> Result<void> {
+                    auto saved =
+                        SaveSceneNow(ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
                     if (saved.IsErr()) {
                         return Result<void>::Err(saved.GetError(), std::string(saved.GetMessage()));
                     }
@@ -941,13 +1008,9 @@ struct EditorWorkbench::Impl {
                                                 .displayName = "Save As",
                                                 .defaultActionName = ""},
             std::make_unique<LambdaCommandHandler>(
-                [this](editor_framework::EditorCommandInvokeContext&) -> Result<void> {
-                    auto engine = RequireActiveEngineContext("Save As");
-                    if (engine.IsErr()) {
-                        return Result<void>::Err(engine.GetError(),
-                                                 std::string(engine.GetMessage()));
-                    }
-                    auto saved = SaveSceneAsWithDialog(*engine.Unwrap());
+                [this](editor_framework::EditorCommandInvokeContext& ctx) -> Result<void> {
+                    auto saved = SaveSceneAsWithDialog(
+                        ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
                     if (saved.IsErr()) {
                         return Result<void>::Err(saved.GetError(), std::string(saved.GetMessage()));
                     }
@@ -1145,12 +1208,13 @@ struct EditorWorkbench::Impl {
         return activeDoc != nullptr && activeDoc->IsDirty();
     }
 
-    [[nodiscard]] auto ExecuteCommandByName(std::string_view stableName) -> Result<void> {
+    [[nodiscard]] auto ExecuteCommandByName(std::string_view stableName, app::EngineContext& engine)
+        -> Result<void> {
         auto id = commandRegistry.Find(stableName);
         if (id.IsErr()) {
             return Result<void>::Err(id.GetError(), std::string(id.GetMessage()));
         }
-        auto servicesResult = BuildServices();
+        auto servicesResult = BuildServices(engine.window);
         if (servicesResult.IsErr()) {
             return Result<void>::Err(servicesResult.GetError(),
                                      std::string(servicesResult.GetMessage()));
@@ -1338,7 +1402,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                       "disabled for this harness");
     }
 
-    auto services = next->BuildServices();
+    auto services = next->BuildServices(engine.window);
     if (services.IsErr()) {
         return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
     }
@@ -1374,7 +1438,7 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
                                  "EditorWorkbench BeginEditorFrame: scene preview is required");
     }
 
-    auto services = impl_->BuildServices();
+    auto services = impl_->BuildServices(engine.window);
     if (services.IsErr()) {
         return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
     }
@@ -1392,7 +1456,8 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     impl_->frameActionStates.clear();
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
     if (frame.input != nullptr) {
-        if (auto navResult = impl_->TickViewportNavigation(*frame.input, impl_->frameDeltaSeconds);
+        if (auto navResult = impl_->TickViewportNavigation(*frame.input, impl_->frameDeltaSeconds,
+                                                           engine.window);
             navResult.IsErr()) {
             return navResult;
         }
@@ -1416,7 +1481,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                                  "EditorWorkbench Draw: scene preview is required");
     }
 
-    auto services = impl_->BuildServices();
+    auto services = impl_->BuildServices(engine.window);
     if (services.IsErr()) {
         return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
     }
@@ -1425,7 +1490,6 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         return servicesResult;
     }
     auto servicesValue = services.Unwrap();
-    ActiveEngineContextScope activeEngineScope{impl_->activeEngineContext, engine};
 
     // FOV viewport slider (spec §2.3): direct UI setter on the camera FOV,
     // clamped to [20°, 90°]. Adjusted ONLY here — never via the mouse wheel
@@ -1449,6 +1513,24 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
     auto drawResult = impl_->shell.Draw(std::move(shellDesc));
     if (drawResult.IsErr()) {
         return drawResult;
+    }
+
+    auto pendingSurface = DrawEditorPendingCloseSurface(EditorPendingCloseSurfaceDesc{
+        .pendingClose = impl_->pendingClose.has_value() ? &*impl_->pendingClose : nullptr,
+        .pendingDocumentAction =
+            impl_->pendingDocumentAction.has_value() ? &*impl_->pendingDocumentAction : nullptr,
+    });
+    if (pendingSurface.IsErr()) {
+        return Result<void>::Err(pendingSurface.GetError(),
+                                 std::string(pendingSurface.GetMessage()));
+    }
+    const auto surfaceResult = pendingSurface.Unwrap();
+    if (surfaceResult.action.has_value()) {
+        auto completed = impl_->CompletePendingDirtyDecision(engine, *surfaceResult.action);
+        if (completed.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory, "Pending dirty decision failed: %s",
+                          std::string(completed.GetMessage()).c_str());
+        }
     }
 
     auto chromeResult = impl_->DrawCustomChrome(engine);
@@ -1485,7 +1567,7 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     if (!impl_ || !impl_->initialized || !impl_->inputCapture.imguiInitialized) {
         return Result<ER>::Ok(ER::PassThrough);
     }
-    ActiveEngineContextScope activeEngineScope{impl_->activeEngineContext, engine};
+    ScopedSceneWorldBorrow sceneWorldBorrow{impl_->editContext, engine.sceneWorld};
 
     switch (event.type) {
     case ET::Quit:
@@ -1518,18 +1600,19 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
                     impl_->editContext.commandStack.CanRedo());
                 shortcut.action) {
         case EditorShortcutAction::Save:
-            if (auto saved = impl_->ExecuteCommandByName("duct.command.file.save"); saved.IsErr()) {
+            if (auto saved = impl_->ExecuteCommandByName("duct.command.file.save", engine);
+                saved.IsErr()) {
                 return Result<ER>::Err(saved.GetError(), std::string(saved.GetMessage()));
             }
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Undo:
-            if (auto undone = impl_->ExecuteCommandByName("duct.command.edit.undo");
+            if (auto undone = impl_->ExecuteCommandByName("duct.command.edit.undo", engine);
                 undone.IsErr()) {
                 return Result<ER>::Err(undone.GetError(), std::string(undone.GetMessage()));
             }
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Redo:
-            if (auto redone = impl_->ExecuteCommandByName("duct.command.edit.redo");
+            if (auto redone = impl_->ExecuteCommandByName("duct.command.edit.redo", engine);
                 redone.IsErr()) {
                 return Result<ER>::Err(redone.GetError(), std::string(redone.GetMessage()));
             }
@@ -1567,6 +1650,15 @@ auto EditorWorkbench::PendingClose() const noexcept
         return kNoPendingClose;
     }
     return impl_->pendingClose;
+}
+
+auto EditorWorkbench::PendingDocumentAction() const noexcept
+    -> const std::optional<EditorPendingDocumentActionState>& {
+    static const std::optional<EditorPendingDocumentActionState> kNoPendingDocumentAction;
+    if (!impl_) {
+        return kNoPendingDocumentAction;
+    }
+    return impl_->pendingDocumentAction;
 }
 
 void EditorWorkbench::Shutdown(app::EngineContext& engine) noexcept {
@@ -1614,30 +1706,30 @@ auto EditorWorkbench::BuildAnalyticGridOverlayConfig() const
     }
 
     auto config = impl_->gridConfig;
-    auto minor = ResolveThemeColor(impl_->uiRuntime.ThemeStore(),
-                                   imgui_theme::EditorColorRole::GridMinor,
-                                   "analytic grid minor color");
+    auto minor =
+        ResolveThemeColor(impl_->uiRuntime.ThemeStore(), imgui_theme::EditorColorRole::GridMinor,
+                          "analytic grid minor color");
     if (minor.IsErr()) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
             minor.GetError(), std::string(minor.GetMessage()));
     }
-    auto major = ResolveThemeColor(impl_->uiRuntime.ThemeStore(),
-                                   imgui_theme::EditorColorRole::GridMajor,
-                                   "analytic grid major color");
+    auto major =
+        ResolveThemeColor(impl_->uiRuntime.ThemeStore(), imgui_theme::EditorColorRole::GridMajor,
+                          "analytic grid major color");
     if (major.IsErr()) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
             major.GetError(), std::string(major.GetMessage()));
     }
-    auto axisX = ResolveThemeColor(impl_->uiRuntime.ThemeStore(),
-                                   imgui_theme::EditorColorRole::GizmoX,
-                                   "analytic grid X axis color");
+    auto axisX =
+        ResolveThemeColor(impl_->uiRuntime.ThemeStore(), imgui_theme::EditorColorRole::GizmoX,
+                          "analytic grid X axis color");
     if (axisX.IsErr()) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
             axisX.GetError(), std::string(axisX.GetMessage()));
     }
-    auto axisZ = ResolveThemeColor(impl_->uiRuntime.ThemeStore(),
-                                   imgui_theme::EditorColorRole::GizmoZ,
-                                   "analytic grid Z axis color");
+    auto axisZ =
+        ResolveThemeColor(impl_->uiRuntime.ThemeStore(), imgui_theme::EditorColorRole::GizmoZ,
+                          "analytic grid Z axis color");
     if (axisZ.IsErr()) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
             axisZ.GetError(), std::string(axisZ.GetMessage()));

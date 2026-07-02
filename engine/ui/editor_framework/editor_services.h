@@ -23,6 +23,10 @@ namespace duct::ui_runtime {
 struct UiDrawContext;
 } // namespace duct::ui_runtime
 
+namespace duct::platform {
+class Window;
+} // namespace duct::platform
+
 namespace duct::editor_framework {
 
 class EditorReflectionContext;
@@ -63,6 +67,7 @@ struct EditorServices {
     std::string_view activeToolName{};
     EditorDocumentRegistry* documents = nullptr;
     duct::editor::EditorProjectSession* projectSession = nullptr;
+    duct::platform::Window* ownerWindow = nullptr;
 };
 
 /// Context passed to IEditorPanel::Draw. Carries borrowed services + the

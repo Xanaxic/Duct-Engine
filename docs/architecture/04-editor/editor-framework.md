@@ -47,7 +47,8 @@ panel/menu/command registry，以及后续编辑器事件总线。
   command handler 返回的 `Err` 由 registry 报告给调用方；`EditorShell` 将菜单/工具栏命令错误
   显式向上传播，不用 UI fallback 掩盖失败。
 - `EditorServices` borrowed-services bag：每帧传入 ui draw context、panel/menu/command/input/tools/
-  projectSession/documents，避免全局单例。EditorWorkbench 在每帧组装并注入。
+  projectSession/documents，以及 owner-window 借用指针供 app 层 command 打开 native dialog，避免全局单例。
+  EditorWorkbench 在每帧组装并注入；framework 仍不依赖 `duct_application`。
 - `EditorShell`：Workspace chrome + dockspace/layout owner。E7.5 起 shell-owned 产品面重新接入：
   caption/menu、toolbar、status bar 容器走 `duct_editor_widgets::DuctShellBar`，caption 标题走
   `duct_editor_widgets::DuctPanelHeader`，caption menu execution 仍走 `EditorMenuRegistry`，工具栏走
