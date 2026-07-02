@@ -305,19 +305,22 @@ TEST(InputSnapshot, UnknownKeyEventsNeverSetKeyState) {
 
 // ============ PI-2: Modifier key queries ============
 
-static Event MakeKeyDownWithMods(std::int32_t key, std::uint16_t mods) {
+static Event MakeKeyDownWithModifiers(std::int32_t key, KeyModifierFlags modifiers,
+                                      std::uint16_t rawMods = 0) {
     Event e{};
     e.type = EventType::KeyDown;
     e.data.key.key = key;
-    e.data.key.mods = mods;
+    e.data.key.modifiers = modifiers;
+    e.data.key.mods = rawMods;
     return e;
 }
 
 TEST(InputSnapshot, ModifierCtrlDetectedFromKeyEvent) {
     Input input;
     input.BeginFrame();
-    // SDL_KMOD_CTRL = 0xC0
-    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x00C0u));
+    input.ApplyEvent(
+        MakeKeyDownWithModifiers(static_cast<std::int32_t>(KeyCode::A),
+                                 KeyModifierFlags{.bits = KeyModifierBit(KeyModifier::Ctrl)}));
     EXPECT_TRUE(input.IsCtrlDown());
     EXPECT_FALSE(input.IsShiftDown());
     EXPECT_FALSE(input.IsAltDown());
@@ -327,8 +330,9 @@ TEST(InputSnapshot, ModifierCtrlDetectedFromKeyEvent) {
 TEST(InputSnapshot, ModifierShiftDetectedFromKeyEvent) {
     Input input;
     input.BeginFrame();
-    // SDL_KMOD_SHIFT = 0x03
-    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x0003u));
+    input.ApplyEvent(
+        MakeKeyDownWithModifiers(static_cast<std::int32_t>(KeyCode::A),
+                                 KeyModifierFlags{.bits = KeyModifierBit(KeyModifier::Shift)}));
     EXPECT_FALSE(input.IsCtrlDown());
     EXPECT_TRUE(input.IsShiftDown());
 }
@@ -336,23 +340,26 @@ TEST(InputSnapshot, ModifierShiftDetectedFromKeyEvent) {
 TEST(InputSnapshot, ModifierAltDetectedFromKeyEvent) {
     Input input;
     input.BeginFrame();
-    // SDL_KMOD_ALT = 0x300
-    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x0300u));
+    input.ApplyEvent(
+        MakeKeyDownWithModifiers(static_cast<std::int32_t>(KeyCode::A),
+                                 KeyModifierFlags{.bits = KeyModifierBit(KeyModifier::Alt)}));
     EXPECT_TRUE(input.IsAltDown());
 }
 
 TEST(InputSnapshot, ModifierGuiDetectedFromKeyEvent) {
     Input input;
     input.BeginFrame();
-    // SDL_KMOD_GUI = 0xC00
-    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x0C00u));
+    input.ApplyEvent(
+        MakeKeyDownWithModifiers(static_cast<std::int32_t>(KeyCode::A),
+                                 KeyModifierFlags{.bits = KeyModifierBit(KeyModifier::Gui)}));
     EXPECT_TRUE(input.IsGuiDown());
 }
 
 TEST(InputSnapshot, NoModifiersWhenMaskIsZero) {
     Input input;
     input.BeginFrame();
-    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0));
+    input.ApplyEvent(
+        MakeKeyDownWithModifiers(static_cast<std::int32_t>(KeyCode::A), KeyModifierFlags{}));
     EXPECT_FALSE(input.IsCtrlDown());
     EXPECT_FALSE(input.IsShiftDown());
     EXPECT_FALSE(input.IsAltDown());
@@ -363,6 +370,7 @@ TEST(InputSnapshot, NoModifiersWhenMaskIsZero) {
 TEST(InputSnapshot, RawModifierMaskAccessible) {
     Input input;
     input.BeginFrame();
-    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x00C3u));
+    input.ApplyEvent(MakeKeyDownWithModifiers(static_cast<std::int32_t>(KeyCode::A),
+                                              KeyModifierFlags{}, 0x00C3u));
     EXPECT_EQ(input.GetModifierMask(), 0x00C3u);
 }

@@ -21,6 +21,11 @@ namespace {
 using namespace duct::editor_framework;
 using namespace duct;
 
+constexpr auto kCtrlModifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Ctrl;
+constexpr auto kShiftModifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Shift;
+constexpr std::uint16_t kRawSdlCtrlMask = 0x00C0;
+constexpr std::uint16_t kRawSdlLShiftMask = 0x0001;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // EditorSelection multi-select tests
 // ─────────────────────────────────────────────────────────────────────────────
@@ -278,12 +283,14 @@ struct FakeInput {
         input.ApplyEvent(ev);
     }
 
-    void PressKeyWithMods(platform::KeyCode key, std::uint16_t mods) {
+    void PressKeyWithModifiers(platform::KeyCode key, platform::KeyModifierFlags modifiers,
+                               std::uint16_t rawMods) {
         input.BeginFrame();
         platform::Event ev;
         ev.type = platform::EventType::KeyDown;
         ev.data.key.key = static_cast<std::int32_t>(key);
-        ev.data.key.mods = mods;
+        ev.data.key.modifiers = modifiers;
+        ev.data.key.mods = rawMods;
         input.ApplyEvent(ev);
     }
 
@@ -348,8 +355,7 @@ TEST(EditorInputSystem, TriggerActionPressedOnKeyDownEdge) {
     EditorInputSystem sys(actions, bindings);
 
     FakeInput fake;
-    // SDL_KMOD_CTRL = 0xC0
-    fake.PressKeyWithMods(platform::KeyCode::Z, 0x00C0);
+    fake.PressKeyWithModifiers(platform::KeyCode::Z, kCtrlModifiers, kRawSdlCtrlMask);
 
     EditorInputContext ctx = EditorInputContext::Global;
     EditorInputFrameDesc desc{.input = fake.input,
@@ -403,7 +409,7 @@ TEST(EditorInputSystem, TriggerNotFiredOnRepeatKeydown) {
     FakeInput fake;
 
     // Frame 1: press.
-    fake.PressKeyWithMods(platform::KeyCode::Z, 0x00C0);
+    fake.PressKeyWithModifiers(platform::KeyCode::Z, kCtrlModifiers, kRawSdlCtrlMask);
     EditorInputContext ctx = EditorInputContext::Global;
     {
         EditorInputFrameDesc desc{.input = fake.input, .activeContexts = {&ctx, 1}};
@@ -422,7 +428,8 @@ TEST(EditorInputSystem, TriggerNotFiredOnRepeatKeydown) {
         platform::Event ev;
         ev.type = platform::EventType::KeyDown;
         ev.data.key.key = static_cast<std::int32_t>(platform::KeyCode::Z);
-        ev.data.key.mods = 0x00C0;
+        ev.data.key.modifiers = kCtrlModifiers;
+        ev.data.key.mods = kRawSdlCtrlMask;
         fake.input.ApplyEvent(ev);
     }
     {
@@ -522,7 +529,7 @@ TEST(EditorInputSystem, TextCaptureSuppressesGlobalActions) {
 
     EditorInputSystem sys(actions, bindings);
     FakeInput fake;
-    fake.PressKeyWithMods(platform::KeyCode::Z, 0x00C0);
+    fake.PressKeyWithModifiers(platform::KeyCode::Z, kCtrlModifiers, kRawSdlCtrlMask);
 
     EditorInputContext ctx = EditorInputContext::Global;
     EditorInputFrameDesc desc{
@@ -593,7 +600,8 @@ TEST(EditorInputSystem, SpeedBoostHeldWhenShiftAndRmbDown) {
         platform::Event ev;
         ev.type = platform::EventType::KeyDown;
         ev.data.key.key = static_cast<std::int32_t>(platform::KeyCode::LShift);
-        ev.data.key.mods = 0x0001; // LSHIFT bit
+        ev.data.key.modifiers = kShiftModifiers;
+        ev.data.key.mods = kRawSdlLShiftMask;
         fake.input.ApplyEvent(ev);
     }
 

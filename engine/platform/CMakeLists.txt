@@ -4,6 +4,7 @@ set(DUCT_PLATFORM_SOURCES
     event.cpp
     input.cpp
     native_dialog.cpp
+    win32/window_chrome_win32.cpp
     sdl3/sdl3_event_converter.cpp
 )
 
@@ -16,6 +17,7 @@ set(DUCT_PLATFORM_HEADERS
     timer.h
     input.h
     native_dialog.h
+    win32/window_chrome_win32.h
     sdl3/sdl3_platform.h
     sdl3/sdl3_event_converter.h
 )

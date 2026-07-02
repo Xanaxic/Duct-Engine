@@ -4,9 +4,9 @@
 // These tests construct SDL_Event structs directly — no SDL initialisation,
 // no window, no GPU.  The only function under test is ConvertEvent().
 
-#include "engine/platform/sdl3/sdl3_event_converter.h"
 #include "engine/platform/event.h"
 #include "engine/platform/platform.h"
+#include "engine/platform/sdl3/sdl3_event_converter.h"
 #include "engine/platform/window.h"
 
 #include <SDL3/SDL_events.h>
@@ -192,8 +192,8 @@ TEST(Sdl3EventConverter, TextInput_SplitDoesNotCut3ByteCodePoint) {
     bool found = false;
     for (const auto& ev : out) {
         // Search for the euro sign bytes in this event's payload.
-        const auto* p = static_cast<const std::uint8_t*>(
-            static_cast<const void*>(ev.data.textInput.utf8));
+        const auto* p =
+            static_cast<const std::uint8_t*>(static_cast<const void*>(ev.data.textInput.utf8));
         for (std::uint8_t i = 0; i + 2 < ev.data.textInput.length; ++i) {
             if (p[i] == 0xE2u && p[i + 1] == 0x82u && p[i + 2] == 0xACu) {
                 found = true;
@@ -292,6 +292,23 @@ TEST(Sdl3EventConverter, KeyDownEvent) {
     EXPECT_FALSE(out[0].data.key.repeat);
 }
 
+TEST(Sdl3EventConverter, KeyDownNormalizesModifierFlags) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_KEY_DOWN;
+    sdl.key.windowID = 1;
+    sdl.key.key = SDLK_A;
+    sdl.key.mod = SDL_KMOD_CTRL | SDL_KMOD_SHIFT;
+    sdl.key.repeat = false;
+
+    std::vector<Event> out;
+    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_TRUE(out[0].data.key.modifiers.Has(KeyModifier::Ctrl));
+    EXPECT_TRUE(out[0].data.key.modifiers.Has(KeyModifier::Shift));
+    EXPECT_FALSE(out[0].data.key.modifiers.Has(KeyModifier::Alt));
+    EXPECT_FALSE(out[0].data.key.modifiers.Has(KeyModifier::Gui));
+}
+
 TEST(Sdl3EventConverter, MouseWheelEvent) {
     SDL_Event sdl{};
     sdl.type = SDL_EVENT_MOUSE_WHEEL;
@@ -356,7 +373,6 @@ TEST(Sdl3EventConverter, QueueOverflow_ExplicitError) {
     EXPECT_EQ(q.GetCount(), 2u);
 }
 
-
 // ── Window text-input lifecycle (unit-testable paths) ────────────────────────
 // The Window is backed by SDL_Window*.  A default-constructed Window has no
 // impl, so all fallible operations must return Err (not crash, not return Ok).
@@ -407,9 +423,8 @@ namespace {
 // available, so callers GTEST_SKIP.  Platform is never default-constructed here
 // (its defaulted default ctor would require the complete pimpl Impl in this TU);
 // it is only ever move-constructed out of Platform::Create.
-[[nodiscard]] static bool TryCreateLiveWindow(
-    std::optional<duct::platform::Platform>& outPlatform,
-    std::optional<duct::platform::Window>& outWindow) {
+[[nodiscard]] static bool TryCreateLiveWindow(std::optional<duct::platform::Platform>& outPlatform,
+                                              std::optional<duct::platform::Window>& outWindow) {
     auto platformResult = duct::platform::Platform::Create(duct::platform::PlatformInitDesc{});
     if (platformResult.IsErr())
         return false; // headless: no display server

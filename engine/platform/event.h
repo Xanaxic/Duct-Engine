@@ -27,6 +27,47 @@ enum class EventType : std::uint8_t {
     WindowDisplayScaleChanged,
 };
 
+enum class KeyModifier : std::uint8_t {
+    Ctrl,
+    Shift,
+    Alt,
+    Gui,
+};
+
+[[nodiscard]] constexpr auto KeyModifierBit(KeyModifier modifier) noexcept -> std::uint8_t {
+    switch (modifier) {
+    case KeyModifier::Ctrl:
+        return 1u << 0u;
+    case KeyModifier::Shift:
+        return 1u << 1u;
+    case KeyModifier::Alt:
+        return 1u << 2u;
+    case KeyModifier::Gui:
+        return 1u << 3u;
+    }
+    return 0;
+}
+
+struct KeyModifierFlags {
+    std::uint8_t bits = 0;
+
+    [[nodiscard]] constexpr bool Has(KeyModifier modifier) const noexcept {
+        return (bits & KeyModifierBit(modifier)) != 0;
+    }
+};
+
+[[nodiscard]] constexpr auto operator|(KeyModifierFlags flags, KeyModifier modifier) noexcept
+    -> KeyModifierFlags {
+    flags.bits = static_cast<std::uint8_t>(flags.bits | KeyModifierBit(modifier));
+    return flags;
+}
+
+[[nodiscard]] constexpr auto operator|(KeyModifier lhs, KeyModifier rhs) noexcept
+    -> KeyModifierFlags {
+    return KeyModifierFlags{
+        .bits = static_cast<std::uint8_t>(KeyModifierBit(lhs) | KeyModifierBit(rhs))};
+}
+
 struct WindowResizeData {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -43,6 +84,7 @@ struct WindowFocusData {
 
 struct KeyData {
     std::int32_t key = 0;
+    KeyModifierFlags modifiers{};
     std::uint16_t mods = 0;
     bool repeat = false;
 };

@@ -35,6 +35,7 @@ void Input::ApplyEvent(const Event& event) {
             }
             keysDown_[static_cast<std::size_t>(idx)] = true;
         }
+        modifiers_ = event.data.key.modifiers;
         modifierMask_ = event.data.key.mods;
         break;
     }
@@ -44,6 +45,7 @@ void Input::ApplyEvent(const Event& event) {
             keysDown_[static_cast<std::size_t>(idx)] = false;
             keysReleased_[static_cast<std::size_t>(idx)] = true;
         }
+        modifiers_ = event.data.key.modifiers;
         modifierMask_ = event.data.key.mods;
         break;
     }
@@ -123,23 +125,23 @@ auto Input::GetMouseWheelDelta() const -> std::pair<float, float> {
 }
 
 bool Input::IsCtrlDown() const noexcept {
-    // SDL_KMOD_CTRL = LCTRL(0x40) | RCTRL(0x80) = 0xC0
-    return (modifierMask_ & 0x00C0u) != 0;
+    return modifiers_.Has(KeyModifier::Ctrl);
 }
 
 bool Input::IsShiftDown() const noexcept {
-    // SDL_KMOD_SHIFT = LSHIFT(0x01) | RSHIFT(0x02) = 0x03
-    return (modifierMask_ & 0x0003u) != 0;
+    return modifiers_.Has(KeyModifier::Shift);
 }
 
 bool Input::IsAltDown() const noexcept {
-    // SDL_KMOD_ALT = LALT(0x100) | RALT(0x200) = 0x300
-    return (modifierMask_ & 0x0300u) != 0;
+    return modifiers_.Has(KeyModifier::Alt);
 }
 
 bool Input::IsGuiDown() const noexcept {
-    // SDL_KMOD_GUI = LGUI(0x400) | RGUI(0x800) = 0xC00
-    return (modifierMask_ & 0x0C00u) != 0;
+    return modifiers_.Has(KeyModifier::Gui);
+}
+
+auto Input::GetModifiers() const noexcept -> KeyModifierFlags {
+    return modifiers_;
 }
 
 auto Input::GetModifierMask() const noexcept -> std::uint16_t {

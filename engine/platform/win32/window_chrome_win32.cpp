@@ -1,0 +1,218 @@
+#include "window_chrome_win32.h"
+
+#if defined(_WIN32)
+
+#include <SDL3/SDL.h>
+
+#include <string>
+
+namespace duct::platform::win32 {
+
+auto Win32ErrorMessage(std::string_view operation) -> std::string {
+    const DWORD error = GetLastError();
+    return std::string(operation) + " failed with Win32 error " + std::to_string(error);
+}
+
+auto DpiForWindowOrDefault(HWND hwnd) noexcept -> UINT {
+    const UINT dpi = GetDpiForWindow(hwnd);
+    return dpi == 0 ? 96U : dpi;
+}
+
+auto ScaleLogicalToPhysical(int value, UINT dpi) noexcept -> int {
+    return MulDiv(value, static_cast<int>(dpi), 96);
+}
+
+auto ScalePhysicalToLogical(int value, UINT dpi) noexcept -> int {
+    return MulDiv(value, 96, static_cast<int>(dpi));
+}
+
+namespace {
+
+[[nodiscard]] auto RectContains(const WindowChromeRect& rect, int x, int y) noexcept -> bool {
+    return x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height;
+}
+
+[[nodiscard]] auto ToWin32HitTest(WindowHitTestRegion region) noexcept -> LRESULT {
+    switch (region) {
+    case WindowHitTestRegion::Client:
+        return HTCLIENT;
+    case WindowHitTestRegion::Caption:
+        return HTCAPTION;
+    case WindowHitTestRegion::ResizeLeft:
+        return HTLEFT;
+    case WindowHitTestRegion::ResizeRight:
+        return HTRIGHT;
+    case WindowHitTestRegion::ResizeTop:
+        return HTTOP;
+    case WindowHitTestRegion::ResizeBottom:
+        return HTBOTTOM;
+    case WindowHitTestRegion::ResizeTopLeft:
+        return HTTOPLEFT;
+    case WindowHitTestRegion::ResizeTopRight:
+        return HTTOPRIGHT;
+    case WindowHitTestRegion::ResizeBottomLeft:
+        return HTBOTTOMLEFT;
+    case WindowHitTestRegion::ResizeBottomRight:
+        return HTBOTTOMRIGHT;
+    case WindowHitTestRegion::MinimizeButton:
+        return HTMINBUTTON;
+    case WindowHitTestRegion::MaximizeButton:
+        return HTMAXBUTTON;
+    case WindowHitTestRegion::CloseButton:
+        return HTCLOSE;
+    }
+    return HTCLIENT;
+}
+
+} // namespace
+
+auto RequiredOverlappedStylePresent(HWND hwnd) noexcept -> bool {
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    constexpr LONG_PTR kRequiredStyle =
+        WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+    return (style & kRequiredStyle) == kRequiredStyle;
+}
+
+auto ResolveWindowHwnd(SDL_Window* window) -> Result<HWND> {
+    SDL_PropertiesID properties = SDL_GetWindowProperties(window);
+    if (properties == 0) {
+        return Result<HWND>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_GetWindowProperties failed: ") + SDL_GetError());
+    }
+    auto* hwnd = static_cast<HWND>(
+        SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    if (hwnd == nullptr) {
+        return Result<HWND>::Err(ErrorCode::InvalidData, "SDL window has no Win32 HWND property");
+    }
+    return Result<HWND>::Ok(hwnd);
+}
+
+void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noexcept {
+    if (hwnd == nullptr) {
+        return;
+    }
+
+    capabilities.dpi = DpiForWindowOrDefault(hwnd);
+    UINT borderThickness = 0;
+    const HRESULT borderResult = DwmGetWindowAttribute(hwnd, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
+                                                       &borderThickness, sizeof(borderThickness));
+    if (SUCCEEDED(borderResult)) {
+        capabilities.visibleFrameBorderThickness = true;
+        capabilities.visibleFrameBorderThicknessPx = borderThickness;
+    } else {
+        const int frame = GetSystemMetricsForDpi(SM_CYSIZEFRAME, capabilities.dpi);
+        const int padded = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, capabilities.dpi);
+        capabilities.visibleFrameBorderThicknessPx = static_cast<std::uint32_t>(frame + padded);
+        capabilities.visibleFrameBorderThickness = false;
+    }
+}
+
+auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& provider,
+                         WindowChromeCapabilities& capabilities) -> Result<void> {
+    if (hwnd == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND");
+    }
+
+    RefreshChromeMetrics(hwnd, capabilities);
+
+    const DWMNCRENDERINGPOLICY nonClientRendering = DWMNCRP_ENABLED;
+    (void)DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, &nonClientRendering,
+                                sizeof(nonClientRendering));
+
+    bool cornerPreferenceApplied = false;
+#if defined(DWMWA_WINDOW_CORNER_PREFERENCE) && defined(DWMWCP_ROUND)
+    const DWM_WINDOW_CORNER_PREFERENCE cornerPreference = DWMWCP_ROUND;
+    cornerPreferenceApplied = SUCCEEDED(DwmSetWindowAttribute(
+        hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPreference, sizeof(cornerPreference)));
+#endif
+
+    const int titlebarHeight = provider.has_value() ? provider->fallbackTitleBarHeight
+                                                    : kDefaultCustomChromeTitleBarHeight;
+    const int topMargin = ScaleLogicalToPhysical(titlebarHeight, capabilities.dpi) +
+                          static_cast<int>(capabilities.visibleFrameBorderThicknessPx);
+    const int sideMargin = static_cast<int>(capabilities.visibleFrameBorderThicknessPx);
+
+    MARGINS margins{
+        .cxLeftWidth = sideMargin,
+        .cxRightWidth = sideMargin,
+        .cyTopHeight = topMargin,
+        .cyBottomHeight = sideMargin,
+    };
+    const HRESULT extendResult = DwmExtendFrameIntoClientArea(hwnd, &margins);
+    if (FAILED(extendResult)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DwmExtendFrameIntoClientArea failed for custom chrome");
+    }
+
+    capabilities.dwmFrameExtension = true;
+    capabilities.dwmCornerPreference = cornerPreferenceApplied;
+    capabilities.dpiAwareMetrics = true;
+    return Result<void>::Ok();
+}
+
+auto FallbackHitTest(HWND hwnd, const WindowChromeCapabilities& capabilities,
+                     const std::optional<WindowHitTestProvider>& provider, int xLogical,
+                     int yLogical) noexcept -> LRESULT {
+    RECT client{};
+    if (!GetClientRect(hwnd, &client)) {
+        return HTCLIENT;
+    }
+
+    const UINT dpi = capabilities.dpi == 0 ? DpiForWindowOrDefault(hwnd) : capabilities.dpi;
+    const int widthLogical = ScalePhysicalToLogical(client.right - client.left, dpi);
+    const int heightLogical = ScalePhysicalToLogical(client.bottom - client.top, dpi);
+    const int resizeBorder =
+        provider.has_value() ? provider->fallbackResizeBorder : kDefaultCustomChromeResizeBorder;
+    const int titlebarHeight = provider.has_value() ? provider->fallbackTitleBarHeight
+                                                    : kDefaultCustomChromeTitleBarHeight;
+
+    const bool left = xLogical < resizeBorder;
+    const bool right = xLogical >= widthLogical - resizeBorder;
+    const bool top = yLogical < resizeBorder;
+    const bool bottom = yLogical >= heightLogical - resizeBorder;
+    if (top && left) {
+        return HTTOPLEFT;
+    }
+    if (top && right) {
+        return HTTOPRIGHT;
+    }
+    if (bottom && left) {
+        return HTBOTTOMLEFT;
+    }
+    if (bottom && right) {
+        return HTBOTTOMRIGHT;
+    }
+    if (left) {
+        return HTLEFT;
+    }
+    if (right) {
+        return HTRIGHT;
+    }
+    if (top) {
+        return HTTOP;
+    }
+    if (bottom) {
+        return HTBOTTOM;
+    }
+    if (yLogical < titlebarHeight) {
+        return HTCAPTION;
+    }
+    return HTCLIENT;
+}
+
+auto HitTestFromProvider(HWND hwnd, const WindowChromeCapabilities& capabilities,
+                         const std::optional<WindowHitTestProvider>& provider, int xLogical,
+                         int yLogical) noexcept -> LRESULT {
+    if (provider.has_value()) {
+        for (const auto& region : provider->regions) {
+            if (RectContains(region.rect, xLogical, yLogical)) {
+                return ToWin32HitTest(region.region);
+            }
+        }
+    }
+    return FallbackHitTest(hwnd, capabilities, provider, xLogical, yLogical);
+}
+
+} // namespace duct::platform::win32
+
+#endif

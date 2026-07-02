@@ -135,16 +135,16 @@ class Input {
     // dy is the typical vertical wheel; dx is horizontal (trackpad / tilt wheel).
     [[nodiscard]] auto GetMouseWheelDelta() const -> std::pair<float, float>;
 
-    // Modifier key state queries. These reflect the latest modifier bitmask seen in
-    // KeyDown/KeyUp events (SDL3 KMOD_* layout). True when any left/right variant of the
-    // modifier is down.
+    // Modifier key state queries. These reflect the latest normalized modifier flags seen in
+    // KeyDown/KeyUp events. True when any left/right variant of the modifier is down.
     [[nodiscard]] bool IsCtrlDown() const noexcept;
     [[nodiscard]] bool IsShiftDown() const noexcept;
     [[nodiscard]] bool IsAltDown() const noexcept;
     [[nodiscard]] bool IsGuiDown() const noexcept;
+    [[nodiscard]] auto GetModifiers() const noexcept -> KeyModifierFlags;
 
-    // Raw modifier bitmask (SDL3 SDL_KMOD_* values) from the most recent key event. Used by
-    // editor layers to build EditorModifierMask.
+    // Raw backend modifier bitmask from the most recent key event. This is retained for
+    // backend diagnostics/tests only; product/editor code should use GetModifiers().
     [[nodiscard]] auto GetModifierMask() const noexcept -> std::uint16_t;
 
   private:
@@ -163,7 +163,8 @@ class Input {
     float wheelDeltaX_ = 0.0f;
     float wheelDeltaY_ = 0.0f;
 
-    // Latest modifier bitmask from key events (SDL3 KMOD_* layout).
+    // Latest normalized modifier flags and raw backend bitmask from key events.
+    KeyModifierFlags modifiers_{};
     std::uint16_t modifierMask_ = 0;
 
     static constexpr std::uint8_t kMouseButtonCount = 6;

@@ -9,6 +9,23 @@ namespace duct::platform::sdl3 {
 
 namespace {
 
+[[nodiscard]] auto ConvertKeyModifiers(SDL_Keymod mods) noexcept -> KeyModifierFlags {
+    KeyModifierFlags flags{};
+    if ((mods & SDL_KMOD_CTRL) != 0) {
+        flags = flags | KeyModifier::Ctrl;
+    }
+    if ((mods & SDL_KMOD_SHIFT) != 0) {
+        flags = flags | KeyModifier::Shift;
+    }
+    if ((mods & SDL_KMOD_ALT) != 0) {
+        flags = flags | KeyModifier::Alt;
+    }
+    if ((mods & SDL_KMOD_GUI) != 0) {
+        flags = flags | KeyModifier::Gui;
+    }
+    return flags;
+}
+
 // ---------------------------------------------------------------------------
 // UTF-8 helpers
 // ---------------------------------------------------------------------------
@@ -152,10 +169,8 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
         Event ev{};
         ev.type = EventType::WindowFramebufferResize;
         ev.windowId = sdlEvent.window.windowID;
-        ev.data.windowFramebufferResize.width =
-            static_cast<std::uint32_t>(sdlEvent.window.data1);
-        ev.data.windowFramebufferResize.height =
-            static_cast<std::uint32_t>(sdlEvent.window.data2);
+        ev.data.windowFramebufferResize.width = static_cast<std::uint32_t>(sdlEvent.window.data1);
+        ev.data.windowFramebufferResize.height = static_cast<std::uint32_t>(sdlEvent.window.data2);
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }
@@ -183,6 +198,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
         ev.type = EventType::KeyDown;
         ev.windowId = sdlEvent.key.windowID;
         ev.data.key.key = sdlEvent.key.key;
+        ev.data.key.modifiers = ConvertKeyModifiers(sdlEvent.key.mod);
         ev.data.key.mods = sdlEvent.key.mod;
         ev.data.key.repeat = sdlEvent.key.repeat;
         outEvents.push_back(ev);
@@ -194,6 +210,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
         ev.type = EventType::KeyUp;
         ev.windowId = sdlEvent.key.windowID;
         ev.data.key.key = sdlEvent.key.key;
+        ev.data.key.modifiers = ConvertKeyModifiers(sdlEvent.key.mod);
         ev.data.key.mods = sdlEvent.key.mod;
         ev.data.key.repeat = false;
         outEvents.push_back(ev);
@@ -247,8 +264,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: {
         // SDL does not embed the new scale value directly in the window event
         // data fields — we query it explicitly.
-        SDL_Window* sdlWin =
-            SDL_GetWindowFromID(sdlEvent.window.windowID);
+        SDL_Window* sdlWin = SDL_GetWindowFromID(sdlEvent.window.windowID);
         const float scale = sdlWin ? SDL_GetWindowDisplayScale(sdlWin) : 0.0f;
 
         // A scale of 0.0f means SDL could not determine the value; treat as error
