@@ -45,6 +45,7 @@ struct EditorSceneDocumentSaveContext {
 enum class SaveSceneDocumentStatus : std::uint8_t {
     Saved,
     SaveAsRequired,
+    PendingNativeDialog,
     Cancelled,
 };
 

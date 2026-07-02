@@ -754,6 +754,12 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
     }
     auto servicesValue = services.Unwrap();
 
+    auto pendingNativeDialog = impl_->documentController.AdvancePendingNativeDialog(engine);
+    if (pendingNativeDialog.IsErr()) {
+        DUCT_LOG_WARN(kLogCategory, "Pending native dialog failed: %s",
+                      std::string(pendingNativeDialog.GetMessage()).c_str());
+    }
+
     // FOV viewport slider (spec §2.3): direct UI setter on the camera FOV,
     // clamped to [20°, 90°]. Adjusted ONLY here — never via the mouse wheel
     // or the action map. Drawn as a small overlay inside the viewport.
@@ -779,25 +785,27 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         return drawResult;
     }
 
-    auto pendingSurface = DrawEditorPendingCloseSurface(EditorPendingCloseSurfaceDesc{
-        .pendingClose = impl_->documentController.PendingClose().has_value()
-                            ? &*impl_->documentController.PendingClose()
-                            : nullptr,
-        .pendingDocumentAction = impl_->documentController.PendingDocumentAction().has_value()
-                                     ? &*impl_->documentController.PendingDocumentAction()
-                                     : nullptr,
-    });
-    if (pendingSurface.IsErr()) {
-        return Result<void>::Err(pendingSurface.GetError(),
-                                 std::string(pendingSurface.GetMessage()));
-    }
-    const auto surfaceResult = pendingSurface.Unwrap();
-    if (surfaceResult.action.has_value()) {
-        auto completed =
-            impl_->documentController.CompletePendingDirtyDecision(engine, *surfaceResult.action);
-        if (completed.IsErr()) {
-            DUCT_LOG_WARN(kLogCategory, "Pending dirty decision failed: %s",
-                          std::string(completed.GetMessage()).c_str());
+    if (!impl_->documentController.HasPendingNativeDialog()) {
+        auto pendingSurface = DrawEditorPendingCloseSurface(EditorPendingCloseSurfaceDesc{
+            .pendingClose = impl_->documentController.PendingClose().has_value()
+                                ? &*impl_->documentController.PendingClose()
+                                : nullptr,
+            .pendingDocumentAction = impl_->documentController.PendingDocumentAction().has_value()
+                                         ? &*impl_->documentController.PendingDocumentAction()
+                                         : nullptr,
+        });
+        if (pendingSurface.IsErr()) {
+            return Result<void>::Err(pendingSurface.GetError(),
+                                     std::string(pendingSurface.GetMessage()));
+        }
+        const auto surfaceResult = pendingSurface.Unwrap();
+        if (surfaceResult.action.has_value()) {
+            auto completed = impl_->documentController.CompletePendingDirtyDecision(
+                engine, *surfaceResult.action);
+            if (completed.IsErr()) {
+                DUCT_LOG_WARN(kLogCategory, "Pending dirty decision failed: %s",
+                              std::string(completed.GetMessage()).c_str());
+            }
         }
     }
 

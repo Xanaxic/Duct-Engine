@@ -39,6 +39,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -158,9 +159,33 @@ constexpr std::uint32_t kProjectLauncherFramesInFlight = 2;
     return path.find(needleLower) != std::string::npos;
 }
 
+template <std::size_t Size>
+void CopyTextToBuffer(std::string_view text, std::array<char, Size>& buffer) {
+    std::fill(buffer.begin(), buffer.end(), '\0');
+    if constexpr (Size > 0) {
+        const std::size_t copyCount = std::min(text.size(), Size - 1);
+        std::copy_n(text.begin(), copyCount, buffer.begin());
+    }
+}
+
+template <std::size_t Size>
+void CopyBufferToText(const std::array<char, Size>& buffer, std::string& text) {
+    text = buffer.data();
+}
+
 } // namespace
 
 struct ProjectLauncherRenderPath::Impl {
+    enum class PendingDialogKind : std::uint8_t {
+        OpenProject,
+        CreateParent,
+    };
+
+    struct PendingDialog {
+        PendingDialogKind kind = PendingDialogKind::OpenProject;
+        platform::NativeDialogOperation operation;
+    };
+
     std::string shaderDir;
     std::unique_ptr<imgui_backend::ImGuiBackend> imgui;
     render::RenderSetupDesc setupDesc;
@@ -182,10 +207,15 @@ struct ProjectLauncherRenderPath::Impl {
 
     ProjectLauncherController controller;
     ProjectLauncherResult* result = nullptr;
+    std::string openProjectPathText;
+    std::string createParentPathText;
+    std::string createProjectNameText;
+    std::string searchText;
     std::array<char, kPathBufferSize> openProjectPath{};
     std::array<char, kPathBufferSize> createParentPath{};
     std::array<char, kNameBufferSize> createProjectName{};
     std::array<char, 256> searchBuffer{};
+    std::optional<PendingDialog> pendingDialog;
     std::string actionError;
 
     void ResetUiRuntimeState() noexcept {
@@ -271,44 +301,77 @@ struct ProjectLauncherRenderPath::Impl {
     }
 
     [[nodiscard]] auto BrowseOpenProject(app::EngineContext& engine) -> Result<void> {
-        auto selected = platform::OpenFileDialog(BuildOpenProjectDialogDesc(
-            engine.window, std::filesystem::path{openProjectPath.data()}));
-        if (selected.IsErr()) {
-            actionError = "Open project Browse failed: " + std::string(selected.GetMessage());
+        if (pendingDialog.has_value()) {
+            actionError = "Another native dialog is already open.";
             return Result<void>::Ok();
         }
-
-        auto path = std::move(selected).Unwrap();
-        if (!path.has_value()) {
+        auto operation = platform::BeginOpenFileDialog(
+            BuildOpenProjectDialogDesc(engine.window, std::filesystem::path{openProjectPathText}));
+        if (operation.IsErr()) {
+            actionError = "Open project Browse failed: " + std::string(operation.GetMessage());
             return Result<void>::Ok();
         }
-
-        auto copied = CopyDialogPathToBuffer(*path, openProjectPath, "project");
-        if (copied.IsErr()) {
-            actionError = "Open project Browse failed: " + std::string(copied.GetMessage());
-            return Result<void>::Ok();
-        }
+        pendingDialog = PendingDialog{
+            .kind = PendingDialogKind::OpenProject,
+            .operation = operation.Unwrap(),
+        };
         actionError.clear();
         return Result<void>::Ok();
     }
 
     [[nodiscard]] auto BrowseCreateParent(app::EngineContext& engine) -> Result<void> {
-        auto selected = platform::SelectFolderDialog(BuildCreateProjectParentDialogDesc(
-            engine.window, std::filesystem::path{createParentPath.data()}));
-        if (selected.IsErr()) {
-            actionError = "Create project Browse failed: " + std::string(selected.GetMessage());
+        if (pendingDialog.has_value()) {
+            actionError = "Another native dialog is already open.";
+            return Result<void>::Ok();
+        }
+        auto operation = platform::BeginSelectFolderDialog(BuildCreateProjectParentDialogDesc(
+            engine.window, std::filesystem::path{createParentPathText}));
+        if (operation.IsErr()) {
+            actionError = "Create project Browse failed: " + std::string(operation.GetMessage());
+            return Result<void>::Ok();
+        }
+        pendingDialog = PendingDialog{
+            .kind = PendingDialogKind::CreateParent,
+            .operation = operation.Unwrap(),
+        };
+        actionError.clear();
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto AdvancePendingDialog() -> Result<void> {
+        if (!pendingDialog.has_value()) {
             return Result<void>::Ok();
         }
 
-        auto path = std::move(selected).Unwrap();
-        if (!path.has_value()) {
+        auto polled = pendingDialog->operation.Poll();
+        if (polled.IsErr()) {
+            const char* operationName = pendingDialog->kind == PendingDialogKind::OpenProject
+                                            ? "Open project Browse"
+                                            : "Create project Browse";
+            actionError =
+                std::string(operationName) + " failed: " + std::string(polled.GetMessage());
+            pendingDialog.reset();
             return Result<void>::Ok();
         }
 
-        auto copied = CopyDialogPathToBuffer(*path, createParentPath, "parent folder");
-        if (copied.IsErr()) {
-            actionError = "Create project Browse failed: " + std::string(copied.GetMessage());
+        auto value = polled.Unwrap();
+        if (value.status == platform::NativeDialogOperationStatus::Pending) {
             return Result<void>::Ok();
+        }
+
+        const auto kind = pendingDialog->kind;
+        pendingDialog.reset();
+        if (!value.path.has_value()) {
+            return Result<void>::Ok();
+        }
+
+        const std::string text = value.path->string();
+        if (kind == PendingDialogKind::OpenProject) {
+            openProjectPathText = text;
+            CopyTextToBuffer(openProjectPathText, openProjectPath);
+        } else {
+            createParentPathText = text;
+            CopyTextToBuffer(createParentPathText, createParentPath);
         }
         actionError.clear();
         return Result<void>::Ok();
@@ -318,6 +381,10 @@ struct ProjectLauncherRenderPath::Impl {
         if (engine.applicationControl == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ProjectLauncher frame requires application control");
+        }
+        auto advancedDialog = AdvancePendingDialog();
+        if (advancedDialog.IsErr()) {
+            return advancedDialog;
         }
         auto ui = uiRuntime.CreateDrawContext();
         if (ui.IsErr()) {
@@ -386,11 +453,29 @@ struct ProjectLauncherRenderPath::Impl {
             ImGui::End();
             return Result<void>::Err(search.GetError(), std::string(search.GetMessage()));
         }
+        CopyBufferToText(searchBuffer, searchText);
 
         ImGui::SeparatorText("Recent");
-        const std::string searchNeedle = ToLowerAscii(searchBuffer.data());
+        const std::string searchNeedle = ToLowerAscii(searchText);
         if (controller.IndexState() == ProjectLauncherIndexState::IndexError) {
             ImGui::TextUnformatted("Recent projects are unavailable until the index is repaired.");
+            auto resetButton = editor_widgets::DuctTextButton(
+                ui.Unwrap(), editor_widgets::DuctButtonDesc{
+                                 .label = "Reset Recent Projects",
+                                 .variant = editor_widgets::DuctButtonVariant::Secondary,
+                             });
+            if (resetButton.IsErr()) {
+                ImGui::End();
+                return Result<void>::Err(resetButton.GetError(),
+                                         std::string(resetButton.GetMessage()));
+            }
+            if (resetButton.Unwrap().clicked) {
+                if (auto reset = controller.ResetRecentIndex(); reset.IsErr()) {
+                    actionError = std::string(reset.GetMessage());
+                } else {
+                    actionError.clear();
+                }
+            }
         } else if (controller.Index().entries.empty()) {
             auto empty = editor_widgets::DuctEmptyState(
                 ui.Unwrap(), editor_widgets::DuctEmptyStateDesc{
@@ -486,7 +571,9 @@ struct ProjectLauncherRenderPath::Impl {
 
         ImGui::SeparatorText("Open Project");
         ImGui::SetNextItemWidth(std::max(0.0F, contentWidth - 104.0F));
-        ImGui::InputText("Project path", openProjectPath.data(), openProjectPath.size());
+        if (ImGui::InputText("Project path", openProjectPath.data(), openProjectPath.size())) {
+            CopyBufferToText(openProjectPath, openProjectPathText);
+        }
         ImGui::SameLine();
         auto browseOpenButton = editor_widgets::DuctTextButton(
             ui.Unwrap(), editor_widgets::DuctButtonDesc{
@@ -516,20 +603,26 @@ struct ProjectLauncherRenderPath::Impl {
         }
         if (openButton.Unwrap().clicked) {
             actionError.clear();
-            auto opened = controller.OpenProjectPath(std::filesystem::path{openProjectPath.data()});
+            auto opened = controller.OpenProjectPath(std::filesystem::path{openProjectPathText});
             if (opened.IsOk()) {
                 auto action = std::move(opened).Unwrap();
                 LogProjectLauncherIndexWarning("Project path open", action.indexWarning);
                 result->selectedProject = std::move(action.project);
                 engine.applicationControl->RequestQuit();
+            } else {
+                actionError = std::string(opened.GetMessage());
             }
         }
 
         ImGui::SeparatorText("Create Project");
         ImGui::SetNextItemWidth(contentWidth);
-        ImGui::InputText("Project name", createProjectName.data(), createProjectName.size());
+        if (ImGui::InputText("Project name", createProjectName.data(), createProjectName.size())) {
+            CopyBufferToText(createProjectName, createProjectNameText);
+        }
         ImGui::SetNextItemWidth(std::max(0.0F, contentWidth - 104.0F));
-        ImGui::InputText("Parent folder", createParentPath.data(), createParentPath.size());
+        if (ImGui::InputText("Parent folder", createParentPath.data(), createParentPath.size())) {
+            CopyBufferToText(createParentPath, createParentPathText);
+        }
         ImGui::SameLine();
         auto browseCreateButton = editor_widgets::DuctTextButton(
             ui.Unwrap(), editor_widgets::DuctButtonDesc{
@@ -560,13 +653,15 @@ struct ProjectLauncherRenderPath::Impl {
         }
         if (createButton.Unwrap().clicked) {
             actionError.clear();
-            auto created = controller.CreateProject(createProjectName.data(),
-                                                    std::filesystem::path{createParentPath.data()});
+            auto created = controller.CreateProject(createProjectNameText,
+                                                    std::filesystem::path{createParentPathText});
             if (created.IsOk()) {
                 auto action = std::move(created).Unwrap();
                 LogProjectLauncherIndexWarning("Project create", action.indexWarning);
                 result->selectedProject = std::move(action.project);
                 engine.applicationControl->RequestQuit();
+            } else {
+                actionError = std::string(created.GetMessage());
             }
         }
 

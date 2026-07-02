@@ -1,8 +1,7 @@
 #include "editor_chrome_controller.h"
 
 #include "engine/platform/window.h"
-
-#include <imgui.h>
+#include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -33,45 +32,6 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
                 .height = height,
             },
     });
-}
-
-void DrawChromeButtonGlyph(ImDrawList& drawList, const ImVec2& topLeft, const char* glyph,
-                           ImU32 background, ImU32 foreground) {
-    const ImVec2 size{static_cast<float>(kCustomChromeButtonWidth),
-                      static_cast<float>(kCustomChromeTitleBarHeight)};
-    const ImVec2 bottomRight{topLeft.x + size.x, topLeft.y + size.y};
-    drawList.AddRectFilled(topLeft, bottomRight, background);
-    const ImVec2 textSize = ImGui::CalcTextSize(glyph);
-    const ImVec2 textPos{topLeft.x + ((size.x - textSize.x) * 0.5F),
-                         topLeft.y + ((size.y - textSize.y) * 0.5F)};
-    drawList.AddText(textPos, foreground, glyph);
-}
-
-void DrawChromeButtonOverlay(std::uint32_t logicalWidth) {
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
-    if (viewport == nullptr) {
-        return;
-    }
-
-    auto* drawList = ImGui::GetForegroundDrawList(viewport);
-    if (drawList == nullptr) {
-        return;
-    }
-
-    const float width = static_cast<float>(logicalWidth);
-    const ImVec2 origin = viewport->Pos;
-    const ImU32 button = ImGui::GetColorU32(ImGuiCol_Button);
-    const ImU32 buttonHovered = ImGui::GetColorU32(ImGuiCol_ButtonHovered);
-    const ImU32 text = ImGui::GetColorU32(ImGuiCol_Text);
-
-    DrawChromeButtonGlyph(*drawList,
-                          ImVec2{origin.x + width - (kCustomChromeButtonWidth * 3.0F), origin.y},
-                          "-", button, text);
-    DrawChromeButtonGlyph(*drawList,
-                          ImVec2{origin.x + width - (kCustomChromeButtonWidth * 2.0F), origin.y},
-                          "+", button, text);
-    DrawChromeButtonGlyph(*drawList, ImVec2{origin.x + width - kCustomChromeButtonWidth, origin.y},
-                          "x", buttonHovered, text);
 }
 
 } // namespace
@@ -120,7 +80,16 @@ auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window) -
                                  "EditorChromeController requires a non-zero window size");
     }
 
-    DrawChromeButtonOverlay(width);
+    auto strip =
+        editor_widgets::DuctWindowChromeButtonStrip(editor_widgets::DuctWindowChromeButtonStripDesc{
+            .logicalWidth = width,
+            .titleBarHeight = kCustomChromeTitleBarHeight,
+            .buttonWidth = kCustomChromeButtonWidth,
+        });
+    if (strip.IsErr()) {
+        return Result<void>::Err(strip.GetError(), "EditorChromeController button strip: " +
+                                                       std::string(strip.GetMessage()));
+    }
     return SubmitHitTestProvider(window, BuildHitTestProvider(width));
 }
 

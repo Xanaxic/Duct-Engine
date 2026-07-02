@@ -5,6 +5,7 @@
 
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
+#include "engine/platform/native_dialog.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -65,8 +66,7 @@ class EditorDocumentController {
 
     [[nodiscard]] auto RequestOpenScene(platform::Window* ownerWindow) -> Result<void>;
 
-    [[nodiscard]] auto RequestClose(EditorCloseRequestSource source)
-        -> Result<app::CloseDecision>;
+    [[nodiscard]] auto RequestClose(EditorCloseRequestSource source) -> Result<app::CloseDecision>;
 
     [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
                                             EditorPendingCloseAction action) -> Result<void>;
@@ -74,6 +74,7 @@ class EditorDocumentController {
     [[nodiscard]] auto CompletePendingDirtyDecision(app::EngineContext& engine,
                                                     EditorDirtyDecisionAction action)
         -> Result<void>;
+    [[nodiscard]] auto AdvancePendingNativeDialog(app::EngineContext& engine) -> Result<void>;
 
     [[nodiscard]] auto PendingClose() const noexcept
         -> const std::optional<EditorPendingCloseState>&;
@@ -81,10 +82,30 @@ class EditorDocumentController {
     [[nodiscard]] auto PendingDocumentAction() const noexcept
         -> const std::optional<EditorPendingDocumentActionState>&;
 
+    [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool;
     [[nodiscard]] auto HasUnsavedDocument() const noexcept -> bool;
     [[nodiscard]] auto CanSaveSceneNow() const noexcept -> bool;
 
   private:
+    enum class PendingNativeDialogKind : std::uint8_t {
+        SaveSceneAs,
+        OpenScene,
+    };
+
+    enum class PendingNativeDialogContinuation : std::uint8_t {
+        None,
+        CloseAfterSave,
+        OpenSceneAfterSave,
+    };
+
+    struct PendingNativeDialogState {
+        PendingNativeDialogKind kind = PendingNativeDialogKind::SaveSceneAs;
+        platform::NativeDialogOperation operation;
+        OpenSceneDirtyPolicy openPolicy = OpenSceneDirtyPolicy::RequireClean;
+        PendingNativeDialogContinuation continuation = PendingNativeDialogContinuation::None;
+        std::uint64_t requestedAtFrame = 0;
+    };
+
     [[nodiscard]] auto Validate() const -> Result<void>;
     [[nodiscard]] auto ResolveSceneWorld(scene::SceneWorld* sceneWorldOverride) const
         -> scene::SceneWorld*;
@@ -95,11 +116,16 @@ class EditorDocumentController {
         -> Result<platform::NativeFileDialogDesc>;
     [[nodiscard]] auto BuildOpenSceneDialogDesc(platform::Window& ownerWindow)
         -> Result<platform::NativeFileDialogDesc>;
+    [[nodiscard]] auto BeginSaveSceneAsDialog(platform::Window* ownerWindow,
+                                              PendingNativeDialogContinuation continuation)
+        -> Result<void>;
+    [[nodiscard]] auto BeginOpenSceneDialog(platform::Window* ownerWindow,
+                                            OpenSceneDirtyPolicy dirtyPolicy) -> Result<void>;
     [[nodiscard]] auto CompletePendingDocumentAction(platform::Window* ownerWindow,
                                                      EditorDirtyDecisionAction action)
         -> Result<void>;
-    [[nodiscard]] auto RequestApplicationQuit(app::EngineContext& engine,
-                                              const char* operation) -> Result<void>;
+    [[nodiscard]] auto RequestApplicationQuit(app::EngineContext& engine, const char* operation)
+        -> Result<void>;
 
     void RecordPendingCloseError(std::string message);
     void RecordPendingDocumentActionError(std::string message);
@@ -108,6 +134,8 @@ class EditorDocumentController {
     std::uint64_t frameSerial_ = 0;
     std::optional<EditorPendingCloseState> pendingClose_;
     std::optional<EditorPendingDocumentActionState> pendingDocumentAction_;
+    std::optional<PendingNativeDialogState> pendingNativeDialog_;
+    std::optional<EditorCloseRequestSource> closeDeferredByNativeDialog_;
 };
 
 } // namespace duct::editor

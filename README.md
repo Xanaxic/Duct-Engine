@@ -100,7 +100,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - ⚪ Content Browser、Console、Profiler、Graph、Sequencer、Play Mode。
 - ⚪ 多场景 tab、mouse picking / box selection、keymap IO。
 - 🟡 Project Launcher 后续缺口：recent project rows、文本路径 Open、文本目录 Create、owner-window
-  native Browse、recent index atomic IO 和损坏 index 保护已接入；显式 index repair/reset UI、完整
+  async native Browse、recent index atomic IO、损坏 index 保护和显式 reset UI 已接入；完整
   project manager、运行时切换项目、per-project registry 隔离仍未实现。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
@@ -167,13 +167,13 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
 - Project manifest 是最小 v0 seam：Project Launcher v0 已支持最近项目、文本路径 Open、文本目录
-  Create、owner-window native Browse 和 recent index 损坏保护；暂无显式 index repair/reset UI、完整
+  Create、owner-window async native Browse、recent index 损坏保护和显式 reset UI；暂无完整
   project manager、运行时切换项目或 per-project registry 隔离。
 - Editor workspace / Project Launcher 目前在 ImGui font atlas 初始化后检测到 DPI scale 变化会显式返回
   错误；尚未实现运行时 font atlas / UI backend 重建或 restart-required 产品状态。
-- Editor 当前仍是单活动 scene document；Open Scene 会拒绝覆盖 dirty active document，Save As 会
-  rekey document source/binding；no-project/dev-empty 是 Unsaved dirty scene document，source save state
-  会进入 SaveAsRequired。
+- Editor 当前仍是单活动 scene document；底层 Open Scene 默认拒绝覆盖 dirty active document，产品路径先进入
+  Workbench Save/Discard/Cancel decision surface；Save As 会 rekey document source/binding；no-project/dev-empty
+  是 Unsaved dirty scene document，source save state 会进入 SaveAsRequired。
 - DGUI 当前仍是 foundation；Project Launcher 已作为首个产品流程接入，Content Browser、Console、Settings
   尚未接入。Cinematic blur 目前只有 request/budget gate，没有真实 offscreen blur pass。
 - Replication 仍是 N2 pilot：full snapshot + loopback 验证，不包含 delta、spawn/despawn、真实 transport/session、prediction、authority/security policy。
@@ -331,7 +331,7 @@ docs/          架构与实施文档
 1. Editor UI 产品化：按 [docs/plans/editor-ui-lab-roadmap-plan.md](docs/plans/editor-ui-lab-roadmap-plan.md)
    继续在 UI Lab 认证 Panel Shell、Inspector Controls、Viewport Chrome、Asset Browser、
    Dialog/Feedback primitives；Project Launcher 已作为首个 DGUI 产品入口接回，后续继续硬化
-   显式 recent index repair/reset UI、完整 project manager、
+   完整 project manager、
    Content Browser / Console / Profiler 产品路径。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
    environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；

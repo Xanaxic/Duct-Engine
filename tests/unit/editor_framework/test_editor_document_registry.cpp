@@ -341,6 +341,23 @@ TEST(EditorDocumentRegistry, ReplaceDocumentKeepsHandleAndActiveState) {
     EXPECT_EQ(reg.GetActiveDocument()->Id(), newId);
 }
 
+TEST(EditorDocumentRegistry, CanReplaceDocumentRejectsDuplicateWithoutMutating) {
+    EditorDocumentRegistry reg;
+    auto oldId = EditorDocumentId::FromTransient(EditorDocumentType::Scene, 212);
+    auto duplicateId = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene,
+                                                          "Scenes/PreflightDuplicate.ductscene");
+    auto handle = reg.Register(std::make_unique<MockDocument>(oldId)).Unwrap();
+    ASSERT_TRUE(reg.Register(std::make_unique<MockDocument>(duplicateId)).IsOk());
+    MockDocument candidate{duplicateId};
+
+    auto canReplace = reg.CanReplaceDocument(handle, candidate);
+
+    ASSERT_TRUE(canReplace.IsErr());
+    EXPECT_EQ(canReplace.GetError(), duct::ErrorCode::InvalidData);
+    ASSERT_TRUE(reg.Find(oldId).IsOk());
+    EXPECT_EQ(reg.Find(oldId).Unwrap(), handle);
+}
+
 TEST(EditorDocumentRegistry, ReplaceDocumentRejectsDuplicateNewIdentity) {
     EditorDocumentRegistry reg;
     auto oldId = EditorDocumentId::FromTransient(EditorDocumentType::Scene, 303);

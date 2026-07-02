@@ -59,12 +59,14 @@ class EditorDocumentRegistry {
     /// project-relative file after SaveAs. The previous id must be supplied so
     /// stale index state cannot be silently abandoned.
     [[nodiscard]] auto RefreshDocumentIdentity(EditorDocumentInstanceId id,
-                                               const EditorDocumentId& previousId)
-        -> Result<void>;
+                                               const EditorDocumentId& previousId) -> Result<void>;
 
     /// Replace the document owned by an existing instance handle while keeping
     /// the handle stable. Used by single-document Open flows that swap the
     /// active document contents and identity instead of opening a new tab.
+    [[nodiscard]] auto CanReplaceDocument(EditorDocumentInstanceId id,
+                                          const IEditorDocument& doc) const -> Result<void>;
+
     [[nodiscard]] auto ReplaceDocument(EditorDocumentInstanceId id,
                                        std::unique_ptr<IEditorDocument> doc) -> Result<void>;
 

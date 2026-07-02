@@ -197,6 +197,30 @@ TEST(ProjectLauncherController, CorruptIndexCreateDoesNotOverwriteRecoverableFil
     EXPECT_EQ(ReadText(indexPath), kCorruptText);
 }
 
+TEST(ProjectLauncherController, ResetRecentIndexExplicitlyReplacesCorruptIndex) {
+    auto temp = duct::tests::TempDir::Create("project_launcher_corrupt_index_reset").Unwrap();
+    const auto indexPath = temp.Path() / "recent_projects.toml";
+    WriteText(indexPath, "not a project index");
+
+    duct::editor::ProjectLauncherController controller;
+    ASSERT_TRUE(
+        controller.Initialize(duct::editor::ProjectLauncherDesc{.indexPath = indexPath}).IsOk());
+    ASSERT_EQ(controller.IndexState(), duct::editor::ProjectLauncherIndexState::IndexError);
+
+    auto reset = controller.ResetRecentIndex();
+
+    ASSERT_TRUE(reset.IsOk()) << reset.GetMessage();
+    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectLauncherIndexState::ReadyEmpty);
+    EXPECT_TRUE(controller.Index().entries.empty());
+    EXPECT_TRUE(controller.LastError().empty());
+
+    duct::editor::ProjectLauncherController reloaded;
+    ASSERT_TRUE(
+        reloaded.Initialize(duct::editor::ProjectLauncherDesc{.indexPath = indexPath}).IsOk());
+    EXPECT_EQ(reloaded.IndexState(), duct::editor::ProjectLauncherIndexState::ReadyEmpty);
+    EXPECT_TRUE(reloaded.Index().entries.empty());
+}
+
 TEST(ProjectLauncherController, CreatedProjectCanLaunchWhenIndexSaveFails) {
     auto temp = duct::tests::TempDir::Create("project_launcher_create_index_save_failure").Unwrap();
     const auto parentFile = temp.Path() / "index_parent_is_file";

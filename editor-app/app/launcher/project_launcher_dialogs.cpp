@@ -1,7 +1,5 @@
 #include "project_launcher_dialogs.h"
 
-#include "engine/core/error/error_code.h"
-
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -52,25 +50,6 @@ auto BuildCreateProjectParentDialogDesc(platform::Window* owner,
     desc.title = "Select Project Parent Folder";
     desc.initialDirectory = currentPath;
     return desc;
-}
-
-auto CopyDialogPathToBuffer(const std::filesystem::path& path, std::span<char> buffer,
-                            std::string_view bufferName) -> Result<void> {
-    if (buffer.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Project launcher dialog path buffer is empty");
-    }
-
-    const std::string text = path.string();
-    if (text.size() + 1 > buffer.size()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Selected " + std::string(bufferName) +
-                                     " path is too long for the launcher input buffer");
-    }
-
-    std::fill(buffer.begin(), buffer.end(), '\0');
-    std::copy(text.begin(), text.end(), buffer.begin());
-    return Result<void>::Ok();
 }
 
 } // namespace duct::editor

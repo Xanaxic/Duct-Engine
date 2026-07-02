@@ -27,6 +27,7 @@ struct EditorProjectSession;
 
 enum class OpenSceneDocumentStatus : std::uint8_t {
     Opened,
+    PendingNativeDialog,
     Cancelled,
 };
 

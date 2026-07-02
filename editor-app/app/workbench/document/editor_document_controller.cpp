@@ -121,7 +121,8 @@ auto EditorDocumentController::MakeSceneDocumentController(scene::SceneWorld* sc
     });
 }
 
-auto EditorDocumentController::ActiveSceneDocumentForDialog() const -> Result<EditorSceneDocument*> {
+auto EditorDocumentController::ActiveSceneDocumentForDialog() const
+    -> Result<EditorSceneDocument*> {
     if (auto valid = Validate(); valid.IsErr()) {
         return Result<EditorSceneDocument*>::Err(valid.GetError(), std::string(valid.GetMessage()));
     }
@@ -176,21 +177,13 @@ auto EditorDocumentController::BuildOpenSceneDialogDesc(platform::Window& ownerW
 auto EditorDocumentController::SaveSceneAsWithDialog(platform::Window* ownerWindow,
                                                      scene::SceneWorld* sceneWorldOverride)
     -> Result<SaveSceneDocumentStatus> {
-    if (ownerWindow == nullptr) {
-        return Result<SaveSceneDocumentStatus>::Err(ErrorCode::InvalidData,
-                                                    "Save Scene As requires a platform window");
+    (void)sceneWorldOverride;
+    auto begun = BeginSaveSceneAsDialog(ownerWindow, PendingNativeDialogContinuation::None);
+    if (begun.IsErr()) {
+        return Result<SaveSceneDocumentStatus>::Err(begun.GetError(),
+                                                    std::string(begun.GetMessage()));
     }
-    auto descResult = BuildSaveSceneDialogDesc(*ownerWindow);
-    if (descResult.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(descResult.GetError(),
-                                                    std::string(descResult.GetMessage()));
-    }
-    auto selectedPath = platform::SaveFileDialog(descResult.Unwrap());
-    if (selectedPath.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(selectedPath.GetError(),
-                                                    std::string(selectedPath.GetMessage()));
-    }
-    return MakeSceneDocumentController(sceneWorldOverride).SaveActiveSceneAs(selectedPath.Unwrap());
+    return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::PendingNativeDialog);
 }
 
 auto EditorDocumentController::SaveSceneNow(platform::Window* ownerWindow,
@@ -201,7 +194,12 @@ auto EditorDocumentController::SaveSceneNow(platform::Window* ownerWindow,
         return saved;
     }
     if (saved.Unwrap() == SaveSceneDocumentStatus::SaveAsRequired) {
-        return SaveSceneAsWithDialog(ownerWindow, sceneWorldOverride);
+        auto begun = BeginSaveSceneAsDialog(ownerWindow, PendingNativeDialogContinuation::None);
+        if (begun.IsErr()) {
+            return Result<SaveSceneDocumentStatus>::Err(begun.GetError(),
+                                                        std::string(begun.GetMessage()));
+        }
+        return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::PendingNativeDialog);
     }
     return saved;
 }
@@ -214,23 +212,13 @@ auto EditorDocumentController::OpenSceneWithDialog(platform::Window* ownerWindow
         return Result<OpenSceneDocumentStatus>::Err(ErrorCode::InvalidData,
                                                     "Open Scene requires a platform window");
     }
-    auto descResult = BuildOpenSceneDialogDesc(*ownerWindow);
-    if (descResult.IsErr()) {
-        return Result<OpenSceneDocumentStatus>::Err(descResult.GetError(),
-                                                    std::string(descResult.GetMessage()));
+    (void)sceneWorldOverride;
+    auto begun = BeginOpenSceneDialog(ownerWindow, dirtyPolicy);
+    if (begun.IsErr()) {
+        return Result<OpenSceneDocumentStatus>::Err(begun.GetError(),
+                                                    std::string(begun.GetMessage()));
     }
-    auto selectedPath = platform::OpenFileDialog(descResult.Unwrap());
-    if (selectedPath.IsErr()) {
-        return Result<OpenSceneDocumentStatus>::Err(selectedPath.GetError(),
-                                                    std::string(selectedPath.GetMessage()));
-    }
-    auto opened =
-        MakeSceneDocumentController(sceneWorldOverride).OpenScene(selectedPath.Unwrap(), dirtyPolicy);
-    if (opened.IsErr()) {
-        return Result<OpenSceneDocumentStatus>::Err(opened.GetError(),
-                                                    std::string(opened.GetMessage()));
-    }
-    return Result<OpenSceneDocumentStatus>::Ok(opened.Unwrap().status);
+    return Result<OpenSceneDocumentStatus>::Ok(OpenSceneDocumentStatus::PendingNativeDialog);
 }
 
 auto EditorDocumentController::RequestOpenScene(platform::Window* ownerWindow) -> Result<void> {
@@ -251,12 +239,71 @@ auto EditorDocumentController::RequestOpenScene(platform::Window* ownerWindow) -
     return Result<void>::Ok();
 }
 
+auto EditorDocumentController::BeginSaveSceneAsDialog(platform::Window* ownerWindow,
+                                                      PendingNativeDialogContinuation continuation)
+    -> Result<void> {
+    if (pendingNativeDialog_.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "A native editor dialog is already open");
+    }
+    if (ownerWindow == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Save Scene As requires a platform window");
+    }
+    auto descResult = BuildSaveSceneDialogDesc(*ownerWindow);
+    if (descResult.IsErr()) {
+        return Result<void>::Err(descResult.GetError(), std::string(descResult.GetMessage()));
+    }
+    auto operation = platform::BeginSaveFileDialog(descResult.Unwrap());
+    if (operation.IsErr()) {
+        return Result<void>::Err(operation.GetError(), std::string(operation.GetMessage()));
+    }
+
+    pendingNativeDialog_ = PendingNativeDialogState{
+        .kind = PendingNativeDialogKind::SaveSceneAs,
+        .operation = operation.Unwrap(),
+        .continuation = continuation,
+        .requestedAtFrame = frameSerial_,
+    };
+    return Result<void>::Ok();
+}
+
+auto EditorDocumentController::BeginOpenSceneDialog(platform::Window* ownerWindow,
+                                                    OpenSceneDirtyPolicy dirtyPolicy)
+    -> Result<void> {
+    if (pendingNativeDialog_.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "A native editor dialog is already open");
+    }
+    if (ownerWindow == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Open Scene requires a platform window");
+    }
+    auto descResult = BuildOpenSceneDialogDesc(*ownerWindow);
+    if (descResult.IsErr()) {
+        return Result<void>::Err(descResult.GetError(), std::string(descResult.GetMessage()));
+    }
+    auto operation = platform::BeginOpenFileDialog(descResult.Unwrap());
+    if (operation.IsErr()) {
+        return Result<void>::Err(operation.GetError(), std::string(operation.GetMessage()));
+    }
+
+    pendingNativeDialog_ = PendingNativeDialogState{
+        .kind = PendingNativeDialogKind::OpenScene,
+        .operation = operation.Unwrap(),
+        .openPolicy = dirtyPolicy,
+        .requestedAtFrame = frameSerial_,
+    };
+    return Result<void>::Ok();
+}
+
 auto EditorDocumentController::HasUnsavedDocument() const noexcept -> bool {
     if (desc_.documents == nullptr) {
         return false;
     }
     const auto* activeDoc = desc_.documents->GetActiveDocument();
     return activeDoc != nullptr && activeDoc->IsDirty();
+}
+
+bool EditorDocumentController::HasPendingNativeDialog() const noexcept {
+    return pendingNativeDialog_.has_value();
 }
 
 auto EditorDocumentController::CanSaveSceneNow() const noexcept -> bool {
@@ -287,6 +334,10 @@ auto EditorDocumentController::RequestApplicationQuit(app::EngineContext& engine
 
 auto EditorDocumentController::RequestClose(EditorCloseRequestSource source)
     -> Result<app::CloseDecision> {
+    if (pendingNativeDialog_.has_value()) {
+        closeDeferredByNativeDialog_ = source;
+        return Result<app::CloseDecision>::Ok(app::CloseDecision::Defer);
+    }
     if (!HasUnsavedDocument()) {
         pendingClose_.reset();
         return Result<app::CloseDecision>::Ok(app::CloseDecision::Proceed);
@@ -325,7 +376,7 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
     }
 
     case EditorPendingCloseAction::SaveAndClose: {
-        auto saved = SaveSceneNow(engine.window, engine.sceneWorld);
+        auto saved = MakeSceneDocumentController(engine.sceneWorld).SaveActiveScene();
         if (saved.IsErr()) {
             const std::string message =
                 "Save before close failed: " + std::string(saved.GetMessage());
@@ -334,6 +385,17 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
         }
         if (saved.Unwrap() == SaveSceneDocumentStatus::Cancelled) {
             RecordPendingCloseError({});
+            return Result<void>::Ok();
+        }
+        if (saved.Unwrap() == SaveSceneDocumentStatus::SaveAsRequired) {
+            auto begun = BeginSaveSceneAsDialog(engine.window,
+                                                PendingNativeDialogContinuation::CloseAfterSave);
+            if (begun.IsErr()) {
+                const std::string message =
+                    "Save before close failed: " + std::string(begun.GetMessage());
+                RecordPendingCloseError(message);
+                return Result<void>::Err(begun.GetError(), message);
+            }
             return Result<void>::Ok();
         }
         auto quit = RequestApplicationQuit(engine, "SaveAndClose close");
@@ -362,17 +424,16 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
         return Result<void>::Ok();
 
     case EditorDirtyDecisionAction::DiscardChanges: {
-        auto opened = OpenSceneWithDialog(ownerWindow, OpenSceneDirtyPolicy::ReplaceDirty);
-        if (opened.IsErr()) {
-            RecordPendingDocumentActionError(std::string(opened.GetMessage()));
-            return Result<void>::Err(opened.GetError(), std::string(opened.GetMessage()));
+        auto begun = BeginOpenSceneDialog(ownerWindow, OpenSceneDirtyPolicy::ReplaceDirty);
+        if (begun.IsErr()) {
+            RecordPendingDocumentActionError(std::string(begun.GetMessage()));
+            return Result<void>::Err(begun.GetError(), std::string(begun.GetMessage()));
         }
-        pendingDocumentAction_.reset();
         return Result<void>::Ok();
     }
 
     case EditorDirtyDecisionAction::SaveAndContinue: {
-        auto saved = SaveSceneNow(ownerWindow);
+        auto saved = MakeSceneDocumentController().SaveActiveScene();
         if (saved.IsErr()) {
             const std::string message =
                 "Save before opening scene failed: " + std::string(saved.GetMessage());
@@ -383,13 +444,23 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
             RecordPendingDocumentActionError({});
             return Result<void>::Ok();
         }
-
-        auto opened = OpenSceneWithDialog(ownerWindow, OpenSceneDirtyPolicy::RequireClean);
-        if (opened.IsErr()) {
-            RecordPendingDocumentActionError(std::string(opened.GetMessage()));
-            return Result<void>::Err(opened.GetError(), std::string(opened.GetMessage()));
+        if (saved.Unwrap() == SaveSceneDocumentStatus::SaveAsRequired) {
+            auto begun = BeginSaveSceneAsDialog(
+                ownerWindow, PendingNativeDialogContinuation::OpenSceneAfterSave);
+            if (begun.IsErr()) {
+                const std::string message =
+                    "Save before opening scene failed: " + std::string(begun.GetMessage());
+                RecordPendingDocumentActionError(message);
+                return Result<void>::Err(begun.GetError(), message);
+            }
+            return Result<void>::Ok();
         }
-        pendingDocumentAction_.reset();
+
+        auto begun = BeginOpenSceneDialog(ownerWindow, OpenSceneDirtyPolicy::RequireClean);
+        if (begun.IsErr()) {
+            RecordPendingDocumentActionError(std::string(begun.GetMessage()));
+            return Result<void>::Err(begun.GetError(), std::string(begun.GetMessage()));
+        }
         return Result<void>::Ok();
     }
     }
@@ -414,6 +485,107 @@ auto EditorDocumentController::CompletePendingDirtyDecision(app::EngineContext& 
         return CompletePendingDocumentAction(engine.window, action);
     }
     return Result<void>::Ok();
+}
+
+auto EditorDocumentController::AdvancePendingNativeDialog(app::EngineContext& engine)
+    -> Result<void> {
+    if (!pendingNativeDialog_.has_value()) {
+        return Result<void>::Ok();
+    }
+
+    auto processDeferredClose = [this, &engine]() -> Result<void> {
+        if (!closeDeferredByNativeDialog_.has_value()) {
+            return Result<void>::Ok();
+        }
+
+        const auto source = *closeDeferredByNativeDialog_;
+        closeDeferredByNativeDialog_.reset();
+        if (HasUnsavedDocument()) {
+            pendingClose_ = EditorPendingCloseState{
+                .source = source,
+                .requestedAtFrame = frameSerial_,
+            };
+            return Result<void>::Ok();
+        }
+        return RequestApplicationQuit(engine, "deferred close after native dialog");
+    };
+
+    auto polled = pendingNativeDialog_->operation.Poll();
+    if (polled.IsErr()) {
+        const std::string message = std::string(polled.GetMessage());
+        if (pendingClose_.has_value()) {
+            RecordPendingCloseError(message);
+        } else if (pendingDocumentAction_.has_value()) {
+            RecordPendingDocumentActionError(message);
+        } else {
+            pendingNativeDialog_.reset();
+            return Result<void>::Err(polled.GetError(), message);
+        }
+        pendingNativeDialog_.reset();
+        return Result<void>::Ok();
+    }
+
+    const auto pollValue = polled.Unwrap();
+    if (pollValue.status == platform::NativeDialogOperationStatus::Pending) {
+        return Result<void>::Ok();
+    }
+
+    const auto state = *pendingNativeDialog_;
+    pendingNativeDialog_.reset();
+
+    if (state.kind == PendingNativeDialogKind::SaveSceneAs) {
+        auto saved =
+            MakeSceneDocumentController(engine.sceneWorld).SaveActiveSceneAs(pollValue.path);
+        if (saved.IsErr()) {
+            const std::string message = std::string(saved.GetMessage());
+            if (pendingClose_.has_value()) {
+                RecordPendingCloseError(message);
+            } else if (pendingDocumentAction_.has_value()) {
+                RecordPendingDocumentActionError(message);
+            } else {
+                return Result<void>::Err(saved.GetError(), message);
+            }
+            return Result<void>::Ok();
+        }
+
+        if (saved.Unwrap() == SaveSceneDocumentStatus::Cancelled) {
+            if (pendingClose_.has_value()) {
+                RecordPendingCloseError({});
+            } else if (pendingDocumentAction_.has_value()) {
+                RecordPendingDocumentActionError({});
+            }
+            return processDeferredClose();
+        }
+
+        if (state.continuation == PendingNativeDialogContinuation::CloseAfterSave) {
+            auto quit = RequestApplicationQuit(engine, "SaveAs continuation close");
+            if (quit.IsErr()) {
+                RecordPendingCloseError(std::string(quit.GetMessage()));
+                return quit;
+            }
+            pendingClose_.reset();
+        } else if (state.continuation == PendingNativeDialogContinuation::OpenSceneAfterSave) {
+            auto begun = BeginOpenSceneDialog(engine.window, OpenSceneDirtyPolicy::RequireClean);
+            if (begun.IsErr()) {
+                RecordPendingDocumentActionError(std::string(begun.GetMessage()));
+                return Result<void>::Err(begun.GetError(), std::string(begun.GetMessage()));
+            }
+            return Result<void>::Ok();
+        }
+    } else {
+        auto opened = MakeSceneDocumentController(engine.sceneWorld)
+                          .OpenScene(pollValue.path, state.openPolicy);
+        if (opened.IsErr()) {
+            const std::string message = std::string(opened.GetMessage());
+            if (pendingDocumentAction_.has_value()) {
+                RecordPendingDocumentActionError(message);
+                return Result<void>::Ok();
+            }
+            return Result<void>::Err(opened.GetError(), message);
+        }
+        pendingDocumentAction_.reset();
+    }
+    return processDeferredClose();
 }
 
 auto EditorDocumentController::PendingClose() const noexcept

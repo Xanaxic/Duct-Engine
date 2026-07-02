@@ -13,6 +13,8 @@ add_library(duct_editor_widgets STATIC
     duct_status_pill.cpp
     duct_shell_chrome.h
     duct_shell_chrome.cpp
+    duct_window_chrome.h
+    duct_window_chrome.cpp
     duct_toolbar.h
     duct_toolbar.cpp
     duct_panel_shell.h
@@ -74,6 +76,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_status_pill.cpp
     duct_shell_chrome.h
     duct_shell_chrome.cpp
+    duct_window_chrome.h
+    duct_window_chrome.cpp
     duct_toolbar.h
     duct_toolbar.cpp
     duct_panel_shell.h

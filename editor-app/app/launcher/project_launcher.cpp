@@ -223,6 +223,17 @@ auto ProjectLauncherController::MarkMissing(core::ProjectId projectId, std::stri
                                  std::move(diagnostic), false);
 }
 
+auto ProjectLauncherController::ResetRecentIndex() -> Result<void> {
+    editor_project::EditorProjectIndex emptyIndex;
+    auto saved = CommitIndex(std::move(emptyIndex));
+    if (saved.IsErr()) {
+        lastError_ = "Recent projects reset failed: " + std::string(saved.GetMessage());
+        return Result<void>::Err(saved.GetError(), lastError_);
+    }
+    lastError_.clear();
+    return Result<void>::Ok();
+}
+
 auto ProjectLauncherController::UpsertAndSave(const config::Project& project) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {

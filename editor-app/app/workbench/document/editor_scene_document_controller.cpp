@@ -232,6 +232,11 @@ auto EditorSceneDocumentController::OpenScene(
         return Result<OpenSceneDocumentResult>::Err(loaded.GetError(),
                                                     std::string(loaded.GetMessage()));
     }
+    auto loadedIndices = loadedSceneWorld.RebuildIndices();
+    if (loadedIndices.IsErr()) {
+        return Result<OpenSceneDocumentResult>::Err(loadedIndices.GetError(),
+                                                    std::string(loadedIndices.GetMessage()));
+    }
 
     auto source = ClassifySceneDocumentPath(*selectedPath, ProjectContentRoot());
     if (source.IsErr()) {
@@ -251,6 +256,11 @@ auto EditorSceneDocumentController::OpenScene(
         available.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(available.GetError(),
                                                     std::string(available.GetMessage()));
+    }
+    auto replaceable = desc_.documents->CanReplaceDocument(activeValue.handle, *documentValue);
+    if (replaceable.IsErr()) {
+        return Result<OpenSceneDocumentResult>::Err(replaceable.GetError(),
+                                                    std::string(replaceable.GetMessage()));
     }
 
     ecs::World previousWorld = std::move(desc_.sceneWorld->GetWorld());

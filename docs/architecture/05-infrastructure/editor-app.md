@@ -37,7 +37,8 @@ standards:
 只保留 RenderPath 边界：render_runtime::RenderRuntimeInstance(ViewportTexture + ExternalSceneCameraView，显式注册 Forward provider)、ImGui backend、
 viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务由
 `EditorWorkbench` 组合，但长期 owner 不再集中在一个方法体里：`EditorDocumentController`
-拥有单活动 scene document policy、Save/SaveAs/Open dirty guard、pending close / pending document action；
+拥有单活动 scene document policy、Save/SaveAs/Open dirty guard、pending close / pending document action
+和 pending native dialog operation；
 `EditorCommandRouter` 拥有 command/menu registry 的内置命令注册与按名执行；
 `EditorViewportController` 拥有 editor camera、viewport size、preview runtime policy 和 analytic grid
 theme-derived config；`EditorChromeController` 拥有 custom chrome hit-test/button overlay frame submission；
@@ -91,8 +92,12 @@ document 时记录 `EditorPendingCloseState`（source / requestedAtFrame / error
 SaveAndClose 失败时保留 pending close、写入 errorMessage，且不调用 `IApplicationControl::RequestQuit()`。
 Workbench 下一帧 Draw 会渲染最小 dirty decision surface，承载 Save / Discard / Cancel；dirty
 Open Scene 也进入 `EditorPendingDocumentActionState`，复用同一用户决策 surface，只有用户选择
-Save 或 Discard 后才调用 native Open Scene dialog。底层 `EditorSceneDocumentController::OpenScene`
-默认仍拒绝 dirty active document；Workbench 在用户确认 Discard 后显式传入 replace-dirty policy。
+Save 或 Discard 后才启动 owner-window native Open Scene dialog。SaveAs/Open native dialog 通过
+`platform::NativeDialogOperation` 在正常 frame loop 中轮询；dialog 未完成时 dirty decision surface
+不会叠加第二层 modal，close request 会被记录并在 dialog callback 完成后继续进入 close guard。
+底层 `EditorSceneDocumentController::OpenScene` 默认仍拒绝 dirty active document；Workbench 在用户确认
+Discard 后显式传入 replace-dirty policy，并在替换 live world 前完成文件加载、scene index rebuild、
+document identity 构造和 registry preflight。
 render path close callback 自身返回 Err 时，application fail-open 继续退出并记录 warning，避免窗口被永久卡死。
 启动入口由 `EditorBootstrap` 决策：`--project <path>` 校验成功后进入 workspace；无参数启动进入
 Project Launcher；`--project <path>` 校验失败时进入 Project Launcher 并显示阻塞错误。Launcher
@@ -107,8 +112,8 @@ launcher app，由 `RunEditorBootstrap` 重新进入既有 workspace launch path
 条件：项目 load/create 已经成功但 index 写入失败时，launcher 返回可启动的 project + warning；
 `ProjectLauncherRenderPath` 在调用 `RequestQuit()` 进入 workspace 前先写 `ProjectLauncher` warn 日志
 保留诊断；后续 first-frame workspace toast/notification 仍是产品化增强项。若启动时 `ProjectIndex`
-格式损坏，controller 保持 `IndexError`，后续 Open/Create 不会静默覆盖损坏 index 文件，直到用户走显式
-repair/reset 流程（repair/reset UI 尚未实现）。
+格式损坏，controller 保持 `IndexError`，后续 Open/Create 不会静默覆盖损坏 index 文件；Launcher
+暴露显式 reset action，只有用户选择 reset 时才用空 `ProjectIndex` 原子替换损坏文件并恢复 ready 状态。
 空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入；Release build 下该 flag 不进入
 workspace，而是回到 Project Launcher 并显示阻塞错误。
 dev-empty workspace 是 0 个 scene 实体、`Unsaved` dirty scene document；Save 不会写默认路径，
@@ -128,9 +133,11 @@ Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_ed
 recent row 打开失败按 `LoadProject` 错误分类：`FileNotFound` 标记 Missing，
 `FileCorrupted` / `InvalidData` 标记 Corrupt，权限/IO 等其它错误只显示诊断，不改变 row state。
 损坏 index 显示为 `IndexError`，不 silent fallback 为空列表。Project Launcher 的 Open Project
-与 Create Project parent folder 均通过 `engine/platform/native_dialog.h` 调用 owner-window native
-dialog；cancel 为非错误 `Ok(nullopt)`，dialog/backend/copy 失败作为 launcher 可恢复诊断显示，不绕过
-`ProjectLauncherController` 的 load/create 校验、recent index 原子写和 corrupt-index guard。文本输入控件
+与 Create Project parent folder 均通过 `engine/platform/native_dialog.h` 启动 owner-window async native
+dialog，并在 launcher frame 中轮询；cancel 为非错误 `Ok(nullopt)`，dialog/backend 失败作为 launcher
+可恢复诊断显示，不绕过 `ProjectLauncherController` 的 load/create 校验、recent index 原子写和
+corrupt-index guard。路径和项目名的业务状态保存在 `std::string` model 中，ImGui fixed char buffer
+只是当前 text-edit view；native Browse 返回的长路径不会因为 view buffer 截断而改写业务状态。文本输入控件
 仍保留为产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget 毕业。Document
 Open/SaveAs 已接入；多场景 tab 尚未接入。
 `ProjectLauncherRenderPath::Shutdown` tear down ImGui backend 后会清理 font dpi、frame time、

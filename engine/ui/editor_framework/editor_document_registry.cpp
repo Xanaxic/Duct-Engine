@@ -135,9 +135,8 @@ auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id
                                                      const EditorDocumentId& previousId)
     -> Result<void> {
     if (!id.IsValid()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorDocumentRegistry::RefreshDocumentIdentity: invalid handle");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorDocumentRegistry::RefreshDocumentIdentity: invalid handle");
     }
     auto handleIt = impl_->indexByHandle.find(id.value);
     if (handleIt == impl_->indexByHandle.end()) {
@@ -164,9 +163,8 @@ auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id
     const auto& newId = impl_->entries[idx].document->Id();
     if (auto valid = newId.Validate(); valid.IsErr()) {
         return Result<void>::Err(
-            valid.GetError(),
-            "EditorDocumentRegistry::RefreshDocumentIdentity: invalid new id: " +
-                std::string(valid.GetMessage()));
+            valid.GetError(), "EditorDocumentRegistry::RefreshDocumentIdentity: invalid new id: " +
+                                  std::string(valid.GetMessage()));
     }
     auto newKey = MakeKey(newId);
     auto duplicate = impl_->indexByKey.find(newKey);
@@ -183,27 +181,22 @@ auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id
     return Result<void>::Ok();
 }
 
-auto EditorDocumentRegistry::ReplaceDocument(EditorDocumentInstanceId id,
-                                             std::unique_ptr<IEditorDocument> doc)
-    -> Result<void> {
+auto EditorDocumentRegistry::CanReplaceDocument(EditorDocumentInstanceId id,
+                                                const IEditorDocument& doc) const -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentRegistry::ReplaceDocument: invalid handle");
-    }
-    if (!doc) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentRegistry::ReplaceDocument: null document");
+                                 "EditorDocumentRegistry::CanReplaceDocument: invalid handle");
     }
     auto handleIt = impl_->indexByHandle.find(id.value);
     if (handleIt == impl_->indexByHandle.end()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentRegistry::ReplaceDocument: handle not found");
+                                 "EditorDocumentRegistry::CanReplaceDocument: handle not found");
     }
 
-    const auto& newId = doc->Id();
+    const auto& newId = doc.Id();
     if (auto valid = newId.Validate(); valid.IsErr()) {
         return Result<void>::Err(
-            valid.GetError(), "EditorDocumentRegistry::ReplaceDocument: invalid document id: " +
+            valid.GetError(), "EditorDocumentRegistry::CanReplaceDocument: invalid document id: " +
                                   std::string(valid.GetMessage()));
     }
 
@@ -213,8 +206,27 @@ auto EditorDocumentRegistry::ReplaceDocument(EditorDocumentInstanceId id,
     if (duplicate != impl_->indexByKey.end() && duplicate->second != idx) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorDocumentRegistry::ReplaceDocument: duplicate EditorDocumentId");
+            "EditorDocumentRegistry::CanReplaceDocument: duplicate EditorDocumentId");
     }
+    return Result<void>::Ok();
+}
+
+auto EditorDocumentRegistry::ReplaceDocument(EditorDocumentInstanceId id,
+                                             std::unique_ptr<IEditorDocument> doc) -> Result<void> {
+    if (!doc) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorDocumentRegistry::ReplaceDocument: null document");
+    }
+    auto canReplace = CanReplaceDocument(id, *doc);
+    if (canReplace.IsErr()) {
+        return Result<void>::Err(canReplace.GetError(),
+                                 "EditorDocumentRegistry::ReplaceDocument: " +
+                                     std::string(canReplace.GetMessage()));
+    }
+
+    const auto handleIt = impl_->indexByHandle.find(id.value);
+    const std::size_t idx = handleIt->second;
+    auto newKey = MakeKey(doc->Id());
 
     auto oldKey = MakeKey(impl_->entries[idx].document->Id());
     impl_->indexByKey.erase(oldKey);

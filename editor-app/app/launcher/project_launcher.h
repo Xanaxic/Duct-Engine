@@ -54,6 +54,7 @@ class ProjectLauncherController {
     [[nodiscard]] auto RemoveRecent(core::ProjectId projectId) -> Result<void>;
     [[nodiscard]] auto MarkMissing(core::ProjectId projectId, std::string diagnostic)
         -> Result<void>;
+    [[nodiscard]] auto ResetRecentIndex() -> Result<void>;
 
   private:
     [[nodiscard]] auto UpsertAndSave(const config::Project& project) -> Result<void>;
