@@ -34,6 +34,9 @@ target_include_directories(duct_platform PUBLIC
 target_compile_features(duct_platform PUBLIC cxx_std_20)
 target_link_libraries(duct_platform PUBLIC duct_core)
 target_link_libraries(duct_platform PRIVATE SDL3::SDL3)
+if(WIN32)
+    target_link_libraries(duct_platform PRIVATE dwmapi)
+endif()
 
 duct_set_target_warnings(duct_platform)
 duct_target_precompiled_headers(duct_platform)
