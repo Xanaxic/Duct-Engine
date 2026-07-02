@@ -4,11 +4,11 @@
 #include "engine/core/io/vfs.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
-#include "engine/rendering/frame_graph/frame_graph.h"
-#include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
@@ -28,9 +28,9 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <vector>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #ifndef DUCT_SHADER_PACKAGE_ROOT
 #define DUCT_SHADER_PACKAGE_ROOT "../../../../shaders"
@@ -143,22 +143,19 @@ class RecordingOverlayPass final : public duct::render::RenderOverlayPass {
         seenSceneDepthFormat = context.sceneDepthFormat;
 
         auto& builder = context.frameGraph.GetBuilder();
-        auto pass = builder.BeginPass(
-            "test_overlay", duct::frame_graph::PassType::Graphics,
-            [](duct::frame_graph::ExecuteContext&) -> duct::Result<void> {
-                return duct::Result<void>::Ok();
-            });
+        auto pass = builder.BeginPass("test_overlay", duct::frame_graph::PassType::Graphics,
+                                      [](duct::frame_graph::ExecuteContext&) -> duct::Result<void> {
+                                          return duct::Result<void>::Ok();
+                                      });
         if (pass.IsErr()) {
             return pass;
         }
-        auto color = builder.SetColorAttachment(context.sceneColorResource,
-                                                duct::rhi::LoadOp::Load,
+        auto color = builder.SetColorAttachment(context.sceneColorResource, duct::rhi::LoadOp::Load,
                                                 duct::rhi::StoreOp::Store);
         if (color.IsErr()) {
             return color;
         }
-        return builder.SetDepthReadAttachment(context.sceneDepthResource,
-                                              duct::rhi::LoadOp::Load,
+        return builder.SetDepthReadAttachment(context.sceneDepthResource, duct::rhi::LoadOp::Load,
                                               duct::rhi::StoreOp::DontCare);
     }
 
@@ -170,6 +167,23 @@ class RecordingOverlayPass final : public duct::render::RenderOverlayPass {
     duct::rhi::Format seenSceneColorFormat = duct::rhi::Format::Undefined;
     duct::rhi::Format seenSceneDepthFormat = duct::rhi::Format::Undefined;
 };
+
+[[nodiscard]] auto MakeOverlaySet(std::shared_ptr<duct::render::RenderOverlayPass> pass,
+                                  std::string id = "duct.test.overlay")
+    -> duct::render::RenderOverlaySetDesc {
+    return duct::render::RenderOverlaySetDesc{
+        .passes =
+            {
+                duct::render::RenderOverlayPassDesc{
+                    .id = std::move(id),
+                    .phase = duct::render::RenderOverlayPhase::SceneColorBeforeTonemap,
+                    .readsSceneDepth = true,
+                    .writesSceneColor = true,
+                    .pass = std::move(pass),
+                },
+            },
+    };
+}
 
 class MismatchedProvider final : public duct::render_runtime::RenderRuntimePipelineProvider {
   public:
@@ -617,7 +631,8 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     auto instanceWithoutDepth = duct::render_runtime::RenderRuntimeInstance::Create(desc);
     ASSERT_TRUE(instanceWithoutDepth.IsOk()) << std::string(instanceWithoutDepth.GetMessage());
     auto overlay = std::make_shared<RecordingOverlayPass>();
-    auto rejectedOverlay = instanceWithoutDepth.Unwrap()->SetOverlayPasses({overlay});
+    auto rejectedOverlay = instanceWithoutDepth.Unwrap()->ConfigureOverlayPasses(
+        MakeOverlaySet(overlay, "duct.test.overlay.depth"));
     ASSERT_TRUE(rejectedOverlay.IsErr());
     EXPECT_EQ(rejectedOverlay.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string(rejectedOverlay.GetMessage()).find("preserveSceneDepth"),
@@ -628,7 +643,42 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     auto instance = duct::render_runtime::RenderRuntimeInstance::Create(std::move(desc));
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
     auto runtime = std::move(instance).Unwrap();
-    auto acceptedOverlay = runtime->SetOverlayPasses({overlay});
+
+    duct::render::RenderOverlaySetDesc duplicateOverlaySet;
+    duplicateOverlaySet.passes.push_back(duct::render::RenderOverlayPassDesc{
+        .id = "duct.test.overlay.duplicate",
+        .phase = duct::render::RenderOverlayPhase::SceneColorBeforeTonemap,
+        .readsSceneDepth = true,
+        .writesSceneColor = true,
+        .pass = overlay,
+    });
+    duplicateOverlaySet.passes.push_back(duct::render::RenderOverlayPassDesc{
+        .id = "duct.test.overlay.duplicate",
+        .phase = duct::render::RenderOverlayPhase::SceneColorBeforeTonemap,
+        .readsSceneDepth = true,
+        .writesSceneColor = true,
+        .pass = overlay,
+    });
+    auto duplicateOverlay = runtime->ConfigureOverlayPasses(std::move(duplicateOverlaySet));
+    ASSERT_TRUE(duplicateOverlay.IsErr());
+    EXPECT_EQ(duplicateOverlay.GetError(), duct::ErrorCode::InvalidData);
+
+    auto nullOverlay = runtime->ConfigureOverlayPasses(duct::render::RenderOverlaySetDesc{
+        .passes =
+            {
+                duct::render::RenderOverlayPassDesc{
+                    .id = "duct.test.overlay.null",
+                    .phase = duct::render::RenderOverlayPhase::SceneColorBeforeTonemap,
+                    .readsSceneDepth = true,
+                    .writesSceneColor = true,
+                },
+            },
+    });
+    ASSERT_TRUE(nullOverlay.IsErr());
+    EXPECT_EQ(nullOverlay.GetError(), duct::ErrorCode::InvalidData);
+
+    auto acceptedOverlay =
+        runtime->ConfigureOverlayPasses(MakeOverlaySet(overlay, "duct.test.overlay.accepted"));
     ASSERT_TRUE(acceptedOverlay.IsOk()) << acceptedOverlay.GetMessage();
     auto previewEnvironment =
         runtime->SetEnvironmentOverride(duct::render_runtime::RenderRuntimeEnvironmentOverride{
@@ -672,12 +722,11 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
         .framesInFlight = 2,
         .frameSerial = serial.Unwrap().value,
     };
-    auto build = runtime->BuildFrameGraph(
-        snapshot, frameContext,
-        duct::render_runtime::RenderRuntimeFrameGraphContext{
-            .frameGraph = graph,
-            .frameResource = frameResource,
-        });
+    auto build = runtime->BuildFrameGraph(snapshot, frameContext,
+                                          duct::render_runtime::RenderRuntimeFrameGraphContext{
+                                              .frameGraph = graph,
+                                              .frameResource = frameResource,
+                                          });
     ASSERT_TRUE(build.IsOk()) << build.GetMessage();
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
@@ -703,16 +752,13 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     EXPECT_EQ(overlay->seenSceneColorFormat, duct::rhi::Format::R16G16B16A16_SFloat);
     EXPECT_TRUE(duct::rhi::IsDepthFormat(overlay->seenSceneDepthFormat));
 
-    const auto sceneDepthUses =
-        duct::frame_graph::GetDepthAttachments(plan.passes[scenePass]);
+    const auto sceneDepthUses = duct::frame_graph::GetDepthAttachments(plan.passes[scenePass]);
     ASSERT_EQ(sceneDepthUses.size(), 1U);
     EXPECT_EQ(sceneDepthUses[0].storeOp, duct::rhi::StoreOp::Store);
 
-    const auto overlayDepthUses =
-        duct::frame_graph::GetDepthAttachments(plan.passes[overlayPass]);
+    const auto overlayDepthUses = duct::frame_graph::GetDepthAttachments(plan.passes[overlayPass]);
     ASSERT_EQ(overlayDepthUses.size(), 1U);
-    EXPECT_EQ(overlayDepthUses[0].kind,
-              duct::frame_graph::FrameGraphUseKind::DepthReadAttachment);
+    EXPECT_EQ(overlayDepthUses[0].kind, duct::frame_graph::FrameGraphUseKind::DepthReadAttachment);
     EXPECT_EQ(overlayDepthUses[0].state, duct::frame_graph::FrameResourceState::DepthRead);
 
     EXPECT_TRUE(runtime->EndFrame(serial.Unwrap(), false).IsOk());

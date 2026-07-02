@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/frame_context.h"
+#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -21,7 +22,6 @@ struct FrameGraphPhysicalization;
 
 namespace duct::render {
 class RenderFrameLifecycle;
-class RenderOverlayPass;
 } // namespace duct::render
 
 namespace duct::render_runtime {
@@ -81,8 +81,7 @@ class RenderRuntimeInstance final {
     SetEnvironmentOverride(std::optional<RenderRuntimeEnvironmentOverride> environmentOverride)
         -> Result<void>;
     [[nodiscard]] auto SetClearColor(rhi::ClearColor clearColor) -> Result<void>;
-    [[nodiscard]] auto
-    SetOverlayPasses(std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+    [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void>;
     void ClearViewportRenderSize() noexcept;
     void ClearOverlayPasses() noexcept;

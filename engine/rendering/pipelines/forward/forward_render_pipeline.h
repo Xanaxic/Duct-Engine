@@ -3,6 +3,7 @@
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/pipelines/forward/forward_environment_override.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
+#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_core/render_pipeline.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -21,7 +22,6 @@ struct FrameGraphPhysicalization;
 
 namespace duct::render {
 class RenderFrameLifecycle;
-class RenderOverlayPass;
 } // namespace duct::render
 
 namespace duct::render_pipeline_forward {
@@ -58,8 +58,7 @@ class ForwardRuntimeControls {
     SetEnvironmentOverride(std::optional<ForwardEnvironmentOverride> environmentOverride)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> = 0;
-    [[nodiscard]] virtual auto
-    SetOverlayPasses(std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+    [[nodiscard]] virtual auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void> = 0;
     virtual void ClearViewportRenderSize() noexcept = 0;
     virtual void ClearOverlayPasses() noexcept = 0;

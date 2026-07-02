@@ -143,10 +143,9 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
         return controls_->SetClearColor(clearColor);
     }
 
-    [[nodiscard]] auto SetOverlayPasses(
-        std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+    [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void> override {
-        return controls_->SetOverlayPasses(std::move(overlayPasses));
+        return controls_->ConfigureOverlayPasses(std::move(overlaySet));
     }
 
     void ClearViewportRenderSize() noexcept override { controls_->ClearViewportRenderSize(); }

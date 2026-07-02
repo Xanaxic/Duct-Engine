@@ -75,8 +75,7 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     SetEnvironmentOverride(std::optional<ForwardEnvironmentOverride> environmentOverride)
         -> Result<void> override;
     [[nodiscard]] auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> override;
-    [[nodiscard]] auto
-    SetOverlayPasses(std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+    [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void> override;
     void ClearViewportRenderSize() noexcept override;
     void ClearOverlayPasses() noexcept override;

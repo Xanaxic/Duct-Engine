@@ -70,12 +70,60 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace duct::render_pipeline_forward {
 
 static constexpr log::Category kLogCategory{"TraditionalGeometryBackend"};
+
+[[nodiscard]] auto ValidateOverlayPhase(render::RenderOverlayPhase phase) noexcept -> bool {
+    switch (phase) {
+    case render::RenderOverlayPhase::SceneColorBeforeTonemap:
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] auto ValidateOverlaySet(const render::RenderOverlaySetDesc& overlaySet,
+                                      bool preserveSceneDepth) -> Result<void> {
+    std::unordered_set<std::string> ids;
+    for (std::size_t overlayIndex = 0; overlayIndex < overlaySet.passes.size(); ++overlayIndex) {
+        const auto& overlay = overlaySet.passes[overlayIndex];
+        if (overlay.id.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ConfigureOverlayPasses overlay pass id must not be empty");
+        }
+        if (!ids.insert(overlay.id).second) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ConfigureOverlayPasses duplicate overlay pass id: " +
+                                         overlay.id);
+        }
+        if (!ValidateOverlayPhase(overlay.phase)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ConfigureOverlayPasses overlay pass '" + overlay.id +
+                                         "' uses an unsupported phase");
+        }
+        if (!overlay.writesSceneColor) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ConfigureOverlayPasses overlay pass '" + overlay.id +
+                                         "' must write scene color in Forward");
+        }
+        if (overlay.readsSceneDepth && !preserveSceneDepth) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ConfigureOverlayPasses overlay pass '" + overlay.id +
+                    "' requires preserveSceneDepth=true in ForwardPipelineCreateOptions");
+        }
+        if (!overlay.pass) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ConfigureOverlayPasses overlay pass '" + overlay.id +
+                                         "' is null");
+        }
+    }
+    return Result<void>::Ok();
+}
 
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -367,7 +415,7 @@ struct TraditionalGeometryBackend::Impl {
     ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
     ForwardEnvironmentPolicy environmentPolicy = ForwardEnvironmentPolicy::RequireActiveEnvironment;
     bool preserveSceneDepth = false;
-    std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses;
+    std::vector<render::RenderOverlayPassDesc> overlayPasses;
     std::optional<scene::SceneCameraView> pendingExternalCameraView;
 
     std::unique_ptr<scene_renderer::RenderCameraSystem> renderCameraSystem;
@@ -1820,8 +1868,8 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
 
     auto scenePassResult = builder.BeginPass(
         "scene_color", frame_graph::PassType::Graphics,
-        [this, hasTransparentPass, sceneDepthMustStore](frame_graph::ExecuteContext& ctx)
-            -> Result<void> {
+        [this, hasTransparentPass,
+         sceneDepthMustStore](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneColor = ctx.ResolveTexture(impl_->frameTargets.SceneColorResource(),
                                                  frame_graph::FrameAccessIntent::Write);
             if (sceneColor.IsErr()) {
@@ -2076,7 +2124,10 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
     }
 
     if (hasOverlayPasses) {
-        if (!impl_->preserveSceneDepth) {
+        const bool overlayReadsSceneDepth = std::any_of(
+            impl_->overlayPasses.begin(), impl_->overlayPasses.end(),
+            [](const render::RenderOverlayPassDesc& desc) { return desc.readsSceneDepth; });
+        if (overlayReadsSceneDepth && !impl_->preserveSceneDepth) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Forward traditional geometry backend overlay passes require preserveSceneDepth");
@@ -2096,27 +2147,25 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         };
         for (std::size_t overlayIndex = 0; overlayIndex < impl_->overlayPasses.size();
              ++overlayIndex) {
-            const auto& overlay = impl_->overlayPasses[overlayIndex];
-            if (!overlay) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "Forward traditional geometry backend overlay pass " +
-                        std::to_string(overlayIndex) + " is null");
+            const auto& overlayDesc = impl_->overlayPasses[overlayIndex];
+            if (overlayDesc.phase != render::RenderOverlayPhase::SceneColorBeforeTonemap) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Forward traditional geometry backend overlay pass '" +
+                                             overlayDesc.id +
+                                             "' is not supported in the pre-tonemap phase");
             }
-            auto overlayResult = overlay->Build(overlayContext);
+            auto overlayResult = overlayDesc.pass->Build(overlayContext);
             if (overlayResult.IsErr()) {
                 return Result<void>::Err(
                     overlayResult.GetError(),
-                    "Forward traditional geometry backend overlay pass " +
-                        std::to_string(overlayIndex) + " failed: " +
-                        std::string(overlayResult.GetMessage()));
+                    "Forward traditional geometry backend overlay pass '" + overlayDesc.id +
+                        "' failed: " + std::string(overlayResult.GetMessage()));
             }
         }
     }
 
-    auto tonemapResult = impl_->frameTargets.AddTonemapPass(context.frameGraph, frameSerial,
-                                                            frameSlot,
-                                                            hasTransparentPass || hasOverlayPasses);
+    auto tonemapResult = impl_->frameTargets.AddTonemapPass(
+        context.frameGraph, frameSerial, frameSlot, hasTransparentPass || hasOverlayPasses);
     if (tonemapResult.IsErr()) {
         return Result<void>::Err(tonemapResult.GetError(), std::string(tonemapResult.GetMessage()));
     }
@@ -2165,14 +2214,12 @@ auto TraditionalGeometryBackend::GetViewportColorFrameGraphResource() const noex
 
 auto TraditionalGeometryBackend::GetSceneColorFrameGraphResource() const noexcept
     -> frame_graph::ResourceHandle {
-    return impl_ ? impl_->frameTargets.SceneColorResource()
-                 : frame_graph::kInvalidResourceHandle;
+    return impl_ ? impl_->frameTargets.SceneColorResource() : frame_graph::kInvalidResourceHandle;
 }
 
 auto TraditionalGeometryBackend::GetSceneDepthFrameGraphResource() const noexcept
     -> frame_graph::ResourceHandle {
-    return impl_ ? impl_->frameTargets.SceneDepthResource()
-                 : frame_graph::kInvalidResourceHandle;
+    return impl_ ? impl_->frameTargets.SceneDepthResource() : frame_graph::kInvalidResourceHandle;
 }
 
 auto TraditionalGeometryBackend::GetFrameDiagnostics() const noexcept
@@ -2255,25 +2302,17 @@ auto TraditionalGeometryBackend::SetClearColor(rhi::ClearColor clearColor) -> Re
     return Result<void>::Ok();
 }
 
-auto TraditionalGeometryBackend::SetOverlayPasses(
-    std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses) -> Result<void> {
+auto TraditionalGeometryBackend::ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
+    -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetOverlayPasses: render path is not initialized");
+                                 "ConfigureOverlayPasses: render path is not initialized");
     }
-    if (!overlayPasses.empty() && !impl_->preserveSceneDepth) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "SetOverlayPasses requires preserveSceneDepth=true in ForwardPipelineCreateOptions");
+    auto valid = ValidateOverlaySet(overlaySet, impl_->preserveSceneDepth);
+    if (valid.IsErr()) {
+        return valid;
     }
-    for (std::size_t overlayIndex = 0; overlayIndex < overlayPasses.size(); ++overlayIndex) {
-        if (!overlayPasses[overlayIndex]) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "SetOverlayPasses overlay pass " +
-                                         std::to_string(overlayIndex) + " is null");
-        }
-    }
-    impl_->overlayPasses = std::move(overlayPasses);
+    impl_->overlayPasses = std::move(overlaySet.passes);
     return Result<void>::Ok();
 }
 

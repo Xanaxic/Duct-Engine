@@ -4,6 +4,7 @@
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/pipelines/forward/forward_environment_override.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
+#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
@@ -55,10 +56,6 @@ namespace duct::resource {
 class AssetRegistry;
 class ResourceRegistry;
 } // namespace duct::resource
-
-namespace duct::render {
-class RenderOverlayPass;
-} // namespace duct::render
 
 namespace duct::scene {
 class ComputeWorldTransforms;
@@ -189,8 +186,7 @@ class TraditionalGeometryBackend final {
         -> Result<void>;
 
     auto SetClearColor(rhi::ClearColor clearColor) -> Result<void>;
-    auto SetOverlayPasses(std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
-        -> Result<void>;
+    auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet) -> Result<void>;
 
     /// Clear a previously set viewport render-size override, reverting the
     /// offscreen targets to follow the swapchain extent.

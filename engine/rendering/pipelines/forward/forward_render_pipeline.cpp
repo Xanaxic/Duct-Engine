@@ -284,17 +284,17 @@ auto ForwardRenderPipelineInstance::SetClearColor(rhi::ClearColor clearColor) ->
     return backend_->SetClearColor(clearColor);
 }
 
-auto ForwardRenderPipelineInstance::SetOverlayPasses(
-    std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses) -> Result<void> {
+auto ForwardRenderPipelineInstance::ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
+    -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardRenderPipelineInstance is shut down");
     }
     if (frameState_.State() != ForwardPipelineFrameState::Ready) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetOverlayPasses requires no active frame");
+                                 "ConfigureOverlayPasses requires no active frame");
     }
-    return backend_->SetOverlayPasses(std::move(overlayPasses));
+    return backend_->ConfigureOverlayPasses(std::move(overlaySet));
 }
 
 void ForwardRenderPipelineInstance::ClearViewportRenderSize() noexcept {

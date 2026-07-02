@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace duct::frame_graph {
@@ -37,6 +38,20 @@ class RenderOverlayPass {
     [[nodiscard]] virtual auto Build(RenderOverlayFrameContext& context) -> Result<void> = 0;
 };
 
-using RenderOverlayPassList = std::vector<std::shared_ptr<RenderOverlayPass>>;
+enum class RenderOverlayPhase : std::uint8_t {
+    SceneColorBeforeTonemap,
+};
+
+struct RenderOverlayPassDesc {
+    std::string id;
+    RenderOverlayPhase phase = RenderOverlayPhase::SceneColorBeforeTonemap;
+    bool readsSceneDepth = true;
+    bool writesSceneColor = true;
+    std::shared_ptr<RenderOverlayPass> pass;
+};
+
+struct RenderOverlaySetDesc {
+    std::vector<RenderOverlayPassDesc> passes;
+};
 
 } // namespace duct::render

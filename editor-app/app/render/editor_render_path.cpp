@@ -433,7 +433,18 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
             "EditorRenderPath analytic grid overlay: " + std::string(gridOverlay.GetMessage()));
     }
     auto gridOverlayPass = gridOverlay.Unwrap();
-    auto overlayInstall = scene->SetOverlayPasses({gridOverlayPass});
+    auto overlayInstall = scene->ConfigureOverlayPasses(render::RenderOverlaySetDesc{
+        .passes =
+            {
+                render::RenderOverlayPassDesc{
+                    .id = "duct.editor.overlay.analytic_grid",
+                    .phase = render::RenderOverlayPhase::SceneColorBeforeTonemap,
+                    .readsSceneDepth = true,
+                    .writesSceneColor = true,
+                    .pass = gridOverlayPass,
+                },
+            },
+    });
     if (overlayInstall.IsErr()) {
         gridOverlayPass->Shutdown();
         scene->Shutdown();

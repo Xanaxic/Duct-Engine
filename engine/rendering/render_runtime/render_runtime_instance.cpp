@@ -155,9 +155,9 @@ auto RenderRuntimeInstance::SetClearColor(rhi::ClearColor clearColor) -> Result<
     return controls_->SetClearColor(clearColor);
 }
 
-auto RenderRuntimeInstance::SetOverlayPasses(
-    std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses) -> Result<void> {
-    return controls_->SetOverlayPasses(std::move(overlayPasses));
+auto RenderRuntimeInstance::ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
+    -> Result<void> {
+    return controls_->ConfigureOverlayPasses(std::move(overlaySet));
 }
 
 void RenderRuntimeInstance::ClearViewportRenderSize() noexcept {
