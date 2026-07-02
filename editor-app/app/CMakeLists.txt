@@ -33,8 +33,6 @@ add_library(duct_editor_app STATIC
     editor_shortcuts.cpp
     editor_viewport_camera.h
     editor_viewport_camera.cpp
-    editor_grid_overlay.h
-    editor_grid_overlay.cpp
     editor_workbench.h
     editor_workbench.cpp
     editor_render_path.h
@@ -52,6 +50,7 @@ target_compile_features(duct_editor_app PUBLIC cxx_std_20)
 target_link_libraries(duct_editor_app
     PUBLIC  duct_application
             duct_render_runtime
+            duct_render_overlays
             duct_editor_panels
     PRIVATE duct_core
             duct_editor_framework
@@ -105,8 +104,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_shortcuts.cpp
     editor_viewport_camera.h
     editor_viewport_camera.cpp
-    editor_grid_overlay.h
-    editor_grid_overlay.cpp
     editor_workbench.h
     editor_workbench.cpp
     editor_render_path.h

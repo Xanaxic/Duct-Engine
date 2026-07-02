@@ -2,6 +2,7 @@
 
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
+#include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
@@ -36,7 +37,6 @@ class EditorLayoutManager;
 namespace duct::editor {
 
 class EditorToolManager;
-class EditorDebugDrawList;
 
 struct EditorWorkbenchDesc {
     imgui_theme::EditorThemeId themeId = imgui_theme::EditorThemeId::DuctIndustrialGraphite;
@@ -130,10 +130,11 @@ class EditorWorkbench {
 
     [[nodiscard]] auto Services() -> Result<editor_framework::EditorServices>;
 
-    /// The editor grid floor overlay rebuilt during the last BeginEditorFrame.
-    /// Editor-only line geometry (theme-coloured); consumed by the GPU overlay
-    /// pass. Returns nullptr before initialization. Empty when no theme applied.
-    [[nodiscard]] auto GridOverlay() const noexcept -> const EditorDebugDrawList*;
+    /// Resolve the editor grid floor overlay config from current workbench state
+    /// and theme roles. Returns Err if the theme roles are unavailable; the grid
+    /// must not render with hardcoded fallback colours.
+    [[nodiscard]] auto BuildAnalyticGridOverlayConfig() const
+        -> Result<render_overlays::AnalyticGridOverlayConfig>;
 
   private:
     struct Impl;

@@ -15,6 +15,7 @@
 #include "engine/platform/input.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -236,6 +237,7 @@ struct EditorRenderPath::Impl {
     std::optional<render::RenderFrameSnapshot> activeSnapshot;
     render::FrameContext frameContext;
     render::RenderFrameSerial activeSerial{};
+    std::shared_ptr<render_overlays::AnalyticGridOverlayPass> gridOverlay;
 
     bool imguiInitialized = false;
     float fontDpiScale = 1.0F;
@@ -370,6 +372,7 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     sceneOptions.bootstrapSampleScene = false;
     sceneOptions.cameraSource = render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
     sceneOptions.environmentPolicy = render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+    sceneOptions.preserveSceneDepth = true;
     auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
@@ -426,6 +429,26 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
             previewEnvironment.GetError(), "EditorRenderPath preview environment: " +
                                                std::string(previewEnvironment.GetMessage()));
     }
+    auto gridOverlay = render_overlays::AnalyticGridOverlayPass::Create(
+        render_overlays::AnalyticGridOverlayPassCreateDesc{
+            .device = context.rhiDevice,
+            .shaderLibrary = &shaderService,
+        });
+    if (gridOverlay.IsErr()) {
+        scene->Shutdown();
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            gridOverlay.GetError(),
+            "EditorRenderPath analytic grid overlay: " + std::string(gridOverlay.GetMessage()));
+    }
+    auto gridOverlayPass = gridOverlay.Unwrap();
+    auto overlayInstall = scene->SetOverlayPasses({gridOverlayPass});
+    if (overlayInstall.IsErr()) {
+        gridOverlayPass->Shutdown();
+        scene->Shutdown();
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            overlayInstall.GetError(),
+            "EditorRenderPath scene overlay install: " + std::string(overlayInstall.GetMessage()));
+    }
 
     auto setupDescResult = BuildEditorCompositeSetupDesc(context, scene.get());
     if (setupDescResult.IsErr()) {
@@ -459,6 +482,7 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
 
     path->impl_->shaderDir = shaderDir;
     path->impl_->scene = std::move(scene);
+    path->impl_->gridOverlay = std::move(gridOverlayPass);
     path->impl_->imgui = std::make_unique<imgui_backend::ImGuiBackend>();
     path->impl_->workbench = std::make_unique<EditorWorkbench>();
     path->impl_->setupDesc = std::move(setupDesc);
@@ -559,6 +583,20 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return workbenchBegin;
     }
     EditorWorkbenchFrameScope workbenchFrame{*impl_->workbench, engine};
+    if (impl_->gridOverlay) {
+        auto gridConfig = impl_->workbench->BuildAnalyticGridOverlayConfig();
+        if (gridConfig.IsErr()) {
+            return Result<void>::Err(gridConfig.GetError(),
+                                     "EditorRenderPath analytic grid config: " +
+                                         std::string(gridConfig.GetMessage()));
+        }
+        auto gridApply = impl_->gridOverlay->SetConfig(gridConfig.Unwrap());
+        if (gridApply.IsErr()) {
+            return Result<void>::Err(gridApply.GetError(),
+                                     "EditorRenderPath analytic grid apply: " +
+                                         std::string(gridApply.GetMessage()));
+        }
+    }
 
     // 3. Tick the inner scene path after EditorWorkbench submits the editor camera
     // view, so the preview path never invents a hidden default camera.
@@ -748,6 +786,13 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     if (engine.rhiDevice != nullptr && impl_->viewportSampler.IsValid()) {
         engine.rhiDevice->DestroySampler(impl_->viewportSampler);
         impl_->viewportSampler.Reset();
+    }
+    if (impl_->scene) {
+        impl_->scene->ClearOverlayPasses();
+    }
+    if (impl_->gridOverlay) {
+        impl_->gridOverlay->Shutdown();
+        impl_->gridOverlay.reset();
     }
     if (impl_->scene) {
         impl_->scene->Shutdown();

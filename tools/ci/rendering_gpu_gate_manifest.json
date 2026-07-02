@@ -18,7 +18,6 @@
     },
     "duct_test_scene_renderer_integration",
     "duct_test_scene_renderer_e2e",
-    "duct_test_editor_grid_overlay_gpu",
     "duct_test_imgui_backend_gpu",
     "duct_test_gpu_mesh_upload_integration",
     "duct_test_textured_quad",

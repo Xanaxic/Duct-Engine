@@ -255,6 +255,35 @@ target_compile_definitions(duct_test_d3d12_forward_shader_contract PRIVATE
     DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
 
+duct_add_gtest(duct_test_d3d12_overlay_shader_contract
+    SOURCES test_d3d12_overlay_shader_contract.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_shader_system
+        duct_render_overlays
+    LABELS "unit;shader;d3d12;overlay"
+)
+target_compile_definitions(duct_test_d3d12_overlay_shader_contract PRIVATE
+    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
+)
+
+duct_add_gtest(duct_test_analytic_grid_overlay
+    SOURCES test_analytic_grid_overlay.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_frame_graph
+        duct_render_core
+        duct_render_overlays
+        duct_shader_system
+        duct_test_shared
+    LABELS "unit;rendering;overlay"
+)
+target_compile_definitions(duct_test_analytic_grid_overlay PRIVATE
+    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
+)
+
 duct_add_gtest(duct_test_geometry
     SOURCES test_geometry_asset.cpp
     LIBS

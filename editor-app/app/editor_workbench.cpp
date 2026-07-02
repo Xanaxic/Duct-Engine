@@ -1,7 +1,6 @@
 #include "editor_workbench.h"
 
 #include "editor_chrome_controller.h"
-#include "editor_grid_overlay.h"
 #include "editor_project_paths.h"
 #include "editor_scene_binding.h"
 #include "editor_scene_document.h"
@@ -18,6 +17,7 @@
 #include "engine/platform/input.h"
 #include "engine/platform/native_dialog.h"
 #include "engine/platform/window.h"
+#include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -25,7 +25,6 @@
 #include "engine/ui/editor_framework/editor_action_registry.h"
 #include "engine/ui/editor_framework/editor_binding_registry.h"
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
-#include "engine/ui/editor_framework/editor_debug_draw_list.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_input_system.h"
 #include "engine/ui/editor_framework/editor_layout_manager.h"
@@ -317,6 +316,17 @@ class ActiveEngineContextScope {
     return "Untitled.ductscene";
 }
 
+[[nodiscard]] auto ResolveThemeColor(const imgui_theme::EditorThemeRuntimeStore& theme,
+                                     imgui_theme::EditorColorRole role, const char* label)
+    -> Result<math::float4> {
+    auto color = imgui_theme::TryColor(theme, role);
+    if (color.IsErr()) {
+        return Result<math::float4>::Err(color.GetError(), std::string(label) + ": " +
+                                                               std::string(color.GetMessage()));
+    }
+    return color;
+}
+
 } // namespace
 
 struct EditorWorkbench::Impl {
@@ -367,10 +377,9 @@ struct EditorWorkbench::Impl {
     std::filesystem::path projectRecommendedLayoutPath;
     bool layoutLoaded = false;
 
-    // Editor grid floor overlay. Rebuilt each frame from theme-role colours.
-    // Editor-only geometry; never serialized as scene data.
-    editor::EditorDebugDrawList gridOverlay{};
-    EditorGridConfig gridConfig{};
+    // Editor grid floor overlay settings. The render path consumes these via a
+    // GPU analytic overlay pass; no scene entity or CPU grid mesh is produced.
+    render_overlays::AnalyticGridOverlayConfig gridConfig{};
     ui_runtime::UiDrawContext uiDrawContext{};
     std::optional<EditorPendingCloseState> pendingClose;
 
@@ -1389,16 +1398,6 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         }
     }
 
-    // Rebuild the grid floor overlay from theme-role colours. The
-    // theme is guaranteed applied above. A build failure (no theme) is non-fatal:
-    // the overlay is simply left empty this frame (no hardcoded fallback colours).
-    if (auto grid = BuildEditorGridOverlay(impl_->uiRuntime.ThemeStore(), impl_->gridConfig,
-                                           impl_->gridOverlay);
-        grid.IsErr()) {
-        DUCT_LOG_WARN(kLogCategory, "Grid overlay build skipped: %s",
-                      std::string(grid.GetMessage()).c_str());
-    }
-
     impl_->editContext.sceneWorld = engine.sceneWorld;
     return impl_->SubmitSceneCameraView(*frame.scenePreview);
 }
@@ -1607,11 +1606,53 @@ auto EditorWorkbench::Services() -> Result<editor_framework::EditorServices> {
     return impl_->BuildServices();
 }
 
-auto EditorWorkbench::GridOverlay() const noexcept -> const EditorDebugDrawList* {
-    if (!impl_) {
-        return nullptr;
+auto EditorWorkbench::BuildAnalyticGridOverlayConfig() const
+    -> Result<render_overlays::AnalyticGridOverlayConfig> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            ErrorCode::InvalidData, "EditorWorkbench is not initialized");
     }
-    return &impl_->gridOverlay;
+
+    auto config = impl_->gridConfig;
+    auto minor = ResolveThemeColor(impl_->uiRuntime.ThemeStore(),
+                                   imgui_theme::EditorColorRole::GridMinor,
+                                   "analytic grid minor color");
+    if (minor.IsErr()) {
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            minor.GetError(), std::string(minor.GetMessage()));
+    }
+    auto major = ResolveThemeColor(impl_->uiRuntime.ThemeStore(),
+                                   imgui_theme::EditorColorRole::GridMajor,
+                                   "analytic grid major color");
+    if (major.IsErr()) {
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            major.GetError(), std::string(major.GetMessage()));
+    }
+    auto axisX = ResolveThemeColor(impl_->uiRuntime.ThemeStore(),
+                                   imgui_theme::EditorColorRole::GizmoX,
+                                   "analytic grid X axis color");
+    if (axisX.IsErr()) {
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            axisX.GetError(), std::string(axisX.GetMessage()));
+    }
+    auto axisZ = ResolveThemeColor(impl_->uiRuntime.ThemeStore(),
+                                   imgui_theme::EditorColorRole::GizmoZ,
+                                   "analytic grid Z axis color");
+    if (axisZ.IsErr()) {
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            axisZ.GetError(), std::string(axisZ.GetMessage()));
+    }
+
+    config.minorColor = render_overlays::ToAnalyticGridOverlayColor(minor.Unwrap());
+    config.majorColor = render_overlays::ToAnalyticGridOverlayColor(major.Unwrap());
+    config.axisXColor = render_overlays::ToAnalyticGridOverlayColor(axisX.Unwrap());
+    config.axisZColor = render_overlays::ToAnalyticGridOverlayColor(axisZ.Unwrap());
+    auto validation = render_overlays::ValidateAnalyticGridOverlayConfig(config);
+    if (validation.IsErr()) {
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            validation.GetError(), std::string(validation.GetMessage()));
+    }
+    return Result<render_overlays::AnalyticGridOverlayConfig>::Ok(config);
 }
 
 } // namespace duct::editor
