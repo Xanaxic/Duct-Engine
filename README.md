@@ -1,18 +1,18 @@
 # Duct Engine
 
 > **项目状态**：早期引擎地基阶段，但已不是空壳。核心 runtime（Core、Platform、RHI/Vulkan +
-> D3D12 clear-present slice、ECS、Serialization、Scene、Resource、Scene Renderer、Application）
+> D3D12 resource/copy/draw Forward slice、ECS、Serialization、Scene、Resource、Scene Renderer、Application）
 > 已有真实实现；Editor v0 已能运行 DockSpace + Viewport + Hierarchy/Inspector 写回、
-> project-mode 默认场景保存、Undo/Redo、认证 caption/menu/toolbar/status chrome 和 gizmo tools；
+> project-mode 默认场景保存、Open Scene / Save As、Undo/Redo、认证 caption/menu/toolbar/status chrome 和 gizmo tools；
 > SimulationDomain、Project manifest seam、Networking N0+N1 地基、N2 replication pilot、
 > DGUI Foundation（真实字体、Duct-owned style/layout/draw/effects/widgets、visual budget）、
 > opt-in `ui_lab` / `rendering_lab` 已落地。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
-Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 31 个 `engine/` 静态库 target、
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 40 个 `engine/` 静态库 target、
 3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 2 个 opt-in lab
 入口（`ui_lab`、`rendering_lab`）、Application 游戏循环、
-Vulkan/SDL3 runtime、D3D12 clear-present slice、场景渲染、资源/序列化、SimulationDomain、
+Vulkan/SDL3 runtime、D3D12 resource/copy/draw Forward slice、场景渲染、资源/序列化、SimulationDomain、
 Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。当前真实/计划边界以
 [docs/architecture/CODEBASE_REALITY.md](docs/architecture/CODEBASE_REALITY.md) 为准。
 
@@ -28,11 +28,13 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - ✅ Rendering / Resource
   - `duct_rhi` / `duct_rhi_dispatch` + `duct_rhi_vulkan` / `duct_rhi_d3d12`：Vulkan 1.3
     backend、swapchain、command list、pipeline、descriptor、buffer/texture、Texture2D/TextureCube、
-    Sync2；D3D12 当前是 clear-present slice，resource/draw path 仍显式返回 unsupported。
+    Sync2；D3D12 已接通 adapter、resource/copy/readback、descriptor/pipeline、command-list draw
+    和 Forward product path，ray tracing / bindless / async transfer 等仍是后续。
   - `duct_frame_graph`：v0 pass 注册、依赖校验、顺序执行。
   - `duct_gpu_runtime` / `duct_gpu_upload`：GPU lifecycle/runtime 与 Resource-facing upload request glue；
     texture upload 使用显式 RHI format，当前支持 tightly packed RGBA8/RGBA16F/R16G16F。
   - `duct_scene_renderer`：ECS draw collection、PBR light v0、GPU mesh/texture/material/environment cache、CPU frustum culling、skybox/IBL v0。
+  - `duct_render_overlays`：产品 overlay pass 地基与 analytic editor grid，读取 scene depth、写回 scene color。
   - `duct_postprocess`：Reinhard tonemap pass。
 - ✅ ECS / Serialization / Scene
   - `duct_ecs`：World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、
@@ -71,7 +73,8 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_runtime --project <path>` / `duct_editor --project <path>` 统一从项目 manifest 启动；
     `duct_editor` 无参数启动 Project Launcher。
     两个入口都支持 `--engine-resource-root <path>` 显式指定内置 `/engine` 资源目录。
-  - Editor File → Save 在 project mode 下写 `Project.defaultScene` 相对 content root；dev-empty/no-project
+  - Editor File → Open Scene / Save / Save As 通过 document controller 和 owner-window native dialogs；
+    project mode 默认 Save 写 `Project.defaultScene` 相对 content root；dev-empty/no-project
     workspace 是 `Unsaved` dirty scene document，Save 显式要求 SaveAs，不会写默认路径。
 - ✅ Networking N0+N1 + N2 pilot
   - `duct_networking` 只依赖 `duct_core`。
@@ -80,13 +83,14 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_replication` 作为独立 pilot target，已落地 reflected schema、announce、full snapshot capture/apply
     和注册进 `SimulationDomain` 的 capture/apply system 壳。
 - ✅ Labs / UI certification path
-  - `ui_lab`：E7 UI Lab 多窗口 certification workspace，当前提供 DGUI Foundation、Theme Gallery、
+  - `ui_lab`：E7/E8 UI Lab 多窗口 certification workspace，当前提供 Workspace workflow
+    （Project Launcher / Editor Workspace / Window Chrome fixture）、DGUI Foundation、Theme Gallery、
     Icon/Button/Toolbar/Panel Shell/Viewport Chrome/Dialog and Feedback/DGUI Quality Matrix 和
     Diagnostics 独立窗口；Control 窗口持有 runtime-only certification 状态，Diagnostics 可只看
     failing/warn matrix。矩阵覆盖 icon role/UV/alpha 检查、button/toolbar 状态、panel shell、
     viewport chrome、feedback primitives、DGUI quality/effect/blur request gate 和 previous-frame
     stats。产品 UI 组件先在 lab 认证，再毕业到 `engine/ui/editor_widgets` 或直接消费 DGUI/certified
-    widgets。
+    widgets；lab workflow fixture 不会被产品代码 include。
   - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
     Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。
 
@@ -94,9 +98,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 
 - ⚪ 物理（Jolt Physics 集成）、音频、Lua 脚本、runtime UI、save system。
 - ⚪ Content Browser、Console、Profiler、Graph、Sequencer、Play Mode。
-- ⚪ Open/SaveAs/native file picker、多场景 tab、mouse picking / box selection、keymap IO。
-- 🟡 Project Launcher 后续缺口：recent project rows、文本路径 Open、文本目录 Create、recent index
-  atomic IO 和损坏 index 保护已接入；native file/folder dialog、显式 index repair/reset UI、完整
+- ⚪ 多场景 tab、mouse picking / box selection、keymap IO。
+- 🟡 Project Launcher 后续缺口：recent project rows、文本路径 Open、文本目录 Create、owner-window
+  native Browse、recent index atomic IO 和损坏 index 保护已接入；显式 index repair/reset UI、完整
   project manager、运行时切换项目、per-project registry 隔离仍未实现。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
@@ -105,7 +109,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   real-content DamagedHelmet E2E 是 IBL smoke/golden 候选验证路径，preview sample 不承担 IBL
   验证；texture readback 公共合同、基础 clear-to-color golden 和 DamagedHelmet environment
   golden 已落地，仍缺 project-level environment import/cook UI、完整 image-diff/post-process
-  golden 和 D3D12 resource/draw parity。
+  golden 和更宽的 cross-backend perf/visual gate。
 - ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）。
 - ⚪ Bindless 描述符、GPU memory/residency、staging ring。
 - ⚪ VFX / 粒子系统、terrain、PCG、weather、AI navigation。
@@ -154,7 +158,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 ### 已知限制
 
 - GPU/window 集成测试（Vulkan clear / triangle / textured quad / cube texture / real model，
-  以及 D3D12 clear / unsupported resource gates）需要本机 GPU + 显示环境。默认 local flow
+  以及 D3D12 clear / resource / command-list / Forward / real model gates）需要本机 GPU + 显示环境。默认 local flow
   仍 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。
   渲染相关 PR 由 self-hosted Windows GPU runner 跑 strict gate；该 runner 缺 GPU、窗口、driver、
   fetched assets 或出现 GTest skip 都是门禁失败。
@@ -163,12 +167,13 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
 - Project manifest 是最小 v0 seam：Project Launcher v0 已支持最近项目、文本路径 Open、文本目录
-  Create 和 recent index 损坏保护；暂无 native file/folder dialog、显式 index repair/reset UI、完整
+  Create、owner-window native Browse 和 recent index 损坏保护；暂无显式 index repair/reset UI、完整
   project manager、运行时切换项目或 per-project registry 隔离。
 - Editor workspace / Project Launcher 目前在 ImGui font atlas 初始化后检测到 DPI scale 变化会显式返回
   错误；尚未实现运行时 font atlas / UI backend 重建或 restart-required 产品状态。
-- Editor Save 目前只覆盖 project mode 的默认场景路径；no-project/dev-empty 已是 Unsaved dirty
-  scene document，source save state 会进入 SaveAsRequired；native SaveAs/file picker command 尚未接入。
+- Editor 当前仍是单活动 scene document；Open Scene 会拒绝覆盖 dirty active document，Save As 会
+  rekey document source/binding；no-project/dev-empty 是 Unsaved dirty scene document，source save state
+  会进入 SaveAsRequired。
 - DGUI 当前仍是 foundation；Project Launcher 已作为首个产品流程接入，Content Browser、Console、Settings
   尚未接入。Cinematic blur 目前只有 request/budget gate，没有真实 offscreen blur pass。
 - Replication 仍是 N2 pilot：full snapshot + loopback 验证，不包含 delta、spawn/despawn、真实 transport/session、prediction、authority/security policy。
@@ -326,12 +331,13 @@ docs/          架构与实施文档
 1. Editor UI 产品化：按 [docs/plans/editor-ui-lab-roadmap-plan.md](docs/plans/editor-ui-lab-roadmap-plan.md)
    继续在 UI Lab 认证 Panel Shell、Inspector Controls、Viewport Chrome、Asset Browser、
    Dialog/Feedback primitives；Project Launcher 已作为首个 DGUI 产品入口接回，后续继续硬化
-   native file/folder dialog、显式 recent index repair/reset UI、完整 project manager、
+   显式 recent index repair/reset UI、完整 project manager、
    Content Browser / Console / Profiler 产品路径。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
    environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；
-   GPU texture readback/golden 基础已经落地；`rendering_lab` 先承载 clear/PBR/grid 实验，
-   GPU grid graduation 和 D3D12 resource/draw parity 仍是后续独立 batch。
+   GPU texture readback/golden 基础已经落地；analytic editor grid 已毕业到产品 overlay pass；
+   `rendering_lab` 继续承载 clear/PBR/grid 实验，后续重点是 post-chain、lighting/shadow/GI、
+   GPU-driven/meshlet、tooling/golden/perf。
 3. 承重 seam 硬化：physics/gameplay systems 接入 `SimulationDomain`、多场景保存模型、
    Replication 的 delta/spawn/session 扩展、Frame Graph 编译器、异步资源和 GPU memory/descriptor scaling。
 
