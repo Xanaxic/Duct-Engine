@@ -4,6 +4,14 @@ add_executable(ui_lab
     ui_lab_app_state.cpp
     ui_lab_render_path.h
     ui_lab_render_path.cpp
+    workspace/ui_lab_action_recorder.h
+    workspace/ui_lab_action_recorder.cpp
+    workspace/ui_lab_workspace_state.h
+    workspace/ui_lab_workspace_state.cpp
+    workspace/ui_lab_workspace_surfaces.h
+    workspace/ui_lab_workspace_surfaces.cpp
+    workspace/ui_lab_workspace.h
+    workspace/ui_lab_workspace.cpp
     windows/ui_lab_control_window.h
     windows/ui_lab_control_window.cpp
     windows/diagnostics_window.h
@@ -54,6 +62,14 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     ui_lab_app_state.cpp
     ui_lab_render_path.h
     ui_lab_render_path.cpp
+    workspace/ui_lab_action_recorder.h
+    workspace/ui_lab_action_recorder.cpp
+    workspace/ui_lab_workspace_state.h
+    workspace/ui_lab_workspace_state.cpp
+    workspace/ui_lab_workspace_surfaces.h
+    workspace/ui_lab_workspace_surfaces.cpp
+    workspace/ui_lab_workspace.h
+    workspace/ui_lab_workspace.cpp
     windows/ui_lab_control_window.h
     windows/ui_lab_control_window.cpp
     windows/diagnostics_window.h

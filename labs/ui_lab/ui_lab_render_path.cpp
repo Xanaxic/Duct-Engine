@@ -30,6 +30,7 @@
 #include "labs/ui_lab/windows/toolbar_gallery_window.h"
 #include "labs/ui_lab/windows/ui_lab_control_window.h"
 #include "labs/ui_lab/windows/viewport_chrome_matrix_window.h"
+#include "labs/ui_lab/workspace/ui_lab_workspace.h"
 
 #include <imgui.h>
 
@@ -297,6 +298,11 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
 
     DrawUiLabControlWindow(impl_->state);
+    auto workspaceResult = DrawUiLabWorkspace(impl_->state, ui, dgui);
+    if (workspaceResult.IsErr()) {
+        impl_->state.diagnostics.workspace =
+            "Workspace: " + std::string(workspaceResult.GetMessage());
+    }
     ResetUiLabCertificationRecords(impl_->state);
     DrawDguiFoundationWindow(impl_->state, dgui);
     DrawIconGalleryWindow(impl_->state, ui);

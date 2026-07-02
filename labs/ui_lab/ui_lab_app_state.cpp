@@ -76,6 +76,7 @@ void SetUiLabCertification(UiLabAppState& state, UiLabCertificationMatrix matrix
 }
 
 void SetAllUiLabGalleryWindowsVisible(UiLabAppState& state, bool visible) noexcept {
+    state.windows.workspace = true;
     state.windows.dguiFoundation = visible;
     state.windows.iconGallery = visible;
     state.windows.buttonGallery = visible;
@@ -104,6 +105,7 @@ void ResetUiLabControls(UiLabAppState& state) {
     state.previousDguiFrameStats = dgui::DguiFrameStats{};
     state.dguiSearch = {};
     state.toolbar = editor_widgets::DuctToolbarState{};
+    ResetUiLabWorkspaceState(state.workspace);
     state.resetWindowLayout = true;
 }
 

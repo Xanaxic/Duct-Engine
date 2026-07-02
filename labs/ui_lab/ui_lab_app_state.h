@@ -3,6 +3,7 @@
 #include "engine/ui/dgui/dgui_frame_stats.h"
 #include "engine/ui/dgui/dgui_visual_budget.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
+#include "labs/ui_lab/workspace/ui_lab_workspace_state.h"
 
 #include <array>
 #include <cstdint>
@@ -35,6 +36,7 @@ struct UiLabCertificationRecord {
 };
 
 struct UiLabWindowVisibility {
+    bool workspace = true;
     bool dguiFoundation = true;
     bool iconGallery = true;
     bool buttonGallery = true;
@@ -66,6 +68,7 @@ struct UiLabDiagnostics {
     std::string dialogFeedback;
     std::string dguiQuality;
     std::string theme;
+    std::string workspace;
     bool showOnlyFailing = false;
 };
 
@@ -73,6 +76,7 @@ struct UiLabAppState {
     UiLabAppState();
 
     UiLabWindowVisibility windows;
+    UiLabWorkspaceState workspace;
     UiLabIconPreviewSettings iconPreview;
     UiLabDiagnostics diagnostics;
     std::array<UiLabCertificationRecord, static_cast<std::size_t>(UiLabCertificationMatrix::Count)>

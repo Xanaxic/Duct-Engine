@@ -26,6 +26,7 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
 
     ImGui::TextUnformatted("Windows");
     ImGui::Separator();
+    ImGui::Checkbox("Workspace Workflow", &state.windows.workspace);
     ImGui::Checkbox("DGUI Foundation", &state.windows.dguiFoundation);
     ImGui::Checkbox("Icon Matrix", &state.windows.iconGallery);
     ImGui::Checkbox("Button Matrix", &state.windows.buttonGallery);
@@ -58,6 +59,10 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
     ImGui::Spacing();
     ImGui::Text("Icon size: %.0f px", state.iconPreview.sizePx);
     ImGui::Text("Active toolbar item: %u", static_cast<unsigned>(state.toolbar.activeItemId.value));
+    ImGui::Text("Workspace: %s / %s", UiLabWorkspaceModeLabel(state.workspace.mode),
+                UiLabFixturePresetLabel(state.workspace.preset));
+    ImGui::Text("Recorded actions: %u",
+                static_cast<unsigned>(state.workspace.actions.Records().size()));
 
     ImGui::SeparatorText("Certification");
     for (const UiLabCertificationRecord& record : state.certifications) {
