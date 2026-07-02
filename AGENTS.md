@@ -90,12 +90,27 @@ training.
 
 ## Build & Test Commands
 
-```powershell
-# Configure + build (preferred — local vcpkg toolchain)
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg
+Preset priority for local Windows builds (fastest first): try each in order, only fall back to the
+next when the current one fails or the tool-call actually stalls with no output in this session —
+do not preemptively skip to NMake "just in case".
 
-# Windows local agent verification (NMake, avoids Ninja stalls), watchdog-wrapped
+1. **`debug-msvc-vcpkg-ninja`** (MSVC + Ninja, parallel) — default first choice.
+2. **`debug-clangcl-vcpkg`** (clang-cl + Ninja, parallel) — fallback if MSVC+Ninja fails to configure/build.
+3. **`debug-vcpkg-nmake`** (NMake, single-threaded/no `-j`) — last-resort fallback only, kept
+   specifically because Ninja has been observed to stall silently under some agent tool wrappers.
+   Never choose this as the default for speed-sensitive work (e.g. clean builds); it is far slower
+   than the two Ninja-based presets above because NMake does not parallelize compilation.
+
+```powershell
+# 1) Default — MSVC + Ninja (parallel, fastest)
+.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+
+# 2) Fallback — clang-cl + Ninja (parallel), if MSVC+Ninja doesn't work
+.\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
+
+# 3) Last resort — NMake (single-threaded), watchdog-wrapped, only if Ninja actually stalls
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
