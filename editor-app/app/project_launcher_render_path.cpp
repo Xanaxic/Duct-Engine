@@ -3,6 +3,7 @@
 #include "editor_imgui_frame_scope.h"
 #include "editor_product_ui_backend.h"
 #include "editor_ui_runtime_assets.h"
+#include "project_launcher_dialogs.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -185,6 +186,7 @@ struct ProjectLauncherRenderPath::Impl {
     std::array<char, kPathBufferSize> createParentPath{};
     std::array<char, kNameBufferSize> createProjectName{};
     std::array<char, 256> searchBuffer{};
+    std::string actionError;
 
     void ResetUiRuntimeState() noexcept {
         imguiInitialized = false;
@@ -268,6 +270,50 @@ struct ProjectLauncherRenderPath::Impl {
         return Result<void>::Ok();
     }
 
+    [[nodiscard]] auto BrowseOpenProject(app::EngineContext& engine) -> Result<void> {
+        auto selected = platform::OpenFileDialog(BuildOpenProjectDialogDesc(
+            engine.window, std::filesystem::path{openProjectPath.data()}));
+        if (selected.IsErr()) {
+            actionError = "Open project Browse failed: " + std::string(selected.GetMessage());
+            return Result<void>::Ok();
+        }
+
+        auto path = std::move(selected).Unwrap();
+        if (!path.has_value()) {
+            return Result<void>::Ok();
+        }
+
+        auto copied = CopyDialogPathToBuffer(*path, openProjectPath, "project");
+        if (copied.IsErr()) {
+            actionError = "Open project Browse failed: " + std::string(copied.GetMessage());
+            return Result<void>::Ok();
+        }
+        actionError.clear();
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto BrowseCreateParent(app::EngineContext& engine) -> Result<void> {
+        auto selected = platform::SelectFolderDialog(BuildCreateProjectParentDialogDesc(
+            engine.window, std::filesystem::path{createParentPath.data()}));
+        if (selected.IsErr()) {
+            actionError = "Create project Browse failed: " + std::string(selected.GetMessage());
+            return Result<void>::Ok();
+        }
+
+        auto path = std::move(selected).Unwrap();
+        if (!path.has_value()) {
+            return Result<void>::Ok();
+        }
+
+        auto copied = CopyDialogPathToBuffer(*path, createParentPath, "parent folder");
+        if (copied.IsErr()) {
+            actionError = "Create project Browse failed: " + std::string(copied.GetMessage());
+            return Result<void>::Ok();
+        }
+        actionError.clear();
+        return Result<void>::Ok();
+    }
+
     [[nodiscard]] auto DrawLauncher(app::EngineContext& engine) -> Result<void> {
         if (engine.applicationControl == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -303,6 +349,18 @@ struct ProjectLauncherRenderPath::Impl {
                 ui.Unwrap(), editor_widgets::DuctFeedbackBannerDesc{
                                  .kind = editor_widgets::DuctFeedbackKind::Error,
                                  .message = controller.LastError().c_str(),
+                                 .width = contentWidth,
+                             });
+            if (banner.IsErr()) {
+                ImGui::End();
+                return Result<void>::Err(banner.GetError(), std::string(banner.GetMessage()));
+            }
+        }
+        if (!actionError.empty()) {
+            auto banner = editor_widgets::DuctFeedbackBanner(
+                ui.Unwrap(), editor_widgets::DuctFeedbackBannerDesc{
+                                 .kind = editor_widgets::DuctFeedbackKind::Error,
+                                 .message = actionError.c_str(),
                                  .width = contentWidth,
                              });
             if (banner.IsErr()) {
@@ -427,8 +485,26 @@ struct ProjectLauncherRenderPath::Impl {
         }
 
         ImGui::SeparatorText("Open Project");
-        ImGui::SetNextItemWidth(contentWidth);
+        ImGui::SetNextItemWidth(std::max(0.0F, contentWidth - 104.0F));
         ImGui::InputText("Project path", openProjectPath.data(), openProjectPath.size());
+        ImGui::SameLine();
+        auto browseOpenButton = editor_widgets::DuctTextButton(
+            ui.Unwrap(), editor_widgets::DuctButtonDesc{
+                             .label = "Browse",
+                             .variant = editor_widgets::DuctButtonVariant::Secondary,
+                         });
+        if (browseOpenButton.IsErr()) {
+            ImGui::End();
+            return Result<void>::Err(browseOpenButton.GetError(),
+                                     std::string(browseOpenButton.GetMessage()));
+        }
+        if (browseOpenButton.Unwrap().clicked) {
+            auto browsed = BrowseOpenProject(engine);
+            if (browsed.IsErr()) {
+                ImGui::End();
+                return browsed;
+            }
+        }
         auto openButton = editor_widgets::DuctTextButton(
             ui.Unwrap(), editor_widgets::DuctButtonDesc{
                              .label = "Open",
@@ -439,6 +515,7 @@ struct ProjectLauncherRenderPath::Impl {
             return Result<void>::Err(openButton.GetError(), std::string(openButton.GetMessage()));
         }
         if (openButton.Unwrap().clicked) {
+            actionError.clear();
             auto opened = controller.OpenProjectPath(std::filesystem::path{openProjectPath.data()});
             if (opened.IsOk()) {
                 auto action = std::move(opened).Unwrap();
@@ -451,8 +528,26 @@ struct ProjectLauncherRenderPath::Impl {
         ImGui::SeparatorText("Create Project");
         ImGui::SetNextItemWidth(contentWidth);
         ImGui::InputText("Project name", createProjectName.data(), createProjectName.size());
-        ImGui::SetNextItemWidth(contentWidth);
+        ImGui::SetNextItemWidth(std::max(0.0F, contentWidth - 104.0F));
         ImGui::InputText("Parent folder", createParentPath.data(), createParentPath.size());
+        ImGui::SameLine();
+        auto browseCreateButton = editor_widgets::DuctTextButton(
+            ui.Unwrap(), editor_widgets::DuctButtonDesc{
+                             .label = "Browse",
+                             .variant = editor_widgets::DuctButtonVariant::Secondary,
+                         });
+        if (browseCreateButton.IsErr()) {
+            ImGui::End();
+            return Result<void>::Err(browseCreateButton.GetError(),
+                                     std::string(browseCreateButton.GetMessage()));
+        }
+        if (browseCreateButton.Unwrap().clicked) {
+            auto browsed = BrowseCreateParent(engine);
+            if (browsed.IsErr()) {
+                ImGui::End();
+                return browsed;
+            }
+        }
         auto createButton = editor_widgets::DuctTextButton(
             ui.Unwrap(), editor_widgets::DuctButtonDesc{
                              .label = "Create",
@@ -464,6 +559,7 @@ struct ProjectLauncherRenderPath::Impl {
                                      std::string(createButton.GetMessage()));
         }
         if (createButton.Unwrap().clicked) {
+            actionError.clear();
             auto created = controller.CreateProject(createProjectName.data(),
                                                     std::filesystem::path{createParentPath.data()});
             if (created.IsOk()) {

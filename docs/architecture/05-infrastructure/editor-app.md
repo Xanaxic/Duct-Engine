@@ -103,7 +103,8 @@ repair/reset 流程（repair/reset UI 尚未实现）。
 空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入；Release build 下该 flag 不进入
 workspace，而是回到 Project Launcher 并显示阻塞错误。
 dev-empty workspace 是 0 个 scene 实体、`Unsaved` dirty scene document；Save 不会写默认路径，
-而是显式要求 SaveAs。native SaveAs/file dialog 接入前，command 边界仍把该状态报告为显式错误。
+而是显式要求 SaveAs。native SaveAs / Open Scene document command 接入前，command 边界仍把该状态
+报告为显式错误。
 编辑器相机不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。
 Workspace `EditorRenderPath` 从配置的 shader package root 加载 `ShaderLibrary` 后再创建
 `RenderRuntimeInstance`；它创建 runtime pipeline registry，注册内置 Forward provider，选择
@@ -115,10 +116,12 @@ Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_ed
 所有 recent row mutation 先写 draft index，atomic save 成功后才提交到 controller 内存状态。
 recent row 打开失败按 `LoadProject` 错误分类：`FileNotFound` 标记 Missing，
 `FileCorrupted` / `InvalidData` 标记 Corrupt，权限/IO 等其它错误只显示诊断，不改变 row state。
-损坏 index 显示为 `IndexError`，不 silent fallback 为空列表。第一切片仅支持已验证的文本路径字段和
-recent-project rows；没有 native file/folder dialog，也没有 fake Browse 按钮。文本输入控件暂为
-产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget 毕业。无 Open/SaveAs、
-多场景 tab。
+损坏 index 显示为 `IndexError`，不 silent fallback 为空列表。Project Launcher 的 Open Project
+与 Create Project parent folder 均通过 `engine/platform/native_dialog.h` 调用 owner-window native
+dialog；cancel 为非错误 `Ok(nullopt)`，dialog/backend/copy 失败作为 launcher 可恢复诊断显示，不绕过
+`ProjectLauncherController` 的 load/create 校验、recent index 原子写和 corrupt-index guard。文本输入控件
+仍保留为产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget 毕业。Document
+Open/SaveAs、多场景 tab 尚未接入。
 `ProjectLauncherRenderPath::Shutdown` tear down ImGui backend 后会清理 font dpi、frame time、
 icon/effect texture descriptors、texture policy 和 `EditorUiRuntime`，下一次初始化会重新创建 backend；
 当前窗口 DPI 在 backend 初始化后变化仍显式返回 Err，要求重启/重建路径而不是 silent rescale。

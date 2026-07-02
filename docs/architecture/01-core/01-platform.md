@@ -186,6 +186,29 @@ VkExtent2D extent = { framebufferWidth, framebufferHeight };
 3. Rendering 层重建 Swapchain 到新物理尺寸
 4. UI 层重新布局
 
+#### Native file/folder dialogs
+
+`engine/platform/native_dialog.h` owns native open-file、save-file 和 folder selection API。上层
+editor/application 代码只传 `platform::Window*` owner、title、filters、initial directory 和 default
+filename，不直接 include SDL/Win32。
+
+```
+Result<std::optional<std::filesystem::path>> OpenFileDialog(const NativeFileDialogDesc& desc);
+Result<std::optional<std::filesystem::path>> SaveFileDialog(const NativeFileDialogDesc& desc);
+Result<std::optional<std::filesystem::path>> SelectFolderDialog(const NativeFolderDialogDesc& desc);
+```
+
+契约：
+
+- cancel = `Ok(std::nullopt)`，不是失败，也不是 silent success。
+- selected path = `Ok(path)`；backend 返回空 path 是 `InvalidPath`。
+- backend/SDL failure = `Err`，保留 SDL error message。
+- Duct API 要求 owner window 非空，即使底层 SDL 允许 `NULL` parent；这是为 custom chrome / modal
+  parenting 留下不可绕过的产品约束。
+- SDL3 dialog 是 asynchronous callback API；platform wrapper 在主线程启动 dialog、泵 SDL events 并等待
+  callback，把它收口成同步 `Result<std::optional<path>>`。filters 的 backing storage 在 callback 前保持
+  有效；editor-app 只能消费 platform API，不能直接调 SDL dialog。
+
 ---
 
 ### 2. Input System

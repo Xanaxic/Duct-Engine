@@ -1,0 +1,90 @@
+#include "engine/platform/native_dialog.h"
+
+#include "engine/core/error/error_code.h"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+
+TEST(NativeDialog, CancelledBackendResultIsOkNullopt) {
+    duct::platform::NativeDialogBackendResult backend;
+    backend.state = duct::platform::NativeDialogBackendState::Cancelled;
+
+    auto result = duct::platform::NormalizeNativeDialogBackendResult(backend);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FALSE(result.Unwrap().has_value());
+}
+
+TEST(NativeDialog, SelectedBackendResultRequiresPath) {
+    duct::platform::NativeDialogBackendResult backend;
+    backend.state = duct::platform::NativeDialogBackendState::Selected;
+
+    auto result = duct::platform::NormalizeNativeDialogBackendResult(backend);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+}
+
+TEST(NativeDialog, SelectedBackendResultReturnsPath) {
+    duct::platform::NativeDialogBackendResult backend;
+    backend.state = duct::platform::NativeDialogBackendState::Selected;
+    backend.path = std::filesystem::path("C:/Duct/Project.ductproj");
+
+    auto result = duct::platform::NormalizeNativeDialogBackendResult(backend);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.Unwrap().has_value());
+    EXPECT_EQ(result.Unwrap()->generic_string(), "C:/Duct/Project.ductproj");
+}
+
+TEST(NativeDialog, ErrorBackendResultReturnsExplicitError) {
+    duct::platform::NativeDialogBackendResult backend;
+    backend.state = duct::platform::NativeDialogBackendState::Error;
+    backend.message = "dialog backend failed";
+
+    auto result = duct::platform::NormalizeNativeDialogBackendResult(backend);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::Unknown);
+    EXPECT_NE(std::string(result.GetMessage()).find("dialog backend failed"), std::string::npos);
+}
+
+TEST(NativeDialog, OpenFileRequiresOwnerWindow) {
+    duct::platform::NativeFileDialogDesc desc;
+    desc.title = "Open Project";
+    desc.filters.push_back(duct::platform::NativeDialogFilter{
+        .name = "Duct Project",
+        .pattern = "ductproj",
+    });
+
+    auto result = duct::platform::OpenFileDialog(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(NativeDialog, SaveFileRequiresOwnerWindow) {
+    duct::platform::NativeFileDialogDesc desc;
+    desc.title = "Save Scene";
+    desc.defaultFileName = "Untitled.ductscene";
+    desc.filters.push_back(duct::platform::NativeDialogFilter{
+        .name = "Duct Scene",
+        .pattern = "ductscene",
+    });
+
+    auto result = duct::platform::SaveFileDialog(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(NativeDialog, SelectFolderRequiresOwnerWindow) {
+    duct::platform::NativeFolderDialogDesc desc;
+    desc.title = "Select Project Parent";
+
+    auto result = duct::platform::SelectFolderDialog(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}

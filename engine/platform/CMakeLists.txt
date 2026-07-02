@@ -3,6 +3,7 @@ set(DUCT_PLATFORM_SOURCES
     timer.cpp
     event.cpp
     input.cpp
+    native_dialog.cpp
     sdl3/sdl3_event_converter.cpp
 )
 
@@ -13,6 +14,7 @@ set(DUCT_PLATFORM_HEADERS
     vulkan_surface.h
     timer.h
     input.h
+    native_dialog.h
     sdl3/sdl3_platform.h
     sdl3/sdl3_event_converter.h
 )

@@ -12,6 +12,13 @@ duct_add_gtest(duct_test_platform_types
     LABELS unit
 )
 
+duct_add_gtest(duct_test_native_dialog
+    SOURCES test_native_dialog.cpp
+    LIBS
+    duct_platform
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_event_queue
     SOURCES test_event_queue.cpp
     LIBS

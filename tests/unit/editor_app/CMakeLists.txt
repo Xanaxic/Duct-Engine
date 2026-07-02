@@ -26,6 +26,15 @@ duct_add_gtest(duct_test_project_launcher
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_project_launcher_dialogs
+    SOURCES test_project_launcher_dialogs.cpp
+    LIBS
+        duct_editor_app
+        duct_platform
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_viewport_camera
     SOURCES test_editor_viewport_camera.cpp
     LIBS

@@ -7,6 +7,8 @@ add_library(duct_editor_app STATIC
     editor_product_ui_backend.cpp
     project_launcher.h
     project_launcher.cpp
+    project_launcher_dialogs.h
+    project_launcher_dialogs.cpp
     project_launcher_render_path.h
     project_launcher_render_path.cpp
     editor_imgui_frame_scope.h
@@ -53,6 +55,7 @@ target_link_libraries(duct_editor_app
             duct_editor_project
             duct_editor_widgets
             duct_dgui
+            duct_platform
             duct_imgui_theme
             duct_imgui_backend
             duct_render_pipeline_forward_runtime_provider
@@ -72,6 +75,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_product_ui_backend.cpp
     project_launcher.h
     project_launcher.cpp
+    project_launcher_dialogs.h
+    project_launcher_dialogs.cpp
     project_launcher_render_path.h
     project_launcher_render_path.cpp
     editor_imgui_frame_scope.h
