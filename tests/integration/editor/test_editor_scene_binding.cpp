@@ -1,5 +1,5 @@
-#include "editor-app/app/editor_project_paths.h"
-#include "editor-app/app/editor_scene_binding.h"
+#include "editor-app/app/bootstrap/editor_project_paths.h"
+#include "editor-app/app/workbench/document/editor_scene_binding.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/camera/camera_component.h"

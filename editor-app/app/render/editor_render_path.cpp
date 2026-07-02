@@ -1,9 +1,10 @@
 #include "editor_render_path.h"
 
+#include "editor-app/app/workbench/editor_workbench.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "editor_imgui_frame_scope.h"
 #include "editor_product_ui_backend.h"
 #include "editor_ui_runtime_assets.h"
-#include "editor_workbench.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -26,7 +27,6 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
-#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
@@ -367,12 +367,7 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
             validateResult.GetError(), std::string(validateResult.GetMessage()));
     }
 
-    render_runtime::RenderRuntimeCreateOptions sceneOptions;
-    sceneOptions.output = render_runtime::RuntimeViewportOutput::ViewportTexture;
-    sceneOptions.bootstrapSampleScene = false;
-    sceneOptions.cameraSource = render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
-    sceneOptions.environmentPolicy = render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
-    sceneOptions.preserveSceneDepth = true;
+    auto sceneOptions = EditorViewportController::BuildScenePreviewCreateOptions();
     auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
@@ -413,17 +408,14 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     }
 
     auto scene = std::move(sceneResult).Unwrap();
-    auto sceneClear = scene->SetClearColor(rhi::ClearColor{0.045F, 0.048F, 0.052F, 1.0F});
+    auto sceneClear = scene->SetClearColor(EditorViewportController::BuildPreviewClearColor());
     if (sceneClear.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
             sceneClear.GetError(),
             "EditorRenderPath scene clear color: " + std::string(sceneClear.GetMessage()));
     }
     auto previewEnvironment =
-        scene->SetEnvironmentOverride(render_runtime::RenderRuntimeEnvironmentOverride{
-            .environmentAssetId = scene_renderer::kDefaultEnvironmentAssetId,
-            .drawSkybox = false,
-        });
+        scene->SetEnvironmentOverride(EditorViewportController::BuildPreviewEnvironmentOverride());
     if (previewEnvironment.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
             previewEnvironment.GetError(), "EditorRenderPath preview environment: " +

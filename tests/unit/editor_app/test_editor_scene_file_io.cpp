@@ -1,4 +1,4 @@
-#include "editor-app/app/editor_scene_file_io.h"
+#include "editor-app/app/workbench/document/editor_scene_file_io.h"
 
 #include "engine/core/error/error_code.h"
 

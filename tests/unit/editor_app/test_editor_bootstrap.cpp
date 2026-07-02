@@ -1,4 +1,4 @@
-#include "editor-app/app/editor_bootstrap.h"
+#include "editor-app/app/bootstrap/editor_bootstrap.h"
 
 #include "engine/tools/editor_project/project_template.h"
 #include "tests/shared/temp_dir.h"

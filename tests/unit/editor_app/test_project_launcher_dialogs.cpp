@@ -1,4 +1,4 @@
-#include "editor-app/app/project_launcher_dialogs.h"
+#include "editor-app/app/launcher/project_launcher_dialogs.h"
 
 #include "engine/core/error/error_code.h"
 

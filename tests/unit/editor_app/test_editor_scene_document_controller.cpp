@@ -1,7 +1,7 @@
-#include "editor-app/app/editor_scene_document_controller.h"
+#include "editor-app/app/workbench/document/editor_scene_document_controller.h"
 
-#include "editor-app/app/editor_scene_document.h"
-#include "editor-app/app/editor_scene_file_io.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "editor-app/app/workbench/document/editor_scene_file_io.h"
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/reflection/type_registry.h"

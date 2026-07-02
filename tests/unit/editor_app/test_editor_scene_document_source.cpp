@@ -1,4 +1,4 @@
-#include "editor-app/app/editor_scene_document_source.h"
+#include "editor-app/app/workbench/document/editor_scene_document_source.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/reflection/type_registry.h"

@@ -4,6 +4,8 @@
 #include "engine/platform/window_chrome.h"
 #include "engine/ui/editor_framework/editor_settings.h"
 
+#include <cstdint>
+
 namespace duct::platform {
 class Window;
 } // namespace duct::platform
@@ -19,6 +21,11 @@ class EditorChromeController {
     [[nodiscard]] auto SubmitHitTestProvider(platform::Window& window,
                                              platform::WindowHitTestProvider provider)
         -> Result<void>;
+
+    [[nodiscard]] auto BuildHitTestProvider(std::uint32_t logicalWidth) const
+        -> platform::WindowHitTestProvider;
+
+    [[nodiscard]] auto SubmitCustomChromeFrame(platform::Window& window) -> Result<void>;
 
     [[nodiscard]] auto Minimize(platform::Window& window) -> Result<void>;
     [[nodiscard]] auto MaximizeOrRestore(platform::Window& window) -> Result<void>;

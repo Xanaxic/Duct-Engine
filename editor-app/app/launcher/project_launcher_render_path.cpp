@@ -1,8 +1,8 @@
 #include "project_launcher_render_path.h"
 
-#include "editor_imgui_frame_scope.h"
-#include "editor_product_ui_backend.h"
-#include "editor_ui_runtime_assets.h"
+#include "editor-app/app/render/editor_imgui_frame_scope.h"
+#include "editor-app/app/render/editor_product_ui_backend.h"
+#include "editor-app/app/render/editor_ui_runtime_assets.h"
 #include "project_launcher_dialogs.h"
 
 #include "engine/application/engine_context.h"

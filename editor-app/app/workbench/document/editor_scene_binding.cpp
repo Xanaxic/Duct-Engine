@@ -1,6 +1,6 @@
 #include "editor_scene_binding.h"
 
-#include "editor_project_paths.h"
+#include "editor-app/app/bootstrap/editor_project_paths.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"

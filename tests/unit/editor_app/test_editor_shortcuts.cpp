@@ -1,22 +1,21 @@
-#include "editor-app/app/editor_shortcuts.h"
+#include "editor-app/app/workbench/command/editor_shortcuts.h"
 
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 
 #include <gtest/gtest.h>
 
-#include <cstdint>
-
 namespace {
 
-constexpr std::uint16_t kCtrl = 0x0040;
+constexpr duct::platform::KeyModifierFlags kCtrl{
+    .bits = duct::platform::KeyModifierBit(duct::platform::KeyModifier::Ctrl)};
 
 [[nodiscard]] auto MakeKeyDown(duct::platform::KeyCode key, bool repeat = false)
     -> duct::platform::Event {
     duct::platform::Event event;
     event.type = duct::platform::EventType::KeyDown;
     event.data.key.key = static_cast<std::int32_t>(key);
-    event.data.key.mods = kCtrl;
+    event.data.key.modifiers = kCtrl;
     event.data.key.repeat = repeat;
     return event;
 }

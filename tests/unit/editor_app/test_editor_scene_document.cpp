@@ -1,4 +1,4 @@
-#include "editor-app/app/editor_scene_document.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
 
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
@@ -26,9 +26,8 @@ struct SceneDocumentHarness {
 TEST(EditorSceneDocument, SaveAsCancelKeepsUnsavedDirtySource) {
     SceneDocumentHarness harness;
     auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"),
-        harness.sceneWorld, harness.serializer, harness.commandStack, std::nullopt, 7,
-        true);
+        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
+        harness.serializer, harness.commandStack, std::nullopt, 7, true);
     ASSERT_TRUE(doc.IsOk()) << doc.GetMessage();
     const auto originalId = doc.Unwrap()->Id();
 
@@ -47,8 +46,8 @@ TEST(EditorSceneDocument, SaveAsInsideProjectContentUpdatesSourceIdAndSavePoint)
     const auto target = contentRoot / "Scenes" / "Saved.ductscene";
     SceneDocumentHarness harness;
     auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"),
-        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 9, true);
+        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
+        harness.serializer, harness.commandStack, contentRoot, 9, true);
     ASSERT_TRUE(doc.IsOk()) << doc.GetMessage();
     ASSERT_TRUE(doc.Unwrap()->IsDirty());
 
@@ -74,8 +73,8 @@ TEST(EditorSceneDocument, SaveAsOutsideProjectContentUpdatesExternalSourceId) {
     const auto target = temp.Subpath("External/Saved.ductscene");
     SceneDocumentHarness harness;
     auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"),
-        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 11, true);
+        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
+        harness.serializer, harness.commandStack, contentRoot, 11, true);
     ASSERT_TRUE(doc.IsOk()) << doc.GetMessage();
 
     auto saved = doc.Unwrap()->SaveAs(target);

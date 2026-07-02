@@ -1,4 +1,4 @@
-#include "editor-app/app/editor_ui_runtime_assets.h"
+#include "editor-app/app/render/editor_ui_runtime_assets.h"
 
 #include "engine/core/io/vfs.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"

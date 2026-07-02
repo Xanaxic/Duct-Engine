@@ -1,4 +1,4 @@
-#include "editor-app/app/editor_pending_close_surface.h"
+#include "editor-app/app/workbench/document/editor_pending_close_surface.h"
 
 #include <imgui.h>
 

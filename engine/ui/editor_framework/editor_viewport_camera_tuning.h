@@ -9,7 +9,7 @@
 // duct_editor_framework) can depend on them without a reverse dependency
 // on duct_editor_app.
 //
-// editor-app/app/editor_viewport_camera.h includes this header to re-export
+// editor-app/app/workbench/viewport/editor_viewport_camera.h includes this header to re-export
 // both types and adds BuildEditorSceneCameraView (which needs duct_scene).
 
 #include "engine/core/math/angle.h"

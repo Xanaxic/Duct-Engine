@@ -1,18 +1,12 @@
 #pragma once
 
-#include "editor_workbench.h"
+#include "editor-app/app/workbench/document/editor_dirty_document_state.h"
 
 #include "engine/core/error/result.h"
 
 #include <optional>
 
 namespace duct::editor {
-
-enum class EditorDirtyDecisionAction : std::uint8_t {
-    Cancel,
-    DiscardChanges,
-    SaveAndContinue,
-};
 
 struct EditorPendingCloseSurfaceDesc {
     const EditorPendingCloseState* pendingClose = nullptr;

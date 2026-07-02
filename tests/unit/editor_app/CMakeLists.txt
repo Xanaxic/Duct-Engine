@@ -54,6 +54,15 @@ duct_add_gtest(duct_test_editor_shortcuts
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_chrome_controller
+    SOURCES test_editor_chrome_controller.cpp
+    LIBS
+        duct_editor_app
+        duct_platform
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_scene_file_io
     SOURCES test_editor_scene_file_io.cpp
     LIBS

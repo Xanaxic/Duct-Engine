@@ -1,7 +1,9 @@
-#include "editor-app/app/editor_viewport_camera.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/math/epsilon.h"
+#include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 
 #include <gtest/gtest.h>
 
@@ -51,4 +53,21 @@ TEST(EditorViewportCamera, RejectsNonFiniteCameraState) {
     auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
+    const auto options = duct::editor::EditorViewportController::BuildScenePreviewCreateOptions();
+
+    EXPECT_EQ(options.output, duct::render_runtime::RuntimeViewportOutput::ViewportTexture);
+    EXPECT_FALSE(options.bootstrapSampleScene);
+    EXPECT_EQ(options.cameraSource,
+              duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView);
+    EXPECT_EQ(options.environmentPolicy,
+              duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment);
+    EXPECT_TRUE(options.preserveSceneDepth);
+
+    const auto environment =
+        duct::editor::EditorViewportController::BuildPreviewEnvironmentOverride();
+    EXPECT_FALSE(environment.drawSkybox);
+    EXPECT_FALSE(environment.environmentAssetId.IsNull());
 }

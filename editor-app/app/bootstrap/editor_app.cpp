@@ -1,12 +1,12 @@
 #include "editor_app.h"
 
-#include "editor_render_path.h"
+#include "editor-app/app/launcher/project_launcher_render_path.h"
+#include "editor-app/app/render/editor_render_path.h"
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"
 #include "engine/application/render_path.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/window_chrome.h"
-#include "project_launcher_render_path.h"
 
 #include <memory>
 #include <string>

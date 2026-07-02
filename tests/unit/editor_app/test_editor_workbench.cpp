@@ -1,4 +1,4 @@
-#include "editor-app/app/editor_workbench.h"
+#include "editor-app/app/workbench/editor_workbench.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"

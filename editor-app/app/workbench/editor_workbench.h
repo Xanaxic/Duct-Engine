@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor-app/app/workbench/document/editor_dirty_document_state.h"
+
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
@@ -14,7 +16,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <string>
 
 namespace duct::app {
 struct EngineContext;
@@ -69,33 +70,6 @@ struct EditorInputCaptureState {
     bool imguiInitialized = false;
     bool wantCaptureMouse = false;
     bool wantCaptureKeyboard = false;
-};
-
-enum class EditorCloseRequestSource : std::uint8_t {
-    PlatformClose,
-    CustomChrome,
-};
-
-enum class EditorPendingCloseAction : std::uint8_t {
-    Cancel,
-    DiscardChanges,
-    SaveAndClose,
-};
-
-struct EditorPendingCloseState {
-    EditorCloseRequestSource source = EditorCloseRequestSource::PlatformClose;
-    std::uint64_t requestedAtFrame = 0;
-    std::string errorMessage;
-};
-
-enum class EditorPendingDocumentActionKind : std::uint8_t {
-    OpenScene,
-};
-
-struct EditorPendingDocumentActionState {
-    EditorPendingDocumentActionKind kind = EditorPendingDocumentActionKind::OpenScene;
-    std::uint64_t requestedAtFrame = 0;
-    std::string errorMessage;
 };
 
 class EditorWorkbench {

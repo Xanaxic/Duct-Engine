@@ -1,4 +1,4 @@
-#include "editor-app/app/project_launcher.h"
+#include "editor-app/app/launcher/project_launcher.h"
 
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_sinks.h"

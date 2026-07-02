@@ -1,4 +1,4 @@
-#include "app/editor_bootstrap.h"
+#include "app/bootstrap/editor_bootstrap.h"
 #include "engine/core/core.h"
 
 #include <iostream>
