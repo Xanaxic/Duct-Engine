@@ -235,6 +235,35 @@ auto EditorDocumentRegistry::ReplaceDocument(EditorDocumentInstanceId id,
     return Result<void>::Ok();
 }
 
+auto EditorDocumentRegistry::Unregister(EditorDocumentInstanceId id) -> Result<void> {
+    if (!id.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorDocumentRegistry::Unregister: invalid handle");
+    }
+    auto handleIt = impl_->indexByHandle.find(id.value);
+    if (handleIt == impl_->indexByHandle.end()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorDocumentRegistry::Unregister: handle not found");
+    }
+
+    const std::size_t idx = handleIt->second;
+    const std::size_t lastIdx = impl_->entries.size() - 1U;
+    impl_->indexByKey.erase(MakeKey(impl_->entries[idx].document->Id()));
+    impl_->indexByHandle.erase(handleIt);
+
+    if (idx != lastIdx) {
+        impl_->entries[idx] = std::move(impl_->entries[lastIdx]);
+        impl_->indexByHandle[impl_->entries[idx].handle.value] = idx;
+        impl_->indexByKey[MakeKey(impl_->entries[idx].document->Id())] = idx;
+    }
+    impl_->entries.pop_back();
+
+    if (impl_->activeDocument == id) {
+        impl_->activeDocument = EditorDocumentInstanceId{};
+    }
+    return Result<void>::Ok();
+}
+
 auto EditorDocumentRegistry::Find(const EditorDocumentId& id) const
     -> Result<EditorDocumentInstanceId> {
     auto key = MakeKey(id);
@@ -257,6 +286,19 @@ auto EditorDocumentRegistry::Get(EditorDocumentInstanceId id) const -> Result<IE
                                              "EditorDocumentRegistry::Get: handle not found");
     }
     return Result<IEditorDocument*>::Ok(impl_->entries[it->second].document.get());
+}
+
+auto EditorDocumentRegistry::DocumentHandles() const -> std::vector<EditorDocumentInstanceId> {
+    std::vector<EditorDocumentInstanceId> handles;
+    handles.reserve(impl_->entries.size());
+    for (const auto& entry : impl_->entries) {
+        handles.push_back(entry.handle);
+    }
+    return handles;
+}
+
+auto EditorDocumentRegistry::DocumentCount() const noexcept -> std::size_t {
+    return impl_->entries.size();
 }
 
 auto EditorDocumentRegistry::ActiveDocument() const noexcept -> EditorDocumentInstanceId {

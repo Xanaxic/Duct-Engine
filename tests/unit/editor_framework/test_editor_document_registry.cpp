@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -394,6 +395,56 @@ TEST(EditorDocumentRegistry, DifferentDocumentTypesCanHaveSamePath) {
     auto id2 = EditorDocumentId::FromRelativePath(EditorDocumentType::Material, path);
     ASSERT_TRUE(reg.Register(std::make_unique<MockDocument>(id1)).IsOk());
     ASSERT_TRUE(reg.Register(std::make_unique<MockDocument>(id2)).IsOk());
+}
+
+TEST(EditorDocumentRegistry, DocumentHandlesSnapshotListsRegisteredDocuments) {
+    EditorDocumentRegistry reg;
+    auto id1 = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/A.ductscene");
+    auto id2 = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/B.ductscene");
+    auto first = reg.Register(std::make_unique<MockDocument>(id1)).Unwrap();
+    auto second = reg.Register(std::make_unique<MockDocument>(id2)).Unwrap();
+
+    const auto handles = reg.DocumentHandles();
+
+    EXPECT_EQ(reg.DocumentCount(), 2U);
+    ASSERT_EQ(handles.size(), 2U);
+    EXPECT_EQ(handles[0], first);
+    EXPECT_EQ(handles[1], second);
+}
+
+TEST(EditorDocumentRegistry, UnregisterNonActiveDocumentRemovesIdentityAndKeepsOtherHandles) {
+    EditorDocumentRegistry reg;
+    auto id1 = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/A.ductscene");
+    auto id2 = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/B.ductscene");
+    auto first = reg.Register(std::make_unique<MockDocument>(id1)).Unwrap();
+    auto second = reg.Register(std::make_unique<MockDocument>(id2)).Unwrap();
+    reg.SetActiveDocument(second);
+
+    auto removed = reg.Unregister(first);
+
+    ASSERT_TRUE(removed.IsOk()) << removed.GetMessage();
+    EXPECT_EQ(reg.DocumentCount(), 1U);
+    EXPECT_TRUE(reg.Find(id1).IsErr());
+    ASSERT_TRUE(reg.Find(id2).IsOk());
+    EXPECT_EQ(reg.Find(id2).Unwrap(), second);
+    ASSERT_TRUE(reg.Get(second).IsOk());
+    EXPECT_EQ(reg.ActiveDocument(), second);
+}
+
+TEST(EditorDocumentRegistry, UnregisterActiveDocumentClearsActiveHandle) {
+    EditorDocumentRegistry reg;
+    auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene,
+                                                 "Scenes/ActiveRemove.ductscene");
+    auto handle = reg.Register(std::make_unique<MockDocument>(id)).Unwrap();
+    reg.SetActiveDocument(handle);
+
+    auto removed = reg.Unregister(handle);
+
+    ASSERT_TRUE(removed.IsOk()) << removed.GetMessage();
+    EXPECT_EQ(reg.DocumentCount(), 0U);
+    EXPECT_FALSE(reg.ActiveDocument().IsValid());
+    EXPECT_EQ(reg.GetActiveDocument(), nullptr);
+    EXPECT_TRUE(reg.Find(id).IsErr());
 }
 
 } // namespace

@@ -298,8 +298,13 @@ auto EditorDocumentController::HasUnsavedDocument() const noexcept -> bool {
     if (desc_.documents == nullptr) {
         return false;
     }
-    const auto* activeDoc = desc_.documents->GetActiveDocument();
-    return activeDoc != nullptr && activeDoc->IsDirty();
+    for (const auto handle : desc_.documents->DocumentHandles()) {
+        auto document = desc_.documents->Get(handle);
+        if (document.IsOk() && document.Unwrap() != nullptr && document.Unwrap()->IsDirty()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool EditorDocumentController::HasPendingNativeDialog() const noexcept {
@@ -307,7 +312,11 @@ bool EditorDocumentController::HasPendingNativeDialog() const noexcept {
 }
 
 auto EditorDocumentController::CanSaveSceneNow() const noexcept -> bool {
-    return HasUnsavedDocument();
+    if (desc_.documents == nullptr) {
+        return false;
+    }
+    const auto* activeDoc = desc_.documents->GetActiveDocument();
+    return activeDoc != nullptr && activeDoc->IsDirty();
 }
 
 void EditorDocumentController::RecordPendingCloseError(std::string message) {

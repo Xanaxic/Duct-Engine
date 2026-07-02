@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace duct::editor_framework {
 
@@ -70,6 +71,11 @@ class EditorDocumentRegistry {
     [[nodiscard]] auto ReplaceDocument(EditorDocumentInstanceId id,
                                        std::unique_ptr<IEditorDocument> doc) -> Result<void>;
 
+    /// Remove an owned document by process-local handle. The document identity
+    /// index is removed atomically; if the removed document was active, the
+    /// active handle is cleared. Other handles remain stable.
+    [[nodiscard]] auto Unregister(EditorDocumentInstanceId id) -> Result<void>;
+
     // -------------------------------------------------------------------------
     // Lookup
     // -------------------------------------------------------------------------
@@ -81,6 +87,13 @@ class EditorDocumentRegistry {
     /// Get a borrowed pointer to a document by instance handle.
     /// Returns Err if the handle is invalid or not registered.
     [[nodiscard]] auto Get(EditorDocumentInstanceId id) const -> Result<IEditorDocument*>;
+
+    /// Snapshot the currently registered document handles. The registry owns
+    /// document lifetimes; callers must revalidate a handle with Get() before
+    /// use if they keep the snapshot across mutations.
+    [[nodiscard]] auto DocumentHandles() const -> std::vector<EditorDocumentInstanceId>;
+
+    [[nodiscard]] auto DocumentCount() const noexcept -> std::size_t;
 
     // -------------------------------------------------------------------------
     // Active document

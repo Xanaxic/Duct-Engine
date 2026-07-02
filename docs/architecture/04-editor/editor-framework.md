@@ -87,9 +87,11 @@ panel/menu/command registry，以及后续编辑器事件总线。
 - `EditorViewportCameraTuning`：飞行相机速度调节参数，经 EditorSettings 持久化。
 - `ViewportNavigationTool`：RMB+鼠标 editor camera 轨道，WASD/QE/Shift 飞行，
   RMB+滚轮实时调速（几何级数 clamp 后写 EditorSettings），FOV 滚动条。
-- `EditorDebugDrawList`：CPU-side draw primitive list，供 editor-app 端
-  grid overlay 消费；grid 是 CPU scaffold 生成 draw calls，不经 frame-graph GPU pass。
-- `EditorDocumentRegistry`：DocumentId → IEditorDocument 映射，当前 `EditorWorkbench` 使用 one-active-document 策略。
+- `EditorDebugDrawList`：CPU-side debug draw primitive list；产品 grid 已迁到 rendering overlay pass，
+  不再经 editor-framework CPU scaffold。
+- `EditorDocumentRegistry`：DocumentId → IEditorDocument 映射，提供 register/find/replace、
+  handle snapshot/count 和 stable-handle unregister；当前 `EditorWorkbench` 使用 one-active-document
+  policy，但 close dirty scan 可以遍历 registry。
 - `EditorProjectSession`：持有当前 `config::Project`（不拆字段），暴露 projectName /
   contentRoot / projectPath 访问器；Editor-side session，不直接操控 Application/VFS mount。
 - `EditorDocument` / `EditorDocumentId`：DocumentId 派生自 AssetId、项目相对源路径、外部绝对源路径

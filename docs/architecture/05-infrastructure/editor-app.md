@@ -37,8 +37,8 @@ standards:
 只保留 RenderPath 边界：render_runtime::RenderRuntimeInstance(ViewportTexture + ExternalSceneCameraView，显式注册 Forward provider)、ImGui backend、
 viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务由
 `EditorWorkbench` 组合，但长期 owner 不再集中在一个方法体里：`EditorDocumentController`
-拥有单活动 scene document policy、Save/SaveAs/Open dirty guard、pending close / pending document action
-和 pending native dialog operation；
+拥有单活动 scene document policy、active-document Save/SaveAs/Open dirty guard、全 registry dirty
+close scan、pending close / pending document action 和 pending native dialog operation；
 `EditorCommandRouter` 拥有 command/menu registry 的内置命令注册与按名执行；
 `EditorViewportController` 拥有 editor camera、viewport size、preview runtime policy 和 analytic grid
 theme-derived config；`EditorChromeController` 拥有 custom chrome hit-test/button overlay frame submission；
@@ -86,8 +86,8 @@ repeat keydown 消费但不重复 undo/redo。
 
 Application 对 `Quit` / `WindowClose` 不再直接退出，而是调用当前 render path 的
 `IRenderPath::OnCloseRequested()`。Workspace `EditorRenderPath` 将该请求委托给
-`EditorWorkbench::OnCloseRequested()`：无 dirty document 时返回 `CloseDecision::Proceed`；存在 dirty
-document 时记录 `EditorPendingCloseState`（source / requestedAtFrame / errorMessage）并返回
+`EditorWorkbench::OnCloseRequested()`：registry 内无 dirty document 时返回 `CloseDecision::Proceed`；存在
+dirty document 时记录 `EditorPendingCloseState`（source / requestedAtFrame / errorMessage）并返回
 `CloseDecision::Defer`。pending close 的 Cancel、DiscardChanges、SaveAndClose 都是显式动作；
 SaveAndClose 失败时保留 pending close、写入 errorMessage，且不调用 `IApplicationControl::RequestQuit()`。
 Workbench 下一帧 Draw 会渲染最小 dirty decision surface，承载 Save / Discard / Cancel；dirty
@@ -97,7 +97,8 @@ Save 或 Discard 后才启动 owner-window native Open Scene dialog。SaveAs/Ope
 不会叠加第二层 modal，close request 会被记录并在 dialog callback 完成后继续进入 close guard。
 底层 `EditorSceneDocumentController::OpenScene` 默认仍拒绝 dirty active document；Workbench 在用户确认
 Discard 后显式传入 replace-dirty policy，并在替换 live world 前完成文件加载、scene index rebuild、
-document identity 构造和 registry preflight。
+document identity 构造和 registry preflight。`CanSaveSceneNow()` 仍只反映 active document dirty
+状态，避免未来 inactive dirty document 错误启用当前 active document 的 Save 命令。
 render path close callback 自身返回 Err 时，application fail-open 继续退出并记录 warning，避免窗口被永久卡死。
 启动入口由 `EditorBootstrap` 决策：`--project <path>` 校验成功后进入 workspace；无参数启动进入
 Project Launcher；`--project <path>` 校验失败时进入 Project Launcher 并显示阻塞错误。Launcher

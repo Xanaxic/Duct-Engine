@@ -1,3 +1,4 @@
+#include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
 
 #include "editor-app/app/workbench/document/editor_scene_document.h"
@@ -276,4 +277,39 @@ TEST(EditorSceneDocumentController, OpenSceneLoadsIntoTempWorldThenReplacesDocum
     EXPECT_EQ(harness.binding.scenePath, std::filesystem::weakly_canonical(target));
     EXPECT_TRUE(harness.binding.loadedFromDisk);
     EXPECT_FALSE(harness.binding.requiresInitialSave);
+}
+
+TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
+    auto temp =
+        duct::tests::TempDir::Create("editor_document_controller_inactive_dirty").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto currentPath = contentRoot / "Scenes" / "Current.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    const auto active = harness.RegisterProjectScene(currentPath, "Scenes/Current.ductscene");
+    ASSERT_TRUE(active.IsValid());
+
+    auto inactiveDirtyDoc = duct::editor::EditorSceneDocument::Create(
+        duct::editor::EditorSceneDocumentSource::Unsaved("Scratch.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, harness.ProjectContentRoot(),
+        9001, true);
+    ASSERT_TRUE(inactiveDirtyDoc.IsOk()) << inactiveDirtyDoc.GetMessage();
+    auto inactiveHandle = harness.documents.Register(std::move(inactiveDirtyDoc).Unwrap());
+    ASSERT_TRUE(inactiveHandle.IsOk()) << inactiveHandle.GetMessage();
+    harness.documents.SetActiveDocument(active);
+
+    duct::editor_framework::EditContext editContext;
+    editContext.sceneWorld = &harness.sceneWorld;
+    duct::editor::EditorDocumentController controller;
+    auto initialized = controller.Initialize(duct::editor::EditorDocumentControllerDesc{
+        .documents = &harness.documents,
+        .editContext = &editContext,
+        .serializer = &harness.serializer,
+        .binding = &harness.binding,
+        .projectSession = &harness.projectSession,
+    });
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+
+    EXPECT_TRUE(controller.HasUnsavedDocument());
+    EXPECT_FALSE(controller.CanSaveSceneNow());
 }
