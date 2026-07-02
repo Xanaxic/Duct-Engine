@@ -102,7 +102,10 @@ Each `RenderOverlayPassDesc` has a stable non-empty id, an explicit `RenderOverl
 scene-depth read / scene-color write requirements, and a non-null `RenderOverlayPass`. The current
 product phase is `SceneColorBeforeTonemap`. Runtime adapters can request overlays, but the selected
 pipeline validates phase support, duplicate ids, null passes, and depth-preservation requirements
-before the pass is accepted into the frame graph.
+before the pass is accepted into the frame graph. `ConfigureOverlayPasses()` replaces the full
+overlay set, and `ClearOverlayPasses()` removes the set; callers do not mutate a live vector or keep
+implicit append state. Overlay configuration is a frame-boundary control, not an active-frame
+callback mutation path.
 
 FrameGraph transient physicalization is exposed as a neutral control path only. `RenderRuntimeInstance`
 forwards `BindFrameLifecycle`, `PhysicalizeFrameGraph`, `SubmitPhysicalizedFrame`, and
@@ -116,7 +119,7 @@ forwards `BindFrameLifecycle`, `PhysicalizeFrameGraph`, `SubmitPhysicalizedFrame
 | Runtime creates pipelines through provider registry | Product scene rendering now enters `RenderFrameLifecycle` and `RenderPipelineInstance` through an explicit registry/selection boundary instead of a hard-coded Forward concrete dependency. This keeps built-in Forward as current product choice without making it the runtime public contract. |
 | Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | Concrete provider adapters and pipelines own shader/layout/backend/residency validation. The traditional Vulkan geometry backend remains internal to `duct_render_pipeline_forward` until the RF-11 backend parity work and does not appear in the runtime public contract. |
 | Keep application/editor adapters thin but explicit | They translate context/lifecycle and register/select the intended product provider. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
-| Keep overlay ownership typed | Overlay installation is an explicit runtime control with stable ids, declared phase and declared resource requirements. This prevents the seam from becoming a generic product callback escape hatch while still allowing editor-owned overlays such as analytic grid. |
+| Keep overlay ownership typed | Overlay installation is an explicit runtime control with stable ids, declared phase, declared resource requirements and whole-set replace/clear lifecycle. This prevents the seam from becoming a generic product callback escape hatch while still allowing editor-owned overlays such as analytic grid. |
 | Keep transient pool ownership out of render runtime public state | Runtime provides a neutral forwarding surface so product frame drivers can drive compile -> physicalize -> execute -> submit/abort without learning concrete pipeline types. The selected pipeline owns pool reuse, ledger binding and lifecycle subscription. |
 | Product runtime does not bootstrap sample scene by default | A missing real scene/camera/environment is a product content or policy error, not a reason to create preview mesh/light/camera behind the caller's back. |
 | Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`. Concrete pipelines may bind inert resources only under that declared policy and must adapt public diagnostics through `RenderRuntimeFrameDiagnostics`. |

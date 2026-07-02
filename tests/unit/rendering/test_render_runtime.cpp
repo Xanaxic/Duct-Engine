@@ -132,6 +132,9 @@ void MountEnvironmentTestResources(duct::io::VFS& vfs,
 
 class RecordingOverlayPass final : public duct::render::RenderOverlayPass {
   public:
+    explicit RecordingOverlayPass(std::string debugName = "test_overlay")
+        : debugName_(std::move(debugName)) {}
+
     [[nodiscard]] auto Build(duct::render::RenderOverlayFrameContext& context)
         -> duct::Result<void> override {
         ++callCount;
@@ -143,7 +146,7 @@ class RecordingOverlayPass final : public duct::render::RenderOverlayPass {
         seenSceneDepthFormat = context.sceneDepthFormat;
 
         auto& builder = context.frameGraph.GetBuilder();
-        auto pass = builder.BeginPass("test_overlay", duct::frame_graph::PassType::Graphics,
+        auto pass = builder.BeginPass(debugName_, duct::frame_graph::PassType::Graphics,
                                       [](duct::frame_graph::ExecuteContext&) -> duct::Result<void> {
                                           return duct::Result<void>::Ok();
                                       });
@@ -166,6 +169,9 @@ class RecordingOverlayPass final : public duct::render::RenderOverlayPass {
     std::uint32_t seenHeight = 0;
     duct::rhi::Format seenSceneColorFormat = duct::rhi::Format::Undefined;
     duct::rhi::Format seenSceneDepthFormat = duct::rhi::Format::Undefined;
+
+  private:
+    std::string debugName_;
 };
 
 [[nodiscard]] auto MakeOverlaySet(std::shared_ptr<duct::render::RenderOverlayPass> pass,
@@ -762,6 +768,85 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     EXPECT_EQ(overlayDepthUses[0].state, duct::frame_graph::FrameResourceState::DepthRead);
 
     EXPECT_TRUE(runtime->EndFrame(serial.Unwrap(), false).IsOk());
+    ASSERT_TRUE(
+        frameLifecycle.Abort(frameToken, duct::render::RenderFrameAbortReason::ValidationFailed)
+            .IsOk());
+    ASSERT_TRUE(frameLifecycle.RetireFrame(serial.Unwrap()).IsOk());
+    ASSERT_TRUE(frameLifecycle.MarkGpuFenceRetired(serial.Unwrap()).IsOk());
+
+    auto buildFrameAndCheckPlan =
+        [&](auto&& checkPlan) {
+            auto camera = runtime->SetExternalCameraView(MakeActiveCameraView());
+            ASSERT_TRUE(camera.IsOk()) << camera.GetMessage();
+            auto nextToken = frameLifecycle.BeginFrame(duct::render::RenderFrameBeginDesc{
+                .kind = duct::render::RenderFrameKind::Scene,
+                .ownerToken = kTestRenderOwner,
+                .outputSet = outputSet,
+            });
+            ASSERT_TRUE(nextToken.IsOk()) << std::string(nextToken.GetMessage());
+            auto nextFrameToken = std::move(nextToken).Unwrap();
+            auto nextSerial = nextFrameToken.GetFrameSerial();
+            ASSERT_TRUE(nextSerial.IsOk()) << std::string(nextSerial.GetMessage());
+            auto nextSlot = nextFrameToken.GetFrameSlot();
+            ASSERT_TRUE(nextSlot.IsOk()) << std::string(nextSlot.GetMessage());
+            const auto nextSerialValue = nextSerial.Unwrap();
+            auto nextSnapshotResult = duct::render::CreateRenderFrameSnapshot(
+                duct::render::RenderFrameKind::Scene, nextSerialValue, outputSet, 0.0, 0.0);
+            ASSERT_TRUE(nextSnapshotResult.IsOk())
+                << std::string(nextSnapshotResult.GetMessage());
+            const auto& nextSnapshot = nextSnapshotResult.Unwrap();
+            duct::render::FrameContext nextFrameContext;
+
+            auto begin = runtime->BeginFrame(nextSnapshot, nextFrameToken);
+            ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+            auto extract = runtime->Extract(nextSnapshot, nextFrameContext);
+            ASSERT_TRUE(extract.IsOk()) << extract.GetMessage();
+            duct::frame_graph::FrameGraph nextGraph;
+            duct::rhi::FrameResourceContext nextFrameResource{
+                .frameSlot = nextSlot.Unwrap().value,
+                .framesInFlight = 2,
+                .frameSerial = nextSerialValue.value,
+            };
+            auto nextBuild = runtime->BuildFrameGraph(
+                nextSnapshot, nextFrameContext,
+                duct::render_runtime::RenderRuntimeFrameGraphContext{
+                    .frameGraph = nextGraph,
+                    .frameResource = nextFrameResource,
+                });
+            ASSERT_TRUE(nextBuild.IsOk()) << nextBuild.GetMessage();
+            ASSERT_TRUE(nextGraph.Compile().IsOk());
+            auto nextPlanResult = nextGraph.GetCompilePlan();
+            ASSERT_TRUE(nextPlanResult.IsOk()) << nextPlanResult.GetMessage();
+            checkPlan(nextPlanResult.Unwrap().get());
+            EXPECT_TRUE(runtime->EndFrame(nextSerialValue, false).IsOk());
+            ASSERT_TRUE(frameLifecycle
+                            .Abort(nextFrameToken,
+                                   duct::render::RenderFrameAbortReason::ValidationFailed)
+                            .IsOk());
+            ASSERT_TRUE(frameLifecycle.RetireFrame(nextSerialValue).IsOk());
+            ASSERT_TRUE(frameLifecycle.MarkGpuFenceRetired(nextSerialValue).IsOk());
+        };
+
+    runtime->ClearOverlayPasses();
+    buildFrameAndCheckPlan([&](const duct::frame_graph::FrameGraphCompilePlan& clearedPlan) {
+        EXPECT_EQ(FindPassIndexByName(clearedPlan, "test_overlay"),
+                  duct::frame_graph::kInvalidPassIndex);
+        EXPECT_EQ(overlay->callCount, 1);
+    });
+
+    auto replacementOverlay =
+        std::make_shared<RecordingOverlayPass>("test_overlay_reconfigured");
+    auto replacementInstall = runtime->ConfigureOverlayPasses(
+        MakeOverlaySet(replacementOverlay, "duct.test.overlay.reconfigured"));
+    ASSERT_TRUE(replacementInstall.IsOk()) << replacementInstall.GetMessage();
+    buildFrameAndCheckPlan(
+        [&](const duct::frame_graph::FrameGraphCompilePlan& reconfiguredPlan) {
+            EXPECT_EQ(overlay->callCount, 1);
+            EXPECT_EQ(replacementOverlay->callCount, 1);
+            EXPECT_NE(FindPassIndexByName(reconfiguredPlan, "test_overlay_reconfigured"),
+                      duct::frame_graph::kInvalidPassIndex);
+        });
+
     runtime->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
