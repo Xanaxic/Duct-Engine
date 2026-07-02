@@ -64,6 +64,20 @@ TEST(NativeDialog, OpenFileRequiresOwnerWindow) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
+TEST(NativeDialog, BeginOpenFileRequiresOwnerWindow) {
+    duct::platform::NativeFileDialogDesc desc;
+    desc.title = "Open Project";
+    desc.filters.push_back(duct::platform::NativeDialogFilter{
+        .name = "Duct Project",
+        .pattern = "ductproj",
+    });
+
+    auto result = duct::platform::BeginOpenFileDialog(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
 TEST(NativeDialog, SaveFileRequiresOwnerWindow) {
     duct::platform::NativeFileDialogDesc desc;
     desc.title = "Save Scene";
@@ -79,11 +93,36 @@ TEST(NativeDialog, SaveFileRequiresOwnerWindow) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
+TEST(NativeDialog, BeginSaveFileRequiresOwnerWindow) {
+    duct::platform::NativeFileDialogDesc desc;
+    desc.title = "Save Scene";
+    desc.defaultFileName = "Untitled.ductscene";
+    desc.filters.push_back(duct::platform::NativeDialogFilter{
+        .name = "Duct Scene",
+        .pattern = "ductscene",
+    });
+
+    auto result = duct::platform::BeginSaveFileDialog(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
 TEST(NativeDialog, SelectFolderRequiresOwnerWindow) {
     duct::platform::NativeFolderDialogDesc desc;
     desc.title = "Select Project Parent";
 
     auto result = duct::platform::SelectFolderDialog(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(NativeDialog, BeginSelectFolderRequiresOwnerWindow) {
+    duct::platform::NativeFolderDialogDesc desc;
+    desc.title = "Select Project Parent";
+
+    auto result = duct::platform::BeginSelectFolderDialog(desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);

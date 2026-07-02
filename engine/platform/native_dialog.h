@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -43,8 +44,41 @@ struct NativeDialogBackendResult {
     std::string message;
 };
 
+enum class NativeDialogOperationStatus : std::uint8_t {
+    Pending,
+    Completed,
+};
+
+struct NativeDialogOperationResult {
+    NativeDialogOperationStatus status = NativeDialogOperationStatus::Pending;
+    std::optional<std::filesystem::path> path;
+};
+
+class NativeDialogOperation {
+  public:
+    struct State;
+
+    NativeDialogOperation() noexcept = default;
+    explicit NativeDialogOperation(std::shared_ptr<State> state) noexcept;
+
+    [[nodiscard]] auto IsValid() const noexcept -> bool;
+    [[nodiscard]] auto Poll() const -> Result<NativeDialogOperationResult>;
+
+  private:
+    std::shared_ptr<State> state_;
+};
+
 [[nodiscard]] auto NormalizeNativeDialogBackendResult(const NativeDialogBackendResult& backend)
     -> Result<std::optional<std::filesystem::path>>;
+
+[[nodiscard]] auto BeginOpenFileDialog(const NativeFileDialogDesc& desc)
+    -> Result<NativeDialogOperation>;
+
+[[nodiscard]] auto BeginSaveFileDialog(const NativeFileDialogDesc& desc)
+    -> Result<NativeDialogOperation>;
+
+[[nodiscard]] auto BeginSelectFolderDialog(const NativeFolderDialogDesc& desc)
+    -> Result<NativeDialogOperation>;
 
 [[nodiscard]] auto OpenFileDialog(const NativeFileDialogDesc& desc)
     -> Result<std::optional<std::filesystem::path>>;

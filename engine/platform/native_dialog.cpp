@@ -11,21 +11,33 @@
 #include <SDL3/SDL_video.h>
 
 #include <chrono>
-#include <condition_variable>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 namespace duct::platform {
 
-namespace {
-
-struct NativeDialogWaitState {
+struct NativeDialogOperation::State {
     std::mutex mutex;
-    std::condition_variable completed;
     bool done = false;
     NativeDialogBackendResult result;
+    SDL_PropertiesID properties = 0;
+    std::vector<SDL_DialogFileFilter> sdlFilters;
+
+    ~State() {
+        if (properties != 0) {
+            SDL_DestroyProperties(properties);
+            properties = 0;
+        }
+    }
+};
+
+namespace {
+
+struct NativeDialogCallbackState {
+    std::shared_ptr<NativeDialogOperation::State> operationState;
 };
 
 [[nodiscard]] auto SdlErrorMessage(std::string prefix) -> std::string {
@@ -37,7 +49,13 @@ struct NativeDialogWaitState {
 }
 
 void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*filter*/) {
-    auto* state = static_cast<NativeDialogWaitState*>(userdata);
+    std::unique_ptr<NativeDialogCallbackState> callbackState(
+        static_cast<NativeDialogCallbackState*>(userdata));
+    if (!callbackState || !callbackState->operationState) {
+        return;
+    }
+
+    auto& state = *callbackState->operationState;
     NativeDialogBackendResult result;
     if (filelist == nullptr) {
         result.state = NativeDialogBackendState::Error;
@@ -50,11 +68,10 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
     }
 
     {
-        std::lock_guard lock(state->mutex);
-        state->result = std::move(result);
-        state->done = true;
+        std::lock_guard lock(state.mutex);
+        state.result = std::move(result);
+        state.done = true;
     }
-    state->completed.notify_one();
 }
 
 [[nodiscard]] auto ValidateFilters(const std::vector<NativeDialogFilter>& filters) -> Result<void> {
@@ -124,154 +141,174 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto WaitForDialog(NativeDialogWaitState& state)
-    -> Result<std::optional<std::filesystem::path>> {
-    using namespace std::chrono_literals;
-    std::unique_lock lock(state.mutex);
-    while (!state.done) {
-        if (state.completed.wait_for(lock, 10ms, [&state] { return state.done; })) {
-            break;
-        }
-        lock.unlock();
-        SDL_PumpEvents();
-        lock.lock();
-    }
-    const auto result = state.result;
-    lock.unlock();
-    return NormalizeNativeDialogBackendResult(result);
-}
-
 [[nodiscard]] auto ShowFileDialog(SDL_FileDialogType type, const NativeFileDialogDesc& desc)
-    -> Result<std::optional<std::filesystem::path>> {
+    -> Result<NativeDialogOperation> {
     if (desc.owner == nullptr) {
-        return Result<std::optional<std::filesystem::path>>::Err(
-            ErrorCode::InvalidData, "Native file dialog requires an owner window");
+        return Result<NativeDialogOperation>::Err(ErrorCode::InvalidData,
+                                                  "Native file dialog requires an owner window");
     }
     auto filtersValid = ValidateFilters(desc.filters);
     if (filtersValid.IsErr()) {
-        return Result<std::optional<std::filesystem::path>>::Err(
-            filtersValid.GetError(), std::string(filtersValid.GetMessage()));
+        return Result<NativeDialogOperation>::Err(filtersValid.GetError(),
+                                                  std::string(filtersValid.GetMessage()));
     }
     auto nativeHandle = desc.owner->GetNativeHandle();
     if (nativeHandle.IsErr()) {
-        return Result<std::optional<std::filesystem::path>>::Err(
-            nativeHandle.GetError(), std::string(nativeHandle.GetMessage()));
+        return Result<NativeDialogOperation>::Err(nativeHandle.GetError(),
+                                                  std::string(nativeHandle.GetMessage()));
     }
 
-    std::vector<SDL_DialogFileFilter> sdlFilters;
-    sdlFilters.reserve(desc.filters.size());
+    auto state = std::make_shared<NativeDialogOperation::State>();
+    state->sdlFilters.reserve(desc.filters.size());
     for (const auto& filter : desc.filters) {
-        sdlFilters.push_back(SDL_DialogFileFilter{
+        state->sdlFilters.push_back(SDL_DialogFileFilter{
             .name = filter.name.c_str(),
             .pattern = filter.pattern.c_str(),
         });
     }
 
     const auto initialLocation = BuildInitialLocation(desc);
-    SDL_PropertiesID props = SDL_CreateProperties();
-    if (props == 0) {
-        return Result<std::optional<std::filesystem::path>>::Err(
-            ErrorCode::Unknown, SdlErrorMessage("SDL_CreateProperties failed"));
+    state->properties = SDL_CreateProperties();
+    if (state->properties == 0) {
+        return Result<NativeDialogOperation>::Err(ErrorCode::Unknown,
+                                                  SdlErrorMessage("SDL_CreateProperties failed"));
     }
 
-    auto cleanupProps = [props]() { SDL_DestroyProperties(props); };
-    if (auto set = SetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER,
+    if (auto set = SetPointerProperty(state->properties, SDL_PROP_FILE_DIALOG_WINDOW_POINTER,
                                       static_cast<SDL_Window*>(nativeHandle.Unwrap()));
         set.IsErr()) {
-        cleanupProps();
-        return Result<std::optional<std::filesystem::path>>::Err(set.GetError(),
-                                                                 std::string(set.GetMessage()));
+        return Result<NativeDialogOperation>::Err(set.GetError(), std::string(set.GetMessage()));
     }
-    if (!sdlFilters.empty()) {
-        if (auto set =
-                SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, sdlFilters.data());
+    if (!state->sdlFilters.empty()) {
+        if (auto set = SetPointerProperty(state->properties, SDL_PROP_FILE_DIALOG_FILTERS_POINTER,
+                                          state->sdlFilters.data());
             set.IsErr()) {
-            cleanupProps();
-            return Result<std::optional<std::filesystem::path>>::Err(set.GetError(),
-                                                                     std::string(set.GetMessage()));
+            return Result<NativeDialogOperation>::Err(set.GetError(),
+                                                      std::string(set.GetMessage()));
         }
-        if (auto set = SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER,
-                                         static_cast<std::int64_t>(sdlFilters.size()));
+        if (auto set = SetNumberProperty(state->properties, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER,
+                                         static_cast<std::int64_t>(state->sdlFilters.size()));
             set.IsErr()) {
-            cleanupProps();
-            return Result<std::optional<std::filesystem::path>>::Err(set.GetError(),
-                                                                     std::string(set.GetMessage()));
+            return Result<NativeDialogOperation>::Err(set.GetError(),
+                                                      std::string(set.GetMessage()));
         }
     }
-    if (auto set = SetStringPropertyIfPresent(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING,
-                                              initialLocation);
+    if (auto set = SetStringPropertyIfPresent(
+            state->properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, initialLocation);
         set.IsErr()) {
-        cleanupProps();
-        return Result<std::optional<std::filesystem::path>>::Err(set.GetError(),
-                                                                 std::string(set.GetMessage()));
+        return Result<NativeDialogOperation>::Err(set.GetError(), std::string(set.GetMessage()));
     }
-    if (auto set = SetStringPropertyIfPresent(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, desc.title);
+    if (auto set = SetStringPropertyIfPresent(state->properties, SDL_PROP_FILE_DIALOG_TITLE_STRING,
+                                              desc.title);
         set.IsErr()) {
-        cleanupProps();
-        return Result<std::optional<std::filesystem::path>>::Err(set.GetError(),
-                                                                 std::string(set.GetMessage()));
+        return Result<NativeDialogOperation>::Err(set.GetError(), std::string(set.GetMessage()));
     }
-    if (auto set = SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, false);
+    if (auto set = SetBooleanProperty(state->properties, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, false);
         set.IsErr()) {
-        cleanupProps();
-        return Result<std::optional<std::filesystem::path>>::Err(set.GetError(),
-                                                                 std::string(set.GetMessage()));
+        return Result<NativeDialogOperation>::Err(set.GetError(), std::string(set.GetMessage()));
     }
 
-    NativeDialogWaitState state;
-    SDL_ShowFileDialogWithProperties(type, DialogCallback, &state, props);
-    cleanupProps();
-    return WaitForDialog(state);
+    auto* callbackState = new NativeDialogCallbackState{.operationState = state};
+    SDL_ShowFileDialogWithProperties(type, DialogCallback, callbackState, state->properties);
+    return Result<NativeDialogOperation>::Ok(NativeDialogOperation(std::move(state)));
 }
 
 [[nodiscard]] auto ShowFolderDialog(const NativeFolderDialogDesc& desc)
-    -> Result<std::optional<std::filesystem::path>> {
+    -> Result<NativeDialogOperation> {
     if (desc.owner == nullptr) {
-        return Result<std::optional<std::filesystem::path>>::Err(
-            ErrorCode::InvalidData, "Native folder dialog requires an owner window");
+        return Result<NativeDialogOperation>::Err(ErrorCode::InvalidData,
+                                                  "Native folder dialog requires an owner window");
     }
     auto nativeHandle = desc.owner->GetNativeHandle();
     if (nativeHandle.IsErr()) {
-        return Result<std::optional<std::filesystem::path>>::Err(
-            nativeHandle.GetError(), std::string(nativeHandle.GetMessage()));
+        return Result<NativeDialogOperation>::Err(nativeHandle.GetError(),
+                                                  std::string(nativeHandle.GetMessage()));
     }
 
     const auto initialLocation = BuildInitialLocation(desc);
-    SDL_PropertiesID props = SDL_CreateProperties();
-    if (props == 0) {
-        return Result<std::optional<std::filesystem::path>>::Err(
-            ErrorCode::Unknown, SdlErrorMessage("SDL_CreateProperties failed"));
+    auto state = std::make_shared<NativeDialogOperation::State>();
+    state->properties = SDL_CreateProperties();
+    if (state->properties == 0) {
+        return Result<NativeDialogOperation>::Err(ErrorCode::Unknown,
+                                                  SdlErrorMessage("SDL_CreateProperties failed"));
     }
-    auto cleanupProps = [props]() { SDL_DestroyProperties(props); };
 
-    if (auto set = SetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER,
+    if (auto set = SetPointerProperty(state->properties, SDL_PROP_FILE_DIALOG_WINDOW_POINTER,
                                       static_cast<SDL_Window*>(nativeHandle.Unwrap()));
         set.IsErr()) {
-        cleanupProps();
-        return Result<std::optional<std::filesystem::path>>::Err(set.GetError(),
-                                                                 std::string(set.GetMessage()));
+        return Result<NativeDialogOperation>::Err(set.GetError(), std::string(set.GetMessage()));
     }
-    if (auto set = SetStringPropertyIfPresent(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING,
-                                              initialLocation);
+    if (auto set = SetStringPropertyIfPresent(
+            state->properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, initialLocation);
         set.IsErr()) {
-        cleanupProps();
-        return Result<std::optional<std::filesystem::path>>::Err(set.GetError(),
-                                                                 std::string(set.GetMessage()));
+        return Result<NativeDialogOperation>::Err(set.GetError(), std::string(set.GetMessage()));
     }
-    if (auto set = SetStringPropertyIfPresent(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, desc.title);
+    if (auto set = SetStringPropertyIfPresent(state->properties, SDL_PROP_FILE_DIALOG_TITLE_STRING,
+                                              desc.title);
         set.IsErr()) {
-        cleanupProps();
-        return Result<std::optional<std::filesystem::path>>::Err(set.GetError(),
-                                                                 std::string(set.GetMessage()));
+        return Result<NativeDialogOperation>::Err(set.GetError(), std::string(set.GetMessage()));
     }
 
-    NativeDialogWaitState state;
-    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, DialogCallback, &state, props);
-    cleanupProps();
-    return WaitForDialog(state);
+    auto* callbackState = new NativeDialogCallbackState{.operationState = state};
+    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, DialogCallback, callbackState,
+                                     state->properties);
+    return Result<NativeDialogOperation>::Ok(NativeDialogOperation(std::move(state)));
+}
+
+[[nodiscard]] auto WaitForDialog(NativeDialogOperation operation)
+    -> Result<std::optional<std::filesystem::path>> {
+    using namespace std::chrono_literals;
+    while (true) {
+        auto polled = operation.Poll();
+        if (polled.IsErr()) {
+            return Result<std::optional<std::filesystem::path>>::Err(
+                polled.GetError(), std::string(polled.GetMessage()));
+        }
+        auto value = polled.Unwrap();
+        if (value.status == NativeDialogOperationStatus::Completed) {
+            return Result<std::optional<std::filesystem::path>>::Ok(std::move(value.path));
+        }
+        SDL_PumpEvents();
+        std::this_thread::sleep_for(10ms);
+    }
 }
 
 } // namespace
+
+NativeDialogOperation::NativeDialogOperation(std::shared_ptr<State> state) noexcept
+    : state_(std::move(state)) {}
+
+auto NativeDialogOperation::IsValid() const noexcept -> bool {
+    return state_ != nullptr;
+}
+
+auto NativeDialogOperation::Poll() const -> Result<NativeDialogOperationResult> {
+    if (!state_) {
+        return Result<NativeDialogOperationResult>::Err(ErrorCode::InvalidData,
+                                                        "Native dialog operation is invalid");
+    }
+
+    NativeDialogBackendResult result;
+    {
+        std::lock_guard lock(state_->mutex);
+        if (!state_->done) {
+            return Result<NativeDialogOperationResult>::Ok(NativeDialogOperationResult{
+                .status = NativeDialogOperationStatus::Pending,
+            });
+        }
+        result = state_->result;
+    }
+
+    auto normalized = NormalizeNativeDialogBackendResult(result);
+    if (normalized.IsErr()) {
+        return Result<NativeDialogOperationResult>::Err(normalized.GetError(),
+                                                        std::string(normalized.GetMessage()));
+    }
+    return Result<NativeDialogOperationResult>::Ok(NativeDialogOperationResult{
+        .status = NativeDialogOperationStatus::Completed,
+        .path = normalized.Unwrap(),
+    });
+}
 
 auto NormalizeNativeDialogBackendResult(const NativeDialogBackendResult& backend)
     -> Result<std::optional<std::filesystem::path>> {
@@ -295,19 +332,46 @@ auto NormalizeNativeDialogBackendResult(const NativeDialogBackendResult& backend
         ErrorCode::InvalidData, "Native dialog backend returned an unknown state");
 }
 
+auto BeginOpenFileDialog(const NativeFileDialogDesc& desc) -> Result<NativeDialogOperation> {
+    return ShowFileDialog(SDL_FILEDIALOG_OPENFILE, desc);
+}
+
+auto BeginSaveFileDialog(const NativeFileDialogDesc& desc) -> Result<NativeDialogOperation> {
+    return ShowFileDialog(SDL_FILEDIALOG_SAVEFILE, desc);
+}
+
+auto BeginSelectFolderDialog(const NativeFolderDialogDesc& desc) -> Result<NativeDialogOperation> {
+    return ShowFolderDialog(desc);
+}
+
 auto OpenFileDialog(const NativeFileDialogDesc& desc)
     -> Result<std::optional<std::filesystem::path>> {
-    return ShowFileDialog(SDL_FILEDIALOG_OPENFILE, desc);
+    auto operation = BeginOpenFileDialog(desc);
+    if (operation.IsErr()) {
+        return Result<std::optional<std::filesystem::path>>::Err(
+            operation.GetError(), std::string(operation.GetMessage()));
+    }
+    return WaitForDialog(operation.Unwrap());
 }
 
 auto SaveFileDialog(const NativeFileDialogDesc& desc)
     -> Result<std::optional<std::filesystem::path>> {
-    return ShowFileDialog(SDL_FILEDIALOG_SAVEFILE, desc);
+    auto operation = BeginSaveFileDialog(desc);
+    if (operation.IsErr()) {
+        return Result<std::optional<std::filesystem::path>>::Err(
+            operation.GetError(), std::string(operation.GetMessage()));
+    }
+    return WaitForDialog(operation.Unwrap());
 }
 
 auto SelectFolderDialog(const NativeFolderDialogDesc& desc)
     -> Result<std::optional<std::filesystem::path>> {
-    return ShowFolderDialog(desc);
+    auto operation = BeginSelectFolderDialog(desc);
+    if (operation.IsErr()) {
+        return Result<std::optional<std::filesystem::path>>::Err(
+            operation.GetError(), std::string(operation.GetMessage()));
+    }
+    return WaitForDialog(operation.Unwrap());
 }
 
 } // namespace duct::platform

@@ -6,6 +6,7 @@ set(DUCT_PLATFORM_SOURCES
     native_dialog.cpp
     win32/window_chrome_win32.cpp
     sdl3/sdl3_event_converter.cpp
+    sdl3/vulkan_surface_sdl3.cpp
 )
 
 set(DUCT_PLATFORM_HEADERS

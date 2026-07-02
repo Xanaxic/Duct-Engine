@@ -194,10 +194,17 @@ filename，不直接 include SDL/Win32。
 
 平台实现文件按 backend-private 边界拆分：`platform.cpp` 仍是 SDL3 `Platform` / `Window` PIMPL
 composition root；`native_dialog.cpp` 拥有 SDL3 dialog wrapper；`sdl3/sdl3_event_converter.cpp` 是
-唯一 SDL event → `platform::Event` 转换点；Windows custom chrome 的 DWM metrics、HWND resolve 和
-hit-test 映射 helper 位于 `win32/window_chrome_win32.*`，不进入 public platform headers。
+唯一 SDL event → `platform::Event` 转换点；`sdl3/vulkan_surface_sdl3.cpp` 拥有 SDL Vulkan
+surface bridge；Windows custom chrome 的 DWM metrics、HWND resolve 和 hit-test 映射 helper 位于
+`win32/window_chrome_win32.*`，不进入 public platform headers。
 
 ```
+Result<NativeDialogOperation> BeginOpenFileDialog(const NativeFileDialogDesc& desc);
+Result<NativeDialogOperation> BeginSaveFileDialog(const NativeFileDialogDesc& desc);
+Result<NativeDialogOperation> BeginSelectFolderDialog(const NativeFolderDialogDesc& desc);
+
+Result<NativeDialogOperationResult> NativeDialogOperation::Poll() const;
+
 Result<std::optional<std::filesystem::path>> OpenFileDialog(const NativeFileDialogDesc& desc);
 Result<std::optional<std::filesystem::path>> SaveFileDialog(const NativeFileDialogDesc& desc);
 Result<std::optional<std::filesystem::path>> SelectFolderDialog(const NativeFolderDialogDesc& desc);
@@ -210,9 +217,12 @@ Result<std::optional<std::filesystem::path>> SelectFolderDialog(const NativeFold
 - backend/SDL failure = `Err`，保留 SDL error message。
 - Duct API 要求 owner window 非空，即使底层 SDL 允许 `NULL` parent；这是为 custom chrome / modal
   parenting 留下不可绕过的产品约束。
-- SDL3 dialog 是 asynchronous callback API；platform wrapper 在主线程启动 dialog、泵 SDL events 并等待
-  callback，把它收口成同步 `Result<std::optional<path>>`。filters 的 backing storage 在 callback 前保持
-  有效；editor-app 只能消费 platform API，不能直接调 SDL dialog。
+- SDL3 dialog 是 asynchronous callback API；产品路径必须优先使用 `Begin*Dialog()` 得到
+  `NativeDialogOperation`，并在正常 frame loop 中 `Poll()`，不能用阻塞等待替代 application event routing。
+- `OpenFileDialog()` / `SaveFileDialog()` / `SelectFolderDialog()` 仍保留为阻塞 wrapper，服务测试和窄
+  utility 路径；它们等待期间会 pump SDL events，但不是 editor/workspace/launcher 的产品 workflow。
+- filters、properties 和 callback state 由 operation state 持有到 callback 完成；editor-app 只能消费
+  platform API，不能直接调 SDL dialog。
 
 ---
 
