@@ -1,10 +1,13 @@
 set(DUCT_PLATFORM_SOURCES
-    platform.cpp
     timer.cpp
     event.cpp
     input.cpp
     native_dialog.cpp
     win32/window_chrome_win32.cpp
+    win32/window_chrome_sdl3_win32.cpp
+    sdl3/platform_sdl3.cpp
+    sdl3/window_sdl3.cpp
+    sdl3/cursor_sdl3.cpp
     sdl3/sdl3_event_converter.cpp
     sdl3/vulkan_surface_sdl3.cpp
 )
@@ -21,6 +24,7 @@ set(DUCT_PLATFORM_HEADERS
     win32/window_chrome_win32.h
     sdl3/sdl3_platform.h
     sdl3/sdl3_event_converter.h
+    sdl3/window_sdl3_internal.h
 )
 
 add_library(duct_platform STATIC

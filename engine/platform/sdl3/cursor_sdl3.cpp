@@ -1,0 +1,106 @@
+#include "engine/platform/sdl3/window_sdl3_internal.h"
+
+#include <SDL3/SDL.h>
+
+#include <array>
+#include <string>
+
+namespace duct::platform {
+
+namespace {
+
+constexpr std::array<SDL_SystemCursor, sdl3::kCursorShapeCount> kSdlSystemCursors = {
+    SDL_SYSTEM_CURSOR_DEFAULT,     // Arrow
+    SDL_SYSTEM_CURSOR_TEXT,        // TextInput
+    SDL_SYSTEM_CURSOR_CROSSHAIR,   // Crosshair
+    SDL_SYSTEM_CURSOR_MOVE,        // ResizeAll
+    SDL_SYSTEM_CURSOR_NS_RESIZE,   // ResizeNS
+    SDL_SYSTEM_CURSOR_EW_RESIZE,   // ResizeEW
+    SDL_SYSTEM_CURSOR_NESW_RESIZE, // ResizeNESW
+    SDL_SYSTEM_CURSOR_NWSE_RESIZE, // ResizeNWSE
+    SDL_SYSTEM_CURSOR_POINTER,     // Hand
+    SDL_SYSTEM_CURSOR_WAIT,        // Wait
+    SDL_SYSTEM_CURSOR_PROGRESS,    // Progress
+    SDL_SYSTEM_CURSOR_NOT_ALLOWED, // NotAllowed
+};
+static_assert(kSdlSystemCursors.size() == sdl3::kCursorShapeCount);
+
+[[nodiscard]] auto CursorShapeIndex(CursorShape shape) -> Result<std::size_t> {
+    const std::size_t index = static_cast<std::size_t>(shape);
+    if (index < sdl3::kCursorShapeCount) {
+        return Result<std::size_t>::Ok(index);
+    }
+    return Result<std::size_t>::Err(ErrorCode::InvalidData, "Invalid cursor shape");
+}
+
+[[nodiscard]] auto ToSdlSystemCursor(CursorShape shape) -> Result<SDL_SystemCursor> {
+    auto indexResult = CursorShapeIndex(shape);
+    if (indexResult.IsErr()) {
+        return Result<SDL_SystemCursor>::Err(indexResult.GetError(),
+                                             std::string(indexResult.GetMessage()));
+    }
+    return Result<SDL_SystemCursor>::Ok(kSdlSystemCursors[indexResult.Unwrap()]);
+}
+
+} // namespace
+
+auto Window::SetCursorShape(CursorShape shape) -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+
+    auto indexResult = CursorShapeIndex(shape);
+    if (indexResult.IsErr()) {
+        return Result<void>::Err(indexResult.GetError(), std::string(indexResult.GetMessage()));
+    }
+    const std::size_t index = indexResult.Unwrap();
+
+    if (impl_->currentCursorShape_ == shape) {
+        return Result<void>::Ok();
+    }
+
+    SDL_Cursor* cursor = impl_->cursors_[index];
+    if (cursor == nullptr) {
+        auto sdlCursorResult = ToSdlSystemCursor(shape);
+        if (sdlCursorResult.IsErr()) {
+            return Result<void>::Err(sdlCursorResult.GetError(),
+                                     std::string(sdlCursorResult.GetMessage()));
+        }
+        cursor = SDL_CreateSystemCursor(sdlCursorResult.Unwrap());
+        if (cursor == nullptr) {
+            return Result<void>::Err(ErrorCode::Unknown,
+                                     std::string("SDL_CreateSystemCursor failed: ") +
+                                         SDL_GetError());
+        }
+        impl_->cursors_[index] = cursor;
+    }
+
+    if (!SDL_SetCursor(cursor)) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_SetCursor failed: ") + SDL_GetError());
+    }
+    impl_->currentCursorShape_ = shape;
+    return Result<void>::Ok();
+}
+
+auto Window::SetCursorVisible(bool visible) -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+
+    if (impl_->cursorVisible_ == visible) {
+        return Result<void>::Ok();
+    }
+
+    const bool result = visible ? SDL_ShowCursor() : SDL_HideCursor();
+    if (!result) {
+        return Result<void>::Err(
+            ErrorCode::Unknown,
+            std::string(visible ? "SDL_ShowCursor failed: " : "SDL_HideCursor failed: ") +
+                SDL_GetError());
+    }
+    impl_->cursorVisible_ = visible;
+    return Result<void>::Ok();
+}
+
+} // namespace duct::platform

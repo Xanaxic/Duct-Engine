@@ -192,11 +192,14 @@ VkExtent2D extent = { framebufferWidth, framebufferHeight };
 editor/application 代码只传 `platform::Window*` owner、title、filters、initial directory 和 default
 filename，不直接 include SDL/Win32。
 
-平台实现文件按 backend-private 边界拆分：`platform.cpp` 仍是 SDL3 `Platform` / `Window` PIMPL
-composition root；`native_dialog.cpp` 拥有 SDL3 dialog wrapper；`sdl3/sdl3_event_converter.cpp` 是
-唯一 SDL event → `platform::Event` 转换点；`sdl3/vulkan_surface_sdl3.cpp` 拥有 SDL Vulkan
+平台实现文件按 backend-private 边界拆分：`sdl3/platform_sdl3.cpp` 拥有 SDL init/shutdown、
+event pump 和 `Platform::CreateWindow()` composition；`sdl3/window_sdl3.cpp` 拥有 `Window`
+lifecycle、placement、text input、display scale 和 chrome-mode public glue；`sdl3/cursor_sdl3.cpp`
+拥有 SDL cursor cache；`native_dialog.cpp` 拥有 SDL3 dialog wrapper；`sdl3/sdl3_event_converter.cpp`
+是唯一 SDL event → `platform::Event` 转换点；`sdl3/vulkan_surface_sdl3.cpp` 拥有 SDL Vulkan
 surface bridge；Windows custom chrome 的 DWM metrics、HWND resolve 和 hit-test 映射 helper 位于
-`win32/window_chrome_win32.*`，不进入 public platform headers。
+`win32/window_chrome_win32.*`，SDL `Window::Impl` subclass / WndProc 接线位于
+`win32/window_chrome_sdl3_win32.cpp`，不进入 public platform headers。
 
 ```
 Result<NativeDialogOperation> BeginOpenFileDialog(const NativeFileDialogDesc& desc);

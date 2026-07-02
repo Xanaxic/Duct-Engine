@@ -1,0 +1,190 @@
+#include "engine/platform/sdl3/window_sdl3_internal.h"
+
+#if defined(_WIN32)
+
+#include "engine/platform/win32/window_chrome_win32.h"
+
+#include <dwmapi.h>
+#include <windowsx.h>
+
+#include <string>
+
+namespace duct::platform {
+
+void Window::Impl::RefreshChromeMetrics() noexcept {
+    win32::RefreshChromeMetrics(hwnd_, chromeCapabilities_);
+}
+
+auto Window::Impl::ApplyDwmCustomFrame() -> Result<void> {
+    return win32::ApplyDwmCustomFrame(hwnd_, hitTestProvider_, chromeCapabilities_);
+}
+
+auto Window::Impl::FallbackHitTest(int xLogical, int yLogical) const noexcept -> LRESULT {
+    return win32::FallbackHitTest(hwnd_, chromeCapabilities_, hitTestProvider_, xLogical, yLogical);
+}
+
+auto Window::Impl::HitTestFromProvider(int xLogical, int yLogical) const noexcept -> LRESULT {
+    return win32::HitTestFromProvider(hwnd_, chromeCapabilities_, hitTestProvider_, xLogical,
+                                      yLogical);
+}
+
+LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam,
+                                             LPARAM lParam) {
+    auto* impl = static_cast<Window::Impl*>(GetPropW(hwnd, win32::kDuctWindowImplProp));
+    if (impl == nullptr || impl->originalWndProc_ == nullptr) {
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    if (message == WM_NCHITTEST) {
+        LRESULT dwmHitTest = 0;
+        if (DwmDefWindowProc(hwnd, message, wParam, lParam, &dwmHitTest)) {
+            return dwmHitTest;
+        }
+
+        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        if (!ScreenToClient(hwnd, &point)) {
+            return HTCLIENT;
+        }
+        const UINT dpi = impl->chromeCapabilities_.dpi == 0 ? win32::DpiForWindowOrDefault(hwnd)
+                                                            : impl->chromeCapabilities_.dpi;
+        return impl->HitTestFromProvider(win32::ScalePhysicalToLogical(point.x, dpi),
+                                         win32::ScalePhysicalToLogical(point.y, dpi));
+    }
+
+    switch (message) {
+    case WM_NCCALCSIZE:
+        if (wParam != FALSE) {
+            if (IsZoomed(hwnd)) {
+                auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
+                HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                MONITORINFO monitorInfo{.cbSize = sizeof(MONITORINFO)};
+                if (GetMonitorInfoW(monitor, &monitorInfo)) {
+                    params->rgrc[0] = monitorInfo.rcWork;
+                }
+            }
+            return 0;
+        }
+        break;
+    case WM_GETMINMAXINFO: {
+        auto* minMax = reinterpret_cast<MINMAXINFO*>(lParam);
+        const UINT dpi = win32::DpiForWindowOrDefault(hwnd);
+        minMax->ptMinTrackSize.x = win32::ScaleLogicalToPhysical(win32::kMinTrackWidth, dpi);
+        minMax->ptMinTrackSize.y = win32::ScaleLogicalToPhysical(win32::kMinTrackHeight, dpi);
+        break;
+    }
+    case WM_NCRBUTTONUP:
+        if (wParam == HTCAPTION) {
+            HMENU systemMenu = GetSystemMenu(hwnd, FALSE);
+            if (systemMenu != nullptr) {
+                const int command =
+                    TrackPopupMenu(systemMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                   GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), 0, hwnd, nullptr);
+                if (command != 0) {
+                    PostMessageW(hwnd, WM_SYSCOMMAND, static_cast<WPARAM>(command), 0);
+                }
+            }
+            return 0;
+        }
+        break;
+    case WM_NCLBUTTONUP:
+        if (wParam == HTMINBUTTON) {
+            ShowWindow(hwnd, SW_MINIMIZE);
+            return 0;
+        }
+        if (wParam == HTMAXBUTTON) {
+            ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+            return 0;
+        }
+        if (wParam == HTCLOSE) {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            return 0;
+        }
+        break;
+    case WM_DPICHANGED:
+        impl->RefreshChromeMetrics();
+        if (lParam != 0) {
+            const auto* suggested = reinterpret_cast<const RECT*>(lParam);
+            SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
+                         suggested->right - suggested->left, suggested->bottom - suggested->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        (void)impl->ApplyDwmCustomFrame();
+        break;
+    default:
+        break;
+    }
+
+    return CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+}
+
+auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
+    auto hwndResult = win32::ResolveWindowHwnd(window_);
+    if (hwndResult.IsErr()) {
+        return Result<void>::Err(hwndResult.GetError(), std::string(hwndResult.GetMessage()));
+    }
+    hwnd_ = hwndResult.Unwrap();
+    chromeCapabilities_.nativeHandleAvailable = true;
+
+    if (!win32::RequiredOverlappedStylePresent(hwnd_)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CustomEditorChrome requires standard overlapped window style bits");
+    }
+
+    if (!customChromeSubclassed_) {
+        SetLastError(ERROR_SUCCESS);
+        auto previousProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
+            hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Window::Impl::ChromeWndProc)));
+        if (previousProc == nullptr && GetLastError() != ERROR_SUCCESS) {
+            return Result<void>::Err(ErrorCode::Unknown,
+                                     win32::Win32ErrorMessage("SetWindowLongPtrW"));
+        }
+        originalWndProc_ = previousProc;
+        if (!SetPropW(hwnd_, win32::kDuctWindowImplProp, this)) {
+            SetWindowLongPtrW(hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(originalWndProc_));
+            originalWndProc_ = nullptr;
+            return Result<void>::Err(ErrorCode::Unknown, win32::Win32ErrorMessage("SetPropW"));
+        }
+        customChromeSubclassed_ = true;
+    }
+
+    auto frame = ApplyDwmCustomFrame();
+    if (frame.IsErr()) {
+        const ErrorCode error = frame.GetError();
+        const std::string message{frame.GetMessage()};
+        DisableWin32CustomChrome();
+        return Result<void>::Err(error, message);
+    }
+
+    chromeMode_ = WindowChromeMode::CustomEditorChrome;
+    chromeCapabilities_.nativeDecorated = true;
+    chromeCapabilities_.customEditorChrome = true;
+    chromeCapabilities_.stylePreserved = true;
+    chromeCapabilities_.snapLayoutHitTest = true;
+    chromeCapabilities_.systemMenu = true;
+    chromeCapabilities_.diagnostic = "Win32/DWM custom editor chrome active";
+
+    SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    return Result<void>::Ok();
+}
+
+void Window::Impl::DisableWin32CustomChrome() noexcept {
+    if (hwnd_ != nullptr && customChromeSubclassed_) {
+        RemovePropW(hwnd_, win32::kDuctWindowImplProp);
+        if (originalWndProc_ != nullptr) {
+            SetWindowLongPtrW(hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(originalWndProc_));
+        }
+        MARGINS margins{0, 0, 0, 0};
+        (void)DwmExtendFrameIntoClientArea(hwnd_, &margins);
+        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    customChromeSubclassed_ = false;
+    originalWndProc_ = nullptr;
+    hwnd_ = nullptr;
+}
+
+} // namespace duct::platform
+
+#endif

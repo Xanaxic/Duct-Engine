@@ -473,14 +473,20 @@ headers unless a module document explicitly says otherwise.
 
 ```cmake
 add_library(duct_platform STATIC
-    platform.cpp platform.h
+    platform.h
+    sdl3/platform_sdl3.cpp
+    sdl3/window_sdl3.cpp
+    sdl3/cursor_sdl3.cpp
     timer.cpp timer.h
     event.cpp event.h
     input.cpp input.h
     native_dialog.cpp native_dialog.h
     window.h window_chrome.h vulkan_surface.h
     win32/window_chrome_win32.cpp win32/window_chrome_win32.h
+    win32/window_chrome_sdl3_win32.cpp
     sdl3/sdl3_platform.h sdl3/sdl3_event_converter.h sdl3/sdl3_event_converter.cpp
+    sdl3/window_sdl3_internal.h
+    sdl3/vulkan_surface_sdl3.cpp
 )
 
 find_package(SDL3 CONFIG REQUIRED)

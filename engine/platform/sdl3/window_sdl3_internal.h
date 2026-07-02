@@ -1,0 +1,74 @@
+#pragma once
+
+#include "engine/platform/window.h"
+
+#include <SDL3/SDL.h>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#ifdef CreateWindow
+#undef CreateWindow
+#endif
+#ifdef GetMessage
+#undef GetMessage
+#endif
+#ifdef IsMaximized
+#undef IsMaximized
+#endif
+#ifdef IsMinimized
+#undef IsMinimized
+#endif
+#endif
+
+#include <array>
+#include <optional>
+
+namespace duct::platform::sdl3 {
+
+inline constexpr std::size_t kCursorShapeCount =
+    static_cast<std::size_t>(CursorShape::NotAllowed) + 1;
+static_assert(kCursorShapeCount == 12, "Update platform cursor tables when CursorShape changes");
+
+} // namespace duct::platform::sdl3
+
+namespace duct::platform {
+
+struct Window::Impl {
+    SDL_Window* window_ = nullptr;
+    std::array<SDL_Cursor*, sdl3::kCursorShapeCount> cursors_{};
+    std::optional<CursorShape> currentCursorShape_;
+    std::optional<bool> cursorVisible_;
+    WindowChromeMode chromeMode_ = WindowChromeMode::NativeDecorated;
+    std::optional<WindowHitTestProvider> hitTestProvider_;
+    WindowChromeCapabilities chromeCapabilities_{};
+
+#if defined(_WIN32)
+    HWND hwnd_ = nullptr;
+    WNDPROC originalWndProc_ = nullptr;
+    bool customChromeSubclassed_ = false;
+#endif
+
+    explicit Impl(SDL_Window* w);
+    ~Impl();
+
+    Impl(const Impl&) = delete;
+    auto operator=(const Impl&) -> Impl& = delete;
+
+#if defined(_WIN32)
+    [[nodiscard]] auto EnableWin32CustomChrome() -> Result<void>;
+    void DisableWin32CustomChrome() noexcept;
+    void RefreshChromeMetrics() noexcept;
+    [[nodiscard]] auto ApplyDwmCustomFrame() -> Result<void>;
+    [[nodiscard]] auto FallbackHitTest(int xLogical, int yLogical) const noexcept -> LRESULT;
+    [[nodiscard]] auto HitTestFromProvider(int xLogical, int yLogical) const noexcept -> LRESULT;
+    static LRESULT CALLBACK ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+#endif
+};
+
+} // namespace duct::platform
