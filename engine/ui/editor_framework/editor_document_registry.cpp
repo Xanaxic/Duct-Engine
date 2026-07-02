@@ -18,12 +18,14 @@ namespace {
 /// Must respect the exactly-one-persistent invariant:
 ///   persistent-A: (type, asset)
 ///   persistent-B: (type, projectRelativeSourcePath)
-///   transient-C:  (type, transientHandle)
+///   persistent-C: (type, externalSourcePath)
+///   transient-D:  (type, transientHandle)
 struct DocumentIdKey {
     EditorDocumentType type{};
-    core::AssetId asset = core::AssetId::Null();  // used for form A
-    std::string path;                              // used for form B
-    std::uint64_t transientHandle = 0;             // used for form C
+    core::AssetId asset = core::AssetId::Null(); // used for form A
+    std::string path;                            // used for form B
+    std::string externalPath;                    // used for form C
+    std::uint64_t transientHandle = 0;           // used for form D
 
     bool operator==(const DocumentIdKey& rhs) const noexcept {
         if (type != rhs.type) {
@@ -37,7 +39,11 @@ struct DocumentIdKey {
             // Form B
             return path == rhs.path;
         }
-        // Form C
+        if (!externalPath.empty() || !rhs.externalPath.empty()) {
+            // Form C
+            return externalPath == rhs.externalPath;
+        }
+        // Form D
         return transientHandle == rhs.transientHandle;
     }
 };
@@ -50,6 +56,8 @@ struct DocumentIdKeyHash {
             h ^= ah(k.asset) + 0x9e3779b9ULL + (h << 6U) + (h >> 2U);
         } else if (!k.path.empty()) {
             h ^= std::hash<std::string>{}(k.path) + 0x9e3779b9ULL + (h << 6U) + (h >> 2U);
+        } else if (!k.externalPath.empty()) {
+            h ^= std::hash<std::string>{}(k.externalPath) + 0x9e3779b9ULL + (h << 6U) + (h >> 2U);
         } else {
             h ^= std::hash<std::uint64_t>{}(k.transientHandle) + 0x9e3779b9ULL + (h << 6U) +
                  (h >> 2U);
@@ -62,11 +70,13 @@ struct DocumentIdKeyHash {
     DocumentIdKey key;
     key.type = id.type;
     if (!id.asset.IsNull()) {
-        key.asset = id.asset;  // form A
+        key.asset = id.asset; // form A
     } else if (!id.projectRelativeSourcePath.empty()) {
-        key.path = id.projectRelativeSourcePath;  // form B
+        key.path = id.projectRelativeSourcePath; // form B
+    } else if (!id.externalSourcePath.empty()) {
+        key.externalPath = id.externalSourcePath; // form C
     } else {
-        key.transientHandle = id.transientHandle;  // form C
+        key.transientHandle = id.transientHandle; // form D
     }
     return key;
 }
@@ -94,16 +104,15 @@ auto EditorDocumentRegistry::operator=(EditorDocumentRegistry&&) noexcept
 auto EditorDocumentRegistry::Register(std::unique_ptr<IEditorDocument> doc)
     -> Result<EditorDocumentInstanceId> {
     if (!doc) {
-        return Result<EditorDocumentInstanceId>::Err(ErrorCode::InvalidData,
-                                                     "EditorDocumentRegistry::Register: null document");
+        return Result<EditorDocumentInstanceId>::Err(
+            ErrorCode::InvalidData, "EditorDocumentRegistry::Register: null document");
     }
 
     const auto& id = doc->Id();
     if (auto valid = id.Validate(); valid.IsErr()) {
         return Result<EditorDocumentInstanceId>::Err(
-            valid.GetError(),
-            "EditorDocumentRegistry::Register: invalid document id: " +
-                std::string(valid.GetMessage()));
+            valid.GetError(), "EditorDocumentRegistry::Register: invalid document id: " +
+                                  std::string(valid.GetMessage()));
     }
 
     auto key = MakeKey(id);
@@ -127,8 +136,8 @@ auto EditorDocumentRegistry::Find(const EditorDocumentId& id) const
     auto key = MakeKey(id);
     auto it = impl_->indexByKey.find(key);
     if (it == impl_->indexByKey.end()) {
-        return Result<EditorDocumentInstanceId>::Err(ErrorCode::InvalidData,
-                                                     "EditorDocumentRegistry::Find: document not found");
+        return Result<EditorDocumentInstanceId>::Err(
+            ErrorCode::InvalidData, "EditorDocumentRegistry::Find: document not found");
     }
     return Result<EditorDocumentInstanceId>::Ok(impl_->entries[it->second].handle);
 }

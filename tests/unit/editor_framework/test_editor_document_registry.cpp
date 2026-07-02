@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string_view>
 
@@ -88,6 +89,27 @@ TEST(EditorDocumentId, TransientFormIsValid) {
     EXPECT_TRUE(id.Validate().IsOk());
 }
 
+TEST(EditorDocumentId, ExternalPathFormIsValid) {
+    const auto path =
+        std::filesystem::absolute("External/Main.ductscene").lexically_normal().string();
+    auto id = EditorDocumentId::FromExternalPath(EditorDocumentType::Scene, path);
+    EXPECT_TRUE(id.IsPersistent());
+    EXPECT_FALSE(id.IsTransient());
+    EXPECT_TRUE(id.IsValid());
+    EXPECT_EQ(id.externalSourcePath, path);
+    EXPECT_TRUE(id.Validate().IsOk());
+}
+
+TEST(EditorDocumentId, ExternalPathRequiresAbsolutePath) {
+    auto id =
+        EditorDocumentId::FromExternalPath(EditorDocumentType::Scene, "External/Main.ductscene");
+
+    auto result = id.Validate();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+}
+
 TEST(EditorDocumentId, EmptyIdentityIsInvalid) {
     EditorDocumentId id;
     EXPECT_FALSE(id.IsPersistent());
@@ -114,6 +136,7 @@ TEST(EditorDocumentId, AmbiguousIdentityIsRejected) {
     ambiguous.type = EditorDocumentType::Scene;
     ambiguous.asset = duct::core::GenerateAssetIdV4();
     ambiguous.projectRelativeSourcePath = "Scenes/Main.ductscene";
+    ambiguous.externalSourcePath = std::filesystem::absolute("External/Main.ductscene").string();
 
     auto result = ambiguous.Validate();
     EXPECT_TRUE(result.IsErr());
@@ -181,6 +204,19 @@ TEST(EditorDocumentRegistry, RegisterAndFindByIdSucceeds) {
     auto result = reg.Register(std::make_unique<MockDocument>(id));
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_TRUE(result.Unwrap().IsValid());
+
+    auto found = reg.Find(id);
+    ASSERT_TRUE(found.IsOk()) << found.GetMessage();
+    EXPECT_EQ(found.Unwrap(), result.Unwrap());
+}
+
+TEST(EditorDocumentRegistry, RegisterAndFindByExternalPathSucceeds) {
+    EditorDocumentRegistry reg;
+    const auto path =
+        std::filesystem::absolute("External/Main.ductscene").lexically_normal().string();
+    auto id = EditorDocumentId::FromExternalPath(EditorDocumentType::Scene, path);
+    auto result = reg.Register(std::make_unique<MockDocument>(id));
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 
     auto found = reg.Find(id);
     ASSERT_TRUE(found.IsOk()) << found.GetMessage();

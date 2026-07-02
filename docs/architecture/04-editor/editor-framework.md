@@ -91,8 +91,9 @@ panel/menu/command registry，以及后续编辑器事件总线。
 - `EditorDocumentRegistry`：DocumentId → IEditorDocument 映射，当前 `EditorWorkbench` 使用 one-active-document 策略。
 - `EditorProjectSession`：持有当前 `config::Project`（不拆字段），暴露 projectName /
   contentRoot / projectPath 访问器；Editor-side session，不直接操控 Application/VFS mount。
-- `EditorDocument` / `EditorDocumentId`：DocumentId 派生自 AssetId/源路径（非随机 Guid）；
-  IEditorDocument 接口提供 dirty/save 语义。
+- `EditorDocument` / `EditorDocumentId`：DocumentId 派生自 AssetId、项目相对源路径、外部绝对源路径
+  或 transient handle（非随机 Guid；exactly-one identity invariant）；IEditorDocument 接口提供
+  dirty/save 语义。
 - `EditorTransaction`：document-scoped transaction 抽象；工具拖拽通过 active document 调用
   `Begin`/`Preview`/`Commit`，切换工具或关闭 `EditorWorkbench` 时显式 `Cancel`。
 - 仍不依赖 `duct_application`；Application/RenderPath 接线只属于 `editor-app`。

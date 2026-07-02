@@ -49,7 +49,7 @@ scripting、audio、runtime save system、terrain、PCG、blueprint 等仍没有
 
 ```text
 L12 应用/基础设施
-     🟢 application(2370, RF-02 瘦身+close seam)  🟡 editor-app(入口+EditorRenderPath+EditorWorkbench, app 侧 4524)
+     🟢 application(2370, RF-02 瘦身+close seam)  🟡 editor-app(入口+EditorRenderPath+EditorWorkbench, app 侧 4901)
      🔵 networking(445)       🟡 replication(1452)
      🟢 tools: asset_importer / asset_database / asset_manifest_io
      🔵 editor-project(840)   🔴 localization    🔴 debugging
@@ -59,7 +59,7 @@ L11 编辑器
      🔴 sequencer
 
 L10 编辑器框架
-     🔵 editor-framework(4358, E6 显著扩展)
+     🔵 editor-framework(4414, E6 显著扩展)
      🔵 editor-documents(737, E6 新增)
      🔴 blueprint             🔴 material-editor
 
@@ -146,7 +146,7 @@ L0 平台
 | **render-residency** | 🟢 RF-10 新增 | 1778 | `unit/rendering` | `duct_render_residency::RenderResidencyManager` 是唯一 GPU mesh/texture/material/environment typed render residency owner；texture residency key 包含 resource handle + slot/color-space policy；records 统计 resident byte metrics、failed upload accounting、device-lost invalidation 和显式 shutdown destroy order；`render_residency_manager.cpp` 68KB + `render_residency_manager.h` 17KB + `render_residency_state`；SceneRenderer 只借用该 owner 并消费 render-assets policy，不再自己持有 GPU cache | streaming eviction/residency policy、virtual texture streaming、BLAS/TLAS residency records、compaction/readback metadata 仍是后续；当前 residency 只覆盖 mesh/texture/material/environment 四类 |
 | **editor-ui** | 🔵 | 426 | `unit/editor_ui` | PropertyRenderer 支持只读 + callback 可写重载，标量/vector/enum 展示/编辑 | 不直接写 ECS/Scene，不保存，不含 ECS/Scene 依赖 |
 | **imgui-theme** | 🟢 | 571 | `unit/imgui_theme` | EditorThemeSourceTokens / EditorThemeRuntimeTokens 双层；EditorColorRole/SpacingRole/FontRole/IconRole 枚举；MakeThemeSource / ResolveThemeTokens / ApplyThemeToImGuiStyle 三段式 API；EditorThemeRuntimeStore（Apply/Current/Reset）；IEditorFontResolver 接口；DuctIndustrialGraphite 通过 Inter / JetBrains Mono font specs 解析真实字体；public theme access 只走 `TryColor` / `TrySpacing`，空 store / 越界 role accessor 返回 `Err` | IconRole 是 raster atlas 语义角色，不是字形编号槽；backend-only tests 仍可使用内置 ImGui default resolver |
-| **editor-framework** | 🔵 | 4358 | `unit/editor_framework` | EditorShell（E7.5 产品 chrome owner：caption/menu、toolbar、status 容器走认证 `DuctShellBar`，caption title 走 `DuctPanelHeader`，工具栏走认证 `DuctToolbar`，状态走认证 `DuctStatusPill`，稳定 dockspace/default layout）、ViewportPanel（缺 texture 显式 Err，不绘制 placeholder）、EditorReflectionContext、EditContext/EditorSelection（多选）、EditorCommandStack/IEditorCommand + explicit merge key；EditorPanelRegistry/MenuRegistry/CommandRegistry（稳定名 + interned handle）；EditorLayoutManager（dock 状态唯一所有者，真实 ImGui context 上 load，default dock build 使用 shell dockspace id + size）；EditorServices borrowed-services bag（含 ui draw context + active tool name）；WriteReflectedProperty；EditorInputChord/ActionRegistry/BindingRegistry/InputSystem（frame resolve + context 优先级）；EditorSettings（editor_settings.toml）；EditorViewportCameraTuning（飞行速度持久化）；ViewportNavigationTool（RMB 相机 + WASD + 调速）；EditorDebugDrawList（CPU grid overlay）；EditorDocumentRegistry/EditorProjectSession/EditorDocument/EditorDocumentId；EditorTransaction（document-scoped） | 无资产浏览器/编辑器 world；keymap 编辑 UI/IO 未实现；panel header/viewport overlay product state 未由 framework 发明 |
+| **editor-framework** | 🔵 | 4414 | `unit/editor_framework` | EditorShell（E7.5 产品 chrome owner：caption/menu、toolbar、status 容器走认证 `DuctShellBar`，caption title 走 `DuctPanelHeader`，工具栏走认证 `DuctToolbar`，状态走认证 `DuctStatusPill`，稳定 dockspace/default layout）、ViewportPanel（缺 texture 显式 Err，不绘制 placeholder）、EditorReflectionContext、EditContext/EditorSelection（多选）、EditorCommandStack/IEditorCommand + explicit merge key；EditorPanelRegistry/MenuRegistry/CommandRegistry（稳定名 + interned handle）；EditorLayoutManager（dock 状态唯一所有者，真实 ImGui context 上 load，default dock build 使用 shell dockspace id + size）；EditorServices borrowed-services bag（含 ui draw context + active tool name）；WriteReflectedProperty；EditorInputChord/ActionRegistry/BindingRegistry/InputSystem（frame resolve + context 优先级）；EditorSettings（editor_settings.toml）；EditorViewportCameraTuning（飞行速度持久化）；ViewportNavigationTool（RMB 相机 + WASD + 调速）；EditorDebugDrawList（CPU grid overlay）；EditorDocumentRegistry/EditorProjectSession/EditorDocument/EditorDocumentId（AssetId / project-relative source / external absolute source / transient exactly-one identity）；EditorTransaction（document-scoped） | 无资产浏览器/编辑器 world；keymap 编辑 UI/IO 未实现；panel header/viewport overlay product state 未由 framework 发明 |
 | **editor-documents** | 🔵 | 737 | `unit/editor_documents` | SceneCommandContext（IEditorCommandContext Scene 实现）；SetTrivialReflectedPropertyCommand；SetTransformCommand（带父矩阵 world↔local TRS + undo/redo）；SceneDocument v0（DocumentId 派生自项目相对路径，dirty/save/IsDirty） | v0 只覆盖 Scene 文档；Material/Blueprint/Graph 文档 post-E6 |
 | **editor-panels** | 🔵 | 455 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | Console/Asset Browser/Play Mode 等产品面等待 UI Lab 认证后再接回 |
 | **editor-tools** | 🔵 | 480 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
@@ -169,7 +169,8 @@ L0 平台
   进入 workspace，也不会静默覆盖损坏 index。workspace/launcher 在 ImGui font atlas 初始化后检测到
   DPI scale 变化仍返回显式 Err，后续需补 backend/font atlas 重建或 restart-required 产品状态。空 workspace 只允许显式
   `--dev-empty-workspace` 开发路径，Release build 会回到 Project Launcher 并显示阻塞错误；
-  project workspace 启动加载/创建项目默认场景；
+  project workspace 启动加载/创建项目默认场景；dev-empty workspace 注册 0 实体 `Unsaved` dirty scene document，
+  Save 到达 document/source 边界后显式要求 SaveAs，不静默写默认路径；
   File -> Save 项目默认场景 atomic replace 写出；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`；
   dirty document close 通过 `EditorWorkbench::OnCloseRequested()` defer 到 pending close state，Cancel/Discard/SaveAndClose 显式处理，保存失败不退出；
   EditorShell + panel/menu/command registry 接线，E7.5 产品 caption/menu/toolbar/status chrome 走认证 widgets；
@@ -238,7 +239,7 @@ L0 平台
 | **grid render pass** | 🔵 PARTIAL | CPU scaffold（`EditorDebugDrawList::AddGridXZ`）+ 主题颜色 + editor-app 侧 `editor_grid_overlay` 已落地，GPU smoke test 通过（Disabled path）；**真实 LineList pipeline + grid shader + frame-graph pass 未实现**，GPU 版本暂 Disabled | 需要 GPU LineList pipeline + grid vertex buffer + frame-graph pass 接入，经 GPU 验证 |
 | **keymap.json IO / 可编辑快捷键** | 🔴 DEFERRED | §12.7 明确推迟（E6 范围外）。`EditorInputChord` 文本 round-trip 已落地；绑定编辑 UI、冲突报告、keymap.json 文件 IO 均未实现 | E7+ 中 keymap editor 批次 |
 | **raster icon atlas runtime 接线** | 🟢 CLOSED E7.4 + generated mapping/source pipeline | `duct_imgui_backend` decode/upload/register 一张 atlas，`duct_ui_runtime` 以 packed texture id + generated manifest 初始化，editor/lab 产品路径都必须传 atlas descriptor + manifest；`EditorIconRole`、role metadata、role→atlas rect 由 `tools/ui_icon_atlas/build_editor_icon_atlas.py` 从 `resources/source/ui/icons/editor_icons.manifest.json` 和独立 source PNG 生成；generator 校验 role/class/source/size/alpha/sourceRect policy，并输出 source hash + atlas hash provenance | 后续若要替换图标集，更新 source icon manifest 并重新生成 repo atlas + generated headers + provenance，不回退到字形编号路径、整图 `sourceRect` product entry 或 enum ordinal grid ABI |
-| **多场景 tab / Open/SaveAs** | 🔴 DEFERRED | 当前只有 defaultScene v0 单文档模式；`EditorDocumentRegistry` already-one invariant 为多文档预留了扩展点 | file picker、多 tab、非 defaultScene 场景管理是后续批次 |
+| **多场景 tab / Open/SaveAs** | 🔴 DEFERRED | 当前只有单活动 scene document；`EditorSceneDocumentSource` 已区分 Unsaved / ProjectSceneFile / ExternalSceneFile，`EditorDocumentId` 已支持 external absolute source identity，但 native file picker、Open Scene、SaveAs command 和多 tab 未接 | file picker、多 tab、非 defaultScene 场景管理是后续批次 |
 
 ---
 
@@ -250,7 +251,7 @@ L0 平台
 |------|----------|---------------------|
 | **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、`SimulationDomain` 均已落地；game loop fixed-step 循环通过 `SimulationDomain::Step(fixedDt,tick)` 驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 时通过 `SimulationDomain::RegisterSystem` 接入，不再往 Application runtime state 硬塞 scheduler 特例 |
 | **ECS Scheduler 并行化** | 顺序 scheduler 已落地，access metadata 和 buckets 已有；不调用 JobSystem | 系统数量/成本上来，或 worker-backed ECS execution 成为需求时 |
-| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetTrivialReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 trivial property 子集；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回先 preflight dirty 条件再写值并标 dirty；Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，命令合并必须带显式 `EditorCommandMergeKey`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 0 实体 initial-save document 并把保存目标设为项目 default scene；Save 使用 `Project.defaultScene` 相对 content root atomic replace 写出（非断电级 durability）；dirty document close 进入 `EditorPendingCloseState`，SaveAndClose 失败保留 pending close 并阻止 quit；dev-empty workspace（`--dev-empty-workspace`）是 0 实体空场景且 Save 不可用/显式失败，Release build 禁止进入该模式并回到 Project Launcher；正常无参数启动进入 Project Launcher | 推进 Gizmo、多场景、file picker/Open/SaveAs/非 trivial editor value model 前需扩展为更完整的命令/场景资产管理模型 |
+| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetTrivialReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 trivial property 子集；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回先 preflight dirty 条件再写值并标 dirty；Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，命令合并必须带显式 `EditorCommandMergeKey`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 0 实体 initial-save `ProjectSceneFile` document 并把保存目标设为项目 default scene；Save 使用 `Project.defaultScene` 相对 content root atomic replace 写出（非断电级 durability）；dirty document close 进入 `EditorPendingCloseState`，SaveAndClose 失败保留 pending close 并阻止 quit；dev-empty workspace（`--dev-empty-workspace`）是 0 实体 `Unsaved` dirty scene document，Save 不静默写默认路径而是显式 SaveAsRequired；Release build 禁止进入该模式并回到 Project Launcher；正常无参数启动进入 Project Launcher | native SaveAs/file picker、Open Scene、多场景和非 trivial editor value model 仍需后续扩展 |
 | **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` / `--engine-resource-root`、Project Launcher create/open/recent index 和 editor defaultScene open/save | 需要 native file dialog、完整 project manager、运行时切换项目、per-project registry 隔离时 |
 | **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
 | **Environment lighting / SP-B+C** | ✅ 已实现可见 v0：RHI/Resource/Vulkan foundation 支持 HDR texture formats、TextureCube、mip/layer copy 和显式格式 texture upload；Resource/Scene 已有 `.ductenv` 与 `EnvironmentComponent`；Scene Renderer 已有 `RenderEnvironmentSystem` 和 environment bind group set=2，typed environment residency record 由 `duct_render_residency::RenderResidencyManager` 拥有 cubemap/irradiance/prefilter/BRDF LUT GPU 资源；内置 BRDF LUT、Poly Haven demo environment、CPU IBL baker provenance、skybox pass 和 scene shader IBL 分支已接入；texture readback 公共合同与 golden 基础已落地（RHI `ReadBuffer`/`CopyTextureToBuffer` + deterministic 逐字节 readback + clear-to-color golden smoke）；`test_gpu_real_model_e2e` 已把 spec §10 环境 golden 接入真实 DamagedHelmet，覆盖 skybox readback、IBL 开关、roughness/prefilter LOD sweep 和最终 presentation smoke；`duct_test_d3d12_real_model_e2e` 覆盖 D3D12 真实模型产品路径 | 继续推进时先补 project-level environment import/cook UI；depth/compressed readback、更完整的 image-diff golden 仍是独立后续批次 |
@@ -276,9 +277,9 @@ L0 平台
 >   末尾的 LF 产生一个空 segment，LOC 偏高约 639 行，同样不标准。
 > - 跨 shell 验证（Linux/Bash 可直接复现）：`wc -l $(find engine -name '*.h' -o -name '*.cpp')`。
 
-- `engine/` 自写代码：**88,450 LOC**，**639** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**173,673 LOC**，**1,028** 个 `.h/.cpp` 文件。
-  - 口径拆分：`engine/` 88,450 + `editor-app/` 4,524 + `runtime-app/` 60 + `tests/` 70,177 + `labs/` 2,900 + `tools/` 4,315 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
+- `engine/` 自写代码：**88,506 LOC**，**639** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**174,336 LOC**，**1,033** 个 `.h/.cpp` 文件。
+  - 口径拆分：`engine/` 88,506 + `editor-app/` 4,901 + `runtime-app/` 60 + `tests/` 70,407 + `labs/` 2,900 + `tools/` 4,315 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
 - `engine/` 静态库 target：**39** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`，E7 新增 `duct_ui_runtime`、`duct_dgui`，RF-05~RF-11 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **2** 个 opt-in lab（`ui_lab`、`rendering_lab`，需 `DUCT_BUILD_LABS=ON`）。
@@ -353,8 +354,8 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 | Main menu 通过 command registry 执行命令 | 🟢 GREEN | `EditorCommandRegistry`；`EditorMenuRegistry` |
 | Dock layout deterministic default + reset + dock 状态唯一所有者 | 🟢 GREEN | `EditorLayoutManager`（`io.IniFilename=nullptr`；real workbench path 首帧前 load；DockBuilder root size 由 shell 传入） |
 | ProjectSession 持有 config::Project | 🟢 GREEN | `EditorProjectSession::project`（`optional<config::Project>`，不拆字段） |
-| SceneDocument + DocumentId 派生自源路径 + exactly-one invariant | 🟢 GREEN | `SceneDocument`；`EditorDocumentId` 项目相对路径派生；`EditorDocumentRegistry` |
-| Save/dirty/undo/redo 通过 document boundary 工作 | 🟢 GREEN | `SceneDocument::Save()`/`IsDirty()`；`EditorCommandStack` 与 document 绑定 |
+| Scene document + DocumentId 派生自源路径 + exactly-one invariant | 🟢 GREEN | product path: `EditorSceneDocument` + `EditorSceneDocumentSource`；framework identity: `EditorDocumentId` AssetId / project-relative / external absolute / transient；`EditorDocumentRegistry` |
+| Save/dirty/undo/redo 通过 document boundary 工作 | 🟢 GREEN | `EditorSceneDocument::Save()`/`IsDirty()`；`EditorCommandStack` 与 document 绑定 |
 | Input actions + context 优先级 + frame API | 🟢 GREEN | `EditorInputSystem::ResolveFrame`；contexts Global/Workspace/.../TextEditing；`unit/editor_framework` 测试 |
 | InputChord 文本 round-trip | 🟢 GREEN | `EditorInputChord` format/parse；`unit/editor_framework` round-trip 测试 |
 | keymap.json IO / 可编辑快捷键 | 🔴 GAP（DEFERRED）| §12.7 明确推迟；E6 范围外 |

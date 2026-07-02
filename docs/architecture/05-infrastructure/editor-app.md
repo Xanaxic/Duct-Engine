@@ -61,13 +61,17 @@ atlases 进入 `UiEffectTextureCatalog`，并使用 editor DGUI texture budget �
 不做 silent fallback。`ui_runtime::BuiltInImGuiFontResolver` 只服务 backend-only / 轻量测试路径，
 不是 editor 产品路径的 font resolver。
 
-Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
+Scene binding 当前是单活动 scene document v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
 `EditorBootstrap`，先经 `LoadProject` 校验，成功后才传给 `ApplicationDesc::projectPath`，
 Application 挂载项目 `content_root` 到 `/project`。启动时读取
 `EngineContext::project->defaultScene`；文件存在则加载到空 `SceneWorld`，文件缺失则保持 0 实体
-空场景并要求首次 Save。File -> Save 仍经同一 defaultScene 写入项目内容根；写盘先落同目录 temp
-文件，flush/close 成功后原子替换目标，避免普通保存失败截断旧 scene 文件。该 v0 不是断电/进程崩溃级
-durability 合同；那需要后续补平台级 file/directory sync 策略。保存成功后命令栈
+空场景并注册 `ProjectSceneFile` document source，要求首次 Save。无项目开发路径注册 0 实体
+`Unsaved` dirty scene document，document identity 为 transient handle，不把 `Untitled.ductscene`
+冒充为项目相对路径。File -> Save 对 `ProjectSceneFile` 仍经同一 defaultScene 写入项目内容根；对
+`Unsaved` 返回显式 SaveAs-required 状态（当前 command 边界在 native SaveAs dialog 接入前报告
+显式错误，不静默写默认路径）。写盘先落同目录 temp 文件，flush/close 成功后原子替换目标，避免普通
+保存失败截断旧 scene 文件。该 v0 不是断电/进程崩溃级 durability 合同；那需要后续补平台级
+file/directory sync 策略。保存成功后命令栈
 `MarkSavePoint()`，后续 dirty 状态由 `EditorCommandStack::IsDirty()` 与首次保存要求共同决定。Ctrl+Z/Ctrl+Y
 经 app 侧 shortcut policy 接入；Escape KeyDown 由 editor shortcut policy 消费，即使当前没有可取消
 interaction，也不会泄漏到 application 级退出快捷键。`EditorRenderPath` 在 workbench frame 前开启
@@ -98,7 +102,8 @@ launcher app，由 `RunEditorBootstrap` 重新进入既有 workspace launch path
 repair/reset 流程（repair/reset UI 尚未实现）。
 空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入；Release build 下该 flag 不进入
 workspace，而是回到 Project Launcher 并显示阻塞错误。
-dev-empty workspace 是 0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。
+dev-empty workspace 是 0 个 scene 实体、`Unsaved` dirty scene document；Save 不会写默认路径，
+而是显式要求 SaveAs。native SaveAs/file dialog 接入前，command 边界仍把该状态报告为显式错误。
 编辑器相机不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。
 Workspace `EditorRenderPath` 从配置的 shader package root 加载 `ShaderLibrary` 后再创建
 `RenderRuntimeInstance`；它创建 runtime pipeline registry，注册内置 Forward provider，选择

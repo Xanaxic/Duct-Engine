@@ -64,14 +64,15 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     打开 Launcher 并显示错误；recent rows 以稳定 `ProjectId` 为身份，Create/Open 成功后尝试更新
     recent index 并进入现有 workspace path。若 recent index 损坏或写入失败，Launcher 显示诊断但
     不覆盖损坏 index，也不阻断已验证/已创建项目进入 workspace。
-  - `EditorCommandStack`、SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
+  - `EditorCommandStack`、EditorSceneDocument/SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
     已接入 document-scoped transaction。
 - ✅ Project manifest seam
   - `.ductproj` v1、`ProjectId`、项目内 `engine.toml`、`/project` VFS mount。
   - `duct_runtime --project <path>` / `duct_editor --project <path>` 统一从项目 manifest 启动；
     `duct_editor` 无参数启动 Project Launcher。
     两个入口都支持 `--engine-resource-root <path>` 显式指定内置 `/engine` 资源目录。
-  - Editor File → Save 在 project mode 下写 `Project.defaultScene` 相对 content root；无 project 时显式失败。
+  - Editor File → Save 在 project mode 下写 `Project.defaultScene` 相对 content root；dev-empty/no-project
+    workspace 是 `Unsaved` dirty scene document，Save 显式要求 SaveAs，不会写默认路径。
 - ✅ Networking N0+N1 + N2 pilot
   - `duct_networking` 只依赖 `duct_core`。
   - wire-scoped runtime identity、little-endian `PacketWriter` / `PacketReader`、single-endpoint loopback transport。
@@ -93,7 +94,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 
 - ⚪ 物理（Jolt Physics 集成）、音频、Lua 脚本、runtime UI、save system。
 - ⚪ Content Browser、Console、Profiler、Graph、Sequencer、Play Mode。
-- ⚪ Open/SaveAs/file picker、多场景 tab、mouse picking / box selection、keymap IO。
+- ⚪ Open/SaveAs/native file picker、多场景 tab、mouse picking / box selection、keymap IO。
 - 🟡 Project Launcher 后续缺口：recent project rows、文本路径 Open、文本目录 Create、recent index
   atomic IO 和损坏 index 保护已接入；native file/folder dialog、显式 index repair/reset UI、完整
   project manager、运行时切换项目、per-project registry 隔离仍未实现。
@@ -166,7 +167,8 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   project manager、运行时切换项目或 per-project registry 隔离。
 - Editor workspace / Project Launcher 目前在 ImGui font atlas 初始化后检测到 DPI scale 变化会显式返回
   错误；尚未实现运行时 font atlas / UI backend 重建或 restart-required 产品状态。
-- Editor Save 目前只覆盖 project mode 的默认场景路径；无 project 时硬错误，尚无 SaveAs/file picker。
+- Editor Save 目前只覆盖 project mode 的默认场景路径；no-project/dev-empty 已是 Unsaved dirty
+  scene document，source save state 会进入 SaveAsRequired；native SaveAs/file picker command 尚未接入。
 - DGUI 当前仍是 foundation；Project Launcher 已作为首个产品流程接入，Content Browser、Console、Settings
   尚未接入。Cinematic blur 目前只有 request/budget gate，没有真实 offscreen blur pass。
 - Replication 仍是 N2 pilot：full snapshot + loopback 验证，不包含 delta、spawn/despawn、真实 transport/session、prediction、authority/security policy。

@@ -3,7 +3,7 @@
 #include "editor_grid_overlay.h"
 #include "editor_project_paths.h"
 #include "editor_scene_binding.h"
-#include "editor_scene_file_io.h"
+#include "editor_scene_document.h"
 #include "editor_shortcuts.h"
 #include "editor_viewport_camera.h"
 
@@ -18,7 +18,6 @@
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
-#include "engine/ui/editor_documents/scene_document.h"
 #include "engine/ui/editor_framework/editor_action_registry.h"
 #include "engine/ui/editor_framework/editor_binding_registry.h"
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
@@ -180,6 +179,7 @@ struct EditorWorkbench::Impl {
     // Project session and document registry.
     EditorProjectSession projectSession{};
     editor_framework::EditorDocumentRegistry documentRegistry{};
+    std::uint64_t nextTransientDocumentHandle = 1;
 
     // Viewport fly-camera input and tuning persistence.
     // The action/binding registries and input system borrow each other by
@@ -727,7 +727,7 @@ struct EditorWorkbench::Impl {
 
     [[nodiscard]] auto CanSaveSceneNow() const noexcept -> bool {
         const auto* activeDoc = documentRegistry.GetActiveDocument();
-        return activeDoc != nullptr && activeDoc->IsDirty() && projectSession.HasProject();
+        return activeDoc != nullptr && activeDoc->IsDirty();
     }
 
     [[nodiscard]] auto ExecuteCommandByName(std::string_view stableName) -> Result<void> {
@@ -815,26 +815,39 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                       std::string(globalLayout.GetMessage()).c_str());
     }
 
-    // Create and register SceneDocument if we have a project and a scene path.
-    if (engine.project != nullptr && !next->binding.scenePath.empty()) {
-        // Compute the project-relative path for the document identity.
-        const std::string relPath = engine.project->defaultScene.generic_string();
-
-        auto docResult = editor_documents::SceneDocument::Create(
-            relPath, next->binding.scenePath, *engine.sceneWorld, *next->sceneSerializer,
-            next->editContext.commandStack, next->binding.requiresInitialSave);
-        if (docResult.IsErr()) {
-            return Result<void>::Err(docResult.GetError(), "EditorWorkbench scene document: " +
-                                                               std::string(docResult.GetMessage()));
+    EditorSceneDocumentSource sceneSource =
+        EditorSceneDocumentSource::Unsaved("Untitled.ductscene");
+    std::optional<std::filesystem::path> projectContentRoot;
+    bool requiresInitialSave = true;
+    if (engine.project != nullptr) {
+        if (next->binding.scenePath.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorWorkbench scene document: project scene path is empty");
         }
-
-        auto regResult = next->documentRegistry.Register(std::move(docResult).Unwrap());
-        if (regResult.IsErr()) {
-            return Result<void>::Err(regResult.GetError(), "EditorWorkbench register document: " +
-                                                               std::string(regResult.GetMessage()));
-        }
-        next->documentRegistry.SetActiveDocument(regResult.Unwrap());
+        sceneSource = EditorSceneDocumentSource::ProjectSceneFile(next->binding.scenePath,
+                                                                  engine.project->defaultScene);
+        projectContentRoot = engine.project->contentRoot;
+        requiresInitialSave = next->binding.requiresInitialSave;
     }
+
+    const std::uint64_t transientHandle = sceneSource.kind == EditorSceneDocumentSourceKind::Unsaved
+                                              ? next->nextTransientDocumentHandle++
+                                              : 0;
+    auto docResult = EditorSceneDocument::Create(
+        std::move(sceneSource), *engine.sceneWorld, *next->sceneSerializer,
+        next->editContext.commandStack, std::move(projectContentRoot), transientHandle,
+        requiresInitialSave);
+    if (docResult.IsErr()) {
+        return Result<void>::Err(docResult.GetError(), "EditorWorkbench scene document: " +
+                                                           std::string(docResult.GetMessage()));
+    }
+
+    auto regResult = next->documentRegistry.Register(std::move(docResult).Unwrap());
+    if (regResult.IsErr()) {
+        return Result<void>::Err(regResult.GetError(), "EditorWorkbench register document: " +
+                                                           std::string(regResult.GetMessage()));
+    }
+    next->documentRegistry.SetActiveDocument(regResult.Unwrap());
 
     // Build input action/binding registries, register built-ins, and pre-resolve
     // the action IDs consumed by navigation and tools.

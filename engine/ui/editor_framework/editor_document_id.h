@@ -6,7 +6,9 @@
 #include "engine/ui/editor_framework/editor_document_types.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace duct::editor_framework {
 
@@ -23,7 +25,11 @@ namespace duct::editor_framework {
 ///       asset null, projectRelativeSourcePath non-empty.
 ///       Used when the file is on disk but not yet in the asset database.
 ///
-///   (C) Transient:
+///   (C) Persistent, external path:
+///       asset null, projectRelativeSourcePath empty, externalSourcePath absolute.
+///       Used for disk-backed scene files outside the active project content root.
+///
+///   (D) Transient:
 ///       asset null, projectRelativeSourcePath empty, transientHandle != 0.
 ///       Used for an unsaved new document.
 ///
@@ -33,14 +39,16 @@ namespace duct::editor_framework {
 /// Equality rules (canonical restore key):
 ///   - Persistent (A): key = (type, asset)
 ///   - Persistent (B): key = (type, projectRelativeSourcePath)
-///   - Transient  (C): key = (type, transientHandle)
-///   operator== compares all three fields, which is valid because the
+///   - Persistent (C): key = (type, externalSourcePath)
+///   - Transient  (D): key = (type, transientHandle)
+///   operator== compares all four identity fields, which is valid because the
 ///   invariant guarantees at most one field is populated.
 struct EditorDocumentId {
     EditorDocumentType type = EditorDocumentType::Scene;
 
     core::AssetId asset = core::AssetId::Null();
     std::string projectRelativeSourcePath; // "Scenes/Main.ductscene" — no absolute, no ".."
+    std::string externalSourcePath;        // absolute canonical path outside the active project
     std::uint64_t transientHandle = 0;     // Non-zero only for transient documents
 
     // -------------------------------------------------------------------------
@@ -48,7 +56,7 @@ struct EditorDocumentId {
     // -------------------------------------------------------------------------
 
     [[nodiscard]] auto IsPersistent() const noexcept -> bool {
-        return !asset.IsNull() || !projectRelativeSourcePath.empty();
+        return !asset.IsNull() || !projectRelativeSourcePath.empty() || !externalSourcePath.empty();
     }
 
     [[nodiscard]] auto IsTransient() const noexcept -> bool {
@@ -75,7 +83,14 @@ struct EditorDocumentId {
         return EditorDocumentId{.type = docType, .projectRelativeSourcePath = std::move(path)};
     }
 
-    /// Create a transient document identity (form C).
+    /// Create a persistent document identity from an absolute external source path
+    /// (form C). The caller should pass a canonical absolute path string.
+    [[nodiscard]] static auto FromExternalPath(EditorDocumentType docType, std::string path)
+        -> EditorDocumentId {
+        return EditorDocumentId{.type = docType, .externalSourcePath = std::move(path)};
+    }
+
+    /// Create a transient document identity (form D).
     [[nodiscard]] static auto FromTransient(EditorDocumentType docType, std::uint64_t handle)
         -> EditorDocumentId {
         return EditorDocumentId{.type = docType, .transientHandle = handle};
@@ -91,12 +106,14 @@ struct EditorDocumentId {
     ///   - more than one identity field is populated
     ///   - projectRelativeSourcePath contains ".." segments
     ///   - projectRelativeSourcePath is an absolute or root-relative path
+    ///   - externalSourcePath is not absolute or contains ".." segments
     [[nodiscard]] auto Validate() const -> Result<void> {
         const bool hasAsset = !asset.IsNull();
         const bool hasPath = !projectRelativeSourcePath.empty();
+        const bool hasExternal = !externalSourcePath.empty();
         const bool hasTransient = transientHandle != 0;
-        const int populatedCount =
-            static_cast<int>(hasAsset) + static_cast<int>(hasPath) + static_cast<int>(hasTransient);
+        const int populatedCount = static_cast<int>(hasAsset) + static_cast<int>(hasPath) +
+                                   static_cast<int>(hasExternal) + static_cast<int>(hasTransient);
 
         if (populatedCount == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -108,6 +125,11 @@ struct EditorDocumentId {
         }
         if (hasPath) {
             if (auto err = ValidateRelativePath(projectRelativeSourcePath); err.IsErr()) {
+                return err;
+            }
+        }
+        if (hasExternal) {
+            if (auto err = ValidateExternalPath(externalSourcePath); err.IsErr()) {
                 return err;
             }
         }
@@ -150,6 +172,29 @@ struct EditorDocumentId {
                     "EditorDocumentId: projectRelativeSourcePath contains '..': " + path);
             }
             ++pos;
+        }
+        return Result<void>::Ok();
+    }
+
+    /// Check that a candidate external source path is absolute and canonical
+    /// enough for document identity: no empty string and no ".." path segments.
+    [[nodiscard]] static auto ValidateExternalPath(const std::string& path) -> Result<void> {
+        if (path.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorDocumentId: externalSourcePath is empty");
+        }
+        const std::filesystem::path fsPath{path};
+        if (!fsPath.is_absolute()) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "EditorDocumentId: externalSourcePath must be absolute: " +
+                                         path);
+        }
+        for (const auto& part : fsPath) {
+            if (part == "..") {
+                return Result<void>::Err(ErrorCode::InvalidPath,
+                                         "EditorDocumentId: externalSourcePath contains '..': " +
+                                             path);
+            }
         }
         return Result<void>::Ok();
     }

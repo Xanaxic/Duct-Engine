@@ -8,6 +8,9 @@
 #include "engine/platform/input.h"
 #include "engine/scene/scene_world.h"
 #include "engine/tools/editor_project/project_template.h"
+#include "engine/ui/editor_framework/editor_document.h"
+#include "engine/ui/editor_framework/editor_document_registry.h"
+#include "engine/ui/editor_framework/editor_document_types.h"
 #include "tests/shared/temp_dir.h"
 
 #include <imgui.h>
@@ -148,6 +151,27 @@ TEST(EditorWorkbench, InitializeOwnsRequiredServicesWithoutCachingSceneWorld) {
     workbench.Shutdown(harness.engine);
 }
 
+TEST(EditorWorkbench, NoProjectWorkspaceRegistersUnsavedDirtySceneDocument) {
+    WorkbenchHarness harness;
+    duct::editor::EditorWorkbench workbench;
+    auto result = workbench.Initialize(harness.engine, duct::editor::EditorWorkbenchDesc{});
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    auto services = workbench.Services();
+    ASSERT_TRUE(services.IsOk()) << services.GetMessage();
+    auto* document = services.Unwrap().documents->GetActiveDocument();
+    ASSERT_NE(document, nullptr);
+    EXPECT_EQ(document->Type(), duct::editor_framework::EditorDocumentType::Scene);
+    EXPECT_TRUE(document->Id().IsTransient());
+    EXPECT_EQ(document->DisplayName(), "Untitled.ductscene");
+    EXPECT_FALSE(document->SourcePath().has_value());
+    EXPECT_TRUE(document->IsDirty());
+    EXPECT_EQ(harness.world.GetEntityCount(), 0u);
+
+    workbench.Shutdown(harness.engine);
+}
+
 TEST(EditorWorkbench, LoadLayoutIfNeededDisablesImGuiAutoIniOnRealWorkbenchPath) {
     WorkbenchHarness harness;
     duct::editor::EditorWorkbench workbench;
@@ -178,6 +202,23 @@ TEST(EditorWorkbench, EscapeIsConsumedByWorkbench) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_EQ(result.Unwrap(), duct::app::EventRouteResult::Consumed);
+
+    workbench.Shutdown(harness.engine);
+}
+
+TEST(EditorWorkbench, NoProjectDirtyWorkspaceCloseDefers) {
+    WorkbenchHarness harness;
+    duct::editor::EditorWorkbench workbench;
+    auto init = workbench.Initialize(harness.engine, duct::editor::EditorWorkbenchDesc{});
+    ASSERT_TRUE(init.IsOk()) << init.GetMessage();
+
+    auto close = workbench.OnCloseRequested(harness.engine);
+
+    ASSERT_TRUE(close.IsOk()) << close.GetMessage();
+    EXPECT_EQ(close.Unwrap(), duct::app::CloseDecision::Defer);
+    ASSERT_TRUE(workbench.PendingClose().has_value());
+    EXPECT_EQ(workbench.PendingClose()->source,
+              duct::editor::EditorCloseRequestSource::PlatformClose);
 
     workbench.Shutdown(harness.engine);
 }
