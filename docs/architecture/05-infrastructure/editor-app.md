@@ -132,14 +132,18 @@ Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_ed
 所有 recent row mutation 先写 draft index，atomic save 成功后才提交到 controller 内存状态。
 recent row 打开失败按 `LoadProject` 错误分类：`FileNotFound` 标记 Missing，
 `FileCorrupted` / `InvalidData` 标记 Corrupt，权限/IO 等其它错误只显示诊断，不改变 row state。
-损坏 index 显示为 `IndexError`，不 silent fallback 为空列表。Project Launcher 的 Open Project
-与 Create Project parent folder 均通过 `engine/platform/native_dialog.h` 启动 owner-window async native
-dialog，并在 launcher frame 中轮询；cancel 为非错误 `Ok(nullopt)`，dialog/backend 失败作为 launcher
-可恢复诊断显示，不绕过 `ProjectLauncherController` 的 load/create 校验、recent index 原子写和
-corrupt-index guard。路径和项目名的业务状态保存在 `std::string` model 中，ImGui fixed char buffer
-只是当前 text-edit view；native Browse 返回的长路径不会因为 view buffer 截断而改写业务状态。文本输入控件
-仍保留为产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget 毕业。Document
-Open/SaveAs 已接入；多场景 tab 尚未接入。
+损坏 index 显示为 `IndexError`，不 silent fallback 为空列表。Project Launcher 的 Open Project、
+Import Project、Create Project parent folder 和 Scan Project Folder 均通过 owner-window async native
+dialog 启动，并在 launcher frame 中轮询；cancel 为非错误 `Ok(nullopt)`，dialog/backend 失败作为
+launcher 可恢复诊断显示，不绕过 `ProjectLauncherController` 的 load/create/import/scan 校验、recent
+index 原子写和 corrupt-index guard。Project Manager surface 支持 Import existing `.ductproj`、Scan
+folder、Reveal project location、Refresh status、Favorite 和 Remove-from-list；Remove 只删除 index row，
+不删除磁盘项目。Scan 只把成功加载并带稳定 `ProjectId` 的 `.ductproj` 写入 index；损坏 project file
+进入 scan diagnostics，不能伪造 identity。Reveal 通过 `engine/platform/file_manager.h` 的 OS file
+manager seam，不直接调用 Win32。路径和项目名的业务状态保存在 `std::string` model 中，ImGui fixed
+char buffer 只是当前 text-edit view；native Browse 返回的长路径不会因为 view buffer 截断而改写业务
+状态。文本输入控件仍保留为产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget
+毕业。Document Open/SaveAs 已接入；多场景 tab 尚未接入。
 `ProjectLauncherRenderPath::Shutdown` tear down ImGui backend 后会清理 font dpi、frame time、
 icon/effect texture descriptors、texture policy 和 `EditorUiRuntime`，下一次初始化会重新创建 backend；
 当前窗口 DPI 在 backend 初始化后变化仍显式返回 Err，要求重启/重建路径而不是 silent rescale。

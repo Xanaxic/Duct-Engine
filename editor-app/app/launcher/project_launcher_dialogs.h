@@ -14,4 +14,8 @@ namespace duct::editor {
                                                       const std::filesystem::path& currentPath)
     -> platform::NativeFolderDialogDesc;
 
+[[nodiscard]] auto BuildScanProjectFolderDialogDesc(platform::Window* owner,
+                                                    const std::filesystem::path& currentPath)
+    -> platform::NativeFolderDialogDesc;
+
 } // namespace duct::editor

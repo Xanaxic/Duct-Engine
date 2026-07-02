@@ -5,8 +5,12 @@
 #include "engine/core/log/log.h"
 #include "engine/tools/editor_project/project_template.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cctype>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace duct::editor {
@@ -39,6 +43,13 @@ constexpr log::Category kLogCategory{"ProjectLauncher"};
         .favorite = false,
         .state = editor_project::EditorProjectIndexEntryState::Valid,
     };
+}
+
+[[nodiscard]] auto HasDuctProjectExtension(const std::filesystem::path& path) -> bool {
+    auto extension = path.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return extension == ".ductproj";
 }
 
 } // namespace
@@ -99,10 +110,118 @@ auto ProjectLauncherController::IndexPath() const noexcept -> const std::filesys
 
 auto ProjectLauncherController::OpenProjectPath(const std::filesystem::path& projectPath)
     -> Result<ProjectLauncherActionResult> {
+    return LoadProjectForManager(projectPath, "Open project");
+}
+
+auto ProjectLauncherController::ImportProjectPath(const std::filesystem::path& projectPath)
+    -> Result<ProjectLauncherActionResult> {
+    return LoadProjectForManager(projectPath, "Import project");
+}
+
+auto ProjectLauncherController::ScanProjectFolder(const std::filesystem::path& rootFolder)
+    -> Result<ProjectLauncherScanResult> {
+    auto writable = EnsureIndexWritable();
+    if (writable.IsErr()) {
+        lastError_ = "Scan project folder failed: " + std::string(writable.GetMessage());
+        return Result<ProjectLauncherScanResult>::Err(writable.GetError(), lastError_);
+    }
+    if (rootFolder.empty()) {
+        lastError_ = "Scan project folder failed: folder path is empty";
+        return Result<ProjectLauncherScanResult>::Err(ErrorCode::InvalidPath, lastError_);
+    }
+
+    std::error_code ec;
+    auto root = std::filesystem::weakly_canonical(rootFolder, ec);
+    if (ec) {
+        lastError_ = "Scan project folder failed: folder does not exist or cannot be resolved: " +
+                     rootFolder.string();
+        return Result<ProjectLauncherScanResult>::Err(ErrorCode::FileNotFound, lastError_);
+    }
+    const auto status = std::filesystem::status(root, ec);
+    if (ec || !std::filesystem::exists(status) || !std::filesystem::is_directory(status)) {
+        lastError_ = "Scan project folder failed: path is not a directory: " + root.string();
+        return Result<ProjectLauncherScanResult>::Err(ErrorCode::InvalidPath, lastError_);
+    }
+
+    ProjectLauncherScanResult result;
+    auto draft = index_;
+    const std::filesystem::directory_options options =
+        std::filesystem::directory_options::skip_permission_denied;
+    std::filesystem::recursive_directory_iterator it{root, options, ec};
+    if (ec) {
+        lastError_ = "Scan project folder failed: cannot enumerate folder: " + ec.message();
+        return Result<ProjectLauncherScanResult>::Err(ErrorCode::PermissionDenied, lastError_);
+    }
+    const std::filesystem::recursive_directory_iterator end;
+    for (; it != end; it.increment(ec)) {
+        if (ec) {
+            result.diagnostics.push_back(ProjectLauncherScanDiagnostic{
+                .projectPath = root,
+                .error = ErrorCode::PermissionDenied,
+                .message = "Scan skipped a path: " + ec.message(),
+            });
+            ec.clear();
+            continue;
+        }
+        const auto& entry = *it;
+        if (!entry.is_regular_file(ec) || ec || !HasDuctProjectExtension(entry.path())) {
+            ec.clear();
+            continue;
+        }
+
+        ++result.scannedProjectFiles;
+        const auto projectPathText = entry.path().string();
+        auto project = config::LoadProject(projectPathText.c_str());
+        if (project.IsErr()) {
+            ++result.failedProjects;
+            result.diagnostics.push_back(ProjectLauncherScanDiagnostic{
+                .projectPath = entry.path(),
+                .error = project.GetError(),
+                .message = std::string(project.GetMessage()),
+            });
+            continue;
+        }
+
+        auto upsert = UpsertIntoDraft(draft, project.Unwrap());
+        if (upsert.IsErr()) {
+            ++result.failedProjects;
+            result.diagnostics.push_back(ProjectLauncherScanDiagnostic{
+                .projectPath = entry.path(),
+                .error = upsert.GetError(),
+                .message = std::string(upsert.GetMessage()),
+            });
+            continue;
+        }
+        ++result.importedProjects;
+    }
+
+    if (result.importedProjects > 0) {
+        auto saved = CommitIndex(std::move(draft));
+        if (saved.IsErr()) {
+            result.indexWarning = "Project scan found valid projects, but recent projects index "
+                                  "was not updated: " +
+                                  std::string(saved.GetMessage());
+            lastError_ = result.indexWarning;
+            return Result<ProjectLauncherScanResult>::Ok(std::move(result));
+        }
+    }
+
+    if (result.failedProjects > 0) {
+        lastError_ = "Project scan completed with " + std::to_string(result.failedProjects) +
+                     " failed project file(s)";
+    } else {
+        lastError_.clear();
+    }
+    return Result<ProjectLauncherScanResult>::Ok(std::move(result));
+}
+
+auto ProjectLauncherController::LoadProjectForManager(const std::filesystem::path& projectPath,
+                                                      std::string_view operation)
+    -> Result<ProjectLauncherActionResult> {
     const auto projectPathText = projectPath.string();
     auto project = config::LoadProject(projectPathText.c_str());
     if (project.IsErr()) {
-        lastError_ = "Open project failed: " + std::string(project.GetMessage());
+        lastError_ = std::string(operation) + " failed: " + std::string(project.GetMessage());
         return Result<ProjectLauncherActionResult>::Err(project.GetError(), lastError_);
     }
 
@@ -110,7 +229,8 @@ auto ProjectLauncherController::OpenProjectPath(const std::filesystem::path& pro
     auto indexWrite = UpsertAndSave(value);
     ProjectLauncherActionResult result{.project = std::move(value)};
     if (indexWrite.IsErr()) {
-        result.indexWarning = "Project loaded, but recent projects index was not updated: " +
+        result.indexWarning = std::string(operation) +
+                              " succeeded, but recent projects index was not updated: " +
                               std::string(indexWrite.GetMessage());
         lastError_ = result.indexWarning;
         return Result<ProjectLauncherActionResult>::Ok(std::move(result));
@@ -165,6 +285,27 @@ auto ProjectLauncherController::RecordRecentOpenFailure(core::ProjectId projectI
     }
 
     return Result<void>::Ok();
+}
+
+auto ProjectLauncherController::RefreshProjectStatus(core::ProjectId projectId) -> Result<void> {
+    const auto* entry = FindEntry(projectId);
+    if (entry == nullptr) {
+        lastError_ = "Refresh project failed: ProjectId not found";
+        return Result<void>::Err(ErrorCode::FileNotFound, lastError_);
+    }
+
+    auto project = config::LoadProject(entry->projectFilePath.string().c_str());
+    if (project.IsOk()) {
+        auto saved = UpsertAndSave(project.Unwrap());
+        if (saved.IsErr()) {
+            lastError_ = "Refresh project failed: " + std::string(saved.GetMessage());
+            return Result<void>::Err(saved.GetError(), lastError_);
+        }
+        lastError_.clear();
+        return Result<void>::Ok();
+    }
+
+    return RecordRecentOpenFailure(projectId, project.GetError(), std::string(project.GetMessage()));
 }
 
 auto ProjectLauncherController::ToggleFavorite(core::ProjectId projectId) -> Result<void> {
@@ -234,26 +375,47 @@ auto ProjectLauncherController::ResetRecentIndex() -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto ProjectLauncherController::ProjectRootForReveal(core::ProjectId projectId) const
+    -> Result<std::filesystem::path> {
+    const auto* entry = FindEntry(projectId);
+    if (entry == nullptr) {
+        return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
+                                                  "ProjectId not found in recent projects index");
+    }
+    if (entry->projectRootPath.empty()) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "Project root path is empty");
+    }
+    return Result<std::filesystem::path>::Ok(entry->projectRootPath);
+}
+
 auto ProjectLauncherController::UpsertAndSave(const config::Project& project) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         return writable;
     }
 
-    auto entry = MakeIndexEntry(project);
-    for (const auto& existing : index_.entries) {
-        if (existing.projectId == project.id) {
-            entry.favorite = existing.favorite;
-            break;
-        }
-    }
-
     auto draft = index_;
-    auto upsert = editor_project::UpsertProjectIndexEntry(draft, std::move(entry));
+    auto upsert = UpsertIntoDraft(draft, project);
     if (upsert.IsErr()) {
         return upsert;
     }
     return CommitIndex(std::move(draft));
+}
+
+auto ProjectLauncherController::UpsertIntoDraft(editor_project::EditorProjectIndex& draft,
+                                                const config::Project& project) const
+    -> Result<void> {
+    auto entry = MakeIndexEntry(project);
+    const auto existing =
+        std::find_if(draft.entries.begin(), draft.entries.end(),
+                     [&project](const editor_project::EditorProjectIndexEntry& candidate) {
+                         return candidate.projectId == project.id;
+                     });
+    if (existing != draft.entries.end()) {
+        entry.favorite = existing->favorite;
+    }
+    return editor_project::UpsertProjectIndexEntry(draft, std::move(entry));
 }
 
 auto ProjectLauncherController::SetRecentStateAndSave(
@@ -282,6 +444,16 @@ auto ProjectLauncherController::SetRecentStateAndSave(
         lastError_.clear();
     }
     return Result<void>::Ok();
+}
+
+auto ProjectLauncherController::FindEntry(core::ProjectId projectId) const
+    -> const editor_project::EditorProjectIndexEntry* {
+    const auto entry =
+        std::find_if(index_.entries.begin(), index_.entries.end(),
+                     [projectId](const editor_project::EditorProjectIndexEntry& candidate) {
+                         return candidate.projectId == projectId;
+                     });
+    return entry == index_.entries.end() ? nullptr : &*entry;
 }
 
 auto ProjectLauncherController::CommitIndex(editor_project::EditorProjectIndex nextIndex)

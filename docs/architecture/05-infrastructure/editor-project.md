@@ -62,8 +62,10 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
   Project Launcher 显示 `IndexError`；后续项目 Open/Create 成功也不能自动覆盖损坏文件，必须保留给
   显式 repair/reset 流程。项目是否可进入 workspace 由 `.ductproj` load/create 成功决定。
 - **manifest 是最后一步**：manifest 写成功前 project dir 视为"未识别"；写成功后 project 才算合法落盘。
-- **ProjectIndex 是项目入口数据/IO 基础**：Project Launcher 已接线 Create/Open/recent rows；
-  Import/Scan/Reveal 和 native file dialog 仍是后续产品批次。
+- **ProjectIndex 是项目入口数据/IO 基础**：Project Launcher 已接线 Create/Open/Import/Scan、
+  recent rows、Favorite、Remove、Refresh、Reveal 和 corrupt-index explicit reset。Scan 只能把成功
+  `LoadProject()` 且拥有稳定 `ProjectId` 的 `.ductproj` 写入 index；坏 manifest 进入 scan diagnostics，
+  不允许用路径或临时 id 伪造项目身份。
 - **default_layout.ini 不由模板服务生成**：避免用 transient ImGui context 序列化空/错误布局。
   默认布局属于 Workspace Shell 的运行时 layout path。
 - **不修改 core**：writer 在 PR 6a（core config），本模块只调用。

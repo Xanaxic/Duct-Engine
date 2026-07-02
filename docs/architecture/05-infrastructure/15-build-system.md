@@ -480,6 +480,7 @@ add_library(duct_platform STATIC
     timer.cpp timer.h
     event.cpp event.h
     input.cpp input.h
+    file_manager.cpp file_manager.h
     native_dialog.cpp native_dialog.h
     window.h window_chrome.h vulkan_surface.h
     win32/window_chrome_win32.cpp win32/window_chrome_win32.h

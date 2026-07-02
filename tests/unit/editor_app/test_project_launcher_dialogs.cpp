@@ -23,3 +23,12 @@ TEST(ProjectLauncherDialogs, CreateProjectParentDialogUsesCurrentFolder) {
     EXPECT_EQ(desc.title, "Select Project Parent Folder");
     EXPECT_EQ(desc.initialDirectory.generic_string(), "C:/Duct/Projects");
 }
+
+TEST(ProjectLauncherDialogs, ScanProjectFolderDialogUsesCurrentFolder) {
+    auto desc = duct::editor::BuildScanProjectFolderDialogDesc(
+        reinterpret_cast<duct::platform::Window*>(0x1), "D:/Projects");
+
+    EXPECT_EQ(desc.owner, reinterpret_cast<duct::platform::Window*>(0x1));
+    EXPECT_EQ(desc.title, "Scan Project Folder");
+    EXPECT_EQ(desc.initialDirectory, std::filesystem::path("D:/Projects"));
+}

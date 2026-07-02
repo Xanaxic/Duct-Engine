@@ -2,6 +2,7 @@ set(DUCT_PLATFORM_SOURCES
     timer.cpp
     event.cpp
     input.cpp
+    file_manager.cpp
     native_dialog.cpp
     win32/window_chrome_win32.cpp
     win32/window_chrome_sdl3_win32.cpp
@@ -20,6 +21,7 @@ set(DUCT_PLATFORM_HEADERS
     vulkan_surface.h
     timer.h
     input.h
+    file_manager.h
     native_dialog.h
     win32/window_chrome_win32.h
     sdl3/sdl3_platform.h

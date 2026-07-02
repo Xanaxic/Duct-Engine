@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace duct::editor {
 
@@ -32,6 +33,20 @@ struct ProjectLauncherActionResult {
     std::string indexWarning;
 };
 
+struct ProjectLauncherScanDiagnostic {
+    std::filesystem::path projectPath;
+    ErrorCode error = ErrorCode::Unknown;
+    std::string message;
+};
+
+struct ProjectLauncherScanResult {
+    std::uint32_t scannedProjectFiles = 0;
+    std::uint32_t importedProjects = 0;
+    std::uint32_t failedProjects = 0;
+    std::string indexWarning;
+    std::vector<ProjectLauncherScanDiagnostic> diagnostics;
+};
+
 void LogProjectLauncherIndexWarning(std::string_view operation, std::string_view indexWarning);
 
 class ProjectLauncherController {
@@ -45,23 +60,37 @@ class ProjectLauncherController {
 
     [[nodiscard]] auto OpenProjectPath(const std::filesystem::path& projectPath)
         -> Result<ProjectLauncherActionResult>;
+    [[nodiscard]] auto ImportProjectPath(const std::filesystem::path& projectPath)
+        -> Result<ProjectLauncherActionResult>;
+    [[nodiscard]] auto ScanProjectFolder(const std::filesystem::path& rootFolder)
+        -> Result<ProjectLauncherScanResult>;
     [[nodiscard]] auto CreateProject(std::string projectName,
                                      const std::filesystem::path& targetParentDir)
         -> Result<ProjectLauncherActionResult>;
     [[nodiscard]] auto RecordRecentOpenFailure(core::ProjectId projectId, ErrorCode error,
                                                std::string diagnostic) -> Result<void>;
+    [[nodiscard]] auto RefreshProjectStatus(core::ProjectId projectId) -> Result<void>;
     [[nodiscard]] auto ToggleFavorite(core::ProjectId projectId) -> Result<void>;
     [[nodiscard]] auto RemoveRecent(core::ProjectId projectId) -> Result<void>;
     [[nodiscard]] auto MarkMissing(core::ProjectId projectId, std::string diagnostic)
         -> Result<void>;
     [[nodiscard]] auto ResetRecentIndex() -> Result<void>;
+    [[nodiscard]] auto ProjectRootForReveal(core::ProjectId projectId) const
+        -> Result<std::filesystem::path>;
 
   private:
+    [[nodiscard]] auto LoadProjectForManager(const std::filesystem::path& projectPath,
+                                             std::string_view operation)
+        -> Result<ProjectLauncherActionResult>;
     [[nodiscard]] auto UpsertAndSave(const config::Project& project) -> Result<void>;
+    [[nodiscard]] auto UpsertIntoDraft(editor_project::EditorProjectIndex& draft,
+                                       const config::Project& project) const -> Result<void>;
     [[nodiscard]] auto SetRecentStateAndSave(core::ProjectId projectId,
                                              editor_project::EditorProjectIndexEntryState state,
                                              std::string diagnostic, bool keepDiagnosticVisible)
         -> Result<void>;
+    [[nodiscard]] auto FindEntry(core::ProjectId projectId) const
+        -> const editor_project::EditorProjectIndexEntry*;
     [[nodiscard]] auto CommitIndex(editor_project::EditorProjectIndex nextIndex) -> Result<void>;
     [[nodiscard]] auto EnsureIndexWritable() const -> Result<void>;
 

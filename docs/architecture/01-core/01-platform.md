@@ -227,6 +227,20 @@ Result<std::optional<std::filesystem::path>> SelectFolderDialog(const NativeFold
 - filters、properties 和 callback state 由 operation state 持有到 callback 完成；editor-app 只能消费
   platform API，不能直接调 SDL dialog。
 
+#### OS file manager reveal
+
+`engine/platform/file_manager.h` owns the product-facing "reveal this project path in the OS file
+manager" seam. Editor code calls `RevealPathInFileManager(path)` instead of using ShellExecute、
+Explorer 或 xdg-open directly.
+
+契约：
+
+- empty path = `InvalidPath`。
+- missing path = `FileNotFound`。
+- Windows backend uses Explorer through `ShellExecuteW` and returns Err if the OS rejects the
+  request.
+- Unsupported backends return explicit Err; they do not silently no-op.
+
 ---
 
 ### 2. Input System

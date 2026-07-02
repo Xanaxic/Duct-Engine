@@ -52,4 +52,14 @@ auto BuildCreateProjectParentDialogDesc(platform::Window* owner,
     return desc;
 }
 
+auto BuildScanProjectFolderDialogDesc(platform::Window* owner,
+                                      const std::filesystem::path& currentPath)
+    -> platform::NativeFolderDialogDesc {
+    platform::NativeFolderDialogDesc desc;
+    desc.owner = owner;
+    desc.title = "Scan Project Folder";
+    desc.initialDirectory = currentPath;
+    return desc;
+}
+
 } // namespace duct::editor
