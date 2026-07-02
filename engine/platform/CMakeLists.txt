@@ -11,6 +11,7 @@ set(DUCT_PLATFORM_HEADERS
     platform.h
     event.h
     window.h
+    window_chrome.h
     vulkan_surface.h
     timer.h
     input.h

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_chrome.h"
 
 #include <cstdint>
 #include <memory>
@@ -51,6 +52,19 @@ class Window {
     // Return the native window handle (SDL_Window*) for backend-private surface creation.
     // This is an opaque pointer — cast to SDL_Window* when using SDL3.
     [[nodiscard]] auto GetNativeHandle() const -> Result<void*>;
+
+    // ── Window chrome / OS window commands ─────────────────────────────────
+
+    [[nodiscard]] auto SetChromeMode(WindowChromeMode mode) -> Result<void>;
+    [[nodiscard]] auto SetHitTestProvider(WindowHitTestProvider provider) -> Result<void>;
+    [[nodiscard]] auto ClearHitTestProvider() -> Result<void>;
+    [[nodiscard]] auto Minimize() -> Result<void>;
+    [[nodiscard]] auto MaximizeOrRestore() -> Result<void>;
+    [[nodiscard]] auto RequestClose() -> Result<void>;
+    [[nodiscard]] auto IsMaximized() const -> Result<bool>;
+    [[nodiscard]] auto GetPlacement() const -> Result<WindowPlacement>;
+    [[nodiscard]] auto SetPlacement(const WindowPlacement& placement) -> Result<void>;
+    [[nodiscard]] auto GetChromeCapabilities() const -> Result<WindowChromeCapabilities>;
 
     // ── Text-input lifecycle ─────────────────────────────────────────────────
 

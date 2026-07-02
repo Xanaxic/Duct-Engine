@@ -56,6 +56,44 @@ static_assert(kSdlSystemCursors.size() == kCursorShapeCount);
     return Result<SDL_SystemCursor>::Ok(kSdlSystemCursors[indexResult.Unwrap()]);
 }
 
+[[nodiscard]] auto IsValidHitTestRegion(WindowHitTestRegion region) noexcept -> bool {
+    switch (region) {
+    case WindowHitTestRegion::Client:
+    case WindowHitTestRegion::Caption:
+    case WindowHitTestRegion::ResizeLeft:
+    case WindowHitTestRegion::ResizeRight:
+    case WindowHitTestRegion::ResizeTop:
+    case WindowHitTestRegion::ResizeBottom:
+    case WindowHitTestRegion::ResizeTopLeft:
+    case WindowHitTestRegion::ResizeTopRight:
+    case WindowHitTestRegion::ResizeBottomLeft:
+    case WindowHitTestRegion::ResizeBottomRight:
+    case WindowHitTestRegion::MinimizeButton:
+    case WindowHitTestRegion::MaximizeButton:
+    case WindowHitTestRegion::CloseButton:
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] auto ValidateHitTestProvider(const WindowHitTestProvider& provider) -> Result<void> {
+    if (provider.fallbackTitleBarHeight < 0 || provider.fallbackResizeBorder < 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Window hit-test fallback metrics must be non-negative");
+    }
+    for (const auto& region : provider.regions) {
+        if (!IsValidHitTestRegion(region.region)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Window hit-test provider has an invalid region");
+        }
+        if (region.rect.width < 0 || region.rect.height < 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Window hit-test rect dimensions must be non-negative");
+        }
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 // ── Platform::Impl ──────────────────────────────────────────────
@@ -140,8 +178,16 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                        SDL_GetError());
     }
 
-    auto windowImpl = std::make_unique<Window::Impl>(sdlWindow);
-    return Result<Window>::Ok(Window(std::move(windowImpl)));
+    Window window{std::make_unique<Window::Impl>(sdlWindow)};
+    if (desc.chromeMode != WindowChromeMode::NativeDecorated) {
+        auto chromeMode = window.SetChromeMode(desc.chromeMode);
+        if (chromeMode.IsErr()) {
+            return Result<Window>::Err(chromeMode.GetError(),
+                                       "CreateWindow chrome mode failed: " +
+                                           std::string(chromeMode.GetMessage()));
+        }
+    }
+    return Result<Window>::Ok(std::move(window));
 }
 
 auto Platform::PollEvents() -> Result<void> {
@@ -220,6 +266,9 @@ struct Window::Impl {
     std::array<SDL_Cursor*, kCursorShapeCount> cursors_{};
     std::optional<CursorShape> currentCursorShape_;
     std::optional<bool> cursorVisible_;
+    WindowChromeMode chromeMode_ = WindowChromeMode::NativeDecorated;
+    std::optional<WindowHitTestProvider> hitTestProvider_;
+    WindowChromeCapabilities chromeCapabilities_{};
 
     explicit Impl(SDL_Window* w) : window_(w) {}
     ~Impl() {
@@ -289,6 +338,181 @@ auto Window::GetNativeHandle() const -> Result<void*> {
         return Result<void*>::Err(ErrorCode::InvalidData, "Window has no native handle");
     }
     return Result<void*>::Ok(static_cast<void*>(impl_->window_));
+}
+
+// ── Window chrome / OS window commands ───────────────────────────
+
+auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    if (mode == impl_->chromeMode_) {
+        return Result<void>::Ok();
+    }
+    if (mode == WindowChromeMode::NativeDecorated) {
+        impl_->hitTestProvider_.reset();
+        impl_->chromeMode_ = WindowChromeMode::NativeDecorated;
+        impl_->chromeCapabilities_ = WindowChromeCapabilities{
+            .nativeDecorated = true,
+            .nativeHandleAvailable = true,
+            .diagnostic = "Native decorated SDL3 window",
+        };
+        return Result<void>::Ok();
+    }
+    if (mode != WindowChromeMode::CustomEditorChrome) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Unsupported window chrome mode");
+    }
+    return Result<void>::Err(
+        ErrorCode::InvalidData,
+        "CustomEditorChrome is unsupported by this platform backend without native chrome support");
+}
+
+auto Window::SetHitTestProvider(WindowHitTestProvider provider) -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    auto validation = ValidateHitTestProvider(provider);
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (impl_->chromeMode_ != WindowChromeMode::CustomEditorChrome) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetHitTestProvider requires CustomEditorChrome mode");
+    }
+    impl_->hitTestProvider_ = std::move(provider);
+    return Result<void>::Ok();
+}
+
+auto Window::ClearHitTestProvider() -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    impl_->hitTestProvider_.reset();
+    return Result<void>::Ok();
+}
+
+auto Window::Minimize() -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    if (!SDL_MinimizeWindow(impl_->window_)) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_MinimizeWindow failed: ") + SDL_GetError());
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::MaximizeOrRestore() -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    const bool maximized = (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0;
+    const bool result =
+        maximized ? SDL_RestoreWindow(impl_->window_) : SDL_MaximizeWindow(impl_->window_);
+    if (!result) {
+        return Result<void>::Err(
+            ErrorCode::Unknown,
+            std::string(maximized ? "SDL_RestoreWindow failed: " : "SDL_MaximizeWindow failed: ") +
+                SDL_GetError());
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::RequestClose() -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    const SDL_WindowID windowId = SDL_GetWindowID(impl_->window_);
+    if (windowId == 0) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_GetWindowID failed: ") + SDL_GetError());
+    }
+
+    SDL_Event event{};
+    event.window.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+    event.window.windowID = windowId;
+    if (!SDL_PushEvent(&event)) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_PushEvent close request failed: ") +
+                                     SDL_GetError());
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::IsMaximized() const -> Result<bool> {
+    if (!impl_ || !impl_->window_) {
+        return Result<bool>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0);
+}
+
+auto Window::GetPlacement() const -> Result<WindowPlacement> {
+    if (!impl_ || !impl_->window_) {
+        return Result<WindowPlacement>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    int x = 0;
+    int y = 0;
+    if (!SDL_GetWindowPosition(impl_->window_, &x, &y)) {
+        return Result<WindowPlacement>::Err(
+            ErrorCode::Unknown, std::string("SDL_GetWindowPosition failed: ") + SDL_GetError());
+    }
+    int width = 0;
+    int height = 0;
+    if (!SDL_GetWindowSize(impl_->window_, &width, &height)) {
+        return Result<WindowPlacement>::Err(
+            ErrorCode::Unknown, std::string("SDL_GetWindowSize failed: ") + SDL_GetError());
+    }
+    return Result<WindowPlacement>::Ok(WindowPlacement{
+        .x = x,
+        .y = y,
+        .width = static_cast<std::uint32_t>(width),
+        .height = static_cast<std::uint32_t>(height),
+        .maximized = (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0,
+    });
+}
+
+auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    if (placement.width == 0 || placement.height == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Window placement width and height must be non-zero");
+    }
+
+    if ((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0) {
+        if (!SDL_RestoreWindow(impl_->window_)) {
+            return Result<void>::Err(ErrorCode::Unknown,
+                                     std::string("SDL_RestoreWindow failed: ") + SDL_GetError());
+        }
+    }
+    if (!SDL_SetWindowPosition(impl_->window_, placement.x, placement.y)) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_SetWindowPosition failed: ") + SDL_GetError());
+    }
+    if (!SDL_SetWindowSize(impl_->window_, static_cast<int>(placement.width),
+                           static_cast<int>(placement.height))) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_SetWindowSize failed: ") + SDL_GetError());
+    }
+    if (placement.maximized && !SDL_MaximizeWindow(impl_->window_)) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_MaximizeWindow failed: ") + SDL_GetError());
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::GetChromeCapabilities() const -> Result<WindowChromeCapabilities> {
+    if (!impl_ || !impl_->window_) {
+        return Result<WindowChromeCapabilities>::Err(ErrorCode::InvalidData,
+                                                     "Window is not initialized");
+    }
+    WindowChromeCapabilities capabilities = impl_->chromeCapabilities_;
+    capabilities.nativeHandleAvailable = true;
+    if (capabilities.diagnostic.empty()) {
+        capabilities.diagnostic = "Native decorated SDL3 window";
+    }
+    return Result<WindowChromeCapabilities>::Ok(std::move(capabilities));
 }
 
 // ── Window text-input lifecycle ──────────────────────────────────

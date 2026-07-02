@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "event.h"
+#include "window_chrome.h"
 
 #include <cstdint>
 #include <memory>
@@ -26,6 +27,7 @@ struct WindowDesc {
     VsyncMode vsync = VsyncMode::Mailbox;
     bool resizable = true;
     bool highDpi = true;
+    WindowChromeMode chromeMode = WindowChromeMode::NativeDecorated;
 };
 
 struct PlatformInitDesc {

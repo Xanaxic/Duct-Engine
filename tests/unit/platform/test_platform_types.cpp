@@ -27,6 +27,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(desc.vsync == duct::platform::VsyncMode::Mailbox);
         EXPECT_TRUE(desc.resizable == true);
         EXPECT_TRUE(desc.highDpi == true);
+        EXPECT_TRUE(desc.chromeMode == duct::platform::WindowChromeMode::NativeDecorated);
     }
 
     // Test 3: PlatformInitDesc defaults
@@ -101,6 +102,50 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(event.windowId == 0);
     }
 
+    // Test 6b: Window chrome contract types
+    {
+        auto mode = duct::platform::WindowChromeMode::NativeDecorated;
+        (void)mode;
+        mode = duct::platform::WindowChromeMode::CustomEditorChrome;
+        (void)mode;
+
+        auto region = duct::platform::WindowHitTestRegion::Client;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::Caption;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::ResizeLeft;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::ResizeRight;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::ResizeTop;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::ResizeBottom;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::ResizeTopLeft;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::ResizeTopRight;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::ResizeBottomLeft;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::ResizeBottomRight;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::MinimizeButton;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::MaximizeButton;
+        (void)region;
+        region = duct::platform::WindowHitTestRegion::CloseButton;
+        (void)region;
+
+        duct::platform::WindowHitTestProvider provider;
+        EXPECT_TRUE(provider.fallbackTitleBarHeight > 0);
+        EXPECT_TRUE(provider.fallbackResizeBorder > 0);
+
+        duct::platform::WindowChromeCapabilities capabilities;
+        EXPECT_TRUE(capabilities.nativeDecorated);
+        EXPECT_FALSE(capabilities.customEditorChrome);
+        EXPECT_TRUE(capabilities.dpi == 96);
+    }
+
     // Test 7: Event with WindowResizeData
     {
         duct::platform::Event event;
@@ -156,5 +201,17 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(window.SetCursorShape(duct::platform::CursorShape::Arrow).IsErr());
         EXPECT_TRUE(window.SetCursorVisible(true).IsErr());
         EXPECT_TRUE(window.SetCursorVisible(false).IsErr());
+        EXPECT_TRUE(
+            window.SetChromeMode(duct::platform::WindowChromeMode::NativeDecorated).IsErr());
+        EXPECT_TRUE(window.SetHitTestProvider(duct::platform::WindowHitTestProvider{}).IsErr());
+        EXPECT_TRUE(window.ClearHitTestProvider().IsErr());
+        EXPECT_TRUE(window.Minimize().IsErr());
+        EXPECT_TRUE(window.MaximizeOrRestore().IsErr());
+        EXPECT_TRUE(window.RequestClose().IsErr());
+        EXPECT_TRUE(window.IsMaximized().IsErr());
+        EXPECT_TRUE(window.GetPlacement().IsErr());
+        EXPECT_TRUE(
+            window.SetPlacement(duct::platform::WindowPlacement{.width = 1, .height = 1}).IsErr());
+        EXPECT_TRUE(window.GetChromeCapabilities().IsErr());
     }
 }
