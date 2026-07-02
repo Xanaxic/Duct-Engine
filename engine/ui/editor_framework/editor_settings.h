@@ -9,6 +9,10 @@
 //   [viewport_camera]
 //   move_speed = …
 //   …
+//   [window]
+//   chrome_mode = "custom_editor_chrome"
+//   x = …
+//   …
 //
 // Recovery rules:
 //   missing file  -> Ok(defaults), no error; diagnostic on first write
@@ -20,20 +24,33 @@
 // Write: atomic (temp file → rename).
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_chrome.h"
 #include "engine/ui/editor_framework/editor_viewport_camera_tuning.h"
 
 #include <filesystem>
+#include <optional>
 
 namespace duct::editor_framework {
 
 /// Aggregated user-level editor settings.
 /// Currently holds camera tuning. Additional editor preferences should be added
 /// as explicit schema fields.
+struct EditorWindowSettings {
+#if defined(DUCT_PLATFORM_WINDOWS)
+    duct::platform::WindowChromeMode chromeMode =
+        duct::platform::WindowChromeMode::CustomEditorChrome;
+#else
+    duct::platform::WindowChromeMode chromeMode = duct::platform::WindowChromeMode::NativeDecorated;
+#endif
+    std::optional<duct::platform::WindowPlacement> placement{};
+};
+
 struct EditorSettings {
-    static constexpr int kCurrentVersion = 1;
+    static constexpr int kCurrentVersion = 2;
 
     int version = kCurrentVersion;
     duct::editor::EditorViewportCameraTuning viewportCamera{};
+    EditorWindowSettings window{};
 };
 
 /// Load editor settings from path.

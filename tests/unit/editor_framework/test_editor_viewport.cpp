@@ -55,7 +55,7 @@ TEST(EditorViewportCameraClamp, NearPlaneClampedToPositive) {
 TEST(EditorViewportCameraClamp, FarPlaneClampedAboveNearPlane) {
     duct::editor::EditorViewportCameraState cam;
     cam.nearPlane = 0.5F;
-    cam.farPlane = 0.1F;  // farPlane <= nearPlane
+    cam.farPlane = 0.1F; // farPlane <= nearPlane
     duct::editor::ClampCameraState(cam);
     EXPECT_GT(cam.farPlane, cam.nearPlane);
 }
@@ -124,10 +124,10 @@ TEST(EditorViewportCameraTuningClamp, NonFiniteBoostMultiplierResetToOne) {
 
 TEST(EditorViewportSpeedAdjust, WheelUpMultipliesByFactor) {
     duct::editor::EditorViewportCameraTuning t;
-    t.moveSpeed         = 5.0F;
+    t.moveSpeed = 5.0F;
     t.speedAdjustFactor = 1.15F;
-    t.minMoveSpeed      = 0.05F;
-    t.maxMoveSpeed      = 500.0F;
+    t.minMoveSpeed = 0.05F;
+    t.maxMoveSpeed = 500.0F;
 
     // Simulate one wheel-up notch (dy > 0).
     t.moveSpeed *= t.speedAdjustFactor;
@@ -139,10 +139,10 @@ TEST(EditorViewportSpeedAdjust, WheelUpMultipliesByFactor) {
 
 TEST(EditorViewportSpeedAdjust, WheelDownDividesByFactor) {
     duct::editor::EditorViewportCameraTuning t;
-    t.moveSpeed         = 5.0F;
+    t.moveSpeed = 5.0F;
     t.speedAdjustFactor = 1.15F;
-    t.minMoveSpeed      = 0.05F;
-    t.maxMoveSpeed      = 500.0F;
+    t.minMoveSpeed = 0.05F;
+    t.maxMoveSpeed = 500.0F;
 
     // Simulate one wheel-down notch (dy < 0).
     t.moveSpeed /= t.speedAdjustFactor;
@@ -154,10 +154,10 @@ TEST(EditorViewportSpeedAdjust, WheelDownDividesByFactor) {
 
 TEST(EditorViewportSpeedAdjust, ClampAtMaxOnManyWheelUp) {
     duct::editor::EditorViewportCameraTuning t;
-    t.moveSpeed         = 400.0F;
+    t.moveSpeed = 400.0F;
     t.speedAdjustFactor = 1.15F;
-    t.minMoveSpeed      = 0.05F;
-    t.maxMoveSpeed      = 500.0F;
+    t.minMoveSpeed = 0.05F;
+    t.maxMoveSpeed = 500.0F;
 
     for (int i = 0; i < 100; ++i) {
         t.moveSpeed *= t.speedAdjustFactor;
@@ -168,10 +168,10 @@ TEST(EditorViewportSpeedAdjust, ClampAtMaxOnManyWheelUp) {
 
 TEST(EditorViewportSpeedAdjust, ClampAtMinOnManyWheelDown) {
     duct::editor::EditorViewportCameraTuning t;
-    t.moveSpeed         = 0.1F;
+    t.moveSpeed = 0.1F;
     t.speedAdjustFactor = 1.15F;
-    t.minMoveSpeed      = 0.05F;
-    t.maxMoveSpeed      = 500.0F;
+    t.minMoveSpeed = 0.05F;
+    t.maxMoveSpeed = 500.0F;
 
     for (int i = 0; i < 100; ++i) {
         t.moveSpeed /= t.speedAdjustFactor;
@@ -182,10 +182,10 @@ TEST(EditorViewportSpeedAdjust, ClampAtMinOnManyWheelDown) {
 
 TEST(EditorViewportSpeedAdjust, MultiNotchAccumulationIsGeometric) {
     duct::editor::EditorViewportCameraTuning t;
-    t.moveSpeed         = 5.0F;
+    t.moveSpeed = 5.0F;
     t.speedAdjustFactor = 1.15F;
-    t.minMoveSpeed      = 0.05F;
-    t.maxMoveSpeed      = 500.0F;
+    t.minMoveSpeed = 0.05F;
+    t.maxMoveSpeed = 500.0F;
 
     // 3 notches up → expected = 5 * 1.15^3
     const float expected = 5.0F * 1.15F * 1.15F * 1.15F;
@@ -220,11 +220,10 @@ TEST(EditorDebugDrawList, AddGridXZVertexCountMatchesFormula) {
     const std::int32_t halfCount = 10;
     // Expected: (2 * halfCount + 1) lines along X + same along Z = 2*(21) = 42 lines
     // Each line = 2 vertices → 84 vertices.
-    dl.AddGridXZ(1.0F, halfCount,
-                 {0.3F, 0.3F, 0.3F, 1.0F},   // minor
-                 {0.5F, 0.5F, 0.5F, 1.0F},   // major
-                 {1.0F, 0.0F, 0.0F, 1.0F},   // axis X
-                 {0.0F, 0.0F, 1.0F, 1.0F});  // axis Z
+    dl.AddGridXZ(1.0F, halfCount, {0.3F, 0.3F, 0.3F, 1.0F}, // minor
+                 {0.5F, 0.5F, 0.5F, 1.0F},                  // major
+                 {1.0F, 0.0F, 0.0F, 1.0F},                  // axis X
+                 {0.0F, 0.0F, 1.0F, 1.0F});                 // axis Z
     const std::size_t expectedLines = static_cast<std::size_t>(2 * (2 * halfCount + 1));
     EXPECT_EQ(dl.LineCount(), expectedLines);
     EXPECT_EQ(dl.VertexCount(), expectedLines * 2U);
@@ -256,8 +255,12 @@ TEST(EditorDebugDrawList, AddGridXZOriginLineIsAxisColor) {
         return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
     };
     for (const auto& v : dl.GetVertices()) {
-        if (colEqual(v.color, axisX)) { foundAxisX = true; }
-        if (colEqual(v.color, axisZ)) { foundAxisZ = true; }
+        if (colEqual(v.color, axisX)) {
+            foundAxisX = true;
+        }
+        if (colEqual(v.color, axisZ)) {
+            foundAxisZ = true;
+        }
     }
     EXPECT_TRUE(foundAxisX) << "Expected to find axis-X colour in grid vertices";
     EXPECT_TRUE(foundAxisZ) << "Expected to find axis-Z colour in grid vertices";
@@ -288,28 +291,38 @@ TEST(EditorSettings, MissingFileReturnsDefaults) {
     const auto& s = result.Unwrap();
     // Should equal defaults.
     const duct::editor_framework::EditorSettings defaults{};
-    EXPECT_EQ(s.viewportCamera.moveSpeed,         defaults.viewportCamera.moveSpeed);
-    EXPECT_EQ(s.viewportCamera.boostMultiplier,   defaults.viewportCamera.boostMultiplier);
-    EXPECT_EQ(s.viewportCamera.mouseSensitivity,  defaults.viewportCamera.mouseSensitivity);
-    EXPECT_EQ(s.viewportCamera.minMoveSpeed,      defaults.viewportCamera.minMoveSpeed);
-    EXPECT_EQ(s.viewportCamera.maxMoveSpeed,      defaults.viewportCamera.maxMoveSpeed);
+    EXPECT_EQ(s.viewportCamera.moveSpeed, defaults.viewportCamera.moveSpeed);
+    EXPECT_EQ(s.viewportCamera.boostMultiplier, defaults.viewportCamera.boostMultiplier);
+    EXPECT_EQ(s.viewportCamera.mouseSensitivity, defaults.viewportCamera.mouseSensitivity);
+    EXPECT_EQ(s.viewportCamera.minMoveSpeed, defaults.viewportCamera.minMoveSpeed);
+    EXPECT_EQ(s.viewportCamera.maxMoveSpeed, defaults.viewportCamera.maxMoveSpeed);
     EXPECT_EQ(s.viewportCamera.speedAdjustFactor, defaults.viewportCamera.speedAdjustFactor);
+    EXPECT_EQ(s.window.chromeMode, defaults.window.chromeMode);
+    EXPECT_FALSE(s.window.placement.has_value());
 }
 
 TEST(EditorSettings, WriteReadRoundTrip) {
-    const auto dir  = TestTempDir();
+    const auto dir = TestTempDir();
     const auto path = dir / "editor_settings_roundtrip.toml";
 
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
 
     duct::editor_framework::EditorSettings written;
-    written.viewportCamera.moveSpeed         = 12.5F;
-    written.viewportCamera.boostMultiplier   = 3.0F;
-    written.viewportCamera.mouseSensitivity  = 0.005F;
-    written.viewportCamera.minMoveSpeed      = 0.1F;
-    written.viewportCamera.maxMoveSpeed      = 300.0F;
+    written.viewportCamera.moveSpeed = 12.5F;
+    written.viewportCamera.boostMultiplier = 3.0F;
+    written.viewportCamera.mouseSensitivity = 0.005F;
+    written.viewportCamera.minMoveSpeed = 0.1F;
+    written.viewportCamera.maxMoveSpeed = 300.0F;
     written.viewportCamera.speedAdjustFactor = 1.2F;
+    written.window.chromeMode = duct::platform::WindowChromeMode::NativeDecorated;
+    written.window.placement = duct::platform::WindowPlacement{
+        .x = -120,
+        .y = 80,
+        .width = 1600,
+        .height = 900,
+        .maximized = true,
+    };
 
     auto saveResult = duct::editor_framework::SaveEditorSettingsAtomic(written, path);
     ASSERT_TRUE(saveResult.IsOk()) << saveResult.GetMessage();
@@ -318,20 +331,29 @@ TEST(EditorSettings, WriteReadRoundTrip) {
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
 
     const auto& read = loadResult.Unwrap();
-    EXPECT_NEAR(read.viewportCamera.moveSpeed,         written.viewportCamera.moveSpeed,         1e-5F);
-    EXPECT_NEAR(read.viewportCamera.boostMultiplier,   written.viewportCamera.boostMultiplier,   1e-5F);
-    EXPECT_NEAR(read.viewportCamera.mouseSensitivity,  written.viewportCamera.mouseSensitivity,  1e-6F);
-    EXPECT_NEAR(read.viewportCamera.minMoveSpeed,      written.viewportCamera.minMoveSpeed,      1e-5F);
-    EXPECT_NEAR(read.viewportCamera.maxMoveSpeed,      written.viewportCamera.maxMoveSpeed,      1e-4F);
-    EXPECT_NEAR(read.viewportCamera.speedAdjustFactor, written.viewportCamera.speedAdjustFactor, 1e-5F);
+    EXPECT_NEAR(read.viewportCamera.moveSpeed, written.viewportCamera.moveSpeed, 1e-5F);
+    EXPECT_NEAR(read.viewportCamera.boostMultiplier, written.viewportCamera.boostMultiplier, 1e-5F);
+    EXPECT_NEAR(read.viewportCamera.mouseSensitivity, written.viewportCamera.mouseSensitivity,
+                1e-6F);
+    EXPECT_NEAR(read.viewportCamera.minMoveSpeed, written.viewportCamera.minMoveSpeed, 1e-5F);
+    EXPECT_NEAR(read.viewportCamera.maxMoveSpeed, written.viewportCamera.maxMoveSpeed, 1e-4F);
+    EXPECT_NEAR(read.viewportCamera.speedAdjustFactor, written.viewportCamera.speedAdjustFactor,
+                1e-5F);
     EXPECT_EQ(read.version, duct::editor_framework::EditorSettings::kCurrentVersion);
+    EXPECT_EQ(read.window.chromeMode, written.window.chromeMode);
+    ASSERT_TRUE(read.window.placement.has_value());
+    EXPECT_EQ(read.window.placement->x, written.window.placement->x);
+    EXPECT_EQ(read.window.placement->y, written.window.placement->y);
+    EXPECT_EQ(read.window.placement->width, written.window.placement->width);
+    EXPECT_EQ(read.window.placement->height, written.window.placement->height);
+    EXPECT_EQ(read.window.placement->maximized, written.window.placement->maximized);
 
     // Cleanup.
     std::filesystem::remove(path, ec);
 }
 
 TEST(EditorSettings, CorruptedTomlReturnsErr) {
-    const auto dir  = TestTempDir();
+    const auto dir = TestTempDir();
     const auto path = dir / "editor_settings_corrupt.toml";
 
     std::error_code ec;
@@ -350,7 +372,7 @@ TEST(EditorSettings, CorruptedTomlReturnsErr) {
 }
 
 TEST(EditorSettings, MissingFieldsFilledWithDefaults) {
-    const auto dir  = TestTempDir();
+    const auto dir = TestTempDir();
     const auto path = dir / "editor_settings_missing_fields.toml";
 
     std::error_code ec;
@@ -370,10 +392,28 @@ TEST(EditorSettings, MissingFieldsFilledWithDefaults) {
 
     const duct::editor_framework::EditorSettings defaults{};
     // Other fields should be defaults.
-    EXPECT_NEAR(s.viewportCamera.boostMultiplier,
-                defaults.viewportCamera.boostMultiplier, 1e-5F);
-    EXPECT_NEAR(s.viewportCamera.mouseSensitivity,
-                defaults.viewportCamera.mouseSensitivity, 1e-6F);
+    EXPECT_NEAR(s.viewportCamera.boostMultiplier, defaults.viewportCamera.boostMultiplier, 1e-5F);
+    EXPECT_NEAR(s.viewportCamera.mouseSensitivity, defaults.viewportCamera.mouseSensitivity, 1e-6F);
+    EXPECT_EQ(s.window.chromeMode, defaults.window.chromeMode);
+    EXPECT_FALSE(s.window.placement.has_value());
+
+    std::filesystem::remove(path, ec);
+}
+
+TEST(EditorSettings, IncompleteWindowPlacementReturnsErr) {
+    const auto dir = TestTempDir();
+    const auto path = dir / "editor_settings_incomplete_window.toml";
+
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+
+    {
+        std::ofstream f(path);
+        f << "version = 2\n[window]\nchrome_mode = \"custom_editor_chrome\"\nx = 20\n";
+    }
+
+    auto result = duct::editor_framework::LoadEditorSettings(path);
+    EXPECT_TRUE(result.IsErr());
 
     std::filesystem::remove(path, ec);
 }
