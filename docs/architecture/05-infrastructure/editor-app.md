@@ -39,9 +39,11 @@ viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Edi
 `EditorWorkbench` 组合，但长期 owner 不再集中在一个方法体里：`EditorDocumentController`
 拥有单活动 scene document policy、active-document Save/SaveAs/Open dirty guard、全 registry dirty
 close scan、pending close / pending document action 和 pending native dialog operation；
-`EditorCommandRouter` 拥有 command/menu registry 的内置命令注册与按名执行；
+`EditorCommandRouter` 拥有 v0 内置 command/menu glue 的注册与按名执行，不是最终菜单/toolbar
+composition owner；
 `EditorViewportController` 拥有 editor camera、viewport size、preview runtime policy 和 analytic grid
-theme-derived config；`EditorChromeController` 拥有 custom chrome hit-test/button overlay frame submission；
+theme-derived config；`EditorChromeController` 拥有 custom chrome button overlay frame submission，
+并从 widget 返回的上一帧 button/caption rect snapshot 构造 OS hit-test provider；
 `EditorSettingsController` 拥有 `editor_settings.toml` path/load/persist 与 window placement capture。
 `EditorWorkbench` 仍组合 `EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
 writeable InspectorPanel、ProjectPanel、`EditorReflectionContext`、`EditContext` 命令栈、
@@ -90,7 +92,8 @@ Application 对 `Quit` / `WindowClose` 不再直接退出，而是调用当前 r
 dirty document 时记录 `EditorPendingCloseState`（source / requestedAtFrame / errorMessage）并返回
 `CloseDecision::Defer`。pending close 的 Cancel、DiscardChanges、SaveAndClose 都是显式动作；
 SaveAndClose 失败时保留 pending close、写入 errorMessage，且不调用 `IApplicationControl::RequestQuit()`。
-Workbench 下一帧 Draw 会渲染最小 dirty decision surface，承载 Save / Discard / Cancel；dirty
+Workbench 下一帧 Draw 会渲染严格 modal dirty decision surface，承载 Save / Discard / Cancel；
+pending 期间会阻断背景 Open/Save/Close 等命令输入，Escape 显式 Cancel，Enter 显式 Save；dirty
 Open Scene 也进入 `EditorPendingDocumentActionState`，复用同一用户决策 surface，只有用户选择
 Save 或 Discard 后才启动 owner-window native Open Scene dialog。SaveAs/Open native dialog 通过
 `platform::NativeDialogOperation` 在正常 frame loop 中轮询；dialog 未完成时 dirty decision surface
@@ -125,7 +128,8 @@ Workspace `EditorRenderPath` 从配置的 shader package root 加载 `ShaderLibr
 `RenderRuntimeInstance`；它创建 runtime pipeline registry，注册内置 Forward provider，选择
 `kForwardRenderPipelineId`，并显式选择 `ExternalSceneCameraView`、`bootstrapSampleScene=false` 和
 `AllowNoEnvironment`。这些 scene preview create options、preview clear color 和 preview environment
-override 由 `EditorViewportController` 提供 policy，`EditorRenderPath` 只负责创建/应用 runtime adapter。
+override 由 `EditorViewportController` 提供 policy，`EditorRenderPath` 只负责创建/应用 runtime
+adapter；device-lost 后的 preview environment residency rebuild 诊断仍是后续生命周期硬化项。
 viewport texture、external camera 和 diagnostics 通过 runtime-neutral controls 暴露，因此无环境 preview
 是 editor policy，不是 product runtime fallback。
 Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_editor_project` 的

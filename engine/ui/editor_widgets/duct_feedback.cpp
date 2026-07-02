@@ -86,31 +86,28 @@ class ImGuiGroupScope {
 
 [[nodiscard]] auto DrawOptionalActions(const ui_runtime::UiDrawContext& ui,
                                        const DuctWidgetActionDesc* primary,
-                                       const DuctWidgetActionDesc* secondary, const char* owner)
+                                       const DuctWidgetActionDesc* secondary,
+                                       const DuctWidgetActionDesc* tertiary, const char* owner)
     -> Result<DuctWidgetActionId> {
     DuctWidgetActionId clicked{};
-    if (primary != nullptr) {
-        auto result = detail::DrawActionButton(ui, *primary, owner);
-        if (result.IsErr()) {
-            return Result<DuctWidgetActionId>::Err(result.GetError(),
-                                                   std::string(result.GetMessage()));
+    const DuctWidgetActionDesc* actions[] = {primary, secondary, tertiary};
+    bool drewAction = false;
+    for (const auto* action : actions) {
+        if (action == nullptr) {
+            continue;
         }
-        if (result.Unwrap()) {
-            clicked = primary->actionId;
-        }
-    }
-    if (secondary != nullptr) {
-        if (primary != nullptr) {
+        if (drewAction) {
             ImGui::SameLine();
         }
-        auto result = detail::DrawActionButton(ui, *secondary, owner);
+        auto result = detail::DrawActionButton(ui, *action, owner);
         if (result.IsErr()) {
             return Result<DuctWidgetActionId>::Err(result.GetError(),
                                                    std::string(result.GetMessage()));
         }
         if (result.Unwrap()) {
-            clicked = secondary->actionId;
+            clicked = action->actionId;
         }
+        drewAction = true;
     }
     return Result<DuctWidgetActionId>::Ok(clicked);
 }
@@ -253,6 +250,13 @@ auto DuctModalSurface(const ui_runtime::UiDrawContext& ui, const DuctModalSurfac
                                                        std::string(valid.GetMessage()));
         }
     }
+    if (desc.tertiaryAction != nullptr) {
+        auto valid = detail::ValidateAction(ui, *desc.tertiaryAction, "DuctModalSurface");
+        if (valid.IsErr()) {
+            return Result<DuctModalSurfaceResult>::Err(valid.GetError(),
+                                                       std::string(valid.GetMessage()));
+        }
+    }
 
     auto context = detail::MakeDguiContext(ui, "DuctModalSurface");
     if (context.IsErr()) {
@@ -272,7 +276,8 @@ auto DuctModalSurface(const ui_runtime::UiDrawContext& ui, const DuctModalSurfac
     }
 
     auto actions =
-        DrawOptionalActions(ui, desc.primaryAction, desc.secondaryAction, "DuctModalSurface");
+        DrawOptionalActions(ui, desc.primaryAction, desc.secondaryAction, desc.tertiaryAction,
+                            "DuctModalSurface");
     if (actions.IsErr()) {
         return Result<DuctModalSurfaceResult>::Err(actions.GetError(),
                                                    std::string(actions.GetMessage()));

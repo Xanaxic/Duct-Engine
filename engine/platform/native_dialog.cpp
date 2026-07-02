@@ -275,6 +275,27 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
 
 } // namespace
 
+auto native_dialog_backend::CreatePendingOperation() -> NativeDialogOperation {
+    return NativeDialogOperation(std::make_shared<NativeDialogOperation::State>());
+}
+
+auto native_dialog_backend::CompleteOperation(const NativeDialogOperation& operation,
+                                              NativeDialogBackendResult result) -> Result<void> {
+    if (!operation.state_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Native dialog backend operation is invalid");
+    }
+
+    std::lock_guard lock(operation.state_->mutex);
+    if (operation.state_->done) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Native dialog backend operation is already completed");
+    }
+    operation.state_->result = std::move(result);
+    operation.state_->done = true;
+    return Result<void>::Ok();
+}
+
 NativeDialogOperation::NativeDialogOperation(std::shared_ptr<State> state) noexcept
     : state_(std::move(state)) {}
 

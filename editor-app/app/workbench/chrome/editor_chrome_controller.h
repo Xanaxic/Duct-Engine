@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/window_chrome.h"
 #include "engine/ui/editor_framework/editor_settings.h"
+#include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include <cstdint>
 
@@ -22,7 +23,9 @@ class EditorChromeController {
                                              platform::WindowHitTestProvider provider)
         -> Result<void>;
 
-    [[nodiscard]] auto BuildHitTestProvider(std::uint32_t logicalWidth) const
+    [[nodiscard]] auto BuildHitTestProvider(
+        std::uint32_t logicalWidth,
+        const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
         -> platform::WindowHitTestProvider;
 
     [[nodiscard]] auto SubmitCustomChromeFrame(platform::Window& window) -> Result<void>;

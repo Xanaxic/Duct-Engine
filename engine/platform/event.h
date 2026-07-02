@@ -85,6 +85,7 @@ struct WindowFocusData {
 struct KeyData {
     std::int32_t key = 0;
     KeyModifierFlags modifiers{};
+    // Transitional backend diagnostic mask. Product/editor code must use modifiers.
     std::uint16_t mods = 0;
     bool repeat = false;
 };

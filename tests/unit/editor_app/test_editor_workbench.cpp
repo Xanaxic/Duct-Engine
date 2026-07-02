@@ -121,6 +121,30 @@ struct ProjectWorkbenchHarness {
     return event;
 }
 
+[[nodiscard]] auto MakeReturnKeyDown() -> duct::platform::Event {
+    duct::platform::Event event;
+    event.type = duct::platform::EventType::KeyDown;
+    event.data.key.key = static_cast<std::int32_t>(duct::platform::KeyCode::Return);
+    return event;
+}
+
+[[nodiscard]] auto MakeCtrlSKeyDown() -> duct::platform::Event {
+    duct::platform::Event event;
+    event.type = duct::platform::EventType::KeyDown;
+    event.data.key.key = static_cast<std::int32_t>(duct::platform::KeyCode::S);
+    event.data.key.modifiers =
+        duct::platform::KeyModifierFlags{} | duct::platform::KeyModifier::Ctrl;
+    return event;
+}
+
+[[nodiscard]] auto MakeWindowResize() -> duct::platform::Event {
+    duct::platform::Event event;
+    event.type = duct::platform::EventType::WindowResize;
+    event.data.windowResize.width = 1280;
+    event.data.windowResize.height = 720;
+    return event;
+}
+
 } // namespace
 
 TEST(EditorWorkbench, InitializeRequiresSceneWorld) {
@@ -253,6 +277,88 @@ TEST(EditorWorkbench, DirtyWorkspaceCloseDefersAndRecordsPendingState) {
     EXPECT_EQ(workbench.PendingClose()->source,
               duct::editor::EditorCloseRequestSource::PlatformClose);
     EXPECT_TRUE(workbench.PendingClose()->errorMessage.empty());
+
+    workbench.Shutdown(harness.engine);
+}
+
+TEST(EditorWorkbench, PendingCloseEscapeCancelsDirtyDecision) {
+    auto harness = ProjectWorkbenchHarness::Create("editor_workbench_escape_pending_close", true);
+    duct::editor::EditorWorkbench workbench;
+    auto init = workbench.Initialize(harness.engine, duct::editor::EditorWorkbenchDesc{});
+    ASSERT_TRUE(init.IsOk()) << init.GetMessage();
+    workbench.SetInputCaptureState(duct::editor::EditorInputCaptureState{
+        .imguiInitialized = true,
+    });
+    ASSERT_TRUE(workbench.OnCloseRequested(harness.engine).IsOk());
+
+    auto result = workbench.HandleEvent(harness.engine, MakeEscapeKeyDown());
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(result.Unwrap(), duct::app::EventRouteResult::Consumed);
+    EXPECT_FALSE(workbench.PendingClose().has_value());
+    EXPECT_FALSE(harness.applicationControl.quitRequested);
+
+    workbench.Shutdown(harness.engine);
+}
+
+TEST(EditorWorkbench, PendingCloseReturnSavesAndRequestsQuit) {
+    auto harness = ProjectWorkbenchHarness::Create("editor_workbench_return_pending_close", true);
+    const auto scenePath = duct::config::ResolveProjectDefaultScenePath(harness.project);
+    ASSERT_TRUE(scenePath.IsOk()) << scenePath.GetMessage();
+    duct::editor::EditorWorkbench workbench;
+    auto init = workbench.Initialize(harness.engine, duct::editor::EditorWorkbenchDesc{});
+    ASSERT_TRUE(init.IsOk()) << init.GetMessage();
+    workbench.SetInputCaptureState(duct::editor::EditorInputCaptureState{
+        .imguiInitialized = true,
+    });
+    ASSERT_TRUE(workbench.OnCloseRequested(harness.engine).IsOk());
+
+    auto result = workbench.HandleEvent(harness.engine, MakeReturnKeyDown());
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(result.Unwrap(), duct::app::EventRouteResult::Consumed);
+    EXPECT_TRUE(std::filesystem::exists(scenePath.Unwrap()));
+    EXPECT_TRUE(harness.applicationControl.quitRequested);
+    EXPECT_FALSE(workbench.PendingClose().has_value());
+
+    workbench.Shutdown(harness.engine);
+}
+
+TEST(EditorWorkbench, PendingCloseConsumesSaveShortcutWithoutBackgroundCommand) {
+    WorkbenchHarness harness;
+    duct::editor::EditorWorkbench workbench;
+    auto init = workbench.Initialize(harness.engine, duct::editor::EditorWorkbenchDesc{});
+    ASSERT_TRUE(init.IsOk()) << init.GetMessage();
+    workbench.SetInputCaptureState(duct::editor::EditorInputCaptureState{
+        .imguiInitialized = true,
+    });
+    ASSERT_TRUE(workbench.OnCloseRequested(harness.engine).IsOk());
+
+    auto result = workbench.HandleEvent(harness.engine, MakeCtrlSKeyDown());
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(result.Unwrap(), duct::app::EventRouteResult::Consumed);
+    ASSERT_TRUE(workbench.PendingClose().has_value());
+    EXPECT_TRUE(workbench.PendingClose()->errorMessage.empty());
+
+    workbench.Shutdown(harness.engine);
+}
+
+TEST(EditorWorkbench, PendingClosePassesThroughWindowSystemEvents) {
+    WorkbenchHarness harness;
+    duct::editor::EditorWorkbench workbench;
+    auto init = workbench.Initialize(harness.engine, duct::editor::EditorWorkbenchDesc{});
+    ASSERT_TRUE(init.IsOk()) << init.GetMessage();
+    workbench.SetInputCaptureState(duct::editor::EditorInputCaptureState{
+        .imguiInitialized = true,
+    });
+    ASSERT_TRUE(workbench.OnCloseRequested(harness.engine).IsOk());
+
+    auto result = workbench.HandleEvent(harness.engine, MakeWindowResize());
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(result.Unwrap(), duct::app::EventRouteResult::PassThrough);
+    EXPECT_TRUE(workbench.PendingClose().has_value());
 
     workbench.Shutdown(harness.engine);
 }

@@ -148,6 +148,18 @@ constexpr duct::editor_widgets::DuctWidgetActionDesc kDisabledAction{
     .disabled = true,
 };
 
+constexpr duct::editor_widgets::DuctWidgetActionDesc kSecondaryAction{
+    .actionId = duct::editor_widgets::DuctWidgetActionId{.value = 3U},
+    .label = "Discard",
+    .variant = duct::editor_widgets::DuctButtonVariant::Danger,
+};
+
+constexpr duct::editor_widgets::DuctWidgetActionDesc kTertiaryAction{
+    .actionId = duct::editor_widgets::DuctWidgetActionId{.value = 4U},
+    .label = "Cancel",
+    .variant = duct::editor_widgets::DuctButtonVariant::Secondary,
+};
+
 } // namespace
 
 TEST(CertifiedProductWidgets, DescValidationRunsBeforeRuntimeValidation) {
@@ -204,6 +216,24 @@ TEST(CertifiedProductWidgets, DisabledActionsDoNotReportClicks) {
     EndWindow();
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_FALSE(duct::editor_widgets::IsValid(result.Unwrap().clickedActionId));
+}
+
+TEST(CertifiedProductWidgets, ModalSurfaceAcceptsThreeActions) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    auto result = duct::editor_widgets::DuctModalSurface(
+        fixture.ui, duct::editor_widgets::DuctModalSurfaceDesc{
+                        .title = "Unsaved Changes",
+                        .message = "Save changes before continuing?",
+                        .primaryAction = &kPrimaryAction,
+                        .secondaryAction = &kSecondaryAction,
+                        .tertiaryAction = &kTertiaryAction,
+                    });
+
+    EndWindow();
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 }
 
 TEST(CertifiedProductWidgets, EmptyStateDrawsIconAndActionsInLiveContext) {

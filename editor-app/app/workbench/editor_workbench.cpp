@@ -443,6 +443,61 @@ struct EditorWorkbench::Impl {
         return documentController.CanSaveSceneNow();
     }
 
+    [[nodiscard]] auto HasPendingDirtyDecision() const noexcept -> bool {
+        return documentController.PendingClose().has_value() ||
+               documentController.PendingDocumentAction().has_value();
+    }
+
+    [[nodiscard]] auto HasPendingInteraction() const noexcept -> bool {
+        return HasPendingDirtyDecision() || documentController.HasPendingNativeDialog();
+    }
+
+    [[nodiscard]] auto HandlePendingInteractionEvent(app::EngineContext& engine,
+                                                     const platform::Event& event)
+        -> Result<app::EventRouteResult> {
+        using ER = app::EventRouteResult;
+        using ET = platform::EventType;
+
+        if (documentController.HasPendingNativeDialog()) {
+            return Result<ER>::Ok(ER::Consumed);
+        }
+
+        if (event.type == ET::KeyDown) {
+            const auto key = static_cast<platform::KeyCode>(event.data.key.key);
+            if (key == platform::KeyCode::Return) {
+                auto completed = documentController.CompletePendingDirtyDecision(
+                    engine, EditorDirtyDecisionAction::SaveAndContinue);
+                if (completed.IsErr()) {
+                    return Result<ER>::Err(completed.GetError(),
+                                           std::string(completed.GetMessage()));
+                }
+                return Result<ER>::Ok(ER::Consumed);
+            }
+            if (key == platform::KeyCode::Escape) {
+                auto completed = documentController.CompletePendingDirtyDecision(
+                    engine, EditorDirtyDecisionAction::Cancel);
+                if (completed.IsErr()) {
+                    return Result<ER>::Err(completed.GetError(),
+                                           std::string(completed.GetMessage()));
+                }
+                return Result<ER>::Ok(ER::Consumed);
+            }
+        }
+
+        switch (event.type) {
+        case ET::MouseMove:
+        case ET::MouseButtonDown:
+        case ET::MouseButtonUp:
+        case ET::MouseWheel:
+        case ET::KeyDown:
+        case ET::KeyUp:
+        case ET::TextInput:
+            return Result<ER>::Ok(ER::Consumed);
+        default:
+            return Result<ER>::Ok(ER::PassThrough);
+        }
+    }
+
     [[nodiscard]] auto ExecuteCommandByName(std::string_view stableName, app::EngineContext& engine)
         -> Result<void> {
         auto servicesResult = BuildServices(engine.window);
@@ -787,6 +842,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
 
     if (!impl_->documentController.HasPendingNativeDialog()) {
         auto pendingSurface = DrawEditorPendingCloseSurface(EditorPendingCloseSurfaceDesc{
+            .ui = servicesValue.ui,
             .pendingClose = impl_->documentController.PendingClose().has_value()
                                 ? &*impl_->documentController.PendingClose()
                                 : nullptr,
@@ -849,10 +905,17 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     switch (event.type) {
     case ET::Quit:
     case ET::WindowClose:
+    case ET::WindowResize:
     case ET::WindowFramebufferResize:
+    case ET::WindowFocus:
+    case ET::WindowDisplayScaleChanged:
         return Result<ER>::Ok(ER::PassThrough);
     default:
         break;
+    }
+
+    if (impl_->HasPendingInteraction()) {
+        return impl_->HandlePendingInteractionEvent(engine, event);
     }
 
     switch (event.type) {

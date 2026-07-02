@@ -44,6 +44,18 @@ struct NativeDialogBackendResult {
     std::string message;
 };
 
+class NativeDialogOperation;
+
+namespace native_dialog_backend {
+
+// Backend/test seam. Product code should create operations through Begin*Dialog. A submitted
+// backend operation must be completed exactly once; no-callback operations remain Pending.
+[[nodiscard]] auto CreatePendingOperation() -> NativeDialogOperation;
+[[nodiscard]] auto CompleteOperation(const NativeDialogOperation& operation,
+                                     NativeDialogBackendResult result) -> Result<void>;
+
+} // namespace native_dialog_backend
+
 enum class NativeDialogOperationStatus : std::uint8_t {
     Pending,
     Completed,
@@ -57,6 +69,11 @@ struct NativeDialogOperationResult {
 class NativeDialogOperation {
   public:
     struct State;
+
+    friend auto native_dialog_backend::CreatePendingOperation() -> NativeDialogOperation;
+    friend auto native_dialog_backend::CompleteOperation(const NativeDialogOperation& operation,
+                                                         NativeDialogBackendResult result)
+        -> Result<void>;
 
     NativeDialogOperation() noexcept = default;
     explicit NativeDialogOperation(std::shared_ptr<State> state) noexcept;

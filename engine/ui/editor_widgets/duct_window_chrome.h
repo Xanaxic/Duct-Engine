@@ -12,11 +12,19 @@ struct DuctWindowChromeButtonStripDesc {
     std::int32_t buttonWidth = 46;
 };
 
-struct DuctWindowChromeButtonStripResult {
+struct DuctWindowChromeRect {
     float x = 0.0F;
     float y = 0.0F;
     float width = 0.0F;
     float height = 0.0F;
+};
+
+struct DuctWindowChromeButtonStripResult {
+    DuctWindowChromeRect titleBarRect{};
+    DuctWindowChromeRect buttonStripRect{};
+    DuctWindowChromeRect minimizeButtonRect{};
+    DuctWindowChromeRect maximizeButtonRect{};
+    DuctWindowChromeRect closeButtonRect{};
 };
 
 [[nodiscard]] auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)

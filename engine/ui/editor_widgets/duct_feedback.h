@@ -52,6 +52,7 @@ struct DuctModalSurfaceDesc {
     const char* message = nullptr;
     const DuctWidgetActionDesc* primaryAction = nullptr;
     const DuctWidgetActionDesc* secondaryAction = nullptr;
+    const DuctWidgetActionDesc* tertiaryAction = nullptr;
     bool danger = false;
     float width = 0.0F;
 };

@@ -10,7 +10,7 @@ This gate closes the remaining E8 review risk that cannot be proven by unit test
 - native dialog owner/modal behavior with custom editor chrome
 - custom chrome integration with close veto and OS window affordances
 - Project Manager workflows that cross native dialogs and project index state
-- multi-scene dirty decision workflows
+- single active scene dirty decision workflows
 - analytic grid visual correctness across viewport, depth and resize states
 
 The expected result is an auditable manual record. A failed or blocked row is useful evidence; do
@@ -82,19 +82,45 @@ binary path, commit, GPU, monitor layout and Windows version before testing:
 | PM-05 | Mark/unmark favorite, restart launcher. | Favorite state persists and sort/filter behavior remains stable. | Not Run |  |
 | PM-06 | Reveal a project in Explorer. | The OS opens the project location or reports a visible error; no silent failure. | Not Run |  |
 | PM-07 | Corrupt the project index file, restart launcher, choose reset. | Launcher shows recoverable index error; reset atomically replaces only the index, not project data. | Not Run |  |
-| PM-08 | From workspace, use Switch Project with a dirty scene and choose Cancel. | Switch is cancelled; current project, scene and dirty state remain active. | Not Run |  |
-| PM-09 | From workspace, use Switch Project with a dirty scene and choose Discard. | Controlled restart/switch enters the selected project through bootstrap; previous project state is not reused. | Not Run |  |
 
-## Multi-Scene Gate
+## Single Active Scene Document Gate
 
 | ID | Steps | Expected result | Result | Evidence / notes |
 |---|---|---|---|---|
-| MS-01 | Open two project scene files as separate documents. | Each scene has its own tab, source identity and dirty state. | Not Run |  |
-| MS-02 | Dirty scene A, switch to scene B, choose Cancel. | Active document remains scene A; no live world replacement occurs. | Not Run |  |
-| MS-03 | Dirty scene A, switch to scene B, choose Save. | Scene A is saved, then scene B becomes active. | Not Run |  |
-| MS-04 | Dirty scene A, switch to scene B, choose Discard. | Scene A changes are discarded only for that document; scene B becomes active. | Not Run |  |
-| MS-05 | Close a dirty tab and cancel. | Tab remains open and active state is unchanged. | Not Run |  |
-| MS-06 | Save As an unsaved scene into the project scene folder. | Document source becomes project-relative; tab/source identity rekeys without duplication. | Not Run |  |
+| SD-01 | Dirty the active scene, choose File -> Open Scene, then choose Cancel in the dirty decision surface. | Open is cancelled; the active scene, source identity and dirty state remain unchanged. | Not Run |  |
+| SD-02 | Dirty the active scene, choose File -> Open Scene, then choose Discard and cancel the native open dialog. | Dirty changes are discarded only after the user decision; native dialog cancel leaves the current document state recoverable and does not create a second pending action. | Not Run |  |
+| SD-03 | Dirty the active scene, choose File -> Open Scene, then choose Save and select another `.ductscene`. | Active scene saves first, then the selected scene replaces the single active document with the correct `ProjectSceneFile` or `ExternalSceneFile` source. | Not Run |  |
+| SD-04 | Start in `--dev-empty-workspace`, Save As into the project scene folder. | Unsaved document source becomes project-relative; document identity rekeys without duplication. | Not Run |  |
+| SD-05 | Dirty the active scene and request OS/custom-chrome close twice before choosing an action. | Exactly one pending close decision is visible; repeated close does not stack modal state or issue a second quit request. | Not Run |  |
+| SD-06 | Make Save fail during pending close or pending Open Scene Save decision. | Error remains visible; pending state stays recoverable; app does not quit and live world is not replaced. | Not Run |  |
+| SD-07 | Dirty the active scene, request close, then press Escape while the dirty decision modal is visible. | Modal cancels; app remains open and dirty state is unchanged. | Not Run |  |
+| SD-08 | Dirty the active scene, request close, then press Enter while the dirty decision modal is visible. | Save action is selected; successful save proceeds with close, failed save keeps the modal visible with error. | Not Run |  |
+| SD-09 | Dirty the active scene, request close, then press Ctrl+S or choose another File command while the modal is visible. | Background command is blocked; only the modal decision path mutates pending state. | Not Run |  |
+
+## Future / Deferred Multi-Scene Gate
+
+Multi-scene tabs are explicitly outside the current E8 acceptance scope. The rows below are future
+gate candidates and must not be counted as Pass/Fail/Blocked for this E8 manual gate until a later
+plan wires multi-document tabs into the product path.
+
+| ID | Future steps | Future expected result |
+|---|---|---|
+| FMS-01 | Open two project scene files as separate documents. | Each scene has its own tab, source identity and dirty state. |
+| FMS-02 | Dirty scene A, switch to scene B, choose Cancel. | Active document remains scene A; no live world replacement occurs. |
+| FMS-03 | Dirty scene A, switch to scene B, choose Save. | Scene A is saved, then scene B becomes active. |
+| FMS-04 | Dirty scene A, switch to scene B, choose Discard. | Scene A changes are discarded only for that document; scene B becomes active. |
+| FMS-05 | Close a dirty tab and cancel. | Tab remains open and active state is unchanged. |
+
+## Future / Deferred Workspace Project Switch Gate
+
+Workspace project switching is outside the current E8 acceptance scope. Current product project
+selection happens through Project Launcher/bootstrap; the rows below must not be counted as
+Pass/Fail/Blocked until a later plan wires Switch Project into the workspace product path.
+
+| ID | Future steps | Future expected result |
+|---|---|---|
+| FPS-01 | From workspace, use Switch Project with a dirty scene and choose Cancel. | Switch is cancelled; current project, scene and dirty state remain active. |
+| FPS-02 | From workspace, use Switch Project with a dirty scene and choose Discard. | Controlled restart/switch enters the selected project through bootstrap; previous project state is not reused. |
 
 ## Analytic Grid Gate
 
