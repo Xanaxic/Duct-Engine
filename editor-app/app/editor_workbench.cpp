@@ -1,5 +1,6 @@
 #include "editor_workbench.h"
 
+#include "editor_chrome_controller.h"
 #include "editor_grid_overlay.h"
 #include "editor_project_paths.h"
 #include "editor_scene_binding.h"
@@ -16,6 +17,7 @@
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/platform/native_dialog.h"
+#include "engine/platform/window.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -47,6 +49,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <memory>
@@ -59,6 +62,10 @@ namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorWorkbench"};
+constexpr std::int32_t kCustomChromeTitleBarHeight = 32;
+constexpr std::int32_t kCustomChromeResizeBorder = 6;
+constexpr std::int32_t kCustomChromeButtonWidth = 46;
+constexpr std::int32_t kCustomChromeDragWidth = 220;
 
 [[nodiscard]] auto ValidateRequiredServices(const editor_framework::EditorServices& services)
     -> Result<void> {
@@ -72,6 +79,100 @@ constexpr log::Category kLogCategory{"EditorWorkbench"};
         return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.editContext is null");
     }
     return Result<void>::Ok();
+}
+
+void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowHitTestRegion region,
+                    std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height) {
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    provider.regions.push_back(platform::WindowHitTestRect{
+        .region = region,
+        .rect =
+            platform::WindowChromeRect{
+                .x = x,
+                .y = y,
+                .width = width,
+                .height = height,
+            },
+    });
+}
+
+[[nodiscard]] auto BuildChromeHitTestProvider(std::uint32_t logicalWidth)
+    -> platform::WindowHitTestProvider {
+    const auto width = static_cast<std::int32_t>(logicalWidth);
+    const std::int32_t buttonStripWidth = kCustomChromeButtonWidth * 3;
+    const std::int32_t minButtonX = width - buttonStripWidth;
+    const std::int32_t maxButtonX = width - (kCustomChromeButtonWidth * 2);
+    const std::int32_t closeButtonX = width - kCustomChromeButtonWidth;
+    const std::int32_t captionWidth = std::min(kCustomChromeDragWidth, std::max(0, minButtonX));
+
+    platform::WindowHitTestProvider provider;
+    provider.fallbackTitleBarHeight = kCustomChromeTitleBarHeight;
+    provider.fallbackResizeBorder = kCustomChromeResizeBorder;
+    provider.regions.reserve(10);
+
+    AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTopLeft, 0, 0,
+                   kCustomChromeResizeBorder, kCustomChromeResizeBorder);
+    AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTopRight,
+                   width - kCustomChromeResizeBorder, 0, kCustomChromeResizeBorder,
+                   kCustomChromeResizeBorder);
+    AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTop, kCustomChromeResizeBorder, 0,
+                   width - (kCustomChromeResizeBorder * 2), kCustomChromeResizeBorder);
+
+    const std::int32_t buttonY = kCustomChromeResizeBorder;
+    const std::int32_t buttonHeight = kCustomChromeTitleBarHeight - kCustomChromeResizeBorder;
+    AddHitTestRect(provider, platform::WindowHitTestRegion::MinimizeButton, minButtonX, buttonY,
+                   kCustomChromeButtonWidth, buttonHeight);
+    AddHitTestRect(provider, platform::WindowHitTestRegion::MaximizeButton, maxButtonX, buttonY,
+                   kCustomChromeButtonWidth, buttonHeight);
+    AddHitTestRect(provider, platform::WindowHitTestRegion::CloseButton, closeButtonX, buttonY,
+                   kCustomChromeButtonWidth, buttonHeight);
+
+    AddHitTestRect(provider, platform::WindowHitTestRegion::Caption, 0, buttonY, captionWidth,
+                   buttonHeight);
+    AddHitTestRect(provider, platform::WindowHitTestRegion::Client, captionWidth, buttonY,
+                   minButtonX - captionWidth, buttonHeight);
+    return provider;
+}
+
+void DrawChromeButtonGlyph(ImDrawList& drawList, const ImVec2& topLeft, const char* glyph,
+                           ImU32 background, ImU32 foreground) {
+    const ImVec2 size{static_cast<float>(kCustomChromeButtonWidth),
+                      static_cast<float>(kCustomChromeTitleBarHeight)};
+    const ImVec2 bottomRight{topLeft.x + size.x, topLeft.y + size.y};
+    drawList.AddRectFilled(topLeft, bottomRight, background);
+    const ImVec2 textSize = ImGui::CalcTextSize(glyph);
+    const ImVec2 textPos{topLeft.x + ((size.x - textSize.x) * 0.5F),
+                         topLeft.y + ((size.y - textSize.y) * 0.5F)};
+    drawList.AddText(textPos, foreground, glyph);
+}
+
+void DrawChromeButtonOverlay(std::uint32_t logicalWidth) {
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
+    if (viewport == nullptr) {
+        return;
+    }
+
+    auto* drawList = ImGui::GetForegroundDrawList(viewport);
+    if (drawList == nullptr) {
+        return;
+    }
+
+    const float width = static_cast<float>(logicalWidth);
+    const ImVec2 origin = viewport->Pos;
+    const ImU32 button = ImGui::GetColorU32(ImGuiCol_Button);
+    const ImU32 buttonHovered = ImGui::GetColorU32(ImGuiCol_ButtonHovered);
+    const ImU32 text = ImGui::GetColorU32(ImGuiCol_Text);
+
+    DrawChromeButtonGlyph(*drawList,
+                          ImVec2{origin.x + width - (kCustomChromeButtonWidth * 3.0F), origin.y},
+                          "-", button, text);
+    DrawChromeButtonGlyph(*drawList,
+                          ImVec2{origin.x + width - (kCustomChromeButtonWidth * 2.0F), origin.y},
+                          "+", button, text);
+    DrawChromeButtonGlyph(*drawList, ImVec2{origin.x + width - kCustomChromeButtonWidth, origin.y},
+                          "x", buttonHovered, text);
 }
 
 [[nodiscard]] auto ResolveToolActionIds(const editor_framework::EditorActionRegistry& registry)
@@ -258,6 +359,8 @@ struct EditorWorkbench::Impl {
     editor_framework::ViewportNavigationTool navTool{};
     EditorToolManager toolManager{};
     EditorViewportCameraTuning cameraTuning{};
+    editor_framework::EditorSettings editorSettings{};
+    EditorChromeController chromeController{};
     std::filesystem::path settingsPath; // empty → no persistence target resolved
     bool settingsPathValid = false;
     std::filesystem::path globalLayoutPath;
@@ -271,20 +374,34 @@ struct EditorWorkbench::Impl {
     ui_runtime::UiDrawContext uiDrawContext{};
     std::optional<EditorPendingCloseState> pendingClose;
 
-    /// Persist the current camera tuning to editor_settings.toml (atomic).
-    /// No-op when no settings path was resolved. Errors are logged, not fatal —
-    /// a transient write failure must not abort the editor frame.
-    void PersistCameraTuning() {
+    /// Persist editor_settings.toml (atomic). No-op when no settings path was
+    /// resolved. Errors are logged, not fatal — a transient write failure must
+    /// not abort the editor frame.
+    void PersistEditorSettings(platform::Window* window) {
         if (!settingsPathValid) {
             return;
         }
-        editor_framework::EditorSettings settings{};
-        settings.viewportCamera = cameraTuning;
-        if (auto saved = editor_framework::SaveEditorSettingsAtomic(settings, settingsPath);
+        editorSettings.viewportCamera = cameraTuning;
+        if (window != nullptr && chromeController.IsInitialized()) {
+            auto captured = chromeController.CaptureSettings(*window);
+            if (captured.IsOk()) {
+                editorSettings.window = std::move(captured).Unwrap();
+            } else {
+                DUCT_LOG_WARN(kLogCategory, "Failed to capture window settings: %s",
+                              std::string(captured.GetMessage()).c_str());
+            }
+        }
+
+        if (auto saved = editor_framework::SaveEditorSettingsAtomic(editorSettings, settingsPath);
             saved.IsErr()) {
             DUCT_LOG_WARN(kLogCategory, "Failed to persist editor_settings.toml: %s",
                           std::string(saved.GetMessage()).c_str());
         }
+    }
+
+    void PersistCameraTuning() {
+        PersistEditorSettings(activeEngineContext != nullptr ? activeEngineContext->window
+                                                             : nullptr);
     }
 
     /// Drive the RMB fly camera from this frame's input snapshot.
@@ -496,6 +613,30 @@ struct EditorWorkbench::Impl {
         return scenePreview.SetViewportRenderSize(panelW, panelH);
     }
 
+    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine) -> Result<void> {
+        if (!chromeController.IsInitialized() || engine.window == nullptr ||
+            chromeController.ChromeMode() != platform::WindowChromeMode::CustomEditorChrome) {
+            return Result<void>::Ok();
+        }
+
+        auto logicalSize = engine.window->GetLogicalSize();
+        if (logicalSize.IsErr()) {
+            return Result<void>::Err(logicalSize.GetError(),
+                                     "EditorWorkbench chrome logical size: " +
+                                         std::string(logicalSize.GetMessage()));
+        }
+
+        const auto [width, height] = logicalSize.Unwrap();
+        if (width == 0 || height == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorWorkbench chrome requires a non-zero window size");
+        }
+
+        DrawChromeButtonOverlay(width);
+        return chromeController.SubmitHitTestProvider(*engine.window,
+                                                      BuildChromeHitTestProvider(width));
+    }
+
     [[nodiscard]] auto MakeSceneDocumentController(app::EngineContext* engine = nullptr)
         -> EditorSceneDocumentController {
         auto* sceneWorld = editContext.sceneWorld;
@@ -520,8 +661,8 @@ struct EditorWorkbench::Impl {
     [[nodiscard]] auto ActiveSceneDocumentForDialog() const -> Result<EditorSceneDocument*> {
         auto* activeDoc = documentRegistry.GetActiveDocument();
         if (activeDoc == nullptr) {
-            return Result<EditorSceneDocument*>::Err(
-                ErrorCode::InvalidData, "EditorWorkbench: no active document");
+            return Result<EditorSceneDocument*>::Err(ErrorCode::InvalidData,
+                                                     "EditorWorkbench: no active document");
         }
         auto* sceneDoc = dynamic_cast<EditorSceneDocument*>(activeDoc);
         if (sceneDoc == nullptr) {
@@ -534,9 +675,9 @@ struct EditorWorkbench::Impl {
     [[nodiscard]] auto RequireActiveEngineContext(std::string_view operation)
         -> Result<app::EngineContext*> {
         if (activeEngineContext == nullptr) {
-            return Result<app::EngineContext*>::Err(
-                ErrorCode::InvalidData,
-                std::string(operation) + " requires an active EngineContext");
+            return Result<app::EngineContext*>::Err(ErrorCode::InvalidData,
+                                                    std::string(operation) +
+                                                        " requires an active EngineContext");
         }
         return Result<app::EngineContext*>::Ok(activeEngineContext);
     }
@@ -550,7 +691,7 @@ struct EditorWorkbench::Impl {
         auto sceneDoc = ActiveSceneDocumentForDialog();
         if (sceneDoc.IsErr()) {
             return Result<platform::NativeFileDialogDesc>::Err(sceneDoc.GetError(),
-                                                              std::string(sceneDoc.GetMessage()));
+                                                               std::string(sceneDoc.GetMessage()));
         }
 
         platform::NativeFileDialogDesc dialogDesc;
@@ -572,7 +713,7 @@ struct EditorWorkbench::Impl {
         auto sceneDoc = ActiveSceneDocumentForDialog();
         if (sceneDoc.IsErr()) {
             return Result<platform::NativeFileDialogDesc>::Err(sceneDoc.GetError(),
-                                                              std::string(sceneDoc.GetMessage()));
+                                                               std::string(sceneDoc.GetMessage()));
         }
 
         platform::NativeFileDialogDesc dialogDesc;
@@ -601,8 +742,7 @@ struct EditorWorkbench::Impl {
 
     /// Save through the document controller. Unsaved documents enter the
     /// product SaveAs flow; cancel is observable and non-error.
-    [[nodiscard]] auto SaveSceneNow(app::EngineContext& engine)
-        -> Result<SaveSceneDocumentStatus> {
+    [[nodiscard]] auto SaveSceneNow(app::EngineContext& engine) -> Result<SaveSceneDocumentStatus> {
         auto saved = MakeSceneDocumentController(&engine).SaveActiveScene();
         if (saved.IsErr()) {
             return saved;
@@ -1162,10 +1302,11 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         next->settingsPath = std::move(pathResult).Unwrap();
         next->settingsPathValid = true;
         if (auto loaded = editor_framework::LoadEditorSettings(next->settingsPath); loaded.IsOk()) {
-            next->cameraTuning = loaded.Unwrap().viewportCamera;
+            next->editorSettings = std::move(loaded).Unwrap();
+            next->cameraTuning = next->editorSettings.viewportCamera;
         } else {
             DUCT_LOG_WARN(kLogCategory,
-                          "editor_settings.toml load failed (%s) — using default tuning",
+                          "editor_settings.toml load failed (%s) - using default editor settings",
                           std::string(loaded.GetMessage()).c_str());
         }
     } else {
@@ -1174,6 +1315,19 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                       std::string(pathResult.GetMessage()).c_str());
     }
     editor::ClampCameraTuning(next->cameraTuning);
+
+    if (engine.window != nullptr) {
+        auto chrome =
+            next->chromeController.Initialize(*engine.window, next->editorSettings.window);
+        if (chrome.IsErr()) {
+            return Result<void>::Err(chrome.GetError(),
+                                     "EditorWorkbench chrome: " + std::string(chrome.GetMessage()));
+        }
+    } else {
+        DUCT_LOG_INFO(kLogCategory,
+                      "EditorWorkbench initialized without platform window; chrome controller is "
+                      "disabled for this harness");
+    }
 
     auto services = next->BuildServices();
     if (services.IsErr()) {
@@ -1298,6 +1452,11 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         return drawResult;
     }
 
+    auto chromeResult = impl_->DrawCustomChrome(engine);
+    if (chromeResult.IsErr()) {
+        return chromeResult;
+    }
+
     auto sizeResult = impl_->ApplyObservedViewportSize(*drawContext.scenePreview);
     if (sizeResult.IsErr()) {
         return sizeResult;
@@ -1411,10 +1570,11 @@ auto EditorWorkbench::PendingClose() const noexcept
     return impl_->pendingClose;
 }
 
-void EditorWorkbench::Shutdown(app::EngineContext& /*engine*/) noexcept {
+void EditorWorkbench::Shutdown(app::EngineContext& engine) noexcept {
     if (!impl_) {
         return;
     }
+    impl_->PersistEditorSettings(engine.window);
     if (impl_->toolManager.Transaction().IsActive()) {
         if (auto cancel = impl_->toolManager.Transaction().Cancel(); cancel.IsErr()) {
             DUCT_LOG_ERROR(kLogCategory, "Failed to cancel active editor transaction: %s",
