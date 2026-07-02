@@ -395,7 +395,7 @@ auto ForwardFrameTargetManager::ImportSceneTargets(frame_graph::FrameGraphBuilde
 
 auto ForwardFrameTargetManager::AddTonemapPass(frame_graph::FrameGraph& frameGraph,
                                                std::uint64_t frameSerial, std::uint32_t frameSlot,
-                                               bool hasTransparentPass)
+                                               bool preservesSceneDepth)
     -> Result<postprocess::PostProcessImage> {
     auto& builder = frameGraph.GetBuilder();
     postprocess::TonemapPassDesc tonemapDesc;
@@ -472,7 +472,7 @@ auto ForwardFrameTargetManager::AddTonemapPass(frame_graph::FrameGraph& frameGra
 
     pendingSceneColorState_ = rhi::ResourceState::ShaderRead;
     pendingSceneDepthState_ =
-        hasTransparentPass ? rhi::ResourceState::DepthRead : rhi::ResourceState::DepthWrite;
+        preservesSceneDepth ? rhi::ResourceState::DepthRead : rhi::ResourceState::DepthWrite;
     pendingViewportColorState_ = rhi::ResourceState::ShaderRead;
     pendingFrameHasViewportColor_ = output_ == ForwardViewportOutput::ViewportTexture;
     hasPendingTargetStates_ = true;

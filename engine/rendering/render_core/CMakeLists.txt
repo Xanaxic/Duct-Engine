@@ -14,6 +14,7 @@ add_library(duct_render_core STATIC
     frame_context.h
     frame_context.cpp
     render_pipeline.h
+    render_overlay.h
     render_frame_lifecycle.h
     render_frame_lifecycle.cpp
 )
@@ -44,6 +45,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     frame_context.h
     frame_context.cpp
     render_pipeline.h
+    render_overlay.h
     render_frame_lifecycle.h
     render_frame_lifecycle.cpp
 )

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace duct::frame_graph {
 class FrameGraph;
@@ -20,6 +21,7 @@ struct FrameGraphPhysicalization;
 
 namespace duct::render {
 class RenderFrameLifecycle;
+class RenderOverlayPass;
 } // namespace duct::render
 
 namespace duct::render_pipeline_forward {
@@ -41,6 +43,10 @@ class ForwardRuntimeControls {
     [[nodiscard]] virtual auto GetViewportColorFormat() const noexcept -> rhi::Format = 0;
     [[nodiscard]] virtual auto GetViewportColorFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle = 0;
+    [[nodiscard]] virtual auto GetSceneColorFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle = 0;
+    [[nodiscard]] virtual auto GetSceneDepthFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept
         -> ForwardPipelineFrameDiagnostics = 0;
 
@@ -52,7 +58,11 @@ class ForwardRuntimeControls {
     SetEnvironmentOverride(std::optional<ForwardEnvironmentOverride> environmentOverride)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> = 0;
+    [[nodiscard]] virtual auto
+    SetOverlayPasses(std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+        -> Result<void> = 0;
     virtual void ClearViewportRenderSize() noexcept = 0;
+    virtual void ClearOverlayPasses() noexcept = 0;
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> = 0;

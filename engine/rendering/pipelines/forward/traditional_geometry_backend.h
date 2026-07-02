@@ -56,6 +56,10 @@ class AssetRegistry;
 class ResourceRegistry;
 } // namespace duct::resource
 
+namespace duct::render {
+class RenderOverlayPass;
+} // namespace duct::render
+
 namespace duct::scene {
 class ComputeWorldTransforms;
 class SceneWorld;
@@ -104,6 +108,7 @@ enum class ForwardEnvironmentPolicy : std::uint8_t {
 struct ForwardPipelineCreateOptions {
     ForwardViewportOutput output = ForwardViewportOutput::Swapchain;
     bool bootstrapSampleScene = false;
+    bool preserveSceneDepth = false;
     ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
     ForwardEnvironmentPolicy environmentPolicy = ForwardEnvironmentPolicy::RequireActiveEnvironment;
 };
@@ -156,6 +161,10 @@ class TraditionalGeometryBackend final {
     [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format;
     [[nodiscard]] auto GetViewportColorFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto GetSceneColorFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto GetSceneDepthFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
         -> const ForwardPipelineFrameDiagnostics&;
 
@@ -180,10 +189,13 @@ class TraditionalGeometryBackend final {
         -> Result<void>;
 
     auto SetClearColor(rhi::ClearColor clearColor) -> Result<void>;
+    auto SetOverlayPasses(std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+        -> Result<void>;
 
     /// Clear a previously set viewport render-size override, reverting the
     /// offscreen targets to follow the swapchain extent.
     void ClearViewportRenderSize() noexcept;
+    void ClearOverlayPasses() noexcept;
 
     TraditionalGeometryBackend() noexcept;
 

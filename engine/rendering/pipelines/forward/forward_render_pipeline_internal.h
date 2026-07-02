@@ -60,6 +60,10 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format override;
     [[nodiscard]] auto GetViewportColorFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle override;
+    [[nodiscard]] auto GetSceneColorFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle override;
+    [[nodiscard]] auto GetSceneDepthFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle override;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
         -> ForwardPipelineFrameDiagnostics override;
 
@@ -71,7 +75,11 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     SetEnvironmentOverride(std::optional<ForwardEnvironmentOverride> environmentOverride)
         -> Result<void> override;
     [[nodiscard]] auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> override;
+    [[nodiscard]] auto
+    SetOverlayPasses(std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+        -> Result<void> override;
     void ClearViewportRenderSize() noexcept override;
+    void ClearOverlayPasses() noexcept override;
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> override;
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,

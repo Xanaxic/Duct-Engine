@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace duct::frame_graph {
 class FrameGraph;
@@ -20,6 +21,7 @@ struct FrameGraphPhysicalization;
 
 namespace duct::render {
 class RenderFrameLifecycle;
+class RenderOverlayPass;
 } // namespace duct::render
 
 namespace duct::render_runtime {
@@ -66,6 +68,10 @@ class RenderRuntimeInstance final {
     [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format;
     [[nodiscard]] auto GetViewportColorFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto GetSceneColorFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto GetSceneDepthFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> RenderRuntimeFrameDiagnostics;
 
     [[nodiscard]] auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
@@ -75,7 +81,11 @@ class RenderRuntimeInstance final {
     SetEnvironmentOverride(std::optional<RenderRuntimeEnvironmentOverride> environmentOverride)
         -> Result<void>;
     [[nodiscard]] auto SetClearColor(rhi::ClearColor clearColor) -> Result<void>;
+    [[nodiscard]] auto
+    SetOverlayPasses(std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+        -> Result<void>;
     void ClearViewportRenderSize() noexcept;
+    void ClearOverlayPasses() noexcept;
 
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle) -> Result<void>;
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,

@@ -19,6 +19,7 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
+#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
@@ -365,6 +366,8 @@ struct TraditionalGeometryBackend::Impl {
 
     ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
     ForwardEnvironmentPolicy environmentPolicy = ForwardEnvironmentPolicy::RequireActiveEnvironment;
+    bool preserveSceneDepth = false;
+    std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses;
     std::optional<scene::SceneCameraView> pendingExternalCameraView;
 
     std::unique_ptr<scene_renderer::RenderCameraSystem> renderCameraSystem;
@@ -380,6 +383,7 @@ struct TraditionalGeometryBackend::Impl {
     rhi::BindGroupHandle environmentBindGroupOverride;
     bool currentFrameHasEnvironmentLighting = false;
     bool currentFrameDrawSkybox = false;
+    scene_renderer::RenderViewData currentViewData{};
     std::optional<ForwardEnvironmentOverride> environmentOverride;
     core::AssetId loadedEnvironmentOverrideAssetId{};
     resource::ResourceHandle<resource::EnvironmentResource> environmentOverrideHandle{};
@@ -1187,6 +1191,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     impl->computeWorldTransforms = context.computeWorldTransforms;
     impl->cameraSource = options.cameraSource;
     impl->environmentPolicy = options.environmentPolicy;
+    impl->preserveSceneDepth = options.preserveSceneDepth;
 
     auto fail =
         [&path, &impl](ErrorCode error,
@@ -1751,9 +1756,10 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
         return Result<void>::Err(viewDataResult.GetError(),
                                  "Forward traditional geometry backend missing RenderViewData");
     }
+    impl_->currentViewData = viewDataResult.Unwrap().get();
 
     auto drawCommandResult =
-        BuildForwardDrawCommandsFromRenderItems(*impl_, viewDataResult.Unwrap().get().viewMatrix);
+        BuildForwardDrawCommandsFromRenderItems(*impl_, impl_->currentViewData.viewMatrix);
     if (drawCommandResult.IsErr()) {
         return Result<void>::Err(
             drawCommandResult.GetError(),
@@ -1773,7 +1779,7 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     }
 
     auto frameUniformsResult = scene_renderer::BuildSceneFrameUniforms(
-        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(),
+        impl_->currentViewData, lightingDataResult.Unwrap().get(),
         impl_->currentFrameHasEnvironmentLighting);
     if (frameUniformsResult.IsErr()) {
         return Result<void>::Err(frameUniformsResult.GetError(),
@@ -1809,10 +1815,13 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         return importResult;
     }
     const bool hasTransparentPass = !impl_->transparentDrawCommands.empty();
+    const bool hasOverlayPasses = !impl_->overlayPasses.empty();
+    const bool sceneDepthMustStore = hasTransparentPass || impl_->preserveSceneDepth;
 
     auto scenePassResult = builder.BeginPass(
         "scene_color", frame_graph::PassType::Graphics,
-        [this, hasTransparentPass](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, hasTransparentPass, sceneDepthMustStore](frame_graph::ExecuteContext& ctx)
+            -> Result<void> {
             auto sceneColor = ctx.ResolveTexture(impl_->frameTargets.SceneColorResource(),
                                                  frame_graph::FrameAccessIntent::Write);
             if (sceneColor.IsErr()) {
@@ -1858,7 +1867,8 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             renderingInfo.depthAttachment.format = impl_->frameTargets.SceneDepthFormat();
             renderingInfo.depthAttachment.clearDepth = 1.0F;
             renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
-            renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
+            renderingInfo.depthAttachment.storeOp =
+                sceneDepthMustStore ? rhi::StoreOp::Store : rhi::StoreOp::DontCare;
             renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
             renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
@@ -1939,7 +1949,8 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         return sceneColorAttachment;
     }
     auto sceneDepthAttachment = builder.SetDepthAttachment(
-        impl_->frameTargets.SceneDepthResource(), rhi::LoadOp::Clear, rhi::StoreOp::DontCare);
+        impl_->frameTargets.SceneDepthResource(), rhi::LoadOp::Clear,
+        sceneDepthMustStore ? rhi::StoreOp::Store : rhi::StoreOp::DontCare);
     if (sceneDepthAttachment.IsErr()) {
         return sceneDepthAttachment;
     }
@@ -2064,8 +2075,48 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         }
     }
 
+    if (hasOverlayPasses) {
+        if (!impl_->preserveSceneDepth) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Forward traditional geometry backend overlay passes require preserveSceneDepth");
+        }
+        render::RenderOverlayFrameContext overlayContext{
+            .frameGraph = context.frameGraph,
+            .sceneColorResource = impl_->frameTargets.SceneColorResource(),
+            .sceneDepthResource = impl_->frameTargets.SceneDepthResource(),
+            .sceneColorFormat = impl_->frameTargets.SceneColorFormat(),
+            .sceneDepthFormat = impl_->frameTargets.SceneDepthFormat(),
+            .viewportWidth = impl_->frameTargets.SceneColorWidth(),
+            .viewportHeight = impl_->frameTargets.SceneColorHeight(),
+            .viewMatrix = impl_->currentViewData.viewMatrix,
+            .projectionMatrix = impl_->currentViewData.projectionMatrix,
+            .viewProjectionMatrix = impl_->currentViewData.viewProjectionMatrix,
+            .cameraPosition = impl_->currentViewData.cameraPosition,
+        };
+        for (std::size_t overlayIndex = 0; overlayIndex < impl_->overlayPasses.size();
+             ++overlayIndex) {
+            const auto& overlay = impl_->overlayPasses[overlayIndex];
+            if (!overlay) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Forward traditional geometry backend overlay pass " +
+                        std::to_string(overlayIndex) + " is null");
+            }
+            auto overlayResult = overlay->Build(overlayContext);
+            if (overlayResult.IsErr()) {
+                return Result<void>::Err(
+                    overlayResult.GetError(),
+                    "Forward traditional geometry backend overlay pass " +
+                        std::to_string(overlayIndex) + " failed: " +
+                        std::string(overlayResult.GetMessage()));
+            }
+        }
+    }
+
     auto tonemapResult = impl_->frameTargets.AddTonemapPass(context.frameGraph, frameSerial,
-                                                            frameSlot, hasTransparentPass);
+                                                            frameSlot,
+                                                            hasTransparentPass || hasOverlayPasses);
     if (tonemapResult.IsErr()) {
         return Result<void>::Err(tonemapResult.GetError(), std::string(tonemapResult.GetMessage()));
     }
@@ -2109,6 +2160,18 @@ auto TraditionalGeometryBackend::GetViewportColorFormat() const noexcept -> rhi:
 auto TraditionalGeometryBackend::GetViewportColorFrameGraphResource() const noexcept
     -> frame_graph::ResourceHandle {
     return impl_ ? impl_->frameTargets.ViewportColorResource()
+                 : frame_graph::kInvalidResourceHandle;
+}
+
+auto TraditionalGeometryBackend::GetSceneColorFrameGraphResource() const noexcept
+    -> frame_graph::ResourceHandle {
+    return impl_ ? impl_->frameTargets.SceneColorResource()
+                 : frame_graph::kInvalidResourceHandle;
+}
+
+auto TraditionalGeometryBackend::GetSceneDepthFrameGraphResource() const noexcept
+    -> frame_graph::ResourceHandle {
+    return impl_ ? impl_->frameTargets.SceneDepthResource()
                  : frame_graph::kInvalidResourceHandle;
 }
 
@@ -2192,10 +2255,38 @@ auto TraditionalGeometryBackend::SetClearColor(rhi::ClearColor clearColor) -> Re
     return Result<void>::Ok();
 }
 
+auto TraditionalGeometryBackend::SetOverlayPasses(
+    std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetOverlayPasses: render path is not initialized");
+    }
+    if (!overlayPasses.empty() && !impl_->preserveSceneDepth) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetOverlayPasses requires preserveSceneDepth=true in ForwardPipelineCreateOptions");
+    }
+    for (std::size_t overlayIndex = 0; overlayIndex < overlayPasses.size(); ++overlayIndex) {
+        if (!overlayPasses[overlayIndex]) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "SetOverlayPasses overlay pass " +
+                                         std::to_string(overlayIndex) + " is null");
+        }
+    }
+    impl_->overlayPasses = std::move(overlayPasses);
+    return Result<void>::Ok();
+}
+
 void TraditionalGeometryBackend::ClearViewportRenderSize() noexcept {
     impl_->hasRequestedSize = false;
     impl_->requestedWidth = 0;
     impl_->requestedHeight = 0;
+}
+
+void TraditionalGeometryBackend::ClearOverlayPasses() noexcept {
+    if (impl_) {
+        impl_->overlayPasses.clear();
+    }
 }
 
 } // namespace duct::render_pipeline_forward

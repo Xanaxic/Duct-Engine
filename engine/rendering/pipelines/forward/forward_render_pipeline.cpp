@@ -221,6 +221,18 @@ auto ForwardRenderPipelineInstance::GetViewportColorFrameGraphResource() const n
                     : frame_graph::kInvalidResourceHandle;
 }
 
+auto ForwardRenderPipelineInstance::GetSceneColorFrameGraphResource() const noexcept
+    -> frame_graph::ResourceHandle {
+    return backend_ ? backend_->GetSceneColorFrameGraphResource()
+                    : frame_graph::kInvalidResourceHandle;
+}
+
+auto ForwardRenderPipelineInstance::GetSceneDepthFrameGraphResource() const noexcept
+    -> frame_graph::ResourceHandle {
+    return backend_ ? backend_->GetSceneDepthFrameGraphResource()
+                    : frame_graph::kInvalidResourceHandle;
+}
+
 auto ForwardRenderPipelineInstance::GetFrameDiagnostics() const noexcept
     -> ForwardPipelineFrameDiagnostics {
     return backend_ ? backend_->GetFrameDiagnostics() : ForwardPipelineFrameDiagnostics{};
@@ -272,9 +284,28 @@ auto ForwardRenderPipelineInstance::SetClearColor(rhi::ClearColor clearColor) ->
     return backend_->SetClearColor(clearColor);
 }
 
+auto ForwardRenderPipelineInstance::SetOverlayPasses(
+    std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses) -> Result<void> {
+    if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ForwardRenderPipelineInstance is shut down");
+    }
+    if (frameState_.State() != ForwardPipelineFrameState::Ready) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetOverlayPasses requires no active frame");
+    }
+    return backend_->SetOverlayPasses(std::move(overlayPasses));
+}
+
 void ForwardRenderPipelineInstance::ClearViewportRenderSize() noexcept {
     if (frameState_.State() != ForwardPipelineFrameState::ShutDown && backend_) {
         backend_->ClearViewportRenderSize();
+    }
+}
+
+void ForwardRenderPipelineInstance::ClearOverlayPasses() noexcept {
+    if (frameState_.State() != ForwardPipelineFrameState::ShutDown && backend_) {
+        backend_->ClearOverlayPasses();
     }
 }
 

@@ -7,7 +7,10 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/shader_system/shader_library.h"
@@ -25,6 +28,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 #include <type_traits>
 #include <utility>
 
@@ -106,6 +110,66 @@ void MountEnvironmentTestResources(duct::io::VFS& vfs,
         duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::GetTypeHash());
     ASSERT_TRUE(registerEnvironment.IsOk()) << registerEnvironment.GetMessage();
 }
+
+[[nodiscard]] auto MakeActiveCameraView() -> duct::scene::SceneCameraView {
+    duct::scene::SceneCameraView view;
+    view.hasActiveCamera = true;
+    view.viewMatrix = duct::math::float4x4::Identity();
+    view.projectionMatrix = duct::math::float4x4::Identity();
+    view.viewProjectionMatrix = duct::math::float4x4::Identity();
+    return view;
+}
+
+[[nodiscard]] auto FindPassIndexByName(const duct::frame_graph::FrameGraphCompilePlan& plan,
+                                       std::string_view name) -> std::uint32_t {
+    for (const auto passIndex : plan.execution.passes) {
+        if (passIndex < plan.passes.size() && plan.passes[passIndex].name == name) {
+            return passIndex;
+        }
+    }
+    return duct::frame_graph::kInvalidPassIndex;
+}
+
+class RecordingOverlayPass final : public duct::render::RenderOverlayPass {
+  public:
+    [[nodiscard]] auto Build(duct::render::RenderOverlayFrameContext& context)
+        -> duct::Result<void> override {
+        ++callCount;
+        seenSceneColor = context.sceneColorResource;
+        seenSceneDepth = context.sceneDepthResource;
+        seenWidth = context.viewportWidth;
+        seenHeight = context.viewportHeight;
+        seenSceneColorFormat = context.sceneColorFormat;
+        seenSceneDepthFormat = context.sceneDepthFormat;
+
+        auto& builder = context.frameGraph.GetBuilder();
+        auto pass = builder.BeginPass(
+            "test_overlay", duct::frame_graph::PassType::Graphics,
+            [](duct::frame_graph::ExecuteContext&) -> duct::Result<void> {
+                return duct::Result<void>::Ok();
+            });
+        if (pass.IsErr()) {
+            return pass;
+        }
+        auto color = builder.SetColorAttachment(context.sceneColorResource,
+                                                duct::rhi::LoadOp::Load,
+                                                duct::rhi::StoreOp::Store);
+        if (color.IsErr()) {
+            return color;
+        }
+        return builder.SetDepthReadAttachment(context.sceneDepthResource,
+                                              duct::rhi::LoadOp::Load,
+                                              duct::rhi::StoreOp::DontCare);
+    }
+
+    int callCount = 0;
+    duct::frame_graph::ResourceHandle seenSceneColor = duct::frame_graph::kInvalidResourceHandle;
+    duct::frame_graph::ResourceHandle seenSceneDepth = duct::frame_graph::kInvalidResourceHandle;
+    std::uint32_t seenWidth = 0;
+    std::uint32_t seenHeight = 0;
+    duct::rhi::Format seenSceneColorFormat = duct::rhi::Format::Undefined;
+    duct::rhi::Format seenSceneDepthFormat = duct::rhi::Format::Undefined;
+};
 
 class MismatchedProvider final : public duct::render_runtime::RenderRuntimePipelineProvider {
   public:
@@ -503,6 +567,154 @@ TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDi
 
     ASSERT_TRUE(extract.IsOk()) << std::string(extract.GetMessage());
     EXPECT_EQ(runtime->GetFrameDiagnostics().allowedNoEnvironmentUseCount, 0U);
+    EXPECT_TRUE(runtime->EndFrame(serial.Unwrap(), false).IsOk());
+    runtime->Shutdown();
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeTonemap) {
+    duct::tests::rendering::MockDevice device;
+    device.SetSwapchain(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    MountEnvironmentTestResources(vfs, assets);
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    duct::camera::CameraSystem cameraSystem(world);
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
+    auto library = std::move(shaderLibrary).Unwrap();
+    auto pipelines = CreateForwardPipelineRegistration();
+    ASSERT_TRUE(pipelines.IsOk()) << std::string(pipelines.GetMessage());
+    auto pipelineRegistration = std::move(pipelines).Unwrap();
+
+    duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
+    SelectForwardPipeline(desc, pipelineRegistration);
+    desc.context.window = TestWindow();
+    desc.context.rhiDevice = &device;
+    desc.context.gpuRuntime = &gpuRuntime;
+    desc.context.vfs = &vfs;
+    desc.context.assetRegistry = &assets;
+    desc.context.resourceRegistry = &resources;
+    desc.context.world = &world;
+    desc.context.sceneWorld = &sceneWorld;
+    desc.context.computeWorldTransforms = &transforms;
+    desc.context.cameraSystem = &cameraSystem;
+    desc.context.jobSystem = &jobs;
+    desc.options.output = duct::render_runtime::RuntimeViewportOutput::ViewportTexture;
+    desc.options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
+    desc.options.environmentPolicy =
+        duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+
+    auto instanceWithoutDepth = duct::render_runtime::RenderRuntimeInstance::Create(desc);
+    ASSERT_TRUE(instanceWithoutDepth.IsOk()) << std::string(instanceWithoutDepth.GetMessage());
+    auto overlay = std::make_shared<RecordingOverlayPass>();
+    auto rejectedOverlay = instanceWithoutDepth.Unwrap()->SetOverlayPasses({overlay});
+    ASSERT_TRUE(rejectedOverlay.IsErr());
+    EXPECT_EQ(rejectedOverlay.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(rejectedOverlay.GetMessage()).find("preserveSceneDepth"),
+              std::string::npos);
+    instanceWithoutDepth.Unwrap()->Shutdown();
+
+    desc.options.preserveSceneDepth = true;
+    auto instance = duct::render_runtime::RenderRuntimeInstance::Create(std::move(desc));
+    ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
+    auto runtime = std::move(instance).Unwrap();
+    auto acceptedOverlay = runtime->SetOverlayPasses({overlay});
+    ASSERT_TRUE(acceptedOverlay.IsOk()) << acceptedOverlay.GetMessage();
+    auto previewEnvironment =
+        runtime->SetEnvironmentOverride(duct::render_runtime::RenderRuntimeEnvironmentOverride{
+            .environmentAssetId = duct::scene_renderer::kDefaultEnvironmentAssetId,
+            .drawSkybox = false,
+        });
+    ASSERT_TRUE(previewEnvironment.IsOk()) << previewEnvironment.GetMessage();
+    ASSERT_TRUE(runtime->SetExternalCameraView(MakeActiveCameraView()).IsOk());
+
+    auto lifecycle =
+        duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+            .framesInFlight =
+                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+            .ownerToken = kTestRenderOwner,
+        });
+    ASSERT_TRUE(lifecycle.IsOk()) << std::string(lifecycle.GetMessage());
+    auto frameLifecycle = std::move(lifecycle).Unwrap();
+    auto outputSet = MakeOutputSet();
+    auto token = frameLifecycle.BeginFrame(duct::render::RenderFrameBeginDesc{
+        .kind = duct::render::RenderFrameKind::Scene,
+        .ownerToken = kTestRenderOwner,
+        .outputSet = outputSet,
+    });
+    ASSERT_TRUE(token.IsOk()) << std::string(token.GetMessage());
+    auto frameToken = std::move(token).Unwrap();
+    auto serial = frameToken.GetFrameSerial();
+    ASSERT_TRUE(serial.IsOk()) << std::string(serial.GetMessage());
+    auto snapshotResult = duct::render::CreateRenderFrameSnapshot(
+        duct::render::RenderFrameKind::Scene, serial.Unwrap(), outputSet, 0.0, 0.0);
+    ASSERT_TRUE(snapshotResult.IsOk()) << std::string(snapshotResult.GetMessage());
+    const auto& snapshot = snapshotResult.Unwrap();
+    duct::render::FrameContext frameContext;
+
+    ASSERT_TRUE(runtime->BeginFrame(snapshot, frameToken).IsOk());
+    ASSERT_TRUE(runtime->Extract(snapshot, frameContext).IsOk());
+    duct::frame_graph::FrameGraph graph;
+    duct::rhi::FrameResourceContext frameResource{
+        .frameSlot = 0,
+        .framesInFlight = 2,
+        .frameSerial = serial.Unwrap().value,
+    };
+    auto build = runtime->BuildFrameGraph(
+        snapshot, frameContext,
+        duct::render_runtime::RenderRuntimeFrameGraphContext{
+            .frameGraph = graph,
+            .frameResource = frameResource,
+        });
+    ASSERT_TRUE(build.IsOk()) << build.GetMessage();
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const auto& plan = planResult.Unwrap().get();
+
+    const auto scenePass = FindPassIndexByName(plan, "scene_color");
+    const auto overlayPass = FindPassIndexByName(plan, "test_overlay");
+    const auto tonemapPass = FindPassIndexByName(plan, "tonemap");
+    ASSERT_NE(scenePass, duct::frame_graph::kInvalidPassIndex);
+    ASSERT_NE(overlayPass, duct::frame_graph::kInvalidPassIndex);
+    ASSERT_NE(tonemapPass, duct::frame_graph::kInvalidPassIndex);
+    EXPECT_LT(scenePass, overlayPass);
+    EXPECT_LT(overlayPass, tonemapPass);
+
+    ASSERT_EQ(overlay->callCount, 1);
+    EXPECT_EQ(overlay->seenSceneColor, runtime->GetSceneColorFrameGraphResource());
+    EXPECT_EQ(overlay->seenSceneDepth, runtime->GetSceneDepthFrameGraphResource());
+    EXPECT_NE(overlay->seenSceneColor, duct::frame_graph::kInvalidResourceHandle);
+    EXPECT_NE(overlay->seenSceneDepth, duct::frame_graph::kInvalidResourceHandle);
+    EXPECT_EQ(overlay->seenWidth, 1280U);
+    EXPECT_EQ(overlay->seenHeight, 720U);
+    EXPECT_EQ(overlay->seenSceneColorFormat, duct::rhi::Format::R16G16B16A16_SFloat);
+    EXPECT_TRUE(duct::rhi::IsDepthFormat(overlay->seenSceneDepthFormat));
+
+    const auto sceneDepthUses =
+        duct::frame_graph::GetDepthAttachments(plan.passes[scenePass]);
+    ASSERT_EQ(sceneDepthUses.size(), 1U);
+    EXPECT_EQ(sceneDepthUses[0].storeOp, duct::rhi::StoreOp::Store);
+
+    const auto overlayDepthUses =
+        duct::frame_graph::GetDepthAttachments(plan.passes[overlayPass]);
+    ASSERT_EQ(overlayDepthUses.size(), 1U);
+    EXPECT_EQ(overlayDepthUses[0].kind,
+              duct::frame_graph::FrameGraphUseKind::DepthReadAttachment);
+    EXPECT_EQ(overlayDepthUses[0].state, duct::frame_graph::FrameResourceState::DepthRead);
+
     EXPECT_TRUE(runtime->EndFrame(serial.Unwrap(), false).IsOk());
     runtime->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());

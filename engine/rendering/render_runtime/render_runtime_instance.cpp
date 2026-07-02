@@ -120,6 +120,18 @@ auto RenderRuntimeInstance::GetViewportColorFrameGraphResource() const noexcept
                      : frame_graph::kInvalidResourceHandle;
 }
 
+auto RenderRuntimeInstance::GetSceneColorFrameGraphResource() const noexcept
+    -> frame_graph::ResourceHandle {
+    return controls_ ? controls_->GetSceneColorFrameGraphResource()
+                     : frame_graph::kInvalidResourceHandle;
+}
+
+auto RenderRuntimeInstance::GetSceneDepthFrameGraphResource() const noexcept
+    -> frame_graph::ResourceHandle {
+    return controls_ ? controls_->GetSceneDepthFrameGraphResource()
+                     : frame_graph::kInvalidResourceHandle;
+}
+
 auto RenderRuntimeInstance::GetFrameDiagnostics() const noexcept -> RenderRuntimeFrameDiagnostics {
     return controls_ ? controls_->GetFrameDiagnostics() : RenderRuntimeFrameDiagnostics{};
 }
@@ -143,9 +155,20 @@ auto RenderRuntimeInstance::SetClearColor(rhi::ClearColor clearColor) -> Result<
     return controls_->SetClearColor(clearColor);
 }
 
+auto RenderRuntimeInstance::SetOverlayPasses(
+    std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses) -> Result<void> {
+    return controls_->SetOverlayPasses(std::move(overlayPasses));
+}
+
 void RenderRuntimeInstance::ClearViewportRenderSize() noexcept {
     if (controls_) {
         controls_->ClearViewportRenderSize();
+    }
+}
+
+void RenderRuntimeInstance::ClearOverlayPasses() noexcept {
+    if (controls_) {
+        controls_->ClearOverlayPasses();
     }
 }
 

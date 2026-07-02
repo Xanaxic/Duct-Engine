@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace duct::render_pipeline_forward_runtime {
 
@@ -35,6 +36,7 @@ namespace {
                       ? render_pipeline_forward::ForwardViewportOutput::ViewportTexture
                       : render_pipeline_forward::ForwardViewportOutput::Swapchain,
         .bootstrapSampleScene = options.bootstrapSampleScene,
+        .preserveSceneDepth = options.preserveSceneDepth,
         .cameraSource =
             options.cameraSource == render_runtime::RuntimeCameraSource::ExternalSceneCameraView
                 ? render_pipeline_forward::ForwardCameraSource::ExternalSceneCameraView
@@ -102,6 +104,16 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
         return controls_->GetViewportColorFrameGraphResource();
     }
 
+    [[nodiscard]] auto GetSceneColorFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle override {
+        return controls_->GetSceneColorFrameGraphResource();
+    }
+
+    [[nodiscard]] auto GetSceneDepthFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle override {
+        return controls_->GetSceneDepthFrameGraphResource();
+    }
+
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
         -> render_runtime::RenderRuntimeFrameDiagnostics override {
         return ToRuntimeDiagnostics(controls_->GetFrameDiagnostics());
@@ -131,7 +143,15 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
         return controls_->SetClearColor(clearColor);
     }
 
+    [[nodiscard]] auto SetOverlayPasses(
+        std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+        -> Result<void> override {
+        return controls_->SetOverlayPasses(std::move(overlayPasses));
+    }
+
     void ClearViewportRenderSize() noexcept override { controls_->ClearViewportRenderSize(); }
+
+    void ClearOverlayPasses() noexcept override { controls_->ClearOverlayPasses(); }
 
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> override {

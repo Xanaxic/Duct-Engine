@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace duct::camera {
 class CameraSystem;
@@ -64,6 +65,7 @@ struct FrameGraphPhysicalization;
 
 namespace duct::render {
 class RenderFrameLifecycle;
+class RenderOverlayPass;
 } // namespace duct::render
 
 namespace duct::render_runtime {
@@ -100,6 +102,7 @@ enum class RuntimeEnvironmentPolicy : std::uint8_t {
 struct RenderRuntimeCreateOptions {
     RuntimeViewportOutput output = RuntimeViewportOutput::Swapchain;
     bool bootstrapSampleScene = false;
+    bool preserveSceneDepth = false;
     RuntimeCameraSource cameraSource = RuntimeCameraSource::EcsWorldCamera;
     RuntimeEnvironmentPolicy environmentPolicy = RuntimeEnvironmentPolicy::RequireActiveEnvironment;
 };
@@ -128,6 +131,10 @@ class RenderRuntimePipelineControls {
     [[nodiscard]] virtual auto GetViewportColorFormat() const noexcept -> rhi::Format = 0;
     [[nodiscard]] virtual auto GetViewportColorFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle = 0;
+    [[nodiscard]] virtual auto GetSceneColorFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle = 0;
+    [[nodiscard]] virtual auto GetSceneDepthFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept
         -> RenderRuntimeFrameDiagnostics = 0;
 
@@ -139,7 +146,11 @@ class RenderRuntimePipelineControls {
     SetEnvironmentOverride(std::optional<RenderRuntimeEnvironmentOverride> environmentOverride)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> = 0;
+    [[nodiscard]] virtual auto
+    SetOverlayPasses(std::vector<std::shared_ptr<render::RenderOverlayPass>> overlayPasses)
+        -> Result<void> = 0;
     virtual void ClearViewportRenderSize() noexcept = 0;
+    virtual void ClearOverlayPasses() noexcept = 0;
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> = 0;

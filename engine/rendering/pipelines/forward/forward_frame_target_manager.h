@@ -68,7 +68,7 @@ class ForwardFrameTargetManager final {
         -> Result<void>;
     [[nodiscard]] auto AddTonemapPass(frame_graph::FrameGraph& frameGraph,
                                       std::uint64_t frameSerial, std::uint32_t frameSlot,
-                                      bool hasTransparentPass)
+                                      bool preservesSceneDepth)
         -> Result<postprocess::PostProcessImage>;
 
     void EndFrame(bool submitted) noexcept;
