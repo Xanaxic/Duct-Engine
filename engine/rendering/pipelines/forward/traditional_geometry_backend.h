@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
+#include "engine/rendering/pipelines/forward/forward_environment_override.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -171,6 +172,14 @@ class TraditionalGeometryBackend final {
     /// and clears it so stale editor camera state cannot become a hidden
     /// persistent fallback.
     auto SetExternalCameraView(const scene::SceneCameraView& view) -> Result<void>;
+
+    /// Set a caller-owned environment asset used only when the scene has no
+    /// active EnvironmentComponent. The backend resolves the asset into its
+    /// residency-owned bind group; callers never own the GPU lifetime.
+    auto SetEnvironmentOverride(std::optional<ForwardEnvironmentOverride> environmentOverride)
+        -> Result<void>;
+
+    auto SetClearColor(rhi::ClearColor clearColor) -> Result<void>;
 
     /// Clear a previously set viewport render-size override, reverting the
     /// offscreen targets to follow the swapchain extent.

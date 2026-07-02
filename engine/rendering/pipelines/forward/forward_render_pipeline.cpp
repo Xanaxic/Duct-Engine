@@ -248,6 +248,30 @@ auto ForwardRenderPipelineInstance::SetExternalCameraView(const scene::SceneCame
     return backend_->SetExternalCameraView(view);
 }
 
+auto ForwardRenderPipelineInstance::SetEnvironmentOverride(
+    std::optional<ForwardEnvironmentOverride> environmentOverride) -> Result<void> {
+    if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ForwardRenderPipelineInstance is shut down");
+    }
+    if (frameState_.State() != ForwardPipelineFrameState::Ready) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetEnvironmentOverride requires no active frame");
+    }
+    return backend_->SetEnvironmentOverride(std::move(environmentOverride));
+}
+
+auto ForwardRenderPipelineInstance::SetClearColor(rhi::ClearColor clearColor) -> Result<void> {
+    if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ForwardRenderPipelineInstance is shut down");
+    }
+    if (frameState_.State() != ForwardPipelineFrameState::Ready) {
+        return Result<void>::Err(ErrorCode::InvalidData, "SetClearColor requires no active frame");
+    }
+    return backend_->SetClearColor(clearColor);
+}
+
 void ForwardRenderPipelineInstance::ClearViewportRenderSize() noexcept {
     if (frameState_.State() != ForwardPipelineFrameState::ShutDown && backend_) {
         backend_->ClearViewportRenderSize();

@@ -25,6 +25,7 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
@@ -409,6 +410,23 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     }
 
     auto scene = std::move(sceneResult).Unwrap();
+    auto sceneClear = scene->SetClearColor(rhi::ClearColor{0.045F, 0.048F, 0.052F, 1.0F});
+    if (sceneClear.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            sceneClear.GetError(),
+            "EditorRenderPath scene clear color: " + std::string(sceneClear.GetMessage()));
+    }
+    auto previewEnvironment =
+        scene->SetEnvironmentOverride(render_runtime::RenderRuntimeEnvironmentOverride{
+            .environmentAssetId = scene_renderer::kDefaultEnvironmentAssetId,
+            .drawSkybox = false,
+        });
+    if (previewEnvironment.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            previewEnvironment.GetError(), "EditorRenderPath preview environment: " +
+                                               std::string(previewEnvironment.GetMessage()));
+    }
+
     auto setupDescResult = BuildEditorCompositeSetupDesc(context, scene.get());
     if (setupDescResult.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(

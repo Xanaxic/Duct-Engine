@@ -71,6 +71,10 @@ class RenderRuntimeInstance final {
     [[nodiscard]] auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
         -> Result<void>;
     [[nodiscard]] auto SetExternalCameraView(const scene::SceneCameraView& view) -> Result<void>;
+    [[nodiscard]] auto
+    SetEnvironmentOverride(std::optional<RenderRuntimeEnvironmentOverride> environmentOverride)
+        -> Result<void>;
+    [[nodiscard]] auto SetClearColor(rhi::ClearColor clearColor) -> Result<void>;
     void ClearViewportRenderSize() noexcept;
 
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle) -> Result<void>;

@@ -9,9 +9,13 @@
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
@@ -26,6 +30,10 @@
 
 #ifndef DUCT_SHADER_PACKAGE_ROOT
 #define DUCT_SHADER_PACKAGE_ROOT "../../../../shaders"
+#endif
+
+#ifndef DUCT_ENGINE_RESOURCE_DIR
+#define DUCT_ENGINE_RESOURCE_DIR "resources/engine"
 #endif
 
 namespace {
@@ -76,6 +84,27 @@ void SelectForwardPipeline(duct::render_runtime::RenderRuntimeCreateDesc& desc,
                            const RuntimePipelineRegistration& registration) {
     desc.pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId;
     desc.pipelineRegistry = &registration.registry;
+}
+
+void MountEnvironmentTestResources(duct::io::VFS& vfs,
+                                   duct::resource::AssetRegistry& assetRegistry) {
+    duct::io::MountDesc mountDesc;
+    mountDesc.virtualRoot = "/engine";
+    mountDesc.physicalRoot = DUCT_ENGINE_RESOURCE_DIR;
+    mountDesc.priority = 200;
+    auto mount = vfs.Mount(mountDesc);
+    ASSERT_TRUE(mount.IsOk()) << mount.GetMessage();
+
+    auto registerBrdf = assetRegistry.RegisterAsset(
+        duct::scene_renderer::kBrdfLutAssetId, duct::scene_renderer::kBrdfLutVfsPath,
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    ASSERT_TRUE(registerBrdf.IsOk()) << registerBrdf.GetMessage();
+
+    auto registerEnvironment = assetRegistry.RegisterAsset(
+        duct::scene_renderer::kDefaultEnvironmentAssetId,
+        duct::scene_renderer::kDefaultEnvironmentVfsPath,
+        duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::GetTypeHash());
+    ASSERT_TRUE(registerEnvironment.IsOk()) << registerEnvironment.GetMessage();
 }
 
 class MismatchedProvider final : public duct::render_runtime::RenderRuntimePipelineProvider {
@@ -381,6 +410,99 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
 
     ASSERT_TRUE(extract.IsOk()) << std::string(extract.GetMessage());
     EXPECT_EQ(runtime->GetFrameDiagnostics().allowedNoEnvironmentUseCount, 1U);
+    EXPECT_TRUE(runtime->EndFrame(serial.Unwrap(), false).IsOk());
+    runtime->Shutdown();
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDiagnostic) {
+    duct::tests::rendering::MockDevice device;
+    device.SetSwapchain(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    MountEnvironmentTestResources(vfs, assets);
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    duct::camera::CameraSystem cameraSystem(world);
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
+    auto library = std::move(shaderLibrary).Unwrap();
+    auto pipelines = CreateForwardPipelineRegistration();
+    ASSERT_TRUE(pipelines.IsOk()) << std::string(pipelines.GetMessage());
+    auto pipelineRegistration = std::move(pipelines).Unwrap();
+
+    duct::render_runtime::RenderRuntimeCreateDesc desc{.shaderLibrary = library};
+    SelectForwardPipeline(desc, pipelineRegistration);
+    desc.context.window = TestWindow();
+    desc.context.rhiDevice = &device;
+    desc.context.gpuRuntime = &gpuRuntime;
+    desc.context.vfs = &vfs;
+    desc.context.assetRegistry = &assets;
+    desc.context.resourceRegistry = &resources;
+    desc.context.world = &world;
+    desc.context.sceneWorld = &sceneWorld;
+    desc.context.computeWorldTransforms = &transforms;
+    desc.context.cameraSystem = &cameraSystem;
+    desc.context.jobSystem = &jobs;
+    desc.options.environmentPolicy =
+        duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+    auto instance = duct::render_runtime::RenderRuntimeInstance::Create(std::move(desc));
+    ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
+    auto runtime = std::move(instance).Unwrap();
+
+    auto invalidOverride =
+        runtime->SetEnvironmentOverride(duct::render_runtime::RenderRuntimeEnvironmentOverride{});
+    ASSERT_TRUE(invalidOverride.IsErr());
+    EXPECT_EQ(invalidOverride.GetError(), duct::ErrorCode::InvalidData);
+
+    auto previewOverride =
+        runtime->SetEnvironmentOverride(duct::render_runtime::RenderRuntimeEnvironmentOverride{
+            .environmentAssetId = duct::scene_renderer::kDefaultEnvironmentAssetId,
+            .drawSkybox = false,
+        });
+    ASSERT_TRUE(previewOverride.IsOk()) << previewOverride.GetMessage();
+    auto clearColor = runtime->SetClearColor(duct::rhi::ClearColor{0.2F, 0.2F, 0.2F, 1.0F});
+    ASSERT_TRUE(clearColor.IsOk()) << clearColor.GetMessage();
+
+    auto lifecycle =
+        duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+            .framesInFlight =
+                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+            .ownerToken = kTestRenderOwner,
+        });
+    ASSERT_TRUE(lifecycle.IsOk()) << std::string(lifecycle.GetMessage());
+    auto frameLifecycle = std::move(lifecycle).Unwrap();
+    auto outputSet = MakeOutputSet();
+    auto token = frameLifecycle.BeginFrame(duct::render::RenderFrameBeginDesc{
+        .kind = duct::render::RenderFrameKind::Scene,
+        .ownerToken = kTestRenderOwner,
+        .outputSet = outputSet,
+    });
+    ASSERT_TRUE(token.IsOk()) << std::string(token.GetMessage());
+    auto frameToken = std::move(token).Unwrap();
+    auto serial = frameToken.GetFrameSerial();
+    ASSERT_TRUE(serial.IsOk()) << std::string(serial.GetMessage());
+    auto snapshotResult = duct::render::CreateRenderFrameSnapshot(
+        duct::render::RenderFrameKind::Scene, serial.Unwrap(), outputSet, 0.0, 0.0);
+    ASSERT_TRUE(snapshotResult.IsOk()) << std::string(snapshotResult.GetMessage());
+    const auto& snapshot = snapshotResult.Unwrap();
+    duct::render::FrameContext frameContext;
+
+    ASSERT_TRUE(runtime->BeginFrame(snapshot, frameToken).IsOk());
+    auto extract = runtime->Extract(snapshot, frameContext);
+
+    ASSERT_TRUE(extract.IsOk()) << std::string(extract.GetMessage());
+    EXPECT_EQ(runtime->GetFrameDiagnostics().allowedNoEnvironmentUseCount, 0U);
     EXPECT_TRUE(runtime->EndFrame(serial.Unwrap(), false).IsOk());
     runtime->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());

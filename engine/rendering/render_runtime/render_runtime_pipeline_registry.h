@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/frame_context.h"
 #include "engine/rendering/render_core/render_pipeline.h"
@@ -107,6 +108,11 @@ struct RenderRuntimeFrameDiagnostics {
     std::size_t allowedNoEnvironmentUseCount = 0;
 };
 
+struct RenderRuntimeEnvironmentOverride {
+    core::AssetId environmentAssetId{};
+    bool drawSkybox = false;
+};
+
 class RenderRuntimePipelineControls {
   public:
     virtual ~RenderRuntimePipelineControls() = default;
@@ -129,6 +135,10 @@ class RenderRuntimePipelineControls {
         -> Result<void> = 0;
     [[nodiscard]] virtual auto SetExternalCameraView(const scene::SceneCameraView& view)
         -> Result<void> = 0;
+    [[nodiscard]] virtual auto
+    SetEnvironmentOverride(std::optional<RenderRuntimeEnvironmentOverride> environmentOverride)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> = 0;
     virtual void ClearViewportRenderSize() noexcept = 0;
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)

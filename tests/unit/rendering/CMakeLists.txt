@@ -294,6 +294,7 @@ duct_add_gtest(duct_test_render_runtime
 )
 target_compile_definitions(duct_test_render_runtime PRIVATE
     DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_rhi_shader_pipeline

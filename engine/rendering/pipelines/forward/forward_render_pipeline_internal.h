@@ -67,6 +67,10 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
         -> Result<void> override;
     [[nodiscard]] auto SetExternalCameraView(const scene::SceneCameraView& view)
         -> Result<void> override;
+    [[nodiscard]] auto
+    SetEnvironmentOverride(std::optional<ForwardEnvironmentOverride> environmentOverride)
+        -> Result<void> override;
+    [[nodiscard]] auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> override;
     void ClearViewportRenderSize() noexcept override;
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> override;

@@ -134,6 +134,15 @@ auto RenderRuntimeInstance::SetExternalCameraView(const scene::SceneCameraView& 
     return controls_->SetExternalCameraView(view);
 }
 
+auto RenderRuntimeInstance::SetEnvironmentOverride(
+    std::optional<RenderRuntimeEnvironmentOverride> environmentOverride) -> Result<void> {
+    return controls_->SetEnvironmentOverride(std::move(environmentOverride));
+}
+
+auto RenderRuntimeInstance::SetClearColor(rhi::ClearColor clearColor) -> Result<void> {
+    return controls_->SetClearColor(clearColor);
+}
+
 void RenderRuntimeInstance::ClearViewportRenderSize() noexcept {
     if (controls_) {
         controls_->ClearViewportRenderSize();

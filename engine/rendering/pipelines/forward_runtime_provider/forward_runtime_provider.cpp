@@ -55,6 +55,15 @@ namespace {
     };
 }
 
+[[nodiscard]] auto ToForwardEnvironmentOverride(
+    const render_runtime::RenderRuntimeEnvironmentOverride& environmentOverride) noexcept
+    -> render_pipeline_forward::ForwardEnvironmentOverride {
+    return render_pipeline_forward::ForwardEnvironmentOverride{
+        .environmentAssetId = environmentOverride.environmentAssetId,
+        .drawSkybox = environmentOverride.drawSkybox,
+    };
+}
+
 class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimePipelineControls {
   public:
     explicit ForwardRuntimeControlAdapter(
@@ -106,6 +115,20 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
     [[nodiscard]] auto SetExternalCameraView(const scene::SceneCameraView& view)
         -> Result<void> override {
         return controls_->SetExternalCameraView(view);
+    }
+
+    [[nodiscard]] auto SetEnvironmentOverride(
+        std::optional<render_runtime::RenderRuntimeEnvironmentOverride> environmentOverride)
+        -> Result<void> override {
+        if (!environmentOverride.has_value()) {
+            return controls_->SetEnvironmentOverride(std::nullopt);
+        }
+        return controls_->SetEnvironmentOverride(
+            ToForwardEnvironmentOverride(*environmentOverride));
+    }
+
+    [[nodiscard]] auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> override {
+        return controls_->SetClearColor(clearColor);
     }
 
     void ClearViewportRenderSize() noexcept override { controls_->ClearViewportRenderSize(); }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
+#include "engine/rendering/pipelines/forward/forward_environment_override.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/render_core/render_pipeline.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -47,6 +48,10 @@ class ForwardRuntimeControls {
         -> Result<void> = 0;
     [[nodiscard]] virtual auto SetExternalCameraView(const scene::SceneCameraView& view)
         -> Result<void> = 0;
+    [[nodiscard]] virtual auto
+    SetEnvironmentOverride(std::optional<ForwardEnvironmentOverride> environmentOverride)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> = 0;
     virtual void ClearViewportRenderSize() noexcept = 0;
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)

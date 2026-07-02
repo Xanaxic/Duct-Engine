@@ -68,6 +68,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -376,7 +377,13 @@ struct TraditionalGeometryBackend::Impl {
     std::vector<ForwardDrawCommand> alphaTestDrawCommands;
     std::vector<ForwardDrawCommand> transparentDrawCommands;
     rhi::BindGroupHandle currentEnvironmentBindGroup;
-    bool currentFrameHasEnvironment = false;
+    rhi::BindGroupHandle environmentBindGroupOverride;
+    bool currentFrameHasEnvironmentLighting = false;
+    bool currentFrameDrawSkybox = false;
+    std::optional<ForwardEnvironmentOverride> environmentOverride;
+    core::AssetId loadedEnvironmentOverrideAssetId{};
+    resource::ResourceHandle<resource::EnvironmentResource> environmentOverrideHandle{};
+    rhi::ClearColor clearColor{};
     ForwardPipelineFrameDiagnostics frameDiagnostics;
 
     ecs::EntityHandle previewMeshEntity = ecs::EntityHandle::Null();
@@ -531,6 +538,86 @@ auto EnsureBrdfLutLoaded(auto& impl)
     return Result<resource::ResourceHandle<resource::TextureResource>>::Ok(impl.brdfLutHandle);
 }
 
+auto EnsureEnvironmentOverrideLoaded(auto& impl)
+    -> Result<resource::ResourceHandle<resource::EnvironmentResource>> {
+    if (!impl.environmentOverride.has_value()) {
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
+            ErrorCode::InvalidData,
+            "Forward traditional geometry backend preview environment override is not set");
+    }
+
+    const auto assetId = impl.environmentOverride->environmentAssetId;
+    if (assetId.IsNull()) {
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
+            ErrorCode::InvalidData,
+            "Forward traditional geometry backend preview environment override asset id is null");
+    }
+
+    if (impl.loadedEnvironmentOverrideAssetId == assetId &&
+        !impl.environmentOverrideHandle.IsNull() &&
+        impl.resourceRegistry->template IsValid<resource::EnvironmentResource>(
+            impl.environmentOverrideHandle)) {
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(
+            impl.environmentOverrideHandle);
+    }
+
+    auto loadResult = LoadRegisteredResource<resource::EnvironmentResource>(
+        impl, assetId, "Forward traditional geometry backend preview environment");
+    if (loadResult.IsErr()) {
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
+            loadResult.GetError(), std::string(loadResult.GetMessage()));
+    }
+    impl.environmentOverrideHandle = loadResult.Unwrap();
+    impl.loadedEnvironmentOverrideAssetId = assetId;
+    return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(
+        impl.environmentOverrideHandle);
+}
+
+auto ResolveEnvironmentBindGroupForFrame(
+    auto& impl, resource::ResourceHandle<resource::EnvironmentResource> environmentHandle,
+    std::string_view label) -> Result<rhi::BindGroupHandle> {
+    auto environmentResult = impl.resourceRegistry->Get(environmentHandle);
+    if (environmentResult.IsErr()) {
+        return Result<rhi::BindGroupHandle>::Err(environmentResult.GetError(),
+                                                 std::string(label) + " resource lookup failed: " +
+                                                     std::string(environmentResult.GetMessage()));
+    }
+
+    auto brdfHandleResult = EnsureBrdfLutLoaded(impl);
+    if (brdfHandleResult.IsErr()) {
+        return Result<rhi::BindGroupHandle>::Err(brdfHandleResult.GetError(),
+                                                 std::string(brdfHandleResult.GetMessage()));
+    }
+    auto brdfResourceResult = impl.resourceRegistry->Get(brdfHandleResult.Unwrap());
+    if (brdfResourceResult.IsErr()) {
+        return Result<rhi::BindGroupHandle>::Err(brdfResourceResult.GetError(),
+                                                 std::string(label) + " BRDF LUT lookup failed: " +
+                                                     std::string(brdfResourceResult.GetMessage()));
+    }
+
+    auto brdfTextureResult = impl.residency->GetOrUploadTexture(
+        brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap(),
+        render_residency::TextureResidencyPolicy{
+            .slot = resource::MaterialTextureSlot::MetallicRoughness,
+            .colorSpace = resource::MaterialColorSpace::Linear,
+        });
+    if (brdfTextureResult.IsErr()) {
+        return Result<rhi::BindGroupHandle>::Err(
+            brdfTextureResult.GetError(), std::string(label) + " BRDF LUT GPU upload failed: " +
+                                              std::string(brdfTextureResult.GetMessage()));
+    }
+
+    auto environmentEntryResult = impl.residency->GetOrUploadEnvironment(
+        environmentHandle, environmentResult.Unwrap().get(), brdfTextureResult.Unwrap().get());
+    if (environmentEntryResult.IsErr()) {
+        return Result<rhi::BindGroupHandle>::Err(
+            environmentEntryResult.GetError(),
+            std::string(label) +
+                " GPU upload failed: " + std::string(environmentEntryResult.GetMessage()));
+    }
+    return Result<rhi::BindGroupHandle>::Ok(environmentEntryResult.Unwrap().get().bindGroup);
+}
+
 auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
     auto environmentDataResult =
         impl.world->template GetSingleton<scene_renderer::RenderEnvironmentData>();
@@ -540,7 +627,10 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
             "Forward traditional geometry backend missing RenderEnvironmentData");
     }
     const auto& environmentData = environmentDataResult.Unwrap().get();
-    impl.currentFrameHasEnvironment = false;
+    impl.currentEnvironmentBindGroup = {};
+    impl.environmentBindGroupOverride = {};
+    impl.currentFrameHasEnvironmentLighting = false;
+    impl.currentFrameDrawSkybox = false;
 
     if (!environmentData.hasEnvironment) {
         if (environmentData.status ==
@@ -559,6 +649,28 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward traditional geometry backend environment state is "
                                      "inconsistent with the environment status");
+        }
+
+        if (impl.environmentOverride.has_value()) {
+            auto environmentHandleResult = EnsureEnvironmentOverrideLoaded(impl);
+            if (environmentHandleResult.IsErr()) {
+                return Result<void>::Err(
+                    environmentHandleResult.GetError(),
+                    "Forward traditional geometry backend preview environment failed: " +
+                        std::string(environmentHandleResult.GetMessage()));
+            }
+            auto bindGroupResult = ResolveEnvironmentBindGroupForFrame(
+                impl, environmentHandleResult.Unwrap(),
+                "Forward traditional geometry backend preview environment");
+            if (bindGroupResult.IsErr()) {
+                return Result<void>::Err(bindGroupResult.GetError(),
+                                         std::string(bindGroupResult.GetMessage()));
+            }
+            impl.environmentBindGroupOverride = bindGroupResult.Unwrap();
+            impl.currentEnvironmentBindGroup = impl.environmentBindGroupOverride;
+            impl.currentFrameHasEnvironmentLighting = true;
+            impl.currentFrameDrawSkybox = impl.environmentOverride->drawSkybox;
+            return Result<void>::Ok();
         }
 
         if (impl.environmentPolicy == ForwardEnvironmentPolicy::RequireActiveEnvironment) {
@@ -589,51 +701,15 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
             "Forward traditional geometry backend environment resolve failed: " +
                 std::string(environmentHandleResult.GetMessage()));
     }
-    auto environmentHandle = environmentHandleResult.Unwrap();
-
-    auto environmentResult = impl.resourceRegistry->Get(environmentHandle);
-    if (environmentResult.IsErr()) {
-        return Result<void>::Err(
-            environmentResult.GetError(),
-            "Forward traditional geometry backend environment resource lookup failed: " +
-                std::string(environmentResult.GetMessage()));
+    auto bindGroupResult = ResolveEnvironmentBindGroupForFrame(
+        impl, environmentHandleResult.Unwrap(), "Forward traditional geometry backend environment");
+    if (bindGroupResult.IsErr()) {
+        return Result<void>::Err(bindGroupResult.GetError(),
+                                 std::string(bindGroupResult.GetMessage()));
     }
-
-    auto brdfHandleResult = EnsureBrdfLutLoaded(impl);
-    if (brdfHandleResult.IsErr()) {
-        return Result<void>::Err(brdfHandleResult.GetError(),
-                                 std::string(brdfHandleResult.GetMessage()));
-    }
-    auto brdfResourceResult = impl.resourceRegistry->Get(brdfHandleResult.Unwrap());
-    if (brdfResourceResult.IsErr()) {
-        return Result<void>::Err(brdfResourceResult.GetError(),
-                                 "Forward traditional geometry backend BRDF LUT lookup failed: " +
-                                     std::string(brdfResourceResult.GetMessage()));
-    }
-
-    auto brdfTextureResult = impl.residency->GetOrUploadTexture(
-        brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap(),
-        render_residency::TextureResidencyPolicy{
-            .slot = resource::MaterialTextureSlot::MetallicRoughness,
-            .colorSpace = resource::MaterialColorSpace::Linear,
-        });
-    if (brdfTextureResult.IsErr()) {
-        return Result<void>::Err(
-            brdfTextureResult.GetError(),
-            "Forward traditional geometry backend BRDF LUT GPU upload failed: " +
-                std::string(brdfTextureResult.GetMessage()));
-    }
-
-    auto environmentEntryResult = impl.residency->GetOrUploadEnvironment(
-        environmentHandle, environmentResult.Unwrap().get(), brdfTextureResult.Unwrap().get());
-    if (environmentEntryResult.IsErr()) {
-        return Result<void>::Err(
-            environmentEntryResult.GetError(),
-            "Forward traditional geometry backend environment GPU upload failed: " +
-                std::string(environmentEntryResult.GetMessage()));
-    }
-    impl.currentEnvironmentBindGroup = environmentEntryResult.Unwrap().get().bindGroup;
-    impl.currentFrameHasEnvironment = true;
+    impl.currentEnvironmentBindGroup = bindGroupResult.Unwrap();
+    impl.currentFrameHasEnvironmentLighting = true;
+    impl.currentFrameDrawSkybox = true;
     return Result<void>::Ok();
 }
 
@@ -1698,7 +1774,7 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
 
     auto frameUniformsResult = scene_renderer::BuildSceneFrameUniforms(
         viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(),
-        impl_->currentFrameHasEnvironment);
+        impl_->currentFrameHasEnvironmentLighting);
     if (frameUniformsResult.IsErr()) {
         return Result<void>::Err(frameUniformsResult.GetError(),
                                  std::string(frameUniformsResult.GetMessage()));
@@ -1760,7 +1836,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
             renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
             renderingInfo.colorAttachment.format = impl_->frameTargets.SceneColorFormat();
-            renderingInfo.colorAttachment.clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
+            renderingInfo.colorAttachment.clearColor = impl_->clearColor;
             if (hasTransparentPass) {
                 renderingInfo.colorAttachment.finalState = rhi::ResourceState::ColorAttachment;
             } else {
@@ -1828,7 +1904,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             if (environmentBind.IsErr())
                 return failInPass(environmentBind);
 
-            if (impl_->currentFrameHasEnvironment) {
+            if (impl_->currentFrameDrawSkybox) {
                 auto skyboxPipelineSet = ctx.commandList.SetPipeline(impl_->skyboxPipeline);
                 if (skyboxPipelineSet.IsErr())
                     return failInPass(skyboxPipelineSet);
@@ -2083,6 +2159,36 @@ auto TraditionalGeometryBackend::SetExternalCameraView(const scene::SceneCameraV
             "SetExternalCameraView is only valid in ExternalSceneCameraView mode");
     }
     impl_->pendingExternalCameraView = view;
+    return Result<void>::Ok();
+}
+
+auto TraditionalGeometryBackend::SetEnvironmentOverride(
+    std::optional<ForwardEnvironmentOverride> environmentOverride) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetEnvironmentOverride: render path is not initialized");
+    }
+    if (environmentOverride.has_value() && environmentOverride->environmentAssetId.IsNull()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetEnvironmentOverride requires a non-null environment asset id");
+    }
+
+    impl_->environmentOverride = environmentOverride;
+    if (!environmentOverride.has_value() ||
+        impl_->loadedEnvironmentOverrideAssetId != environmentOverride->environmentAssetId) {
+        impl_->loadedEnvironmentOverrideAssetId = {};
+        impl_->environmentOverrideHandle = {};
+        impl_->environmentBindGroupOverride = {};
+    }
+    return Result<void>::Ok();
+}
+
+auto TraditionalGeometryBackend::SetClearColor(rhi::ClearColor clearColor) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetClearColor: render path is not initialized");
+    }
+    impl_->clearColor = clearColor;
     return Result<void>::Ok();
 }
 
