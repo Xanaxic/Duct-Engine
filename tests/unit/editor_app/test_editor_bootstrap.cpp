@@ -38,6 +38,7 @@ TEST(EditorBootstrap, NoProjectOpensProjectLauncher) {
 TEST(EditorBootstrap, DevEmptyWorkspaceIsExplicit) {
     duct::editor::EditorBootstrapDesc desc;
     desc.devEmptyWorkspace = true;
+    desc.buildKind = duct::editor::EditorBuildKind::Debug;
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
@@ -45,6 +46,20 @@ TEST(EditorBootstrap, DevEmptyWorkspaceIsExplicit) {
     const auto& plan = result.Unwrap();
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::DevEmptyWorkspace);
     EXPECT_FALSE(plan.project.has_value());
+}
+
+TEST(EditorBootstrap, DevEmptyWorkspaceIsRejectedInReleaseBuilds) {
+    duct::editor::EditorBootstrapDesc desc;
+    desc.devEmptyWorkspace = true;
+    desc.buildKind = duct::editor::EditorBuildKind::Release;
+
+    auto result = duct::editor::ResolveEditorBootstrap(desc);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& plan = result.Unwrap();
+    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectLauncher);
+    EXPECT_FALSE(plan.project.has_value());
+    EXPECT_NE(plan.launcherInitialError.find("--dev-empty-workspace"), std::string_view::npos);
 }
 
 TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {

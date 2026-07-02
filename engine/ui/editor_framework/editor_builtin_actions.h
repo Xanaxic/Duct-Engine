@@ -3,7 +3,7 @@
 // Registers built-in editor actions and their default bindings into the
 // provided registries.
 //
-// Called once at editor startup (EditorHost::Initialize or equivalent).
+// Called once at editor startup (EditorWorkbench::Initialize or equivalent).
 // Stable names follow the "duct.action.*" convention.
 
 #include "engine/core/error/result.h"

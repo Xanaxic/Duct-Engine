@@ -38,6 +38,11 @@ enum : std::uint16_t {
            HasCtrlModifier(event.data.key.mods);
 }
 
+[[nodiscard]] auto IsEscapeShortcut(const platform::Event& event) noexcept -> bool {
+    return event.type == platform::EventType::KeyDown &&
+           static_cast<platform::KeyCode>(event.data.key.key) == platform::KeyCode::Escape;
+}
+
 } // namespace
 
 auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboard, bool canSave,
@@ -74,6 +79,9 @@ auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboar
             return EditorShortcutDecision{.route = ER::Consumed};
         }
         return EditorShortcutDecision{.route = ER::Consumed, .action = EditorShortcutAction::Redo};
+    }
+    if (IsEscapeShortcut(event)) {
+        return EditorShortcutDecision{.route = ER::Consumed};
     }
 
     return {};

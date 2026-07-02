@@ -21,8 +21,8 @@ struct EditorDocumentInstanceId {
 /// Registry of editor documents (scenes, materials, blueprints, …).
 ///
 /// Owns all registered IEditorDocument instances (via unique_ptr).
-/// The current editor host uses one active document at a time; the registry
-/// keeps the document lifetime and identity contract separate from host policy.
+/// The current EditorWorkbench uses one active document at a time; the registry
+/// keeps the document lifetime and identity contract separate from workbench policy.
 ///
 /// Identity contract:
 ///   - The registry deduplicates by EditorDocumentId. Attempting to register a

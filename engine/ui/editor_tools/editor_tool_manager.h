@@ -58,7 +58,7 @@ class EditorToolManager {
     void SetToolActionIds(EditorToolActionIds ids) noexcept { toolActionIds_ = ids; }
 
     // ---- Direct access to the owned transaction ----------------------------
-    // Exposed so EditorHost can call Cancel() on document close.
+    // Exposed so EditorWorkbench can call Cancel() on document close.
     [[nodiscard]] auto Transaction() noexcept -> editor_framework::EditorTransaction& {
         return transaction_;
     }

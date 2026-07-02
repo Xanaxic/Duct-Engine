@@ -26,7 +26,13 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
 
     if (desc.devEmptyWorkspace) {
         EditorBootstrapPlan plan;
-        plan.mode = EditorBootstrapMode::DevEmptyWorkspace;
+        if (desc.buildKind == EditorBuildKind::Release) {
+            plan.mode = EditorBootstrapMode::ProjectLauncher;
+            plan.launcherInitialError =
+                "--dev-empty-workspace is unavailable in release editor builds";
+        } else {
+            plan.mode = EditorBootstrapMode::DevEmptyWorkspace;
+        }
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 

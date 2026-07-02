@@ -1,9 +1,9 @@
 #include "editor_render_path.h"
 
-#include "editor_host.h"
 #include "editor_imgui_frame_scope.h"
 #include "editor_product_ui_backend.h"
 #include "editor_ui_runtime_assets.h"
+#include "editor_workbench.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -186,33 +186,34 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     return Result<void>::Ok();
 }
 
-class EditorHostFrameScope {
+class EditorWorkbenchFrameScope {
   public:
-    EditorHostFrameScope(EditorHost& host, app::EngineContext& engine) noexcept
-        : host_(host), engine_(engine) {}
+    EditorWorkbenchFrameScope(EditorWorkbench& workbench, app::EngineContext& engine) noexcept
+        : workbench_(workbench), engine_(engine) {}
 
-    EditorHostFrameScope(const EditorHostFrameScope&) = delete;
-    auto operator=(const EditorHostFrameScope&) -> EditorHostFrameScope& = delete;
+    EditorWorkbenchFrameScope(const EditorWorkbenchFrameScope&) = delete;
+    auto operator=(const EditorWorkbenchFrameScope&) -> EditorWorkbenchFrameScope& = delete;
 
-    ~EditorHostFrameScope() {
+    ~EditorWorkbenchFrameScope() {
         if (!active_) {
             return;
         }
-        auto endResult = host_.EndEditorFrame(engine_);
+        auto endResult = workbench_.EndEditorFrame(engine_);
         if (endResult.IsErr()) {
             const std::string message{endResult.GetMessage()};
-            DUCT_LOG_WARN(kLogCategory, "EditorHost frame auto-close failed after early return: %s",
+            DUCT_LOG_WARN(kLogCategory,
+                          "EditorWorkbench frame auto-close failed after early return: %s",
                           message.c_str());
         }
     }
 
     [[nodiscard]] auto End() -> Result<void> {
         active_ = false;
-        return host_.EndEditorFrame(engine_);
+        return workbench_.EndEditorFrame(engine_);
     }
 
   private:
-    EditorHost& host_;
+    EditorWorkbench& workbench_;
     app::EngineContext& engine_;
     bool active_ = true;
 };
@@ -252,7 +253,7 @@ struct EditorRenderPath::Impl {
     std::size_t effectTextureCount = 0;
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
 
-    std::unique_ptr<EditorHost> host;
+    std::unique_ptr<EditorWorkbench> workbench;
 
     // Lazily initialise the ImGui backend on the first Tick().
     // Requires a live frame (FrameResourceContext valid) to read framesInFlight.
@@ -441,15 +442,15 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     path->impl_->shaderDir = shaderDir;
     path->impl_->scene = std::move(scene);
     path->impl_->imgui = std::make_unique<imgui_backend::ImGuiBackend>();
-    path->impl_->host = std::make_unique<EditorHost>();
+    path->impl_->workbench = std::make_unique<EditorWorkbench>();
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto hostResult = path->impl_->host->Initialize(context, EditorHostDesc{});
-    if (hostResult.IsErr()) {
+    auto workbenchResult = path->impl_->workbench->Initialize(context, EditorWorkbenchDesc{});
+    if (workbenchResult.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
-            hostResult.GetError(),
-            "EditorRenderPath host: " + std::string(hostResult.GetMessage()));
+            workbenchResult.GetError(),
+            "EditorRenderPath workbench: " + std::string(workbenchResult.GetMessage()));
     }
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path created");
@@ -477,13 +478,13 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
     // Load editor-owned dock layout after the ImGui backend has created the
     // context and before the first frame creates shell/panel windows.
-    auto layoutResult = impl_->host->LoadLayoutIfNeeded();
+    auto layoutResult = impl_->workbench->LoadLayoutIfNeeded();
     if (layoutResult.IsErr()) {
         return layoutResult;
     }
 
     // Compute deltaSeconds once with a steady clock. Used for both the fly-camera
-    // movement integration (EditorHost) and the ImGui frame (requires > 0).
+    // movement integration (EditorWorkbench) and the ImGui frame (requires > 0).
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
     if (impl_->haveLastTime) {
@@ -495,7 +496,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    // 2. Begin the ImGui frame before EditorHost consumes capture state or input.
+    // 2. Begin the ImGui frame before EditorWorkbench consumes capture state or input.
     auto beginResult = impl_->imgui->BeginFrame(*engine.window, dt);
     if (beginResult.IsErr()) {
         return beginResult;
@@ -503,7 +504,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     EditorImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window, kLogCategory,
                                      "EditorRenderPath"};
 
-    impl_->host->SetInputCaptureState(EditorInputCaptureState{
+    impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
         .imguiInitialized = impl_->imguiInitialized,
         .wantCaptureMouse = impl_->imgui->WantCaptureMouse(),
         .wantCaptureKeyboard = impl_->imgui->WantCaptureKeyboard(),
@@ -535,13 +536,13 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     frameDesc.input = engine.input; // game-loop owned per-frame snapshot
     frameDesc.deltaSeconds = dt;
     frameDesc.dpiScale = impl_->fontDpiScale;
-    auto hostBegin = impl_->host->BeginEditorFrame(engine, frameDesc);
-    if (hostBegin.IsErr()) {
-        return hostBegin;
+    auto workbenchBegin = impl_->workbench->BeginEditorFrame(engine, frameDesc);
+    if (workbenchBegin.IsErr()) {
+        return workbenchBegin;
     }
-    EditorHostFrameScope hostFrame{*impl_->host, engine};
+    EditorWorkbenchFrameScope workbenchFrame{*impl_->workbench, engine};
 
-    // 3. Tick the inner scene path after EditorHost submits the editor camera
+    // 3. Tick the inner scene path after EditorWorkbench submits the editor camera
     // view, so the preview path never invents a hidden default camera.
     if (!impl_->activeSnapshot.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -559,7 +560,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return regResult;
     }
 
-    // 5. Build editor UI through EditorHost. The render path only converts the
+    // 5. Build editor UI through EditorWorkbench. The render path only converts the
     // backend texture id at the app/backend boundary.
     EditorDrawContext drawContext;
     drawContext.scenePreview = impl_->scene.get();
@@ -568,14 +569,14 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
             editor_framework::EditorTextureId{impl_->viewportTextureId.Pack()};
         drawContext.viewportTextureAvailable = true;
     }
-    auto drawResult = impl_->host->Draw(engine, drawContext);
+    auto drawResult = impl_->workbench->Draw(engine, drawContext);
     if (drawResult.IsErr()) {
         return drawResult;
     }
 
-    auto hostEnd = hostFrame.End();
-    if (hostEnd.IsErr()) {
-        return hostEnd;
+    auto workbenchEnd = workbenchFrame.End();
+    if (workbenchEnd.IsErr()) {
+        return workbenchEnd;
     }
 
     // 6. End the ImGui frame (calls ImGui::Render internally).
@@ -720,8 +721,8 @@ void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uin
 
 void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     // Tear down in reverse construction order.
-    if (impl_->host) {
-        impl_->host->Shutdown(engine);
+    if (impl_->workbench) {
+        impl_->workbench->Shutdown(engine);
     }
     if (impl_->imgui && impl_->imguiInitialized) {
         impl_->imgui->Shutdown();
@@ -738,7 +739,7 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     impl_->activeSnapshot.reset();
     impl_->retirementWaiter.Reset();
     impl_->imgui.reset();
-    impl_->host.reset();
+    impl_->workbench.reset();
     impl_->scene.reset();
     impl_->imguiInitialized = false;
     impl_->fontDpiScale = 1.0F;
@@ -747,6 +748,14 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     impl_->texturePolicy = ui_runtime::UiTexturePolicyDesc{};
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path destroyed");
+}
+
+auto EditorRenderPath::OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision> {
+    if (!impl_ || !impl_->workbench) {
+        return Result<app::CloseDecision>::Err(ErrorCode::InvalidData,
+                                               "EditorRenderPath close requested before workbench");
+    }
+    return impl_->workbench->OnCloseRequested(engine);
 }
 
 auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
@@ -967,12 +976,12 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
         break;
     }
 
-    impl_->host->SetInputCaptureState(EditorInputCaptureState{
+    impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
         .imguiInitialized = impl_->imguiInitialized,
         .wantCaptureMouse = impl_->imgui->WantCaptureMouse(),
         .wantCaptureKeyboard = impl_->imgui->WantCaptureKeyboard(),
     });
-    return impl_->host->HandleEvent(engine, event);
+    return impl_->workbench->HandleEvent(engine, event);
 }
 
 } // namespace duct::editor

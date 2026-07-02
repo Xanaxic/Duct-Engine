@@ -2,9 +2,13 @@
 
 namespace duct::app {
 
-auto IRenderPath::HandleEvent(EngineContext& /*engine*/,
-                              const platform::Event& /*event*/) -> Result<EventRouteResult> {
+auto IRenderPath::HandleEvent(EngineContext& /*engine*/, const platform::Event& /*event*/)
+    -> Result<EventRouteResult> {
     return Result<EventRouteResult>::Ok(EventRouteResult::PassThrough);
+}
+
+auto IRenderPath::OnCloseRequested(EngineContext& /*engine*/) -> Result<CloseDecision> {
+    return Result<CloseDecision>::Ok(CloseDecision::Proceed);
 }
 
 } // namespace duct::app

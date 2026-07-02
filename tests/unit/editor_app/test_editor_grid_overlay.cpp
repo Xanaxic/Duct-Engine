@@ -1,6 +1,6 @@
 // Editor grid floor overlay build tests.
 //
-// Verifies the CPU seam that the editor host runs each frame: the grid is built
+// Verifies the CPU seam that the editor workbench runs each frame: the grid is built
 // into an EditorDebugDrawList from theme-role colours (GridMinor / GridMajor /
 // GizmoX / GizmoZ), with no hardcoded colour fallback when no theme is applied.
 

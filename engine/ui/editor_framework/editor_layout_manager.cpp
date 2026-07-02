@@ -162,7 +162,7 @@ auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayout
 
     // Priority 4: built-in default (DockBuilder). We cannot run DockBuilder
     // here because it needs the panel registry (ApplyDockBuilderLayout). The
-    // caller (EditorHost) calls ApplyDockBuilderLayout after Load returns
+    // caller (EditorWorkbench) calls ApplyDockBuilderLayout after Load returns
     // BuiltInDefault. We just report the source.
     report.loaded = false;
     report.source = EditorLayoutLoadReport::Source::BuiltInDefault;

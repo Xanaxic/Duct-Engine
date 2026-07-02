@@ -4,8 +4,9 @@
 //
 //   - IRenderPath::HandleEvent is called BEFORE Input::ApplyEvent
 //   - A render path that returns Consumed prevents the event from entering Input
-//   - System events (Quit, WindowClose, WindowFramebufferResize) always bypass
-//     the Consumed result and are never swallowed
+//   - Quit/WindowClose bypass HandleEvent but must ask the render path's close
+//     callback before the app requests quit
+//   - WindowFramebufferResize remains a system event but never asks the close callback
 //   - Esc key still triggers quit when not consumed by the render path
 //   - HandleEvent errors are treated as PassThrough (no silent event drop)
 //   - Default IRenderPath::HandleEvent returns PassThrough
@@ -22,8 +23,8 @@
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 
-#include <gtest/gtest.h>
 #include <cstdint>
+#include <gtest/gtest.h>
 
 using namespace duct;
 using namespace duct::app;
@@ -50,6 +51,7 @@ class ControlledRenderPath final : public IRenderPath {
   public:
     // Configurable behaviour for HandleEvent.
     enum class Behaviour { ReturnPassThrough, ReturnConsumed, ReturnError };
+    enum class CloseBehaviour { Proceed, Defer, ReturnError };
 
     explicit ControlledRenderPath(Behaviour b = Behaviour::ReturnPassThrough) : behaviour_(b) {}
 
@@ -61,21 +63,36 @@ class ControlledRenderPath final : public IRenderPath {
     void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
     void Shutdown(EngineContext&) override {}
 
-    auto HandleEvent(EngineContext&,
-                     const Event& /*event*/) -> Result<EventRouteResult> override {
+    auto HandleEvent(EngineContext&, const Event& /*event*/) -> Result<EventRouteResult> override {
         ++handleEventCallCount;
         switch (behaviour_) {
-            case Behaviour::ReturnConsumed:
-                return Result<EventRouteResult>::Ok(EventRouteResult::Consumed);
-            case Behaviour::ReturnError:
-                return Result<EventRouteResult>::Err(ErrorCode::Unknown,
-                                                     "simulated HandleEvent failure");
-            default:
-                return Result<EventRouteResult>::Ok(EventRouteResult::PassThrough);
+        case Behaviour::ReturnConsumed:
+            return Result<EventRouteResult>::Ok(EventRouteResult::Consumed);
+        case Behaviour::ReturnError:
+            return Result<EventRouteResult>::Err(ErrorCode::Unknown,
+                                                 "simulated HandleEvent failure");
+        default:
+            return Result<EventRouteResult>::Ok(EventRouteResult::PassThrough);
         }
     }
 
+    auto OnCloseRequested(EngineContext&) -> Result<CloseDecision> override {
+        ++closeRequestCallCount;
+        switch (closeBehaviour) {
+        case CloseBehaviour::Defer:
+            return Result<CloseDecision>::Ok(CloseDecision::Defer);
+        case CloseBehaviour::ReturnError:
+            return Result<CloseDecision>::Err(ErrorCode::Unknown,
+                                              "simulated close request failure");
+        case CloseBehaviour::Proceed:
+            return Result<CloseDecision>::Ok(CloseDecision::Proceed);
+        }
+        return Result<CloseDecision>::Ok(CloseDecision::Proceed);
+    }
+
     int handleEventCallCount = 0;
+    int closeRequestCallCount = 0;
+    CloseBehaviour closeBehaviour = CloseBehaviour::Proceed;
 
   private:
     Behaviour behaviour_;
@@ -189,32 +206,65 @@ TEST(EventRouting, ConsumedInputDoesNotEnterInput) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// System events bypass Consumed result
+// System close events bypass HandleEvent and use close decisions
 // ─────────────────────────────────────────────────────────────────────────────
 
-TEST(EventRouting, QuitEventAlwaysHandledRegardlessOfConsumed) {
-    // Even when the render path tries to consume events, Quit must always result
-    // in requestQuit = true.
+TEST(EventRouting, QuitDefaultProceedRequestsQuit) {
     ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
     EngineContext ctx{};
 
-    // HandleEvent is NOT called for system events (isSystemEvent = true).
     auto decision = RouteEventDecision(MakeQuit(), &path, ctx);
-    EXPECT_TRUE(decision.requestQuit) << "Quit must always trigger requestQuit";
+    EXPECT_TRUE(decision.closeRequested);
+    EXPECT_FALSE(decision.closeDeferred);
+    EXPECT_FALSE(decision.closeRequestErrored);
+    EXPECT_TRUE(decision.requestQuit) << "Proceed must trigger requestQuit";
     EXPECT_EQ(path.handleEventCallCount, 0)
         << "HandleEvent must NOT be called for Quit (system event)";
-    // Quit is still applied to Input (consumed=false for system events)
+    EXPECT_EQ(path.closeRequestCallCount, 1);
     EXPECT_TRUE(decision.applyToInput) << "Quit must still be routed to Input";
 }
 
-TEST(EventRouting, WindowCloseAlwaysHandled) {
+TEST(EventRouting, WindowCloseProceedRequestsQuit) {
     ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
     EngineContext ctx{};
 
     auto decision = RouteEventDecision(MakeWindowClose(), &path, ctx);
-    EXPECT_TRUE(decision.requestQuit) << "WindowClose must always trigger requestQuit";
+    EXPECT_TRUE(decision.closeRequested);
+    EXPECT_FALSE(decision.closeDeferred);
+    EXPECT_FALSE(decision.closeRequestErrored);
+    EXPECT_TRUE(decision.requestQuit) << "WindowClose proceed must trigger requestQuit";
     EXPECT_EQ(path.handleEventCallCount, 0)
         << "HandleEvent must NOT be called for WindowClose (system event)";
+    EXPECT_EQ(path.closeRequestCallCount, 1);
+}
+
+TEST(EventRouting, WindowCloseDeferDoesNotQuit) {
+    ControlledRenderPath path;
+    path.closeBehaviour = ControlledRenderPath::CloseBehaviour::Defer;
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeWindowClose(), &path, ctx);
+    EXPECT_TRUE(decision.closeRequested);
+    EXPECT_TRUE(decision.closeDeferred);
+    EXPECT_FALSE(decision.closeRequestErrored);
+    EXPECT_FALSE(decision.requestQuit) << "Deferred close must keep the app running";
+    EXPECT_EQ(path.handleEventCallCount, 0);
+    EXPECT_EQ(path.closeRequestCallCount, 1);
+}
+
+TEST(EventRouting, CloseRequestErrorFallsBackToQuit) {
+    ControlledRenderPath path;
+    path.closeBehaviour = ControlledRenderPath::CloseBehaviour::ReturnError;
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeWindowClose(), &path, ctx);
+    EXPECT_TRUE(decision.closeRequested);
+    EXPECT_FALSE(decision.closeDeferred);
+    EXPECT_TRUE(decision.closeRequestErrored);
+    EXPECT_TRUE(decision.requestQuit)
+        << "Close callback errors must fail open so the window can close";
+    EXPECT_EQ(path.handleEventCallCount, 0);
+    EXPECT_EQ(path.closeRequestCallCount, 1);
 }
 
 TEST(EventRouting, FramebufferResizeIsSystemEventNotConsumed) {
@@ -224,8 +274,10 @@ TEST(EventRouting, FramebufferResizeIsSystemEventNotConsumed) {
     // Resize does not set requestQuit but HandleEvent must NOT be called.
     auto decision = RouteEventDecision(MakeResize(800, 600), &path, ctx);
     EXPECT_FALSE(decision.requestQuit) << "resize must not trigger quit";
+    EXPECT_FALSE(decision.closeRequested) << "resize must not ask the close callback";
     EXPECT_EQ(path.handleEventCallCount, 0)
         << "HandleEvent must NOT be called for WindowFramebufferResize (system event)";
+    EXPECT_EQ(path.closeRequestCallCount, 0);
     EXPECT_TRUE(decision.applyToInput) << "resize event must still be routed to Input";
 }
 
@@ -247,8 +299,7 @@ TEST(EventRouting, EscapeKeyDoesNotTriggerQuitWhenConsumed) {
     EngineContext ctx{};
 
     auto decision = RouteEventDecision(MakeKeyDown(KeyCode::Escape), &path, ctx);
-    EXPECT_FALSE(decision.requestQuit)
-        << "Esc must NOT trigger quit when consumed by render path";
+    EXPECT_FALSE(decision.requestQuit) << "Esc must NOT trigger quit when consumed by render path";
     EXPECT_FALSE(decision.applyToInput) << "Esc must NOT be routed to Input when consumed";
 }
 

@@ -1,10 +1,10 @@
 #pragma once
 
 // EditorServices — borrowed-services bag passed to panels/menus/commands each
-// frame. Avoids a global singleton: the host owns the service instances and
+// frame. Avoids a global singleton: the workbench owns the service instances and
 // hands out borrowed pointers via this struct.
 //
-// Required services are validated during editor host initialization. Optional
+// Required services are validated during EditorWorkbench initialization. Optional
 // services stay nullable until their owning subsystem is present; callers that
 // require one must return Result Err rather than silently skipping work.
 

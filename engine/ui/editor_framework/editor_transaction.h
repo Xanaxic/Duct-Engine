@@ -15,7 +15,7 @@
 //   - Commit once on mouse-up.
 //   - Cancel on Escape / document close.
 //
-// Document close rule: the owner (EditorHost / document) MUST call Cancel()
+// Document close rule: the owner (EditorWorkbench / document) MUST call Cancel()
 // before destroying a document that holds an active transaction.
 //
 // Ownership rule (unique_ptr):

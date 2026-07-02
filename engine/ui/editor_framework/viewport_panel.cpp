@@ -64,7 +64,7 @@ auto ViewportPanel::Draw(EditorTextureId viewportTexture, const OverlayDrawFn& o
                          ImVec2{static_cast<float>(width), static_cast<float>(height)});
             mouseInside_ = ImGui::IsItemHovered();
 
-            // Draw host-supplied camera controls as a top-left overlay inside the
+            // Draw workbench-supplied camera controls as a top-left overlay inside the
             // image, without disturbing the image layout (cursor is restored).
             if (overlay) {
                 const ImVec2 afterImage = ImGui::GetCursorScreenPos();

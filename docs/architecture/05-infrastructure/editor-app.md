@@ -36,23 +36,23 @@ standards:
 `ProjectLauncherRenderPath`。workspace editor render path
 只保留 RenderPath 边界：render_runtime::RenderRuntimeInstance(ViewportTexture + ExternalSceneCameraView，显式注册 Forward provider)、ImGui backend、
 viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务已收进
-`EditorHost`：`EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
+`EditorWorkbench`：`EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
 writeable InspectorPanel、ProjectPanel、`EditorReflectionContext`、`EditContext` 命令栈、
 v0 scene binding、Save 菜单、Edit → Undo/Redo 菜单、View → Reset Layout、viewport camera、
-editor-side event routing，以及 `EditorThemeRuntimeStore`。`EditorHost` 不持有 `EngineContext`，
-每帧通过参数借用 Application-owned services；`EditorServices` 由 `EditorHost` 填充
+editor-side event routing，以及 `EditorThemeRuntimeStore`。`EditorWorkbench` 不持有 `EngineContext`，
+每帧通过参数借用 Application-owned services；`EditorServices` 由 `EditorWorkbench` 填充
 theme/reflection/editContext、panel/menu/command registries、layout、input、tool manager、
 document registry 和 project session。Workspace dockspace 由 `EditorShell` 生成稳定 id
 (`duct.editor.main_dockspace`)，panel 绘制主路径是 `EditorPanelRegistry::DrawAll()`。
-`EditorHost::Initialize` 解析 global user layout、project-recommended layout 和 project-scoped
+`EditorWorkbench::Initialize` 解析 global user layout、project-recommended layout 和 project-scoped
 user config 路径；`EditorRenderPath::Tick` 在 ImGui backend/context 初始化后、首次 `BeginFrame`
-前调用 `EditorHost::LoadLayoutIfNeeded()`，因此 dock layout load 发生在真实 ImGui context 上，
+前调用 `EditorWorkbench::LoadLayoutIfNeeded()`，因此 dock layout load 发生在真实 ImGui context 上，
 且早于 shell/panel window 创建。
 
 ImGui backend/context 初始化后、首个 editor UI draw 前，`EditorRenderPath` 通过
 `imgui_backend::BuildDuctGraphiteFontAssets()` 从 `/engine/ui/fonts` 解析默认 Graphite
 字体资产，交给 `duct_imgui_backend::ImGuiFontRegistry` 注册，再把 backend 暴露的
-`IEditorFontResolver` 填入 `EditorFrameDesc` 传给 `EditorHost`。由 `EditorHost` 持有的
+`IEditorFontResolver` 填入 `EditorFrameDesc` 传给 `EditorWorkbench`。由 `EditorWorkbench` 持有的
 `EditorUiRuntime` 执行主题初始化并暴露 `ThemeStore`。产品路径通过 `duct_imgui_backend`
 解析 editor UI texture atlases：icon atlas 进入 `UiIconRegistry`，noise/shadow effect
 atlases 进入 `UiEffectTextureCatalog`，并使用 editor DGUI texture budget 初始化
@@ -69,9 +69,18 @@ Application 挂载项目 `content_root` 到 `/project`。启动时读取
 文件，flush/close 成功后原子替换目标，避免普通保存失败截断旧 scene 文件。该 v0 不是断电/进程崩溃级
 durability 合同；那需要后续补平台级 file/directory sync 策略。保存成功后命令栈
 `MarkSavePoint()`，后续 dirty 状态由 `EditorCommandStack::IsDirty()` 与首次保存要求共同决定。Ctrl+Z/Ctrl+Y
-经 app 侧 shortcut policy 接入；`EditorRenderPath` 在 host frame 前开启 ImGui frame，并把当前
-ImGui capture state 注入 `EditorHost`，因此 ImGui keyboard capture 时消费不执行，repeat keydown
-消费但不重复 undo/redo。
+经 app 侧 shortcut policy 接入；Escape KeyDown 由 editor shortcut policy 消费，即使当前没有可取消
+interaction，也不会泄漏到 application 级退出快捷键。`EditorRenderPath` 在 workbench frame 前开启
+ImGui frame，并把当前 ImGui capture state 注入 `EditorWorkbench`，因此 ImGui keyboard capture 时消费不执行，
+repeat keydown 消费但不重复 undo/redo。
+
+Application 对 `Quit` / `WindowClose` 不再直接退出，而是调用当前 render path 的
+`IRenderPath::OnCloseRequested()`。Workspace `EditorRenderPath` 将该请求委托给
+`EditorWorkbench::OnCloseRequested()`：无 dirty document 时返回 `CloseDecision::Proceed`；存在 dirty
+document 时记录 `EditorPendingCloseState`（source / requestedAtFrame / errorMessage）并返回
+`CloseDecision::Defer`。pending close 的 Cancel、DiscardChanges、SaveAndClose 都是显式动作；
+SaveAndClose 失败时保留 pending close、写入 errorMessage，且不调用 `IApplicationControl::RequestQuit()`。
+render path close callback 自身返回 Err 时，application fail-open 继续退出并记录 warning，避免窗口被永久卡死。
 启动入口由 `EditorBootstrap` 决策：`--project <path>` 校验成功后进入 workspace；无参数启动进入
 Project Launcher；`--project <path>` 校验失败时进入 Project Launcher 并显示阻塞错误。Launcher
 使用与 workspace 相同的产品 UI runtime/backend 路径：`BuildDuctGraphiteFontAssets`、raster icon atlas、
@@ -81,13 +90,14 @@ Product DGUI texture budget、noise/shadow effect atlases 和 `EditorUiRuntime`�
 Launcher create/open 成功后先得到已验证/已创建的
 `config::Project`，再通过 `Application` 的窄 `IApplicationControl::RequestQuit()` 生命周期边界退出
 launcher app，由 `RunEditorBootstrap` 重新进入既有 workspace launch path；不创建半初始化
-`EditorHost`。recent index 写入是 Project Launcher 的可恢复入口缓存更新，不是 workspace 启动前置
+`EditorWorkbench`。recent index 写入是 Project Launcher 的可恢复入口缓存更新，不是 workspace 启动前置
 条件：项目 load/create 已经成功但 index 写入失败时，launcher 返回可启动的 project + warning；
 `ProjectLauncherRenderPath` 在调用 `RequestQuit()` 进入 workspace 前先写 `ProjectLauncher` warn 日志
 保留诊断；后续 first-frame workspace toast/notification 仍是产品化增强项。若启动时 `ProjectIndex`
 格式损坏，controller 保持 `IndexError`，后续 Open/Create 不会静默覆盖损坏 index 文件，直到用户走显式
 repair/reset 流程（repair/reset UI 尚未实现）。
-空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入。
+空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入；Release build 下该 flag 不进入
+workspace，而是回到 Project Launcher 并显示阻塞错误。
 dev-empty workspace 是 0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。
 编辑器相机不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。
 Workspace `EditorRenderPath` 从配置的 shader package root 加载 `ShaderLibrary` 后再创建

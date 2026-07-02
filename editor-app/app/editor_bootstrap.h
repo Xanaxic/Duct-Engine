@@ -15,11 +15,28 @@ enum class EditorBootstrapMode : std::uint8_t {
     DevEmptyWorkspace,
 };
 
+enum class EditorBuildKind : std::uint8_t {
+    Debug,
+    Development,
+    Release,
+};
+
+[[nodiscard]] constexpr auto DefaultEditorBuildKind() noexcept -> EditorBuildKind {
+#if defined(DUCT_RELEASE)
+    return EditorBuildKind::Release;
+#elif defined(DUCT_DEVELOPMENT)
+    return EditorBuildKind::Development;
+#else
+    return EditorBuildKind::Debug;
+#endif
+}
+
 struct EditorBootstrapDesc {
     const char* projectPath = nullptr;
     const char* engineResourceRoot = nullptr;
     const char* projectIndexPath = nullptr;
     bool devEmptyWorkspace = false;
+    EditorBuildKind buildKind = DefaultEditorBuildKind();
 };
 
 struct EditorBootstrapPlan {

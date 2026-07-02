@@ -1,6 +1,6 @@
 // Viewport fly-camera integration tests.
 //
-// Exercises the FULL pipeline EditorHost composes each frame:
+// Exercises the FULL pipeline EditorWorkbench composes each frame:
 //   RegisterBuiltinActionsAndBindings  (real builtin actions + default chords)
 //     -> ResolveViewportNavIds         (pre-resolved action ids)
 //     -> EditorInputSystem::ResolveFrame (Viewport/Panel/Global context stack)
@@ -28,14 +28,14 @@ namespace {
 using namespace duct;
 using namespace duct::editor_framework;
 
-// Mirrors the context stack EditorHost::TickViewportNavigation builds.
+// Mirrors the context stack EditorWorkbench::TickViewportNavigation builds.
 constexpr std::array<EditorInputContext, 3> kContexts{
     EditorInputContext::Viewport,
     EditorInputContext::Panel,
     EditorInputContext::Global,
 };
 
-// A small harness that owns the same objects EditorHost owns and runs one frame
+// A small harness that owns the same objects EditorWorkbench owns and runs one frame
 // of the navigation pipeline against a supplied platform::Input snapshot.
 struct NavHarness {
     EditorActionRegistry actions;
@@ -45,7 +45,7 @@ struct NavHarness {
     duct::editor_framework::ViewportNavigationTool tool;
 
     NavHarness() : bindings(actions), inputSystem(actions, bindings) {
-        // Real builtin actions + default chords — exactly what the host registers.
+        // Real builtin actions + default chords — exactly what the workbench registers.
         EXPECT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
         auto navIdsResult = duct::editor_framework::ResolveViewportNavIds(actions);
         EXPECT_TRUE(navIdsResult.IsOk()) << navIdsResult.GetMessage();
@@ -157,7 +157,7 @@ TEST(ViewportNavIntegration, TextCaptureSuppressesMovement) {
     EXPECT_FLOAT_EQ(camera.position.z, start.z);
 }
 
-// RMB + wheel-up adjusts move speed geometrically and reports dirty (so the host
+// RMB + wheel-up adjusts move speed geometrically and reports dirty (so the workbench
 // persists tuning). RMB must be held for the wheel gate to apply.
 TEST(ViewportNavIntegration, RmbWheelUpGeometricSpeedAdjustDirties) {
     NavHarness h;

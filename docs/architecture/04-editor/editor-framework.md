@@ -47,12 +47,12 @@ panel/menu/command registry，以及后续编辑器事件总线。
   command handler 返回的 `Err` 由 registry 报告给调用方；`EditorShell` 将菜单/工具栏命令错误
   显式向上传播，不用 UI fallback 掩盖失败。
 - `EditorServices` borrowed-services bag：每帧传入 ui draw context、panel/menu/command/input/tools/
-  projectSession/documents，避免全局单例。EditorHost 在每帧组装并注入。
+  projectSession/documents，避免全局单例。EditorWorkbench 在每帧组装并注入。
 - `EditorShell`：Workspace chrome + dockspace/layout owner。E7.5 起 shell-owned 产品面重新接入：
   caption/menu、toolbar、status bar 容器走 `duct_editor_widgets::DuctShellBar`，caption 标题走
   `duct_editor_widgets::DuctPanelHeader`，caption menu execution 仍走 `EditorMenuRegistry`，工具栏走
   `duct_editor_widgets::DuctToolbar`，状态 pill 走 `duct_editor_widgets::DuctStatusPill`。工具状态由
-  `EditorHost` 注入的 active tool name 派生，
+  `EditorWorkbench` 注入的 active tool name 派生，
   shell 在产品边界把工具名映射为 toolbar item id；widget 层不定义产品工具枚举。点击后通过
   `EditorCommandRegistry` 执行既有 tool command，不在 shell 内保存第二套 tool state。shell
   当前的工具名→toolbar item id 映射只覆盖 v0 固定 tool set；后续白标 editor、动态工具包或插件工具
@@ -68,7 +68,7 @@ panel/menu/command registry，以及后续编辑器事件总线。
   失败降级并记录 diagnostic。Save 用 `SaveIniSettingsToMemory` 原子写。ResetToBuiltInDefault
   丢弃当前 dock 状态。ApplyDockBuilderLayout 接受 shell 生成的 dockspace id 和实际 dockspace size，
   先设置 root node size，再用稳定 ImGui Label（`Title###stableName`）程序化构建默认布局，只在无用户
-  布局/reset 时运行。`Load` 必须在 app/host 已创建真实 ImGui context 后、首帧 shell/panel window 创建前调用。
+  布局/reset 时运行。`Load` 必须在 app/workbench 已创建真实 ImGui context 后、首帧 shell/panel window 创建前调用。
   `BuildDefaultLayoutIni` 只能在真实 dockspace 上已经应用 built-in default 后序列化，避免 transient
   空 ImGui context 写出错误 default_layout.ini。
 - `WriteReflectedProperty` 是 framework 层共享写回策略：通过 `PropertyInfo::SetRawValue` 写组件字段，
@@ -88,11 +88,11 @@ panel/menu/command registry，以及后续编辑器事件总线。
   RMB+滚轮实时调速（几何级数 clamp 后写 EditorSettings），FOV 滚动条。
 - `EditorDebugDrawList`：CPU-side draw primitive list，供 editor-app 端
   grid overlay 消费；grid 是 CPU scaffold 生成 draw calls，不经 frame-graph GPU pass。
-- `EditorDocumentRegistry`：DocumentId → IEditorDocument 映射，当前 host 使用 one-active-document 策略。
+- `EditorDocumentRegistry`：DocumentId → IEditorDocument 映射，当前 `EditorWorkbench` 使用 one-active-document 策略。
 - `EditorProjectSession`：持有当前 `config::Project`（不拆字段），暴露 projectName /
   contentRoot / projectPath 访问器；Editor-side session，不直接操控 Application/VFS mount。
 - `EditorDocument` / `EditorDocumentId`：DocumentId 派生自 AssetId/源路径（非随机 Guid）；
   IEditorDocument 接口提供 dirty/save 语义。
 - `EditorTransaction`：document-scoped transaction 抽象；工具拖拽通过 active document 调用
-  `Begin`/`Preview`/`Commit`，切换工具或关闭 editor host 时显式 `Cancel`。
+  `Begin`/`Preview`/`Commit`，切换工具或关闭 `EditorWorkbench` 时显式 `Cancel`。
 - 仍不依赖 `duct_application`；Application/RenderPath 接线只属于 `editor-app`。

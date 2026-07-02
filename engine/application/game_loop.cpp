@@ -57,6 +57,10 @@ auto Run(Application& app) -> Result<void> {
             if (decision.handleEventErrored) {
                 DUCT_LOG_WARN(kLogCategory, "HandleEvent failed — treating as PassThrough");
             }
+            if (decision.closeRequestErrored) {
+                DUCT_LOG_WARN(kLogCategory,
+                              "OnCloseRequested failed — proceeding with application quit");
+            }
 
             // Only propagate to the global Input system when not consumed.
             if (decision.applyToInput) {

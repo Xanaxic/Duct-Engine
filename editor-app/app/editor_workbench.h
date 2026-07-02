@@ -12,6 +12,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string>
 
 namespace duct::app {
 struct EngineContext;
@@ -36,7 +38,7 @@ namespace duct::editor {
 class EditorToolManager;
 class EditorDebugDrawList;
 
-struct EditorHostDesc {
+struct EditorWorkbenchDesc {
     imgui_theme::EditorThemeId themeId = imgui_theme::EditorThemeId::DuctIndustrialGraphite;
     float dpiScale = 1.0F;
 };
@@ -69,17 +71,34 @@ struct EditorInputCaptureState {
     bool wantCaptureKeyboard = false;
 };
 
-class EditorHost {
+enum class EditorCloseRequestSource : std::uint8_t {
+    PlatformClose,
+    CustomChrome,
+};
+
+enum class EditorPendingCloseAction : std::uint8_t {
+    Cancel,
+    DiscardChanges,
+    SaveAndClose,
+};
+
+struct EditorPendingCloseState {
+    EditorCloseRequestSource source = EditorCloseRequestSource::PlatformClose;
+    std::uint64_t requestedAtFrame = 0;
+    std::string errorMessage;
+};
+
+class EditorWorkbench {
   public:
-    EditorHost() noexcept;
-    ~EditorHost();
+    EditorWorkbench() noexcept;
+    ~EditorWorkbench();
 
-    EditorHost(const EditorHost&) = delete;
-    auto operator=(const EditorHost&) -> EditorHost& = delete;
-    EditorHost(EditorHost&&) noexcept;
-    auto operator=(EditorHost&&) noexcept -> EditorHost&;
+    EditorWorkbench(const EditorWorkbench&) = delete;
+    auto operator=(const EditorWorkbench&) -> EditorWorkbench& = delete;
+    EditorWorkbench(EditorWorkbench&&) noexcept;
+    auto operator=(EditorWorkbench&&) noexcept -> EditorWorkbench&;
 
-    [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorHostDesc& desc)
+    [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc)
         -> Result<void>;
 
     /// Load persisted dock layout once after the ImGui backend has created and
@@ -96,6 +115,14 @@ class EditorHost {
 
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventRouteResult>;
+
+    [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision>;
+
+    [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
+                                            EditorPendingCloseAction action) -> Result<void>;
+
+    [[nodiscard]] auto PendingClose() const noexcept
+        -> const std::optional<EditorPendingCloseState>&;
 
     void Shutdown(app::EngineContext& engine) noexcept;
 

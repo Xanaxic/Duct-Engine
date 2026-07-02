@@ -52,6 +52,11 @@ enum class EventRouteResult : std::uint8_t {
     Consumed = 1,
 };
 
+enum class CloseDecision : std::uint8_t {
+    Proceed = 0,
+    Defer = 1,
+};
+
 class IRenderPath {
   public:
     virtual ~IRenderPath() = default;
@@ -79,6 +84,17 @@ class IRenderPath {
     /// behaviour for all current render paths.
     virtual auto HandleEvent(EngineContext& engine, const platform::Event& event)
         -> Result<EventRouteResult>;
+
+    /// Decide whether a user/application close request may quit immediately.
+    ///
+    /// Called only for close-like system events such as Quit and WindowClose.
+    /// Return Proceed to preserve normal runtime behavior. Return Defer when
+    /// the render path owns a product-level guard such as an editor dirty-close
+    /// decision that must keep the application running.
+    ///
+    /// Implementations must not cache EngineContext or borrowed services from
+    /// this callback. Default implementation returns Proceed.
+    virtual auto OnCloseRequested(EngineContext& engine) -> Result<CloseDecision>;
 };
 
 class IRenderFrameLifecyclePath {

@@ -1,4 +1,4 @@
-#include "editor_host.h"
+#include "editor_workbench.h"
 
 #include "editor_grid_overlay.h"
 #include "editor_project_paths.h"
@@ -51,12 +51,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace duct::editor {
 
 namespace {
-constexpr log::Category kLogCategory{"EditorHost"};
+constexpr log::Category kLogCategory{"EditorWorkbench"};
 
 [[nodiscard]] auto ValidateRequiredServices(const editor_framework::EditorServices& services)
     -> Result<void> {
@@ -156,9 +157,10 @@ class LambdaCommandHandler final : public editor_framework::IEditorCommandHandle
 
 } // namespace
 
-struct EditorHost::Impl {
-    EditorHostDesc desc{};
+struct EditorWorkbench::Impl {
+    EditorWorkbenchDesc desc{};
     bool initialized = false;
+    std::uint64_t frameSerial = 0;
 
     ui_runtime::EditorUiRuntime uiRuntime{};
     std::optional<editor_framework::EditorReflectionContext> reflection;
@@ -204,6 +206,7 @@ struct EditorHost::Impl {
     editor::EditorDebugDrawList gridOverlay{};
     EditorGridConfig gridConfig{};
     ui_runtime::UiDrawContext uiDrawContext{};
+    std::optional<EditorPendingCloseState> pendingClose;
 
     /// Persist the current camera tuning to editor_settings.toml (atomic).
     /// No-op when no settings path was resolved. Errors are logged, not fatal —
@@ -309,7 +312,7 @@ struct EditorHost::Impl {
             auto drawContext = uiRuntime.CreateDrawContext();
             if (drawContext.IsErr()) {
                 return Result<editor_framework::EditorServices>::Err(
-                    drawContext.GetError(), "EditorHost services UI draw context: " +
+                    drawContext.GetError(), "EditorWorkbench services UI draw context: " +
                                                 std::string(drawContext.GetMessage()));
             }
             uiDrawContext = drawContext.Unwrap();
@@ -356,8 +359,8 @@ struct EditorHost::Impl {
 
         auto loaded = layoutManager.Load(BuildLayoutLoadDesc());
         if (loaded.IsErr()) {
-            return Result<void>::Err(loaded.GetError(),
-                                     "EditorHost layout load: " + std::string(loaded.GetMessage()));
+            return Result<void>::Err(loaded.GetError(), "EditorWorkbench layout load: " +
+                                                            std::string(loaded.GetMessage()));
         }
 
         const auto report = loaded.Unwrap();
@@ -378,7 +381,7 @@ struct EditorHost::Impl {
         }
         if (frame.fontResolver == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorHost UI runtime requires a font resolver");
+                                     "EditorWorkbench UI runtime requires a font resolver");
         }
 
         const float dpiScale = frame.dpiScale > 0.0F ? frame.dpiScale : desc.dpiScale;
@@ -395,7 +398,7 @@ struct EditorHost::Impl {
         auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
         if (runtimeResult.IsErr()) {
             return Result<void>::Err(runtimeResult.GetError(),
-                                     "EditorHost UI runtime: " +
+                                     "EditorWorkbench UI runtime: " +
                                          std::string(runtimeResult.GetMessage()));
         }
         return runtimeResult;
@@ -440,9 +443,87 @@ struct EditorHost::Impl {
         if (saved.IsErr()) {
             return saved;
         }
-        // Sync the binding flag for UI state (legacy CanSaveEditorScene check).
+        // Keep the binding flag aligned for save-command UI state.
         binding.requiresInitialSave = false;
         return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto HasUnsavedDocument() const noexcept -> bool {
+        const auto* activeDoc = documentRegistry.GetActiveDocument();
+        return activeDoc != nullptr && activeDoc->IsDirty();
+    }
+
+    void RecordPendingCloseError(std::string message) {
+        if (pendingClose.has_value()) {
+            pendingClose->errorMessage = std::move(message);
+        }
+    }
+
+    [[nodiscard]] auto RequestApplicationQuit(app::EngineContext& engine,
+                                              std::string_view operation) -> Result<void> {
+        if (engine.applicationControl == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string(operation) + ": application control is required");
+        }
+        engine.applicationControl->RequestQuit();
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto RequestClose(EditorCloseRequestSource source) -> Result<app::CloseDecision> {
+        if (!HasUnsavedDocument()) {
+            pendingClose.reset();
+            return Result<app::CloseDecision>::Ok(app::CloseDecision::Proceed);
+        }
+
+        if (!pendingClose.has_value()) {
+            pendingClose = EditorPendingCloseState{
+                .source = source,
+                .requestedAtFrame = frameSerial,
+            };
+        }
+        return Result<app::CloseDecision>::Ok(app::CloseDecision::Defer);
+    }
+
+    [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
+                                            EditorPendingCloseAction action) -> Result<void> {
+        if (!pendingClose.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidData, "No pending editor close request");
+        }
+
+        switch (action) {
+        case EditorPendingCloseAction::Cancel:
+            pendingClose.reset();
+            return Result<void>::Ok();
+
+        case EditorPendingCloseAction::DiscardChanges: {
+            auto quit = RequestApplicationQuit(engine, "DiscardChanges close");
+            if (quit.IsErr()) {
+                RecordPendingCloseError(std::string(quit.GetMessage()));
+                return quit;
+            }
+            pendingClose.reset();
+            return Result<void>::Ok();
+        }
+
+        case EditorPendingCloseAction::SaveAndClose: {
+            auto saved = SaveSceneNow();
+            if (saved.IsErr()) {
+                const std::string message =
+                    "Save before close failed: " + std::string(saved.GetMessage());
+                RecordPendingCloseError(message);
+                return Result<void>::Err(saved.GetError(), message);
+            }
+            auto quit = RequestApplicationQuit(engine, "SaveAndClose close");
+            if (quit.IsErr()) {
+                RecordPendingCloseError(std::string(quit.GetMessage()));
+                return quit;
+            }
+            pendingClose.reset();
+            return Result<void>::Ok();
+        }
+        }
+
+        return Result<void>::Err(ErrorCode::InvalidData, "Unknown pending close action");
     }
 
     [[nodiscard]] auto UndoSceneEdit() -> Result<void> {
@@ -623,22 +704,22 @@ struct EditorHost::Impl {
         viewportPanel = viewport.get();
         if (auto result = panelRegistry.Register(std::move(viewport)); result.IsErr()) {
             return Result<void>::Err(result.GetError(),
-                                     "EditorHost panels: " + std::string(result.GetMessage()));
+                                     "EditorWorkbench panels: " + std::string(result.GetMessage()));
         }
         if (auto result = panelRegistry.Register(std::make_unique<HierarchyPanel>());
             result.IsErr()) {
             return Result<void>::Err(result.GetError(),
-                                     "EditorHost panels: " + std::string(result.GetMessage()));
+                                     "EditorWorkbench panels: " + std::string(result.GetMessage()));
         }
         if (auto result = panelRegistry.Register(std::make_unique<InspectorPanel>());
             result.IsErr()) {
             return Result<void>::Err(result.GetError(),
-                                     "EditorHost panels: " + std::string(result.GetMessage()));
+                                     "EditorWorkbench panels: " + std::string(result.GetMessage()));
         }
         if (auto result = panelRegistry.Register(std::make_unique<ProjectPanel>());
             result.IsErr()) {
             return Result<void>::Err(result.GetError(),
-                                     "EditorHost panels: " + std::string(result.GetMessage()));
+                                     "EditorWorkbench panels: " + std::string(result.GetMessage()));
         }
 
         return Result<void>::Ok();
@@ -665,19 +746,19 @@ struct EditorHost::Impl {
     }
 };
 
-EditorHost::EditorHost() noexcept = default;
-EditorHost::~EditorHost() = default;
-EditorHost::EditorHost(EditorHost&&) noexcept = default;
-auto EditorHost::operator=(EditorHost&&) noexcept -> EditorHost& = default;
+EditorWorkbench::EditorWorkbench() noexcept = default;
+EditorWorkbench::~EditorWorkbench() = default;
+EditorWorkbench::EditorWorkbench(EditorWorkbench&&) noexcept = default;
+auto EditorWorkbench::operator=(EditorWorkbench&&) noexcept -> EditorWorkbench& = default;
 
-auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& desc)
+auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc)
     -> Result<void> {
     if (impl_ && impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost already initialized");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench already initialized");
     }
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorHost Initialize: SceneWorld is required");
+                                 "EditorWorkbench Initialize: SceneWorld is required");
     }
 
     auto next = std::make_unique<Impl>();
@@ -686,7 +767,7 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
     auto reflectionResult = editor_framework::EditorReflectionContext::Create();
     if (reflectionResult.IsErr()) {
         return Result<void>::Err(reflectionResult.GetError(),
-                                 "EditorHost reflection: " +
+                                 "EditorWorkbench reflection: " +
                                      std::string(reflectionResult.GetMessage()));
     }
     next->reflection.emplace(std::move(reflectionResult).Unwrap());
@@ -694,8 +775,8 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
 
     auto openResult = OpenEditorStartupScene(engine, *next->sceneSerializer, next->binding);
     if (openResult.IsErr()) {
-        return Result<void>::Err(openResult.GetError(),
-                                 "EditorHost open scene: " + std::string(openResult.GetMessage()));
+        return Result<void>::Err(openResult.GetError(), "EditorWorkbench open scene: " +
+                                                            std::string(openResult.GetMessage()));
     }
 
     // Build project session from the engine context project.
@@ -705,7 +786,7 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
         auto recommendedLayout = ResolveEditorProjectRecommendedLayoutPath(*engine.project);
         if (recommendedLayout.IsErr()) {
             return Result<void>::Err(recommendedLayout.GetError(),
-                                     "EditorHost layout project path: " +
+                                     "EditorWorkbench layout project path: " +
                                          std::string(recommendedLayout.GetMessage()));
         }
         next->projectRecommendedLayoutPath = std::move(recommendedLayout).Unwrap();
@@ -743,13 +824,13 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
             relPath, next->binding.scenePath, *engine.sceneWorld, *next->sceneSerializer,
             next->editContext.commandStack, next->binding.requiresInitialSave);
         if (docResult.IsErr()) {
-            return Result<void>::Err(docResult.GetError(), "EditorHost scene document: " +
+            return Result<void>::Err(docResult.GetError(), "EditorWorkbench scene document: " +
                                                                std::string(docResult.GetMessage()));
         }
 
         auto regResult = next->documentRegistry.Register(std::move(docResult).Unwrap());
         if (regResult.IsErr()) {
-            return Result<void>::Err(regResult.GetError(), "EditorHost register document: " +
+            return Result<void>::Err(regResult.GetError(), "EditorWorkbench register document: " +
                                                                std::string(regResult.GetMessage()));
         }
         next->documentRegistry.SetActiveDocument(regResult.Unwrap());
@@ -762,7 +843,7 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
         next->actionRegistry, *next->bindingRegistry);
     if (builtinResult.IsErr()) {
         return Result<void>::Err(builtinResult.GetError(),
-                                 "EditorHost builtin actions: " +
+                                 "EditorWorkbench builtin actions: " +
                                      std::string(builtinResult.GetMessage()));
     }
     next->inputSystem.emplace(next->actionRegistry, *next->bindingRegistry);
@@ -770,7 +851,7 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
     auto navIdsResult = editor_framework::ResolveViewportNavIds(next->actionRegistry);
     if (navIdsResult.IsErr()) {
         return Result<void>::Err(navIdsResult.GetError(),
-                                 "EditorHost viewport nav ids: " +
+                                 "EditorWorkbench viewport nav ids: " +
                                      std::string(navIdsResult.GetMessage()));
     }
     next->navIds = navIdsResult.Unwrap();
@@ -778,17 +859,17 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
     auto toolIdsResult = ResolveToolActionIds(next->actionRegistry);
     if (toolIdsResult.IsErr()) {
         return Result<void>::Err(toolIdsResult.GetError(),
-                                 "EditorHost tool action ids: " +
+                                 "EditorWorkbench tool action ids: " +
                                      std::string(toolIdsResult.GetMessage()));
     }
     next->toolManager.SetToolActionIds(toolIdsResult.Unwrap());
     if (auto toolsResult = RegisterDefaultTools(next->toolManager); toolsResult.IsErr()) {
         return Result<void>::Err(toolsResult.GetError(),
-                                 "EditorHost tools: " + std::string(toolsResult.GetMessage()));
+                                 "EditorWorkbench tools: " + std::string(toolsResult.GetMessage()));
     }
     if (auto commandsResult = next->RegisterBuiltinCommandsAndMenus(); commandsResult.IsErr()) {
         return Result<void>::Err(commandsResult.GetError(),
-                                 "EditorHost commands: " +
+                                 "EditorWorkbench commands: " +
                                      std::string(commandsResult.GetMessage()));
     }
     if (auto panelResult = next->RegisterPanels(); panelResult.IsErr()) {
@@ -826,29 +907,29 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
 
     next->initialized = true;
     impl_ = std::move(next);
-    DUCT_LOG_INFO(kLogCategory, "Editor host initialized");
+    DUCT_LOG_INFO(kLogCategory, "editor workbench initialized");
     return Result<void>::Ok();
 }
 
-auto EditorHost::LoadLayoutIfNeeded() -> Result<void> {
+auto EditorWorkbench::LoadLayoutIfNeeded() -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost is not initialized");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
     }
     return impl_->LoadLayoutIfNeeded();
 }
 
-auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
+auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
     -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost is not initialized");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
     }
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorHost BeginEditorFrame: SceneWorld is required");
+                                 "EditorWorkbench BeginEditorFrame: SceneWorld is required");
     }
     if (frame.scenePreview == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorHost BeginEditorFrame: scene preview is required");
+                                 "EditorWorkbench BeginEditorFrame: scene preview is required");
     }
 
     auto services = impl_->BuildServices();
@@ -865,6 +946,7 @@ auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameD
         return themeResult;
     }
 
+    ++impl_->frameSerial;
     impl_->frameActionStates.clear();
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
     if (frame.input != nullptr) {
@@ -888,16 +970,18 @@ auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameD
     return impl_->SubmitSceneCameraView(*frame.scenePreview);
 }
 
-auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext) -> Result<void> {
+auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawContext)
+    -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost is not initialized");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
     }
     if (engine.sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost Draw: SceneWorld is required");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorWorkbench Draw: SceneWorld is required");
     }
     if (drawContext.scenePreview == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorHost Draw: scene preview is required");
+                                 "EditorWorkbench Draw: scene preview is required");
     }
 
     auto services = impl_->BuildServices();
@@ -947,15 +1031,15 @@ auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext
     return Result<void>::Ok();
 }
 
-auto EditorHost::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
+auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost is not initialized");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
     }
     impl_->editContext.sceneWorld = nullptr;
     return Result<void>::Ok();
 }
 
-auto EditorHost::HandleEvent(app::EngineContext& /*engine*/, const platform::Event& event)
+auto EditorWorkbench::HandleEvent(app::EngineContext& /*engine*/, const platform::Event& event)
     -> Result<app::EventRouteResult> {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
@@ -1020,7 +1104,33 @@ auto EditorHost::HandleEvent(app::EngineContext& /*engine*/, const platform::Eve
     }
 }
 
-void EditorHost::Shutdown(app::EngineContext& /*engine*/) noexcept {
+auto EditorWorkbench::OnCloseRequested(app::EngineContext& /*engine*/)
+    -> Result<app::CloseDecision> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<app::CloseDecision>::Err(ErrorCode::InvalidData,
+                                               "EditorWorkbench is not initialized");
+    }
+    return impl_->RequestClose(EditorCloseRequestSource::PlatformClose);
+}
+
+auto EditorWorkbench::CompletePendingClose(app::EngineContext& engine,
+                                           EditorPendingCloseAction action) -> Result<void> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+    }
+    return impl_->CompletePendingClose(engine, action);
+}
+
+auto EditorWorkbench::PendingClose() const noexcept
+    -> const std::optional<EditorPendingCloseState>& {
+    static const std::optional<EditorPendingCloseState> kNoPendingClose;
+    if (!impl_) {
+        return kNoPendingClose;
+    }
+    return impl_->pendingClose;
+}
+
+void EditorWorkbench::Shutdown(app::EngineContext& /*engine*/) noexcept {
     if (!impl_) {
         return;
     }
@@ -1038,25 +1148,25 @@ void EditorHost::Shutdown(app::EngineContext& /*engine*/) noexcept {
     impl_->sceneSerializer.reset();
     impl_->initialized = false;
     impl_.reset();
-    DUCT_LOG_INFO(kLogCategory, "Editor host shut down");
+    DUCT_LOG_INFO(kLogCategory, "editor workbench shut down");
 }
 
-void EditorHost::SetInputCaptureState(EditorInputCaptureState state) noexcept {
+void EditorWorkbench::SetInputCaptureState(EditorInputCaptureState state) noexcept {
     if (!impl_) {
         return;
     }
     impl_->inputCapture = state;
 }
 
-auto EditorHost::Services() -> Result<editor_framework::EditorServices> {
+auto EditorWorkbench::Services() -> Result<editor_framework::EditorServices> {
     if (!impl_) {
         return Result<editor_framework::EditorServices>::Err(ErrorCode::InvalidData,
-                                                             "EditorHost is not initialized");
+                                                             "EditorWorkbench is not initialized");
     }
     return impl_->BuildServices();
 }
 
-auto EditorHost::GridOverlay() const noexcept -> const EditorDebugDrawList* {
+auto EditorWorkbench::GridOverlay() const noexcept -> const EditorDebugDrawList* {
     if (!impl_) {
         return nullptr;
     }

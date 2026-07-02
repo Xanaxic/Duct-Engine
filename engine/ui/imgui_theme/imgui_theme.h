@@ -16,7 +16,7 @@
 //   testable.
 //
 // Theme runtime ownership:
-//   EditorThemeRuntimeStore owns the current runtime tokens. EditorHost owns
+//   EditorThemeRuntimeStore owns the current runtime tokens. EditorWorkbench owns
 //   one instance; editor runtime code reads it through borrowed pointers.
 //   ApplyThemeToImGuiStyle only writes ImGuiStyle; store.Apply only writes the
 //   store. The two steps are deliberately separate so callers control ordering.
@@ -98,10 +98,10 @@ class IEditorFontResolver {
 
 // ---- Theme runtime store ----
 
-/// Owning store for the current runtime tokens. PR 4 EditorHost owns one
-/// instance; grid/gizmo read it via a borrowed pointer. Lifetime = EditorHost
+/// Owning store for the current runtime tokens. PR 4 EditorWorkbench owns one
+/// instance; grid/gizmo read it via a borrowed pointer. Lifetime = EditorWorkbench
 /// lifetime; the contained ImFont* bindings become invalid when the ImGui
-/// context is torn down (which must happen before EditorHost shutdown).
+/// context is torn down (which must happen before EditorWorkbench shutdown).
 class EditorThemeRuntimeStore {
   public:
     EditorThemeRuntimeStore() = default;
@@ -111,7 +111,7 @@ class EditorThemeRuntimeStore {
     EditorThemeRuntimeStore(EditorThemeRuntimeStore&&) = delete;
     auto operator=(EditorThemeRuntimeStore&&) -> EditorThemeRuntimeStore& = delete;
 
-    /// Store the current runtime tokens. Called by the host after
+    /// Store the current runtime tokens. Called by the workbench after
     /// ApplyThemeToImGuiStyle (or directly by tests).
     [[nodiscard]] auto Apply(const EditorThemeRuntimeTokens& tokens) -> Result<void>;
     void Reset() noexcept;

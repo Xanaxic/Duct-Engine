@@ -29,8 +29,19 @@ struct EventRouteDecision {
     /// Always true for system events; false when consumed by the render path.
     bool applyToInput = false;
 
+    /// Whether a close-like system event asked the render path for permission
+    /// to quit.
+    bool closeRequested = false;
+
+    /// True when the render path deferred a close-like system event.
+    bool closeDeferred = false;
+
+    /// True when OnCloseRequested returned Err. The route fails open to
+    /// requestQuit so users are not trapped in a broken close guard.
+    bool closeRequestErrored = false;
+
     /// Whether the game loop should set shouldQuit.
-    /// True for Quit/WindowClose, and for an unconsumed Escape KeyDown.
+    /// True for close events that proceed, and for an unconsumed Escape KeyDown.
     bool requestQuit = false;
 
     /// True when HandleEvent returned Err (treated as PassThrough).
@@ -45,7 +56,8 @@ struct EventRouteDecision {
 ///   - calling renderPath->HandleEvent for non-system events
 ///   - consumed flag derivation (error → PassThrough, not a silent drop)
 ///   - applyToInput = !consumed
-///   - requestQuit for Quit/WindowClose and unconsumed Esc KeyDown
+///   - close request callback for Quit/WindowClose
+///   - requestQuit for proceeded close events and unconsumed Esc KeyDown
 ///
 /// Does NOT call Input::ApplyEvent or set shouldQuit — that is the caller's
 /// responsibility.  Also does NOT notify RHI about FramebufferResize — that
@@ -54,8 +66,7 @@ struct EventRouteDecision {
 /// @param event       The platform event to route.
 /// @param renderPath  The active render path, or nullptr if none.
 /// @param ctx         Engine context passed to renderPath->HandleEvent.
-[[nodiscard]] auto RouteEventDecision(const platform::Event& event,
-                                      IRenderPath* renderPath,
+[[nodiscard]] auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath,
                                       EngineContext& ctx) -> EventRouteDecision;
 
 } // namespace duct::app

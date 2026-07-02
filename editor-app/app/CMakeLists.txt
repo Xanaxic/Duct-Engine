@@ -25,8 +25,8 @@ add_library(duct_editor_app STATIC
     editor_viewport_camera.cpp
     editor_grid_overlay.h
     editor_grid_overlay.cpp
-    editor_host.h
-    editor_host.cpp
+    editor_workbench.h
+    editor_workbench.cpp
     editor_render_path.h
     editor_render_path.cpp
 )
@@ -86,8 +86,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_viewport_camera.cpp
     editor_grid_overlay.h
     editor_grid_overlay.cpp
-    editor_host.h
-    editor_host.cpp
+    editor_workbench.h
+    editor_workbench.cpp
     editor_render_path.h
     editor_render_path.cpp
 )

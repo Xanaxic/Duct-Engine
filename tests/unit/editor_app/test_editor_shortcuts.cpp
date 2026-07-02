@@ -77,6 +77,17 @@ TEST(EditorShortcuts, CtrlSWithoutSaveTargetStillConsumes) {
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
 }
 
+TEST(EditorShortcuts, EscapeConsumesWithoutAction) {
+    duct::platform::Event event;
+    event.type = duct::platform::EventType::KeyDown;
+    event.data.key.key = static_cast<std::int32_t>(duct::platform::KeyCode::Escape);
+
+    const auto decision = duct::editor::ResolveEditorShortcut(event, false, true, true, true);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
+}
+
 TEST(EditorShortcuts, NonShortcutKeyboardEventPassesThrough) {
     const auto decision = duct::editor::ResolveEditorShortcut(
         MakeKeyDown(duct::platform::KeyCode::A), false, true, true, true);
