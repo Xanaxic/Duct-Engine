@@ -589,6 +589,20 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
             return 0;
         }
         break;
+    case WM_NCLBUTTONUP:
+        if (wParam == HTMINBUTTON) {
+            ShowWindow(hwnd, SW_MINIMIZE);
+            return 0;
+        }
+        if (wParam == HTMAXBUTTON) {
+            ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+            return 0;
+        }
+        if (wParam == HTCLOSE) {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            return 0;
+        }
+        break;
     case WM_DPICHANGED:
         impl->RefreshChromeMetrics();
         if (lParam != 0) {
