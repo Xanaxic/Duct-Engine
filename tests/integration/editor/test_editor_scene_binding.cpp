@@ -114,7 +114,7 @@ TEST(EditorSceneBinding, OpensExistingDefaultSceneWithoutEditorCameraEntity) {
     EXPECT_EQ(CountEditorCameraEntities(world), 0u);
 }
 
-TEST(EditorSceneBinding, MissingDefaultSceneBuildsMinimalSceneAndCanBeSaved) {
+TEST(EditorSceneBinding, MissingDefaultSceneCreatesEmptyInitialSaveDocument) {
     auto temp = duct::tests::TempDir::Create("editor_scene_binding_missing").Unwrap();
     auto project = MakeProject(temp);
     auto vfs = MountProjectVfs(project);
@@ -133,9 +133,10 @@ TEST(EditorSceneBinding, MissingDefaultSceneBuildsMinimalSceneAndCanBeSaved) {
     auto result = duct::editor::OpenProjectDefaultScene(engine, serializer, binding);
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 
-    EXPECT_EQ(world.GetEntityCount(), 2u);
-    EXPECT_EQ(sceneWorld.FindByName("Root").size(), 1u);
-    EXPECT_EQ(CountDirectionalLights(world), 1u);
+    EXPECT_EQ(world.GetEntityCount(), 0u);
+    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
+    EXPECT_TRUE(sceneWorld.FindByName("Root").empty());
+    EXPECT_EQ(CountDirectionalLights(world), 0u);
     EXPECT_FALSE(binding.loadedFromDisk);
     EXPECT_TRUE(binding.requiresInitialSave);
     EXPECT_TRUE(duct::editor::CanSaveEditorScene(engine, binding));
@@ -151,11 +152,11 @@ TEST(EditorSceneBinding, MissingDefaultSceneBuildsMinimalSceneAndCanBeSaved) {
     duct::scene::SceneWorld reloadedSceneWorld(reloadedWorld);
     auto reloadResult = serializer.Load(reloadedSceneWorld, bytes.Unwrap());
     ASSERT_TRUE(reloadResult.IsOk()) << reloadResult.GetMessage();
-    EXPECT_EQ(reloadedWorld.GetEntityCount(), 2u);
+    EXPECT_EQ(reloadedWorld.GetEntityCount(), 0u);
     EXPECT_EQ(CountEditorCameraEntities(reloadedWorld), 0u);
 }
 
-TEST(EditorSceneBinding, ExistingDefaultSceneLoadFailureDoesNotBuildMinimalScene) {
+TEST(EditorSceneBinding, ExistingDefaultSceneLoadFailureDoesNotCreateReplacementScene) {
     auto temp = duct::tests::TempDir::Create("editor_scene_binding_bad_scene").Unwrap();
     auto project = MakeProject(temp);
     auto vfs = MountProjectVfs(project);

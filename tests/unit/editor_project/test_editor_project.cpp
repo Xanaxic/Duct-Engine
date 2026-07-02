@@ -1,12 +1,18 @@
 #include "engine/core/config/project_config.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/ecs/world.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_world.h"
 #include "engine/tools/editor_project/project_template.h"
 
 #include "tests/shared/temp_dir.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <vector>
 
 namespace {
 
@@ -15,6 +21,21 @@ using duct::config::Project;
 using duct::core::ProjectId;
 using duct::editor_project::CreateProjectFromTemplate;
 using duct::editor_project::CreateProjectTemplateDesc;
+
+[[nodiscard]] auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    EXPECT_TRUE(file.is_open()) << path.string();
+    const auto size = file.tellg();
+    EXPECT_GE(size, std::streampos{0});
+    file.seekg(0, std::ios::beg);
+
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    if (!bytes.empty()) {
+        file.read(reinterpret_cast<char*>(bytes.data()), size);
+        EXPECT_TRUE(file.good()) << path.string();
+    }
+    return bytes;
+}
 
 } // namespace
 
@@ -71,6 +92,28 @@ TEST(EditorProjectTemplate, CreateRoundTripsThroughLoadProject) {
     EXPECT_EQ(duct::core::FormatGuid(loaded2.id), duct::core::FormatGuid(created.id));
     EXPECT_EQ(loaded2.name, "RoundTrip");
     EXPECT_EQ(loaded2.defaultScene.generic_string(), "Scenes/Main.ductscene");
+}
+
+TEST(EditorProjectTemplate, DefaultSceneRoundTripsAsZeroEntities) {
+    auto temp = duct::tests::TempDir::Create("editor_project_empty_scene").Unwrap();
+    CreateProjectTemplateDesc desc{
+        .projectName = "EmptyScene",
+        .targetParentDir = temp.Path(),
+    };
+
+    auto createResult = CreateProjectFromTemplate(desc);
+    ASSERT_TRUE(createResult.IsOk()) << createResult.GetMessage();
+    const auto scenePath = createResult.Unwrap().contentRoot / "Scenes" / "Main.ductscene";
+
+    duct::core::TypeRegistry typeRegistry;
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::SceneSerializer serializer(typeRegistry);
+    auto loadResult = serializer.Load(sceneWorld, ReadBinaryFile(scenePath));
+
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    EXPECT_EQ(world.GetEntityCount(), 0u);
+    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
 }
 
 TEST(EditorProjectTemplate, EmptyProjectNameReturnsErr) {

@@ -64,8 +64,8 @@ atlases 进入 `UiEffectTextureCatalog`，并使用 editor DGUI texture budget �
 Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
 `EditorBootstrap`，先经 `LoadProject` 校验，成功后才传给 `ApplicationDesc::projectPath`，
 Application 挂载项目 `content_root` 到 `/project`。启动时读取
-`EngineContext::project->defaultScene`；文件存在则加载到空 `SceneWorld`，文件缺失则创建 root + light
-最小场景并要求首次 Save。File -> Save 仍经同一 defaultScene 写入项目内容根；写盘先落同目录 temp
+`EngineContext::project->defaultScene`；文件存在则加载到空 `SceneWorld`，文件缺失则保持 0 实体
+空场景并要求首次 Save。File -> Save 仍经同一 defaultScene 写入项目内容根；写盘先落同目录 temp
 文件，flush/close 成功后原子替换目标，避免普通保存失败截断旧 scene 文件。该 v0 不是断电/进程崩溃级
 durability 合同；那需要后续补平台级 file/directory sync 策略。保存成功后命令栈
 `MarkSavePoint()`，后续 dirty 状态由 `EditorCommandStack::IsDirty()` 与首次保存要求共同决定。Ctrl+Z/Ctrl+Y

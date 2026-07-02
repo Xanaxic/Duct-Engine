@@ -5,15 +5,12 @@
 #include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
-#include "engine/core/identity/entity_handle.h"
 #include "engine/core/io/vfs.h"
 #include "engine/ecs/world.h"
-#include "engine/scene/components/light.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 
 #include <string>
-#include <vector>
 
 namespace duct::editor {
 
@@ -27,51 +24,7 @@ auto RequireEmptyWorld(scene::SceneWorld& sceneWorld, const char* operation) -> 
     return Result<void>::Ok();
 }
 
-void RollBackCreatedEntities(scene::SceneWorld& sceneWorld,
-                             std::vector<ecs::EntityHandle>& created) noexcept {
-    for (auto it = created.rbegin(); it != created.rend(); ++it) {
-        (void)sceneWorld.DestroyEntity(*it);
-    }
-    created.clear();
-}
-
 } // namespace
-
-auto BuildMinimalScene(scene::SceneWorld& sceneWorld) -> Result<void> {
-    if (auto empty = RequireEmptyWorld(sceneWorld, "BuildMinimalScene"); empty.IsErr()) {
-        return empty;
-    }
-
-    std::vector<ecs::EntityHandle> created;
-
-    auto rootResult = sceneWorld.CreateEntity();
-    if (rootResult.IsErr()) {
-        return Result<void>::Err(rootResult.GetError(), std::string(rootResult.GetMessage()));
-    }
-    const auto root = rootResult.Unwrap();
-    created.push_back(root);
-
-    if (auto nameResult = sceneWorld.SetName(root, "Root"); nameResult.IsErr()) {
-        RollBackCreatedEntities(sceneWorld, created);
-        return Result<void>::Err(nameResult.GetError(), std::string(nameResult.GetMessage()));
-    }
-
-    auto lightResult = sceneWorld.CreateEntity();
-    if (lightResult.IsErr()) {
-        RollBackCreatedEntities(sceneWorld, created);
-        return Result<void>::Err(lightResult.GetError(), std::string(lightResult.GetMessage()));
-    }
-    const auto light = lightResult.Unwrap();
-    created.push_back(light);
-
-    auto addLight = sceneWorld.GetWorld().AddComponent<scene::DirectionalLight>(light);
-    if (addLight.IsErr()) {
-        RollBackCreatedEntities(sceneWorld, created);
-        return Result<void>::Err(addLight.GetError(), std::string(addLight.GetMessage()));
-    }
-
-    return Result<void>::Ok();
-}
 
 auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSerializer& serializer,
                              EditorSceneBinding& binding) -> Result<void> {
@@ -115,11 +68,6 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSeria
         binding.loadedFromDisk = true;
         binding.requiresInitialSave = false;
         return Result<void>::Ok();
-    }
-
-    auto build = BuildMinimalScene(*engine.sceneWorld);
-    if (build.IsErr()) {
-        return build;
     }
 
     binding.loadedFromDisk = false;

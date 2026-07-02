@@ -21,8 +21,6 @@ struct EditorSceneBinding {
     bool requiresInitialSave = false;
 };
 
-[[nodiscard]] auto BuildMinimalScene(scene::SceneWorld& sceneWorld) -> Result<void>;
-
 [[nodiscard]] auto OpenProjectDefaultScene(app::EngineContext& engine,
                                            const scene::SceneSerializer& serializer,
                                            EditorSceneBinding& binding) -> Result<void>;
