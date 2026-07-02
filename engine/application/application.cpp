@@ -366,6 +366,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         .vsync = ToPlatformVsync(config.rendering.vsync),
         .resizable = config.window.resizable,
         .highDpi = config.window.highDpi,
+        .chromeMode = desc.windowChromeMode,
     });
     if (windowResult.IsErr()) {
         return Result<Application>::Err(windowResult.GetError(), "Failed to create window");

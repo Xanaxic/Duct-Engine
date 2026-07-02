@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_chrome.h"
 
 #include <functional>
 #include <memory>
@@ -35,6 +36,7 @@ struct ApplicationDesc {
     const char* engineResourceRoot = nullptr;
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;
+    platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
 
     /// Optional render-path factory injected by the caller.
     /// When null the built-in config-driven mode is used.

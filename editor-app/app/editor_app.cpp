@@ -5,6 +5,7 @@
 #include "engine/application/engine_context.h"
 #include "engine/application/render_path.h"
 #include "engine/core/log/log.h"
+#include "engine/platform/window_chrome.h"
 #include "project_launcher_render_path.h"
 
 #include <memory>
@@ -22,6 +23,11 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
     desc.projectPath = launchDesc.projectPath;
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
+#if defined(DUCT_PLATFORM_WINDOWS)
+    desc.windowChromeMode = platform::WindowChromeMode::CustomEditorChrome;
+#else
+    desc.windowChromeMode = platform::WindowChromeMode::NativeDecorated;
+#endif
     desc.renderPathFactory =
         [](app::EngineContext& context,
            const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
