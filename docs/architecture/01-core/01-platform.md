@@ -192,6 +192,11 @@ VkExtent2D extent = { framebufferWidth, framebufferHeight };
 editor/application 代码只传 `platform::Window*` owner、title、filters、initial directory 和 default
 filename，不直接 include SDL/Win32。
 
+平台实现文件按 backend-private 边界拆分：`platform.cpp` 仍是 SDL3 `Platform` / `Window` PIMPL
+composition root；`native_dialog.cpp` 拥有 SDL3 dialog wrapper；`sdl3/sdl3_event_converter.cpp` 是
+唯一 SDL event → `platform::Event` 转换点；Windows custom chrome 的 DWM metrics、HWND resolve 和
+hit-test 映射 helper 位于 `win32/window_chrome_win32.*`，不进入 public platform headers。
+
 ```
 Result<std::optional<std::filesystem::path>> OpenFileDialog(const NativeFileDialogDesc& desc);
 Result<std::optional<std::filesystem::path>> SaveFileDialog(const NativeFileDialogDesc& desc);
@@ -969,6 +974,19 @@ Result<float> GetDisplayScale() const;
 struct TextInputRect {
     int32_t x = 0, y = 0, width = 0, height = 0;  // SDL 窗口逻辑坐标
 };
+
+// ── Key modifier normalization（event.h / input.h）────────────────
+enum class KeyModifier : uint8_t { Ctrl, Shift, Alt, Gui };
+struct KeyModifierFlags {
+    uint8_t bits = 0;
+    bool Has(KeyModifier modifier) const;
+};
+
+// Event::KeyData 同时保留：
+//   modifiers = backend-neutral Ctrl/Shift/Alt/Gui flags（产品/editor 代码使用）
+//   mods      = raw backend modifier mask（仅 backend diagnostics / low-level tests）
+// SDL3 converter 是唯一知道 SDL_KMOD_* bit layout 的产品路径。
+Input::GetModifiers() -> KeyModifierFlags;
 ```
 
 **坐标说明**：`SetTextInputArea` 使用 SDL window/logical 坐标（逻辑像素），与 `GetLogicalSize()` 的坐标系一致。ImGui 后端（E1-C）在把光标位置传给此 API 前，需要除以 `DisplayFramebufferScale`（= framebuffer / logical）做换算。
@@ -1060,7 +1078,7 @@ Input:
   GetKeyUp(key: KeyCode) → bool
   GetKeyHeld(key: KeyCode) → bool
   GetKeyDuration(key: KeyCode) → float
-  GetModifiers() → ModifierFlags
+  GetModifiers() → KeyModifierFlags
   GetTextInput() → string
   EnableTextInput(bool)
 

@@ -476,7 +476,10 @@ add_library(duct_platform STATIC
     platform.cpp platform.h
     timer.cpp timer.h
     event.cpp event.h
-    input.cpp input.h window.h
+    input.cpp input.h
+    native_dialog.cpp native_dialog.h
+    window.h window_chrome.h vulkan_surface.h
+    win32/window_chrome_win32.cpp win32/window_chrome_win32.h
     sdl3/sdl3_platform.h sdl3/sdl3_event_converter.h sdl3/sdl3_event_converter.cpp
 )
 
@@ -485,6 +488,9 @@ target_include_directories(duct_platform PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_platform PUBLIC cxx_std_20)
 target_link_libraries(duct_platform PUBLIC duct_core)
 target_link_libraries(duct_platform PRIVATE SDL3::SDL3)
+if(WIN32)
+    target_link_libraries(duct_platform PRIVATE dwmapi)
+endif()
 duct_set_target_warnings(duct_platform)
 ```
 

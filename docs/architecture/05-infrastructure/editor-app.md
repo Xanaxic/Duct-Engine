@@ -35,12 +35,17 @@ standards:
 `duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath` 或
 `ProjectLauncherRenderPath`。workspace editor render path
 只保留 RenderPath 边界：render_runtime::RenderRuntimeInstance(ViewportTexture + ExternalSceneCameraView，显式注册 Forward provider)、ImGui backend、
-viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务已收进
-`EditorWorkbench`：`EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
+viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务由
+`EditorWorkbench` 组合，但长期 owner 不再集中在一个方法体里：`EditorDocumentController`
+拥有单活动 scene document policy、Save/SaveAs/Open dirty guard、pending close / pending document action；
+`EditorCommandRouter` 拥有 command/menu registry 的内置命令注册与按名执行；
+`EditorViewportController` 拥有 editor camera、viewport size、preview runtime policy 和 analytic grid
+theme-derived config；`EditorChromeController` 拥有 custom chrome hit-test/button overlay frame submission；
+`EditorSettingsController` 拥有 `editor_settings.toml` path/load/persist 与 window placement capture。
+`EditorWorkbench` 仍组合 `EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
 writeable InspectorPanel、ProjectPanel、`EditorReflectionContext`、`EditContext` 命令栈、
-v0 scene binding、Save 菜单、Edit → Undo/Redo 菜单、View → Reset Layout、viewport camera、
-editor-side event routing，以及 `EditorThemeRuntimeStore`。`EditorWorkbench` 不持有 `EngineContext`，
-每帧通过参数借用 Application-owned services；`EditorServices` 由 `EditorWorkbench` 填充
+v0 scene binding 和 editor-side event routing，但不缓存 `EngineContext` 或 Application-owned service
+指针；每帧通过参数借用 Application-owned services。`EditorServices` 由 `EditorWorkbench` 填充
 theme/reflection/editContext、panel/menu/command registries、layout、input、tool manager、
 document registry、project session 和 owner window。Workspace dockspace 由 `EditorShell` 生成稳定 id
 (`duct.editor.main_dockspace`)，panel 绘制主路径是 `EditorPanelRegistry::DrawAll()`。
@@ -113,8 +118,10 @@ dev-empty workspace 是 0 个 scene 实体、`Unsaved` dirty scene document；Sa
 Workspace `EditorRenderPath` 从配置的 shader package root 加载 `ShaderLibrary` 后再创建
 `RenderRuntimeInstance`；它创建 runtime pipeline registry，注册内置 Forward provider，选择
 `kForwardRenderPipelineId`，并显式选择 `ExternalSceneCameraView`、`bootstrapSampleScene=false` 和
-`AllowNoEnvironment`。viewport texture、external camera 和 diagnostics 通过 runtime-neutral
-controls 暴露，因此无环境 preview 是 editor policy，不是 product runtime fallback。
+`AllowNoEnvironment`。这些 scene preview create options、preview clear color 和 preview environment
+override 由 `EditorViewportController` 提供 policy，`EditorRenderPath` 只负责创建/应用 runtime adapter。
+viewport texture、external camera 和 diagnostics 通过 runtime-neutral controls 暴露，因此无环境 preview
+是 editor policy，不是 product runtime fallback。
 Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_editor_project` 的
 `ProjectIndex`、atomic IO 和 project template service，recent rows 以稳定 `ProjectId` 为身份；
 所有 recent row mutation 先写 draft index，atomic save 成功后才提交到 controller 内存状态。
