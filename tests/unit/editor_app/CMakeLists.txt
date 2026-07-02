@@ -73,6 +73,17 @@ duct_add_gtest(duct_test_editor_scene_document
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_scene_document_controller
+    SOURCES test_editor_scene_document_controller.cpp
+    LIBS
+        duct_editor_app
+        duct_scene
+        duct_ecs
+        duct_core
+        duct_test_shared
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_scene_document_source
     SOURCES test_editor_scene_document_source.cpp
     LIBS

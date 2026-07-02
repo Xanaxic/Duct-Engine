@@ -29,6 +29,10 @@ class EditorSceneDocument final : public editor_framework::IEditorDocument {
                                      std::uint64_t transientHandle, bool requiresInitialSave)
         -> Result<std::unique_ptr<EditorSceneDocument>>;
 
+    [[nodiscard]] static auto BuildDocumentIdForSource(const EditorSceneDocumentSource& source,
+                                                       std::uint64_t transientHandle)
+        -> Result<editor_framework::EditorDocumentId>;
+
     ~EditorSceneDocument() override = default;
     EditorSceneDocument(const EditorSceneDocument&) = delete;
     auto operator=(const EditorSceneDocument&) -> EditorSceneDocument& = delete;

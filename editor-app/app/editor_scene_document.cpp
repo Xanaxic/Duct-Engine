@@ -23,8 +23,10 @@ namespace {
     return "Untitled.ductscene";
 }
 
-[[nodiscard]] auto MakeDocumentId(const EditorSceneDocumentSource& source,
-                                  std::uint64_t transientHandle)
+} // namespace
+
+auto EditorSceneDocument::BuildDocumentIdForSource(const EditorSceneDocumentSource& source,
+                                                   std::uint64_t transientHandle)
     -> Result<editor_framework::EditorDocumentId> {
     using editor_framework::EditorDocumentId;
     using editor_framework::EditorDocumentType;
@@ -67,15 +69,13 @@ namespace {
                                          "EditorSceneDocument: unknown source kind");
 }
 
-} // namespace
-
 auto EditorSceneDocument::Create(EditorSceneDocumentSource source, scene::SceneWorld& world,
                                  const scene::SceneSerializer& serializer,
                                  editor_framework::EditorCommandStack& commandStack,
                                  std::optional<std::filesystem::path> projectContentRoot,
                                  std::uint64_t transientHandle, bool requiresInitialSave)
     -> Result<std::unique_ptr<EditorSceneDocument>> {
-    auto id = MakeDocumentId(source, transientHandle);
+    auto id = BuildDocumentIdForSource(source, transientHandle);
     if (id.IsErr()) {
         return Result<std::unique_ptr<EditorSceneDocument>>::Err(id.GetError(),
                                                                  std::string(id.GetMessage()));
@@ -159,7 +159,7 @@ auto EditorSceneDocument::SaveAs(const std::optional<std::filesystem::path>& sel
             ErrorCode::InvalidData, "EditorSceneDocument::SaveAs: unexpected save status");
     }
 
-    auto id = MakeDocumentId(result.source, 0);
+    auto id = BuildDocumentIdForSource(result.source, 0);
     if (id.IsErr()) {
         return Result<SaveSceneDocumentResult>::Err(id.GetError(), std::string(id.GetMessage()));
     }

@@ -322,6 +322,41 @@ TEST(EditorDocumentRegistry, RefreshDocumentIdentityRejectsDuplicateNewIdentity)
     EXPECT_EQ(refreshed.GetError(), duct::ErrorCode::InvalidData);
 }
 
+TEST(EditorDocumentRegistry, ReplaceDocumentKeepsHandleAndActiveState) {
+    EditorDocumentRegistry reg;
+    auto oldId = EditorDocumentId::FromTransient(EditorDocumentType::Scene, 202);
+    auto handle = reg.Register(std::make_unique<MockDocument>(oldId)).Unwrap();
+    reg.SetActiveDocument(handle);
+    auto newId =
+        EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Open.ductscene");
+
+    auto replaced = reg.ReplaceDocument(handle, std::make_unique<MockDocument>(newId));
+
+    ASSERT_TRUE(replaced.IsOk()) << replaced.GetMessage();
+    EXPECT_TRUE(reg.Find(oldId).IsErr());
+    ASSERT_TRUE(reg.Find(newId).IsOk());
+    EXPECT_EQ(reg.Find(newId).Unwrap(), handle);
+    EXPECT_EQ(reg.ActiveDocument(), handle);
+    ASSERT_NE(reg.GetActiveDocument(), nullptr);
+    EXPECT_EQ(reg.GetActiveDocument()->Id(), newId);
+}
+
+TEST(EditorDocumentRegistry, ReplaceDocumentRejectsDuplicateNewIdentity) {
+    EditorDocumentRegistry reg;
+    auto oldId = EditorDocumentId::FromTransient(EditorDocumentType::Scene, 303);
+    auto duplicateId = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene,
+                                                          "Scenes/DuplicateOpen.ductscene");
+    auto handle = reg.Register(std::make_unique<MockDocument>(oldId)).Unwrap();
+    ASSERT_TRUE(reg.Register(std::make_unique<MockDocument>(duplicateId)).IsOk());
+
+    auto replaced = reg.ReplaceDocument(handle, std::make_unique<MockDocument>(duplicateId));
+
+    ASSERT_TRUE(replaced.IsErr());
+    EXPECT_EQ(replaced.GetError(), duct::ErrorCode::InvalidData);
+    ASSERT_TRUE(reg.Find(oldId).IsOk());
+    EXPECT_EQ(reg.Find(oldId).Unwrap(), handle);
+}
+
 TEST(EditorDocumentRegistry, RegisterNullDocumentReturnsErr) {
     EditorDocumentRegistry reg;
     auto result = reg.Register(nullptr);

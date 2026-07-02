@@ -62,6 +62,12 @@ class EditorDocumentRegistry {
                                                const EditorDocumentId& previousId)
         -> Result<void>;
 
+    /// Replace the document owned by an existing instance handle while keeping
+    /// the handle stable. Used by single-document Open flows that swap the
+    /// active document contents and identity instead of opening a new tab.
+    [[nodiscard]] auto ReplaceDocument(EditorDocumentInstanceId id,
+                                       std::unique_ptr<IEditorDocument> doc) -> Result<void>;
+
     // -------------------------------------------------------------------------
     // Lookup
     // -------------------------------------------------------------------------

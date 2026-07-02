@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <span>
+#include <vector>
 
 namespace duct::editor {
 
@@ -22,5 +23,16 @@ namespace duct::editor {
 ///   - atomic replacement fails         -> Err(Unknown)
 [[nodiscard]] auto WriteBinaryFileAtomic(const std::filesystem::path& path,
                                          std::span<const std::byte> bytes) -> Result<void>;
+
+/// Read an entire binary file into memory.
+///
+/// Error contract:
+///   - empty path                      -> Err(InvalidPath)
+///   - file cannot be opened          -> Err(PermissionDenied)
+///   - file size cannot be determined -> Err(Unknown)
+///   - file is too large to address   -> Err(Unknown)
+///   - read fails                     -> Err(Unknown)
+[[nodiscard]] auto ReadBinaryFile(const std::filesystem::path& path)
+    -> Result<std::vector<std::byte>>;
 
 } // namespace duct::editor

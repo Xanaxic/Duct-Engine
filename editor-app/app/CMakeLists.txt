@@ -21,6 +21,8 @@ add_library(duct_editor_app STATIC
     editor_scene_file_io.cpp
     editor_scene_document.h
     editor_scene_document.cpp
+    editor_scene_document_controller.h
+    editor_scene_document_controller.cpp
     editor_scene_document_source.h
     editor_scene_document_source.cpp
     editor_project_paths.h
@@ -89,6 +91,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_scene_file_io.cpp
     editor_scene_document.h
     editor_scene_document.cpp
+    editor_scene_document_controller.h
+    editor_scene_document_controller.cpp
     editor_scene_document_source.h
     editor_scene_document_source.cpp
     editor_project_paths.h

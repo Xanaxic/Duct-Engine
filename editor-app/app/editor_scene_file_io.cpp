@@ -2,11 +2,53 @@
 
 #include "engine/core/io/atomic_file.h"
 
+#include "engine/core/error/error_code.h"
+
+#include <fstream>
+#include <limits>
+#include <string>
+#include <vector>
+
 namespace duct::editor {
 
 auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const std::byte> bytes)
     -> Result<void> {
     return io::WriteBinaryFileAtomic(path, bytes, "WriteBinaryFileAtomic");
+}
+
+auto ReadBinaryFile(const std::filesystem::path& path) -> Result<std::vector<std::byte>> {
+    if (path.empty()) {
+        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidPath,
+                                                   "ReadBinaryFile requires a non-empty path");
+    }
+
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        return Result<std::vector<std::byte>>::Err(ErrorCode::PermissionDenied,
+                                                   "ReadBinaryFile open failed: " + path.string());
+    }
+
+    const auto end = file.tellg();
+    if (end < std::ifstream::pos_type{0}) {
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::Unknown, "ReadBinaryFile size failed: " + path.string());
+    }
+    if (end > std::ifstream::pos_type{std::numeric_limits<std::streamsize>::max()}) {
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::Unknown, "ReadBinaryFile file is too large: " + path.string());
+    }
+
+    std::vector<std::byte> bytes(static_cast<std::size_t>(end));
+    file.seekg(0, std::ios::beg);
+    if (!bytes.empty()) {
+        file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    if (!file) {
+        return Result<std::vector<std::byte>>::Err(ErrorCode::Unknown,
+                                                   "ReadBinaryFile read failed: " + path.string());
+    }
+
+    return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 
 } // namespace duct::editor

@@ -1,0 +1,75 @@
+#pragma once
+
+#include "editor_scene_binding.h"
+#include "editor_scene_document_source.h"
+
+#include "engine/core/error/result.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+
+namespace duct::editor_framework {
+class EditorCommandStack;
+class EditorDocumentRegistry;
+struct EditorDocumentId;
+struct EditorSelection;
+} // namespace duct::editor_framework
+
+namespace duct::scene {
+class SceneSerializer;
+class SceneWorld;
+} // namespace duct::scene
+
+namespace duct::editor {
+
+struct EditorProjectSession;
+
+enum class OpenSceneDocumentStatus : std::uint8_t {
+    Opened,
+    Cancelled,
+};
+
+struct OpenSceneDocumentResult {
+    OpenSceneDocumentStatus status = OpenSceneDocumentStatus::Cancelled;
+    EditorSceneDocumentSource source;
+};
+
+struct EditorSceneDocumentControllerDesc {
+    editor_framework::EditorDocumentRegistry* documents = nullptr;
+    scene::SceneWorld* sceneWorld = nullptr;
+    const scene::SceneSerializer* serializer = nullptr;
+    editor_framework::EditorCommandStack* commandStack = nullptr;
+    editor_framework::EditorSelection* selection = nullptr;
+    EditorSceneBinding* binding = nullptr;
+    const EditorProjectSession* projectSession = nullptr;
+};
+
+class EditorSceneDocumentController {
+  public:
+    explicit EditorSceneDocumentController(EditorSceneDocumentControllerDesc desc);
+
+    [[nodiscard]] auto SaveActiveScene() -> Result<SaveSceneDocumentStatus>;
+
+    [[nodiscard]] auto SaveActiveSceneAs(
+        const std::optional<std::filesystem::path>& selectedPath)
+        -> Result<SaveSceneDocumentStatus>;
+
+    [[nodiscard]] auto OpenScene(const std::optional<std::filesystem::path>& selectedPath)
+        -> Result<OpenSceneDocumentResult>;
+
+  private:
+    struct ActiveSceneDocument;
+
+    [[nodiscard]] auto Validate() const -> Result<void>;
+    [[nodiscard]] auto ProjectContentRoot() const -> std::optional<std::filesystem::path>;
+    [[nodiscard]] auto GetActiveSceneDocument() const -> Result<ActiveSceneDocument>;
+    [[nodiscard]] auto EnsureDocumentIdAvailableForActive(
+        const editor_framework::EditorDocumentId& id) const -> Result<void>;
+    void UpdateBindingFromSource(const EditorSceneDocumentSource& source, bool loadedFromDisk,
+                                 bool requiresInitialSave) const;
+
+    EditorSceneDocumentControllerDesc desc_{};
+};
+
+} // namespace duct::editor

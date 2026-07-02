@@ -50,6 +50,41 @@ TEST(EditorSceneFileIo, CreatesParentDirsAndRoundTripsBytes) {
     EXPECT_EQ(static_cast<unsigned char>(bytes[2]), 0x7F);
 }
 
+TEST(EditorSceneFileIo, ReadBinaryFileReturnsBytes) {
+    const auto root = TempRoot();
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    const auto file = root / "read.bin";
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << "abc";
+    }
+
+    auto read = duct::editor::ReadBinaryFile(file);
+
+    ASSERT_TRUE(read.IsOk()) << read.GetMessage();
+    ASSERT_EQ(read.Unwrap().size(), 3U);
+    EXPECT_EQ(read.Unwrap()[0], std::byte{'a'});
+    EXPECT_EQ(read.Unwrap()[2], std::byte{'c'});
+}
+
+TEST(EditorSceneFileIo, ReadBinaryFileRejectsEmptyPath) {
+    auto read = duct::editor::ReadBinaryFile(std::filesystem::path{});
+
+    ASSERT_TRUE(read.IsErr());
+    EXPECT_EQ(read.GetError(), duct::ErrorCode::InvalidPath);
+}
+
+TEST(EditorSceneFileIo, ReadBinaryFileMissingPathIsExplicitError) {
+    const auto root = TempRoot();
+    std::filesystem::remove_all(root);
+
+    auto read = duct::editor::ReadBinaryFile(root / "missing.bin");
+
+    ASSERT_TRUE(read.IsErr());
+    EXPECT_EQ(read.GetError(), duct::ErrorCode::PermissionDenied);
+}
+
 TEST(EditorSceneFileIo, OverwritingExistingDirIsNotAnError) {
     const auto root = TempRoot();
     std::filesystem::remove_all(root);
