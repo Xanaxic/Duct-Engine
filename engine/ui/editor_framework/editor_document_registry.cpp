@@ -131,6 +131,58 @@ auto EditorDocumentRegistry::Register(std::unique_ptr<IEditorDocument> doc)
     return Result<EditorDocumentInstanceId>::Ok(handle);
 }
 
+auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id,
+                                                     const EditorDocumentId& previousId)
+    -> Result<void> {
+    if (!id.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorDocumentRegistry::RefreshDocumentIdentity: invalid handle");
+    }
+    auto handleIt = impl_->indexByHandle.find(id.value);
+    if (handleIt == impl_->indexByHandle.end()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorDocumentRegistry::RefreshDocumentIdentity: handle not found");
+    }
+    if (auto valid = previousId.Validate(); valid.IsErr()) {
+        return Result<void>::Err(
+            valid.GetError(),
+            "EditorDocumentRegistry::RefreshDocumentIdentity: invalid previous id: " +
+                std::string(valid.GetMessage()));
+    }
+
+    const std::size_t idx = handleIt->second;
+    auto oldKey = MakeKey(previousId);
+    auto oldIt = impl_->indexByKey.find(oldKey);
+    if (oldIt == impl_->indexByKey.end() || oldIt->second != idx) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorDocumentRegistry::RefreshDocumentIdentity: previous id does not match handle");
+    }
+
+    const auto& newId = impl_->entries[idx].document->Id();
+    if (auto valid = newId.Validate(); valid.IsErr()) {
+        return Result<void>::Err(
+            valid.GetError(),
+            "EditorDocumentRegistry::RefreshDocumentIdentity: invalid new id: " +
+                std::string(valid.GetMessage()));
+    }
+    auto newKey = MakeKey(newId);
+    auto duplicate = impl_->indexByKey.find(newKey);
+    if (duplicate != impl_->indexByKey.end() && duplicate->second != idx) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorDocumentRegistry::RefreshDocumentIdentity: duplicate new EditorDocumentId");
+    }
+
+    if (!(oldKey == newKey)) {
+        impl_->indexByKey.erase(oldIt);
+        impl_->indexByKey.emplace(std::move(newKey), idx);
+    }
+    return Result<void>::Ok();
+}
+
 auto EditorDocumentRegistry::Find(const EditorDocumentId& id) const
     -> Result<EditorDocumentInstanceId> {
     auto key = MakeKey(id);

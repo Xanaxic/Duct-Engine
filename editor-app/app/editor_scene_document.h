@@ -51,6 +51,9 @@ class EditorSceneDocument final : public editor_framework::IEditorDocument {
 
     [[nodiscard]] auto Save() -> Result<void> override;
 
+    [[nodiscard]] auto SaveAs(const std::optional<std::filesystem::path>& selectedPath)
+        -> Result<SaveSceneDocumentResult>;
+
     [[nodiscard]] auto IsDirty() const noexcept -> bool override;
 
     [[nodiscard]] auto CommandStack() noexcept -> editor_framework::EditorCommandStack& override {

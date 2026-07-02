@@ -54,6 +54,14 @@ class EditorDocumentRegistry {
     [[nodiscard]] auto Register(std::unique_ptr<IEditorDocument> doc)
         -> Result<EditorDocumentInstanceId>;
 
+    /// Refresh the lookup key after an owned document intentionally changes
+    /// its persistent identity, such as a transient document becoming a
+    /// project-relative file after SaveAs. The previous id must be supplied so
+    /// stale index state cannot be silently abandoned.
+    [[nodiscard]] auto RefreshDocumentIdentity(EditorDocumentInstanceId id,
+                                               const EditorDocumentId& previousId)
+        -> Result<void>;
+
     // -------------------------------------------------------------------------
     // Lookup
     // -------------------------------------------------------------------------

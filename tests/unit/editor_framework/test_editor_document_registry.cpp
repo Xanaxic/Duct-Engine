@@ -31,6 +31,8 @@ class MockDocument final : public IEditorDocument {
     explicit MockDocument(EditorDocumentId id, bool requiresSave = false)
         : id_(std::move(id)), dirty_(requiresSave) {}
 
+    void SetId(EditorDocumentId id) { id_ = std::move(id); }
+
     auto Id() const noexcept -> EditorDocumentId override { return id_; }
     auto Type() const noexcept -> EditorDocumentType override { return id_.type; }
     auto DisplayName() const noexcept -> std::string_view override { return "Mock"; }
@@ -278,6 +280,46 @@ TEST(EditorDocumentRegistry, SetAndGetActiveDocument) {
     EXPECT_EQ(reg.ActiveDocument(), handle);
     EXPECT_NE(reg.GetActiveDocument(), nullptr);
     EXPECT_EQ(reg.GetActiveDocument()->Id(), id);
+}
+
+TEST(EditorDocumentRegistry, RefreshDocumentIdentityRekeysExistingHandle) {
+    EditorDocumentRegistry reg;
+    auto oldId = EditorDocumentId::FromTransient(EditorDocumentType::Scene, 42);
+    auto doc = std::make_unique<MockDocument>(oldId);
+    auto* rawDoc = doc.get();
+    auto handle = reg.Register(std::move(doc)).Unwrap();
+    reg.SetActiveDocument(handle);
+
+    auto newId =
+        EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Saved.ductscene");
+    rawDoc->SetId(newId);
+
+    auto refreshed = reg.RefreshDocumentIdentity(handle, oldId);
+
+    ASSERT_TRUE(refreshed.IsOk()) << refreshed.GetMessage();
+    EXPECT_TRUE(reg.Find(oldId).IsErr());
+    ASSERT_TRUE(reg.Find(newId).IsOk());
+    EXPECT_EQ(reg.Find(newId).Unwrap(), handle);
+    EXPECT_EQ(reg.ActiveDocument(), handle);
+}
+
+TEST(EditorDocumentRegistry, RefreshDocumentIdentityRejectsDuplicateNewIdentity) {
+    EditorDocumentRegistry reg;
+    auto oldId = EditorDocumentId::FromTransient(EditorDocumentType::Scene, 101);
+    auto duplicateId =
+        EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Duplicate.ductscene");
+
+    auto doc = std::make_unique<MockDocument>(oldId);
+    auto* rawDoc = doc.get();
+    auto handle = reg.Register(std::move(doc)).Unwrap();
+    ASSERT_TRUE(reg.Register(std::make_unique<MockDocument>(duplicateId)).IsOk());
+
+    rawDoc->SetId(duplicateId);
+
+    auto refreshed = reg.RefreshDocumentIdentity(handle, oldId);
+
+    ASSERT_TRUE(refreshed.IsErr());
+    EXPECT_EQ(refreshed.GetError(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorDocumentRegistry, RegisterNullDocumentReturnsErr) {

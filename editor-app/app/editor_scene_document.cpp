@@ -142,6 +142,36 @@ auto EditorSceneDocument::Save() -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto EditorSceneDocument::SaveAs(const std::optional<std::filesystem::path>& selectedPath)
+    -> Result<SaveSceneDocumentResult> {
+    auto saved = SaveSceneDocumentAs(source_, BuildSaveContext(), selectedPath);
+    if (saved.IsErr()) {
+        return Result<SaveSceneDocumentResult>::Err(saved.GetError(),
+                                                    std::string(saved.GetMessage()));
+    }
+
+    auto result = std::move(saved).Unwrap();
+    if (result.status == SaveSceneDocumentStatus::Cancelled) {
+        return Result<SaveSceneDocumentResult>::Ok(std::move(result));
+    }
+    if (result.status != SaveSceneDocumentStatus::Saved) {
+        return Result<SaveSceneDocumentResult>::Err(
+            ErrorCode::InvalidData, "EditorSceneDocument::SaveAs: unexpected save status");
+    }
+
+    auto id = MakeDocumentId(result.source, 0);
+    if (id.IsErr()) {
+        return Result<SaveSceneDocumentResult>::Err(id.GetError(), std::string(id.GetMessage()));
+    }
+
+    source_ = result.source;
+    id_ = std::move(id).Unwrap();
+    displayName_ = DisplayNameForSource(source_);
+    MarkSaved();
+    result.source = source_;
+    return Result<SaveSceneDocumentResult>::Ok(std::move(result));
+}
+
 auto EditorSceneDocument::IsDirty() const noexcept -> bool {
     return requiresInitialSave_ || (commandStack_ != nullptr && commandStack_->IsDirty());
 }
