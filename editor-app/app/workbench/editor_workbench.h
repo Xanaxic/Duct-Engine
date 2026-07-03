@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string_view>
 
 namespace duct::app {
 struct EngineContext;
@@ -122,6 +123,8 @@ class EditorWorkbench {
     /// must not render with hardcoded fallback colours.
     [[nodiscard]] auto BuildAnalyticGridOverlayConfig() const
         -> Result<render_overlays::AnalyticGridOverlayConfig>;
+
+    void RecordPreviewDeviceLost(std::string_view message) noexcept;
 
   private:
     struct Impl;

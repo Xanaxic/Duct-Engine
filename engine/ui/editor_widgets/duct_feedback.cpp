@@ -84,32 +84,74 @@ class ImGuiGroupScope {
     return itemCount > 0 ? width + sameLineSpacing : 0.0F;
 }
 
-[[nodiscard]] auto DrawOptionalActions(const ui_runtime::UiDrawContext& ui,
-                                       const DuctWidgetActionDesc* primary,
-                                       const DuctWidgetActionDesc* secondary,
-                                       const DuctWidgetActionDesc* tertiary, const char* owner)
+[[nodiscard]] auto
+DrawOptionalActions(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionDesc* primary,
+                    const DuctWidgetActionDesc* secondary, const DuctWidgetActionDesc* tertiary,
+                    DuctModalSurfaceActionSlot defaultFocusedAction, const char* owner)
     -> Result<DuctWidgetActionId> {
     DuctWidgetActionId clicked{};
-    const DuctWidgetActionDesc* actions[] = {primary, secondary, tertiary};
+    struct ModalActionEntry {
+        DuctModalSurfaceActionSlot slot = DuctModalSurfaceActionSlot::None;
+        const DuctWidgetActionDesc* action = nullptr;
+    };
+    const ModalActionEntry actions[] = {
+        ModalActionEntry{.slot = DuctModalSurfaceActionSlot::Primary, .action = primary},
+        ModalActionEntry{.slot = DuctModalSurfaceActionSlot::Secondary, .action = secondary},
+        ModalActionEntry{.slot = DuctModalSurfaceActionSlot::Tertiary, .action = tertiary},
+    };
     bool drewAction = false;
-    for (const auto* action : actions) {
-        if (action == nullptr) {
+    for (const auto& entry : actions) {
+        if (entry.action == nullptr) {
             continue;
         }
         if (drewAction) {
             ImGui::SameLine();
         }
-        auto result = detail::DrawActionButton(ui, *action, owner);
+        auto result = detail::DrawActionButton(ui, *entry.action, owner);
         if (result.IsErr()) {
             return Result<DuctWidgetActionId>::Err(result.GetError(),
                                                    std::string(result.GetMessage()));
         }
+        if (entry.slot == defaultFocusedAction) {
+            ImGui::SetItemDefaultFocus();
+        }
         if (result.Unwrap()) {
-            clicked = action->actionId;
+            clicked = entry.action->actionId;
         }
         drewAction = true;
     }
     return Result<DuctWidgetActionId>::Ok(clicked);
+}
+
+[[nodiscard]] auto ValidateModalActionSlot(DuctModalSurfaceActionSlot slot, const char* label)
+    -> Result<void> {
+    switch (slot) {
+    case DuctModalSurfaceActionSlot::None:
+    case DuctModalSurfaceActionSlot::Primary:
+    case DuctModalSurfaceActionSlot::Secondary:
+    case DuctModalSurfaceActionSlot::Tertiary:
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             std::string("DuctModalSurface ") + label + " slot is invalid");
+}
+
+[[nodiscard]] auto ResolveModalActionId(DuctModalSurfaceActionSlot slot,
+                                        const DuctWidgetActionDesc* primary,
+                                        const DuctWidgetActionDesc* secondary,
+                                        const DuctWidgetActionDesc* tertiary) noexcept
+    -> DuctWidgetActionId {
+    switch (slot) {
+    case DuctModalSurfaceActionSlot::Primary:
+        return primary != nullptr ? primary->actionId : DuctWidgetActionId{};
+    case DuctModalSurfaceActionSlot::Secondary:
+        return secondary != nullptr ? secondary->actionId : DuctWidgetActionId{};
+    case DuctModalSurfaceActionSlot::Tertiary:
+        return tertiary != nullptr ? tertiary->actionId : DuctWidgetActionId{};
+    case DuctModalSurfaceActionSlot::None:
+        break;
+    }
+    return DuctWidgetActionId{};
 }
 
 } // namespace
@@ -236,6 +278,21 @@ auto DuctModalSurface(const ui_runtime::UiDrawContext& ui, const DuctModalSurfac
     if (size.IsErr()) {
         return Result<DuctModalSurfaceResult>::Err(size.GetError(), std::string(size.GetMessage()));
     }
+    if (desc.activeModalDepth != 1) {
+        return Result<DuctModalSurfaceResult>::Err(
+            ErrorCode::InvalidData,
+            "DuctModalSurface modal stacking requires an explicit product policy");
+    }
+    if (auto slot = ValidateModalActionSlot(desc.defaultFocusedAction, "default focus");
+        slot.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(slot.GetError(), std::string(slot.GetMessage()));
+    }
+    if (auto slot = ValidateModalActionSlot(desc.confirmAction, "confirm"); slot.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(slot.GetError(), std::string(slot.GetMessage()));
+    }
+    if (auto slot = ValidateModalActionSlot(desc.cancelAction, "cancel"); slot.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(slot.GetError(), std::string(slot.GetMessage()));
+    }
     if (desc.primaryAction != nullptr) {
         auto valid = detail::ValidateAction(ui, *desc.primaryAction, "DuctModalSurface");
         if (valid.IsErr()) {
@@ -277,13 +334,20 @@ auto DuctModalSurface(const ui_runtime::UiDrawContext& ui, const DuctModalSurfac
 
     auto actions =
         DrawOptionalActions(ui, desc.primaryAction, desc.secondaryAction, desc.tertiaryAction,
-                            "DuctModalSurface");
+                            desc.defaultFocusedAction, "DuctModalSurface");
     if (actions.IsErr()) {
         return Result<DuctModalSurfaceResult>::Err(actions.GetError(),
                                                    std::string(actions.GetMessage()));
     }
     return Result<DuctModalSurfaceResult>::Ok(DuctModalSurfaceResult{
         .clickedActionId = actions.Unwrap(),
+        .defaultFocusedActionId =
+            ResolveModalActionId(desc.defaultFocusedAction, desc.primaryAction,
+                                 desc.secondaryAction, desc.tertiaryAction),
+        .confirmActionId = ResolveModalActionId(desc.confirmAction, desc.primaryAction,
+                                                desc.secondaryAction, desc.tertiaryAction),
+        .cancelActionId = ResolveModalActionId(desc.cancelAction, desc.primaryAction,
+                                               desc.secondaryAction, desc.tertiaryAction),
     });
 }
 

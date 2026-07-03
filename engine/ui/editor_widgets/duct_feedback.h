@@ -5,6 +5,7 @@
 #include "engine/ui/imgui_theme/imgui_theme_tokens.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 
+#include <cstdint>
 #include <span>
 
 namespace duct::editor_widgets {
@@ -47,18 +48,32 @@ struct DuctToastStackDesc {
 [[nodiscard]] auto DuctToastStack(const ui_runtime::UiDrawContext& ui,
                                   const DuctToastStackDesc& desc) -> Result<void>;
 
+enum class DuctModalSurfaceActionSlot : std::uint8_t {
+    None,
+    Primary,
+    Secondary,
+    Tertiary,
+};
+
 struct DuctModalSurfaceDesc {
     const char* title = nullptr;
     const char* message = nullptr;
     const DuctWidgetActionDesc* primaryAction = nullptr;
     const DuctWidgetActionDesc* secondaryAction = nullptr;
     const DuctWidgetActionDesc* tertiaryAction = nullptr;
+    DuctModalSurfaceActionSlot defaultFocusedAction = DuctModalSurfaceActionSlot::Primary;
+    DuctModalSurfaceActionSlot confirmAction = DuctModalSurfaceActionSlot::Primary;
+    DuctModalSurfaceActionSlot cancelAction = DuctModalSurfaceActionSlot::Tertiary;
+    std::uint32_t activeModalDepth = 1;
     bool danger = false;
     float width = 0.0F;
 };
 
 struct DuctModalSurfaceResult {
     DuctWidgetActionId clickedActionId{};
+    DuctWidgetActionId defaultFocusedActionId{};
+    DuctWidgetActionId confirmActionId{};
+    DuctWidgetActionId cancelActionId{};
 };
 
 [[nodiscard]] auto DuctModalSurface(const ui_runtime::UiDrawContext& ui,

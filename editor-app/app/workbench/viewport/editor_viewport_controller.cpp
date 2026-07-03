@@ -66,8 +66,8 @@ auto EditorViewportController::SubmitSceneCameraView(
         return scenePreview.SetExternalCameraView(scene::SceneCameraView{});
     }
 
-    auto view =
-        BuildEditorSceneCameraView(camera_, lastValidCameraSize_->width, lastValidCameraSize_->height);
+    auto view = BuildEditorSceneCameraView(camera_, lastValidCameraSize_->width,
+                                           lastValidCameraSize_->height);
     if (view.IsErr()) {
         return Result<void>::Err(view.GetError(), std::string(view.GetMessage()));
     }
@@ -138,6 +138,24 @@ auto EditorViewportController::BuildAnalyticGridOverlayConfig(
             validation.GetError(), std::string(validation.GetMessage()));
     }
     return Result<render_overlays::AnalyticGridOverlayConfig>::Ok(config);
+}
+
+void EditorViewportController::RecordPreviewDeviceLost(std::string_view message) {
+    previewDiagnostic_ = EditorViewportPreviewDiagnostic{
+        .state = EditorViewportPreviewDiagnosticState::DeviceLost,
+        .message = std::string(message),
+        .previewEnvironmentInvalidated = true,
+        .rebuildDeferred = true,
+    };
+}
+
+void EditorViewportController::ClearPreviewDiagnostic() noexcept {
+    previewDiagnostic_ = EditorViewportPreviewDiagnostic{};
+}
+
+auto EditorViewportController::PreviewDiagnostic() const noexcept
+    -> const EditorViewportPreviewDiagnostic& {
+    return previewDiagnostic_;
 }
 
 } // namespace duct::editor

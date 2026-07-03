@@ -71,3 +71,28 @@ TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
     EXPECT_FALSE(environment.drawSkybox);
     EXPECT_FALSE(environment.environmentAssetId.IsNull());
 }
+
+TEST(EditorViewportController, RecordsPreviewDeviceLostDiagnostic) {
+    duct::editor::EditorViewportController controller;
+
+    controller.RecordPreviewDeviceLost("device removed");
+
+    const auto& diagnostic = controller.PreviewDiagnostic();
+    EXPECT_EQ(diagnostic.state, duct::editor::EditorViewportPreviewDiagnosticState::DeviceLost);
+    EXPECT_TRUE(diagnostic.previewEnvironmentInvalidated);
+    EXPECT_TRUE(diagnostic.rebuildDeferred);
+    EXPECT_NE(diagnostic.message.find("device removed"), std::string::npos);
+}
+
+TEST(EditorViewportController, ClearPreviewDiagnosticRestoresReady) {
+    duct::editor::EditorViewportController controller;
+    controller.RecordPreviewDeviceLost("device removed");
+
+    controller.ClearPreviewDiagnostic();
+
+    const auto& diagnostic = controller.PreviewDiagnostic();
+    EXPECT_EQ(diagnostic.state, duct::editor::EditorViewportPreviewDiagnosticState::Ready);
+    EXPECT_FALSE(diagnostic.previewEnvironmentInvalidated);
+    EXPECT_FALSE(diagnostic.rebuildDeferred);
+    EXPECT_TRUE(diagnostic.message.empty());
+}

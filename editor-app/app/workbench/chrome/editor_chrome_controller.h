@@ -13,6 +13,13 @@ class Window;
 
 namespace duct::editor {
 
+struct EditorChromeLayoutTokens {
+    std::int32_t titleBarHeight = 32;
+    std::int32_t resizeBorder = 6;
+    std::int32_t buttonWidth = 46;
+    std::int32_t dragWidth = 220;
+};
+
 class EditorChromeController {
   public:
     [[nodiscard]] auto Initialize(platform::Window& window,
@@ -23,9 +30,15 @@ class EditorChromeController {
                                              platform::WindowHitTestProvider provider)
         -> Result<void>;
 
-    [[nodiscard]] auto BuildHitTestProvider(
-        std::uint32_t logicalWidth,
-        const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
+    [[nodiscard]] static auto ValidateLayoutTokens(const EditorChromeLayoutTokens& tokens)
+        -> Result<void>;
+
+    [[nodiscard]] auto SetLayoutTokens(const EditorChromeLayoutTokens& tokens) -> Result<void>;
+    [[nodiscard]] auto LayoutTokens() const noexcept -> const EditorChromeLayoutTokens&;
+
+    [[nodiscard]] auto
+    BuildHitTestProvider(std::uint32_t logicalWidth,
+                         const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
         -> platform::WindowHitTestProvider;
 
     [[nodiscard]] auto SubmitCustomChromeFrame(platform::Window& window) -> Result<void>;
@@ -42,6 +55,7 @@ class EditorChromeController {
 
   private:
     platform::WindowChromeMode chromeMode_ = platform::WindowChromeMode::NativeDecorated;
+    EditorChromeLayoutTokens layoutTokens_{};
     bool initialized_ = false;
 };
 

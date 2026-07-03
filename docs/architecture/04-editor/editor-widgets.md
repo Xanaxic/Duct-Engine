@@ -94,8 +94,10 @@ borrowed draw context 与 theme color role。`duct_dgui` 被 PRIVATE 链接，�
   action rail；实现先预留右侧 rail 再绘制 message row，并且不向调用方泄漏 trailing `SameLine()`。
   severity badge label 与 message 分离；未提供自定义 severity label 时使用 Info/Warning/Error/Success
   默认文案，避免把长诊断重复画进 badge。`DuctModalSurface` 支持最多三个 caller-owned action
-  slot，供 dirty decision 等产品 modal 表达 Save / Discard / Cancel 一类三分支决策，但仍不拥有
-  workflow state。`DuctWindowChromeButtonStrip` 返回 titlebar、button strip 和各 caption button 的
+  slot，供 dirty decision 等产品 modal 表达 Save / Discard / Cancel 一类三分支决策；它会返回
+  default-focus / confirm / cancel action id 映射，并拒绝没有明确产品策略的 modal stacking
+  (`activeModalDepth != 1`)，但仍不拥有 workflow state 或命令执行。`DuctWindowChromeButtonStrip`
+  返回 titlebar、button strip 和各 caption button 的
   本帧逻辑 rect，产品 chrome controller 用这些 rect 构造 OS hit-test provider，避免视觉 rect 与
   platform hit-test 漂移。`DuctViewportOverlay` 在内部 group 中绘制 badge/stat/action
   strip，只在同组 item 之间调用 `SameLine()`，不得把 trailing same-line 状态泄漏给调用方的下一个控件。

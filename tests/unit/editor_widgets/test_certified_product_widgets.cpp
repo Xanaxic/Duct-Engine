@@ -236,6 +236,50 @@ TEST(CertifiedProductWidgets, ModalSurfaceAcceptsThreeActions) {
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 }
 
+TEST(CertifiedProductWidgets, ModalSurfaceReportsKeyboardActionContract) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    auto result = duct::editor_widgets::DuctModalSurface(
+        fixture.ui,
+        duct::editor_widgets::DuctModalSurfaceDesc{
+            .title = "Unsaved Changes",
+            .message = "Save changes before continuing?",
+            .primaryAction = &kPrimaryAction,
+            .secondaryAction = &kSecondaryAction,
+            .tertiaryAction = &kTertiaryAction,
+            .defaultFocusedAction = duct::editor_widgets::DuctModalSurfaceActionSlot::Tertiary,
+            .confirmAction = duct::editor_widgets::DuctModalSurfaceActionSlot::Primary,
+            .cancelAction = duct::editor_widgets::DuctModalSurfaceActionSlot::Tertiary,
+        });
+
+    EndWindow();
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(result.Unwrap().defaultFocusedActionId.value, kTertiaryAction.actionId.value);
+    EXPECT_EQ(result.Unwrap().confirmActionId.value, kPrimaryAction.actionId.value);
+    EXPECT_EQ(result.Unwrap().cancelActionId.value, kTertiaryAction.actionId.value);
+}
+
+TEST(CertifiedProductWidgets, ModalSurfaceRejectsStackingWithoutPolicy) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    auto result = duct::editor_widgets::DuctModalSurface(
+        fixture.ui, duct::editor_widgets::DuctModalSurfaceDesc{
+                        .title = "Unsaved Changes",
+                        .message = "Save changes before continuing?",
+                        .primaryAction = &kPrimaryAction,
+                        .activeModalDepth = 2,
+                    });
+
+    EndWindow();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("stacking"), std::string_view::npos);
+}
+
 TEST(CertifiedProductWidgets, EmptyStateDrawsIconAndActionsInLiveContext) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;

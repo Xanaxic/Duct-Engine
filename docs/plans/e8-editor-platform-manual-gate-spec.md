@@ -18,11 +18,23 @@ not overwrite it with a generic pass.
 
 ## Preparation
 
-Run these commands from the repository root:
+Run these commands from the repository root before changing any row result. The GPU gate is a code
+preflight; it does not replace the visual/manual rows below.
 
 ```powershell
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-.\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
+$commit = git rev-parse --short HEAD
+$evidenceRoot = Join-Path "artifacts\manual-gates\e8" $commit
+New-Item -ItemType Directory -Force -Path $evidenceRoot | Out-Null
+
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
+
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure
+
+$editor = Resolve-Path ".\build\debug-msvc-ninja\editor-app\duct_editor.exe"
+$editor
 ```
 
 Launch the editor from the built binary or the existing local launch profile. Record the exact
@@ -37,6 +49,19 @@ binary path, commit, GPU, monitor layout and Windows version before testing:
 | Monitor layout / DPI scale |  |
 | Tester |  |
 | Date |  |
+
+## Evidence Discipline
+
+- Do not change a row from `Not Run` unless that exact row was executed against the recorded
+  commit and binary.
+- Store screenshots, screen recordings, logs or crash dumps under
+  `artifacts\manual-gates\e8\<commit>\<gate-id>-<short-description>.*`.
+- Record the evidence path in the row notes. A text note is enough when the observation is obvious
+  and reproducible; use screenshots or recordings for chrome hit-test, modal and grid visual rows.
+- Keep one row result per observed behavior. If a later row exposes a defect, mark that row `Fail`
+  and add a Failure Record instead of changing earlier rows.
+- `Blocked` means the environment cannot execute the row, such as no second DPI monitor. It does
+  not mean the product behavior is acceptable.
 
 ## Result Legend
 

@@ -12,11 +12,6 @@ namespace duct::editor {
 
 namespace {
 
-constexpr std::int32_t kCustomChromeTitleBarHeight = 32;
-constexpr std::int32_t kCustomChromeResizeBorder = 6;
-constexpr std::int32_t kCustomChromeButtonWidth = 46;
-constexpr std::int32_t kCustomChromeDragWidth = 220;
-
 void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowHitTestRegion region,
                     std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height) {
     if (width <= 0 || height <= 0) {
@@ -44,11 +39,11 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
     };
 }
 
-[[nodiscard]] auto WithoutTopResizeBorder(const editor_widgets::DuctWindowChromeRect& rect)
-    -> platform::WindowChromeRect {
+[[nodiscard]] auto WithoutTopResizeBorder(const editor_widgets::DuctWindowChromeRect& rect,
+                                          std::int32_t resizeBorder) -> platform::WindowChromeRect {
     auto chromeRect = ToChromeRect(rect);
-    chromeRect.y += kCustomChromeResizeBorder;
-    chromeRect.height -= kCustomChromeResizeBorder;
+    chromeRect.y += resizeBorder;
+    chromeRect.height -= resizeBorder;
     return chromeRect;
 }
 
@@ -59,9 +54,46 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
 
 } // namespace
 
+auto EditorChromeController::ValidateLayoutTokens(const EditorChromeLayoutTokens& tokens)
+    -> Result<void> {
+    if (tokens.titleBarHeight <= 0 || tokens.buttonWidth <= 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorChromeController layout tokens require positive title/button metrics");
+    }
+    if (tokens.resizeBorder < 0 || tokens.resizeBorder >= tokens.titleBarHeight) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorChromeController layout tokens require resize border within title bar");
+    }
+    if (tokens.dragWidth < 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorChromeController layout tokens require non-negative drag");
+    }
+    return Result<void>::Ok();
+}
+
+auto EditorChromeController::SetLayoutTokens(const EditorChromeLayoutTokens& tokens)
+    -> Result<void> {
+    auto validation = ValidateLayoutTokens(tokens);
+    if (validation.IsErr()) {
+        return validation;
+    }
+    layoutTokens_ = tokens;
+    return Result<void>::Ok();
+}
+
+auto EditorChromeController::LayoutTokens() const noexcept -> const EditorChromeLayoutTokens& {
+    return layoutTokens_;
+}
+
 auto EditorChromeController::Initialize(platform::Window& window,
                                         const editor_framework::EditorWindowSettings& settings)
     -> Result<void> {
+    auto tokenValidation = ValidateLayoutTokens(layoutTokens_);
+    if (tokenValidation.IsErr()) {
+        return tokenValidation;
+    }
     auto mode = window.SetChromeMode(settings.chromeMode);
     if (mode.IsErr()) {
         return Result<void>::Err(mode.GetError(), "EditorChromeController chrome mode: " +
@@ -106,8 +138,8 @@ auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window) -
     auto stripResult =
         editor_widgets::DuctWindowChromeButtonStrip(editor_widgets::DuctWindowChromeButtonStripDesc{
             .logicalWidth = width,
-            .titleBarHeight = kCustomChromeTitleBarHeight,
-            .buttonWidth = kCustomChromeButtonWidth,
+            .titleBarHeight = layoutTokens_.titleBarHeight,
+            .buttonWidth = layoutTokens_.buttonWidth,
         });
     if (stripResult.IsErr()) {
         return Result<void>::Err(stripResult.GetError(), "EditorChromeController button strip: " +
@@ -117,36 +149,36 @@ auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window) -
 }
 
 auto EditorChromeController::BuildHitTestProvider(
-    std::uint32_t logicalWidth, const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
+    std::uint32_t logicalWidth,
+    const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
     -> platform::WindowHitTestProvider {
+    const EditorChromeLayoutTokens& tokens = layoutTokens_;
     const auto width = static_cast<std::int32_t>(logicalWidth);
     const auto titleBar = ToChromeRect(strip.titleBarRect);
     const auto buttonStrip = ToChromeRect(strip.buttonStripRect);
-    const std::int32_t captionWidth =
-        std::min(kCustomChromeDragWidth, std::max(0, buttonStrip.x));
+    const std::int32_t captionWidth = std::min(tokens.dragWidth, std::max(0, buttonStrip.x));
 
     platform::WindowHitTestProvider provider;
     provider.fallbackTitleBarHeight = titleBar.height;
-    provider.fallbackResizeBorder = kCustomChromeResizeBorder;
+    provider.fallbackResizeBorder = tokens.resizeBorder;
     provider.regions.reserve(10);
 
     AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTopLeft, 0, 0,
-                   kCustomChromeResizeBorder, kCustomChromeResizeBorder);
+                   tokens.resizeBorder, tokens.resizeBorder);
     AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTopRight,
-                   width - kCustomChromeResizeBorder, 0, kCustomChromeResizeBorder,
-                   kCustomChromeResizeBorder);
-    AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTop, kCustomChromeResizeBorder, 0,
-                   width - (kCustomChromeResizeBorder * 2), kCustomChromeResizeBorder);
+                   width - tokens.resizeBorder, 0, tokens.resizeBorder, tokens.resizeBorder);
+    AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTop, tokens.resizeBorder, 0,
+                   width - (tokens.resizeBorder * 2), tokens.resizeBorder);
 
     AddHitTestRect(provider, platform::WindowHitTestRegion::MinimizeButton,
-                   WithoutTopResizeBorder(strip.minimizeButtonRect));
+                   WithoutTopResizeBorder(strip.minimizeButtonRect, tokens.resizeBorder));
     AddHitTestRect(provider, platform::WindowHitTestRegion::MaximizeButton,
-                   WithoutTopResizeBorder(strip.maximizeButtonRect));
+                   WithoutTopResizeBorder(strip.maximizeButtonRect, tokens.resizeBorder));
     AddHitTestRect(provider, platform::WindowHitTestRegion::CloseButton,
-                   WithoutTopResizeBorder(strip.closeButtonRect));
+                   WithoutTopResizeBorder(strip.closeButtonRect, tokens.resizeBorder));
 
-    const std::int32_t buttonY = kCustomChromeResizeBorder;
-    const std::int32_t buttonHeight = titleBar.height - kCustomChromeResizeBorder;
+    const std::int32_t buttonY = tokens.resizeBorder;
+    const std::int32_t buttonHeight = titleBar.height - tokens.resizeBorder;
     AddHitTestRect(provider, platform::WindowHitTestRegion::Caption, 0, buttonY, captionWidth,
                    buttonHeight);
     AddHitTestRect(provider, platform::WindowHitTestRegion::Client, captionWidth, buttonY,

@@ -43,7 +43,8 @@ close scan、pending close / pending document action 和 pending native dialog o
 composition owner；
 `EditorViewportController` 拥有 editor camera、viewport size、preview runtime policy 和 analytic grid
 theme-derived config；`EditorChromeController` 拥有 custom chrome button overlay frame submission，
-并从 widget 返回的上一帧 button/caption rect snapshot 构造 OS hit-test provider；
+显式 `EditorChromeLayoutTokens`（titlebar、resize border、button width、caption drag width）以及
+从 widget 返回的上一帧 button/caption rect snapshot 构造 OS hit-test provider；
 `EditorSettingsController` 拥有 `editor_settings.toml` path/load/persist 与 window placement capture。
 `EditorWorkbench` 仍组合 `EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
 writeable InspectorPanel、ProjectPanel、`EditorReflectionContext`、`EditContext` 命令栈、
@@ -129,7 +130,9 @@ Workspace `EditorRenderPath` 从配置的 shader package root 加载 `ShaderLibr
 `kForwardRenderPipelineId`，并显式选择 `ExternalSceneCameraView`、`bootstrapSampleScene=false` 和
 `AllowNoEnvironment`。这些 scene preview create options、preview clear color 和 preview environment
 override 由 `EditorViewportController` 提供 policy，`EditorRenderPath` 只负责创建/应用 runtime
-adapter；device-lost 后的 preview environment residency rebuild 诊断仍是后续生命周期硬化项。
+adapter；`EditorRenderPath::NotifySubmittedRenderFrameDeviceLost()` 会回写
+`EditorViewportController` preview diagnostic，标记 preview environment invalidated / rebuild deferred；
+device-lost 后的 preview environment residency rebuild 本身仍是后续生命周期硬化项。
 viewport texture、external camera 和 diagnostics 通过 runtime-neutral controls 暴露，因此无环境 preview
 是 editor policy，不是 product runtime fallback。
 Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_editor_project` 的

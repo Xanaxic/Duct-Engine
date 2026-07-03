@@ -960,6 +960,9 @@ auto EditorRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
 
 auto EditorRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
     -> Result<void> {
+    if (impl_->workbench) {
+        impl_->workbench->RecordPreviewDeviceLost(message);
+    }
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }

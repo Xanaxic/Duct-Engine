@@ -8,7 +8,10 @@
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
 
+#include <cstdint>
 #include <optional>
+#include <string>
+#include <string_view>
 
 namespace duct::render_runtime {
 class RenderRuntimeInstance;
@@ -19,6 +22,18 @@ class ViewportPanel;
 } // namespace duct::editor_framework
 
 namespace duct::editor {
+
+enum class EditorViewportPreviewDiagnosticState : std::uint8_t {
+    Ready,
+    DeviceLost,
+};
+
+struct EditorViewportPreviewDiagnostic {
+    EditorViewportPreviewDiagnosticState state = EditorViewportPreviewDiagnosticState::Ready;
+    std::string message;
+    bool previewEnvironmentInvalidated = false;
+    bool rebuildDeferred = false;
+};
 
 class EditorViewportController {
   public:
@@ -39,20 +54,25 @@ class EditorViewportController {
     [[nodiscard]] auto SubmitSceneCameraView(render_runtime::RenderRuntimeInstance& scenePreview)
         -> Result<void>;
 
-    [[nodiscard]] auto ApplyObservedViewportSize(
-        const editor_framework::ViewportPanel* viewportPanel,
-        render_runtime::RenderRuntimeInstance& scenePreview) -> Result<void>;
+    [[nodiscard]] auto
+    ApplyObservedViewportSize(const editor_framework::ViewportPanel* viewportPanel,
+                              render_runtime::RenderRuntimeInstance& scenePreview) -> Result<void>;
 
     [[nodiscard]] auto BuildCurrentCameraView() const -> Result<scene::SceneCameraView>;
 
-    [[nodiscard]] auto BuildAnalyticGridOverlayConfig(
-        const imgui_theme::EditorThemeRuntimeStore& theme) const
+    [[nodiscard]] auto
+    BuildAnalyticGridOverlayConfig(const imgui_theme::EditorThemeRuntimeStore& theme) const
         -> Result<render_overlays::AnalyticGridOverlayConfig>;
+
+    void RecordPreviewDeviceLost(std::string_view message);
+    void ClearPreviewDiagnostic() noexcept;
+    [[nodiscard]] auto PreviewDiagnostic() const noexcept -> const EditorViewportPreviewDiagnostic&;
 
   private:
     EditorViewportCameraState camera_{};
     std::optional<EditorViewportSize> lastValidCameraSize_;
     render_overlays::AnalyticGridOverlayConfig gridConfig_{};
+    EditorViewportPreviewDiagnostic previewDiagnostic_{};
 };
 
 } // namespace duct::editor

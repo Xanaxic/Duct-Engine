@@ -1048,4 +1048,11 @@ auto EditorWorkbench::BuildAnalyticGridOverlayConfig() const
     return impl_->viewportController.BuildAnalyticGridOverlayConfig(impl_->uiRuntime.ThemeStore());
 }
 
+void EditorWorkbench::RecordPreviewDeviceLost(std::string_view message) noexcept {
+    if (!impl_) {
+        return;
+    }
+    impl_->viewportController.RecordPreviewDeviceLost(message);
+}
+
 } // namespace duct::editor
