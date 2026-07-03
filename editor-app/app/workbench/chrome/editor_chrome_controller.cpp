@@ -4,8 +4,11 @@
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace duct::editor {
@@ -45,6 +48,147 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
     chromeRect.y += resizeBorder;
     chromeRect.height -= resizeBorder;
     return chromeRect;
+}
+
+[[nodiscard]] auto IsFiniteRect(const editor_widgets::DuctWindowChromeRect& rect) noexcept -> bool {
+    return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
+           std::isfinite(rect.height);
+}
+
+[[nodiscard]] auto ValidateRectBounds(std::string_view name,
+                                      const editor_widgets::DuctWindowChromeRect& rect,
+                                      float maxWidth, float maxHeight) -> Result<void> {
+    if (!IsFiniteRect(rect)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorChromeController hit-test strip has non-finite " +
+                                     std::string(name));
+    }
+    if (rect.width <= 0.0F || rect.height <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorChromeController hit-test strip requires positive " +
+                                     std::string(name));
+    }
+    if (rect.x < 0.0F || rect.y < 0.0F || rect.x + rect.width > maxWidth ||
+        rect.y + rect.height > maxHeight) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorChromeController hit-test strip has out-of-bounds " +
+                                     std::string(name));
+    }
+    const auto chromeRect = ToChromeRect(rect);
+    if (chromeRect.width <= 0 || chromeRect.height <= 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorChromeController hit-test strip has sub-pixel " +
+                                     std::string(name));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto
+ValidateButtonRectAfterTopResize(std::string_view name,
+                                 const editor_widgets::DuctWindowChromeRect& rect,
+                                 std::int32_t resizeBorder) -> Result<void> {
+    const auto hitRect = WithoutTopResizeBorder(rect, resizeBorder);
+    if (hitRect.width <= 0 || hitRect.height <= 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorChromeController hit-test strip button collapses after resize border: " +
+                std::string(name));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto
+ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens& tokens,
+                     const editor_widgets::DuctWindowChromeButtonStripResult& strip)
+    -> Result<void> {
+    if (logicalWidth == 0 ||
+        logicalWidth > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorChromeController hit-test provider requires a valid logical width");
+    }
+    auto tokenValidation = EditorChromeController::ValidateLayoutTokens(tokens);
+    if (tokenValidation.IsErr()) {
+        return tokenValidation;
+    }
+
+    if (!IsFiniteRect(strip.titleBarRect)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorChromeController hit-test strip has non-finite title bar");
+    }
+    const auto titleBar = ToChromeRect(strip.titleBarRect);
+    const auto width = static_cast<std::int32_t>(logicalWidth);
+    if (titleBar.x != 0 || titleBar.y != 0 || titleBar.width != width ||
+        titleBar.height != tokens.titleBarHeight) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorChromeController hit-test strip title bar does not match layout tokens");
+    }
+
+    const float maxWidth = static_cast<float>(logicalWidth);
+    const float maxHeight = static_cast<float>(tokens.titleBarHeight);
+    const auto validate = [&](std::string_view name,
+                              const editor_widgets::DuctWindowChromeRect& rect) -> Result<void> {
+        return ValidateRectBounds(name, rect, maxWidth, maxHeight);
+    };
+
+    if (auto result = validate("title bar", strip.titleBarRect); result.IsErr()) {
+        return result;
+    }
+    if (auto result = validate("button strip", strip.buttonStripRect); result.IsErr()) {
+        return result;
+    }
+    if (auto result = validate("minimize button", strip.minimizeButtonRect); result.IsErr()) {
+        return result;
+    }
+    if (auto result = validate("maximize button", strip.maximizeButtonRect); result.IsErr()) {
+        return result;
+    }
+    if (auto result = validate("close button", strip.closeButtonRect); result.IsErr()) {
+        return result;
+    }
+    const auto buttonStrip = ToChromeRect(strip.buttonStripRect);
+    const auto validateInsideStrip =
+        [&](std::string_view name,
+            const editor_widgets::DuctWindowChromeRect& rect) -> Result<void> {
+        const auto button = ToChromeRect(rect);
+        if (button.x < buttonStrip.x || button.y < buttonStrip.y ||
+            button.x + button.width > buttonStrip.x + buttonStrip.width ||
+            button.y + button.height > buttonStrip.y + buttonStrip.height) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "EditorChromeController hit-test button is outside button strip: " +
+                    std::string(name));
+        }
+        return Result<void>::Ok();
+    };
+    if (auto result = validateInsideStrip("minimize button", strip.minimizeButtonRect);
+        result.IsErr()) {
+        return result;
+    }
+    if (auto result = validateInsideStrip("maximize button", strip.maximizeButtonRect);
+        result.IsErr()) {
+        return result;
+    }
+    if (auto result = validateInsideStrip("close button", strip.closeButtonRect); result.IsErr()) {
+        return result;
+    }
+    if (auto result = ValidateButtonRectAfterTopResize("minimize button", strip.minimizeButtonRect,
+                                                       tokens.resizeBorder);
+        result.IsErr()) {
+        return result;
+    }
+    if (auto result = ValidateButtonRectAfterTopResize("maximize button", strip.maximizeButtonRect,
+                                                       tokens.resizeBorder);
+        result.IsErr()) {
+        return result;
+    }
+    if (auto result = ValidateButtonRectAfterTopResize("close button", strip.closeButtonRect,
+                                                       tokens.resizeBorder);
+        result.IsErr()) {
+        return result;
+    }
+    return Result<void>::Ok();
 }
 
 void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowHitTestRegion region,
@@ -145,14 +289,25 @@ auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window) -
         return Result<void>::Err(stripResult.GetError(), "EditorChromeController button strip: " +
                                                              std::string(stripResult.GetMessage()));
     }
-    return SubmitHitTestProvider(window, BuildHitTestProvider(width, stripResult.Unwrap()));
+    auto provider = BuildHitTestProvider(width, stripResult.Unwrap());
+    if (provider.IsErr()) {
+        return Result<void>::Err(provider.GetError(), "EditorChromeController hit-test provider: " +
+                                                          std::string(provider.GetMessage()));
+    }
+    return SubmitHitTestProvider(window, std::move(provider).Unwrap());
 }
 
 auto EditorChromeController::BuildHitTestProvider(
     std::uint32_t logicalWidth,
     const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
-    -> platform::WindowHitTestProvider {
+    -> Result<platform::WindowHitTestProvider> {
     const EditorChromeLayoutTokens& tokens = layoutTokens_;
+    auto validation = ValidateHitTestStrip(logicalWidth, tokens, strip);
+    if (validation.IsErr()) {
+        return Result<platform::WindowHitTestProvider>::Err(validation.GetError(),
+                                                            std::string(validation.GetMessage()));
+    }
+
     const auto width = static_cast<std::int32_t>(logicalWidth);
     const auto titleBar = ToChromeRect(strip.titleBarRect);
     const auto buttonStrip = ToChromeRect(strip.buttonStripRect);
@@ -183,7 +338,7 @@ auto EditorChromeController::BuildHitTestProvider(
                    buttonHeight);
     AddHitTestRect(provider, platform::WindowHitTestRegion::Client, captionWidth, buttonY,
                    buttonStrip.x - captionWidth, buttonHeight);
-    return provider;
+    return Result<platform::WindowHitTestProvider>::Ok(std::move(provider));
 }
 
 auto EditorChromeController::SubmitHitTestProvider(platform::Window& window,

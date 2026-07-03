@@ -46,8 +46,10 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
                 .x = 1234.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
     };
 
-    const auto provider = controller.BuildHitTestProvider(1280, strip);
+    const auto result = controller.BuildHitTestProvider(1280, strip);
 
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& provider = result.Unwrap();
     EXPECT_EQ(provider.fallbackTitleBarHeight, 32);
     EXPECT_EQ(provider.fallbackResizeBorder, 6);
     EXPECT_TRUE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::Caption));
@@ -90,8 +92,10 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshotFromLayoutTokens) 
                 .x = 974.0F, .y = 0.0F, .width = 50.0F, .height = 40.0F},
     };
 
-    const auto provider = controller.BuildHitTestProvider(1024, strip);
+    const auto result = controller.BuildHitTestProvider(1024, strip);
 
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& provider = result.Unwrap();
     EXPECT_EQ(provider.fallbackTitleBarHeight, 40);
     EXPECT_EQ(provider.fallbackResizeBorder, 8);
     const auto* caption = FindRegion(provider, duct::platform::WindowHitTestRegion::Caption);
@@ -117,6 +121,58 @@ TEST(EditorChromeController, RejectsInvalidLayoutTokens) {
         .buttonWidth = 50,
         .dragWidth = 180,
     });
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(EditorChromeController, RejectsInvalidHitTestStripSnapshot) {
+    duct::editor::EditorChromeController controller;
+    duct::editor_widgets::DuctWindowChromeButtonStripResult strip{
+        .titleBarRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 0.0F, .y = 0.0F, .width = 1280.0F, .height = 32.0F},
+        .buttonStripRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 1240.0F, .y = 0.0F, .width = -40.0F, .height = 32.0F},
+        .minimizeButtonRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 1240.0F, .y = 0.0F, .width = 0.0F, .height = 32.0F},
+        .maximizeButtonRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 1240.0F, .y = 0.0F, .width = 20.0F, .height = 32.0F},
+        .closeButtonRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 1260.0F, .y = 0.0F, .width = 20.0F, .height = 32.0F},
+    };
+
+    const auto result = controller.BuildHitTestProvider(1280, strip);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(EditorChromeController, RejectsTooNarrowHitTestWindow) {
+    duct::editor::EditorChromeController controller;
+    duct::editor_widgets::DuctWindowChromeButtonStripResult strip{
+        .titleBarRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 0.0F, .y = 0.0F, .width = 2.0F, .height = 32.0F},
+        .buttonStripRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 0.0F, .y = 0.0F, .width = 2.0F, .height = 32.0F},
+        .minimizeButtonRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 0.0F, .y = 0.0F, .width = 0.66F, .height = 32.0F},
+        .maximizeButtonRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 0.66F, .y = 0.0F, .width = 0.67F, .height = 32.0F},
+        .closeButtonRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 1.33F, .y = 0.0F, .width = 0.67F, .height = 32.0F},
+    };
+
+    const auto result = controller.BuildHitTestProvider(2, strip);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);

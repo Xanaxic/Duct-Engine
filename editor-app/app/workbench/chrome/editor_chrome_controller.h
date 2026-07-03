@@ -39,7 +39,7 @@ class EditorChromeController {
     [[nodiscard]] auto
     BuildHitTestProvider(std::uint32_t logicalWidth,
                          const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
-        -> platform::WindowHitTestProvider;
+        -> Result<platform::WindowHitTestProvider>;
 
     [[nodiscard]] auto SubmitCustomChromeFrame(platform::Window& window) -> Result<void>;
 

@@ -956,6 +956,16 @@ def private_include_violation(rel_path: Path, include_text: str) -> str:
                 "and platform_sdl3 unit tests may include them"
             )
 
+    if include_path == "engine/platform/native_dialog_backend_internal.h":
+        if not (
+            rel.startswith("engine/platform/")
+            or rel.startswith("tests/unit/platform/")
+        ):
+            return (
+                "engine/platform/native_dialog_backend_internal.h is a backend/test seam; "
+                "only engine/platform and tests/unit/platform may include it"
+            )
+
     return ""
 
 
