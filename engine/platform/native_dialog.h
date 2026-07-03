@@ -32,29 +32,11 @@ struct NativeFolderDialogDesc {
     std::filesystem::path initialDirectory;
 };
 
-enum class NativeDialogBackendState : std::uint8_t {
-    Selected,
-    Cancelled,
-    Error,
-};
-
-struct NativeDialogBackendResult {
-    NativeDialogBackendState state = NativeDialogBackendState::Cancelled;
-    std::filesystem::path path;
-    std::string message;
-};
-
 class NativeDialogOperation;
 
-namespace native_dialog_backend {
-
-// Backend/test seam. Product code should create operations through Begin*Dialog. A submitted
-// backend operation must be completed exactly once; no-callback operations remain Pending.
-[[nodiscard]] auto CreatePendingOperation() -> NativeDialogOperation;
-[[nodiscard]] auto CompleteOperation(const NativeDialogOperation& operation,
-                                     NativeDialogBackendResult result) -> Result<void>;
-
-} // namespace native_dialog_backend
+namespace detail {
+class NativeDialogBackendAccess;
+} // namespace detail
 
 enum class NativeDialogOperationStatus : std::uint8_t {
     Pending,
@@ -70,23 +52,18 @@ class NativeDialogOperation {
   public:
     struct State;
 
-    friend auto native_dialog_backend::CreatePendingOperation() -> NativeDialogOperation;
-    friend auto native_dialog_backend::CompleteOperation(const NativeDialogOperation& operation,
-                                                         NativeDialogBackendResult result)
-        -> Result<void>;
+    friend class detail::NativeDialogBackendAccess;
 
     NativeDialogOperation() noexcept = default;
-    explicit NativeDialogOperation(std::shared_ptr<State> state) noexcept;
 
     [[nodiscard]] auto IsValid() const noexcept -> bool;
     [[nodiscard]] auto Poll() const -> Result<NativeDialogOperationResult>;
 
   private:
+    explicit NativeDialogOperation(std::shared_ptr<State> state) noexcept;
+
     std::shared_ptr<State> state_;
 };
-
-[[nodiscard]] auto NormalizeNativeDialogBackendResult(const NativeDialogBackendResult& backend)
-    -> Result<std::optional<std::filesystem::path>>;
 
 [[nodiscard]] auto BeginOpenFileDialog(const NativeFileDialogDesc& desc)
     -> Result<NativeDialogOperation>;
@@ -97,6 +74,9 @@ class NativeDialogOperation {
 [[nodiscard]] auto BeginSelectFolderDialog(const NativeFolderDialogDesc& desc)
     -> Result<NativeDialogOperation>;
 
+// Blocking wrappers are test/tooling convenience only. Product editor UI must use Begin*Dialog()
+// and poll NativeDialogOperation from the normal frame loop so modal ownership, event routing, and
+// close-veto state stay observable.
 [[nodiscard]] auto OpenFileDialog(const NativeFileDialogDesc& desc)
     -> Result<std::optional<std::filesystem::path>>;
 

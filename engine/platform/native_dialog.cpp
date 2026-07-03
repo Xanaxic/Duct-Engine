@@ -3,6 +3,7 @@
 #include "window.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/platform/native_dialog_backend_internal.h"
 
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_error.h>
@@ -22,7 +23,7 @@ namespace duct::platform {
 struct NativeDialogOperation::State {
     std::mutex mutex;
     bool done = false;
-    NativeDialogBackendResult result;
+    detail::NativeDialogBackendResult result;
     SDL_PropertiesID properties = 0;
     std::vector<SDL_DialogFileFilter> sdlFilters;
 
@@ -56,14 +57,14 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
     }
 
     auto& state = *callbackState->operationState;
-    NativeDialogBackendResult result;
+    detail::NativeDialogBackendResult result;
     if (filelist == nullptr) {
-        result.state = NativeDialogBackendState::Error;
+        result.state = detail::NativeDialogBackendState::Error;
         result.message = SdlErrorMessage("SDL native file dialog failed");
     } else if (filelist[0] == nullptr) {
-        result.state = NativeDialogBackendState::Cancelled;
+        result.state = detail::NativeDialogBackendState::Cancelled;
     } else {
-        result.state = NativeDialogBackendState::Selected;
+        result.state = detail::NativeDialogBackendState::Selected;
         result.path = std::filesystem::path(filelist[0]);
     }
 
@@ -210,7 +211,8 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
 
     auto* callbackState = new NativeDialogCallbackState{.operationState = state};
     SDL_ShowFileDialogWithProperties(type, DialogCallback, callbackState, state->properties);
-    return Result<NativeDialogOperation>::Ok(NativeDialogOperation(std::move(state)));
+    return Result<NativeDialogOperation>::Ok(
+        detail::NativeDialogBackendAccess::CreateOperation(std::move(state)));
 }
 
 [[nodiscard]] auto ShowFolderDialog(const NativeFolderDialogDesc& desc)
@@ -252,7 +254,8 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
     auto* callbackState = new NativeDialogCallbackState{.operationState = state};
     SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, DialogCallback, callbackState,
                                      state->properties);
-    return Result<NativeDialogOperation>::Ok(NativeDialogOperation(std::move(state)));
+    return Result<NativeDialogOperation>::Ok(
+        detail::NativeDialogBackendAccess::CreateOperation(std::move(state)));
 }
 
 [[nodiscard]] auto WaitForDialog(NativeDialogOperation operation)
@@ -275,12 +278,18 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
 
 } // namespace
 
-auto native_dialog_backend::CreatePendingOperation() -> NativeDialogOperation {
+auto detail::NativeDialogBackendAccess::CreateOperation(
+    std::shared_ptr<NativeDialogOperation::State> state) -> NativeDialogOperation {
+    return NativeDialogOperation(std::move(state));
+}
+
+auto detail::NativeDialogBackendAccess::CreatePendingOperation() -> NativeDialogOperation {
     return NativeDialogOperation(std::make_shared<NativeDialogOperation::State>());
 }
 
-auto native_dialog_backend::CompleteOperation(const NativeDialogOperation& operation,
-                                              NativeDialogBackendResult result) -> Result<void> {
+auto detail::NativeDialogBackendAccess::CompleteOperation(const NativeDialogOperation& operation,
+                                                          NativeDialogBackendResult result)
+    -> Result<void> {
     if (!operation.state_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Native dialog backend operation is invalid");
@@ -309,7 +318,7 @@ auto NativeDialogOperation::Poll() const -> Result<NativeDialogOperationResult> 
                                                         "Native dialog operation is invalid");
     }
 
-    NativeDialogBackendResult result;
+    detail::NativeDialogBackendResult result;
     {
         std::lock_guard lock(state_->mutex);
         if (!state_->done) {
@@ -320,7 +329,7 @@ auto NativeDialogOperation::Poll() const -> Result<NativeDialogOperationResult> 
         result = state_->result;
     }
 
-    auto normalized = NormalizeNativeDialogBackendResult(result);
+    auto normalized = detail::NormalizeNativeDialogBackendResult(result);
     if (normalized.IsErr()) {
         return Result<NativeDialogOperationResult>::Err(normalized.GetError(),
                                                         std::string(normalized.GetMessage()));
@@ -331,7 +340,7 @@ auto NativeDialogOperation::Poll() const -> Result<NativeDialogOperationResult> 
     });
 }
 
-auto NormalizeNativeDialogBackendResult(const NativeDialogBackendResult& backend)
+auto detail::NormalizeNativeDialogBackendResult(const NativeDialogBackendResult& backend)
     -> Result<std::optional<std::filesystem::path>> {
     switch (backend.state) {
     case NativeDialogBackendState::Selected:

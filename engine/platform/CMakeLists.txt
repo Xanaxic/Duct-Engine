@@ -29,9 +29,14 @@ set(DUCT_PLATFORM_HEADERS
     sdl3/window_sdl3_internal.h
 )
 
+set(DUCT_PLATFORM_PRIVATE_HEADERS
+    native_dialog_backend_internal.h
+)
+
 add_library(duct_platform STATIC
     ${DUCT_PLATFORM_SOURCES}
     ${DUCT_PLATFORM_HEADERS}
+    ${DUCT_PLATFORM_PRIVATE_HEADERS}
 )
 
 find_package(SDL3 CONFIG REQUIRED)
@@ -58,4 +63,5 @@ duct_sources_depend_on_headers(
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     ${DUCT_PLATFORM_SOURCES}
     ${DUCT_PLATFORM_HEADERS}
+    ${DUCT_PLATFORM_PRIVATE_HEADERS}
 )

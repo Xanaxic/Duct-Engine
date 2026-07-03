@@ -223,7 +223,11 @@ Result<std::optional<std::filesystem::path>> SelectFolderDialog(const NativeFold
 - SDL3 dialog 是 asynchronous callback API；产品路径必须优先使用 `Begin*Dialog()` 得到
   `NativeDialogOperation`，并在正常 frame loop 中 `Poll()`，不能用阻塞等待替代 application event routing。
 - `OpenFileDialog()` / `SaveFileDialog()` / `SelectFolderDialog()` 仍保留为阻塞 wrapper，服务测试和窄
-  utility 路径；它们等待期间会 pump SDL events，但不是 editor/workspace/launcher 的产品 workflow。
+  utility 路径；它们等待期间会 pump SDL events，但不是 editor/workspace/launcher 的产品 workflow，
+  产品 UI 禁止调用这些 wrapper。
+- backend completion / no-callback 测试 seam 位于 `native_dialog_backend_internal.h` 的
+  `platform::detail::NativeDialogBackendAccess`，不是 `native_dialog.h` 的正式产品 API；产品代码不能手动
+  创建或完成 dialog operation。
 - filters、properties 和 callback state 由 operation state 持有到 callback 完成；editor-app 只能消费
   platform API，不能直接调 SDL dialog。
 

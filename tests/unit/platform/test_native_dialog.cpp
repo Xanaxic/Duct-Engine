@@ -1,37 +1,38 @@
 #include "engine/platform/native_dialog.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/platform/native_dialog_backend_internal.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
 
 TEST(NativeDialog, CancelledBackendResultIsOkNullopt) {
-    duct::platform::NativeDialogBackendResult backend;
-    backend.state = duct::platform::NativeDialogBackendState::Cancelled;
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Cancelled;
 
-    auto result = duct::platform::NormalizeNativeDialogBackendResult(backend);
+    auto result = duct::platform::detail::NormalizeNativeDialogBackendResult(backend);
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_FALSE(result.Unwrap().has_value());
 }
 
 TEST(NativeDialog, SelectedBackendResultRequiresPath) {
-    duct::platform::NativeDialogBackendResult backend;
-    backend.state = duct::platform::NativeDialogBackendState::Selected;
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Selected;
 
-    auto result = duct::platform::NormalizeNativeDialogBackendResult(backend);
+    auto result = duct::platform::detail::NormalizeNativeDialogBackendResult(backend);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(NativeDialog, SelectedBackendResultReturnsPath) {
-    duct::platform::NativeDialogBackendResult backend;
-    backend.state = duct::platform::NativeDialogBackendState::Selected;
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Selected;
     backend.path = std::filesystem::path("C:/Duct/Project.ductproj");
 
-    auto result = duct::platform::NormalizeNativeDialogBackendResult(backend);
+    auto result = duct::platform::detail::NormalizeNativeDialogBackendResult(backend);
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     ASSERT_TRUE(result.Unwrap().has_value());
@@ -39,11 +40,11 @@ TEST(NativeDialog, SelectedBackendResultReturnsPath) {
 }
 
 TEST(NativeDialog, ErrorBackendResultReturnsExplicitError) {
-    duct::platform::NativeDialogBackendResult backend;
-    backend.state = duct::platform::NativeDialogBackendState::Error;
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Error;
     backend.message = "dialog backend failed";
 
-    auto result = duct::platform::NormalizeNativeDialogBackendResult(backend);
+    auto result = duct::platform::detail::NormalizeNativeDialogBackendResult(backend);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::Unknown);
@@ -51,7 +52,7 @@ TEST(NativeDialog, ErrorBackendResultReturnsExplicitError) {
 }
 
 TEST(NativeDialog, BackendOperationStaysPendingWithoutCallback) {
-    auto operation = duct::platform::native_dialog_backend::CreatePendingOperation();
+    auto operation = duct::platform::detail::NativeDialogBackendAccess::CreatePendingOperation();
 
     auto result = operation.Poll();
 
@@ -60,12 +61,13 @@ TEST(NativeDialog, BackendOperationStaysPendingWithoutCallback) {
 }
 
 TEST(NativeDialog, BackendOperationCompletesSelectedPath) {
-    auto operation = duct::platform::native_dialog_backend::CreatePendingOperation();
-    duct::platform::NativeDialogBackendResult backend;
-    backend.state = duct::platform::NativeDialogBackendState::Selected;
+    auto operation = duct::platform::detail::NativeDialogBackendAccess::CreatePendingOperation();
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Selected;
     backend.path = std::filesystem::path("C:/Duct/Scene.ductscene");
 
-    auto completed = duct::platform::native_dialog_backend::CompleteOperation(operation, backend);
+    auto completed =
+        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
     ASSERT_TRUE(completed.IsOk()) << completed.GetMessage();
     auto result = operation.Poll();
 
@@ -76,11 +78,12 @@ TEST(NativeDialog, BackendOperationCompletesSelectedPath) {
 }
 
 TEST(NativeDialog, BackendOperationCompletesCancelAsOkNullopt) {
-    auto operation = duct::platform::native_dialog_backend::CreatePendingOperation();
-    duct::platform::NativeDialogBackendResult backend;
-    backend.state = duct::platform::NativeDialogBackendState::Cancelled;
+    auto operation = duct::platform::detail::NativeDialogBackendAccess::CreatePendingOperation();
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Cancelled;
 
-    auto completed = duct::platform::native_dialog_backend::CompleteOperation(operation, backend);
+    auto completed =
+        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
     ASSERT_TRUE(completed.IsOk()) << completed.GetMessage();
     auto result = operation.Poll();
 
@@ -90,12 +93,13 @@ TEST(NativeDialog, BackendOperationCompletesCancelAsOkNullopt) {
 }
 
 TEST(NativeDialog, BackendOperationErrorPollReturnsExplicitError) {
-    auto operation = duct::platform::native_dialog_backend::CreatePendingOperation();
-    duct::platform::NativeDialogBackendResult backend;
-    backend.state = duct::platform::NativeDialogBackendState::Error;
+    auto operation = duct::platform::detail::NativeDialogBackendAccess::CreatePendingOperation();
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Error;
     backend.message = "backend callback failed";
 
-    auto completed = duct::platform::native_dialog_backend::CompleteOperation(operation, backend);
+    auto completed =
+        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
     ASSERT_TRUE(completed.IsOk()) << completed.GetMessage();
     auto result = operation.Poll();
 
@@ -105,12 +109,14 @@ TEST(NativeDialog, BackendOperationErrorPollReturnsExplicitError) {
 }
 
 TEST(NativeDialog, BackendOperationRejectsDoubleCompletion) {
-    auto operation = duct::platform::native_dialog_backend::CreatePendingOperation();
-    duct::platform::NativeDialogBackendResult backend;
-    backend.state = duct::platform::NativeDialogBackendState::Cancelled;
+    auto operation = duct::platform::detail::NativeDialogBackendAccess::CreatePendingOperation();
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Cancelled;
 
-    auto first = duct::platform::native_dialog_backend::CompleteOperation(operation, backend);
-    auto second = duct::platform::native_dialog_backend::CompleteOperation(operation, backend);
+    auto first =
+        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
+    auto second =
+        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
 
     ASSERT_TRUE(first.IsOk()) << first.GetMessage();
     ASSERT_TRUE(second.IsErr());
