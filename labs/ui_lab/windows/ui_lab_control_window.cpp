@@ -26,7 +26,11 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
 
     ImGui::TextUnformatted("Windows");
     ImGui::Separator();
-    ImGui::Checkbox("Workspace Workflow", &state.windows.workspace);
+    ImGui::TextDisabled("Pages");
+    ImGui::Checkbox("Project Launcher Page", &state.windows.projectLauncherPage);
+    ImGui::Checkbox("Editor Workspace Page", &state.windows.editorWorkspacePage);
+    ImGui::Checkbox("Window Chrome Page", &state.windows.windowChromePage);
+    ImGui::TextDisabled("Element galleries");
     ImGui::Checkbox("DGUI Foundation", &state.windows.dguiFoundation);
     ImGui::Checkbox("Icon Matrix", &state.windows.iconGallery);
     ImGui::Checkbox("Button Matrix", &state.windows.buttonGallery);
@@ -59,10 +63,38 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
     ImGui::Spacing();
     ImGui::Text("Icon size: %.0f px", state.iconPreview.sizePx);
     ImGui::Text("Active toolbar item: %u", static_cast<unsigned>(state.toolbar.activeItemId.value));
-    ImGui::Text("Workspace: %s / %s", UiLabWorkspaceModeLabel(state.workspace.mode),
-                UiLabFixturePresetLabel(state.workspace.preset));
-    ImGui::Text("Recorded actions: %u",
-                static_cast<unsigned>(state.workspace.actions.Records().size()));
+
+    ImGui::SeparatorText("Workspace Fixture");
+    int preset = static_cast<int>(state.workspace.preset);
+    const char* presets[] = {
+        UiLabFixturePresetLabel(UiLabFixturePreset::CleanProject),
+        UiLabFixturePresetLabel(UiLabFixturePreset::DirtyScene),
+        UiLabFixturePresetLabel(UiLabFixturePreset::SaveAsRequired),
+        UiLabFixturePresetLabel(UiLabFixturePreset::BlockingDiagnostic),
+        UiLabFixturePresetLabel(UiLabFixturePreset::DpiChromeRestart),
+    };
+    if (ImGui::Combo("Fixture", &preset, presets, IM_ARRAYSIZE(presets))) {
+        ApplyUiLabWorkspacePreset(state.workspace, static_cast<UiLabFixturePreset>(preset));
+    }
+
+    ImGui::SeparatorText("Action Recorder");
+    if (ImGui::Button("Clear Actions")) {
+        state.workspace.actions.Clear();
+    }
+    const auto& records = state.workspace.actions.Records();
+    ImGui::Text("Recorded actions: %u", static_cast<unsigned>(records.size()));
+    if (ImGui::BeginChild("ui_lab_action_recorder", ImVec2{0.0F, 120.0F},
+                          ImGuiChildFlags_Borders)) {
+        if (records.empty()) {
+            ImGui::TextUnformatted("No actions recorded.");
+        } else {
+            for (const UiLabRecordedAction& record : records) {
+                ImGui::Text("#%llu %s.%s %s", static_cast<unsigned long long>(record.sequence),
+                            record.surface.c_str(), record.action.c_str(), record.detail.c_str());
+            }
+        }
+    }
+    ImGui::EndChild();
 
     ImGui::SeparatorText("Certification");
     for (const UiLabCertificationRecord& record : state.certifications) {

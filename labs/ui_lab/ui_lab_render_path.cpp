@@ -48,6 +48,7 @@ namespace duct::ui_lab {
 namespace {
 
 constexpr log::Category kLogCategory{"UiLab"};
+constexpr std::uint32_t kUiLabFramesInFlight = 2;
 constexpr std::uint32_t kDguiFoundationMaxUiTextures =
     static_cast<std::uint32_t>(dgui::kDguiFoundationGalleryBudget.maxUiTextures);
 
@@ -118,12 +119,6 @@ struct UiLabRenderPath::Impl {
             return Result<void>::Ok();
         }
 
-        auto frameCtxResult = engine.rhiDevice->GetFrameResourceContext();
-        if (frameCtxResult.IsErr()) {
-            return Result<void>::Err(frameCtxResult.GetError(),
-                                     "UiLab ImGui init: " +
-                                         std::string(frameCtxResult.GetMessage()));
-        }
         auto swapchainResult = engine.rhiDevice->GetSwapchain();
         if (swapchainResult.IsErr()) {
             return Result<void>::Err(swapchainResult.GetError(),
@@ -166,7 +161,7 @@ struct UiLabRenderPath::Impl {
         }
         desc.fontAssets = std::move(fontAssets).Unwrap();
         desc.colorFormat = swapchainResult.Unwrap().get().GetFormat();
-        desc.framesInFlight = frameCtxResult.Unwrap().framesInFlight;
+        desc.framesInFlight = kUiLabFramesInFlight;
 
         auto initResult = imgui.Initialize(desc);
         if (initResult.IsErr()) {
@@ -298,10 +293,18 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
 
     DrawUiLabControlWindow(impl_->state);
-    auto workspaceResult = DrawUiLabWorkspace(impl_->state, ui, dgui);
-    if (workspaceResult.IsErr()) {
+    impl_->state.workspace.diagnostic.clear();
+    if (auto launcher = DrawUiLabProjectLauncherPage(impl_->state, ui, dgui); launcher.IsErr()) {
         impl_->state.diagnostics.workspace =
-            "Workspace: " + std::string(workspaceResult.GetMessage());
+            "Project Launcher page: " + std::string(launcher.GetMessage());
+    }
+    if (auto editor = DrawUiLabEditorWorkspacePage(impl_->state, ui, dgui); editor.IsErr()) {
+        impl_->state.diagnostics.workspace =
+            "Editor Workspace page: " + std::string(editor.GetMessage());
+    }
+    if (auto chrome = DrawUiLabWindowChromePage(impl_->state, ui, dgui); chrome.IsErr()) {
+        impl_->state.diagnostics.workspace =
+            "Window Chrome page: " + std::string(chrome.GetMessage());
     }
     ResetUiLabCertificationRecords(impl_->state);
     DrawDguiFoundationWindow(impl_->state, dgui);
@@ -344,6 +347,11 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "UiLab requires a render frame resource context");
     }
+    if (context.renderFrameResource->framesInFlight != kUiLabFramesInFlight) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "UiLab render frame resource framesInFlight does not match ImGui backend setup");
+    }
     auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
         return Result<void>::Err(swapchainResult.GetError(),
@@ -356,6 +364,7 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
                          .width = swapchain.GetWidth(),
                          .height = swapchain.GetHeight(),
                          .format = swapchain.GetFormat(),
+                         .initialState = rhi::ResourceState::Present,
                          .debugName = "swapchain",
                          .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
                          .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
@@ -387,6 +396,7 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
             renderingInfo.renderWidth = swapchain.GetWidth();
             renderingInfo.renderHeight = swapchain.GetHeight();
+            renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto beginResult = ctx.commandList.BeginRendering(renderingInfo);
             if (beginResult.IsErr()) {

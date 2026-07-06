@@ -8,12 +8,6 @@
 
 namespace duct::ui_lab {
 
-enum class UiLabWorkspaceMode : std::uint8_t {
-    ProjectLauncher,
-    EditorWorkspace,
-    WindowChrome,
-};
-
 enum class UiLabFixturePreset : std::uint8_t {
     CleanProject,
     DirtyScene,
@@ -40,16 +34,42 @@ struct UiLabManualGateState {
     std::array<char, 192> notes{};
 };
 
+template <std::size_t Size, std::size_t TextSize>
+[[nodiscard]] constexpr auto MakeUiLabTextBuffer(const char (&text)[TextSize]) noexcept
+    -> std::array<char, Size> {
+    static_assert(Size > 0);
+    std::array<char, Size> buffer{};
+    const std::size_t copyCount = TextSize < Size ? TextSize : Size;
+    for (std::size_t i = 0; i < copyCount; ++i) {
+        buffer[i] = text[i];
+    }
+    buffer[Size - 1] = '\0';
+    return buffer;
+}
+
+struct UiLabProjectLauncherMockState {
+    std::array<char, 96> search{};
+    std::array<char, 96> newProjectName = MakeUiLabTextBuffer<96>("DuctLabProject");
+    std::array<char, 192> newProjectParent =
+        MakeUiLabTextBuffer<192>("D:\\DuctLab\\Projects");
+    std::array<char, 192> openProjectPath =
+        MakeUiLabTextBuffer<192>("D:\\DuctLab\\Projects\\Sample\\Sample.ductproj");
+    std::array<char, 192> importProjectPath =
+        MakeUiLabTextBuffer<192>("D:\\Import\\External.ductproj");
+    std::array<char, 192> scanFolderPath = MakeUiLabTextBuffer<192>("D:\\DuctLab\\Scan");
+    std::array<bool, 4> favorites{true, false, false, true};
+    std::int32_t selectedRow = 0;
+};
+
 struct UiLabWorkspaceState {
-    UiLabWorkspaceMode mode = UiLabWorkspaceMode::ProjectLauncher;
     UiLabFixturePreset preset = UiLabFixturePreset::CleanProject;
     UiLabWorkspaceFixture fixture;
     UiLabManualGateState manualGate;
+    UiLabProjectLauncherMockState launcher;
     UiLabActionRecorder actions;
     std::string diagnostic;
 };
 
-[[nodiscard]] auto UiLabWorkspaceModeLabel(UiLabWorkspaceMode mode) noexcept -> const char*;
 [[nodiscard]] auto UiLabFixturePresetLabel(UiLabFixturePreset preset) noexcept -> const char*;
 [[nodiscard]] auto BuildUiLabWorkspaceFixture(UiLabFixturePreset preset) -> UiLabWorkspaceFixture;
 void ApplyUiLabWorkspacePreset(UiLabWorkspaceState& state, UiLabFixturePreset preset);

@@ -8,74 +8,36 @@ namespace duct::ui_lab {
 
 namespace {
 
-void ApplyWindowPlacement(const UiLabAppState& state) {
+struct PageWindowPlacement {
+    ImVec2 pos;
+    ImVec2 size;
+};
+
+void ApplyPagePlacement(const UiLabAppState& state, const PageWindowPlacement& placement) {
     if (state.resetWindowLayout) {
-        ImGui::SetNextWindowPos(ImVec2{320.0F, 16.0F}, ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2{620.0F, 500.0F}, ImGuiCond_Always);
+        ImGui::SetNextWindowPos(placement.pos, ImGuiCond_Always);
+        ImGui::SetNextWindowSize(placement.size, ImGuiCond_Always);
         return;
     }
-    ImGui::SetNextWindowSize(ImVec2{620.0F, 500.0F}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(placement.size, ImGuiCond_FirstUseEver);
 }
 
-void DrawModeSelector(UiLabWorkspaceState& workspace) {
-    int mode = static_cast<int>(workspace.mode);
-    const char* modes[] = {
-        UiLabWorkspaceModeLabel(UiLabWorkspaceMode::ProjectLauncher),
-        UiLabWorkspaceModeLabel(UiLabWorkspaceMode::EditorWorkspace),
-        UiLabWorkspaceModeLabel(UiLabWorkspaceMode::WindowChrome),
-    };
-    if (ImGui::Combo("Workflow", &mode, modes, IM_ARRAYSIZE(modes))) {
-        workspace.mode = static_cast<UiLabWorkspaceMode>(mode);
-        workspace.actions.Record("workspace", "mode", UiLabWorkspaceModeLabel(workspace.mode));
-    }
-
-    int preset = static_cast<int>(workspace.preset);
-    const char* presets[] = {
-        UiLabFixturePresetLabel(UiLabFixturePreset::CleanProject),
-        UiLabFixturePresetLabel(UiLabFixturePreset::DirtyScene),
-        UiLabFixturePresetLabel(UiLabFixturePreset::SaveAsRequired),
-        UiLabFixturePresetLabel(UiLabFixturePreset::BlockingDiagnostic),
-        UiLabFixturePresetLabel(UiLabFixturePreset::DpiChromeRestart),
-    };
-    if (ImGui::Combo("Fixture", &preset, presets, IM_ARRAYSIZE(presets))) {
-        ApplyUiLabWorkspacePreset(workspace, static_cast<UiLabFixturePreset>(preset));
-    }
-}
-
-[[nodiscard]] auto DrawActiveSurface(UiLabWorkspaceSurfaceContext& context,
-                                     const UiLabWorkspaceSurfaces& surfaces) -> Result<void> {
-    switch (context.workspace.mode) {
-    case UiLabWorkspaceMode::ProjectLauncher:
-        return (surfaces.launcherSurface != nullptr ? surfaces.launcherSurface
-                                                    : DrawDefaultLauncherWorkspaceSurface)(context);
-    case UiLabWorkspaceMode::EditorWorkspace:
-        return (surfaces.editorWorkspaceSurface != nullptr
-                    ? surfaces.editorWorkspaceSurface
-                    : DrawDefaultEditorWorkspaceSurface)(context);
-    case UiLabWorkspaceMode::WindowChrome:
-        return (surfaces.chromeSurface != nullptr ? surfaces.chromeSurface
-                                                  : DrawDefaultChromeWorkspaceSurface)(context);
-    }
-    return Result<void>::Ok();
-}
-
-} // namespace
-
-auto DrawUiLabWorkspace(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
-                        const dgui::DguiContext* dgui, const UiLabWorkspaceSurfaces& surfaces)
+[[nodiscard]] auto DrawPageWindow(UiLabAppState& state, bool& open, const char* title,
+                                  const PageWindowPlacement& placement,
+                                  const ui_runtime::UiDrawContext& ui, const dgui::DguiContext* dgui,
+                                  const UiLabWorkspaceSurfaces& surfaces,
+                                  UiLabWorkspaceSurfaceFn surface, UiLabWorkspaceSurfaceFn fallback)
     -> Result<void> {
-    if (!state.windows.workspace) {
+    if (!open) {
         return Result<void>::Ok();
     }
 
-    ApplyWindowPlacement(state);
-    if (!ImGui::Begin("UI Lab Workspace", &state.windows.workspace)) {
+    ApplyPagePlacement(state, placement);
+    if (!ImGui::Begin(title, &open)) {
         ImGui::End();
         return Result<void>::Ok();
     }
 
-    state.workspace.diagnostic.clear();
-    DrawModeSelector(state.workspace);
     UiLabWorkspaceSurfaceContext context{
         .workspace = state.workspace,
         .ui = ui,
@@ -83,26 +45,48 @@ auto DrawUiLabWorkspace(UiLabAppState& state, const ui_runtime::UiDrawContext& u
         .viewportSlot = surfaces.viewportSlot,
     };
 
-    auto surface = DrawActiveSurface(context, surfaces);
-    if (surface.IsErr()) {
-        state.workspace.diagnostic = std::string(surface.GetMessage());
+    auto result = (surface != nullptr ? surface : fallback)(context);
+    if (result.IsErr()) {
+        state.workspace.diagnostic = std::string(result.GetMessage());
         ImGui::TextWrapped("%s", state.workspace.diagnostic.c_str());
         ImGui::End();
-        return surface;
-    }
-
-    auto diagnostics =
-        (surfaces.diagnosticsSlot != nullptr ? surfaces.diagnosticsSlot
-                                             : DrawDefaultWorkspaceDiagnosticsSlot)(context);
-    if (diagnostics.IsErr()) {
-        state.workspace.diagnostic = std::string(diagnostics.GetMessage());
-        ImGui::TextWrapped("%s", state.workspace.diagnostic.c_str());
-        ImGui::End();
-        return diagnostics;
+        return result;
     }
 
     ImGui::End();
     return Result<void>::Ok();
+}
+
+} // namespace
+
+auto DrawUiLabProjectLauncherPage(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
+                                  const dgui::DguiContext* dgui,
+                                  const UiLabWorkspaceSurfaces& surfaces) -> Result<void> {
+    return DrawPageWindow(state, state.windows.projectLauncherPage, "Project Launcher Page",
+                          PageWindowPlacement{.pos = ImVec2{340.0F, 16.0F},
+                                              .size = ImVec2{760.0F, 560.0F}},
+                          ui, dgui, surfaces, surfaces.launcherSurface,
+                          DrawDefaultLauncherWorkspaceSurface);
+}
+
+auto DrawUiLabEditorWorkspacePage(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
+                                  const dgui::DguiContext* dgui,
+                                  const UiLabWorkspaceSurfaces& surfaces) -> Result<void> {
+    return DrawPageWindow(state, state.windows.editorWorkspacePage, "Editor Workspace Page",
+                          PageWindowPlacement{.pos = ImVec2{340.0F, 592.0F},
+                                              .size = ImVec2{760.0F, 420.0F}},
+                          ui, dgui, surfaces, surfaces.editorWorkspaceSurface,
+                          DrawDefaultEditorWorkspaceSurface);
+}
+
+auto DrawUiLabWindowChromePage(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
+                               const dgui::DguiContext* dgui,
+                               const UiLabWorkspaceSurfaces& surfaces) -> Result<void> {
+    return DrawPageWindow(state, state.windows.windowChromePage, "Window Chrome Page",
+                          PageWindowPlacement{.pos = ImVec2{1116.0F, 16.0F},
+                                              .size = ImVec2{440.0F, 520.0F}},
+                          ui, dgui, surfaces, surfaces.chromeSurface,
+                          DrawDefaultChromeWorkspaceSurface);
 }
 
 } // namespace duct::ui_lab

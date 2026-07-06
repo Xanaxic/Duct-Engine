@@ -22,7 +22,6 @@ struct UiLabWorkspaceSurfaces {
     UiLabWorkspaceSurfaceFn editorWorkspaceSurface = nullptr;
     UiLabWorkspaceSurfaceFn chromeSurface = nullptr;
     UiLabWorkspaceSurfaceFn viewportSlot = nullptr;
-    UiLabWorkspaceSurfaceFn diagnosticsSlot = nullptr;
 };
 
 [[nodiscard]] auto DrawDefaultLauncherWorkspaceSurface(UiLabWorkspaceSurfaceContext& context)
@@ -32,8 +31,6 @@ struct UiLabWorkspaceSurfaces {
 [[nodiscard]] auto DrawDefaultChromeWorkspaceSurface(UiLabWorkspaceSurfaceContext& context)
     -> Result<void>;
 [[nodiscard]] auto DrawDefaultWorkspaceViewportSlot(UiLabWorkspaceSurfaceContext& context)
-    -> Result<void>;
-[[nodiscard]] auto DrawDefaultWorkspaceDiagnosticsSlot(UiLabWorkspaceSurfaceContext& context)
     -> Result<void>;
 
 } // namespace duct::ui_lab

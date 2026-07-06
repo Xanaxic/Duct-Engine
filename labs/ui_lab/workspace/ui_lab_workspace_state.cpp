@@ -2,18 +2,6 @@
 
 namespace duct::ui_lab {
 
-auto UiLabWorkspaceModeLabel(UiLabWorkspaceMode mode) noexcept -> const char* {
-    switch (mode) {
-    case UiLabWorkspaceMode::ProjectLauncher:
-        return "Project Launcher";
-    case UiLabWorkspaceMode::EditorWorkspace:
-        return "Editor Workspace";
-    case UiLabWorkspaceMode::WindowChrome:
-        return "Window Chrome";
-    }
-    return "Project Launcher";
-}
-
 auto UiLabFixturePresetLabel(UiLabFixturePreset preset) noexcept -> const char* {
     switch (preset) {
     case UiLabFixturePreset::CleanProject:
