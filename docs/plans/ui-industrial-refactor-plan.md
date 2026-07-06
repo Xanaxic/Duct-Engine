@@ -375,6 +375,271 @@ Only general launch/startup terminology remains where semantically unrelated to 
 10. Product behavior remains unchanged.
 11. Build passes.
 
+## 3.6 Phase 1.6 — SVG Icon Source Pipeline And Atlas Contract
+
+### Goal
+
+建立工业化 SVG icon 源文件、分类目录、生成 atlas、generated manifest 和 runtime icon role 的完整契约。后续 Project Manager、Editor Shell、Panel、Toolbar、Filetype 等 UI 都通过稳定 icon role 消费图标，不直接读取 SVG 路径，不手写 atlas 坐标，不在产品代码中临时加载散图。
+
+### Architecture Rule
+
+SVG source is the authoring truth. Generated atlas and generated manifest are runtime artifacts.
+
+```text id="bsxjla"
+SVG source files
+  -> icon build tool
+  -> atlas png/json
+  -> generated C++ manifest
+  -> UiRuntime icon registry
+  -> editor_widgets / product surfaces
+```
+
+Product code must consume icon roles and generated manifest only.
+
+### Target Directory Shape
+
+Create or normalize this directory structure:
+
+```text id="z7mz44"
+assets/
+  source/
+    ui/
+      icons/
+        symbolic/
+          common/
+          project_manager/
+          editor/
+          panels/
+          filetypes/
+
+        brand/
+        app/
+
+resources/
+  engine/
+    ui/
+      generated/
+        editor_icon_atlas.png
+        editor_icon_atlas.json
+
+engine/
+  ui/
+    ui_runtime/
+      generated/
+        editor_icon_manifest.generated.h
+        editor_icon_manifest.generated.cpp
+```
+
+### Icon Categories
+
+Use these categories:
+
+```text id="o8fr83"
+symbolic/common
+  shared UI actions: search, close, settings, warning, info, error, add, remove, back, forward
+
+symbolic/project_manager
+  project manager actions: new_project, open_project, import_project, scan_folder, recent_project, pin, unpin
+
+symbolic/editor
+  editor tools and commands: select, translate, rotate, scale, play, pause, save, save_as, undo, redo
+
+symbolic/panels
+  panel identity: hierarchy, inspector, viewport, console, content_browser, diagnostics, asset_browser
+
+symbolic/filetypes
+  asset type identity: scene, material, texture, mesh, script, prefab, shader
+
+brand
+  duct_logo, duct_mark, wordmark
+
+app
+  duct_editor app icon source
+```
+
+### Naming Rules
+
+1. File names use lowercase snake_case.
+2. File names describe semantic role, not visual implementation.
+3. Use `new_project.svg`, not `plus_folder.svg`.
+4. Use `scan_folder.svg`, not `magnifier_folder_01.svg`.
+5. Use `content_browser.svg`, not `grid_icon.svg`.
+6. One semantic icon role maps to one canonical source SVG.
+7. Experimental variants must live under `_experimental/` and must not enter generated manifest.
+8. Deprecated icons must move to `_deprecated/` and must not enter generated manifest.
+9. Generated manifest names use stable PascalCase role names.
+
+Example mapping:
+
+```text id="j0ermp"
+assets/source/ui/icons/symbolic/project_manager/new_project.svg
+  -> EditorIconRole::ProjectManagerNewProject
+
+assets/source/ui/icons/symbolic/editor/translate.svg
+  -> EditorIconRole::EditorTranslate
+
+assets/source/ui/icons/symbolic/panels/inspector.svg
+  -> EditorIconRole::PanelInspector
+
+assets/source/ui/icons/symbolic/filetypes/material.svg
+  -> EditorIconRole::FiletypeMaterial
+```
+
+### SVG Source Rules
+
+1. Symbolic UI icons are monochrome.
+2. Symbolic UI icons are tintable at runtime.
+3. Symbolic UI icons use a fixed nominal grid.
+4. Symbolic UI icons avoid embedded raster images.
+5. Symbolic UI icons avoid inline colors except approved `currentColor` or canonical monochrome fill/stroke.
+6. Symbolic UI icons avoid editor/export metadata that changes across machines.
+7. Symbolic UI icons must pass deterministic normalization before atlas generation.
+8. Brand icons may be full-color.
+9. App icons may generate platform-specific outputs.
+
+### Atlas Rules
+
+1. Symbolic UI icons generate into `editor_icon_atlas.png`.
+2. Atlas generation must be deterministic.
+3. Atlas JSON records:
+   - source path
+   - stable role name
+   - atlas rect
+   - nominal size
+   - content bounds
+   - category
+   - hash
+4. Generated C++ manifest is derived from atlas JSON.
+5. Handwritten atlas rects are forbidden.
+6. Product code must not depend on source SVG file paths.
+7. Runtime icon lookup must fail explicitly when a role is missing.
+8. Missing icon fallback must be a diagnostics failure, not silent substitution.
+
+### Build Tool Requirements
+
+Create or update icon build tooling:
+
+```text id="bohu84"
+tools/ui/build_icon_atlas.py
+```
+
+The tool must:
+
+1. Scan `assets/source/ui/icons/symbolic/**`.
+2. Ignore `_experimental/` and `_deprecated/`.
+3. Normalize SVG input deterministically.
+4. Validate naming rules.
+5. Validate category rules.
+6. Rasterize SVGs into atlas cells.
+7. Emit `resources/engine/ui/generated/editor_icon_atlas.png`.
+8. Emit `resources/engine/ui/generated/editor_icon_atlas.json`.
+9. Emit `engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h`.
+10. Emit `engine/ui/ui_runtime/generated/editor_icon_manifest.generated.cpp`.
+11. Return non-zero on duplicate role, invalid SVG, missing category, unstable name, or atlas overflow.
+
+### CMake Integration
+
+Add a build target:
+
+```text id="fy8eyn"
+duct_generate_editor_icons
+```
+
+It must run before targets that consume generated icon manifest:
+
+```text id="rjr9ps"
+duct_ui_runtime
+duct_imgui_backend
+duct_editor_widgets
+ui_lab
+duct_editor
+```
+
+### Runtime Integration
+
+Update or verify:
+
+```text id="f3wcs9"
+engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h
+engine/ui/ui_runtime/ui_runtime.h
+engine/ui/imgui_backend/imgui_backend.*
+```
+
+Runtime requirements:
+
+1. `EditorIconRole` contains generated role enum entries.
+2. `GeneratedEditorIconManifest()` returns all generated roles.
+3. `UiRuntime` validates icon atlas metadata at initialization.
+4. `editor_widgets` consume only `EditorIconRole`.
+5. `DuctProjectRow`, `DuctPanelHeader`, `DuctToolbar`, `DuctViewportOverlay`, and Project Manager surface use roles only.
+
+### UI Lab Requirements
+
+Update Icon Gallery to group icons by category:
+
+```text id="g81l9h"
+Common
+Project Manager
+Editor
+Panels
+Filetypes
+Brand
+App
+```
+
+Icon Gallery must display:
+
+1. role name
+2. source category
+3. atlas rect
+4. nominal size
+5. runtime tint preview
+6. missing-role diagnostics
+7. light/dark theme preview
+8. pixel-grid preview if available
+
+### Cleanup Required In This Phase
+
+1. Move ad-hoc icon SVGs into the new source tree.
+2. Move generated atlas outputs into `resources/engine/ui/generated/`.
+3. Remove old test icon locations that bypass the icon source tree.
+4. Remove handwritten or stale icon manifest entries.
+5. Remove direct references to source SVG paths from product code.
+6. Remove duplicate icon assets with different names but same semantic role.
+
+### Required Search Checks
+
+Run:
+
+```text id="gjjw82"
+grep -R "\.svg" engine editor-app labs
+grep -R "editor_icon_atlas" .
+grep -R "EditorIconRole" engine/ui editor-app labs
+grep -R "test icon" assets resources engine editor-app labs docs
+```
+
+Expected result:
+
+```text id="z61jzy"
+Product code does not reference source SVG paths.
+Generated atlas path is centralized.
+Icon roles are consumed through generated manifest.
+Old test icon assets are removed or moved into an approved fixture path.
+```
+
+### Acceptance Gate
+
+1. SVG source tree exists.
+2. Icon categories are explicit.
+3. Atlas generation is deterministic.
+4. Generated manifest builds.
+5. UI runtime loads generated atlas.
+6. Product widgets consume icon roles only.
+7. UI Lab Icon Gallery groups icons by category.
+8. Missing icons produce explicit diagnostics.
+9. Old duplicate/test icon paths are cleaned.
+10. Build passes.
+
 ## 4. Phase 2 — Extract Shared ProjectLauncherSurface
 
 ### Goal
@@ -807,11 +1072,11 @@ duct.command.debug.emit_diagnostic
 
 1. Add `EditorShellLabHost` to `UiLabAppState` through owned pointer or `UiLabRenderPath::Impl`.
 2. Replace `DrawDefaultEditorWorkspaceSurface()` fake implementation with a call to `EditorShellLabHost::Draw()`.
-3. Feed `workspace.fixture.viewportTextureAvailable` into `EditorShellDrawDesc`.
-4. Feed action recorder through mock command handlers.
-5. Ensure dirty/save/save-as fixture affects mock document status.
-6. Ensure blocking diagnostic fixture produces visible diagnostics panel/message.
-7. Ensure DPI/chrome restart fixture produces visible diagnostic through mock status/panel.
+3. Feed `workspace.fixture.viewportTextureAvailable` into `EditorShellDrawDesc`。
+4. Feed action recorder through mock command handlers。
+5. Ensure dirty/save/save-as fixture affects mock document status。
+6. Ensure blocking diagnostic fixture produces visible diagnostics panel/message。
+7. Ensure DPI/chrome restart fixture produces visible diagnostic through mock status/panel。
 
 ### Cleanup Required In This Phase
 
@@ -830,9 +1095,9 @@ Keep a small `DrawDefaultWorkspaceViewportSlot()` only as optional helper for mo
 3. Toolbar clicks execute mock commands through command registry.
 4. Menu clicks execute mock commands through command registry.
 5. Panels draw through panel registry.
-6. Dockspace appears through real `EditorShell`.
-7. Old fake editor workspace buttons are removed.
-8. Build passes.
+6. Dockspace appears through real `EditorShell`。
+7. Old fake editor workspace buttons are removed。
+8. Build passes。
 
 ## 7. Phase 5 — Split Window Chrome Visual Matrix From NativeChromeLab
 
@@ -916,7 +1181,7 @@ native_chrome_lab --mode custom --dpi-warning
 4. `native_chrome_lab` submits real custom chrome frames.
 5. `native_chrome_lab --mode native` and `--mode custom` both run.
 6. `ui_lab` no longer claims fake draw-list chrome validates native OS behavior.
-7. Build passes.
+7. Build passes。
 
 ## 8. Phase 6 — Slim UiLabRenderPath Into Runtime Host + Router
 
@@ -991,7 +1256,7 @@ editor-app/app/render/editor_product_ui_backend.*
    - calling runtime host/router
 4. Move direct calls to gallery windows into `UiLabRouter`.
 5. Move direct calls to workspace pages into `UiLabRouter`.
-6. Move layout reset completion into `UiLabRouter`.
+6. Move layout reset completion into `UiLabRouter`。
 
 ### Cleanup Required In This Phase
 
@@ -1020,9 +1285,9 @@ Only `UiLabRouter::Draw()` should dispatch those.
 
 1. `UiLabRenderPath::Tick()` contains only frame setup, runtime host begin/create context, router draw, runtime host end.
 2. `UiLabRenderPath::BuildFrameGraph()` remains functional.
-3. `UiLabRenderPath::HandleEvent()` still routes ImGui capture correctly.
-4. All previous lab windows still accessible through router.
-5. Build passes.
+3. `UiLabRenderPath::HandleEvent()` still routes ImGui capture correctly。
+4. All previous lab windows still accessible through router。
+5. Build passes。
 
 ## 9. Phase 7 — Delete Duplicate And Dead Code
 
@@ -1126,10 +1391,10 @@ Product code has zero labs dependency.
 
 1. Duplicate visual implementations removed.
 2. Dead comments removed.
-3. CMake source lists clean.
-4. Docs reflect new architecture.
-5. Repo search checks pass.
-6. Build passes.
+3. CMake source lists clean。
+4. Docs reflect new architecture。
+5. Repo search checks pass。
+6. Build passes。
 
 ## 10. Phase 8 — Tests And Certification
 
@@ -1213,9 +1478,9 @@ shared project_launcher_surface.cpp contains no RequestQuit
 
 1. Unit tests compile.
 2. Architecture guard script passes.
-3. Existing editor widget tests still pass.
-4. New surface tests pass.
-5. Build passes.
+3. Existing editor widget tests still pass。
+4. New surface tests pass。
+5. Build passes。
 
 ## 11. Phase 9 — Final Integration Verification
 
@@ -1273,30 +1538,30 @@ No launcher modal implementation in ui_lab workspace surfaces
 
 ### Final Acceptance Gate
 
-1. Product launcher uses shared surface.
-2. UI Lab launcher uses shared surface through fixture.
-3. Editor Workspace Lab uses real EditorShell.
-4. Native chrome validation is separated into native_chrome_lab.
-5. UiLabRenderPath is slim runtime adapter.
-6. Duplicate UI implementations removed.
-7. Architecture guard passes.
-8. Docs updated.
-9. Build/test pass.
+1. Product launcher uses shared surface。
+2. UI Lab launcher uses shared surface through fixture。
+3. Editor Workspace Lab uses real EditorShell。
+4. Native chrome validation is separated into native_chrome_lab。
+5. UiLabRenderPath is slim runtime adapter。
+6. Duplicate UI implementations removed。
+7. Architecture guard passes。
+8. Docs updated。
+9. Build/test pass。
 
 ## 12. Agent Execution Policy
 
-1. Execute phases strictly in order.
-2. A phase with failing build/test/search gate blocks the next phase.
-3. Do not add temporary alternate launcher UI.
-4. Do not leave compatibility wrappers around deleted duplicate drawing code.
-5. Do not move controller/business logic into shared surface.
-6. Do not move Lab fixture state into product code.
-7. Do not include `labs/**` from `engine/**` or `editor-app/**`.
-8. Do not silence `Result Err` with placeholder UI.
-9. Do not introduce local RGB styling in product widgets or surfaces where theme/DGUI roles exist.
-10. Do not create hidden fallback rows, paths, scenes, or controller actions.
-11. Every deleted old implementation must be removed from CMake source lists.
-12. Every new public surface must have tests or an architecture guard.
+1. Execute phases strictly in order。
+2. A phase with failing build/test/search gate blocks the next phase。
+3. Do not add temporary alternate launcher UI。
+4. Do not leave compatibility wrappers around deleted duplicate drawing code。
+5. Do not move controller/business logic into shared surface。
+6. Do not move Lab fixture state into product code。
+7. Do not include `labs/**` from `engine/**` or `editor-app/**`。
+8. Do not silence `Result Err` with placeholder UI。
+9. Do not introduce local RGB styling in product widgets or surfaces where theme/DGUI roles exist。
+10. Do not create hidden fallback rows, paths, scenes, or controller actions。
+11. Every deleted old implementation must be removed from CMake source lists。
+12. Every new public surface must have tests or an architecture guard。
 
 ## 13. Recommended Commit Split
 
