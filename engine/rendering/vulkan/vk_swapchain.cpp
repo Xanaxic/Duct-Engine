@@ -92,7 +92,9 @@ VulkanSwapchain::VulkanSwapchain(
       imageViews_(std::move(imageViews)),
       renderFinishedSemaphores_(std::move(renderFinishedSemaphores)), frames_(std::move(frames)),
       requestedMaxFramesInFlight_(requestedMaxFramesInFlight),
-      maxFramesInFlight_(maxFramesInFlight) {}
+      maxFramesInFlight_(maxFramesInFlight) {
+    imageLayouts_.assign(images_.size(), VK_IMAGE_LAYOUT_UNDEFINED);
+}
 
 VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
     : physicalDevice_(other.physicalDevice_), device_(other.device_), surface_(other.surface_),
@@ -101,6 +103,7 @@ VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
       format_(other.format_), presentMode_(other.presentMode_),
       preferredPresentMode_(other.preferredPresentMode_), extent_(other.extent_),
       images_(std::move(other.images_)), imageViews_(std::move(other.imageViews_)),
+      imageLayouts_(std::move(other.imageLayouts_)),
       renderFinishedSemaphores_(std::move(other.renderFinishedSemaphores_)),
       frames_(std::move(other.frames_)),
       requestedMaxFramesInFlight_(other.requestedMaxFramesInFlight_),
@@ -124,6 +127,7 @@ auto VulkanSwapchain::operator=(VulkanSwapchain&& other) noexcept -> VulkanSwapc
         extent_ = other.extent_;
         images_ = std::move(other.images_);
         imageViews_ = std::move(other.imageViews_);
+        imageLayouts_ = std::move(other.imageLayouts_);
         renderFinishedSemaphores_ = std::move(other.renderFinishedSemaphores_);
         frames_ = std::move(other.frames_);
         requestedMaxFramesInFlight_ = other.requestedMaxFramesInFlight_;

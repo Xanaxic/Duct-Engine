@@ -7,10 +7,10 @@
 #include "vk_swapchain.h"
 #include "vk_sync.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
-#include <cassert>
 #include <utility>
 
 namespace duct::rhi::vulkan {
@@ -43,7 +43,7 @@ auto VulkanFrameExecutor::Init(VulkanFrameExecutorInitInfo info) -> Result<void>
         return callbackResult;
     }
 
-    ResizeFrameTracking(swapchain_->GetMaxFramesInFlight());
+    ResizeFrameTracking(swapchain_->GetMaxFramesInFlight(), FrameTrackingResizeMode::ResetRing);
     callbacks_.resizeRetirementBuckets(maxFramesInFlight_);
 
     auto abortPoolResult = EnsureAbortCommandPool();
@@ -148,7 +148,8 @@ auto VulkanFrameExecutor::BeginFrame() -> Result<void> {
         if (recreateResult.IsErr()) {
             return recreateResult;
         }
-        ResizeFrameTracking(swapchain.GetMaxFramesInFlight());
+        ResizeFrameTracking(swapchain.GetMaxFramesInFlight(),
+                            FrameTrackingResizeMode::PreserveRingAfterDeviceIdle);
         callbacks_.resizeRetirementBuckets(maxFramesInFlight_);
         framebufferResized_ = false;
         pendingWidth_ = 0;
@@ -235,11 +236,12 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
 
         result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
         if (result == VK_SUCCESS) {
-            const VkImageMemoryBarrier2 barrier =
-                MakeImageBarrier2(swapchain_->GetCurrentImage(), VK_IMAGE_LAYOUT_UNDEFINED,
-                                  VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE,
-                                  VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-                                  ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+            const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
+                swapchain_->GetCurrentImage(), swapchain_->GetCurrentImageLayout(),
+                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                PipelineStageForLayout2(swapchain_->GetCurrentImageLayout()),
+                AccessMaskForLayout2(swapchain_->GetCurrentImageLayout()), VK_PIPELINE_STAGE_2_NONE,
+                VK_ACCESS_2_NONE, ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
             CmdImageBarrier2(cmdBuf, barrier);
 
             result = vkEndCommandBuffer(cmdBuf);
@@ -295,6 +297,9 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
         return;
     }
     gpuIdle_ = false;
+    if (result == VK_SUCCESS) {
+        swapchain_->SetCurrentImageLayout(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    }
     const auto submittedProgress = GpuProgressValue{++gpuProgressCounter_};
     lastSubmittedGpuProgress_ = submittedProgress;
     if (currentFrameSlot_ < submittedFrameProgress_.size()) {
@@ -566,7 +571,8 @@ auto VulkanFrameExecutor::BeginCommandList() -> Result<RHICommandList*> {
 
     currentCommandList_ = std::make_unique<VulkanCommandList>(
         *ownerDevice_, frameData.commandBuffer, swapchain_->GetCurrentImage(),
-        swapchain_->GetCurrentImageView(), swapchain_->GetExtent());
+        swapchain_->GetCurrentImageView(), swapchain_->GetCurrentImageLayout(),
+        swapchain_->GetExtent());
 
     return Result<RHICommandList*>::Ok(currentCommandList_.get());
 }
@@ -630,6 +636,7 @@ auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList) -> Result<vo
                                  BuildVkErrorMessage("vkQueueSubmit2", submitResult));
     }
     gpuIdle_ = false;
+    swapchain_->SetCurrentImageLayout(vkCmdList->GetCurrentSwapchainImageLayout());
     const auto submittedProgress = GpuProgressValue{++gpuProgressCounter_};
     lastSubmittedGpuProgress_ = submittedProgress;
     if (currentFrameSlot_ < submittedFrameProgress_.size()) {
@@ -697,12 +704,25 @@ void VulkanFrameExecutor::DestroyAbortResources() noexcept {
     abortCommandPool_ = VK_NULL_HANDLE;
 }
 
-void VulkanFrameExecutor::ResizeFrameTracking(std::uint32_t framesInFlight) {
+void VulkanFrameExecutor::ResizeFrameTracking(std::uint32_t framesInFlight,
+                                              FrameTrackingResizeMode mode) {
     maxFramesInFlight_ = framesInFlight == 0 ? 1 : framesInFlight;
     submittedFrameSerials_.assign(maxFramesInFlight_, 0);
     submittedFrameProgress_.assign(maxFramesInFlight_, {});
-    currentFrameSlot_ = 0;
-    lastSubmittedFrameSlot_ = 0;
+    switch (mode) {
+    case FrameTrackingResizeMode::ResetRing:
+        currentFrameSlot_ = 0;
+        lastSubmittedFrameSlot_ = 0;
+        break;
+    case FrameTrackingResizeMode::PreserveRingAfterDeviceIdle:
+        // BeginFrame's swapchain-recreate branch calls vkDeviceWaitIdle() before VulkanSwapchain
+        // Recreate(); preserving ring phase is only valid once old submissions are retired.
+        DUCT_ASSERT(gpuIdle_ && !frameInProgress_,
+                    "Swapchain frame tracking phase preservation requires device idle");
+        currentFrameSlot_ %= maxFramesInFlight_;
+        lastSubmittedFrameSlot_ %= maxFramesInFlight_;
+        break;
+    }
 }
 
 void VulkanFrameExecutor::RequestSwapchainRecreationFromCurrentExtent() noexcept {

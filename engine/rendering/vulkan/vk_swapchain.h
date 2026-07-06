@@ -59,6 +59,15 @@ class VulkanSwapchain {
         return currentImageIndex_ < imageViews_.size() ? imageViews_[currentImageIndex_]
                                                        : VK_NULL_HANDLE;
     }
+    [[nodiscard]] VkImageLayout GetCurrentImageLayout() const noexcept {
+        return currentImageIndex_ < imageLayouts_.size() ? imageLayouts_[currentImageIndex_]
+                                                         : VK_IMAGE_LAYOUT_UNDEFINED;
+    }
+    void SetCurrentImageLayout(VkImageLayout layout) noexcept {
+        if (currentImageIndex_ < imageLayouts_.size()) {
+            imageLayouts_[currentImageIndex_] = layout;
+        }
+    }
     [[nodiscard]] VkPresentModeKHR GetPresentMode() const noexcept { return presentMode_; }
     [[nodiscard]] bool IsValid() const noexcept { return swapchain_ != VK_NULL_HANDLE; }
     [[nodiscard]] bool NeedsRecreation() const noexcept { return needsRecreation_; }
@@ -102,6 +111,7 @@ class VulkanSwapchain {
     VkExtent2D extent_{};
     std::vector<VkImage> images_;
     std::vector<VkImageView> imageViews_;
+    std::vector<VkImageLayout> imageLayouts_;
     std::vector<VkSemaphore> renderFinishedSemaphores_; // per-image, one per swapchain image
     std::vector<VulkanFrameData> frames_;
     std::uint32_t requestedMaxFramesInFlight_ = 2;

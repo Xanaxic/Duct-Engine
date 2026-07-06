@@ -161,7 +161,8 @@ ValidateRenderingPipelineCompatibility(VkFormat renderingColorFormat, bool rende
 class VulkanCommandList final : public RHICommandList {
   public:
     VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer, VkImage currentImage,
-                      VkImageView currentImageView, VkExtent2D swapchainExtent);
+                      VkImageView currentImageView, VkImageLayout currentImageLayout,
+                      VkExtent2D swapchainExtent);
     ~VulkanCommandList() override = default;
 
     VulkanCommandList(const VulkanCommandList&) = delete;
@@ -196,6 +197,9 @@ class VulkanCommandList final : public RHICommandList {
     GetPendingTextureLayouts() const noexcept {
         return pendingTextureLayouts_;
     }
+    [[nodiscard]] VkImageLayout GetCurrentSwapchainImageLayout() const noexcept {
+        return currentImageLayout_;
+    }
 
   private:
     // Emit a real aliasing barrier for a placed resource pair sharing one backing block range.
@@ -216,6 +220,7 @@ class VulkanCommandList final : public RHICommandList {
     VkCommandBuffer commandBuffer_ = VK_NULL_HANDLE;
     VkImage currentImage_ = VK_NULL_HANDLE;
     VkImageView currentImageView_ = VK_NULL_HANDLE;
+    VkImageLayout currentImageLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
     VkExtent2D swapchainExtent_{};
     // Color active target
     ActiveTargetKind activeTargetKind_ = ActiveTargetKind::None;

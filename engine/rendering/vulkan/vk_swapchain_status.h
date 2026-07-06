@@ -34,6 +34,11 @@ enum class SwapchainResultAction : std::uint8_t {
 
 [[nodiscard]] constexpr auto ClassifySwapchainPresentResult(VkResult result) noexcept
     -> SwapchainResultAction {
+    // Present out-of-date happens after command submission. The submitted frame still needs
+    // normal lifecycle retirement; the next frame recreates the swapchain.
+    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+        return SwapchainResultAction::ContinueFrameAndRequestRecreation;
+    }
     return ClassifySwapchainResult(result);
 }
 

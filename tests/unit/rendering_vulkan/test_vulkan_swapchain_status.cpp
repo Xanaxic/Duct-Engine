@@ -63,11 +63,11 @@ TEST(VulkanSwapchainStatus, PresentSuboptimalContinuesAndRequestsRecreation) {
     EXPECT_TRUE(RequestsSwapchainRecreation(action));
 }
 
-TEST(VulkanSwapchainStatus, PresentOutOfDateStopsAndRequestsRecreation) {
+TEST(VulkanSwapchainStatus, PresentOutOfDateContinuesAndRequestsRecreation) {
     const auto action = ClassifySwapchainPresentResult(VK_ERROR_OUT_OF_DATE_KHR);
 
-    EXPECT_EQ(action, SwapchainResultAction::StopFrameAndRequestRecreation);
-    EXPECT_FALSE(CanContinueSwapchainFrame(action));
+    EXPECT_EQ(action, SwapchainResultAction::ContinueFrameAndRequestRecreation);
+    EXPECT_TRUE(CanContinueSwapchainFrame(action));
     EXPECT_TRUE(RequestsSwapchainRecreation(action));
 }
 

@@ -79,10 +79,15 @@ class VulkanFrameExecutor {
     [[nodiscard]] auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void>;
 
   private:
+    enum class FrameTrackingResizeMode : std::uint8_t {
+        ResetRing,
+        PreserveRingAfterDeviceIdle,
+    };
+
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
     [[nodiscard]] auto EnsureAbortCommandPool() -> Result<void>;
     void DestroyAbortResources() noexcept;
-    void ResizeFrameTracking(std::uint32_t framesInFlight);
+    void ResizeFrameTracking(std::uint32_t framesInFlight, FrameTrackingResizeMode mode);
     void RequestSwapchainRecreationFromCurrentExtent() noexcept;
     void FinishSubmittedFrame() noexcept;
     void UpdateGpuIdleFromSubmittedFrames() noexcept;

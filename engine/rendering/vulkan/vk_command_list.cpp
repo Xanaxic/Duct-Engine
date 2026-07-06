@@ -16,9 +16,10 @@ namespace duct::rhi::vulkan {
 
 VulkanCommandList::VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer,
                                      VkImage currentImage, VkImageView currentImageView,
-                                     VkExtent2D swapchainExtent)
+                                     VkImageLayout currentImageLayout, VkExtent2D swapchainExtent)
     : device_(device), commandBuffer_(commandBuffer), currentImage_(currentImage),
-      currentImageView_(currentImageView), swapchainExtent_(swapchainExtent) {}
+      currentImageView_(currentImageView), currentImageLayout_(currentImageLayout),
+      swapchainExtent_(swapchainExtent) {}
 
 namespace {
 
@@ -204,6 +205,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         targetKind = ActiveTargetKind::Texture;
         targetTexture = textureHandle;
     } else {
+        oldLayout = currentImageLayout_;
         if (info.colorAttachment.finalState != ResourceState::Present) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "BeginRendering: swapchain target must end in Present");
@@ -300,6 +302,9 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
         RecordImageTransition(commandBuffer_, targetImage, oldLayout,
                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+        if (targetKind == ActiveTargetKind::Swapchain) {
+            currentImageLayout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        }
     }
 
     if (hasDepth) {
@@ -350,6 +355,8 @@ auto VulkanCommandList::EndRendering() -> Result<void> {
                               VK_IMAGE_ASPECT_COLOR_BIT);
         if (activeTargetKind_ == ActiveTargetKind::Texture) {
             pendingTextureLayouts_.push_back({activeTexture_, activeFinalLayout_});
+        } else if (activeTargetKind_ == ActiveTargetKind::Swapchain) {
+            currentImageLayout_ = activeFinalLayout_;
         }
     }
 
@@ -427,8 +434,9 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "TransitionResources: swapchain image is not available");
             }
-            RecordImageTransition(commandBuffer_, currentImage_, requestedOldLayout, newLayout,
+            RecordImageTransition(commandBuffer_, currentImage_, currentImageLayout_, newLayout,
                                   VK_IMAGE_ASPECT_COLOR_BIT);
+            currentImageLayout_ = newLayout;
             continue;
         }
 
@@ -447,8 +455,8 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
         }
 
         VkImageLayout oldLayout = requestedOldLayout;
-        if (auto submittedPendingLayout = detail::FindLatestPendingTextureLayout(
-                pendingTextureLayouts_, textureHandle);
+        if (auto submittedPendingLayout =
+                detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
             submittedPendingLayout.has_value()) {
             oldLayout = *submittedPendingLayout;
         } else {
@@ -506,14 +514,12 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
                                          std::string(textureResult.GetMessage()));
         }
         auto& texture = textureResult.Unwrap().get();
-        const VkImageAspectFlags aspect =
-            detail::DepthAspectForFormat(textureInfo.Unwrap().format);
-        const VkImageMemoryBarrier2 barrier =
-            MakeImageBarrier2(texture.GetVkImage(), VK_IMAGE_LAYOUT_UNDEFINED,
-                              VK_IMAGE_LAYOUT_GENERAL, kAliasingSrcStage, kAliasingSrcAccess,
-                              kAliasingDstStage, kAliasingDstAccess,
-                              ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
-                                                    VK_REMAINING_ARRAY_LAYERS));
+        const VkImageAspectFlags aspect = detail::DepthAspectForFormat(textureInfo.Unwrap().format);
+        const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
+            texture.GetVkImage(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+            kAliasingSrcStage, kAliasingSrcAccess, kAliasingDstStage, kAliasingDstAccess,
+            ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
+                                  VK_REMAINING_ARRAY_LAYERS));
         CmdImageBarrier2(commandBuffer_, barrier);
         // Track the after-texture's pending layout as GENERAL so a subsequent state-transition
         // barrier in the same command buffer resolves oldLayout=GENERAL instead of the stale
