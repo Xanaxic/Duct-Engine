@@ -53,8 +53,8 @@
       const wear = document.getElementById("wear");
 
       const SEED = 20260706;
-      const SCRATCH_CLUSTERS = 22;
-      const SPECKS = 10;
+      const SCRATCH_CLUSTERS = 20;
+      const SPECKS = 7;
 
       function mulberry32(seed) {
         let t = seed >>> 0;
@@ -120,6 +120,19 @@
         return p;
       }
 
+      function addStroke(d, stroke, width, opacity) {
+        const p = document.createElementNS(NS, "path");
+        p.setAttribute("d", d);
+        p.setAttribute("fill", "none");
+        p.setAttribute("stroke", stroke);
+        p.setAttribute("stroke-width", width.toFixed(2));
+        p.setAttribute("stroke-linecap", "round");
+        p.setAttribute("stroke-linejoin", "round");
+        p.setAttribute("opacity", opacity.toFixed(3));
+        wear.appendChild(p);
+        return p;
+      }
+
       function addEllipse(cx, cy, rx, ry, rot, fill, opacity) {
         const e = document.createElementNS(NS, "ellipse");
         e.setAttribute("cx", cx.toFixed(2));
@@ -132,103 +145,122 @@
         wear.appendChild(e);
       }
 
-      function makeScuff(cx, cy, len, angle, width, curve, rough) {
-        const steps = 7;
+      // Build a smoothly curved centre line for a scratch and return its
+      // sample points plus the unit normal used for the highlight offset.
+      function scratchPolyline(cx, cy, len, angle, curve, rough) {
+        const steps = clamp(Math.round(len / 2.5), 8, 34);
         const dx = Math.cos(angle);
         const dy = Math.sin(angle);
         const nx = -dy;
         const ny = dx;
 
-        const left = [];
-        const right = [];
+        // A scratch bows gently in one direction (single low-frequency arc)
+        // rather than wandering, so pick one bow sign per scratch.
+        const bow = curve * (rand() < 0.5 ? -1 : 1);
 
+        const pts = [];
         for (let i = 0; i <= steps; i++) {
           const t = i / steps;
           const along = (t - 0.5) * len;
 
-          const f1 = fbm(cx * 0.075 + t * 2.3, cy * 0.075 - t * 1.7);
-          const f2 = fbm(cx * 0.125 - t * 3.1, cy * 0.125 + t * 1.9);
-          const wobble = (f1 - 0.5) * curve + (f2 - 0.5) * rough;
+          // low-frequency arc + tiny high-frequency jitter = a real gouge
+          const arc = Math.sin(t * Math.PI) * bow;
+          const jitter = (fbm(cx * 0.3 + t * 5.1, cy * 0.3 - t * 4.3) - 0.5) * rough;
+          const off = arc + jitter;
 
-          const px = cx + dx * along + nx * wobble;
-          const py = cy + dy * along + ny * wobble;
-
-          const taper = Math.pow(Math.sin(t * Math.PI), 0.9);
-          const edgeNoiseL = 0.72 + fbm(px * 0.24 + 0.4, py * 0.24 + 1.1) * 0.55;
-          const edgeNoiseR = 0.72 + fbm(px * 0.24 + 2.3, py * 0.24 + 0.2) * 0.55;
-
-          const wl = width * taper * edgeNoiseL;
-          const wr = width * taper * edgeNoiseR;
-
-          left.push([px + nx * wl, py + ny * wl]);
-          right.push([px - nx * wr, py - ny * wr]);
+          pts.push([cx + dx * along + nx * off, cy + dy * along + ny * off]);
         }
+        return { pts: pts, nx: nx, ny: ny };
+      }
 
-        let d = "M " + left[0][0].toFixed(2) + " " + left[0][1].toFixed(2);
-        for (let i = 1; i < left.length; i++) {
-          d += " L " + left[i][0].toFixed(2) + " " + left[i][1].toFixed(2);
+      function polylinePath(pts, offX, offY) {
+        offX = offX || 0;
+        offY = offY || 0;
+        let d = "M " + (pts[0][0] + offX).toFixed(2) + " " + (pts[0][1] + offY).toFixed(2);
+        for (let i = 1; i < pts.length; i++) {
+          d += " L " + (pts[i][0] + offX).toFixed(2) + " " + (pts[i][1] + offY).toFixed(2);
         }
-        for (let i = right.length - 1; i >= 0; i--) {
-          d += " L " + right[i][0].toFixed(2) + " " + right[i][1].toFixed(2);
+        return d;
+      }
+
+      function makeScuff(cx, cy, len, angle, width, curve, rough) {
+        const line = scratchPolyline(cx, cy, len, angle, curve, rough);
+        const pts = line.pts;
+
+        // A scratch is a thin incision cut with uneven pressure: deepest in
+        // the middle and fading out at both ends. Draw it as short segments
+        // so opacity/width can follow that pressure envelope instead of being
+        // a flat, uniform stroke.
+        const peak = r(0.35, 0.62);
+        const strokeW = clamp(width, 0.3, 0.95);
+        // where along the length the stroke bites hardest (rarely centred)
+        const bias = r(0.3, 0.7);
+        const hiOff = (0.5 + width * 0.3) * (rand() < 0.5 ? -1 : 1);
+        const hiPeak = peak * r(0.3, 0.55);
+
+        for (let i = 0; i < pts.length - 1; i++) {
+          const t = (i + 0.5) / (pts.length - 1);
+          // asymmetric bell: sharp near the bite point, long faint tail
+          const d1 = t < bias ? t / bias : (1 - t) / (1 - bias);
+          const env = Math.pow(clamp(d1, 0, 1), 0.7);
+          // faint per-segment noise so depth stutters like a real gouge
+          const grain = 0.75 + fbm(pts[i][0] * 0.5, pts[i][1] * 0.5) * 0.5;
+
+          const seg = "M " + pts[i][0].toFixed(2) + " " + pts[i][1].toFixed(2) +
+                      " L " + pts[i + 1][0].toFixed(2) + " " + pts[i + 1][1].toFixed(2);
+          addStroke(seg, "#5F574F", strokeW * (0.6 + env * 0.4), peak * env * grain);
+
+          // highlight lip catching the light, only where the cut is deep
+          if (env > 0.45) {
+            const h1 = [pts[i][0] + line.nx * hiOff, pts[i][1] + line.ny * hiOff];
+            const h2 = [pts[i + 1][0] + line.nx * hiOff, pts[i + 1][1] + line.ny * hiOff];
+            const segH = "M " + h1[0].toFixed(2) + " " + h1[1].toFixed(2) +
+                         " L " + h2[0].toFixed(2) + " " + h2[1].toFixed(2);
+            addStroke(segH, "#F2ECE4", strokeW * 0.55, hiPeak * env);
+          }
         }
-        d += " Z";
-
-        const darkOpacity = r(0.11, 0.19);
-        const lightOpacity = darkOpacity * r(0.28, 0.48);
-
-        addPath(d, "#AFA79F", darkOpacity);
-
-        // subtle highlight ridge
-        const hiShift = r(-0.18, 0.18);
-        const hiScale = r(0.45, 0.68);
-
-        const leftHi = [];
-        const rightHi = [];
-
-        for (let i = 0; i <= steps; i++) {
-          const t = i / steps;
-          const along = (t - 0.5) * len;
-
-          const f1 = fbm(cx * 0.075 + t * 2.3, cy * 0.075 - t * 1.7);
-          const f2 = fbm(cx * 0.125 - t * 3.1, cy * 0.125 + t * 1.9);
-          const wobble = (f1 - 0.5) * curve + (f2 - 0.5) * rough;
-
-          const px = cx + dx * along + nx * (wobble + hiShift);
-          const py = cy + dy * along + ny * (wobble + hiShift);
-
-          const taper = Math.pow(Math.sin(t * Math.PI), 1.15);
-          const w = width * hiScale * taper;
-
-          leftHi.push([px + nx * w, py + ny * w]);
-          rightHi.push([px - nx * w, py - ny * w]);
-        }
-
-        let dh = "M " + leftHi[0][0].toFixed(2) + " " + leftHi[0][1].toFixed(2);
-        for (let i = 1; i < leftHi.length; i++) {
-          dh += " L " + leftHi[i][0].toFixed(2) + " " + leftHi[i][1].toFixed(2);
-        }
-        for (let i = rightHi.length - 1; i >= 0; i--) {
-          dh += " L " + rightHi[i][0].toFixed(2) + " " + rightHi[i][1].toFixed(2);
-        }
-        dh += " Z";
-
-        addPath(dh, "#E6DED5", lightOpacity);
       }
 
       function makeBrokenCluster(cx, cy, baseAngle) {
-        const parts = rand() < 0.55 ? 2 : 3;
         const dirX = Math.cos(baseAngle);
         const dirY = Math.sin(baseAngle);
+
+        // Pick a scratch character: long confident sweep, medium mark, or a
+        // broken/stuttered gouge that skips across the surface.
+        const kind = rand();
+        let parts, lenMin, lenMax, gapMin, gapMax, wMin, wMax, curveMax;
+        if (kind < 0.30) {
+          // long sweep — one continuous, gently curved line
+          parts = 1;
+          lenMin = 26; lenMax = 58;
+          gapMin = 0; gapMax = 0;
+          wMin = 0.35; wMax = 0.7;
+          curveMax = 3.2;
+        } else if (kind < 0.72) {
+          // medium mark, occasionally split into two
+          parts = rand() < 0.4 ? 2 : 1;
+          lenMin = 10; lenMax = 24;
+          gapMin = 1.5; gapMax = 4.0;
+          wMin = 0.4; wMax = 0.85;
+          curveMax = 1.4;
+        } else {
+          // short broken skitter
+          parts = rand() < 0.5 ? 3 : 4;
+          lenMin = 2.5; lenMax = 6.5;
+          gapMin = 1.0; gapMax = 3.5;
+          wMin = 0.4; wMax = 0.95;
+          curveMax = 0.7;
+        }
 
         let cursor = -r(1.6, 3.2);
 
         for (let i = 0; i < parts; i++) {
-          const segLen = r(3.0, 6.8);
-          const gap = r(0.8, 2.2);
-          const angle = baseAngle + r(-0.22, 0.22);
-          const width = r(0.45, 1.05);
-          const curve = r(0.18, 0.95);
-          const rough = r(0.08, 0.44);
+          const segLen = r(lenMin, lenMax);
+          const gap = r(gapMin, gapMax);
+          const angle = baseAngle + r(-0.18, 0.18);
+          const width = r(wMin, wMax);
+          const curve = r(0.1, 1.0) * curveMax;
+          const rough = r(0.06, 0.35);
 
           const segCx = cx + dirX * (cursor + segLen * 0.5);
           const segCy = cy + dirY * (cursor + segLen * 0.5);
@@ -239,14 +271,11 @@
       }
 
       function distributionX() {
-        // more weight toward body center/right side
-        const a = r(58, 230);
-        const b = r(58, 230);
-        return Math.max(a, b);
+        return r(46, 234);
       }
 
       function distributionY() {
-        return r(34, 224);
+        return r(30, 226);
       }
 
       // scratches
@@ -264,17 +293,17 @@
         makeBrokenCluster(x, y, angle);
       }
 
-      // dirty flecks / pits
+      // dirty flecks / pits — tiny scattered specks
       for (let i = 0; i < SPECKS; i++) {
         const x = r(60, 230);
         const y = r(34, 224);
         addEllipse(
           x, y,
-          r(1.0, 2.2),
-          r(0.9, 1.8),
+          r(0.6, 1.4),
+          r(0.5, 1.2),
           r(0, 180),
-          "#B9B1A9",
-          r(0.12, 0.20)
+          "#8F877F",
+          r(0.14, 0.24)
         );
       }
     })();
