@@ -112,6 +112,48 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshotFromLayoutTokens) 
     EXPECT_EQ(close->rect.height, 32);
 }
 
+TEST(EditorChromeController, ClampsCaptionHitTestToButtonStrip) {
+    duct::editor::EditorChromeController controller;
+    ASSERT_TRUE(controller
+                    .SetLayoutTokens(duct::editor::EditorChromeLayoutTokens{
+                        .titleBarHeight = 32,
+                        .resizeBorder = 6,
+                        .buttonWidth = 46,
+                        .dragWidth = 2000,
+                    })
+                    .IsOk());
+    duct::editor_widgets::DuctWindowChromeButtonStripResult strip{
+        .titleBarRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 0.0F, .y = 0.0F, .width = 1280.0F, .height = 32.0F},
+        .buttonStripRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 1142.0F, .y = 0.0F, .width = 138.0F, .height = 32.0F},
+        .minimizeButtonRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 1142.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
+        .maximizeButtonRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 1188.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
+        .closeButtonRect =
+            duct::editor_widgets::DuctWindowChromeRect{
+                .x = 1234.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
+    };
+
+    const auto result = controller.BuildHitTestProvider(1280, strip);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& provider = result.Unwrap();
+    const auto* caption = FindRegion(provider, duct::platform::WindowHitTestRegion::Caption);
+    ASSERT_NE(caption, nullptr);
+    EXPECT_EQ(caption->rect.x, 0);
+    EXPECT_EQ(caption->rect.y, 6);
+    EXPECT_EQ(caption->rect.width, 1142);
+    EXPECT_EQ(caption->rect.height, 26);
+    const auto* client = FindRegion(provider, duct::platform::WindowHitTestRegion::Client);
+    EXPECT_EQ(client, nullptr);
+}
+
 TEST(EditorChromeController, RejectsInvalidLayoutTokens) {
     duct::editor::EditorChromeController controller;
 

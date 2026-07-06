@@ -8,9 +8,8 @@
 // single swapchain pass that clears the backbuffer and records the ImGui
 // draw data into it. There is no second swapchain pass anywhere in this path.
 //
-// ImGui is lazily initialised on the first Tick() call (after BeginFrame),
-// because FrameResourceContext (required for framesInFlight) is only valid
-// inside an active frame.
+// ImGui is lazily initialised on the first Tick() call. Per-frame descriptor writes still use the
+// RHI frame slot supplied by the product frame driver during BuildFrameGraph.
 
 #include "engine/application/render_path.h"
 

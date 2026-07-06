@@ -741,6 +741,18 @@ auto EditorWorkbench::LoadLayoutIfNeeded() -> Result<void> {
     return impl_->LoadLayoutIfNeeded();
 }
 
+auto EditorWorkbench::PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
+                                               std::uint32_t fallbackViewportWidth,
+                                               std::uint32_t fallbackViewportHeight)
+    -> Result<EditorViewportSize> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<EditorViewportSize>::Err(ErrorCode::InvalidData,
+                                               "EditorWorkbench is not initialized");
+    }
+    return impl_->viewportController.ApplyViewportRenderSize(scenePreview, fallbackViewportWidth,
+                                                             fallbackViewportHeight);
+}
+
 auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
     -> Result<void> {
     if (!impl_ || !impl_->initialized) {
@@ -870,11 +882,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         return chromeResult;
     }
 
-    auto sizeResult = impl_->viewportController.ApplyObservedViewportSize(
-        impl_->viewportPanel, *drawContext.scenePreview);
-    if (sizeResult.IsErr()) {
-        return sizeResult;
-    }
+    impl_->viewportController.ObserveViewportPanelSize(impl_->viewportPanel);
 
     auto toolsResult = impl_->TickViewportTools(impl_->frameDeltaSeconds);
     if (toolsResult.IsErr()) {

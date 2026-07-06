@@ -16,6 +16,14 @@ namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorApp"};
+
+[[nodiscard]] auto DefaultEditorWindowChromeMode() noexcept -> platform::WindowChromeMode {
+#if defined(DUCT_PLATFORM_WINDOWS)
+    return platform::WindowChromeMode::CustomEditorChrome;
+#else
+    return platform::WindowChromeMode::NativeDecorated;
+#endif
+}
 } // namespace
 
 auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
@@ -23,11 +31,7 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
     desc.projectPath = launchDesc.projectPath;
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
-#if defined(DUCT_PLATFORM_WINDOWS)
-    desc.windowChromeMode = platform::WindowChromeMode::CustomEditorChrome;
-#else
-    desc.windowChromeMode = platform::WindowChromeMode::NativeDecorated;
-#endif
+    desc.windowChromeMode = DefaultEditorWindowChromeMode();
     desc.renderPathFactory =
         [](app::EngineContext& context,
            const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
@@ -57,6 +61,7 @@ auto RunProjectLauncher(const EditorProjectLauncherLaunchDesc& launchDesc)
     desc.projectPath = nullptr;
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
+    desc.windowChromeMode = DefaultEditorWindowChromeMode();
     desc.renderPathFactory =
         [launchDesc, &launcherResult](
             app::EngineContext& context,

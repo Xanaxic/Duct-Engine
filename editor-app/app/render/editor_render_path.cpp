@@ -100,12 +100,34 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     };
 }
 
+[[nodiscard]] auto ResolveEditorViewportFallbackExtent(app::EngineContext& engine)
+    -> Result<render::RenderExtent2D> {
+    if (engine.rhiDevice == nullptr) {
+        return Result<render::RenderExtent2D>::Err(
+            ErrorCode::InvalidData, "Editor composite setup requires an RHI device");
+    }
+    auto swapchainResult = engine.rhiDevice->GetSwapchain();
+    if (swapchainResult.IsErr()) {
+        return Result<render::RenderExtent2D>::Err(
+            swapchainResult.GetError(), "Editor composite swapchain query failed: " +
+                                            std::string(swapchainResult.GetMessage()));
+    }
+    const auto& swapchain = swapchainResult.Unwrap().get();
+    return Result<render::RenderExtent2D>::Ok(
+        render::RenderExtent2D{.width = swapchain.GetWidth(), .height = swapchain.GetHeight()});
+}
+
 [[nodiscard]] auto BuildEditorCompositeOutputSet(app::EngineContext& engine,
-                                                 const render_runtime::RenderRuntimeInstance* scene)
+                                                 const render_runtime::RenderRuntimeInstance* scene,
+                                                 render::RenderExtent2D viewportExtent)
     -> Result<render::RenderOutputSetDesc> {
     if (engine.rhiDevice == nullptr) {
         return Result<render::RenderOutputSetDesc>::Err(
             ErrorCode::InvalidData, "Editor composite setup requires an RHI device");
+    }
+    if (viewportExtent.width == 0 || viewportExtent.height == 0) {
+        return Result<render::RenderOutputSetDesc>::Err(
+            ErrorCode::InvalidData, "Editor composite viewport output extent must be non-zero");
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
@@ -114,12 +136,6 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
                                             std::string(swapchainResult.GetMessage()));
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
-    const std::uint32_t viewportWidth = scene != nullptr && scene->GetViewportColorWidth() > 0
-                                            ? scene->GetViewportColorWidth()
-                                            : swapchain.GetWidth();
-    const std::uint32_t viewportHeight = scene != nullptr && scene->GetViewportColorHeight() > 0
-                                             ? scene->GetViewportColorHeight()
-                                             : swapchain.GetHeight();
 
     render::RenderOutputSetDesc outputSet;
     outputSet.outputs.push_back(render::RenderOutputDesc{
@@ -127,7 +143,7 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
         .surfaceId = render::RenderSurfaceId{"editor.scene.viewport"},
         .kind = render::RenderOutputKind::ViewportTexture,
         .format = scene != nullptr ? scene->GetViewportColorFormat() : rhi::Format::R8G8B8A8_UNorm,
-        .extent = render::RenderExtent2D{.width = viewportWidth, .height = viewportHeight},
+        .extent = viewportExtent,
         .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
     });
     outputSet.outputs.push_back(render::RenderOutputDesc{
@@ -148,7 +164,13 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
 [[nodiscard]] auto BuildEditorCompositeSetupDesc(app::EngineContext& engine,
                                                  const render_runtime::RenderRuntimeInstance* scene)
     -> Result<render::RenderSetupDesc> {
-    auto outputSetResult = BuildEditorCompositeOutputSet(engine, scene);
+    auto fallbackViewportExtent = ResolveEditorViewportFallbackExtent(engine);
+    if (fallbackViewportExtent.IsErr()) {
+        return Result<render::RenderSetupDesc>::Err(
+            fallbackViewportExtent.GetError(), std::string(fallbackViewportExtent.GetMessage()));
+    }
+    auto outputSetResult =
+        BuildEditorCompositeOutputSet(engine, scene, fallbackViewportExtent.Unwrap());
     if (outputSetResult.IsErr()) {
         return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError(),
                                                     std::string(outputSetResult.GetMessage()));
@@ -246,8 +268,8 @@ struct EditorRenderPath::Impl {
 
     // E3 — Viewport panel: the offscreen ViewportColor (tonemapped LDR) is
     // registered with the ImGui backend as a stable UiTextureId and drawn via
-    // ImGui::Image. The panel's content size drives the offscreen render
-    // resolution through RenderRuntimeInstance::SetViewportRenderSize.
+    // ImGui::Image. The panel's observed content size is applied before the
+    // scene preview pipeline begins the next frame.
     rhi::SamplerHandle viewportSampler{};
     imgui_backend::UiTextureId viewportTextureId{};
     bool viewportTextureRegistered = false;
@@ -259,37 +281,20 @@ struct EditorRenderPath::Impl {
     std::unique_ptr<EditorWorkbench> workbench;
 
     // Lazily initialise the ImGui backend on the first Tick().
-    // Requires a live frame (FrameResourceContext valid) to read framesInFlight.
+    // The frame slot is only needed later when updating per-frame descriptors.
     //
     // Takes the per-frame EngineContext by reference rather than caching one: the
     // EngineContext handed to Create() is a local in Application::Create() and is
     // gone by the time the first frame runs.  The game loop passes a fresh, valid
     // EngineContext into Tick() each frame, so we use that.
-    [[nodiscard]] auto CurrentForwardFrameContext() const -> Result<rhi::FrameResourceContext> {
-        if (!activeFrameResource.has_value()) {
-            return Result<rhi::FrameResourceContext>::Err(
-                ErrorCode::InvalidData,
-                "EditorRenderPath frame context requested before RHI binding");
-        }
-        return Result<rhi::FrameResourceContext>::Ok(rhi::FrameResourceContext{
-            .frameSlot = activeFrameResource->frameSlot,
-            .framesInFlight = activeFrameResource->framesInFlight,
-            .frameSerial = activeFrameResource->frameSerial,
-        });
-    }
-
     [[nodiscard]] auto EnsureImGuiInitialized(app::EngineContext& engine) -> Result<void> {
         if (imguiInitialized) {
             return Result<void>::Ok();
         }
 
-        auto frameResourceContext = CurrentForwardFrameContext();
-        if (frameResourceContext.IsErr()) {
-            return Result<void>::Err(frameResourceContext.GetError(),
-                                     std::string(frameResourceContext.GetMessage()));
-        }
         auto uiBackend = InitializeEditorProductUiBackend(
-            *imgui, engine, frameResourceContext.Unwrap(), shaderDir, "EditorRenderPath");
+            *imgui, engine, setupDesc.framesInFlight.maxFramesInFlight, shaderDir,
+            "EditorRenderPath");
         if (uiBackend.IsErr()) {
             return Result<void>::Err(uiBackend.GetError(), std::string(uiBackend.GetMessage()));
         }
@@ -513,7 +518,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorRenderPath Tick: scene missing");
     }
 
-    // 1. Lazily initialise ImGui (requires a live frame for framesInFlight).
+    // 1. Lazily initialise ImGui.
     //    Uses the per-frame EngineContext — never a cached pointer (the Create()
     //    context is a local that no longer exists by the first frame).
     auto initResult = impl_->EnsureImGuiInitialized(engine);
@@ -689,6 +694,7 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                          .width = impl_->setupDesc.outputSet.outputs[1].extent.width,
                          .height = impl_->setupDesc.outputSet.outputs[1].extent.height,
                          .format = impl_->setupDesc.outputSet.outputs[1].format,
+                         .initialState = rhi::ResourceState::Present,
                          .debugName = "editor.swapchain",
                          .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
                          .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
@@ -742,6 +748,7 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
             renderingInfo.renderWidth = swapchain.GetWidth();
             renderingInfo.renderHeight = swapchain.GetHeight();
+            renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto beginResult = ctx.commandList.BeginRendering(renderingInfo);
             if (beginResult.IsErr()) {
@@ -838,7 +845,26 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
     impl_->activeSnapshot.reset();
     impl_->frameContext = render::FrameContext{};
 
-    auto outputSet = BuildEditorCompositeOutputSet(engine, impl_->scene.get());
+    const auto fallbackViewportExtent = ResolveEditorViewportFallbackExtent(engine);
+    if (fallbackViewportExtent.IsErr()) {
+        return Result<void>::Err(fallbackViewportExtent.GetError(),
+                                 std::string(fallbackViewportExtent.GetMessage()));
+    }
+    const auto fallbackViewportSize = fallbackViewportExtent.Unwrap();
+
+    auto previewPrepare = impl_->workbench->PrepareScenePreviewFrame(
+        *impl_->scene, fallbackViewportSize.width, fallbackViewportSize.height);
+    if (previewPrepare.IsErr()) {
+        return Result<void>::Err(previewPrepare.GetError(),
+                                 "EditorRenderPath scene preview prepare: " +
+                                     std::string(previewPrepare.GetMessage()));
+    }
+    const auto appliedViewportSize = previewPrepare.Unwrap();
+
+    auto outputSet = BuildEditorCompositeOutputSet(
+        engine, impl_->scene.get(),
+        render::RenderExtent2D{.width = appliedViewportSize.width,
+                               .height = appliedViewportSize.height});
     if (outputSet.IsErr()) {
         return Result<void>::Err(outputSet.GetError(), std::string(outputSet.GetMessage()));
     }

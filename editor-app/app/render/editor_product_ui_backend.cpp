@@ -26,8 +26,7 @@ namespace {
 } // namespace
 
 auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
-                                      app::EngineContext& engine,
-                                      const rhi::FrameResourceContext& frameContext,
+                                      app::EngineContext& engine, std::uint32_t framesInFlight,
                                       std::string_view shaderDir, std::string_view ownerName)
     -> Result<EditorProductUiBackendInitResult> {
     if (engine.window == nullptr || engine.rhiDevice == nullptr || engine.vfs == nullptr) {
@@ -36,10 +35,10 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
             Prefix(ownerName, "requires window, RHI device, and VFS services"));
     }
 
-    if (frameContext.framesInFlight == 0) {
+    if (framesInFlight == 0) {
         return Result<EditorProductUiBackendInitResult>::Err(
             ErrorCode::InvalidData,
-            Prefix(ownerName, "frame context has zero framesInFlight"));
+            Prefix(ownerName, "has zero framesInFlight"));
     }
 
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
@@ -93,7 +92,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
 
     desc.fontAssets = std::move(fontAssets).Unwrap();
     desc.colorFormat = swapchain.GetFormat();
-    desc.framesInFlight = frameContext.framesInFlight;
+    desc.framesInFlight = framesInFlight;
     desc.textureBudget.maxTextures = kEditorDguiMaxUiTextures;
 
     auto initResult = imgui.Initialize(desc);
@@ -142,7 +141,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
         .effectTextureCount = effectTextures.size(),
         .texturePolicy = BuildEditorUiTexturePolicyDesc(),
         .dpiScale = dpiScale.Unwrap(),
-        .framesInFlight = frameContext.framesInFlight,
+        .framesInFlight = framesInFlight,
     });
 }
 

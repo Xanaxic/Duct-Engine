@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor-app/app/workbench/document/editor_dirty_document_state.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
@@ -89,6 +90,11 @@ class EditorWorkbench {
     /// Load persisted dock layout once after the ImGui backend has created and
     /// made its context current, but before the first frame draws windows.
     [[nodiscard]] auto LoadLayoutIfNeeded() -> Result<void>;
+
+    [[nodiscard]] auto PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
+                                                std::uint32_t fallbackViewportWidth,
+                                                std::uint32_t fallbackViewportHeight)
+        -> Result<EditorViewportSize>;
 
     [[nodiscard]] auto BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
         -> Result<void>;

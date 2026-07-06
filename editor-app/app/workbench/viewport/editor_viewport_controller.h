@@ -54,9 +54,12 @@ class EditorViewportController {
     [[nodiscard]] auto SubmitSceneCameraView(render_runtime::RenderRuntimeInstance& scenePreview)
         -> Result<void>;
 
-    [[nodiscard]] auto
-    ApplyObservedViewportSize(const editor_framework::ViewportPanel* viewportPanel,
-                              render_runtime::RenderRuntimeInstance& scenePreview) -> Result<void>;
+    void ObserveViewportPanelSize(const editor_framework::ViewportPanel* viewportPanel) noexcept;
+
+    [[nodiscard]] auto ApplyViewportRenderSize(render_runtime::RenderRuntimeInstance& scenePreview,
+                                               std::uint32_t fallbackWidth,
+                                               std::uint32_t fallbackHeight)
+        -> Result<EditorViewportSize>;
 
     [[nodiscard]] auto BuildCurrentCameraView() const -> Result<scene::SceneCameraView>;
 
@@ -71,6 +74,7 @@ class EditorViewportController {
   private:
     EditorViewportCameraState camera_{};
     std::optional<EditorViewportSize> lastValidCameraSize_;
+    std::optional<EditorViewportSize> lastAppliedRenderSize_;
     render_overlays::AnalyticGridOverlayConfig gridConfig_{};
     EditorViewportPreviewDiagnostic previewDiagnostic_{};
 };

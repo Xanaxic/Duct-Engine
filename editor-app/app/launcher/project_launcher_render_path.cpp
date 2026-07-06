@@ -3,6 +3,7 @@
 #include "editor-app/app/render/editor_imgui_frame_scope.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_ui_runtime_assets.h"
+#include "editor-app/app/workbench/chrome/editor_chrome_controller.h"
 #include "project_launcher_dialogs.h"
 
 #include "engine/application/engine_context.h"
@@ -42,6 +43,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -58,6 +60,14 @@ constexpr std::size_t kPathBufferSize = 1024;
 constexpr std::size_t kNameBufferSize = 128;
 constexpr render::OwnerThreadToken kProjectLauncherRenderOwner{1};
 constexpr std::uint32_t kProjectLauncherFramesInFlight = 2;
+
+[[nodiscard]] auto DefaultLauncherChromeMode() noexcept -> platform::WindowChromeMode {
+#if defined(DUCT_PLATFORM_WINDOWS)
+    return platform::WindowChromeMode::CustomEditorChrome;
+#else
+    return platform::WindowChromeMode::NativeDecorated;
+#endif
+}
 
 [[nodiscard]] auto ValidateLauncherContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr || context.vfs == nullptr) {
@@ -231,6 +241,7 @@ struct ProjectLauncherRenderPath::Impl {
 
     ProjectLauncherController controller;
     ProjectLauncherResult* result = nullptr;
+    EditorChromeController chromeController;
     std::string openProjectPathText;
     std::string importProjectPathText;
     std::string scanFolderPathText;
@@ -258,19 +269,6 @@ struct ProjectLauncherRenderPath::Impl {
         uiRuntime.Reset();
     }
 
-    [[nodiscard]] auto CurrentMigrationFrameContext() const -> Result<rhi::FrameResourceContext> {
-        if (!activeFrameResource.has_value()) {
-            return Result<rhi::FrameResourceContext>::Err(
-                ErrorCode::InvalidData,
-                "ProjectLauncher: frame context requested before RHI binding");
-        }
-        return Result<rhi::FrameResourceContext>::Ok(rhi::FrameResourceContext{
-            .frameSlot = activeFrameResource->frameSlot,
-            .framesInFlight = activeFrameResource->framesInFlight,
-            .frameSerial = activeFrameResource->frameSerial,
-        });
-    }
-
     [[nodiscard]] auto EnsureImGuiInitialized(app::EngineContext& engine) -> Result<void> {
         if (imguiInitialized) {
             return Result<void>::Ok();
@@ -279,15 +277,9 @@ struct ProjectLauncherRenderPath::Impl {
             imgui = std::make_unique<imgui_backend::ImGuiBackend>();
         }
 
-        auto frameContext = CurrentMigrationFrameContext();
-        if (frameContext.IsErr()) {
-            imgui.reset();
-            ResetUiRuntimeState();
-            return Result<void>::Err(frameContext.GetError(),
-                                     std::string(frameContext.GetMessage()));
-        }
-        auto uiBackend = InitializeEditorProductUiBackend(*imgui, engine, frameContext.Unwrap(),
-                                                          shaderDir, "ProjectLauncher");
+        auto uiBackend = InitializeEditorProductUiBackend(
+            *imgui, engine, setupDesc.framesInFlight.maxFramesInFlight, shaderDir,
+            "ProjectLauncher");
         if (uiBackend.IsErr()) {
             imgui.reset();
             ResetUiRuntimeState();
@@ -462,6 +454,13 @@ struct ProjectLauncherRenderPath::Impl {
         return Result<void>::Ok();
     }
 
+    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine) -> Result<void> {
+        if (!chromeController.IsInitialized() || engine.window == nullptr) {
+            return Result<void>::Ok();
+        }
+        return chromeController.SubmitCustomChromeFrame(*engine.window);
+    }
+
     [[nodiscard]] auto DrawLauncher(app::EngineContext& engine) -> Result<void> {
         if (engine.applicationControl == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -477,18 +476,26 @@ struct ProjectLauncherRenderPath::Impl {
         }
 
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(viewport->WorkPos);
-        ImGui::SetNextWindowSize(viewport->WorkSize);
+        const bool customChrome =
+            chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
+        const float chromeInset =
+            customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
+                         : 0.0F;
+        ImGui::SetNextWindowPos(ImVec2{viewport->WorkPos.x, viewport->WorkPos.y + chromeInset});
+        ImGui::SetNextWindowSize(
+            ImVec2{viewport->WorkSize.x, std::max(0.0F, viewport->WorkSize.y - chromeInset)});
         ImGui::Begin("Duct Project Launcher", nullptr,
-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
-                         ImGuiWindowFlags_NoMove);
+                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
+                         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
         const float contentWidth = ImGui::GetContentRegionAvail().x;
-        const auto header = editor_widgets::DuctEmptyState(
-            ui.Unwrap(), editor_widgets::DuctEmptyStateDesc{
-                             .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+        const auto header = editor_widgets::DuctPanelHeader(
+            ui.Unwrap(), editor_widgets::DuctPanelHeaderDesc{
                              .title = "Project Launcher",
-                             .detail = "Open a recent project or enter a project path.",
+                             .subtitle = "Open a recent project or enter a project path.",
+                             .hasLeadingIcon = true,
+                             .leadingIconRole = imgui_theme::EditorIconRole::DuctLogo,
                              .width = contentWidth,
                          });
         if (header.IsErr()) {
@@ -715,8 +722,9 @@ struct ProjectLauncherRenderPath::Impl {
         }
 
         ImGui::SeparatorText("Open Project");
+        ImGui::TextUnformatted("Project path");
         ImGui::SetNextItemWidth(std::max(0.0F, contentWidth - 104.0F));
-        if (ImGui::InputText("Project path", openProjectPath.data(), openProjectPath.size())) {
+        if (ImGui::InputText("##project_path", openProjectPath.data(), openProjectPath.size())) {
             CopyBufferToText(openProjectPath, openProjectPathText);
         }
         ImGui::SameLine();
@@ -761,8 +769,9 @@ struct ProjectLauncherRenderPath::Impl {
         }
 
         ImGui::SeparatorText("Project Manager");
+        ImGui::TextUnformatted("Import project path");
         ImGui::SetNextItemWidth(std::max(0.0F, contentWidth - 104.0F));
-        if (ImGui::InputText("Import project path", importProjectPath.data(),
+        if (ImGui::InputText("##import_project_path", importProjectPath.data(),
                              importProjectPath.size())) {
             CopyBufferToText(importProjectPath, importProjectPathText);
         }
@@ -812,8 +821,9 @@ struct ProjectLauncherRenderPath::Impl {
             }
         }
 
+        ImGui::TextUnformatted("Scan folder");
         ImGui::SetNextItemWidth(std::max(0.0F, contentWidth - 104.0F));
-        if (ImGui::InputText("Scan folder", scanFolderPath.data(), scanFolderPath.size())) {
+        if (ImGui::InputText("##scan_folder", scanFolderPath.data(), scanFolderPath.size())) {
             CopyBufferToText(scanFolderPath, scanFolderPathText);
         }
         ImGui::SameLine();
@@ -856,12 +866,15 @@ struct ProjectLauncherRenderPath::Impl {
         }
 
         ImGui::SeparatorText("Create Project");
+        ImGui::TextUnformatted("Project name");
         ImGui::SetNextItemWidth(contentWidth);
-        if (ImGui::InputText("Project name", createProjectName.data(), createProjectName.size())) {
+        if (ImGui::InputText("##project_name", createProjectName.data(),
+                             createProjectName.size())) {
             CopyBufferToText(createProjectName, createProjectNameText);
         }
+        ImGui::TextUnformatted("Parent folder");
         ImGui::SetNextItemWidth(std::max(0.0F, contentWidth - 104.0F));
-        if (ImGui::InputText("Parent folder", createParentPath.data(), createParentPath.size())) {
+        if (ImGui::InputText("##parent_folder", createParentPath.data(), createParentPath.size())) {
             CopyBufferToText(createParentPath, createParentPathText);
         }
         ImGui::SameLine();
@@ -908,7 +921,7 @@ struct ProjectLauncherRenderPath::Impl {
         }
 
         ImGui::End();
-        return Result<void>::Ok();
+        return DrawCustomChrome(engine);
     }
 };
 
@@ -943,6 +956,23 @@ auto ProjectLauncherRenderPath::Create(app::EngineContext& context, const std::s
     }
     auto path = std::make_unique<ProjectLauncherRenderPath>();
     path->impl_ = std::make_unique<Impl>();
+
+    auto chromeTokens = path->impl_->chromeController.LayoutTokens();
+    chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
+    auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
+    if (chromeTokensResult.IsErr()) {
+        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+            chromeTokensResult.GetError(),
+            "ProjectLauncher chrome layout: " + std::string(chromeTokensResult.GetMessage()));
+    }
+
+    editor_framework::EditorWindowSettings windowSettings;
+    windowSettings.chromeMode = DefaultLauncherChromeMode();
+    auto chrome = path->impl_->chromeController.Initialize(*context.window, windowSettings);
+    if (chrome.IsErr()) {
+        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+            chrome.GetError(), "ProjectLauncher chrome: " + std::string(chrome.GetMessage()));
+    }
 
     auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
         .framesInFlight = setupDesc.framesInFlight,
@@ -1038,6 +1068,7 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
                          .width = impl_->setupDesc.outputSet.outputs[0].extent.width,
                          .height = impl_->setupDesc.outputSet.outputs[0].extent.height,
                          .format = impl_->setupDesc.outputSet.outputs[0].format,
+                         .initialState = rhi::ResourceState::Present,
                          .debugName = "project_launcher.swapchain",
                          .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
                          .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
@@ -1068,6 +1099,7 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
             renderingInfo.renderWidth = swapchain.GetWidth();
             renderingInfo.renderHeight = swapchain.GetHeight();
+            renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto begin = ctx.commandList.BeginRendering(renderingInfo);
             if (begin.IsErr()) {

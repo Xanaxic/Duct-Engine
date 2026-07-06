@@ -74,20 +74,46 @@ auto EditorViewportController::SubmitSceneCameraView(
     return scenePreview.SetExternalCameraView(view.Unwrap());
 }
 
-auto EditorViewportController::ApplyObservedViewportSize(
-    const editor_framework::ViewportPanel* viewportPanel,
-    render_runtime::RenderRuntimeInstance& scenePreview) -> Result<void> {
+void EditorViewportController::ObserveViewportPanelSize(
+    const editor_framework::ViewportPanel* viewportPanel) noexcept {
     if (viewportPanel == nullptr) {
-        return Result<void>::Ok();
+        return;
     }
     const std::uint32_t panelW = viewportPanel->ContentWidth();
     const std::uint32_t panelH = viewportPanel->ContentHeight();
     if (panelW == 0 || panelH == 0) {
-        return Result<void>::Ok();
+        return;
     }
 
     lastValidCameraSize_ = EditorViewportSize{.width = panelW, .height = panelH};
-    return scenePreview.SetViewportRenderSize(panelW, panelH);
+}
+
+auto EditorViewportController::ApplyViewportRenderSize(
+    render_runtime::RenderRuntimeInstance& scenePreview, std::uint32_t fallbackWidth,
+    std::uint32_t fallbackHeight) -> Result<EditorViewportSize> {
+    EditorViewportSize target{.width = fallbackWidth, .height = fallbackHeight};
+    if (lastValidCameraSize_.has_value()) {
+        target = *lastValidCameraSize_;
+    }
+    if (target.width == 0 || target.height == 0) {
+        return Result<EditorViewportSize>::Err(
+            ErrorCode::InvalidData,
+            "Editor viewport render size requires a non-zero observed or fallback size");
+    }
+
+    lastValidCameraSize_ = target;
+    if (lastAppliedRenderSize_.has_value() && lastAppliedRenderSize_->width == target.width &&
+        lastAppliedRenderSize_->height == target.height) {
+        return Result<EditorViewportSize>::Ok(target);
+    }
+
+    auto resized = scenePreview.SetViewportRenderSize(target.width, target.height);
+    if (resized.IsErr()) {
+        return Result<EditorViewportSize>::Err(resized.GetError(),
+                                               std::string(resized.GetMessage()));
+    }
+    lastAppliedRenderSize_ = target;
+    return Result<EditorViewportSize>::Ok(target);
 }
 
 auto EditorViewportController::BuildCurrentCameraView() const -> Result<scene::SceneCameraView> {
