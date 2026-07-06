@@ -148,3 +148,16 @@ def test_vcpkg_applocal_is_disabled_and_product_exes_copy_runtime_dlls() -> None
     for cmake_file in executable_cmake_files:
         text = cmake_file.read_text(encoding="utf-8")
         assert "duct_copy_runtime_dlls(" in text, f"{cmake_file} must own runtime DLL staging"
+
+
+def test_vcpkg_runtime_scan_excludes_existing_destination_dlls() -> None:
+    script = (REPO_ROOT / "cmake" / "copy_vcpkg_runtime_dlls.cmake").read_text(
+        encoding="utf-8"
+    )
+
+    get_runtime_dependencies = script.index("file(GET_RUNTIME_DEPENDENCIES")
+    destination_dll_scan = script.index('"${DUCT_DEST_DIR}/*.dll"')
+
+    assert destination_dll_scan < get_runtime_dependencies
+    assert "POST_EXCLUDE_FILES ${_duct_dest_runtime_dlls}" in script
+    assert "CONFLICTING_DEPENDENCIES_PREFIX _duct_conflicting_deps" in script

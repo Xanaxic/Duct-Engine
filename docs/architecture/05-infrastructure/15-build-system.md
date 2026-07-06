@@ -391,6 +391,10 @@ availability explicitly:
 - Product/tool executables (`duct_runtime`, `duct_editor`, `duct_asset_importer`) call
   `duct_copy_runtime_dlls(target)`, which keeps them directly launchable from their output
   directory.
+- The vcpkg dependency scan treats existing DLLs in the target output directory as stale copied
+  artifacts, not authoritative dependency sources. If a target directory copy and the active vcpkg
+  bin directory contain the same DLL name, the vcpkg bin copy is the source for staging; other
+  multi-directory conflicts remain hard errors.
 - GoogleTest executables default to `duct_configure_test_runtime_dlls(target)`, which uses CMake's
   `TEST_LAUNCHER` to prepend the test output directory and the active vcpkg runtime bin directory to
   `PATH` for both `gtest_discover_tests(... DISCOVERY_MODE PRE_TEST)` and actual CTest execution.
