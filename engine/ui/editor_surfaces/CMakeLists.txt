@@ -14,6 +14,8 @@ find_package(imgui CONFIG REQUIRED)
 add_library(duct_editor_surfaces STATIC
     project_manager_surface_model.h
     project_manager_surface_model.cpp
+    project_manager_surface_actions.h
+    project_manager_surface_actions.cpp
     project_manager_surface.h
     project_manager_surface.cpp
 )

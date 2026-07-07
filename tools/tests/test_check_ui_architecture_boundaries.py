@@ -177,5 +177,9 @@ def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
         tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
         "void DrawProjectManagerSurface() {}\n",
     )
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_actions.cpp",
+        "void AppendActionColumnActions() {}\n",
+    )
 
     assert module.check_root(tmp_path) == []

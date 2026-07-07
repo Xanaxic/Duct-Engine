@@ -1,5 +1,6 @@
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
 
+#include "engine/ui/editor_surfaces/project_manager_surface_actions.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_button.h"
@@ -82,27 +83,6 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
     return path.find(needleLower) != std::string::npos;
 }
 
-void RecordAction(ProjectManagerSurfaceResult& result, ProjectManagerActionKind kind,
-                  std::string_view stableId = {}, std::string_view text = {}) {
-    result.actions.push_back(ProjectManagerAction{
-        .kind = kind,
-        .stableId = std::string{stableId},
-        .text = std::string{text},
-    });
-}
-
-void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& text) {
-    text.clear();
-    if (buffer == nullptr || bufferSize == 0) {
-        return;
-    }
-    std::size_t len = 0;
-    while (len < bufferSize && buffer[len] != '\0') {
-        ++len;
-    }
-    text.assign(buffer, len);
-}
-
 [[nodiscard]] auto DrawProjectList(const ui_runtime::UiDrawContext& ui,
                                    const ProjectManagerSurfaceViewModel& model,
                                    const std::string& searchNeedle,
@@ -150,16 +130,20 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
         }
         const auto unwrapped = rowResult.Unwrap();
         if (editor_widgets::IsValid(unwrapped.clickedActionId)) {
-            RecordAction(result, ProjectManagerActionKind::ToggleFavorite, TextView(row.stableId));
+            detail::AppendProjectManagerAction(result, ProjectManagerActionKind::ToggleFavorite,
+                                               TextView(row.stableId));
             ImGui::PopID();
             break;
         }
         if (unwrapped.clicked) {
-            RecordAction(result, ProjectManagerActionKind::SelectRecent, TextView(row.stableId));
+            detail::AppendProjectManagerAction(result, ProjectManagerActionKind::SelectRecent,
+                                               TextView(row.stableId));
         }
         if (unwrapped.hovered && isValid && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            RecordAction(result, ProjectManagerActionKind::SelectRecent, TextView(row.stableId));
-            RecordAction(result, ProjectManagerActionKind::OpenRecent, TextView(row.stableId));
+            detail::AppendProjectManagerAction(result, ProjectManagerActionKind::SelectRecent,
+                                               TextView(row.stableId));
+            detail::AppendProjectManagerAction(result, ProjectManagerActionKind::OpenRecent,
+                                               TextView(row.stableId));
             ImGui::PopID();
             break;
         }
@@ -215,19 +199,15 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
         return r;
     }
     if (newClicked) {
-        RecordAction(result, ProjectManagerActionKind::NewProjectRequested);
         ImGui::OpenPopup(kNewProjectModalId);
     }
     if (importClicked) {
-        RecordAction(result, ProjectManagerActionKind::ImportProjectRequested);
         ImGui::OpenPopup(kImportModalId);
     }
     if (scanClicked) {
-        RecordAction(result, ProjectManagerActionKind::ScanFolderRequested);
         ImGui::OpenPopup(kScanModalId);
     }
     if (openPathClicked) {
-        RecordAction(result, ProjectManagerActionKind::OpenPathRequested);
         ImGui::OpenPopup(kOpenPathModalId);
     }
 
@@ -284,39 +264,31 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
         return r;
     }
 
-    if (editClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::EditSelected,
-                     TextView(selectedRow->stableId));
-    }
-    if (revealClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::RevealSelected,
-                     TextView(selectedRow->stableId));
-    }
-    if (refreshClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::RefreshSelected,
-                     TextView(selectedRow->stableId));
-    }
-    if (favoriteClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::ToggleFavorite,
-                     TextView(selectedRow->stableId));
-    }
-    if (removeClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::RemoveSelected,
-                     TextView(selectedRow->stableId));
-    }
-
+    bool resetClicked = false;
     if (model.indexRepairAvailable) {
         ImGui::Separator();
-        bool resetClicked = false;
         if (auto r =
                 emit("Reset Index", editor_widgets::DuctButtonVariant::Danger, false, resetClicked);
             r.IsErr()) {
             return r;
         }
-        if (resetClicked) {
-            RecordAction(result, ProjectManagerActionKind::ResetIndex);
-        }
     }
+
+    detail::AppendActionColumnActions(
+        model,
+        detail::ProjectManagerActionColumnInput{
+            .newProjectClicked = newClicked,
+            .importProjectClicked = importClicked,
+            .scanFolderClicked = scanClicked,
+            .openPathClicked = openPathClicked,
+            .editSelectedClicked = editClicked,
+            .revealSelectedClicked = revealClicked,
+            .refreshSelectedClicked = refreshClicked,
+            .toggleFavoriteClicked = favoriteClicked,
+            .removeSelectedClicked = removeClicked,
+            .resetIndexClicked = resetClicked,
+        },
+        result);
     return Result<void>::Ok();
 }
 
@@ -375,7 +347,7 @@ struct ModalPathFieldDesc {
 
 [[nodiscard]] auto DrawModalPathField(const ModalPathFieldDesc& field, char* buffer,
                                       std::size_t bufferSize, ProjectManagerSurfaceResult& result,
-                                      ProjectManagerActionKind browseAction) -> Result<void> {
+                                      ProjectManagerDialogKind dialogKind) -> Result<void> {
     ImGui::TextUnformatted(field.label);
     ImGui::SetNextItemWidth(std::max(0.0F, kModalContentWidth - 96.0F));
     ImGui::InputText(field.inputId, buffer, bufferSize);
@@ -384,7 +356,9 @@ struct ModalPathFieldDesc {
     const bool browseClicked = ImGui::Button("Browse");
     ImGui::PopID();
     if (browseClicked) {
-        RecordAction(result, browseAction);
+        detail::AppendModalActions(dialogKind,
+                                   detail::ProjectManagerModalInput{.browseClicked = true},
+                                   result);
     }
     return Result<void>::Ok();
 }
@@ -419,7 +393,7 @@ struct ModalPathFieldDesc {
                                                                .browseId = "modal_browse_parent"},
                                             model.dialog.parentFolderBuffer,
                                             model.dialog.parentFolderBufferSize, result,
-                                            ProjectManagerActionKind::BrowseCreateParent);
+                                            ProjectManagerDialogKind::NewProject);
             field.IsErr()) {
             ImGui::EndPopup();
             return field;
@@ -436,12 +410,16 @@ struct ModalPathFieldDesc {
                                      std::string(createButton.GetMessage()));
         }
         if (createButton.Unwrap().clicked) {
-            RecordAction(result, ProjectManagerActionKind::CreateProjectConfirmed);
+            detail::AppendModalActions(
+                ProjectManagerDialogKind::NewProject,
+                detail::ProjectManagerModalInput{.confirmClicked = true}, result);
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) {
-            RecordAction(result, ProjectManagerActionKind::CloseDialog);
+            detail::AppendModalActions(
+                ProjectManagerDialogKind::NewProject,
+                detail::ProjectManagerModalInput{.cancelClicked = true}, result);
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -454,7 +432,7 @@ struct ModalPathFieldDesc {
                                                                .browseId = "modal_browse_import"},
                                             model.dialog.importProjectPathBuffer,
                                             model.dialog.importProjectPathBufferSize, result,
-                                            ProjectManagerActionKind::BrowseImportProject);
+                                            ProjectManagerDialogKind::ImportProject);
             field.IsErr()) {
             ImGui::EndPopup();
             return field;
@@ -471,12 +449,16 @@ struct ModalPathFieldDesc {
                                      std::string(importButton.GetMessage()));
         }
         if (importButton.Unwrap().clicked) {
-            RecordAction(result, ProjectManagerActionKind::ImportProjectConfirmed);
+            detail::AppendModalActions(
+                ProjectManagerDialogKind::ImportProject,
+                detail::ProjectManagerModalInput{.confirmClicked = true}, result);
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) {
-            RecordAction(result, ProjectManagerActionKind::CloseDialog);
+            detail::AppendModalActions(
+                ProjectManagerDialogKind::ImportProject,
+                detail::ProjectManagerModalInput{.cancelClicked = true}, result);
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -489,7 +471,7 @@ struct ModalPathFieldDesc {
                                                                .browseId = "modal_browse_scan"},
                                             model.dialog.scanFolderPathBuffer,
                                             model.dialog.scanFolderPathBufferSize, result,
-                                            ProjectManagerActionKind::BrowseScanFolder);
+                                            ProjectManagerDialogKind::ScanFolder);
             field.IsErr()) {
             ImGui::EndPopup();
             return field;
@@ -505,12 +487,16 @@ struct ModalPathFieldDesc {
             return Result<void>::Err(scanButton.GetError(), std::string(scanButton.GetMessage()));
         }
         if (scanButton.Unwrap().clicked) {
-            RecordAction(result, ProjectManagerActionKind::ScanFolderConfirmed);
+            detail::AppendModalActions(
+                ProjectManagerDialogKind::ScanFolder,
+                detail::ProjectManagerModalInput{.confirmClicked = true}, result);
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) {
-            RecordAction(result, ProjectManagerActionKind::CloseDialog);
+            detail::AppendModalActions(
+                ProjectManagerDialogKind::ScanFolder,
+                detail::ProjectManagerModalInput{.cancelClicked = true}, result);
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -523,7 +509,7 @@ struct ModalPathFieldDesc {
                                                                .browseId = "modal_browse_open"},
                                             model.dialog.openProjectPathBuffer,
                                             model.dialog.openProjectPathBufferSize, result,
-                                            ProjectManagerActionKind::BrowseOpenProject);
+                                            ProjectManagerDialogKind::OpenProjectPath);
             field.IsErr()) {
             ImGui::EndPopup();
             return field;
@@ -539,12 +525,16 @@ struct ModalPathFieldDesc {
             return Result<void>::Err(openButton.GetError(), std::string(openButton.GetMessage()));
         }
         if (openButton.Unwrap().clicked) {
-            RecordAction(result, ProjectManagerActionKind::OpenPathConfirmed);
+            detail::AppendModalActions(
+                ProjectManagerDialogKind::OpenProjectPath,
+                detail::ProjectManagerModalInput{.confirmClicked = true}, result);
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) {
-            RecordAction(result, ProjectManagerActionKind::CloseDialog);
+            detail::AppendModalActions(
+                ProjectManagerDialogKind::OpenProjectPath,
+                detail::ProjectManagerModalInput{.cancelClicked = true}, result);
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -602,11 +592,8 @@ auto DrawProjectManagerSurface(const ui_runtime::UiDrawContext& ui,
         return Result<ProjectManagerSurfaceResult>::Err(search.GetError(),
                                                         std::string(search.GetMessage()));
     }
-    if (ImGui::IsItemEdited() && model.searchBuffer != nullptr && model.searchBufferSize > 0) {
-        std::string newText;
-        CopyBufferToText(model.searchBuffer, model.searchBufferSize, newText);
-        RecordAction(result, ProjectManagerActionKind::SearchChanged, {}, newText);
-    }
+    detail::AppendSearchChangedAction(ImGui::IsItemEdited(), model.searchBuffer,
+                                      model.searchBufferSize, result);
 
     ImGui::Separator();
 

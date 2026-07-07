@@ -138,6 +138,8 @@ FILE_PATTERN_RULES = (
 ALLOWED_PROJECT_MANAGER_SURFACE_PATHS = {
     "engine/ui/editor_surfaces/project_manager_surface.h",
     "engine/ui/editor_surfaces/project_manager_surface.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface_actions.h",
+    "engine/ui/editor_surfaces/project_manager_surface_actions.cpp",
     "engine/ui/editor_surfaces/project_manager_surface_model.h",
     "engine/ui/editor_surfaces/project_manager_surface_model.cpp",
     "editor-app/app/manager/project_manager_surface_adapter.h",

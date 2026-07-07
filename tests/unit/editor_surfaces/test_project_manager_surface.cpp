@@ -1,4 +1,5 @@
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_actions.h"
 
 #include "engine/ui/imgui_theme/imgui_theme.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -146,6 +147,19 @@ void EndSurfaceWindow() {
     ImGui::Render();
 }
 
+[[nodiscard]] auto HasAction(
+    const duct::editor::ui::ProjectManagerSurfaceResult& result,
+    duct::editor::ui::ProjectManagerActionKind kind,
+    std::string_view stableId = {},
+    std::string_view text = {}) -> bool {
+    for (const auto& action : result.actions) {
+        if (action.kind == kind && action.stableId == stableId && action.text == text) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 TEST(ProjectManagerSurface, PublicTextContractUsesNulTerminatedPointers) {
@@ -246,4 +260,120 @@ TEST(ProjectManagerSurface, ActiveModalRequiresWritablePathBuffer) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string(result.GetMessage()).find("ImportProject"), std::string::npos);
     EXPECT_NE(std::string(result.GetMessage()).find("importProjectPathBuffer"), std::string::npos);
+}
+
+TEST(ProjectManagerSurface, ActionContractRecordsSearchTextFromWritableBuffer) {
+    std::array<char, 32> search = MakeTextBuffer<32>("Duct Demo");
+    duct::editor::ui::ProjectManagerSurfaceResult result;
+
+    duct::editor::ui::detail::AppendSearchChangedAction(true, search.data(), search.size(),
+                                                        result);
+
+    ASSERT_EQ(result.actions.size(), 1U);
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::SearchChanged, {},
+                          "Duct Demo"));
+}
+
+TEST(ProjectManagerSurface, ActionContractEmitsSelectedValidRowActions) {
+    const std::array<duct::editor::ui::ProjectManagerRowView, 1> rows{{
+        duct::editor::ui::ProjectManagerRowView{
+            .stableId = "project-a",
+            .state = duct::editor::ui::ProjectManagerRowState::Valid,
+            .selected = true,
+        },
+    }};
+    duct::editor::ui::ProjectManagerSurfaceViewModel model{
+        .rows = std::span<const duct::editor::ui::ProjectManagerRowView>{rows},
+    };
+    duct::editor::ui::ProjectManagerSurfaceResult result;
+
+    duct::editor::ui::detail::AppendActionColumnActions(
+        model,
+        duct::editor::ui::detail::ProjectManagerActionColumnInput{
+            .editSelectedClicked = true,
+            .revealSelectedClicked = true,
+            .refreshSelectedClicked = true,
+            .toggleFavoriteClicked = true,
+            .removeSelectedClicked = true,
+        },
+        result);
+
+    EXPECT_TRUE(
+        HasAction(result, duct::editor::ui::ProjectManagerActionKind::EditSelected, "project-a"));
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::RevealSelected,
+                          "project-a"));
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::RefreshSelected,
+                          "project-a"));
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::ToggleFavorite,
+                          "project-a"));
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::RemoveSelected,
+                          "project-a"));
+}
+
+TEST(ProjectManagerSurface, ActionContractSuppressesEditForMissingSelection) {
+    const std::array<duct::editor::ui::ProjectManagerRowView, 1> rows{{
+        duct::editor::ui::ProjectManagerRowView{
+            .stableId = "missing-project",
+            .state = duct::editor::ui::ProjectManagerRowState::Missing,
+            .selected = true,
+        },
+    }};
+    duct::editor::ui::ProjectManagerSurfaceViewModel model{
+        .rows = std::span<const duct::editor::ui::ProjectManagerRowView>{rows},
+    };
+    duct::editor::ui::ProjectManagerSurfaceResult result;
+
+    duct::editor::ui::detail::AppendActionColumnActions(
+        model,
+        duct::editor::ui::detail::ProjectManagerActionColumnInput{
+            .editSelectedClicked = true,
+            .revealSelectedClicked = true,
+        },
+        result);
+
+    EXPECT_FALSE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::EditSelected,
+                           "missing-project"));
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::RevealSelected,
+                          "missing-project"));
+}
+
+TEST(ProjectManagerSurface, ActionContractEmitsLaunchAndResetActions) {
+    duct::editor::ui::ProjectManagerSurfaceViewModel model{.indexRepairAvailable = true};
+    duct::editor::ui::ProjectManagerSurfaceResult result;
+
+    duct::editor::ui::detail::AppendActionColumnActions(
+        model,
+        duct::editor::ui::detail::ProjectManagerActionColumnInput{
+            .newProjectClicked = true,
+            .importProjectClicked = true,
+            .scanFolderClicked = true,
+            .openPathClicked = true,
+            .resetIndexClicked = true,
+        },
+        result);
+
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::NewProjectRequested));
+    EXPECT_TRUE(
+        HasAction(result, duct::editor::ui::ProjectManagerActionKind::ImportProjectRequested));
+    EXPECT_TRUE(
+        HasAction(result, duct::editor::ui::ProjectManagerActionKind::ScanFolderRequested));
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::OpenPathRequested));
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::ResetIndex));
+}
+
+TEST(ProjectManagerSurface, ActionContractMapsModalBrowseConfirmAndCancel) {
+    duct::editor::ui::ProjectManagerSurfaceResult result;
+
+    duct::editor::ui::detail::AppendModalActions(
+        duct::editor::ui::ProjectManagerDialogKind::OpenProjectPath,
+        duct::editor::ui::detail::ProjectManagerModalInput{
+            .browseClicked = true,
+            .confirmClicked = true,
+            .cancelClicked = true,
+        },
+        result);
+
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::BrowseOpenProject));
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::OpenPathConfirmed));
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::CloseDialog));
 }
