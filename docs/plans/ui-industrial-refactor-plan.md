@@ -1839,3 +1839,83 @@ name, and flag passthrough-vs-vector SVG sources using the new `EditorIconRoleIn
 - Full unit suite: 2285/2286 pass (1 pre-existing `duct_py_tools_tests` failure unrelated to UI
   refactor — same as baseline)
 - Build: `debug-msvc-vcpkg-ninja` exit 0 (121/122 targets, ~2.7 min incremental)
+
+## 18. Phase 2 Completion Status
+
+Executed on 2026-07-07. All acceptance gates met:
+
+1. `ProjectManagerSurfaceViewModel` (pure-data) defined in
+   `editor-app/app/ui/project_manager_surface_model.h`. **DONE** — structs `ProjectManagerRowView`,
+   `ProjectManagerBannerView`, `ProjectManagerDialogView`, `ProjectManagerSurfaceViewModel`,
+   `ProjectManagerAction`, `ProjectManagerSurfaceResult` + enums `ProjectManagerRowState`,
+   `ProjectManagerBannerKind`, `ProjectManagerDialogKind`, `ProjectManagerActionKind`. No UI runtime,
+   controller, or render path types leak into the model header.
+2. `DrawProjectManagerSurface(const UiDrawContext&, ProjectManagerSurfaceViewModel&)` declared in
+   `editor-app/app/ui/project_manager_surface.h` and implemented in
+   `editor-app/app/ui/project_manager_surface.cpp`. **DONE** — renders header, banners, search,
+   project list, action column, and all four modal dialogs (New / Import / Scan / Open Path) from the
+   view model; returns `Result<ProjectManagerSurfaceResult>` with a vector of `ProjectManagerAction`.
+   Zero persistent business state; never calls native dialogs, file I/O, or `RequestQuit`.
+3. Product adapter (`ProjectManagerRenderPath::Impl`) builds the view model via
+   `BuildSurfaceViewModel()` and maps returned actions via `HandleSurfaceAction()`. **DONE** —
+   `Impl` gained `SurfaceRowStorage` / `SurfaceBannerStorage` owning containers (so `string_views`
+   in the model outlive the surface call), `surfaceRows` / `surfaceBanners` vectors, and
+   `pendingModalKind`. Adapter translates `EditorProjectIndexEntry` → `ProjectManagerRowView`,
+   controller errors / action errors / action messages → `ProjectManagerBannerView`, and dialog text
+   buffers → `ProjectManagerDialogView` (with mutable `char*` + size pairs for ImGui `InputText`).
+4. Old visual layout code removed from `project_manager_render_path.cpp`. **DONE** — `DrawProjectList`,
+   `DrawActionColumn`, `DrawModalPathField`, `DrawModals`, `FindSelectedEntry`, `kActionColumnWidth`,
+   `kModalLabel`, `ToLowerAscii`, `MatchesSearch` deleted (~470 lines). `DrawManager` now only sets up
+   the ImGui window, calls `DrawProjectManagerSurface`, drains returned actions through
+   `HandleSurfaceAction`, and draws custom chrome.
+5. Text input buffers owned by the adapter; surface receives mutable `char*` + size. **DONE** —
+   `ProjectManagerDialogView` and `ProjectManagerSurfaceViewModel` carry `char* buffer` +
+   `std::size_t bufferSize` pairs (`searchBuffer`, `projectNameBuffer`, `parentFolderBuffer`,
+   `importProjectPathBuffer`, `scanFolderPathBuffer`, `openProjectPathBuffer`). The adapter's
+   `std::array<char, kPathBufferSize>` / `std::array<char, kNameBufferSize>` / `std::array<char, 256>`
+   buffers back these pointers. The surface reads from and writes to these buffers; the adapter copies
+   buffer contents back to `std::string` fields on confirm actions via `CopyBufferToText`.
+6. `CMakeLists.txt` updated; new files compile. **DONE** — `editor-app/app/CMakeLists.txt` lists the
+   4 new files (`project_manager_surface_model.h/.cpp`, `project_manager_surface.h/.cpp`) in
+   `DUCT_EDITOR_APP_SOURCES`.
+7. Build passes. **DONE** — `debug-msvc-vcpkg-ninja` exit 0 (21/21 targets incremental, ~20s)
+8. Tests pass. **DONE** — 355/355 editor-related tests pass
+   (`ctest -R "project_manager|editor"`); 2285/2286 full unit suite (1 pre-existing
+   `duct_py_tools_tests` failure unrelated to UI refactor — same as baseline)
+
+**Surface model design:** The model is a pure-data `struct` with `std::string_view` fields for
+read-only text (title, subtitle, row display name / path / last-opened text, banner messages) and
+`char*` + `std::size_t` pairs for mutable text inputs (search, project name, parent folder, import
+path, scan path, open path). `std::span<const ...>` is used for the row and banner lists. This keeps
+the model free of any UI runtime, controller, or render path types while still allowing ImGui
+`InputText` to write directly into adapter-owned buffers.
+
+**Adapter ↔ surface contract:** Each frame, `DrawManager` calls `BuildSurfaceViewModel()` (which
+clears and rebuilds `surfaceRowStorage` / `surfaceRows` / `surfaceBannerStorage` / `surfaceBanners`
+from controller state), passes the model to `DrawProjectManagerSurface`, then iterates the returned
+`actions` vector and dispatches each to `HandleSurfaceAction`. The action kinds cover: search edits,
+row select / open / favorite toggle, new / import / scan / open-path requests, browse dialogs,
+confirm / cancel modal, edit / reveal / refresh / remove selected, reset index, and close dialog.
+Modal lifecycle is driven by `pendingModalKind` (set on request, cleared on confirm / cancel).
+
+**Files added:**
+- `editor-app/app/ui/project_manager_surface_model.h` (123 lines)
+- `editor-app/app/ui/project_manager_surface_model.cpp` (17 lines)
+- `editor-app/app/ui/project_manager_surface.h` (26 lines)
+- `editor-app/app/ui/project_manager_surface.cpp` (588 lines)
+
+**Files modified:**
+- `editor-app/app/manager/project_manager_render_path.cpp` — removed ~470 lines of visual code,
+  added `BuildSurfaceViewModel` + `HandleSurfaceAction` + surface storage members, simplified
+  `DrawManager` to ~45 lines, cleaned up unused includes (`dgui_*`, `duct_button/feedback/panel_shell/
+  project_widgets`, `<cctype>`)
+- `editor-app/app/CMakeLists.txt` — added 4 new surface files to `DUCT_EDITOR_APP_SOURCES`
+
+**Architecture closure:** The real entry path is `EditorBootstrap → ProjectManagerRenderPath::Draw →
+Impl::DrawManager → BuildSurfaceViewModel → DrawProjectManagerSurface → HandleSurfaceAction`. The
+surface owns zero business state; all state lives in the adapter / controller. Modal dialogs are
+driven by `pendingModalKind` (adapter-owned), not by hidden ImGui popup state. Text inputs write into
+adapter-owned buffers; the adapter reads them back on confirm. No silent fallbacks, no reverse
+dependencies — the surface depends only downward on `ui_runtime` + `editor_widgets` + `dgui` +
+`imgui_theme`, not on the controller or render path.
+

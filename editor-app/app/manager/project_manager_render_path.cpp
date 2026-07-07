@@ -3,6 +3,7 @@
 #include "editor-app/app/render/editor_imgui_frame_scope.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_ui_runtime_assets.h"
+#include "editor-app/app/ui/project_manager_surface.h"
 #include "editor-app/app/workbench/chrome/editor_chrome_controller.h"
 #include "project_manager_dialogs.h"
 
@@ -23,12 +24,6 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
-#include "engine/ui/dgui/dgui_context.h"
-#include "engine/ui/dgui/dgui_widgets.h"
-#include "engine/ui/editor_widgets/duct_button.h"
-#include "engine/ui/editor_widgets/duct_feedback.h"
-#include "engine/ui/editor_widgets/duct_panel_shell.h"
-#include "engine/ui/editor_widgets/duct_project_widgets.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
@@ -37,7 +32,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -60,14 +54,6 @@ constexpr std::size_t kPathBufferSize = 1024;
 constexpr std::size_t kNameBufferSize = 128;
 constexpr render::OwnerThreadToken kProjectManagerRenderOwner{1};
 constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
-
-// Godot-style manager layout constants.
-constexpr float kActionColumnWidth = 168.0F;
-constexpr float kModalContentWidth = 420.0F;
-constexpr const char* kNewProjectModalId = "New Project##manager_new";
-constexpr const char* kImportModalId = "Import Project##manager_import";
-constexpr const char* kScanModalId = "Scan Folder##manager_scan";
-constexpr const char* kOpenPathModalId = "Open Project##manager_open";
 
 [[nodiscard]] auto DefaultManagerChromeMode() noexcept -> platform::WindowChromeMode {
 #if defined(DUCT_PLATFORM_WINDOWS)
@@ -143,39 +129,6 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
         render::FramePacingPolicy{.maxQueuedPresents = 1, .ownsInterpolationAlpha = false};
     desc.setupName = "project_manager_ui_only_migration";
     return Result<render::RenderSetupDesc>::Ok(std::move(desc));
-}
-
-[[nodiscard]] auto ToRowState(editor_project::EditorProjectIndexEntryState state) noexcept
-    -> editor_widgets::DuctProjectRowState {
-    switch (state) {
-    case editor_project::EditorProjectIndexEntryState::Missing:
-        return editor_widgets::DuctProjectRowState::Missing;
-    case editor_project::EditorProjectIndexEntryState::Corrupt:
-        return editor_widgets::DuctProjectRowState::Corrupt;
-    case editor_project::EditorProjectIndexEntryState::Valid:
-        break;
-    }
-    return editor_widgets::DuctProjectRowState::Valid;
-}
-
-[[nodiscard]] auto ToLowerAscii(std::string_view value) -> std::string {
-    std::string out{value};
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    return out;
-}
-
-[[nodiscard]] auto MatchesSearch(const editor_project::EditorProjectIndexEntry& entry,
-                                 std::string_view needleLower) -> bool {
-    if (needleLower.empty()) {
-        return true;
-    }
-    const std::string display = ToLowerAscii(entry.displayName);
-    if (display.find(needleLower) != std::string::npos) {
-        return true;
-    }
-    const std::string path = ToLowerAscii(entry.projectFilePath.string());
-    return path.find(needleLower) != std::string::npos;
 }
 
 [[nodiscard]] auto FormatScanResult(const ProjectManagerScanResult& result) -> std::string {
@@ -266,6 +219,24 @@ struct ProjectManagerRenderPath::Impl {
     std::optional<PendingDialog> pendingDialog;
     std::string actionError;
     std::string actionMessage;
+
+    // Surface view model storage. The string_views in RowView/BannerView point
+    // into these owning containers; they must outlive the surface call.
+    struct SurfaceRowStorage {
+        std::string stableId;
+        std::string displayName;
+        std::string path;
+        std::string lastOpenedText;
+    };
+    struct SurfaceBannerStorage {
+        std::string message;
+    };
+    std::vector<SurfaceRowStorage> surfaceRowStorage;
+    std::vector<editor::ui::ProjectManagerRowView> surfaceRows;
+    std::vector<SurfaceBannerStorage> surfaceBannerStorage;
+    std::vector<editor::ui::ProjectManagerBannerView> surfaceBanners;
+    editor::ui::ProjectManagerDialogKind pendingModalKind =
+        editor::ui::ProjectManagerDialogKind::None;
 
     void ResetUiRuntimeState() noexcept {
         imguiInitialized = false;
@@ -470,19 +441,6 @@ struct ProjectManagerRenderPath::Impl {
         return chromeController.SubmitCustomChromeFrame(*engine.window);
     }
 
-    [[nodiscard]] auto FindSelectedEntry() const
-        -> const editor_project::EditorProjectIndexEntry* {
-        if (selectedProjectGuid.empty()) {
-            return nullptr;
-        }
-        for (const auto& entry : controller.Index().entries) {
-            if (core::FormatGuid(entry.projectId) == selectedProjectGuid) {
-                return &entry;
-            }
-        }
-        return nullptr;
-    }
-
     // Open a recent project and launch the editor. On failure the error is recorded against the
     // recent entry (so its row can surface the failure) instead of being thrown away.
     [[nodiscard]] auto OpenRecentEntry(app::EngineContext& engine,
@@ -508,211 +466,257 @@ struct ProjectManagerRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    // Left pane: the scrollable project list that occupies the bulk of the manager. A single click
-    // selects a row; a double click on a valid project opens it. The favorite (pin) action is the
-    // only inline row action; every other operation lives in the right-hand action column.
-    [[nodiscard]] auto DrawProjectList(app::EngineContext& engine,
-                                       const ui_runtime::UiDrawContext& uiCtx,
-                                       const std::string& searchNeedle) -> Result<void> {
-        if (controller.IndexState() == ProjectManagerIndexState::IndexError) {
-            ImGui::TextWrapped(
-                "Recent projects are unavailable until the index is repaired. Use Reset Index in "
-                "the action column to rebuild it.");
-            return Result<void>::Ok();
+    [[nodiscard]] auto FindEntryByGuid(std::string_view guid) const
+        -> const editor_project::EditorProjectIndexEntry* {
+        if (guid.empty()) {
+            return nullptr;
         }
-
-        const float rowWidth = ImGui::GetContentRegionAvail().x;
-        if (controller.Index().entries.empty()) {
-            auto empty = editor_widgets::DuctEmptyState(
-                uiCtx, editor_widgets::DuctEmptyStateDesc{
-                           .iconRole = imgui_theme::EditorIconRole::History,
-                           .title = "No recent projects",
-                           .detail = "Use New Project, Import, or Open to get started.",
-                           .width = rowWidth,
-                       });
-            if (empty.IsErr()) {
-                return Result<void>::Err(empty.GetError(), std::string(empty.GetMessage()));
-            }
-            return Result<void>::Ok();
-        }
-
-        std::size_t matchCount = 0;
         for (const auto& entry : controller.Index().entries) {
-            if (!MatchesSearch(entry, searchNeedle)) {
-                continue;
+            if (core::FormatGuid(entry.projectId) == guid) {
+                return &entry;
             }
-            ++matchCount;
-            const std::string pathText = entry.projectFilePath.string();
-            const std::string rowId = core::FormatGuid(entry.projectId);
-            const bool isSelected = rowId == selectedProjectGuid;
-            const bool isValid =
-                entry.state == editor_project::EditorProjectIndexEntryState::Valid;
-
-            ImGui::PushID(rowId.c_str());
-            auto row = editor_widgets::DuctProjectRow(
-                uiCtx, editor_widgets::DuctProjectRowDesc{
-                           .displayName = entry.displayName.c_str(),
-                           .path = pathText.c_str(),
-                           .state = ToRowState(entry.state),
-                           .favorite = entry.favorite,
-                           .lastOpenedText = pathText.c_str(),
-                           .selected = isSelected,
-                           .disabled = false,
-                           .favoriteActionId = editor_widgets::DuctWidgetActionId{1},
-                           .width = std::max(0.0F, rowWidth - 56.0F),
-                       });
-            if (row.IsErr()) {
-                ImGui::PopID();
-                return Result<void>::Err(row.GetError(), std::string(row.GetMessage()));
-            }
-            const auto rowResult = row.Unwrap();
-            if (editor_widgets::IsValid(rowResult.clickedActionId)) {
-                if (auto fav = controller.ToggleFavorite(entry.projectId); fav.IsErr()) {
-                    ImGui::PopID();
-                    return Result<void>::Err(fav.GetError(), std::string(fav.GetMessage()));
-                }
-                ImGui::PopID();
-                break;
-            }
-            if (rowResult.clicked) {
-                selectedProjectGuid = rowId;
-            }
-            if (rowResult.hovered && isValid &&
-                ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                selectedProjectGuid = rowId;
-                auto opened = OpenRecentEntry(engine, entry);
-                if (opened.IsErr()) {
-                    ImGui::PopID();
-                    return opened;
-                }
-                ImGui::PopID();
-                break;
-            }
-            ImGui::PopID();
         }
-
-        if (matchCount == 0) {
-            ImGui::TextDisabled("No projects match your search.");
-        }
-        return Result<void>::Ok();
+        return nullptr;
     }
 
-    // Right pane: a fixed-width column of actions. Global actions (New/Import/Scan/Open) open
-    // modals; the remaining actions operate on the currently selected project row.
-    [[nodiscard]] auto DrawActionColumn(app::EngineContext& engine,
-                                        const ui_runtime::UiDrawContext& uiCtx) -> Result<void> {
-        const float columnWidth = ImGui::GetContentRegionAvail().x;
-        const auto stacked = [columnWidth](const char* label,
-                                           editor_widgets::DuctButtonVariant variant,
-                                           bool disabled) {
-            return editor_widgets::DuctButtonDesc{
-                .label = label,
-                .variant = variant,
-                .state = disabled ? editor_widgets::DuctButtonStateFlags::Disabled
-                                  : editor_widgets::DuctButtonStateFlags::None,
-                .width = columnWidth,
-            };
-        };
-        const auto emit = [&](const char* label, editor_widgets::DuctButtonVariant variant,
-                              bool disabled, bool& clickedOut) -> Result<void> {
-            auto button = editor_widgets::DuctTextButton(uiCtx, stacked(label, variant, disabled));
-            if (button.IsErr()) {
-                return Result<void>::Err(button.GetError(), std::string(button.GetMessage()));
+    [[nodiscard]] auto ToModelState(editor_project::EditorProjectIndexEntryState state) noexcept
+        -> editor::ui::ProjectManagerRowState {
+        switch (state) {
+        case editor_project::EditorProjectIndexEntryState::Missing:
+            return editor::ui::ProjectManagerRowState::Missing;
+        case editor_project::EditorProjectIndexEntryState::Corrupt:
+            return editor::ui::ProjectManagerRowState::Corrupt;
+        case editor_project::EditorProjectIndexEntryState::Valid:
+            break;
+        }
+        return editor::ui::ProjectManagerRowState::Valid;
+    }
+
+    [[nodiscard]] auto BuildSurfaceViewModel() -> editor::ui::ProjectManagerSurfaceViewModel {
+        surfaceRowStorage.clear();
+        surfaceRows.clear();
+        surfaceBannerStorage.clear();
+        surfaceBanners.clear();
+
+        const bool indexError =
+            controller.IndexState() == ProjectManagerIndexState::IndexError;
+        if (!indexError) {
+            for (const auto& entry : controller.Index().entries) {
+                SurfaceRowStorage storage;
+                storage.stableId = core::FormatGuid(entry.projectId);
+                storage.displayName = entry.displayName;
+                storage.path = entry.projectFilePath.string();
+                storage.lastOpenedText = storage.path;
+                surfaceRowStorage.push_back(std::move(storage));
+                const auto& s = surfaceRowStorage.back();
+                surfaceRows.push_back(editor::ui::ProjectManagerRowView{
+                    .stableId = s.stableId,
+                    .displayName = s.displayName,
+                    .path = s.path,
+                    .lastOpenedText = s.lastOpenedText,
+                    .state = ToModelState(entry.state),
+                    .favorite = entry.favorite,
+                    .selected = s.stableId == selectedProjectGuid,
+                });
             }
-            clickedOut = !disabled && button.Unwrap().clicked;
+        }
+
+        if (indexError) {
+            surfaceBannerStorage.push_back(SurfaceBannerStorage{
+                .message = "Recent projects are unavailable until the index is repaired. "
+                           "Use Reset Index in the action column to rebuild it.",
+            });
+            surfaceBanners.push_back(editor::ui::ProjectManagerBannerView{
+                .kind = editor::ui::ProjectManagerBannerKind::Error,
+                .message = surfaceBannerStorage.back().message,
+            });
+        }
+        if (!controller.LastError().empty()) {
+            surfaceBannerStorage.push_back(SurfaceBannerStorage{.message = controller.LastError()});
+            surfaceBanners.push_back(editor::ui::ProjectManagerBannerView{
+                .kind = editor::ui::ProjectManagerBannerKind::Error,
+                .message = surfaceBannerStorage.back().message,
+            });
+        }
+        if (!actionError.empty()) {
+            surfaceBannerStorage.push_back(SurfaceBannerStorage{.message = actionError});
+            surfaceBanners.push_back(editor::ui::ProjectManagerBannerView{
+                .kind = editor::ui::ProjectManagerBannerKind::Error,
+                .message = surfaceBannerStorage.back().message,
+            });
+        }
+        if (!actionMessage.empty()) {
+            surfaceBannerStorage.push_back(SurfaceBannerStorage{.message = actionMessage});
+            surfaceBanners.push_back(editor::ui::ProjectManagerBannerView{
+                .kind = editor::ui::ProjectManagerBannerKind::Info,
+                .message = surfaceBannerStorage.back().message,
+            });
+        }
+
+        editor::ui::ProjectManagerDialogView dialog{
+            .kind = pendingModalKind,
+            .projectName = createProjectNameText,
+            .projectNameBuffer = createProjectName.data(),
+            .projectNameBufferSize = createProjectName.size(),
+            .parentFolder = createParentPathText,
+            .parentFolderBuffer = createParentPath.data(),
+            .parentFolderBufferSize = createParentPath.size(),
+            .importProjectPath = importProjectPathText,
+            .importProjectPathBuffer = importProjectPath.data(),
+            .importProjectPathBufferSize = importProjectPath.size(),
+            .scanFolderPath = scanFolderPathText,
+            .scanFolderPathBuffer = scanFolderPath.data(),
+            .scanFolderPathBufferSize = scanFolderPath.size(),
+            .openProjectPath = openProjectPathText,
+            .openProjectPathBuffer = openProjectPath.data(),
+            .openProjectPathBufferSize = openProjectPath.size(),
+        };
+
+        return editor::ui::ProjectManagerSurfaceViewModel{
+            .title = "Project Manager",
+            .subtitle = "Open a recent project or enter a project path.",
+            .searchText = searchText,
+            .searchBuffer = searchBuffer.data(),
+            .searchBufferSize = searchBuffer.size(),
+            .rows = surfaceRows,
+            .banners = surfaceBanners,
+            .dialog = dialog,
+            .indexRepairAvailable = indexError,
+        };
+    }
+
+    [[nodiscard]] auto HandleSurfaceAction(app::EngineContext& engine,
+                                           const editor::ui::ProjectManagerAction& action)
+        -> Result<void> {
+        using AK = editor::ui::ProjectManagerActionKind;
+        switch (action.kind) {
+        case AK::None:
             return Result<void>::Ok();
-        };
-
-        // Copy the selected entry so subsequent index mutations (remove/refresh) can never leave us
-        // dereferencing a dangling pointer within this frame.
-        const auto* selectedPtr = FindSelectedEntry();
-        const bool hasSelection = selectedPtr != nullptr;
-        editor_project::EditorProjectIndexEntry selected{};
-        if (hasSelection) {
-            selected = *selectedPtr;
-        }
-        const bool canOpenSelection =
-            hasSelection &&
-            selected.state == editor_project::EditorProjectIndexEntryState::Valid;
-
-        bool newClicked = false;
-        bool importClicked = false;
-        bool scanClicked = false;
-        bool openPathClicked = false;
-        if (auto r = emit("New Project", editor_widgets::DuctButtonVariant::Primary, false,
-                          newClicked);
-            r.IsErr()) {
-            return r;
-        }
-        if (auto r = emit("Import", editor_widgets::DuctButtonVariant::Secondary, false,
-                          importClicked);
-            r.IsErr()) {
-            return r;
-        }
-        if (auto r = emit("Scan", editor_widgets::DuctButtonVariant::Secondary, false, scanClicked);
-            r.IsErr()) {
-            return r;
-        }
-        if (auto r = emit("Open Path", editor_widgets::DuctButtonVariant::Secondary, false,
-                          openPathClicked);
-            r.IsErr()) {
-            return r;
-        }
-        if (newClicked) {
-            ImGui::OpenPopup(kNewProjectModalId);
-        }
-        if (importClicked) {
-            ImGui::OpenPopup(kImportModalId);
-        }
-        if (scanClicked) {
-            ImGui::OpenPopup(kScanModalId);
-        }
-        if (openPathClicked) {
-            ImGui::OpenPopup(kOpenPathModalId);
-        }
-
-        ImGui::Separator();
-
-        bool editClicked = false;
-        bool revealClicked = false;
-        bool refreshClicked = false;
-        bool favoriteClicked = false;
-        bool removeClicked = false;
-        if (auto r = emit("Edit", editor_widgets::DuctButtonVariant::Primary, !canOpenSelection,
-                          editClicked);
-            r.IsErr()) {
-            return r;
-        }
-        if (auto r = emit("Reveal", editor_widgets::DuctButtonVariant::Secondary, !hasSelection,
-                          revealClicked);
-            r.IsErr()) {
-            return r;
-        }
-        if (auto r = emit("Refresh", editor_widgets::DuctButtonVariant::Secondary, !hasSelection,
-                          refreshClicked);
-            r.IsErr()) {
-            return r;
-        }
-        if (auto r = emit(selected.favorite ? "Unpin" : "Pin",
-                          editor_widgets::DuctButtonVariant::Secondary, !hasSelection,
-                          favoriteClicked);
-            r.IsErr()) {
-            return r;
-        }
-        if (auto r = emit("Remove", editor_widgets::DuctButtonVariant::Danger, !hasSelection,
-                          removeClicked);
-            r.IsErr()) {
-            return r;
-        }
-
-        if (editClicked) {
-            auto opened = OpenRecentEntry(engine, selected);
-            if (opened.IsErr()) {
-                return opened;
+        case AK::SearchChanged:
+            searchText = action.text;
+            CopyTextToBuffer(searchText, searchBuffer);
+            return Result<void>::Ok();
+        case AK::SelectRecent:
+            selectedProjectGuid = action.stableId;
+            return Result<void>::Ok();
+        case AK::OpenRecent: {
+            const auto* entry = FindEntryByGuid(action.stableId);
+            if (entry != nullptr) {
+                return OpenRecentEntry(engine, *entry);
             }
+            return Result<void>::Ok();
         }
-        if (revealClicked) {
-            auto root = controller.ProjectRootForReveal(selected.projectId);
+        case AK::ToggleFavorite: {
+            const auto* entry = FindEntryByGuid(action.stableId);
+            if (entry != nullptr) {
+                if (auto fav = controller.ToggleFavorite(entry->projectId); fav.IsErr()) {
+                    return Result<void>::Err(fav.GetError(), std::string(fav.GetMessage()));
+                }
+            }
+            return Result<void>::Ok();
+        }
+        case AK::NewProjectRequested:
+            pendingModalKind = editor::ui::ProjectManagerDialogKind::NewProject;
+            return Result<void>::Ok();
+        case AK::ImportProjectRequested:
+            pendingModalKind = editor::ui::ProjectManagerDialogKind::ImportProject;
+            return Result<void>::Ok();
+        case AK::ScanFolderRequested:
+            pendingModalKind = editor::ui::ProjectManagerDialogKind::ScanFolder;
+            return Result<void>::Ok();
+        case AK::OpenPathRequested:
+            pendingModalKind = editor::ui::ProjectManagerDialogKind::OpenProjectPath;
+            return Result<void>::Ok();
+        case AK::BrowseCreateParent:
+            return BrowseCreateParent(engine);
+        case AK::BrowseImportProject:
+            return BrowseImportProject(engine);
+        case AK::BrowseScanFolder:
+            return BrowseScanFolder(engine);
+        case AK::BrowseOpenProject:
+            return BrowseOpenProject(engine);
+        case AK::CreateProjectConfirmed: {
+            CopyBufferToText(createProjectName, createProjectNameText);
+            CopyBufferToText(createParentPath, createParentPathText);
+            actionError.clear();
+            actionMessage.clear();
+            auto created = controller.CreateProject(
+                createProjectNameText, std::filesystem::path{createParentPathText});
+            if (created.IsOk()) {
+                auto createdAction = std::move(created).Unwrap();
+                LogProjectManagerIndexWarning("Project create", createdAction.indexWarning);
+                result->selectedProject = std::move(createdAction.project);
+                engine.applicationControl->RequestQuit();
+            } else {
+                actionError = std::string(created.GetMessage());
+            }
+            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
+            return Result<void>::Ok();
+        }
+        case AK::ImportProjectConfirmed: {
+            CopyBufferToText(importProjectPath, importProjectPathText);
+            actionError.clear();
+            actionMessage.clear();
+            auto imported =
+                controller.ImportProjectPath(std::filesystem::path{importProjectPathText});
+            if (imported.IsOk()) {
+                auto importAction = std::move(imported).Unwrap();
+                LogProjectManagerIndexWarning("Project import", importAction.indexWarning);
+                actionMessage = "Project imported: " + importAction.project.name;
+                if (!importAction.indexWarning.empty()) {
+                    actionMessage += ". ";
+                    actionMessage += importAction.indexWarning;
+                }
+            } else {
+                actionError = std::string(imported.GetMessage());
+            }
+            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
+            return Result<void>::Ok();
+        }
+        case AK::ScanFolderConfirmed: {
+            CopyBufferToText(scanFolderPath, scanFolderPathText);
+            actionError.clear();
+            actionMessage.clear();
+            auto scanned =
+                controller.ScanProjectFolder(std::filesystem::path{scanFolderPathText});
+            if (scanned.IsOk()) {
+                actionMessage = FormatScanResult(std::move(scanned).Unwrap());
+            } else {
+                actionError = std::string(scanned.GetMessage());
+            }
+            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
+            return Result<void>::Ok();
+        }
+        case AK::OpenPathConfirmed: {
+            CopyBufferToText(openProjectPath, openProjectPathText);
+            actionError.clear();
+            actionMessage.clear();
+            auto opened =
+                controller.OpenProjectPath(std::filesystem::path{openProjectPathText});
+            if (opened.IsOk()) {
+                auto openAction = std::move(opened).Unwrap();
+                LogProjectManagerIndexWarning("Project path open", openAction.indexWarning);
+                result->selectedProject = std::move(openAction.project);
+                engine.applicationControl->RequestQuit();
+            } else {
+                actionError = std::string(opened.GetMessage());
+            }
+            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
+            return Result<void>::Ok();
+        }
+        case AK::EditSelected: {
+            const auto* entry = FindEntryByGuid(action.stableId);
+            if (entry != nullptr) {
+                return OpenRecentEntry(engine, *entry);
+            }
+            return Result<void>::Ok();
+        }
+        case AK::RevealSelected: {
+            const auto* entry = FindEntryByGuid(action.stableId);
+            if (entry == nullptr) {
+                return Result<void>::Ok();
+            }
+            auto root = controller.ProjectRootForReveal(entry->projectId);
             if (root.IsErr()) {
                 actionError = std::string(root.GetMessage());
             } else if (auto revealed = platform::RevealPathInFileManager(root.Unwrap());
@@ -722,262 +726,46 @@ struct ProjectManagerRenderPath::Impl {
                 actionError.clear();
                 actionMessage = "Project location opened.";
             }
+            return Result<void>::Ok();
         }
-        if (refreshClicked) {
-            if (auto refreshed = controller.RefreshProjectStatus(selected.projectId);
+        case AK::RefreshSelected: {
+            const auto* entry = FindEntryByGuid(action.stableId);
+            if (entry == nullptr) {
+                return Result<void>::Ok();
+            }
+            if (auto refreshed = controller.RefreshProjectStatus(entry->projectId);
                 refreshed.IsErr()) {
                 actionError = std::string(refreshed.GetMessage());
             } else {
                 actionError.clear();
                 actionMessage = "Project status refreshed.";
             }
+            return Result<void>::Ok();
         }
-        if (favoriteClicked) {
-            if (auto fav = controller.ToggleFavorite(selected.projectId); fav.IsErr()) {
-                return Result<void>::Err(fav.GetError(), std::string(fav.GetMessage()));
+        case AK::RemoveSelected: {
+            const auto* entry = FindEntryByGuid(action.stableId);
+            if (entry == nullptr) {
+                return Result<void>::Ok();
             }
-        }
-        if (removeClicked) {
-            if (auto removed = controller.RemoveRecent(selected.projectId); removed.IsErr()) {
+            if (auto removed = controller.RemoveRecent(entry->projectId); removed.IsErr()) {
                 return Result<void>::Err(removed.GetError(), std::string(removed.GetMessage()));
             }
             selectedProjectGuid.clear();
             actionError.clear();
             actionMessage = "Project removed from the manager.";
+            return Result<void>::Ok();
         }
-
-        if (controller.IndexState() == ProjectManagerIndexState::IndexError) {
-            ImGui::Separator();
-            bool resetClicked = false;
-            if (auto r = emit("Reset Index", editor_widgets::DuctButtonVariant::Danger, false,
-                              resetClicked);
-                r.IsErr()) {
-                return r;
-            }
-            if (resetClicked) {
-                if (auto reset = controller.ResetRecentIndex(); reset.IsErr()) {
-                    actionError = std::string(reset.GetMessage());
-                } else {
-                    actionError.clear();
-                    actionMessage = "Recent project index reset.";
-                }
-            }
-        }
-        return Result<void>::Ok();
-    }
-
-    struct ModalPathFieldDesc {
-        const char* label = nullptr;
-        const char* inputId = nullptr;
-        const char* browseId = nullptr;
-    };
-
-    // A single labelled path input row with a trailing Browse button, shared by every modal.
-    template <std::size_t Size>
-    [[nodiscard]] auto DrawModalPathField(const ModalPathFieldDesc& field,
-                                          std::array<char, Size>& buffer, std::string& text,
-                                          app::EngineContext& engine,
-                                          Result<void> (Impl::*browse)(app::EngineContext&))
-        -> Result<void> {
-        ImGui::TextUnformatted(field.label);
-        ImGui::SetNextItemWidth(std::max(0.0F, kModalContentWidth - 96.0F));
-        if (ImGui::InputText(field.inputId, buffer.data(), buffer.size())) {
-            CopyBufferToText(buffer, text);
-        }
-        ImGui::SameLine();
-        ImGui::PushID(field.browseId);
-        const bool browseClicked = ImGui::Button("Browse");
-        ImGui::PopID();
-        if (browseClicked) {
-            return (this->*browse)(engine);
-        }
-        return Result<void>::Ok();
-    }
-
-    // Modal dialogs for the global actions. Kept out of the main body so the manager window stays
-    // a clean list-plus-actions surface; only one modal is ever open at a time.
-    [[nodiscard]] auto DrawModals(app::EngineContext& engine,
-                                  const ui_runtime::UiDrawContext& uiCtx) -> Result<void> {
-        ImGui::SetNextWindowSize(ImVec2{kModalContentWidth + 32.0F, 0.0F}, ImGuiCond_Appearing);
-        if (ImGui::BeginPopupModal(kNewProjectModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted("Project name");
-            ImGui::SetNextItemWidth(kModalContentWidth);
-            if (ImGui::InputText("##modal_project_name", createProjectName.data(),
-                                 createProjectName.size())) {
-                CopyBufferToText(createProjectName, createProjectNameText);
-            }
-            if (auto field = DrawModalPathField(
-                    ModalPathFieldDesc{.label = "Parent folder",
-                                       .inputId = "##modal_parent_folder",
-                                       .browseId = "modal_browse_parent"},
-                    createParentPath, createParentPathText, engine, &Impl::BrowseCreateParent);
-                field.IsErr()) {
-                ImGui::EndPopup();
-                return field;
-            }
-            ImGui::Separator();
-            auto createButton = editor_widgets::DuctTextButton(
-                uiCtx, editor_widgets::DuctButtonDesc{
-                           .label = "Create",
-                           .variant = editor_widgets::DuctButtonVariant::Primary,
-                       });
-            if (createButton.IsErr()) {
-                ImGui::EndPopup();
-                return Result<void>::Err(createButton.GetError(),
-                                         std::string(createButton.GetMessage()));
-            }
-            if (createButton.Unwrap().clicked) {
+        case AK::ResetIndex:
+            if (auto reset = controller.ResetRecentIndex(); reset.IsErr()) {
+                actionError = std::string(reset.GetMessage());
+            } else {
                 actionError.clear();
-                actionMessage.clear();
-                auto created = controller.CreateProject(
-                    createProjectNameText, std::filesystem::path{createParentPathText});
-                if (created.IsOk()) {
-                    auto action = std::move(created).Unwrap();
-                    LogProjectManagerIndexWarning("Project create", action.indexWarning);
-                    result->selectedProject = std::move(action.project);
-                    engine.applicationControl->RequestQuit();
-                } else {
-                    actionError = std::string(created.GetMessage());
-                }
-                ImGui::CloseCurrentPopup();
+                actionMessage = "Recent project index reset.";
             }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::EndPopup();
-        }
-
-        ImGui::SetNextWindowSize(ImVec2{kModalContentWidth + 32.0F, 0.0F}, ImGuiCond_Appearing);
-        if (ImGui::BeginPopupModal(kImportModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            if (auto field = DrawModalPathField(
-                    ModalPathFieldDesc{.label = "Project path (.ductproj)",
-                                       .inputId = "##modal_import_path",
-                                       .browseId = "modal_browse_import"},
-                    importProjectPath, importProjectPathText, engine, &Impl::BrowseImportProject);
-                field.IsErr()) {
-                ImGui::EndPopup();
-                return field;
-            }
-            ImGui::Separator();
-            auto importButton = editor_widgets::DuctTextButton(
-                uiCtx, editor_widgets::DuctButtonDesc{
-                           .label = "Import",
-                           .variant = editor_widgets::DuctButtonVariant::Primary,
-                       });
-            if (importButton.IsErr()) {
-                ImGui::EndPopup();
-                return Result<void>::Err(importButton.GetError(),
-                                         std::string(importButton.GetMessage()));
-            }
-            if (importButton.Unwrap().clicked) {
-                actionError.clear();
-                actionMessage.clear();
-                auto imported =
-                    controller.ImportProjectPath(std::filesystem::path{importProjectPathText});
-                if (imported.IsOk()) {
-                    auto action = std::move(imported).Unwrap();
-                    LogProjectManagerIndexWarning("Project import", action.indexWarning);
-                    actionMessage = "Project imported: " + action.project.name;
-                    if (!action.indexWarning.empty()) {
-                        actionMessage += ". ";
-                        actionMessage += action.indexWarning;
-                    }
-                } else {
-                    actionError = std::string(imported.GetMessage());
-                }
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::EndPopup();
-        }
-
-        ImGui::SetNextWindowSize(ImVec2{kModalContentWidth + 32.0F, 0.0F}, ImGuiCond_Appearing);
-        if (ImGui::BeginPopupModal(kScanModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            if (auto field = DrawModalPathField(
-                    ModalPathFieldDesc{.label = "Scan folder",
-                                       .inputId = "##modal_scan_folder",
-                                       .browseId = "modal_browse_scan"},
-                    scanFolderPath, scanFolderPathText, engine, &Impl::BrowseScanFolder);
-                field.IsErr()) {
-                ImGui::EndPopup();
-                return field;
-            }
-            ImGui::Separator();
-            auto scanButton = editor_widgets::DuctTextButton(
-                uiCtx, editor_widgets::DuctButtonDesc{
-                           .label = "Scan",
-                           .variant = editor_widgets::DuctButtonVariant::Primary,
-                       });
-            if (scanButton.IsErr()) {
-                ImGui::EndPopup();
-                return Result<void>::Err(scanButton.GetError(),
-                                         std::string(scanButton.GetMessage()));
-            }
-            if (scanButton.Unwrap().clicked) {
-                actionError.clear();
-                actionMessage.clear();
-                auto scanned =
-                    controller.ScanProjectFolder(std::filesystem::path{scanFolderPathText});
-                if (scanned.IsOk()) {
-                    actionMessage = FormatScanResult(std::move(scanned).Unwrap());
-                } else {
-                    actionError = std::string(scanned.GetMessage());
-                }
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::EndPopup();
-        }
-
-        ImGui::SetNextWindowSize(ImVec2{kModalContentWidth + 32.0F, 0.0F}, ImGuiCond_Appearing);
-        if (ImGui::BeginPopupModal(kOpenPathModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            if (auto field = DrawModalPathField(
-                    ModalPathFieldDesc{.label = "Project path (.ductproj)",
-                                       .inputId = "##modal_open_path",
-                                       .browseId = "modal_browse_open"},
-                    openProjectPath, openProjectPathText, engine, &Impl::BrowseOpenProject);
-                field.IsErr()) {
-                ImGui::EndPopup();
-                return field;
-            }
-            ImGui::Separator();
-            auto openButton = editor_widgets::DuctTextButton(
-                uiCtx, editor_widgets::DuctButtonDesc{
-                           .label = "Open",
-                           .variant = editor_widgets::DuctButtonVariant::Primary,
-                       });
-            if (openButton.IsErr()) {
-                ImGui::EndPopup();
-                return Result<void>::Err(openButton.GetError(),
-                                         std::string(openButton.GetMessage()));
-            }
-            if (openButton.Unwrap().clicked) {
-                actionError.clear();
-                actionMessage.clear();
-                auto opened =
-                    controller.OpenProjectPath(std::filesystem::path{openProjectPathText});
-                if (opened.IsOk()) {
-                    auto action = std::move(opened).Unwrap();
-                    LogProjectManagerIndexWarning("Project path open", action.indexWarning);
-                    result->selectedProject = std::move(action.project);
-                    engine.applicationControl->RequestQuit();
-                } else {
-                    actionError = std::string(opened.GetMessage());
-                }
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::EndPopup();
+            return Result<void>::Ok();
+        case AK::CloseDialog:
+            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
+            return Result<void>::Ok();
         }
         return Result<void>::Ok();
     }
@@ -1010,112 +798,20 @@ struct ProjectManagerRenderPath::Impl {
                          ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
-        const float contentWidth = ImGui::GetContentRegionAvail().x;
-        const auto header = editor_widgets::DuctPanelHeader(
-            ui.Unwrap(), editor_widgets::DuctPanelHeaderDesc{
-                             .title = "Project Manager",
-                             .subtitle = "Open a recent project or enter a project path.",
-                             .hasLeadingIcon = true,
-                             .leadingIconRole = imgui_theme::EditorIconRole::DuctLogo,
-                             .width = contentWidth,
-                         });
-        if (header.IsErr()) {
+        auto model = BuildSurfaceViewModel();
+        auto surfaceResult = editor::ui::DrawProjectManagerSurface(ui.Unwrap(), model);
+        if (surfaceResult.IsErr()) {
             ImGui::End();
-            return Result<void>::Err(header.GetError(), std::string(header.GetMessage()));
+            return Result<void>::Err(surfaceResult.GetError(),
+                                     std::string(surfaceResult.GetMessage()));
         }
-
-        if (!controller.LastError().empty()) {
-            auto banner = editor_widgets::DuctFeedbackBanner(
-                ui.Unwrap(), editor_widgets::DuctFeedbackBannerDesc{
-                                 .kind = editor_widgets::DuctFeedbackKind::Error,
-                                 .message = controller.LastError().c_str(),
-                                 .width = contentWidth,
-                             });
-            if (banner.IsErr()) {
+        auto surfaceData = std::move(surfaceResult).Unwrap();
+        for (const auto& action : surfaceData.actions) {
+            auto handled = HandleSurfaceAction(engine, action);
+            if (handled.IsErr()) {
                 ImGui::End();
-                return Result<void>::Err(banner.GetError(), std::string(banner.GetMessage()));
+                return handled;
             }
-        }
-        if (!actionError.empty()) {
-            auto banner = editor_widgets::DuctFeedbackBanner(
-                ui.Unwrap(), editor_widgets::DuctFeedbackBannerDesc{
-                                 .kind = editor_widgets::DuctFeedbackKind::Error,
-                                 .message = actionError.c_str(),
-                                 .width = contentWidth,
-                             });
-            if (banner.IsErr()) {
-                ImGui::End();
-                return Result<void>::Err(banner.GetError(), std::string(banner.GetMessage()));
-            }
-        }
-        if (!actionMessage.empty()) {
-            auto banner = editor_widgets::DuctFeedbackBanner(
-                ui.Unwrap(), editor_widgets::DuctFeedbackBannerDesc{
-                                 .kind = editor_widgets::DuctFeedbackKind::Info,
-                                 .message = actionMessage.c_str(),
-                                 .width = contentWidth,
-                             });
-            if (banner.IsErr()) {
-                ImGui::End();
-                return Result<void>::Err(banner.GetError(), std::string(banner.GetMessage()));
-            }
-        }
-
-        auto dguiContext = dgui::BeginDguiFrame(ui.Unwrap());
-        if (dguiContext.IsErr()) {
-            ImGui::End();
-            return Result<void>::Err(dguiContext.GetError(), std::string(dguiContext.GetMessage()));
-        }
-        auto search =
-            dgui::SearchBox(dguiContext.Unwrap(), dgui::DguiSearchBoxDesc{
-                                                      .label = "Search projects",
-                                                      .buffer = searchBuffer.data(),
-                                                      .bufferSize = searchBuffer.size(),
-                                                      .placeholder = "Search projects",
-                                                      .width = contentWidth,
-                                                  });
-        if (search.IsErr()) {
-            ImGui::End();
-            return Result<void>::Err(search.GetError(), std::string(search.GetMessage()));
-        }
-        CopyBufferToText(searchBuffer, searchText);
-        const std::string searchNeedle = ToLowerAscii(searchText);
-
-        ImGui::Separator();
-
-        // Godot-style body: a project list that fills the remaining space on the left, and a
-        // fixed-width action column on the right. The list is the primary surface; every action
-        // lives in the column or a modal instead of being interleaved into each row.
-        const float bodyHeight = ImGui::GetContentRegionAvail().y;
-        Result<void> listResult = Result<void>::Ok();
-        if (ImGui::BeginChild(
-                "manager_project_list",
-                ImVec2{std::max(0.0F, contentWidth - kActionColumnWidth - 8.0F), bodyHeight},
-                ImGuiChildFlags_Borders)) {
-            listResult = DrawProjectList(engine, ui.Unwrap(), searchNeedle);
-        }
-        ImGui::EndChild();
-        if (listResult.IsErr()) {
-            ImGui::End();
-            return listResult;
-        }
-
-        ImGui::SameLine();
-
-        Result<void> columnResult = Result<void>::Ok();
-        if (ImGui::BeginChild("manager_action_column", ImVec2{kActionColumnWidth, bodyHeight})) {
-            columnResult = DrawActionColumn(engine, ui.Unwrap());
-        }
-        ImGui::EndChild();
-        if (columnResult.IsErr()) {
-            ImGui::End();
-            return columnResult;
-        }
-
-        auto modalResult = DrawModals(engine, ui.Unwrap());
-        if (modalResult.IsErr()) {
-            ImGui::End();
-            return modalResult;
         }
 
         ImGui::End();
