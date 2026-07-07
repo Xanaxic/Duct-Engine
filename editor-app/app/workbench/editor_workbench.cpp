@@ -1,7 +1,6 @@
 #include "editor_workbench.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
-#include "editor-app/app/workbench/chrome/editor_chrome_controller.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/command/editor_shortcuts.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
@@ -11,6 +10,7 @@
 #include "editor-app/app/workbench/settings/editor_settings_controller.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
+#include "engine/ui/editor_framework/editor_chrome_controller.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"

@@ -1,7 +1,7 @@
 #include "editor_settings_controller.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
-#include "editor-app/app/workbench/chrome/editor_chrome_controller.h"
+#include "engine/ui/editor_framework/editor_chrome_controller.h"
 
 #include "engine/platform/window.h"
 
@@ -39,9 +39,10 @@ auto EditorSettingsController::Load() -> Result<EditorSettingsLoadReport> {
     });
 }
 
-auto EditorSettingsController::Persist(
-    platform::Window* window, const EditorViewportCameraTuning& cameraTuning,
-    const EditorChromeController& chromeController) -> Result<void> {
+auto EditorSettingsController::Persist(platform::Window* window,
+                                       const EditorViewportCameraTuning& cameraTuning,
+                                       const EditorChromeController& chromeController)
+    -> Result<void> {
     if (!settingsPathValid_) {
         return Result<void>::Ok();
     }

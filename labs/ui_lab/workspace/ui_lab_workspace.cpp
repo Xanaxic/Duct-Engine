@@ -1,5 +1,7 @@
 #include "labs/ui_lab/workspace/ui_lab_workspace.h"
 
+#include "labs/ui_lab/surfaces/editor_shell_lab_host.h"
+
 #include <imgui.h>
 
 #include <string>
@@ -22,12 +24,11 @@ void ApplyPagePlacement(const UiLabAppState& state, const PageWindowPlacement& p
     ImGui::SetNextWindowSize(placement.size, ImGuiCond_FirstUseEver);
 }
 
-[[nodiscard]] auto DrawPageWindow(UiLabAppState& state, bool& open, const char* title,
-                                  const PageWindowPlacement& placement,
-                                  const ui_runtime::UiDrawContext& ui, const dgui::DguiContext* dgui,
-                                  const UiLabWorkspaceSurfaces& surfaces,
-                                  UiLabWorkspaceSurfaceFn surface, UiLabWorkspaceSurfaceFn fallback)
-    -> Result<void> {
+[[nodiscard]] auto
+DrawPageWindow(UiLabAppState& state, bool& open, const char* title,
+               const PageWindowPlacement& placement, const ui_runtime::UiDrawContext& ui,
+               const dgui::DguiContext* dgui, const UiLabWorkspaceSurfaces& surfaces,
+               UiLabWorkspaceSurfaceFn surface, UiLabWorkspaceSurfaceFn fallback) -> Result<void> {
     if (!open) {
         return Result<void>::Ok();
     }
@@ -60,33 +61,41 @@ void ApplyPagePlacement(const UiLabAppState& state, const PageWindowPlacement& p
 } // namespace
 
 auto DrawUiLabProjectManagerPage(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
-                                  const dgui::DguiContext* dgui,
-                                  const UiLabWorkspaceSurfaces& surfaces) -> Result<void> {
-    return DrawPageWindow(state, state.windows.projectManagerPage, "Project Manager Page",
-                          PageWindowPlacement{.pos = ImVec2{340.0F, 16.0F},
-                                              .size = ImVec2{760.0F, 560.0F}},
-                          ui, dgui, surfaces, surfaces.managerSurface,
-                          DrawDefaultManagerWorkspaceSurface);
+                                 const dgui::DguiContext* dgui,
+                                 const UiLabWorkspaceSurfaces& surfaces) -> Result<void> {
+    return DrawPageWindow(
+        state, state.windows.projectManagerPage, "Project Manager Page",
+        PageWindowPlacement{.pos = ImVec2{340.0F, 16.0F}, .size = ImVec2{760.0F, 560.0F}}, ui, dgui,
+        surfaces, surfaces.managerSurface, DrawDefaultManagerWorkspaceSurface);
 }
 
 auto DrawUiLabEditorWorkspacePage(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
                                   const dgui::DguiContext* dgui,
                                   const UiLabWorkspaceSurfaces& surfaces) -> Result<void> {
-    return DrawPageWindow(state, state.windows.editorWorkspacePage, "Editor Workspace Page",
-                          PageWindowPlacement{.pos = ImVec2{340.0F, 592.0F},
-                                              .size = ImVec2{760.0F, 420.0F}},
-                          ui, dgui, surfaces, surfaces.editorWorkspaceSurface,
-                          DrawDefaultEditorWorkspaceSurface);
+    (void)dgui;
+    (void)surfaces;
+    if (!state.windows.editorWorkspacePage) {
+        return Result<void>::Ok();
+    }
+    // The Editor Workspace Page drives the real EditorShell, which creates its
+    // own full-viewport "Workspace###duct.editor.workspace" window. It cannot
+    // be nested inside a Lab page window, so this page bypasses DrawPageWindow
+    // and delegates directly to the EditorShellLabHost.
+    if (state.editorShellHost == nullptr) {
+        state.workspace.diagnostic =
+            "EditorShellLabHost is not initialized (theme store unavailable).";
+        return Result<void>::Ok();
+    }
+    return state.editorShellHost->Draw(state.workspace, ui);
 }
 
 auto DrawUiLabWindowChromePage(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
                                const dgui::DguiContext* dgui,
                                const UiLabWorkspaceSurfaces& surfaces) -> Result<void> {
-    return DrawPageWindow(state, state.windows.windowChromePage, "Window Chrome Page",
-                          PageWindowPlacement{.pos = ImVec2{1116.0F, 16.0F},
-                                              .size = ImVec2{440.0F, 520.0F}},
-                          ui, dgui, surfaces, surfaces.chromeSurface,
-                          DrawDefaultChromeWorkspaceSurface);
+    return DrawPageWindow(
+        state, state.windows.windowChromePage, "Window Chrome Page",
+        PageWindowPlacement{.pos = ImVec2{1116.0F, 16.0F}, .size = ImVec2{440.0F, 520.0F}}, ui,
+        dgui, surfaces, surfaces.chromeSurface, DrawDefaultChromeWorkspaceSurface);
 }
 
 } // namespace duct::ui_lab

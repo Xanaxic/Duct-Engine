@@ -24,6 +24,8 @@ add_library(duct_editor_framework STATIC
     editor_services.h
     editor_shell.h
     editor_shell.cpp
+    editor_chrome_controller.h
+    editor_chrome_controller.cpp
     editor_panel_registry.h
     editor_panel_registry.cpp
     editor_command_registry.h
@@ -101,6 +103,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_services.h
     editor_shell.h
     editor_shell.cpp
+    editor_chrome_controller.h
+    editor_chrome_controller.cpp
     editor_panel_registry.h
     editor_panel_registry.cpp
     editor_command_registry.h

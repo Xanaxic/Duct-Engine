@@ -1,5 +1,7 @@
 #include "labs/ui_lab/ui_lab_app_state.h"
 
+#include "labs/ui_lab/surfaces/editor_shell_lab_host.h"
+
 #include <array>
 #include <cstddef>
 #include <utility>
@@ -24,6 +26,8 @@ constexpr std::array<const char*, static_cast<std::size_t>(UiLabCertificationMat
 UiLabAppState::UiLabAppState() {
     ResetUiLabCertificationRecords(*this);
 }
+
+UiLabAppState::~UiLabAppState() = default;
 
 auto CertificationIndex(UiLabCertificationMatrix matrix) noexcept -> std::size_t {
     return static_cast<std::size_t>(matrix);

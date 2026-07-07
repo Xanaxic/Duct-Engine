@@ -4,6 +4,10 @@ add_executable(ui_lab
     ui_lab_app_state.cpp
     ui_lab_render_path.h
     ui_lab_render_path.cpp
+    runtime/ui_lab_runtime_host.h
+    runtime/ui_lab_runtime_host.cpp
+    runtime/ui_lab_router.h
+    runtime/ui_lab_router.cpp
     workspace/ui_lab_action_recorder.h
     workspace/ui_lab_action_recorder.cpp
     workspace/ui_lab_workspace_state.h
@@ -14,6 +18,10 @@ add_executable(ui_lab
     workspace/ui_lab_workspace.cpp
     surfaces/project_manager_fixture.h
     surfaces/project_manager_fixture.cpp
+    surfaces/editor_shell_lab_host.h
+    surfaces/editor_shell_lab_host.cpp
+    surfaces/chrome_visual_matrix.h
+    surfaces/chrome_visual_matrix.cpp
     windows/ui_lab_control_window.h
     windows/ui_lab_control_window.cpp
     windows/diagnostics_window.h
@@ -53,6 +61,8 @@ target_link_libraries(ui_lab
             duct_dgui
             duct_editor_widgets
             duct_editor_surfaces
+            duct_editor_framework
+            duct_editor_tools
 )
 
 duct_set_target_warnings(ui_lab)
@@ -65,6 +75,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     ui_lab_app_state.cpp
     ui_lab_render_path.h
     ui_lab_render_path.cpp
+    runtime/ui_lab_runtime_host.h
+    runtime/ui_lab_runtime_host.cpp
+    runtime/ui_lab_router.h
+    runtime/ui_lab_router.cpp
     workspace/ui_lab_action_recorder.h
     workspace/ui_lab_action_recorder.cpp
     workspace/ui_lab_workspace_state.h
@@ -75,6 +89,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     workspace/ui_lab_workspace.cpp
     surfaces/project_manager_fixture.h
     surfaces/project_manager_fixture.cpp
+    surfaces/editor_shell_lab_host.h
+    surfaces/editor_shell_lab_host.cpp
+    surfaces/chrome_visual_matrix.h
+    surfaces/chrome_visual_matrix.cpp
     windows/ui_lab_control_window.h
     windows/ui_lab_control_window.cpp
     windows/diagnostics_window.h

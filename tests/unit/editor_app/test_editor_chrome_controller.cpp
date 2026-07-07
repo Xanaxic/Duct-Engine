@@ -1,4 +1,4 @@
-#include "editor-app/app/workbench/chrome/editor_chrome_controller.h"
+#include "engine/ui/editor_framework/editor_chrome_controller.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/platform/window_chrome.h"

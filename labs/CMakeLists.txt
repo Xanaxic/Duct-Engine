@@ -13,3 +13,4 @@
 # 每个 lab 是独立子目录,各自声明 add_executable + 它要验证的 engine 库。
 add_subdirectory(ui_lab)
 add_subdirectory(rendering_lab)
+add_subdirectory(native_chrome_lab)

@@ -7,9 +7,12 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace duct::ui_lab {
+
+class EditorShellLabHost;
 
 enum class UiLabCertificationState : std::uint8_t {
     Pass,
@@ -76,6 +79,7 @@ struct UiLabDiagnostics {
 
 struct UiLabAppState {
     UiLabAppState();
+    ~UiLabAppState();
 
     UiLabWindowVisibility windows;
     UiLabWorkspaceState workspace;
@@ -88,6 +92,10 @@ struct UiLabAppState {
     std::array<char, 64> dguiSearch{};
     editor_widgets::DuctToolbarState toolbar;
     bool resetWindowLayout = true;
+    // EditorShellLabHost drives the real EditorShell with mock services when
+    // the Editor Workspace Page is visible. Lazily initialized by the render
+    // path (which owns the theme store); null until then.
+    std::unique_ptr<EditorShellLabHost> editorShellHost;
 };
 
 [[nodiscard]] auto CertificationIndex(UiLabCertificationMatrix matrix) noexcept -> std::size_t;

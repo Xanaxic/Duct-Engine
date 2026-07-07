@@ -3,8 +3,8 @@
 #include "editor-app/app/render/editor_imgui_frame_scope.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_ui_runtime_assets.h"
+#include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
-#include "editor-app/app/workbench/chrome/editor_chrome_controller.h"
 #include "project_manager_dialogs.h"
 
 #include "engine/application/engine_context.h"
@@ -498,8 +498,7 @@ struct ProjectManagerRenderPath::Impl {
         surfaceBannerStorage.clear();
         surfaceBanners.clear();
 
-        const bool indexError =
-            controller.IndexState() == ProjectManagerIndexState::IndexError;
+        const bool indexError = controller.IndexState() == ProjectManagerIndexState::IndexError;
         if (!indexError) {
             for (const auto& entry : controller.Index().entries) {
                 SurfaceRowStorage storage;
@@ -640,8 +639,8 @@ struct ProjectManagerRenderPath::Impl {
             CopyBufferToText(createParentPath, createParentPathText);
             actionError.clear();
             actionMessage.clear();
-            auto created = controller.CreateProject(
-                createProjectNameText, std::filesystem::path{createParentPathText});
+            auto created = controller.CreateProject(createProjectNameText,
+                                                    std::filesystem::path{createParentPathText});
             if (created.IsOk()) {
                 auto createdAction = std::move(created).Unwrap();
                 LogProjectManagerIndexWarning("Project create", createdAction.indexWarning);
@@ -677,8 +676,7 @@ struct ProjectManagerRenderPath::Impl {
             CopyBufferToText(scanFolderPath, scanFolderPathText);
             actionError.clear();
             actionMessage.clear();
-            auto scanned =
-                controller.ScanProjectFolder(std::filesystem::path{scanFolderPathText});
+            auto scanned = controller.ScanProjectFolder(std::filesystem::path{scanFolderPathText});
             if (scanned.IsOk()) {
                 actionMessage = FormatScanResult(std::move(scanned).Unwrap());
             } else {
@@ -691,8 +689,7 @@ struct ProjectManagerRenderPath::Impl {
             CopyBufferToText(openProjectPath, openProjectPathText);
             actionError.clear();
             actionMessage.clear();
-            auto opened =
-                controller.OpenProjectPath(std::filesystem::path{openProjectPathText});
+            auto opened = controller.OpenProjectPath(std::filesystem::path{openProjectPathText});
             if (opened.IsOk()) {
                 auto openAction = std::move(opened).Unwrap();
                 LogProjectManagerIndexWarning("Project path open", openAction.indexWarning);
@@ -823,7 +820,7 @@ ProjectManagerRenderPath::ProjectManagerRenderPath() noexcept = default;
 ProjectManagerRenderPath::~ProjectManagerRenderPath() = default;
 
 auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::string& shaderDir,
-                                       ProjectManagerRenderPathDesc desc)
+                                      ProjectManagerRenderPathDesc desc)
     -> Result<std::unique_ptr<ProjectManagerRenderPath>> {
     auto validate = ValidateManagerContext(context);
     if (validate.IsErr()) {
@@ -841,8 +838,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
             "ProjectManager RenderSetup: " + std::string(setupDescResult.GetMessage()));
     }
     auto setupDesc = std::move(setupDescResult).Unwrap();
-    auto setupValidation =
-        render::ValidateRenderSetupDesc(setupDesc, ProjectManagerCapabilities());
+    auto setupValidation = render::ValidateRenderSetupDesc(setupDesc, ProjectManagerCapabilities());
     if (setupValidation.IsErr()) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             setupValidation.GetError(),
@@ -921,13 +917,12 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     if (begin.IsErr()) {
         return begin;
     }
-    EditorImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window, kLogCategory,
-                                     "ProjectManager"};
+    EditorImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window, kLogCategory, "ProjectManager"};
 
     auto dpiScale = engine.window->GetDisplayScale();
     if (dpiScale.IsErr()) {
-        return Result<void>::Err(dpiScale.GetError(), "ProjectManager dpi scale: " +
-                                                          std::string(dpiScale.GetMessage()));
+        return Result<void>::Err(dpiScale.GetError(),
+                                 "ProjectManager dpi scale: " + std::string(dpiScale.GetMessage()));
     }
     if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
         return Result<void>::Err(
@@ -1013,8 +1008,8 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
 }
 
 void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& /*engine*/,
-                                                     std::uint32_t /*width*/,
-                                                     std::uint32_t /*height*/) {}
+                                                    std::uint32_t /*width*/,
+                                                    std::uint32_t /*height*/) {}
 
 void ProjectManagerRenderPath::Shutdown(app::EngineContext& /*engine*/) {
     if (impl_->imgui && impl_->imguiInitialized) {
@@ -1191,7 +1186,7 @@ auto ProjectManagerRenderPath::CurrentRenderFrameSlot() const -> Result<std::uin
 }
 
 auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
-                                            const platform::Event& event)
+                                           const platform::Event& event)
     -> Result<app::EventRouteResult> {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;

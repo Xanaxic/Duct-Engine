@@ -1,4 +1,4 @@
-#include "editor_chrome_controller.h"
+#include "engine/ui/editor_framework/editor_chrome_controller.h"
 
 #include "engine/platform/window.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"

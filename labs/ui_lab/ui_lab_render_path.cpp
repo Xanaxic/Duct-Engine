@@ -2,10 +2,8 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
-#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
-#include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -13,44 +11,21 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_frame_stats.h"
-#include "engine/ui/dgui/dgui_visual_budget.h"
-#include "engine/ui/imgui_backend/imgui_backend.h"
-#include "engine/ui/imgui_backend/imgui_font_assets.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_runtime.h"
+#include "labs/ui_lab/runtime/ui_lab_router.h"
+#include "labs/ui_lab/runtime/ui_lab_runtime_host.h"
+#include "labs/ui_lab/surfaces/editor_shell_lab_host.h"
 #include "labs/ui_lab/ui_lab_app_state.h"
-#include "labs/ui_lab/windows/button_gallery_window.h"
-#include "labs/ui_lab/windows/dgui_foundation_window.h"
-#include "labs/ui_lab/windows/dgui_quality_matrix_window.h"
-#include "labs/ui_lab/windows/diagnostics_window.h"
-#include "labs/ui_lab/windows/dialog_feedback_matrix_window.h"
-#include "labs/ui_lab/windows/icon_gallery_window.h"
-#include "labs/ui_lab/windows/panel_shell_matrix_window.h"
-#include "labs/ui_lab/windows/theme_gallery_window.h"
-#include "labs/ui_lab/windows/toolbar_gallery_window.h"
-#include "labs/ui_lab/windows/ui_lab_control_window.h"
-#include "labs/ui_lab/windows/viewport_chrome_matrix_window.h"
-#include "labs/ui_lab/workspace/ui_lab_workspace.h"
 
-#include <imgui.h>
-
-#include <chrono>
-#include <filesystem>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace duct::ui_lab {
 
 namespace {
 
 constexpr log::Category kLogCategory{"UiLab"};
-constexpr std::uint32_t kUiLabFramesInFlight = 2;
-constexpr std::uint32_t kDguiFoundationMaxUiTextures =
-    static_cast<std::uint32_t>(dgui::kDguiFoundationGalleryBudget.maxUiTextures);
 
 [[nodiscard]] auto ValidateUiLabContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr) {
@@ -59,34 +34,19 @@ constexpr std::uint32_t kDguiFoundationMaxUiTextures =
     return app::ValidateRenderDeviceContext(context);
 }
 
-[[nodiscard]] auto ResolveOptionalUiAsset(io::VFS& vfs, std::string_view virtualPath,
-                                          std::string& diagnostics)
-    -> std::optional<std::filesystem::path> {
-    auto resolved = vfs.Resolve(virtualPath);
-    if (resolved.IsOk()) {
-        return resolved.Unwrap();
-    }
-    const std::string message = "UiLab optional UI asset: " + std::string(resolved.GetMessage());
-    if (diagnostics.empty()) {
-        diagnostics = message;
-    }
-    DUCT_LOG_WARN(kLogCategory, "%s", message.c_str());
-    return std::nullopt;
-}
-
-class ImGuiFrameScope {
+class UiLabFrameScope {
   public:
-    ImGuiFrameScope(imgui_backend::ImGuiBackend& imgui, platform::Window& window) noexcept
-        : imgui_(imgui), window_(window) {}
+    UiLabFrameScope(UiLabRuntimeHost& runtime, app::EngineContext& engine) noexcept
+        : runtime_(runtime), engine_(engine) {}
 
-    ImGuiFrameScope(const ImGuiFrameScope&) = delete;
-    auto operator=(const ImGuiFrameScope&) -> ImGuiFrameScope& = delete;
+    UiLabFrameScope(const UiLabFrameScope&) = delete;
+    auto operator=(const UiLabFrameScope&) -> UiLabFrameScope& = delete;
 
-    ~ImGuiFrameScope() {
+    ~UiLabFrameScope() {
         if (!active_) {
             return;
         }
-        if (auto result = imgui_.EndFrame(window_); result.IsErr()) {
+        if (auto result = runtime_.EndFrame(engine_); result.IsErr()) {
             DUCT_LOG_WARN(kLogCategory, "UiLab ImGui frame auto-close failed: %s",
                           std::string(result.GetMessage()).c_str());
         }
@@ -94,138 +54,41 @@ class ImGuiFrameScope {
 
     [[nodiscard]] auto End() -> Result<void> {
         active_ = false;
-        return imgui_.EndFrame(window_);
+        return runtime_.EndFrame(engine_);
     }
 
   private:
-    imgui_backend::ImGuiBackend& imgui_;
-    platform::Window& window_;
+    UiLabRuntimeHost& runtime_;
+    app::EngineContext& engine_;
     bool active_ = true;
 };
 
 } // namespace
 
 struct UiLabRenderPath::Impl {
-    std::string shaderDir;
-    imgui_backend::ImGuiBackend imgui;
-    bool imguiInitialized = false;
-    ui_runtime::EditorUiRuntime uiRuntime;
+    UiLabRuntimeHost runtime;
+    UiLabRouter router;
     UiLabAppState state;
-    std::chrono::steady_clock::time_point lastTime{};
-    bool haveLastTime = false;
 
     [[nodiscard]] auto EnsureInitialized(app::EngineContext& engine) -> Result<void> {
-        if (imguiInitialized) {
-            return Result<void>::Ok();
-        }
-
-        auto swapchainResult = engine.rhiDevice->GetSwapchain();
-        if (swapchainResult.IsErr()) {
-            return Result<void>::Err(swapchainResult.GetError(),
-                                     "UiLab ImGui init: " +
-                                         std::string(swapchainResult.GetMessage()));
-        }
-
-        imgui_backend::ImGuiBackendDesc desc;
-        desc.device = engine.rhiDevice;
-        desc.shaderDir = shaderDir;
-        desc.textureBudget.maxTextures = kDguiFoundationMaxUiTextures;
-        if (engine.vfs == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData, "UiLab requires VFS for UI assets");
-        }
-        auto dpiScale = engine.window->GetDisplayScale();
-        if (dpiScale.IsErr()) {
-            return Result<void>::Err(dpiScale.GetError(),
-                                     "UiLab dpi scale: " + std::string(dpiScale.GetMessage()));
-        }
-        auto fontAssets =
-            imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
-        if (fontAssets.IsErr()) {
-            return Result<void>::Err(fontAssets.GetError(), std::string(fontAssets.GetMessage()));
-        }
-        auto iconPath = engine.vfs->Resolve(ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
-        if (iconPath.IsErr()) {
-            return Result<void>::Err(iconPath.GetError(),
-                                     "UiLab icon atlas: " + std::string(iconPath.GetMessage()));
-        }
-        desc.iconAtlasPath = iconPath.Unwrap().string();
-        auto noisePath = ResolveOptionalUiAsset(
-            *engine.vfs, "/engine/ui/effects/duct_noise_atlas.png", state.diagnostics.dgui);
-        if (noisePath.has_value()) {
-            desc.noiseAtlasPath = noisePath->string();
-        }
-        auto shadowPath = ResolveOptionalUiAsset(
-            *engine.vfs, "/engine/ui/effects/duct_shadow_atlas.png", state.diagnostics.dgui);
-        if (shadowPath.has_value()) {
-            desc.shadowAtlasPath = shadowPath->string();
-        }
-        desc.fontAssets = std::move(fontAssets).Unwrap();
-        desc.colorFormat = swapchainResult.Unwrap().get().GetFormat();
-        desc.framesInFlight = kUiLabFramesInFlight;
-
-        auto initResult = imgui.Initialize(desc);
+        auto initResult = runtime.EnsureInitialized(engine, state.diagnostics);
         if (initResult.IsErr()) {
             return initResult;
         }
 
-        auto iconAtlas = imgui.GetIconAtlasInfo();
-        if (iconAtlas.IsErr()) {
-            imgui.Shutdown();
-            return Result<void>::Err(iconAtlas.GetError(), "UiLab icon atlas info: " +
-                                                               std::string(iconAtlas.GetMessage()));
+        if (state.editorShellHost != nullptr) {
+            return Result<void>::Ok();
         }
 
-        std::vector<ui_runtime::UiEffectTextureDesc> effectTextures;
-        auto noiseAtlas = imgui.GetNoiseAtlasInfo();
-        if (noiseAtlas.IsOk()) {
-            const auto info = noiseAtlas.Unwrap();
-            effectTextures.push_back(ui_runtime::UiEffectTextureDesc{
-                .role = ui_runtime::UiTextureRole::NoiseAtlas,
-                .textureId = info.textureId.Pack(),
-                .width = info.width,
-                .height = info.height,
-            });
-        } else if (!desc.noiseAtlasPath.empty() && state.diagnostics.dgui.empty()) {
-            state.diagnostics.dgui =
-                "UiLab noise atlas info: " + std::string(noiseAtlas.GetMessage());
-        }
-        auto shadowAtlas = imgui.GetShadowAtlasInfo();
-        if (shadowAtlas.IsOk()) {
-            const auto info = shadowAtlas.Unwrap();
-            effectTextures.push_back(ui_runtime::UiEffectTextureDesc{
-                .role = ui_runtime::UiTextureRole::ShadowAtlas,
-                .textureId = info.textureId.Pack(),
-                .width = info.width,
-                .height = info.height,
-            });
-        } else if (!desc.shadowAtlasPath.empty() && state.diagnostics.dgui.empty()) {
-            state.diagnostics.dgui =
-                "UiLab shadow atlas info: " + std::string(shadowAtlas.GetMessage());
+        state.editorShellHost = std::make_unique<EditorShellLabHost>();
+        state.editorShellHost->SetThemeStore(runtime.ThemeStore());
+        auto hostInit = state.editorShellHost->Initialize();
+        if (hostInit.IsErr()) {
+            runtime.Shutdown();
+            return Result<void>::Err(hostInit.GetError(), "UiLab EditorShellLabHost: " +
+                                                              std::string(hostInit.GetMessage()));
         }
 
-        ui_runtime::EditorUiRuntimeDesc runtimeDesc{
-            .fontResolver = &imgui.GetFontResolver(),
-            .iconAtlas =
-                ui_runtime::UiIconAtlasDesc{
-                    .textureId = iconAtlas.Unwrap().textureId.Pack(),
-                    .width = iconAtlas.Unwrap().width,
-                    .height = iconAtlas.Unwrap().height,
-                },
-            .iconManifest = ui_runtime::GeneratedEditorIconManifest(),
-            .effectTextures = effectTextures.data(),
-            .effectTextureCount = effectTextures.size(),
-            .dpiScale = dpiScale.Unwrap(),
-        };
-        runtimeDesc.texturePolicy.maxTextures = kDguiFoundationMaxUiTextures;
-        auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
-        if (runtimeResult.IsErr()) {
-            imgui.Shutdown();
-            return Result<void>::Err(runtimeResult.GetError(),
-                                     "UiLab UI runtime: " +
-                                         std::string(runtimeResult.GetMessage()));
-        }
-
-        imguiInitialized = true;
         DUCT_LOG_INFO(kLogCategory, "UI Lab render path initialized");
         return Result<void>::Ok();
     }
@@ -244,7 +107,7 @@ auto UiLabRenderPath::Create(app::EngineContext& context, const std::string& sha
 
     auto path = std::make_unique<UiLabRenderPath>();
     path->impl_ = std::make_unique<Impl>();
-    path->impl_->shaderDir = shaderDir;
+    path->impl_->runtime.SetShaderDir(shaderDir);
     return Result<std::unique_ptr<UiLabRenderPath>>::Ok(std::move(path));
 }
 
@@ -258,30 +121,18 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return initResult;
     }
 
-    const auto now = std::chrono::steady_clock::now();
-    float dt = 1.0F / 60.0F;
-    if (impl_->haveLastTime) {
-        dt = std::chrono::duration<float>(now - impl_->lastTime).count();
-        if (dt <= 0.0F) {
-            dt = 1.0F / 60.0F;
-        }
-    }
-    impl_->lastTime = now;
-    impl_->haveLastTime = true;
-
-    auto beginResult = impl_->imgui.BeginFrame(*engine.window, dt);
+    auto beginResult = impl_->runtime.BeginFrame(engine);
     if (beginResult.IsErr()) {
         return beginResult;
     }
-    ImGuiFrameScope frame{impl_->imgui, *engine.window};
+    UiLabFrameScope frame{impl_->runtime, engine};
 
-    auto drawContext = impl_->uiRuntime.CreateDrawContext();
+    auto drawContext = impl_->runtime.CreateDrawContext();
     if (drawContext.IsErr()) {
         return Result<void>::Err(drawContext.GetError(),
                                  "UiLab draw context: " + std::string(drawContext.GetMessage()));
     }
     const ui_runtime::UiDrawContext ui = drawContext.Unwrap();
-    const bool layoutResetWasPending = impl_->state.resetWindowLayout;
 
     ClearUiLabFrameDiagnostics(impl_->state);
     auto dguiContext = dgui::BeginDguiFrame(ui);
@@ -292,33 +143,9 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         impl_->state.diagnostics.dgui = "DGUI frame: " + std::string(dguiContext.GetMessage());
     }
 
-    DrawUiLabControlWindow(impl_->state);
-    impl_->state.workspace.diagnostic.clear();
-    if (auto manager = DrawUiLabProjectManagerPage(impl_->state, ui, dgui); manager.IsErr()) {
-        impl_->state.diagnostics.workspace =
-            "Project Manager page: " + std::string(manager.GetMessage());
-    }
-    if (auto editor = DrawUiLabEditorWorkspacePage(impl_->state, ui, dgui); editor.IsErr()) {
-        impl_->state.diagnostics.workspace =
-            "Editor Workspace page: " + std::string(editor.GetMessage());
-    }
-    if (auto chrome = DrawUiLabWindowChromePage(impl_->state, ui, dgui); chrome.IsErr()) {
-        impl_->state.diagnostics.workspace =
-            "Window Chrome page: " + std::string(chrome.GetMessage());
-    }
-    ResetUiLabCertificationRecords(impl_->state);
-    DrawDguiFoundationWindow(impl_->state, dgui);
-    DrawIconGalleryWindow(impl_->state, ui);
-    DrawButtonGalleryWindow(impl_->state, ui, dgui);
-    DrawToolbarGalleryWindow(impl_->state, ui);
-    DrawPanelShellMatrixWindow(impl_->state, ui, dgui);
-    DrawViewportChromeMatrixWindow(impl_->state, ui, dgui);
-    DrawDialogFeedbackMatrixWindow(impl_->state, dgui);
-    DrawDguiQualityMatrixWindow(impl_->state, dgui);
-    DrawThemeGalleryWindow(impl_->state, ui);
-    DrawDiagnosticsWindow(impl_->state, ui);
-    if (layoutResetWasPending) {
-        impl_->state.resetWindowLayout = false;
+    auto routeResult = impl_->router.Draw(impl_->state, ui, dgui);
+    if (routeResult.IsErr()) {
+        return routeResult;
     }
 
     auto endResult = frame.End();
@@ -347,7 +174,7 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "UiLab requires a render frame resource context");
     }
-    if (context.renderFrameResource->framesInFlight != kUiLabFramesInFlight) {
+    if (context.renderFrameResource->framesInFlight != UiLabRuntimeHost::kFramesInFlight) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "UiLab render frame resource framesInFlight does not match ImGui backend setup");
@@ -403,7 +230,7 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
                 return beginResult;
             }
 
-            auto renderResult = impl_->imgui.Render(ctx.commandList, renderFrameSlot);
+            auto renderResult = impl_->runtime.Render(ctx.commandList, renderFrameSlot);
             if (renderResult.IsErr()) {
                 (void)ctx.commandList.EndRendering();
                 return renderResult;
@@ -420,10 +247,7 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
 void UiLabRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t, std::uint32_t) {}
 
 void UiLabRenderPath::Shutdown(app::EngineContext&) {
-    if (impl_->imguiInitialized) {
-        impl_->imgui.Shutdown();
-        impl_->imguiInitialized = false;
-    }
+    impl_->runtime.Shutdown();
     DUCT_LOG_INFO(kLogCategory, "UI Lab render path shut down");
 }
 
@@ -432,11 +256,11 @@ auto UiLabRenderPath::HandleEvent(app::EngineContext&, const platform::Event& ev
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
 
-    if (!impl_->imguiInitialized) {
+    if (!impl_->runtime.IsInitialized()) {
         return Result<ER>::Ok(ER::PassThrough);
     }
 
-    auto processResult = impl_->imgui.ProcessEvent(event);
+    auto processResult = impl_->runtime.ProcessEvent(event);
     if (processResult.IsErr()) {
         return Result<ER>::Err(processResult.GetError(), std::string(processResult.GetMessage()));
     }
@@ -450,7 +274,7 @@ auto UiLabRenderPath::HandleEvent(app::EngineContext&, const platform::Event& ev
         break;
     }
 
-    if (impl_->imgui.WantCaptureMouse() || impl_->imgui.WantCaptureKeyboard()) {
+    if (impl_->runtime.WantCaptureMouse() || impl_->runtime.WantCaptureKeyboard()) {
         return Result<ER>::Ok(ER::Consumed);
     }
     return Result<ER>::Ok(ER::PassThrough);

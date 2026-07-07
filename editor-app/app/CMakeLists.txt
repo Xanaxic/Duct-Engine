@@ -21,8 +21,6 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_render_path.cpp
     workbench/editor_workbench.h
     workbench/editor_workbench.cpp
-    workbench/chrome/editor_chrome_controller.h
-    workbench/chrome/editor_chrome_controller.cpp
     workbench/command/editor_command_router.h
     workbench/command/editor_command_router.cpp
     workbench/command/editor_shortcuts.h
