@@ -1,7 +1,7 @@
 # Duct Engine UI Industrial Refactor Plan
 
 Status: active execution plan  
-Scope: UI Lab / Project Launcher UI / Editor Shell Lab Harness / Native Chrome Lab / duplicate UI cleanup  
+Scope: UI Lab / Project Manager UI (renamed from Project Launcher in Phase 1.5) / Editor Shell Lab Harness / Native Chrome Lab / duplicate UI cleanup  
 Primary goal: 将 UI Lab 从“综合展示窗口集合”重构为工业化 UI 验证体系；产品 UI 由 shared product surface 承载，Lab 只提供 fixture、mock services、action recorder 和认证矩阵。
 
 ## 0. Current Repo Facts
@@ -27,15 +27,19 @@ Primary goal: 将 UI Lab 从“综合展示窗口集合”重构为工业化 UI 
 1. 产品代码保持零 `labs/**` include。
 2. `labs/**` 可以 include `engine/**` 和允许暴露给 Lab 的 `editor-app/app/ui/**` surface headers。
 3. UI 控件只放在 `engine/ui/editor_widgets/**`。
-4. Project Launcher 页面绘制只保留一套 shared product surface。
-5. Project Launcher 真实业务只保留在 controller / product adapter。
+4. Project Manager 页面绘制只保留一套 shared product surface。
+5. Project Manager 真实业务只保留在 controller / product adapter。
 6. UI Lab 只拥有 fixture、mock services、action recorder、certification matrix、diagnostics。
 7. `UiLabRenderPath` 只保留 runtime host + router 职责。
-8. `ProjectLauncherRenderPath` 只保留 Application/RenderPath adapter、controller wiring、native dialog、chrome submit、frame graph。
+8. `ProjectManagerRenderPath` 只保留 Application/RenderPath adapter、controller wiring、native dialog、chrome submit、frame graph。
 9. `EditorShell` Lab 验证必须调用真实 `EditorShell::Draw()`。
 10. Window Chrome 的视觉矩阵和真实 native chrome harness 分离。
 11. 每个阶段完成后必须删除对应旧实现、更新 CMake、更新 docs、跑测试。
 12. 每个阶段必须通过验收门槛后进入下一阶段。
+
+> 命名说明：仓库当前代码仍使用 `ProjectLauncher*` / `launcher` 命名。Phase 1.5 会先把这个域整体改名为
+> `ProjectManager*` / `manager`，Phase 2 及之后的所有文本、代码示例、文件路径均采用改名后的
+> `ProjectManager` 命名，按此顺序执行不会与 Phase 1.5 冲突。
 
 ## 2. Target Directory Shape
 
@@ -48,27 +52,28 @@ engine/ui/
   editor_widgets/
 
 editor-app/app/
-  ui/
+  render/
     editor_product_ui_backend.h
     editor_product_ui_backend.cpp
 
-    project_launcher_surface.h
-    project_launcher_surface.cpp
-    project_launcher_surface_model.h
-    project_launcher_surface_model.cpp
+  ui/
+    project_manager_surface.h
+    project_manager_surface.cpp
+    project_manager_surface_model.h
+    project_manager_surface_model.cpp
 
-    dirty_close_surface.h
-    dirty_close_surface.cpp
-
-  launcher/
-    project_launcher_controller.h
-    project_launcher_controller.cpp
-    project_launcher_render_path.h
-    project_launcher_render_path.cpp
+  manager/
+    project_manager_controller.h
+    project_manager_controller.cpp
+    project_manager_render_path.h
+    project_manager_render_path.cpp
 
   workbench/
     editor_workbench.h
     editor_workbench.cpp
+    document/
+      editor_pending_close_surface.h
+      editor_pending_close_surface.cpp
     chrome/
       editor_chrome_controller.h
       editor_chrome_controller.cpp
@@ -94,8 +99,8 @@ labs/
       diagnostics_window.*
 
     surfaces/
-      project_launcher_fixture.h
-      project_launcher_fixture.cpp
+      project_manager_fixture.h
+      project_manager_fixture.cpp
       editor_shell_lab_host.h
       editor_shell_lab_host.cpp
       chrome_visual_matrix.h
@@ -110,6 +115,13 @@ labs/
     native_chrome_lab_render_path.h
     native_chrome_lab_render_path.cpp
 ```
+
+> `editor_product_ui_backend.*` stays at its current location `editor-app/app/render/`; no phase in
+> this plan moves it. `dirty_close_surface` has been removed from this shape — the repo already has
+> an equivalent dirty-close confirmation surface at
+> `editor-app/app/workbench/document/editor_pending_close_surface.h/.cpp`, wired into
+> `EditorWorkbench` and unrelated to the Project Manager domain. It is out of scope for this plan and
+> listed above only for completeness.
 
 ## 3. Phase 1 — Architecture Lock And Duplicate Inventory
 
@@ -375,286 +387,372 @@ Only general launch/startup terminology remains where semantically unrelated to 
 10. Product behavior remains unchanged.
 11. Build passes.
 
-## 3.6 Phase 1.6 — SVG Icon Source Pipeline And Atlas Contract
+## 3.6 Phase 1.6 — Migrate The Icon Pipeline To SVG Source, Deprecate PNG Source
+
+### Decision
+
+The repo's existing icon pipeline is raster-PNG-sourced end to end. This phase replaces the source
+format with SVG and deprecates the PNG source pipeline. There is still exactly **one** pipeline after
+this phase — SVG in, same generated atlas/header contract out. This is not a second pipeline running
+alongside the first; it is a source-format migration of the one pipeline that exists today.
+
+### Current Repo Facts (Icon Pipeline, Pre-Migration)
+
+```text id="icfact1"
+Source manifest:  resources/source/ui/icons/editor_icons.manifest.json
+Source assets:    resources/source/ui/icons/{brand,asset}/*.png  (raster PNG — being replaced)
+Generator:        tools/ui_icon_atlas/build_editor_icon_atlas.py  (rewritten by this phase)
+Generator tests:  tools/tests/test_ui_icon_atlas.py
+Generated atlas:  resources/engine/ui/icons/duct_editor_icons.png  (output shape unchanged)
+Generated header: engine/ui/imgui_theme/generated/editor_icon_roles.generated.h
+                     (enum class EditorIconRole — unchanged)
+Generated header: engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h
+Provenance:       resources/engine/ui/icons/duct_editor_icons.provenance.md
+Existing roles:   DuctLogo, NewFile, OpenFolder, History, SearchFolder, ImportFolder, Tiles,
+                   AssetCubes, DocumentList, Settings, Pin, DuplicateFile
+```
+
+All 12 existing roles are already consumed by `editor_widgets` (`duct_button.h`, `duct_panel_shell.h`,
+`duct_toolbar.h`, `duct_widget_action.h`, `dgui_widgets.h`) and by `ui_lab` gallery windows. This
+phase must not rename, remove, or renumber `EditorIconRole` entries. The enum, the generated atlas
+PNG, and the runtime registry contract stay byte-shape-compatible — only what feeds the generator
+changes.
 
 ### Goal
 
-建立工业化 SVG icon 源文件、分类目录、生成 atlas、generated manifest 和 runtime icon role 的完整契约。后续 Project Manager、Editor Shell、Panel、Toolbar、Filetype 等 UI 都通过稳定 icon role 消费图标，不直接读取 SVG 路径，不手写 atlas 坐标，不在产品代码中临时加载散图。
+用 SVG 作为图标的唯一来源真相，替换现有基于 PNG 的图标来源管线；同时新增分类目录（project_manager /
+editor / panels / filetypes）和对应 manifest 条目，让后续 Project Manager、Editor Shell、Panel、
+Toolbar、Filetype 等 UI 都通过稳定 `EditorIconRole` 消费图标。不手写 atlas 坐标，不在产品代码中临时
+加载散图，不保留两套并行的图标来源格式。
 
-### Architecture Rule
-
-SVG source is the authoring truth. Generated atlas and generated manifest are runtime artifacts.
+### Architecture Rule (source format changes, output contract does not)
 
 ```text id="bsxjla"
-SVG source files
-  -> icon build tool
-  -> atlas png/json
-  -> generated C++ manifest
+Source SVGs (resources/source/ui/icons/<class>/<role>_<size>.svg)
+  -> editor_icons.manifest.json  (source paths point at .svg files)
+  -> tools/ui_icon_atlas/build_editor_icon_atlas.py
+       [NEW] rasterize each SVG to an in-memory RGBA raster at its declared nominal size
+       [UNCHANGED] pack rasters into atlas, hash, emit provenance and headers
+  -> duct_editor_icons.png + provenance.md
+  -> editor_icon_roles.generated.h + editor_icon_manifest.generated.h
   -> UiRuntime icon registry
   -> editor_widgets / product surfaces
 ```
 
-Product code must consume icon roles and generated manifest only.
+Downstream of the generator, nothing changes: the atlas is still one flat PNG, the runtime still
+loads it the same way, and product code still consumes `EditorIconRole` and the generated manifest
+only. The blast radius of this migration is the generator's source-reading step and the source tree
+under `resources/source/ui/icons/`; it does not touch `ui_icon_registry.cpp`, `imgui_theme`, or any
+product/editor_widgets code.
+
+### New Build-Time Dependency — Needs Separate Sign-Off
+
+Rasterizing SVG to RGBA requires an SVG rasterizer. The repo currently has none (the existing
+generator is stdlib-only: `argparse`, `hashlib`, `json`, `re`, `struct`, `zlib`, `binascii`, plus a
+hand-rolled PNG reader). This phase introduces the repo's first SVG rasterization dependency. This
+is called out separately because it is a new supply-chain surface, not because the direction is in
+question — the direction (SVG source, PNG source deprecated) is decided.
+
+Recommended default, to be confirmed before implementation starts:
+
+```text id="svgdep1"
+Tool:      resvg (static CLI binary), MPL-2.0
+Reason:    deterministic, no system Cairo/Pango dependency, handles both vector shapes and
+           embedded raster <image> elements (needed for the interim PNG-in-SVG bridge below)
+Placement: vendored binary under tools/ui_icon_atlas/vendor/resvg/, pinned by exact version and
+           SHA-256 checksum recorded next to it; invoked as a subprocess from
+           build_editor_icon_atlas.py, no network fetch at build time
+Fallback:  if resvg cannot be vendored this way, the next candidate is a pinned `cairosvg` pip
+           dependency; pick one before writing code, do not support both
+```
+
+Do not add a Python `pip` SVG library and a vendored binary at the same time. Pick exactly one
+rasterizer and record the choice in the README alongside the naming rules.
+
+### Migration Path For The 12 Existing Roles
+
+Redrawing 12 raster icons as true hand-authored vector art is a manual art task, not something this
+plan (or an agent executing it) can automate — vectorization quality requires a human artist's
+judgment. To avoid blocking this phase's pipeline cutover on new artwork, the migration uses a
+two-step path per role:
+
+```text id="mig12a"
+Step 1 (this phase, mechanical, agent-executable):
+  Wrap each existing PNG in a trivial passthrough SVG:
+    <svg width="<size>" height="<size>" viewBox="0 0 <size> <size>">
+      <image width="<size>" height="<size>" href="<role>_<size>.png"/>
+    </svg>
+  This makes the SOURCE FORMAT uniformly .svg for all 12 roles today, satisfying the pipeline
+  cutover, without requiring new art before this phase can close.
+
+Step 2 (follow-up, human art task, out of scope for this plan):
+  Replace individual passthrough SVGs with true hand-authored vector paths as redrawn art becomes
+  available, one role at a time. No pipeline or generator change is needed when this happens — a
+  passthrough SVG and a hand-drawn SVG are both just "an .svg source file" to the generator.
+```
+
+The 12 roles needing a Step 1 passthrough SVG: `DuctLogo, NewFile, OpenFolder, History,
+SearchFolder, ImportFolder, Tiles, AssetCubes, DocumentList, Settings, Pin, DuplicateFile`.
+
+Once a role has a passthrough (or real) SVG, delete its old `.png` source file — do not keep both a
+`.png` and a `.svg` source for the same role past this phase.
 
 ### Target Directory Shape
 
-Create or normalize this directory structure:
-
 ```text id="z7mz44"
-assets/
+resources/
   source/
     ui/
       icons/
-        symbolic/
-          common/
-          project_manager/
-          editor/
-          panels/
-          filetypes/
+        editor_icons.manifest.json     (existing file, source paths rewritten to .svg)
+        brand/                          (existing class, PNGs replaced with SVGs)
+        asset/                          (existing class, PNGs replaced with SVGs)
+        toolbar/                        (existing class, currently unused — populate here)
+        status/                        (existing class, currently unused — populate here)
+        project_manager/                (new class)
+        editor/                         (new class)
+        panels/                         (new class)
+        filetypes/                      (new class)
 
-        brand/
-        app/
-
-resources/
   engine/
     ui/
-      generated/
-        editor_icon_atlas.png
-        editor_icon_atlas.json
+      icons/
+        duct_editor_icons.png           (existing generated output, regenerated)
+        duct_editor_icons.provenance.md (existing generated output, regenerated)
 
 engine/
   ui/
+    imgui_theme/
+      generated/
+        editor_icon_roles.generated.h   (existing, regenerated with new roles appended)
     ui_runtime/
       generated/
-        editor_icon_manifest.generated.h
-        editor_icon_manifest.generated.cpp
+        editor_icon_manifest.generated.h (existing, regenerated with new entries appended)
 ```
 
-### Icon Categories
+No parallel `assets/` tree is introduced. `resources/source/ui/icons/` remains the one source tree;
+only the file extension inside it changes from `.png` to `.svg`.
 
-Use these categories:
+### New Icon Classes
+
+Add these classes to `ALLOWED_ICON_CLASSES` / `ALLOWED_SIZES_BY_CLASS` in
+`build_editor_icon_atlas.py`, alongside the existing `toolbar`, `status`, `asset`, `brand`,
+`illustration` (all now SVG-sourced):
 
 ```text id="o8fr83"
-symbolic/common
-  shared UI actions: search, close, settings, warning, info, error, add, remove, back, forward
-
-symbolic/project_manager
+project_manager  (nominal size 32x32 or 64x64, alpha required)
   project manager actions: new_project, open_project, import_project, scan_folder, recent_project, pin, unpin
 
-symbolic/editor
+editor  (nominal size 32x32 or 64x64, alpha required)
   editor tools and commands: select, translate, rotate, scale, play, pause, save, save_as, undo, redo
 
-symbolic/panels
+panels  (nominal size 32x32 or 64x64, alpha required)
   panel identity: hierarchy, inspector, viewport, console, content_browser, diagnostics, asset_browser
 
-symbolic/filetypes
+filetypes  (nominal size 128x128, matches existing `asset` sizing)
   asset type identity: scene, material, texture, mesh, script, prefab, shader
-
-brand
-  duct_logo, duct_mark, wordmark
-
-app
-  duct_editor app icon source
 ```
 
-### Naming Rules
+`toolbar` and `status` classes already exist in the tool and README but currently have zero source
+files under them — this phase is also the first to populate them, if toolbar/editor icons are placed
+there instead of under the new `editor` class. Pick one; do not create both `toolbar/` and `editor/`
+for overlapping content.
 
-1. File names use lowercase snake_case.
-2. File names describe semantic role, not visual implementation.
-3. Use `new_project.svg`, not `plus_folder.svg`.
-4. Use `scan_folder.svg`, not `magnifier_folder_01.svg`.
-5. Use `content_browser.svg`, not `grid_icon.svg`.
-6. One semantic icon role maps to one canonical source SVG.
-7. Experimental variants must live under `_experimental/` and must not enter generated manifest.
-8. Deprecated icons must move to `_deprecated/` and must not enter generated manifest.
-9. Generated manifest names use stable PascalCase role names.
+### Naming Rules (updated for SVG)
 
-Example mapping:
+1. File names use lowercase snake_case: `<role>_<size>.svg`, where `<size>` is the nominal
+   rasterization size (same meaning as the old PNG pixel size, now validated against the SVG's
+   `viewBox`/`width`/`height` instead of a PNG `IHDR` chunk).
+2. File names describe semantic role, not visual implementation (`new_project_32.svg`, not
+   `plus_folder_32.svg`).
+3. One semantic icon role maps to one canonical source SVG.
+4. Manifest roles remain stable PascalCase (existing `ROLE_RE` pattern in the generator, unchanged).
+5. The generator rejects source paths that escape their declared class directory and filenames that
+   don't match the class's declared nominal size — same enforcement as before, re-pointed at `.svg`.
+6. `.png` source files under `resources/source/ui/icons/` are no longer valid input once a role has
+   migrated; the generator should reject a manifest entry whose `source` still ends in `.png`.
 
-```text id="j0ermp"
-assets/source/ui/icons/symbolic/project_manager/new_project.svg
-  -> EditorIconRole::ProjectManagerNewProject
+Example manifest additions:
 
-assets/source/ui/icons/symbolic/editor/translate.svg
-  -> EditorIconRole::EditorTranslate
-
-assets/source/ui/icons/symbolic/panels/inspector.svg
-  -> EditorIconRole::PanelInspector
-
-assets/source/ui/icons/symbolic/filetypes/material.svg
-  -> EditorIconRole::FiletypeMaterial
+```json id="j0ermp"
+{ "role": "ProjectManagerNewProject", "displayName": "New Project", "class": "project_manager", "source": "project_manager/new_project_32.svg" },
+{ "role": "EditorTranslate", "displayName": "Translate", "class": "editor", "source": "editor/translate_32.svg" },
+{ "role": "PanelInspector", "displayName": "Inspector", "class": "panels", "source": "panels/inspector_32.svg" },
+{ "role": "FiletypeMaterial", "displayName": "Material", "class": "filetypes", "source": "filetypes/material_128.svg" }
 ```
 
-### SVG Source Rules
+### Source Asset Rules (updated for SVG)
 
-1. Symbolic UI icons are monochrome.
-2. Symbolic UI icons are tintable at runtime.
-3. Symbolic UI icons use a fixed nominal grid.
-4. Symbolic UI icons avoid embedded raster images.
-5. Symbolic UI icons avoid inline colors except approved `currentColor` or canonical monochrome fill/stroke.
-6. Symbolic UI icons avoid editor/export metadata that changes across machines.
-7. Symbolic UI icons must pass deterministic normalization before atlas generation.
-8. Brand icons may be full-color.
-9. App icons may generate platform-specific outputs.
+1. `project_manager` / `editor` / `panels` icons: nominal `32x32` or `64x64`, rasterize with alpha,
+   transparent outside the artwork — same rule as existing `toolbar`/`status` classes.
+2. `filetypes` icons: nominal `128x128`, transparent outside the artwork — same rule as existing
+   `asset` class.
+3. Rasterized output stays sRGB, straight alpha, no baked hover/selected/disabled states — the SVG
+   source must not bake those states in either.
+4. New source icons are authored as SVG. A Step-1 passthrough SVG (see migration path above) that
+   wraps a raster `<image>` is acceptable as an interim source; a bare `.png` file is not a valid
+   source once this phase lands.
+5. SVG sources must use only static shapes/paths/gradients/embedded raster `<image>` — no `<script>`,
+   no external `href` references outside the source tree, no animation. The generator should reject
+   SVGs containing `<script>` or remote references before rasterizing them.
 
-### Atlas Rules
+### Atlas And Provenance Rules (output contract unchanged)
 
-1. Symbolic UI icons generate into `editor_icon_atlas.png`.
-2. Atlas generation must be deterministic.
-3. Atlas JSON records:
-   - source path
-   - stable role name
-   - atlas rect
-   - nominal size
-   - content bounds
-   - category
-   - hash
-4. Generated C++ manifest is derived from atlas JSON.
-5. Handwritten atlas rects are forbidden.
-6. Product code must not depend on source SVG file paths.
-7. Runtime icon lookup must fail explicitly when a role is missing.
-8. Missing icon fallback must be a diagnostics failure, not silent substitution.
+1. Atlas generation remains deterministic; determinism now also depends on the pinned rasterizer
+   version (see dependency section above) producing identical raster output for identical SVG input
+   — pin that version for the same reason PNG bytes were hashed before.
+2. Provenance records source SVG SHA-256 (replacing source PNG SHA-256) and atlas SHA-256
+   (`duct_editor_icons.provenance.md`).
+3. Handwritten atlas rects remain forbidden except pre-existing bootstrap/legacy `sourceRect`
+   entries, per current README rules.
+4. Product code must not depend on source file paths or format — only on `EditorIconRole`.
+5. Runtime icon lookup already fails explicitly when a role is out of range
+   (`ui_icon_registry.cpp` `IsRoleInRange`); keep this behavior for new roles.
 
-### Build Tool Requirements
+### Build Tool Changes
 
-Create or update icon build tooling:
+Rewrite the source-reading step of `tools/ui_icon_atlas/build_editor_icon_atlas.py` (keep the
+packer, hasher, manifest parsing, and codegen — they are already format-agnostic once they receive
+raw RGBA):
 
-```text id="bohu84"
-tools/ui/build_icon_atlas.py
-```
-
-The tool must:
-
-1. Scan `assets/source/ui/icons/symbolic/**`.
-2. Ignore `_experimental/` and `_deprecated/`.
-3. Normalize SVG input deterministically.
-4. Validate naming rules.
-5. Validate category rules.
-6. Rasterize SVGs into atlas cells.
-7. Emit `resources/engine/ui/generated/editor_icon_atlas.png`.
-8. Emit `resources/engine/ui/generated/editor_icon_atlas.json`.
-9. Emit `engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h`.
-10. Emit `engine/ui/ui_runtime/generated/editor_icon_manifest.generated.cpp`.
-11. Return non-zero on duplicate role, invalid SVG, missing category, unstable name, or atlas overflow.
+1. Replace the PNG source decoder with: read `.svg` file -> invoke the pinned rasterizer at the
+   manifest-declared nominal size -> RGBA buffer -> feed into the existing packer, unchanged.
+2. Add `project_manager`, `editor`, `panels`, `filetypes` to `ALLOWED_ICON_CLASSES`.
+3. Add corresponding entries to `ALLOWED_SIZES_BY_CLASS`.
+4. Reject manifest `source` entries ending in `.png`.
+5. Reject SVG input containing `<script>` or non-local references (see Source Asset Rules above).
+6. Extend `tools/tests/test_ui_icon_atlas.py` with cases covering: SVG rasterization for at least
+   one vector-path fixture and one passthrough-`<image>` fixture, the new classes' size validation,
+   and the `.png`-source rejection.
 
 ### CMake Integration
 
-Add a build target:
-
-```text id="fy8eyn"
-duct_generate_editor_icons
-```
-
-It must run before targets that consume generated icon manifest:
-
-```text id="rjr9ps"
-duct_ui_runtime
-duct_imgui_backend
-duct_editor_widgets
-ui_lab
-duct_editor
-```
+No new CMake target is required. `duct_ui_runtime` and `duct_imgui_theme` already declare the
+generated headers as build outputs (see `engine/ui/ui_runtime/CMakeLists.txt` and
+`engine/ui/imgui_theme/CMakeLists.txt`). If those targets do not currently invoke the generator as a
+build step (verify during implementation — today generation appears to be a manual/CI step, not a
+`add_custom_command` build step), add one `add_custom_command` in `engine/ui/imgui_theme/CMakeLists.txt`
+that runs `python tools/ui_icon_atlas/build_editor_icon_atlas.py --check` (or without `--check` to
+regenerate) before compiling `imgui_theme_tokens.h` consumers. Do not add a second Python
+interpreter discovery — `find_package(Python3 ...)` already exists in `tests/CMakeLists.txt` and
+`shaders/CMakeLists.txt`; reuse the same pattern. If the vendored rasterizer binary needs a platform-
+specific path, resolve it in the Python script (by `platform.system()`), not in CMake.
 
 ### Runtime Integration
 
 Update or verify:
 
 ```text id="f3wcs9"
+engine/ui/imgui_theme/generated/editor_icon_roles.generated.h
 engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h
-engine/ui/ui_runtime/ui_runtime.h
-engine/ui/imgui_backend/imgui_backend.*
+engine/ui/ui_runtime/ui_icon_registry.h / .cpp
 ```
 
 Runtime requirements:
 
-1. `EditorIconRole` contains generated role enum entries.
-2. `GeneratedEditorIconManifest()` returns all generated roles.
-3. `UiRuntime` validates icon atlas metadata at initialization.
-4. `editor_widgets` consume only `EditorIconRole`.
-5. `DuctProjectRow`, `DuctPanelHeader`, `DuctToolbar`, `DuctViewportOverlay`, and Project Manager surface use roles only.
+1. `EditorIconRole` gains new entries appended after the existing 12 — do not renumber existing
+   entries, since `IsRoleInRange` and manifest indexing depend on stable ordering.
+2. No runtime code changes are expected — the runtime never knew about PNG vs SVG; it only ever
+   consumed the generated atlas PNG and headers. If a runtime change turns out to be necessary,
+   treat that as a signal the migration leaked past the generator and re-check scope.
+3. `editor_widgets` consume only `EditorIconRole`.
+4. Project Manager surface (`project_manager_surface.cpp`, from Phase 2) uses roles only, once it
+   exists — Phase 1.6 runs before Phase 2, so this is a forward-looking constraint, not an
+   immediate task.
 
 ### UI Lab Requirements
 
-Update Icon Gallery to group icons by category:
+Update Icon Gallery (`labs/ui_lab/windows/icon_gallery_window.*`) to group icons by class:
 
 ```text id="g81l9h"
-Common
+Brand
+Asset
+Toolbar
+Status
 Project Manager
 Editor
 Panels
 Filetypes
-Brand
-App
 ```
 
 Icon Gallery must display:
 
 1. role name
-2. source category
-3. atlas rect
-4. nominal size
-5. runtime tint preview
-6. missing-role diagnostics
-7. light/dark theme preview
-8. pixel-grid preview if available
+2. source class
+3. nominal size
+4. runtime tint preview
+5. missing-role diagnostics
+6. light/dark theme preview
+7. whether the source is a Step-1 passthrough or a true hand-authored SVG (helps track redraw
+   progress for the 12 migrated roles)
 
 ### Cleanup Required In This Phase
 
-1. Move ad-hoc icon SVGs into the new source tree.
-2. Move generated atlas outputs into `resources/engine/ui/generated/`.
-3. Remove old test icon locations that bypass the icon source tree.
-4. Remove handwritten or stale icon manifest entries.
-5. Remove direct references to source SVG paths from product code.
-6. Remove duplicate icon assets with different names but same semantic role.
+1. Delete `.png` source files under `resources/source/ui/icons/` once their role's `.svg` source
+   lands — do not leave both formats checked in for the same role.
+2. Remove duplicate icon assets with different names but same semantic role.
+3. Remove any ad-hoc icon loading in product code that bypasses `EditorIconRole` (search below).
+4. Update `resources/source/ui/icons/README.md` to describe the SVG pipeline (naming, size/alpha
+   rules, the passthrough bridge, the pinned rasterizer) and remove the PNG-only wording.
 
 ### Required Search Checks
 
 Run:
 
 ```text id="gjjw82"
-grep -R "\.svg" engine editor-app labs
-grep -R "editor_icon_atlas" .
-grep -R "EditorIconRole" engine/ui editor-app labs
-grep -R "test icon" assets resources engine editor-app labs docs
+grep -R "\.png" resources/source/ui/icons/editor_icons.manifest.json
+find resources/source/ui/icons -name "*.png"
+grep -R "duct_editor_icons" .
+grep -R "EditorIconRole::" engine/ui editor-app labs
+grep -R "ui_icon_atlas" . --include=CMakeLists.txt
 ```
 
 Expected result:
 
 ```text id="z61jzy"
-Product code does not reference source SVG paths.
-Generated atlas path is centralized.
-Icon roles are consumed through generated manifest.
-Old test icon assets are removed or moved into an approved fixture path.
+No manifest entry's source ends in .png.
+No .png files remain under resources/source/ui/icons/ (all replaced by .svg, at least via Step-1
+  passthrough for the original 12 roles).
+Only one generated atlas path exists (duct_editor_icons.png) — this is a generated OUTPUT, not a
+  source, and is expected to remain a PNG.
+Icon roles are consumed through generated manifest, including the 12 migrated roles.
 ```
 
 ### Acceptance Gate
 
-1. SVG source tree exists.
-2. Icon categories are explicit.
-3. Atlas generation is deterministic.
-4. Generated manifest builds.
-5. UI runtime loads generated atlas.
-6. Product widgets consume icon roles only.
-7. UI Lab Icon Gallery groups icons by category.
-8. Missing icons produce explicit diagnostics.
-9. Old duplicate/test icon paths are cleaned.
-10. Build passes.
+1. Icon pipeline source format is SVG only; no `.png` source files remain under
+   `resources/source/ui/icons/`.
+2. All 12 pre-existing roles have a Step-1 (or better) SVG source and are unchanged/unrenumbered in
+   `EditorIconRole`.
+3. New icon classes (`project_manager`, `editor`, `panels`, `filetypes`) are registered in
+   `build_editor_icon_atlas.py`.
+4. The pinned SVG rasterizer dependency is vendored/pinned with a recorded version and checksum, and
+   its choice is recorded in `resources/source/ui/icons/README.md`.
+5. Atlas generation remains deterministic with the new source format.
+6. Generated manifest builds; generated atlas PNG output shape is unchanged.
+7. UI runtime loads generated atlas — no runtime code changes required.
+8. Product widgets consume `EditorIconRole` only.
+9. UI Lab Icon Gallery groups icons by class, including the new ones, and flags passthrough-vs-real
+   SVG sources.
+10. Missing icons produce explicit diagnostics (existing `IsRoleInRange` behavior, unchanged).
+11. Exactly one icon pipeline exists (no second/parallel pipeline), no `assets/**` tree introduced.
+12. Build passes.
 
-## 4. Phase 2 — Extract Shared ProjectLauncherSurface
+## 4. Phase 2 — Extract Shared ProjectManagerSurface
 
 ### Goal
 
-把 Project Launcher 页面绘制从 `ProjectLauncherRenderPath` 抽成一套 shared product surface。产品路径和 Lab 路径后续共用它。
+把 Project Manager 页面绘制从 `ProjectManagerRenderPath` 抽成一套 shared product surface。产品路径和 Lab 路径后续共用它。
 
 ### New Files
 
 新增：
 
 ```text id="mq9mja"
-editor-app/app/ui/project_launcher_surface_model.h
-editor-app/app/ui/project_launcher_surface_model.cpp
-editor-app/app/ui/project_launcher_surface.h
-editor-app/app/ui/project_launcher_surface.cpp
+editor-app/app/ui/project_manager_surface_model.h
+editor-app/app/ui/project_manager_surface_model.cpp
+editor-app/app/ui/project_manager_surface.h
+editor-app/app/ui/project_manager_surface.cpp
 ```
 
 ### Required Public Model
@@ -664,34 +762,34 @@ editor-app/app/ui/project_launcher_surface.cpp
 ```cpp id="00o1ol"
 namespace duct::editor::ui {
 
-enum class ProjectLauncherRowState {
+enum class ProjectManagerRowState {
     Valid,
     Missing,
     Corrupt,
 };
 
-struct ProjectLauncherRowView {
+struct ProjectManagerRowView {
     std::string_view stableId;
     std::string_view displayName;
     std::string_view path;
     std::string_view lastOpenedText;
-    ProjectLauncherRowState state = ProjectLauncherRowState::Valid;
+    ProjectManagerRowState state = ProjectManagerRowState::Valid;
     bool favorite = false;
     bool selected = false;
 };
 
-enum class ProjectLauncherBannerKind {
+enum class ProjectManagerBannerKind {
     Info,
     Warning,
     Error,
 };
 
-struct ProjectLauncherBannerView {
-    ProjectLauncherBannerKind kind = ProjectLauncherBannerKind::Info;
+struct ProjectManagerBannerView {
+    ProjectManagerBannerKind kind = ProjectManagerBannerKind::Info;
     std::string_view message;
 };
 
-enum class ProjectLauncherDialogKind {
+enum class ProjectManagerDialogKind {
     None,
     NewProject,
     ImportProject,
@@ -699,8 +797,8 @@ enum class ProjectLauncherDialogKind {
     OpenProjectPath,
 };
 
-struct ProjectLauncherDialogView {
-    ProjectLauncherDialogKind kind = ProjectLauncherDialogKind::None;
+struct ProjectManagerDialogView {
+    ProjectManagerDialogKind kind = ProjectManagerDialogKind::None;
     std::string_view projectName;
     std::string_view parentFolder;
     std::string_view importProjectPath;
@@ -708,17 +806,17 @@ struct ProjectLauncherDialogView {
     std::string_view openProjectPath;
 };
 
-struct ProjectLauncherSurfaceViewModel {
-    std::string_view title = "Project Launcher";
+struct ProjectManagerSurfaceViewModel {
+    std::string_view title = "Project Manager";
     std::string_view subtitle = "Open a recent project or enter a project path.";
     std::string_view searchText;
-    std::span<const ProjectLauncherRowView> rows;
-    std::span<const ProjectLauncherBannerView> banners;
-    ProjectLauncherDialogView dialog;
+    std::span<const ProjectManagerRowView> rows;
+    std::span<const ProjectManagerBannerView> banners;
+    ProjectManagerDialogView dialog;
     bool indexRepairAvailable = false;
 };
 
-enum class ProjectLauncherActionKind {
+enum class ProjectManagerActionKind {
     None,
     SearchChanged,
     SelectRecent,
@@ -744,14 +842,14 @@ enum class ProjectLauncherActionKind {
     CloseDialog,
 };
 
-struct ProjectLauncherAction {
-    ProjectLauncherActionKind kind = ProjectLauncherActionKind::None;
+struct ProjectManagerAction {
+    ProjectManagerActionKind kind = ProjectManagerActionKind::None;
     std::string stableId;
     std::string text;
 };
 
-struct ProjectLauncherSurfaceResult {
-    std::vector<ProjectLauncherAction> actions;
+struct ProjectManagerSurfaceResult {
+    std::vector<ProjectManagerAction> actions;
 };
 
 } // namespace duct::editor::ui
@@ -762,9 +860,9 @@ struct ProjectLauncherSurfaceResult {
 ```cpp id="ldcywm"
 namespace duct::editor::ui {
 
-[[nodiscard]] auto DrawProjectLauncherSurface(
+[[nodiscard]] auto DrawProjectManagerSurface(
     const ui_runtime::UiDrawContext& ui,
-    ProjectLauncherSurfaceViewModel& model) -> Result<ProjectLauncherSurfaceResult>;
+    ProjectManagerSurfaceViewModel& model) -> Result<ProjectManagerSurfaceResult>;
 
 } // namespace duct::editor::ui
 ```
@@ -783,8 +881,8 @@ namespace duct::editor::ui {
 2. Surface must not include:
    - `engine/application/**`
    - `engine/platform/file_manager.h`
-   - `ProjectLauncherController`
-   - `ProjectLauncherRenderPath`
+   - `ProjectManagerController`
+   - `ProjectManagerRenderPath`
    - `labs/**`
 
 3. Surface must return action intents only.
@@ -796,33 +894,33 @@ namespace duct::editor::ui {
 9. Search input changes must return `SearchChanged`.
 10. Modal buttons must return confirm/cancel/browse actions.
 
-### Migration From ProjectLauncherRenderPath
+### Migration From ProjectManagerRenderPath
 
-1. Move visual layout constants into `project_launcher_surface.cpp`:
+1. Move visual layout constants into `project_manager_surface.cpp`:
 
 ```text id="zowiyf"
 kActionColumnWidth
 kModalContentWidth
 modal ids
-launcher body layout
+manager body layout
 ```
 
 2. Replace `Impl::DrawProjectList()` visual code with view-model conversion.
 3. Replace `Impl::DrawActionColumn()` visual code with surface action handling.
 4. Replace `Impl::DrawModals()` visual code with surface action handling.
-5. Keep controller calls in `ProjectLauncherRenderPath::Impl`.
-6. Keep native dialog calls in `ProjectLauncherRenderPath::Impl`.
-7. Keep `RequestQuit()` in `ProjectLauncherRenderPath::Impl`.
-8. Keep custom chrome submit in `ProjectLauncherRenderPath::Impl`.
+5. Keep controller calls in `ProjectManagerRenderPath::Impl`.
+6. Keep native dialog calls in `ProjectManagerRenderPath::Impl`.
+7. Keep `RequestQuit()` in `ProjectManagerRenderPath::Impl`.
+8. Keep custom chrome submit in `ProjectManagerRenderPath::Impl`.
 
 ### Product Adapter Tasks
 
-Inside `ProjectLauncherRenderPath::Impl` add:
+Inside `ProjectManagerRenderPath::Impl` add:
 
 ```cpp id="jpz184"
-[[nodiscard]] auto BuildSurfaceViewModel() -> editor::ui::ProjectLauncherSurfaceViewModel;
+[[nodiscard]] auto BuildSurfaceViewModel() -> editor::ui::ProjectManagerSurfaceViewModel;
 [[nodiscard]] auto HandleSurfaceAction(app::EngineContext& engine,
-                                       const editor::ui::ProjectLauncherAction& action)
+                                       const editor::ui::ProjectManagerAction& action)
     -> Result<void>;
 ```
 
@@ -861,18 +959,18 @@ After product path compiles through surface:
 2. Remove old `DrawActionColumn()` body.
 3. Remove old `DrawModals()` body.
 4. Remove duplicate inline layout comments that describe the old body.
-5. Keep only conversion/handler code in `ProjectLauncherRenderPath`.
+5. Keep only conversion/handler code in `ProjectManagerRenderPath`.
 
 ### Acceptance Gate
 
-1. Project Launcher product path renders through `DrawProjectLauncherSurface()`.
-2. `project_launcher_render_path.cpp` contains no direct `DuctProjectRow()` calls.
-3. `project_launcher_render_path.cpp` contains no direct `DuctPanelHeader()` call for launcher body.
-4. `project_launcher_render_path.cpp` contains no direct `SearchBox()` call for launcher body.
-5. `project_launcher_render_path.cpp` retains controller/native dialog/application quit logic.
-6. `editor-app/app/ui/project_launcher_surface.cpp` contains all launcher visual layout.
+1. Project Manager product path renders through `DrawProjectManagerSurface()`.
+2. `project_manager_render_path.cpp` contains no direct `DuctProjectRow()` calls.
+3. `project_manager_render_path.cpp` contains no direct `DuctPanelHeader()` call for manager body.
+4. `project_manager_render_path.cpp` contains no direct `SearchBox()` call for manager body.
+5. `project_manager_render_path.cpp` retains controller/native dialog/application quit logic.
+6. `editor-app/app/ui/project_manager_surface.cpp` contains all manager visual layout.
 7. Product build passes.
-8. Existing launcher behavior remains:
+8. Existing manager behavior remains:
    - recent list selection
    - double-click open
    - favorite toggle
@@ -885,19 +983,19 @@ After product path compiles through surface:
    - error/info banners
    - custom chrome
 
-## 5. Phase 3 — Convert UiLab Project Launcher Page To Fixture Harness
+## 5. Phase 3 — Convert UiLab Project Manager Page To Fixture Harness
 
 ### Goal
 
-让 UI Lab 的 Project Launcher Page 调用同一套 `DrawProjectLauncherSurface()`，Lab 只提供 mock data 和 action recorder。
+让 UI Lab 的 Project Manager Page 调用同一套 `DrawProjectManagerSurface()`，Lab 只提供 mock data 和 action recorder。
 
 ### New Files
 
 新增：
 
 ```text id="f40t2c"
-labs/ui_lab/surfaces/project_launcher_fixture.h
-labs/ui_lab/surfaces/project_launcher_fixture.cpp
+labs/ui_lab/surfaces/project_manager_fixture.h
+labs/ui_lab/surfaces/project_manager_fixture.cpp
 ```
 
 ### Required API
@@ -905,13 +1003,13 @@ labs/ui_lab/surfaces/project_launcher_fixture.cpp
 ```cpp id="htv43h"
 namespace duct::ui_lab {
 
-[[nodiscard]] auto BuildProjectLauncherLabViewModel(UiLabWorkspaceState& state)
-    -> editor::ui::ProjectLauncherSurfaceViewModel;
+[[nodiscard]] auto BuildProjectManagerLabViewModel(UiLabWorkspaceState& state)
+    -> editor::ui::ProjectManagerSurfaceViewModel;
 
-void ApplyProjectLauncherLabAction(UiLabWorkspaceState& state,
-                                   const editor::ui::ProjectLauncherAction& action);
+void ApplyProjectManagerLabAction(UiLabWorkspaceState& state,
+                                   const editor::ui::ProjectManagerAction& action);
 
-[[nodiscard]] auto DrawProjectLauncherFixtureSurface(
+[[nodiscard]] auto DrawProjectManagerFixtureSurface(
     UiLabWorkspaceSurfaceContext& context) -> Result<void>;
 
 } // namespace duct::ui_lab
@@ -919,15 +1017,15 @@ void ApplyProjectLauncherLabAction(UiLabWorkspaceState& state,
 
 ### Migration Tasks
 
-1. Move mock rows from `ui_lab_workspace_surfaces.cpp` into `project_launcher_fixture.cpp`.
-2. Move mock search/action/modal state mapping into `project_launcher_fixture.cpp`.
-3. Replace `DrawDefaultLauncherWorkspaceSurface()` implementation with:
+1. Move mock rows from `ui_lab_workspace_surfaces.cpp` into `project_manager_fixture.cpp`.
+2. Move mock search/action/modal state mapping into `project_manager_fixture.cpp`.
+3. Replace `DrawDefaultManagerWorkspaceSurface()` implementation with:
 
 ```cpp id="nyw3jh"
-auto model = BuildProjectLauncherLabViewModel(context.workspace);
-auto result = editor::ui::DrawProjectLauncherSurface(context.ui, model);
+auto model = BuildProjectManagerLabViewModel(context.workspace);
+auto result = editor::ui::DrawProjectManagerSurface(context.ui, model);
 for each action:
-    ApplyProjectLauncherLabAction(context.workspace, action);
+    ApplyProjectManagerLabAction(context.workspace, action);
 ```
 
 4. Keep `UiLabWorkspaceState` as fixture state owner.
@@ -944,28 +1042,28 @@ for each action:
 Remove from `ui_lab_workspace_surfaces.cpp`:
 
 1. `LabProjectRow`
-2. `kLauncherRows`
+2. `kManagerRows`
 3. `ContainsText`
-4. `DrawLauncherBanner`
-5. `DrawLauncherButton`
-6. `DrawLauncherProjectList`
-7. `SelectedLauncherRow`
-8. `DrawLauncherActionColumn`
-9. `DrawLauncherMockPathField`
-10. `DrawLauncherMockPrimaryButton`
-11. `DrawLauncherModals`
-12. all direct launcher-specific modal ids
+4. `DrawManagerBanner`
+5. `DrawManagerButton`
+6. `DrawManagerProjectList`
+7. `SelectedManagerRow`
+8. `DrawManagerActionColumn`
+9. `DrawManagerMockPathField`
+10. `DrawManagerMockPrimaryButton`
+11. `DrawManagerModals`
+12. all direct manager-specific modal ids
 
 Keep only generic workspace wrapper functions in `ui_lab_workspace_surfaces.cpp`.
 
 ### Acceptance Gate
 
 1. `labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp` contains no direct `DuctProjectRow()` calls.
-2. `labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp` contains no direct launcher modal implementation.
-3. `labs/ui_lab/surfaces/project_launcher_fixture.cpp` builds a `ProjectLauncherSurfaceViewModel`.
-4. Lab Project Launcher Page and product Project Launcher visually share the same surface implementation.
+2. `labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp` contains no direct manager modal implementation.
+3. `labs/ui_lab/surfaces/project_manager_fixture.cpp` builds a `ProjectManagerSurfaceViewModel`.
+4. Lab Project Manager Page and product Project Manager visually share the same surface implementation.
 5. Lab action recorder records every action returned by the shared surface.
-6. No `editor-app/app/launcher/ProjectLauncherController` dependency enters `labs/ui_lab`.
+6. No `editor-app/app/manager/ProjectManagerController` dependency enters `labs/ui_lab`.
 7. CMake includes new fixture files.
 8. Build passes.
 
@@ -1264,7 +1362,7 @@ editor-app/app/render/editor_product_ui_backend.*
 
 ```text id="t46305"
 DrawUiLabControlWindow
-DrawUiLabProjectLauncherPage
+DrawUiLabProjectManagerPage
 DrawUiLabEditorWorkspacePage
 DrawUiLabWindowChromePage
 DrawDguiFoundationWindow
@@ -1300,13 +1398,13 @@ Only `UiLabRouter::Draw()` should dispatch those.
 Delete or fully replace:
 
 ```text id="r2c291"
-ProjectLauncherRenderPath inline launcher visual drawing
-UiLab launcher mock visual drawing
+ProjectManagerRenderPath inline manager visual drawing
+UiLab manager mock visual drawing
 UiLab fake editor workspace implementation
 UiLab fake native chrome validation wording
 Monolithic UiLabRenderPath dispatch
 Obsolete workspace mode selector code
-Obsolete launcher modal ids in lab workspace surfaces
+Obsolete manager modal ids in lab workspace surfaces
 Obsolete comments describing removed architecture
 ```
 
@@ -1317,23 +1415,23 @@ Run repository searches and confirm:
 ```text id="h01amh"
 DuctProjectRow(
   allowed:
-    editor-app/app/ui/project_launcher_surface.cpp
+    editor-app/app/ui/project_manager_surface.cpp
     tests
   disallowed:
-    project_launcher_render_path.cpp
+    project_manager_render_path.cpp
     labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp
 
 SearchBox(
   allowed:
-    project_launcher_surface.cpp
+    project_manager_surface.cpp
     dgui/gallery tests
   disallowed:
-    project_launcher_render_path.cpp for launcher body
-    ui_lab_workspace_surfaces.cpp for launcher body
+    project_manager_render_path.cpp for manager body
+    ui_lab_workspace_surfaces.cpp for manager body
 
-Project Launcher mock action:
+Project Manager mock action:
   allowed:
-    labs/ui_lab/surfaces/project_launcher_fixture.cpp
+    labs/ui_lab/surfaces/project_manager_fixture.cpp
   disallowed:
     shared product surface
 
@@ -1359,7 +1457,7 @@ editor-app/app/CMakeLists.txt or relevant app target file
 Ensure:
 
 ```text id="abzou3"
-project_launcher_surface.* included in editor app target
+project_manager_surface.* included in editor app target
 ui_lab links required editor app ui surface target
 native_chrome_lab added as opt-in lab executable
 obsolete files removed from source_group
@@ -1380,7 +1478,7 @@ docs/plans/ui-industrial-refactor-plan.md
 Docs must say:
 
 ```text id="ctdvp5"
-Project Launcher visual surface is shared by product and UI Lab.
+Project Manager visual surface is shared by product and UI Lab.
 Lab owns fixtures only.
 EditorShell Lab Host drives real EditorShell with mock services.
 Native chrome validation lives in native_chrome_lab.
@@ -1407,15 +1505,15 @@ Product code has zero labs dependency.
 Add or update tests:
 
 ```text id="djtwb9"
-tests/unit/editor_ui/test_project_launcher_surface_model.cpp
-tests/unit/editor_ui/test_project_launcher_surface_actions.cpp
-tests/unit/ui_lab/test_project_launcher_fixture.cpp
+tests/unit/editor_ui/test_project_manager_surface_model.cpp
+tests/unit/editor_ui/test_project_manager_surface_actions.cpp
+tests/unit/ui_lab/test_project_manager_fixture.cpp
 tests/unit/ui_lab/test_editor_shell_lab_host.cpp
 ```
 
 ### Required Test Cases
 
-ProjectLauncherSurface model/actions:
+ProjectManagerSurface model/actions:
 
 ```text id="syk326"
 valid row select returns SelectRecent
@@ -1465,13 +1563,13 @@ Required checks:
 
 ```text id="r7k8l7"
 product code contains no #include "labs/
-project_launcher_render_path.cpp contains no DuctProjectRow(
-project_launcher_render_path.cpp contains no launcher body SearchBox(
+project_manager_render_path.cpp contains no DuctProjectRow(
+project_manager_render_path.cpp contains no manager body SearchBox(
 ui_lab_workspace_surfaces.cpp contains no DuctProjectRow(
-ui_lab_workspace_surfaces.cpp contains no Project Launcher modal ids
-shared project_launcher_surface.cpp contains no ProjectLauncherController
-shared project_launcher_surface.cpp contains no platform file dialog include
-shared project_launcher_surface.cpp contains no RequestQuit
+ui_lab_workspace_surfaces.cpp contains no Project Manager modal ids
+shared project_manager_surface.cpp contains no ProjectManagerController
+shared project_manager_surface.cpp contains no platform file dialog include
+shared project_manager_surface.cpp contains no RequestQuit
 ```
 
 ### Acceptance Gate
@@ -1504,11 +1602,11 @@ native_chrome_lab --mode custom --dirty
 Verify:
 
 ```text id="is8wr4"
-duct_editor Project Launcher still opens real recent projects
-duct_editor Project Launcher still supports native browse
-duct_editor Project Launcher still opens selected project and exits launcher app cleanly
-ui_lab Project Launcher page visually matches product surface
-ui_lab Project Launcher actions record into action recorder
+duct_editor Project Manager still opens real recent projects
+duct_editor Project Manager still supports native browse
+duct_editor Project Manager still opens selected project and exits manager app cleanly
+ui_lab Project Manager page visually matches product surface
+ui_lab Project Manager actions record into action recorder
 ui_lab Editor Workspace page shows real EditorShell dockspace
 ui_lab component galleries still work
 native_chrome_lab exercises real custom chrome
@@ -1519,10 +1617,10 @@ native_chrome_lab exercises real custom chrome
 Run searches:
 
 ```text id="fi59n1"
-grep -R "DuctProjectRow(" editor-app/app/launcher labs/ui_lab/workspace
+grep -R "DuctProjectRow(" editor-app/app/manager labs/ui_lab/workspace
 grep -R "BeginPopupModal" labs/ui_lab/workspace
 grep -R "Editor Workspace Experiment" .
-grep -R "Project Launcher mock action" editor-app
+grep -R "Project Manager mock action" editor-app
 grep -R "#include .*labs/" engine editor-app
 ```
 
@@ -1530,16 +1628,16 @@ Expected result:
 
 ```text id="7hg7zi"
 No product dependency on labs
-No duplicate launcher visual implementation
+No duplicate manager visual implementation
 No old fake editor workspace wording
 No lab mock wording inside product code
-No launcher modal implementation in ui_lab workspace surfaces
+No manager modal implementation in ui_lab workspace surfaces
 ```
 
 ### Final Acceptance Gate
 
-1. Product launcher uses shared surface。
-2. UI Lab launcher uses shared surface through fixture。
+1. Product manager uses shared surface。
+2. UI Lab manager uses shared surface through fixture。
 3. Editor Workspace Lab uses real EditorShell。
 4. Native chrome validation is separated into native_chrome_lab。
 5. UiLabRenderPath is slim runtime adapter。
@@ -1552,7 +1650,7 @@ No launcher modal implementation in ui_lab workspace surfaces
 
 1. Execute phases strictly in order。
 2. A phase with failing build/test/search gate blocks the next phase。
-3. Do not add temporary alternate launcher UI。
+3. Do not add temporary alternate manager UI。
 4. Do not leave compatibility wrappers around deleted duplicate drawing code。
 5. Do not move controller/business logic into shared surface。
 6. Do not move Lab fixture state into product code。
@@ -1569,13 +1667,13 @@ Use these commits:
 
 ```text id="uop6ig"
 1. docs(ui): lock UI industrial refactor plan and duplicate ledger
-2. refactor(editor-ui): extract shared ProjectLauncherSurface model and draw API
-3. refactor(launcher): route product ProjectLauncherRenderPath through shared surface
-4. refactor(ui_lab): convert launcher page to fixture-backed shared surface
+2. refactor(editor-ui): extract shared ProjectManagerSurface model and draw API
+3. refactor(manager): route product ProjectManagerRenderPath through shared surface
+4. refactor(ui_lab): convert manager page to fixture-backed shared surface
 5. refactor(ui_lab): add EditorShellLabHost with mock editor services
 6. feat(labs): add native_chrome_lab for real platform chrome validation
 7. refactor(ui_lab): split runtime host and router from UiLabRenderPath
-8. chore(ui): delete duplicate launcher/workspace/chrome lab implementations
+8. chore(ui): delete duplicate manager/workspace/chrome lab implementations
 9. test(ui): add surface, fixture, and architecture boundary tests
 10. docs(ui): update architecture reality and editor UI docs
 ```
@@ -1588,16 +1686,16 @@ After completion, the UI architecture is:
 editor_widgets
   = certified stateless controls
 
-project_launcher_surface
+project_manager_surface
   = shared product screen drawing
 
-project_launcher_controller
-  = real launcher business and project IO
+project_manager_controller
+  = real manager business and project IO
 
-project_launcher_render_path
+project_manager_render_path
   = product Application/RenderPath adapter
 
-ui_lab project launcher fixture
+ui_lab project manager fixture
   = mock data + action recorder around shared surface
 
 EditorShell
