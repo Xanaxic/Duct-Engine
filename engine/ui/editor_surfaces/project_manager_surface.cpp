@@ -111,7 +111,7 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
         const float rowWidth = ImGui::GetContentRegionAvail().x;
         auto empty = editor_widgets::DuctEmptyState(
             ui, editor_widgets::DuctEmptyStateDesc{
-                    .iconRole = imgui_theme::EditorIconRole::History,
+                    .iconRole = imgui_theme::EditorIconRole::DuctLogo,
                     .title = "No recent projects",
                     .detail = "Use New Project, Import, or Open to get started.",
                     .width = rowWidth,

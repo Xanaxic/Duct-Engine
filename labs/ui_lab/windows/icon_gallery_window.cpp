@@ -133,11 +133,7 @@ void DrawIconRow(const imgui_theme::EditorIconRoleInfo& role, const ui_runtime::
     ImGui::Text("%ux%u px", desc.pixelWidth, desc.pixelHeight);
     ImGui::TextDisabled("class: %.*s", static_cast<int>(role.className.size()),
                         role.className.data());
-    if (role.isPassthrough) {
-        ImGui::TextColored(ImVec4{1.0F, 0.7F, 0.2F, 1.0F}, "passthrough SVG");
-    } else {
-        ImGui::TextColored(ImVec4{0.4F, 1.0F, 0.4F, 1.0F}, "vector SVG");
-    }
+    ImGui::TextColored(ImVec4{0.4F, 1.0F, 0.4F, 1.0F}, "vector SVG");
     if (state.iconPreview.showUv) {
         ImGui::Text("UV %.3f %.3f", desc.uv.u0, desc.uv.v0);
         ImGui::Text("   %.3f %.3f", desc.uv.u1, desc.uv.v1);
@@ -175,9 +171,7 @@ void DrawIconGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
     ImGui::Spacing();
     ImGui::TextWrapped(
         "Manual gate: inspect alpha edges on dark, mid, and light backgrounds; icons "
-        "must remain legible without opaque source blocks. Icons are grouped by source class; "
-        "passthrough SVGs wrap the original PNG and will be replaced by hand-authored vector "
-        "art in a follow-up.");
+        "must remain legible without opaque source blocks. Icons are grouped by source class.");
     ImGui::Spacing();
 
     for (const auto& group : kIconClassGroups) {

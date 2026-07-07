@@ -4,24 +4,13 @@
 > Source of truth: `resources/source/ui/icons/editor_icons.manifest.json`.
 
 - Atlas: `duct_editor_icons`
-- Size: `512x384`
-- Icons: `12`
-- Generated Atlas SHA-256: `f1df1fef707baa3a31aa52ba0292500767223b14e17d653a3f83a02dcaab90f8`
+- Size: `512x128`
+- Icons: `1`
+- Generated Atlas SHA-256: `ff35bbd6547439fa890e41e1f9d1d2e57ca36b2ebd6e4c9b0bcc34b7020699ce`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Role Mapping
 
-| Role | Display Name | Class | Source | Source Hash | Source Rect | Atlas Rect |
-| --- | --- | --- | --- | --- | --- | --- |
-| `DuctLogo` | Duct Logo | `brand` | `resources/source/ui/icons/brand/duct_logo_128.svg` | `65307e7788953c757a67058628bcf95b16976a4c4fcf26904c5332455f263a2e` | `full` | `0,0,128,128` |
-| `NewFile` | New File | `asset` | `resources/source/ui/icons/asset/new_file_128.svg` | `957778b6b9e1ded0a0053f9b6a13e9553e7b053317632fc82076f569d4a03158` | `full` | `128,0,128,128` |
-| `OpenFolder` | Open Folder | `asset` | `resources/source/ui/icons/asset/open_folder_128.svg` | `13665a0cc1dc755c19ca118a361908a1081d4f8adcc743c70f23b6ed44758778` | `full` | `256,0,128,128` |
-| `History` | History | `asset` | `resources/source/ui/icons/asset/history_128.svg` | `dc1fd5aea601dc433c5f2c10845839c3341ac443ae7e6e08565c1cd14e9c772d` | `full` | `384,0,128,128` |
-| `SearchFolder` | Search Folder | `asset` | `resources/source/ui/icons/asset/search_folder_128.svg` | `9f2b31d7b9a64a0846490beed39912a7e19d343ef882a7392bd971035357a477` | `full` | `0,128,128,128` |
-| `ImportFolder` | Import Folder | `asset` | `resources/source/ui/icons/asset/import_folder_128.svg` | `c8560409647d860ec0073df40b60d2afdce3d0b0f52d0ed4c25881bef7e51584` | `full` | `128,128,128,128` |
-| `Tiles` | Tiles | `asset` | `resources/source/ui/icons/asset/tiles_128.svg` | `ba94a0a5e6daa14318739922a0c9e2934cd573f7fd1bbe1cfa10d01166443fc3` | `full` | `256,128,128,128` |
-| `AssetCubes` | Asset Cubes | `asset` | `resources/source/ui/icons/asset/asset_cubes_128.svg` | `b08b250efa89ab84b40ae51055b644f83ba08676aef8925378025ed644e337c3` | `full` | `384,128,128,128` |
-| `DocumentList` | Document List | `asset` | `resources/source/ui/icons/asset/document_list_128.svg` | `4f434e80aa62484fb68d1119b15be5f05962680063eebdff19c0351327d4d2e9` | `full` | `0,256,128,128` |
-| `Settings` | Settings | `asset` | `resources/source/ui/icons/asset/settings_128.svg` | `a92af76961405ca6edb45ae98986158d183caa94ddef79ba92ac357cc7ab2402` | `full` | `128,256,128,128` |
-| `Pin` | Pin | `asset` | `resources/source/ui/icons/asset/pin_128.svg` | `350fdafcbef554cea467ec57246c002f61e7371ff72fa38c11b9edae17a3ed9a` | `full` | `256,256,128,128` |
-| `DuplicateFile` | Duplicate File | `asset` | `resources/source/ui/icons/asset/duplicate_file_128.svg` | `f0405ec14bf04e2890b9c01b909499cdf044bcd334ec36db4741d4ccbaeba7bd` | `full` | `384,256,128,128` |
+| Role | Display Name | Class | Source | Source Hash | Atlas Rect |
+| --- | --- | --- | --- | --- | --- |
+| `DuctLogo` | Duct Logo | `brand` | `resources/source/ui/icons/brand/duct_logo_128.svg` | `fa8752fd882687685daf87b66d9fd57845aeac8c2bbf2c09a4360bf34e3208fb` | `0,0,128,128` |

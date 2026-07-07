@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import importlib.util
 import json
 import sys
@@ -26,26 +25,6 @@ def _write_vector_svg(path: Path, size: int, *, opaque: bool = False) -> None:
         f'<svg xmlns="http://www.w3.org/2000/svg" '
         f'width="{size}" height="{size}" viewBox="0 0 {size} {size}">\n'
         f"  {shape}\n"
-        f"</svg>\n",
-        encoding="utf-8",
-    )
-
-
-def _write_passthrough_svg(path: Path, size: int, pixels: bytes) -> None:
-    png_path = path.with_suffix(".tmp.png")
-    atlas.write_png_rgba(
-        png_path,
-        atlas.RgbaImage(width=size, height=size, pixels=pixels),
-    )
-    b64 = base64.b64encode(png_path.read_bytes()).decode("ascii")
-    png_path.unlink()
-    path.write_text(
-        f'<?xml version="1.0" encoding="UTF-8"?>\n'
-        f'<svg xmlns="http://www.w3.org/2000/svg" '
-        f'xmlns:xlink="http://www.w3.org/1999/xlink" '
-        f'width="{size}" height="{size}" viewBox="0 0 {size} {size}">\n'
-        f'  <image width="{size}" height="{size}" '
-        f'xlink:href="data:image/png;base64,{b64}"/>\n'
         f"</svg>\n",
         encoding="utf-8",
     )
@@ -135,14 +114,18 @@ def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> 
     assert "Source format: SVG" in provenance_text
 
 
-def test_generator_rasterizes_passthrough_image_svg(tmp_path: Path) -> None:
+def test_generator_rejects_embedded_png_image_svg(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
     toolbar_dir = source_dir / "toolbar"
     toolbar_dir.mkdir(parents=True)
-    _write_passthrough_svg(
-        toolbar_dir / "save_32.svg",
-        32,
-        bytes([255, 128, 0, 0] * 1024),
+    (toolbar_dir / "save_32.svg").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'width="32" height="32" viewBox="0 0 32 32">\n'
+        '  <image width="32" height="32" xlink:href="data:image/png;base64,AAAA"/>\n'
+        "</svg>\n",
+        encoding="utf-8",
     )
     manifest_path = source_dir / "icons.json"
     _write_manifest(
@@ -156,24 +139,12 @@ def test_generator_rasterizes_passthrough_image_svg(tmp_path: Path) -> None:
             }
         ],
     )
-    output_atlas = tmp_path / "out" / "icons.png"
-    role_header = tmp_path / "out" / "roles.h"
-    manifest_header = tmp_path / "out" / "manifest.h"
-    provenance = tmp_path / "out" / "icons.provenance.md"
-    args = [
-        "--manifest",
-        str(manifest_path),
-        "--output-atlas",
-        str(output_atlas),
-        "--output-role-header",
-        str(role_header),
-        "--output-manifest-header",
-        str(manifest_header),
-        "--output-provenance",
-        str(provenance),
-    ]
-    assert atlas.main(args) == 0
-    assert "EditorIconRole::Save" in role_header.read_text(encoding="utf-8")
+    try:
+        atlas.load_manifest(manifest_path)
+    except ValueError as exc:
+        assert "forbidden href reference" in str(exc)
+    else:
+        raise AssertionError("embedded PNG image href should fail manifest validation")
 
 
 def test_generator_rejects_svg_href_external_or_local_references() -> None:
@@ -194,7 +165,7 @@ def test_generator_rejects_svg_href_external_or_local_references() -> None:
             raise AssertionError(f"href should be rejected: {href}")
 
 
-def test_generator_allows_fragment_and_embedded_png_hrefs() -> None:
+def test_generator_allows_fragment_hrefs_and_rejects_embedded_png_hrefs() -> None:
     atlas.validate_svg_content(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">\n'
@@ -203,7 +174,12 @@ def test_generator_allows_fragment_and_embedded_png_hrefs() -> None:
         "</svg>\n",
         "fragment.svg",
     )
-    atlas.validate_svg_content(_svg_with_href("data:image/png;base64,AAAA"), "embedded.svg")
+    try:
+        atlas.validate_svg_content(_svg_with_href("data:image/png;base64,AAAA"), "embedded.svg")
+    except ValueError as exc:
+        assert "forbidden href reference" in str(exc)
+    else:
+        raise AssertionError("embedded PNG href should fail SVG validation")
 
 
 def test_generator_rejects_resvg_binary_hash_mismatch(tmp_path: Path, monkeypatch) -> None:
@@ -219,7 +195,7 @@ def test_generator_rejects_resvg_binary_hash_mismatch(tmp_path: Path, monkeypatc
         raise AssertionError("resvg hash mismatch should fail")
 
 
-def test_generator_rejects_production_source_rect(tmp_path: Path) -> None:
+def test_generator_rejects_source_rect(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
     toolbar_dir = source_dir / "toolbar"
     toolbar_dir.mkdir(parents=True)
@@ -241,9 +217,9 @@ def test_generator_rejects_production_source_rect(tmp_path: Path) -> None:
     try:
         atlas.load_manifest(manifest_path)
     except ValueError as exc:
-        assert "sourceRect" in str(exc)
+        assert "sourceRect is not supported" in str(exc)
     else:
-        raise AssertionError("production sourceRect should fail manifest validation")
+        raise AssertionError("sourceRect should fail manifest validation")
 
 
 def test_generator_rejects_toolbar_without_transparency(tmp_path: Path) -> None:

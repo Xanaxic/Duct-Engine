@@ -58,15 +58,6 @@ auto DuctProjectRow(const ui_runtime::UiDrawContext& ui, const DuctProjectRowDes
     if (size.IsErr()) {
         return Result<DuctProjectRowResult>::Err(size.GetError(), std::string(size.GetMessage()));
     }
-    if (IsValid(desc.favoriteActionId)) {
-        auto icon =
-            detail::ValidateIconRole(ui, imgui_theme::EditorIconRole::Pin, "DuctProjectRow");
-        if (icon.IsErr()) {
-            return Result<DuctProjectRowResult>::Err(icon.GetError(),
-                                                     std::string(icon.GetMessage()));
-        }
-    }
-
     auto context = detail::MakeDguiContext(ui, "DuctProjectRow");
     if (context.IsErr()) {
         return Result<DuctProjectRowResult>::Err(context.GetError(),
@@ -97,9 +88,6 @@ auto DuctProjectRow(const ui_runtime::UiDrawContext& ui, const DuctProjectRowDes
             .actionId = desc.favoriteActionId,
             .label = FavoriteLabel(desc.favorite),
             .disabled = desc.disabled,
-            .iconOnly = true,
-            .hasIcon = true,
-            .iconRole = imgui_theme::EditorIconRole::Pin,
         };
         auto favorite = detail::DrawActionButton(ui, favoriteAction, "DuctProjectRow");
         if (favorite.IsErr()) {

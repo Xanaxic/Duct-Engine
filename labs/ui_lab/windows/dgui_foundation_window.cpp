@@ -283,7 +283,7 @@ void DrawControls(UiLabAppState& state, const dgui::DguiContext& ctx) {
         dgui::IconButton(ctx, dgui::DguiButtonDesc{
                                   .label = "New file icon",
                                   .variant = dgui::DguiButtonVariant::Secondary,
-                                  .iconRole = imgui_theme::EditorIconRole::NewFile,
+                                  .iconRole = imgui_theme::EditorIconRole::DuctLogo,
                               }));
     ImGui::SameLine();
     CaptureDguiDiagnostic(state, "SearchBox",

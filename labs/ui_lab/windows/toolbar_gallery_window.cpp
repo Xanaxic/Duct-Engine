@@ -84,25 +84,25 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
             .itemId = kSelectTool,
             .label = "Select",
             .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::Tiles,
+            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
         },
         DuctToolbarItemDesc{
             .itemId = kTranslateTool,
             .label = "Translate",
             .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::OpenFolder,
+            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
         },
         DuctToolbarItemDesc{
             .itemId = kRotateTool,
             .label = "Rotate",
             .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::History,
+            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
         },
         DuctToolbarItemDesc{
             .itemId = kScaleTool,
             .label = "Scale",
             .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::Settings,
+            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
         },
     }};
 
@@ -122,7 +122,7 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
             .label = "Disabled Scale",
             .flags = DuctToolbarItemFlags::Disabled,
             .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::Settings,
+            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
         },
     }};
     CaptureToolbarDiagnostic(state, editor_widgets::DuctToolbar(ui, state.toolbar,
@@ -156,20 +156,20 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
             .itemId = kSelectTool,
             .label = "Select",
             .visual = editor_widgets::DuctToolbarItemVisual::Icon,
-            .iconRole = imgui_theme::EditorIconRole::Tiles,
+            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
         },
         DuctToolbarItemDesc{
             .itemId = kTranslateTool,
             .label = "Translate",
             .visual = editor_widgets::DuctToolbarItemVisual::Icon,
-            .iconRole = imgui_theme::EditorIconRole::OpenFolder,
+            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
         },
         DuctToolbarItemDesc{
             .itemId = kRotateTool,
             .label = "Rotate disabled",
             .flags = DuctToolbarItemFlags::Disabled,
             .visual = editor_widgets::DuctToolbarItemVisual::Icon,
-            .iconRole = imgui_theme::EditorIconRole::History,
+            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
         },
     }};
     CaptureToolbarDiagnostic(state, editor_widgets::DuctToolbar(ui, verticalState,

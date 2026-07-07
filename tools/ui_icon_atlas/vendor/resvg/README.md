@@ -28,9 +28,7 @@ resvg was chosen over `cairosvg` (pip) for the following reasons:
    (atlas SHA-256 stability).
 2. **No system dependency** — the vendored binary is self-contained; no system
    libraries need to be installed on the build machine.
-3. **Embedded raster `<image>` support** — needed for the Step-1 passthrough
-   SVG bridge that wraps existing PNG sources during the migration period.
-4. **No network fetch at build time** — the binary is committed to the repo;
+3. **No network fetch at build time** — the binary is committed to the repo;
    the generator invokes it as a local subprocess.
 
 ## Invocation

@@ -35,8 +35,7 @@ subprocess; no network fetch happens at build time.
 - **resvg version**: v0.47.0
 - **License**: Apache License 2.0
 - **Selection rationale**: deterministic output (no system Cairo/Pango
-  dependency), self-contained binary, embedded raster `<image>` support for the
-  passthrough bridge, no build-time network fetch.
+  dependency), self-contained binary, no build-time network fetch.
 
 Do not add a second SVG rasterizer (e.g., `cairosvg` pip dependency). Exactly
 one rasterizer is vendored; if it must be replaced, remove resvg and record the
@@ -83,29 +82,12 @@ editor/panels icons; those states are owned by theme and widgets.
 
 ## SVG Content Rules
 
-1. SVG sources must use only static shapes/paths/gradients/embedded raster
-   `<image>` elements — no `<script>`, no animation.
+1. SVG sources must use only static shapes, paths, and gradients — no
+   `<script>`, animation, or embedded raster images.
 2. The generator rejects SVGs containing `<script>` elements.
-3. The generator rejects SVGs with non-local `href` references (`http://`,
-   `https://`, `ftp://`). Local relative references and embedded `data:` URIs
-   are allowed.
-4. A Step-1 passthrough SVG that wraps a raster `<image>` (embedded as a base64
-   `data:` URI) is an acceptable interim source for the original 12 roles. A
-   bare `.png` file is not a valid source.
-
-## Passthrough Bridge (Step-1)
-
-The 12 pre-migration roles (`DuctLogo`, `NewFile`, `OpenFolder`, `History`,
-`SearchFolder`, `ImportFolder`, `Tiles`, `AssetCubes`, `DocumentList`,
-`Settings`, `Pin`, `DuplicateFile`) were migrated from PNG to SVG by wrapping
-each original PNG in a self-contained passthrough SVG with the PNG embedded as a
-base64 `data:` URI inside an `<image>` element. This makes the source format
-uniformly SVG without requiring new vector art before the pipeline cutover.
-
-These passthrough SVGs are interim. Replacing one with a true hand-authored
-vector SVG requires no pipeline or generator change — a passthrough SVG and a
-hand-drawn SVG are both just "an .svg source file" to the generator. When a
-role is redrawn, replace its passthrough SVG in place; do not keep both.
+3. The generator rejects SVGs with external, local-file, relative-file, or
+   embedded `data:` image references. Icon artwork must be vector source, not a
+   PNG wrapped inside SVG.
 
 ## Manifest And Generation
 
@@ -139,19 +121,19 @@ Determinism depends on the pinned resvg version producing identical raster
 output for identical SVG input; pin that version for the same reason atlas bytes
 were hashed before.
 
-`sourceRect` is reserved only for explicitly marked bootstrap/legacy migration
-entries and is not allowed for production icon roles.
+`sourceRect` is not allowed for production icon roles.
 
 ## Review Rules
 
 - Review source SVGs and manifest changes together.
 - Reject production manifest entries that point at `resources/engine/ui/icons/*.png`.
 - Reject manifest entries whose `source` ends in `.png` — only `.svg` is valid.
+- Reject SVGs that embed PNG or other raster payloads through `<image href=...>`.
 - Reject source files whose class directory, declared class, filename size, or
   rasterized dimensions do not agree.
 - Reject source paths that escape the declared class directory through `..` or
   an absolute path.
-- Reject SVGs containing `<script>` or non-local `href` references.
+- Reject SVGs containing `<script>` or image `href` references.
 - Reject toolbar/status/project_manager/editor/panels icons without real
   transparency.
 - Accept generated runtime atlas/header/provenance changes only when produced by

@@ -24,10 +24,10 @@
 
 ## Source 目录
 
-Editor runtime icon source PNG 固定放在：
+Editor runtime icon source SVG 固定放在：
 
 ```text
-resources/source/ui/icons/<class>/<role>_<size>.png
+resources/source/ui/icons/<class>/<role>_<size>.svg
 ```
 
 当前允许的 `<class>` 为：
@@ -41,11 +41,11 @@ resources/source/ui/icons/<class>/<role>_<size>.png
 `resources/engine/ui/icons/duct_editor_icons.png` 是生成结果，不是生产源文件。Product icon
 manifest entry 不允许继续指向整张 runtime atlas 再用 `sourceRect` 切片。Generator 会拒绝
 absolute path、通过 `..` 逃逸 class 目录的 source path，以及非 lower-snake 的 source 文件名。
+SVG 不允许通过 `<image>` 嵌入 PNG 或其他 raster payload。
 
 ## 颜色和 Alpha
 
-- PNG 使用 **sRGB** 导出；Duct runtime 会在接入侧处理颜色空间。
-- PNG 必须是 **straight alpha**，不要 premultiplied alpha。
+- SVG rasterization 输出按 **sRGB / straight alpha** 进入 atlas；Duct runtime 会在接入侧处理颜色空间。
 - 透明背景必须是真 alpha；不要用棋盘格、黑底、白底假装透明。
 - Toolbar/status icon 不允许烘焙背景块；背景、hover、pressed、selected、disabled
   都由 theme 和 widget 负责。
@@ -59,14 +59,14 @@ absolute path、通过 `..` 逃逸 class 目录的 source path，以及非 lower
 
 ## 尺寸和构图
 
-| Class | 允许 PNG 尺寸 | 说明 |
+| Class | 允许 SVG nominal 尺寸 | 说明 |
 |-------|---------------|------|
 | `toolbar` | `32x32` / `64x64` | 透明底；用于按钮和工具栏 |
 | `status` | `32x32` / `64x64` | 透明底；由 theme 控制状态色 |
 | `asset` | `128x128` | 透明底；用于 asset/project/file tile |
 | `brand` | `128x128` / `256x256` / `512x512` | 可带圆角底座；用于 logo / app icon |
 | `illustration` | `256x256` / `512x512` | 不默认进入 runtime icon atlas |
-| Source asset | SVG / Figma / PSD | 优先保留矢量源文件，便于重导出 |
+| Source asset | SVG / Figma | 优先保留矢量源文件，便于重导出 |
 
 构图要求：
 
@@ -77,27 +77,19 @@ absolute path、通过 `..` 逃逸 class 目录的 source path，以及非 lower
 
 ## 命名规则
 
-使用 `<role>_<size>.png`，并放在对应 class 目录：
+使用 `<role>_<size>.svg`，并放在对应 class 目录：
 
 ```text
-resources/source/ui/icons/toolbar/select_64.png
-resources/source/ui/icons/toolbar/translate_64.png
-resources/source/ui/icons/toolbar/rotate_64.png
-resources/source/ui/icons/toolbar/scale_64.png
+resources/source/ui/icons/toolbar/select_64.svg
+resources/source/ui/icons/toolbar/translate_64.svg
+resources/source/ui/icons/toolbar/rotate_64.svg
+resources/source/ui/icons/toolbar/scale_64.svg
 
-resources/source/ui/icons/asset/folder_128.png
-resources/source/ui/icons/asset/file_128.png
-resources/source/ui/icons/asset/material_128.png
+resources/source/ui/icons/asset/folder_128.svg
+resources/source/ui/icons/asset/file_128.svg
+resources/source/ui/icons/asset/material_128.svg
 
-resources/source/ui/icons/brand/duct_logo_256.png
-```
-
-同一 role 如果存在 source 文件，放在同名 stem 下：
-
-```text
-toolbar_select.svg
-toolbar_select_32.png
-toolbar_select_64.png
+resources/source/ui/icons/brand/duct_logo_256.svg
 ```
 
 ## 接入验收
@@ -105,23 +97,23 @@ toolbar_select_64.png
 图标进入 `resources/engine/ui/icons/duct_editor_icons.png` 或未来 atlas 前，至少检查：
 
 - 对应类型是否正确：toolbar 不用 brand 底座图，brand 不强行当按钮 glyph。
-- PNG 是否含 alpha channel；透明区域是否真透明。
+- SVG rasterized output 是否含 alpha channel；透明区域是否真透明。
 - 非 brand 图标是否没有烘焙黑底、棋盘格或白底。
 - 橙色采样是否接近 `#F58020`，没有被压成脏灰橙。
 - 1x、0.5x、2x 缩放下是否仍清晰，边缘没有明显灰雾。
 - 在黑底、深灰底、浅灰底和 checkerboard 背景下都能看清边界。
 - 缺图、缺 role、atlas mapping 错误必须在 UI Lab / tests 中显式报错，不允许 silent fallback。
-- manifest 中 `class`、`source` 首级目录、文件名尺寸和 PNG 实际尺寸必须一致。
+- manifest 中 `class`、`source` 首级目录、文件名尺寸和 rasterized SVG 实际尺寸必须一致。
 - `source` 必须留在对应 class 目录内，不能通过 `..` 指向其他目录；文件名必须是
-  `<lower_snake_role>_<size>.png`。
-- Product role 不允许使用 `sourceRect` 从整张 runtime atlas 切片；`sourceRect` 只作为显式
-  `bootstrapSourceRect` legacy escape hatch，用于一次性迁移，不得作为生产入口。
+  `<lower_snake_role>_<size>.svg`。
+- Product role 不允许使用 `sourceRect` 从整张 runtime atlas 切片。
+- SVG 不允许嵌入 raster payload；不要把 PNG base64 包进 `<image>`。
 
 ## 接入时同步项
 
 更换或新增 editor runtime icon atlas 时，同步更新：
 
-- 小 icon source PNG：按类型放入 source 目录，并在
+- 小 icon source SVG：按类型放入 source 目录，并在
   `resources/source/ui/icons/editor_icons.manifest.json` 中登记 `role`、`displayName`、`class`、`source`。
 - 运行 `python tools/ui_icon_atlas/build_editor_icon_atlas.py` 生成：
   - `resources/engine/ui/icons/duct_editor_icons.png`
@@ -150,9 +142,8 @@ EditorIconRole
 外部语义 API 只暴露 `EditorIconRole`，不暴露 atlas cell 顺序。`4x3`、`8x8`、紧凑 packing
 或未来多 atlas 都属于内部资源布局变化；调用方仍写 `iconRegistry.Icon(EditorIconRole::Save)`。
 
-当前 manifest 已改为 12 个独立 source PNG。最初一批 source PNG 是从旧 bootstrap atlas
-一次性提取出来的迁移源；后续生产 icon 必须直接提交独立 source PNG，并通过 generator 更新 runtime
-atlas、generated headers 和 provenance。
+当前 manifest 只登记已批准的 SVG source。后续生产 icon 必须直接提交独立 SVG，并通过
+generator 更新 runtime atlas、generated headers 和 provenance。
 
 若只是新增离线 source 图，不进入 runtime atlas，可以只更新资产目录和本文引用，不需要更新
 vendor matrix。

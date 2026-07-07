@@ -14,7 +14,7 @@ namespace {
 constexpr duct::ui_runtime::UiIconAtlasDesc kTestAtlas{
     .textureId = 0x0000000200000001ULL,
     .width = 512,
-    .height = 384,
+    .height = 128,
 };
 
 void ApplyStore(duct::imgui_theme::EditorThemeRuntimeStore& store) {
@@ -47,8 +47,8 @@ TEST(DuctButtonCompile, IconButtonReportsMissingIconRegistry) {
     ui.theme = &store;
 
     duct::editor_widgets::DuctButtonDesc desc{};
-    desc.label = "New File";
-    desc.iconRole = duct::imgui_theme::EditorIconRole::NewFile;
+    desc.label = "Duct Logo";
+    desc.iconRole = duct::imgui_theme::EditorIconRole::DuctLogo;
 
     const auto result = duct::editor_widgets::DuctIconButton(ui, desc);
 
@@ -92,8 +92,8 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconRequiresLiveContextAfterValidati
     ui.icons = &icons;
 
     duct::editor_widgets::DuctButtonDesc desc{};
-    desc.label = "Open Folder";
-    desc.iconRole = duct::imgui_theme::EditorIconRole::OpenFolder;
+    desc.label = "Duct Logo";
+    desc.iconRole = duct::imgui_theme::EditorIconRole::DuctLogo;
     desc.variant = duct::editor_widgets::DuctButtonVariant::Secondary;
     desc.state = duct::editor_widgets::DuctButtonStateFlags::Selected |
                  duct::editor_widgets::DuctButtonStateFlags::Disabled;

@@ -80,7 +80,7 @@ class ImGuiContextGuard {
     constexpr duct::ui_runtime::UiIconAtlasDesc kAtlas{
         .textureId = 0x0000000200000001ULL,
         .width = 512,
-        .height = 384,
+        .height = 128,
     };
     auto applied = icons.ApplyAtlas(kAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
     EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();

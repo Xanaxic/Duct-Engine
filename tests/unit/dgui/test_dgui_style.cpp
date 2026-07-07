@@ -55,7 +55,7 @@ class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
     const duct::ui_runtime::UiIconAtlasDesc atlas{
         .textureId = 0x0000000200000001ULL,
         .width = 512,
-        .height = 384,
+        .height = 128,
     };
     auto applied = icons.ApplyAtlas(atlas, duct::ui_runtime::GeneratedEditorIconManifest());
     EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();

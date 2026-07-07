@@ -11,43 +11,20 @@ namespace duct::imgui_theme {
 
 enum class EditorIconRole {
     DuctLogo,
-    NewFile,
-    OpenFolder,
-    History,
-    SearchFolder,
-    ImportFolder,
-    Tiles,
-    AssetCubes,
-    DocumentList,
-    Settings,
-    Pin,
-    DuplicateFile,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::DuplicateFile) + 1;
+    static_cast<std::size_t>(EditorIconRole::DuctLogo) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
     std::string_view stableName;
     std::string_view displayName;
     std::string_view className;
-    bool isPassthrough = false;
 };
 
 inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIconRoles{{
-    {EditorIconRole::DuctLogo, "DuctLogo", "Duct Logo", "brand", true},
-    {EditorIconRole::NewFile, "NewFile", "New File", "asset", true},
-    {EditorIconRole::OpenFolder, "OpenFolder", "Open Folder", "asset", true},
-    {EditorIconRole::History, "History", "History", "asset", true},
-    {EditorIconRole::SearchFolder, "SearchFolder", "Search Folder", "asset", true},
-    {EditorIconRole::ImportFolder, "ImportFolder", "Import Folder", "asset", true},
-    {EditorIconRole::Tiles, "Tiles", "Tiles", "asset", true},
-    {EditorIconRole::AssetCubes, "AssetCubes", "Asset Cubes", "asset", true},
-    {EditorIconRole::DocumentList, "DocumentList", "Document List", "asset", true},
-    {EditorIconRole::Settings, "Settings", "Settings", "asset", true},
-    {EditorIconRole::Pin, "Pin", "Pin", "asset", true},
-    {EditorIconRole::DuplicateFile, "DuplicateFile", "Duplicate File", "asset", true},
+    {EditorIconRole::DuctLogo, "DuctLogo", "Duct Logo", "brand"},
 }};
 
 } // namespace duct::imgui_theme

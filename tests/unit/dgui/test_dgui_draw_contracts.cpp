@@ -77,7 +77,7 @@ class ImGuiContextGuard {
     constexpr duct::ui_runtime::UiIconAtlasDesc kAtlas{
         .textureId = 0x0000000200000001ULL,
         .width = 512,
-        .height = 384,
+        .height = 128,
     };
     auto applied = icons.ApplyAtlas(kAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
     EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
@@ -199,7 +199,7 @@ TEST(DguiDrawContracts, MissingIconRegistryReturnsErr) {
         .style = style.Unwrap(),
     };
 
-    auto result = duct::dgui::DrawIcon(context, duct::imgui_theme::EditorIconRole::NewFile,
+    auto result = duct::dgui::DrawIcon(context, duct::imgui_theme::EditorIconRole::DuctLogo,
                                        TestRect(), duct::dgui::DguiTextRole::Primary);
 
     EndTestWindow();
@@ -382,7 +382,7 @@ TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
                                             duct::dgui::DguiTextRole::Primary, "DGUI",
                                             duct::dgui::DguiTextAlign::Center)
                     .IsOk());
-    EXPECT_TRUE(duct::dgui::DrawIcon(context.Unwrap(), duct::imgui_theme::EditorIconRole::NewFile,
+    EXPECT_TRUE(duct::dgui::DrawIcon(context.Unwrap(), duct::imgui_theme::EditorIconRole::DuctLogo,
                                      TestRect(), duct::dgui::DguiTextRole::Primary)
                     .IsOk());
     EXPECT_TRUE(duct::dgui::DrawCheapShadow(

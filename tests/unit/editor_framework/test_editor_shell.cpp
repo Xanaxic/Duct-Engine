@@ -145,7 +145,7 @@ struct ShellUiFixture {
     void Init() {
         ASSERT_TRUE(ApplyThemeStore(theme).IsOk());
         ASSERT_TRUE(icons
-                        .ApplyAtlas(UiIconAtlasDesc{.textureId = 1, .width = 512, .height = 384},
+                        .ApplyAtlas(UiIconAtlasDesc{.textureId = 1, .width = 512, .height = 128},
                                     duct::ui_runtime::GeneratedEditorIconManifest())
                         .IsOk());
         ui = UiDrawContext{.theme = &theme, .icons = &icons};

@@ -60,7 +60,7 @@ class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
 constexpr duct::ui_runtime::UiIconAtlasDesc kTestIconAtlas{
     .textureId = 0x0000000200000001ULL,
     .width = 512,
-    .height = 384,
+    .height = 128,
 };
 
 constexpr duct::imgui_backend::ImGuiEffectTextureInfo kNoiseAtlas{
@@ -211,7 +211,7 @@ TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
     auto iconInfo = backend.GetIconAtlasInfo();
     ASSERT_TRUE(iconInfo.IsOk()) << iconInfo.GetMessage();
     EXPECT_EQ(iconInfo.Unwrap().width, 512u);
-    EXPECT_EQ(iconInfo.Unwrap().height, 384u);
+    EXPECT_EQ(iconInfo.Unwrap().height, 128u);
 
     auto noiseInfo = backend.GetNoiseAtlasInfo();
     ASSERT_TRUE(noiseInfo.IsOk()) << noiseInfo.GetMessage();

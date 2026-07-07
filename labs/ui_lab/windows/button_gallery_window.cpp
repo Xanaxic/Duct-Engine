@@ -190,7 +190,7 @@ void DrawButtonGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawConte
                                 ui, editor_widgets::DuctButtonDesc{
                                         .label = "New file",
                                         .variant = editor_widgets::DuctButtonVariant::Primary,
-                                        .iconRole = imgui_theme::EditorIconRole::NewFile,
+                                        .iconRole = imgui_theme::EditorIconRole::DuctLogo,
                                     }));
     CaptureButtonDiagnostic(state, "Open folder",
                             editor_widgets::DuctToolButton(
@@ -198,7 +198,7 @@ void DrawButtonGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawConte
                                         .label = "Icon + text",
                                         .variant = editor_widgets::DuctButtonVariant::Secondary,
                                         .state = editor_widgets::DuctButtonStateFlags::Selected,
-                                        .iconRole = imgui_theme::EditorIconRole::OpenFolder,
+                                        .iconRole = imgui_theme::EditorIconRole::DuctLogo,
                                     }));
 
     ImGui::Spacing();

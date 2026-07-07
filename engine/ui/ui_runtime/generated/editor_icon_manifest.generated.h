@@ -17,17 +17,6 @@ inline constexpr std::string_view kGeneratedEditorIconAtlasVirtualPath{
 inline constexpr std::array<UiIconManifestEntry, imgui_theme::kEditorIconRoleCount>
     kGeneratedEditorIconManifestEntries{{
         {imgui_theme::EditorIconRole::DuctLogo, 0, UiIconPixelRect{0, 0, 128, 128}},
-        {imgui_theme::EditorIconRole::NewFile, 0, UiIconPixelRect{128, 0, 128, 128}},
-        {imgui_theme::EditorIconRole::OpenFolder, 0, UiIconPixelRect{256, 0, 128, 128}},
-        {imgui_theme::EditorIconRole::History, 0, UiIconPixelRect{384, 0, 128, 128}},
-        {imgui_theme::EditorIconRole::SearchFolder, 0, UiIconPixelRect{0, 128, 128, 128}},
-        {imgui_theme::EditorIconRole::ImportFolder, 0, UiIconPixelRect{128, 128, 128, 128}},
-        {imgui_theme::EditorIconRole::Tiles, 0, UiIconPixelRect{256, 128, 128, 128}},
-        {imgui_theme::EditorIconRole::AssetCubes, 0, UiIconPixelRect{384, 128, 128, 128}},
-        {imgui_theme::EditorIconRole::DocumentList, 0, UiIconPixelRect{0, 256, 128, 128}},
-        {imgui_theme::EditorIconRole::Settings, 0, UiIconPixelRect{128, 256, 128, 128}},
-        {imgui_theme::EditorIconRole::Pin, 0, UiIconPixelRect{256, 256, 128, 128}},
-        {imgui_theme::EditorIconRole::DuplicateFile, 0, UiIconPixelRect{384, 256, 128, 128}},
     }};
 
 [[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> UiIconManifestDesc {

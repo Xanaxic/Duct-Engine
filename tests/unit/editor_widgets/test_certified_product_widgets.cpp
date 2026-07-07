@@ -84,7 +84,7 @@ class ImGuiContextGuard {
     constexpr duct::ui_runtime::UiIconAtlasDesc kAtlas{
         .textureId = 0x0000000200000001ULL,
         .width = 512,
-        .height = 384,
+        .height = 128,
     };
     auto applied = icons.ApplyAtlas(kAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
     EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
@@ -191,7 +191,7 @@ TEST(CertifiedProductWidgets, MissingIconRegistryReturnsErrBeforeLiveContext) {
 
     auto result = duct::editor_widgets::DuctEmptyState(
         ui, duct::editor_widgets::DuctEmptyStateDesc{
-                .iconRole = duct::imgui_theme::EditorIconRole::OpenFolder,
+                .iconRole = duct::imgui_theme::EditorIconRole::DuctLogo,
                 .title = "No recent projects",
             });
 
@@ -287,7 +287,7 @@ TEST(CertifiedProductWidgets, EmptyStateDrawsIconAndActionsInLiveContext) {
 
     auto result = duct::editor_widgets::DuctEmptyState(
         fixture.ui, duct::editor_widgets::DuctEmptyStateDesc{
-                        .iconRole = duct::imgui_theme::EditorIconRole::OpenFolder,
+                        .iconRole = duct::imgui_theme::EditorIconRole::DuctLogo,
                         .title = "No recent projects",
                         .detail = "Create or open a project to continue.",
                         .primaryAction = &kPrimaryAction,

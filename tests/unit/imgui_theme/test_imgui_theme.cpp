@@ -135,7 +135,7 @@ TEST(EditorThemeRoleCounts, SentinelCountsMatchEnumSize) {
     EXPECT_EQ(duct::imgui_theme::kEditorFontRoleCount,
               static_cast<std::size_t>(EditorFontRole::Mono) + 1);
     EXPECT_EQ(duct::imgui_theme::kEditorIconRoleCount,
-              static_cast<std::size_t>(EditorIconRole::DuplicateFile) + 1);
+              static_cast<std::size_t>(EditorIconRole::DuctLogo) + 1);
 }
 
 // ---- Factory ----

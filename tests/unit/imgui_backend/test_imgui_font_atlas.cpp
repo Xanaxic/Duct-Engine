@@ -220,12 +220,12 @@ TEST(ImGuiIconAtlas, LoadUploadsPngTextureAndSampler) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_EQ(atlas.GetWidth(), 512u);
-    EXPECT_EQ(atlas.GetHeight(), 384u);
+    EXPECT_EQ(atlas.GetHeight(), 128u);
     EXPECT_TRUE(atlas.GetTexture().IsValid());
     EXPECT_TRUE(atlas.GetSampler().IsValid());
 
     const auto& storage = device.GetTextureStorage(atlas.GetTexture());
-    EXPECT_EQ(storage.size(), 512u * 384u * 4u);
+    EXPECT_EQ(storage.size(), 512u * 128u * 4u);
 
     atlas.Shutdown();
 }

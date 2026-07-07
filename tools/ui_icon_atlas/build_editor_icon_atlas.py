@@ -69,8 +69,6 @@ class IconSource:
     icon_class: str
     source: Path
     source_text: str
-    source_rect: PixelRect | None
-    is_passthrough: bool
 
 
 @dataclass(frozen=True)
@@ -239,8 +237,6 @@ def validate_svg_href(href: str, source_name: str) -> None:
     value = href.strip()
     if value == "" or value.startswith("#"):
         return
-    if value.startswith("data:image/png;base64,"):
-        return
     raise ValueError(f"{source_name} contains forbidden href reference (non-local href): {href}")
 
 
@@ -255,19 +251,6 @@ def validate_svg_content(svg_text: str, source_name: str) -> None:
         href = elem.get("href") or elem.get("{http://www.w3.org/1999/xlink}href")
         if href is not None:
             validate_svg_href(href, source_name)
-
-
-def is_passthrough_svg(svg_text: str) -> bool:
-    try:
-        root = ET.fromstring(svg_text)
-    except ET.ParseError:
-        return False
-    for elem in root.iter():
-        if elem.tag.endswith("image"):
-            href = elem.get("href") or elem.get("{http://www.w3.org/1999/xlink}href")
-            if href is not None and href.startswith("data:image/png;base64,"):
-                return True
-    return False
 
 
 def read_svg_rgba(path: Path, nominal_size: int) -> RgbaImage:
@@ -374,23 +357,10 @@ def load_manifest(path: Path) -> Manifest:
         svg_text = source.read_text(encoding="utf-8")
         validate_svg_content(svg_text, f"{role}.source")
 
-        rect = None
         if "sourceRect" in raw:
-            if raw.get("bootstrapSourceRect") is not True:
-                raise ValueError(
-                    f"{role}.sourceRect is reserved for explicit bootstrap/legacy entries"
-                )
-            source_rect = raw["sourceRect"]
-            if not isinstance(source_rect, dict):
-                raise ValueError(f"{role}.sourceRect must be an object")
-            rect = PixelRect(
-                x=_required_int(source_rect, "x"),
-                y=_required_int(source_rect, "y"),
-                width=_required_int(source_rect, "width"),
-                height=_required_int(source_rect, "height"),
-            )
-            if rect.width <= 0 or rect.height <= 0:
-                raise ValueError(f"{role}.sourceRect must have positive dimensions")
+            raise ValueError(f"{role}.sourceRect is not supported for SVG icon sources")
+        if "bootstrapSourceRect" in raw:
+            raise ValueError(f"{role}.bootstrapSourceRect is not supported for SVG icon sources")
         icons.append(
             IconSource(
                 role=role,
@@ -398,8 +368,6 @@ def load_manifest(path: Path) -> Manifest:
                 icon_class=icon_class,
                 source=source,
                 source_text=source_text,
-                source_rect=rect,
-                is_passthrough=is_passthrough_svg(svg_text),
             )
         )
 
@@ -426,42 +394,15 @@ def _required_int(data: dict[str, Any], key: str) -> int:
     return value
 
 
-def crop(image: RgbaImage, rect: PixelRect | None, source_name: str) -> RgbaImage:
-    if rect is None:
-        return image
-    if rect.x < 0 or rect.y < 0 or rect.width <= 0 or rect.height <= 0:
-        raise ValueError(f"{source_name} has invalid sourceRect")
-    if rect.x > image.width or rect.y > image.height:
-        raise ValueError(f"{source_name} sourceRect origin exceeds source image")
-    if rect.width > image.width - rect.x or rect.height > image.height - rect.y:
-        raise ValueError(f"{source_name} sourceRect exceeds source image bounds")
-
-    out = bytearray(rect.width * rect.height * 4)
-    src_stride = image.width * 4
-    dst_stride = rect.width * 4
-    for y in range(rect.height):
-        src_start = ((rect.y + y) * image.width + rect.x) * 4
-        out[y * dst_stride : (y + 1) * dst_stride] = image.pixels[
-            src_start : src_start + dst_stride
-        ]
-    return RgbaImage(
-        width=rect.width,
-        height=rect.height,
-        pixels=bytes(out),
-        has_alpha_channel=image.has_alpha_channel,
-    )
-
-
 def pack_icons(manifest: Manifest) -> tuple[RgbaImage, list[PackedIcon]]:
     loaded: list[tuple[IconSource, RgbaImage]] = []
     for icon in manifest.icons:
         declared_size = _declared_source_size(icon)
-        raster = read_svg_rgba(icon.source, declared_size)
-        source = crop(raster, icon.source_rect, icon.role)
-        validate_icon_image(icon, source)
-        if source.width > manifest.atlas_width:
+        image = read_svg_rgba(icon.source, declared_size)
+        validate_icon_image(icon, image)
+        if image.width > manifest.atlas_width:
             raise ValueError(f"{icon.role} is wider than atlas.width")
-        loaded.append((icon, source))
+        loaded.append((icon, image))
 
     x = 0
     y = 0
@@ -552,7 +493,6 @@ def render_role_header(manifest: Manifest) -> str:
             "    std::string_view stableName;",
             "    std::string_view displayName;",
             "    std::string_view className;",
-            "    bool isPassthrough = false;",
             "};",
             "",
             "inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> "
@@ -562,8 +502,7 @@ def render_role_header(manifest: Manifest) -> str:
     for icon in manifest.icons:
         lines.append(
             f'    {{EditorIconRole::{icon.role}, "{icon.role}", '
-            f'"{_cpp_string(icon.display_name)}", "{icon.icon_class}", '
-            f'{"true" if icon.is_passthrough else "false"}}},'
+            f'"{_cpp_string(icon.display_name)}", "{icon.icon_class}"}},'
         )
     lines.extend(["}};", "", "} // namespace duct::imgui_theme", ""])
     return "\n".join(lines)
@@ -634,8 +573,8 @@ def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedI
         "",
         "## Role Mapping",
         "",
-        "| Role | Display Name | Class | Source | Source Hash | Source Rect | Atlas Rect |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Role | Display Name | Class | Source | Source Hash | Atlas Rect |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     root = Path.cwd()
     for icon in packed:
@@ -644,17 +583,11 @@ def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedI
         except ValueError:
             source = icon.source.source.as_posix()
         rect = icon.rect
-        source_rect = icon.source.source_rect
-        source_rect_text = (
-            "full"
-            if source_rect is None
-            else f"{source_rect.x},{source_rect.y},{source_rect.width},{source_rect.height}"
-        )
         source_hash = hashlib.sha256(icon.source.source.read_bytes()).hexdigest()
         lines.append(
             f"| `{icon.source.role}` | {icon.source.display_name} | `{icon.source.icon_class}` | "
             f"`{source}` | `{source_hash}` | "
-            f"`{source_rect_text}` | `{rect.x},{rect.y},{rect.width},{rect.height}` |"
+            f"`{rect.x},{rect.y},{rect.width},{rect.height}` |"
         )
     lines.append("")
     return "\n".join(lines)

@@ -18,7 +18,7 @@ namespace {
 constexpr duct::ui_runtime::UiIconAtlasDesc kTestAtlas{
     .textureId = 0x0000000200000001ULL,
     .width = 512,
-    .height = 384,
+    .height = 128,
 };
 
 class ImGuiContextGuard {
@@ -159,14 +159,14 @@ TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
     auto applied = icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
     ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
 
-    auto result = icons.Icon(duct::imgui_theme::EditorIconRole::OpenFolder);
+    auto result = icons.Icon(duct::imgui_theme::EditorIconRole::DuctLogo);
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     const auto icon = result.Unwrap();
     EXPECT_EQ(icon.textureId, kTestAtlas.textureId);
     EXPECT_EQ(icon.pixelWidth, 128u);
     EXPECT_EQ(icon.pixelHeight, 128u);
-    EXPECT_FLOAT_EQ(icon.uv.u0, 0.5F);
+    EXPECT_FLOAT_EQ(icon.uv.u0, 0.0F);
     EXPECT_FLOAT_EQ(icon.uv.v0, 0.0F);
 }
 
@@ -565,20 +565,24 @@ TEST(UiIconRegistry, MissingManifestReturnsErr) {
 }
 
 TEST(UiIconRegistry, DuplicateManifestRoleReturnsErr) {
-    auto entries = duct::ui_runtime::kGeneratedEditorIconManifestEntries;
-    entries[1].role = entries[0].role;
-    const duct::ui_runtime::UiIconManifestDesc manifest{
-        .entries = entries.data(),
-        .entryCount = entries.size(),
-        .atlasCount = 1,
-    };
-    duct::ui_runtime::UiIconRegistry icons;
+    if constexpr (duct::imgui_theme::kEditorIconRoleCount < 2) {
+        GTEST_SKIP() << "Duplicate role validation requires at least two icon roles.";
+    } else {
+        auto entries = duct::ui_runtime::kGeneratedEditorIconManifestEntries;
+        entries[1].role = entries[0].role;
+        const duct::ui_runtime::UiIconManifestDesc manifest{
+            .entries = entries.data(),
+            .entryCount = entries.size(),
+            .atlasCount = 1,
+        };
+        duct::ui_runtime::UiIconRegistry icons;
 
-    auto result = icons.ApplyAtlas(kTestAtlas, manifest);
+        auto result = icons.ApplyAtlas(kTestAtlas, manifest);
 
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("duplicate"), std::string_view::npos);
+        ASSERT_TRUE(result.IsErr());
+        EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+        EXPECT_NE(result.GetMessage().find("duplicate"), std::string_view::npos);
+    }
 }
 
 TEST(UiIconRegistry, ManifestRectOutOfBoundsReturnsErr) {
