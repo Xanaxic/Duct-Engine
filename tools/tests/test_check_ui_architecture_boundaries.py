@@ -141,6 +141,28 @@ def test_toolbar_gallery_logo_placeholder_is_rejected(tmp_path: Path) -> None:
     assert any("logo placeholder" in violation.description for violation in violations)
 
 
+def test_button_gallery_logo_placeholder_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "labs/ui_lab/windows/button_gallery_window.cpp",
+        "void Draw() { auto role = imgui_theme::EditorIconRole::DuctLogo; }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("logo placeholder" in violation.description for violation in violations)
+
+
+def test_icon_gallery_brand_logo_preview_is_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "labs/ui_lab/windows/icon_gallery_window.cpp",
+        "void Draw() { auto role = imgui_theme::EditorIconRole::DuctLogo; }\n",
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
 def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
     module = _load_module()
     _write(

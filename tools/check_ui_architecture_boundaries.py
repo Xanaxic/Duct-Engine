@@ -85,18 +85,36 @@ DIRECTORY_PATTERN_RULES = (
         "labs/ui_lab/workspace/",
         PROJECT_MANAGER_VISUAL_PATTERNS,
     ),
-    DirectoryPatternRule(
-        "labs/ui_lab/windows/",
-        (
-            (
-                "EditorIconRole::DuctLogo",
-                "UI Lab window examples must not use the engine logo placeholder for missing semantic SVG icons",
-            ),
-        ),
-    ),
 )
 
 FILE_PATTERN_RULES = (
+    FilePatternRule(
+        "labs/ui_lab/windows/toolbar_gallery_window.cpp",
+        (
+            (
+                "EditorIconRole::DuctLogo",
+                "Toolbar gallery must not use the logo placeholder for missing semantic tool SVG icons",
+            ),
+        ),
+    ),
+    FilePatternRule(
+        "labs/ui_lab/windows/button_gallery_window.cpp",
+        (
+            (
+                "EditorIconRole::DuctLogo",
+                "Button gallery must not use the logo placeholder for missing semantic action SVG icons",
+            ),
+        ),
+    ),
+    FilePatternRule(
+        "labs/ui_lab/windows/dgui_foundation_window.cpp",
+        (
+            (
+                "EditorIconRole::DuctLogo",
+                "DGUI foundation gallery must not use the logo placeholder for missing semantic action SVG icons",
+            ),
+        ),
+    ),
     FilePatternRule(
         "engine/ui/editor_surfaces/project_manager_surface.cpp",
         (
