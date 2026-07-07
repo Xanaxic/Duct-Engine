@@ -11,73 +11,73 @@
       "role": "DuctLogo",
       "displayName": "Duct Logo",
       "class": "brand",
-      "source": "brand/duct_logo_128.png"
+      "source": "brand/duct_logo_128.svg"
     },
     {
       "role": "NewFile",
       "displayName": "New File",
       "class": "asset",
-      "source": "asset/new_file_128.png"
+      "source": "asset/new_file_128.svg"
     },
     {
       "role": "OpenFolder",
       "displayName": "Open Folder",
       "class": "asset",
-      "source": "asset/open_folder_128.png"
+      "source": "asset/open_folder_128.svg"
     },
     {
       "role": "History",
       "displayName": "History",
       "class": "asset",
-      "source": "asset/history_128.png"
+      "source": "asset/history_128.svg"
     },
     {
       "role": "SearchFolder",
       "displayName": "Search Folder",
       "class": "asset",
-      "source": "asset/search_folder_128.png"
+      "source": "asset/search_folder_128.svg"
     },
     {
       "role": "ImportFolder",
       "displayName": "Import Folder",
       "class": "asset",
-      "source": "asset/import_folder_128.png"
+      "source": "asset/import_folder_128.svg"
     },
     {
       "role": "Tiles",
       "displayName": "Tiles",
       "class": "asset",
-      "source": "asset/tiles_128.png"
+      "source": "asset/tiles_128.svg"
     },
     {
       "role": "AssetCubes",
       "displayName": "Asset Cubes",
       "class": "asset",
-      "source": "asset/asset_cubes_128.png"
+      "source": "asset/asset_cubes_128.svg"
     },
     {
       "role": "DocumentList",
       "displayName": "Document List",
       "class": "asset",
-      "source": "asset/document_list_128.png"
+      "source": "asset/document_list_128.svg"
     },
     {
       "role": "Settings",
       "displayName": "Settings",
       "class": "asset",
-      "source": "asset/settings_128.png"
+      "source": "asset/settings_128.svg"
     },
     {
       "role": "Pin",
       "displayName": "Pin",
       "class": "asset",
-      "source": "asset/pin_128.png"
+      "source": "asset/pin_128.svg"
     },
     {
       "role": "DuplicateFile",
       "displayName": "Duplicate File",
       "class": "asset",
-      "source": "asset/duplicate_file_128.png"
+      "source": "asset/duplicate_file_128.svg"
     }
   ]
 }

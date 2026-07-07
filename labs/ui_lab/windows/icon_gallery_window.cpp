@@ -1,13 +1,14 @@
 #include "labs/ui_lab/windows/icon_gallery_window.h"
 
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include <imgui.h>
 
+#include <array>
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace duct::ui_lab {
 
@@ -80,6 +81,70 @@ void DrawIconControls(UiLabAppState& state) {
     return message;
 }
 
+struct IconClassGroup {
+    std::string_view className;
+    const char* displayLabel;
+};
+
+constexpr std::array<IconClassGroup, 8> kIconClassGroups{{
+    {"brand", "Brand"},
+    {"asset", "Asset"},
+    {"toolbar", "Toolbar"},
+    {"status", "Status"},
+    {"project_manager", "Project Manager"},
+    {"editor", "Editor"},
+    {"panels", "Panels"},
+    {"filetypes", "Filetypes"},
+}};
+
+void DrawIconRow(const imgui_theme::EditorIconRoleInfo& role, const ui_runtime::UiDrawContext& ui,
+                 UiLabAppState& state) {
+    ImGui::TableNextColumn();
+    ImGui::PushID(static_cast<int>(role.role));
+
+    const auto icon = ui.icons->Icon(role.role);
+    if (icon.IsErr()) {
+        if (state.diagnostics.icon.empty()) {
+            state.diagnostics.icon = std::string(icon.GetMessage());
+        }
+        TextUnformatted(role.displayName);
+        ImGui::TextUnformatted(std::string(icon.GetMessage()).c_str());
+        ImGui::PopID();
+        return;
+    }
+
+    constexpr std::array<float, 3> kPreviewSizes{16.0F, 32.0F, 48.0F};
+    constexpr std::array<std::array<float, 4>, 3> kBackgrounds{{
+        std::array<float, 4>{0.0015F, 0.0018F, 0.0021F, 1.0F},
+        std::array<float, 4>{0.18F, 0.19F, 0.20F, 1.0F},
+        std::array<float, 4>{0.86F, 0.88F, 0.90F, 1.0F},
+    }};
+    const ui_runtime::UiIconDesc desc = icon.Unwrap();
+    for (std::size_t sizeIndex = 0; sizeIndex < kPreviewSizes.size(); ++sizeIndex) {
+        ImGui::PushID(static_cast<int>(sizeIndex));
+        DrawIconPreview(desc, kPreviewSizes[sizeIndex], kBackgrounds[sizeIndex],
+                        state.iconPreview.tint);
+        if (sizeIndex + 1U < kPreviewSizes.size()) {
+            ImGui::SameLine();
+        }
+        ImGui::PopID();
+    }
+    TextUnformatted(role.displayName);
+    ImGui::Text("%ux%u px", desc.pixelWidth, desc.pixelHeight);
+    ImGui::TextDisabled("class: %.*s", static_cast<int>(role.className.size()),
+                        role.className.data());
+    if (role.isPassthrough) {
+        ImGui::TextColored(ImVec4{1.0F, 0.7F, 0.2F, 1.0F}, "passthrough SVG");
+    } else {
+        ImGui::TextColored(ImVec4{0.4F, 1.0F, 0.4F, 1.0F}, "vector SVG");
+    }
+    if (state.iconPreview.showUv) {
+        ImGui::Text("UV %.3f %.3f", desc.uv.u0, desc.uv.v0);
+        ImGui::Text("   %.3f %.3f", desc.uv.u1, desc.uv.v1);
+    }
+    ImGui::PopID();
+}
+
 } // namespace
 
 void DrawIconGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext& ui) {
@@ -110,51 +175,34 @@ void DrawIconGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
     ImGui::Spacing();
     ImGui::TextWrapped(
         "Manual gate: inspect alpha edges on dark, mid, and light backgrounds; icons "
-        "must remain legible without opaque source blocks.");
+        "must remain legible without opaque source blocks. Icons are grouped by source class; "
+        "passthrough SVGs wrap the original PNG and will be replaced by hand-authored vector "
+        "art in a follow-up.");
     ImGui::Spacing();
 
-    if (ImGui::BeginTable("icon_gallery_table", 4,
-                          ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg)) {
-        constexpr std::array<float, 3> kPreviewSizes{16.0F, 32.0F, 48.0F};
-        constexpr std::array<std::array<float, 4>, 3> kBackgrounds{{
-            std::array<float, 4>{0.0015F, 0.0018F, 0.0021F, 1.0F},
-            std::array<float, 4>{0.18F, 0.19F, 0.20F, 1.0F},
-            std::array<float, 4>{0.86F, 0.88F, 0.90F, 1.0F},
-        }};
-        for (std::size_t i = 0; i < imgui_theme::kEditorIconRoles.size(); ++i) {
-            ImGui::TableNextColumn();
-            ImGui::PushID(static_cast<int>(i));
-            const auto& role = imgui_theme::kEditorIconRoles[i];
-            const auto icon = ui.icons->Icon(role.role);
-            if (icon.IsErr()) {
-                if (state.diagnostics.icon.empty()) {
-                    state.diagnostics.icon = std::string(icon.GetMessage());
-                }
-                TextUnformatted(role.displayName);
-                ImGui::TextUnformatted(std::string(icon.GetMessage()).c_str());
-                ImGui::PopID();
-                continue;
+    for (const auto& group : kIconClassGroups) {
+        std::vector<const imgui_theme::EditorIconRoleInfo*> groupRoles;
+        for (const auto& role : imgui_theme::kEditorIconRoles) {
+            if (role.className == group.className) {
+                groupRoles.push_back(&role);
             }
-
-            const ui_runtime::UiIconDesc desc = icon.Unwrap();
-            for (std::size_t sizeIndex = 0; sizeIndex < kPreviewSizes.size(); ++sizeIndex) {
-                ImGui::PushID(static_cast<int>(sizeIndex));
-                DrawIconPreview(desc, kPreviewSizes[sizeIndex], kBackgrounds[sizeIndex],
-                                state.iconPreview.tint);
-                if (sizeIndex + 1U < kPreviewSizes.size()) {
-                    ImGui::SameLine();
-                }
-                ImGui::PopID();
-            }
-            TextUnformatted(role.displayName);
-            ImGui::Text("%ux%u px", desc.pixelWidth, desc.pixelHeight);
-            if (state.iconPreview.showUv) {
-                ImGui::Text("UV %.3f %.3f", desc.uv.u0, desc.uv.v0);
-                ImGui::Text("   %.3f %.3f", desc.uv.u1, desc.uv.v1);
-            }
-            ImGui::PopID();
         }
-        ImGui::EndTable();
+        if (groupRoles.empty()) {
+            continue;
+        }
+
+        ImGui::Separator();
+        ImGui::TextUnformatted(group.displayLabel);
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%zu roles)", groupRoles.size());
+
+        if (ImGui::BeginTable("icon_gallery_table", 4,
+                              ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg)) {
+            for (const auto* role : groupRoles) {
+                DrawIconRow(*role, ui, state);
+            }
+            ImGui::EndTable();
+        }
     }
 
     if (!state.diagnostics.icon.empty()) {

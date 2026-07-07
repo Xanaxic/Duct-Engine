@@ -7,9 +7,13 @@ import argparse
 import binascii
 import hashlib
 import json
+import platform
 import re
 import struct
+import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ET
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,15 +22,32 @@ from typing import Any
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ROLE_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
-SOURCE_FILENAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_(\d+)\.png$")
-ALLOWED_ICON_CLASSES = {"toolbar", "status", "asset", "brand", "illustration"}
+SOURCE_FILENAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_(\d+)\.svg$")
+ALLOWED_ICON_CLASSES = {
+    "toolbar",
+    "status",
+    "asset",
+    "brand",
+    "illustration",
+    "project_manager",
+    "editor",
+    "panels",
+    "filetypes",
+}
 ALLOWED_SIZES_BY_CLASS = {
     "toolbar": {32, 64},
     "status": {32, 64},
     "asset": {128},
     "brand": {128, 256, 512},
     "illustration": {256, 512},
+    "project_manager": {32, 64},
+    "editor": {32, 64},
+    "panels": {32, 64},
+    "filetypes": {128},
 }
+ALPHA_REQUIRED_CLASSES = {"toolbar", "status", "project_manager", "editor", "panels"}
+
+RESVG_VENDOR_DIR = Path(__file__).resolve().parent / "vendor" / "resvg"
 
 
 @dataclass(frozen=True)
@@ -45,6 +66,7 @@ class IconSource:
     source: Path
     source_text: str
     source_rect: PixelRect | None
+    is_passthrough: bool
 
 
 @dataclass(frozen=True)
@@ -186,6 +208,70 @@ def _paeth(a: int, b: int, c: int) -> int:
     return c
 
 
+def resvg_binary_path() -> Path:
+    system = platform.system()
+    if system == "Windows":
+        return RESVG_VENDOR_DIR / "win64" / "resvg.exe"
+    if system == "Linux":
+        return RESVG_VENDOR_DIR / "linux-x86_64" / "resvg"
+    raise RuntimeError(f"unsupported platform for resvg: {system}")
+
+
+def validate_svg_content(svg_text: str, source_name: str) -> None:
+    if "<script" in svg_text.lower():
+        raise ValueError(f"{source_name} contains a <script> element, which is forbidden")
+    try:
+        root = ET.fromstring(svg_text)
+    except ET.ParseError as exc:
+        raise ValueError(f"{source_name} is not well-formed XML: {exc}") from exc
+    for elem in root.iter():
+        href = elem.get("href") or elem.get("{http://www.w3.org/1999/xlink}href")
+        if href is not None and href.startswith(("http://", "https://", "ftp://")):
+            raise ValueError(
+                f"{source_name} contains non-local href reference: {href}"
+            )
+
+
+def is_passthrough_svg(svg_text: str) -> bool:
+    try:
+        root = ET.fromstring(svg_text)
+    except ET.ParseError:
+        return False
+    for elem in root.iter():
+        if elem.tag.endswith("image"):
+            href = elem.get("href") or elem.get("{http://www.w3.org/1999/xlink}href")
+            if href is not None and href.startswith("data:image/png"):
+                return True
+    return False
+
+
+def read_svg_rgba(path: Path, nominal_size: int) -> RgbaImage:
+    svg_text = path.read_text(encoding="utf-8")
+    validate_svg_content(svg_text, path.as_posix())
+    binary = resvg_binary_path()
+    if not binary.exists():
+        raise RuntimeError(f"resvg binary not found at {binary}")
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+        tmp_png = Path(tmp.name)
+    try:
+        subprocess.run(
+            [
+                str(binary),
+                "-w",
+                str(nominal_size),
+                "-h",
+                str(nominal_size),
+                str(path),
+                str(tmp_png),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        return read_png_rgba(tmp_png)
+    finally:
+        tmp_png.unlink(missing_ok=True)
+
+
 def write_png_rgba(path: Path, image: RgbaImage) -> None:
     def chunk(kind: bytes, payload: bytes) -> bytes:
         crc = binascii.crc32(kind)
@@ -249,8 +335,8 @@ def load_manifest(path: Path) -> Manifest:
         source_path = Path(source_text)
         if source_path.is_absolute():
             raise ValueError(f"{role}.source must be relative to the manifest")
-        if source_path.suffix.lower() != ".png":
-            raise ValueError(f"{role}.source must reference a PNG file")
+        if source_path.suffix.lower() != ".svg":
+            raise ValueError(f"{role}.source must reference an SVG file")
         if source_path.parts[0] != icon_class:
             raise ValueError(f"{role}.class must match source directory")
         source = (path.parent / source_path).resolve()
@@ -261,6 +347,8 @@ def load_manifest(path: Path) -> Manifest:
             raise ValueError(f"{role}.source must remain inside its class directory") from exc
         if not source.exists():
             raise ValueError(f"{role}.source does not exist: {source_text}")
+        svg_text = source.read_text(encoding="utf-8")
+        validate_svg_content(svg_text, f"{role}.source")
 
         rect = None
         if "sourceRect" in raw:
@@ -287,6 +375,7 @@ def load_manifest(path: Path) -> Manifest:
                 source=source,
                 source_text=source_text,
                 source_rect=rect,
+                is_passthrough=is_passthrough_svg(svg_text),
             )
         )
 
@@ -342,7 +431,9 @@ def crop(image: RgbaImage, rect: PixelRect | None, source_name: str) -> RgbaImag
 def pack_icons(manifest: Manifest) -> tuple[RgbaImage, list[PackedIcon]]:
     loaded: list[tuple[IconSource, RgbaImage]] = []
     for icon in manifest.icons:
-        source = crop(read_png_rgba(icon.source), icon.source_rect, icon.role)
+        declared_size = _declared_source_size(icon)
+        raster = read_svg_rgba(icon.source, declared_size)
+        source = crop(raster, icon.source_rect, icon.role)
         validate_icon_image(icon, source)
         if source.width > manifest.atlas_width:
             raise ValueError(f"{icon.role} is wider than atlas.width")
@@ -391,7 +482,7 @@ def validate_icon_image(icon: IconSource, image: RgbaImage) -> None:
             f"{icon.role} class {icon.icon_class} does not allow size {declared_size}; "
             f"allowed sizes: {sizes}"
         )
-    if icon.icon_class in {"toolbar", "status"}:
+    if icon.icon_class in ALPHA_REQUIRED_CLASSES:
         if not image.has_alpha_channel:
             raise ValueError(f"{icon.role} {icon.icon_class} icon must include alpha")
         alpha_values = image.pixels[3::4]
@@ -403,7 +494,7 @@ def _declared_source_size(icon: IconSource) -> int:
     match = SOURCE_FILENAME_RE.fullmatch(Path(icon.source_text).name)
     if match is None:
         raise ValueError(
-            f"{icon.role}.source filename must be lower snake case and end with _<size>.png"
+            f"{icon.role}.source filename must be lower snake case and end with _<size>.svg"
         )
     return int(match.group(1))
 
@@ -436,6 +527,8 @@ def render_role_header(manifest: Manifest) -> str:
             f"    EditorIconRole role = EditorIconRole::{manifest.icons[0].role};",
             "    std::string_view stableName;",
             "    std::string_view displayName;",
+            "    std::string_view className;",
+            "    bool isPassthrough = false;",
             "};",
             "",
             "inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> "
@@ -445,7 +538,8 @@ def render_role_header(manifest: Manifest) -> str:
     for icon in manifest.icons:
         lines.append(
             f'    {{EditorIconRole::{icon.role}, "{icon.role}", '
-            f'"{_cpp_string(icon.display_name)}"}},'
+            f'"{_cpp_string(icon.display_name)}", "{icon.icon_class}", '
+            f'{"true" if icon.is_passthrough else "false"}}},'
         )
     lines.extend(["}};", "", "} // namespace duct::imgui_theme", ""])
     return "\n".join(lines)
@@ -511,6 +605,8 @@ def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedI
         f"- Size: `{atlas.width}x{atlas.height}`",
         f"- Icons: `{len(packed)}`",
         f"- Generated Atlas SHA-256: `{atlas_hash}`",
+        "- Source format: SVG (rasterized by vendored resvg, see "
+        "`tools/ui_icon_atlas/vendor/resvg/README.md`)",
         "",
         "## Role Mapping",
         "",

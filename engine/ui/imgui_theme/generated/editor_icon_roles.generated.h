@@ -31,21 +31,23 @@ struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
     std::string_view stableName;
     std::string_view displayName;
+    std::string_view className;
+    bool isPassthrough = false;
 };
 
 inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIconRoles{{
-    {EditorIconRole::DuctLogo, "DuctLogo", "Duct Logo"},
-    {EditorIconRole::NewFile, "NewFile", "New File"},
-    {EditorIconRole::OpenFolder, "OpenFolder", "Open Folder"},
-    {EditorIconRole::History, "History", "History"},
-    {EditorIconRole::SearchFolder, "SearchFolder", "Search Folder"},
-    {EditorIconRole::ImportFolder, "ImportFolder", "Import Folder"},
-    {EditorIconRole::Tiles, "Tiles", "Tiles"},
-    {EditorIconRole::AssetCubes, "AssetCubes", "Asset Cubes"},
-    {EditorIconRole::DocumentList, "DocumentList", "Document List"},
-    {EditorIconRole::Settings, "Settings", "Settings"},
-    {EditorIconRole::Pin, "Pin", "Pin"},
-    {EditorIconRole::DuplicateFile, "DuplicateFile", "Duplicate File"},
+    {EditorIconRole::DuctLogo, "DuctLogo", "Duct Logo", "brand", true},
+    {EditorIconRole::NewFile, "NewFile", "New File", "asset", true},
+    {EditorIconRole::OpenFolder, "OpenFolder", "Open Folder", "asset", true},
+    {EditorIconRole::History, "History", "History", "asset", true},
+    {EditorIconRole::SearchFolder, "SearchFolder", "Search Folder", "asset", true},
+    {EditorIconRole::ImportFolder, "ImportFolder", "Import Folder", "asset", true},
+    {EditorIconRole::Tiles, "Tiles", "Tiles", "asset", true},
+    {EditorIconRole::AssetCubes, "AssetCubes", "Asset Cubes", "asset", true},
+    {EditorIconRole::DocumentList, "DocumentList", "Document List", "asset", true},
+    {EditorIconRole::Settings, "Settings", "Settings", "asset", true},
+    {EditorIconRole::Pin, "Pin", "Pin", "asset", true},
+    {EditorIconRole::DuplicateFile, "DuplicateFile", "Duplicate File", "asset", true},
 }};
 
 } // namespace duct::imgui_theme

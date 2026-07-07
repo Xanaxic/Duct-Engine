@@ -37,6 +37,10 @@ __pycache__/
 *.ilk
 *.exp
 
+# Vendored resvg SVG rasterizer binaries (see tools/ui_icon_atlas/vendor/resvg/README.md)
+!tools/ui_icon_atlas/vendor/resvg/win64/resvg.exe
+!tools/ui_icon_atlas/vendor/resvg/linux-x86_64/resvg
+
 # Test and runtime logs
 Testing/
 duct_engine.log

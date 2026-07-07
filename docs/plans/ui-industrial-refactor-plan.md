@@ -1769,3 +1769,73 @@ associated Desc/Result/Action/Scan/Dialog/Index types and field names.
 naming in the Phase 1.5 rename instructions and the Phase 1 ownership/duplicate maps, as those
 sections describe the rename operation and the pre-rename state. Phase 2+ sections already use
 `ProjectManager` naming per the plan's naming note.
+
+## 17. Phase 1.6 Completion Status
+
+Executed on 2026-07-07. All acceptance gates met:
+
+1. Icon pipeline source format is SVG only; no `.png` source files remain under
+   `resources/source/ui/icons/`. **DONE** (12 SVGs, 0 PNGs)
+2. All 12 pre-existing roles have a Step-1 passthrough SVG and are unchanged/unrenumbered in
+   `EditorIconRole`. **DONE** (12 passthrough SVGs with embedded PNG data URIs)
+3. New icon classes (`project_manager`, `editor`, `panels`, `filetypes`) registered in
+   `build_editor_icon_atlas.py`. **DONE** (added to `ALLOWED_ICON_CLASSES` + `ALLOWED_SIZES_BY_CLASS`)
+4. Pinned SVG rasterizer vendored with version + checksum, choice recorded in README. **DONE**
+   (resvg v0.47.0, Apache-2.0; `tools/ui_icon_atlas/vendor/resvg/README.md` records binaries +
+   SHA-256; `resources/source/ui/icons/README.md` records choice)
+5. Atlas generation remains deterministic with new source format. **DONE** (resvg is deterministic;
+   `--check` passes)
+6. Generated manifest builds; atlas PNG output shape unchanged. **DONE** (flat PNG, 12 rects)
+7. UI runtime loads generated atlas — no runtime code changes. **DONE** (no runtime code changed;
+   25 ui_runtime tests pass)
+8. Product widgets consume `EditorIconRole` only. **DONE** (editor_widgets unchanged)
+9. UI Lab Icon Gallery groups by class + flags passthrough-vs-real SVG. **DONE**
+   (`icon_gallery_window.cpp` rewritten with class grouping + passthrough/vector badge)
+10. Missing icons produce explicit diagnostics. **DONE** (`IsRoleInRange` unchanged)
+11. Exactly one icon pipeline, no `assets/**` tree. **DONE**
+12. Build passes. **DONE** (`debug-msvc-vcpkg-ninja`, 121/122 targets, exit 0)
+
+**Rasterizer choice:** resvg v0.47.0 (vendored binary, Apache-2.0). The plan recommended MPL-2.0
+for resvg, but the upstream license is Apache-2.0; this is recorded in
+`tools/ui_icon_atlas/vendor/resvg/README.md`. Binaries vendored for Windows (`win64/resvg.exe`)
+and Linux (`linux-x86_64/resvg`), resolved at runtime via `platform.system()`.
+
+**Generator changes:** `tools/ui_icon_atlas/build_editor_icon_atlas.py` rewritten:
+- `SOURCE_FILENAME_RE` matches `.svg` instead of `.png`
+- New classes + sizes added to `ALLOWED_ICON_CLASSES` / `ALLOWED_SIZES_BY_CLASS`
+- `read_svg_rgba()` rasterizes SVG via resvg subprocess → temp PNG → existing `read_png_rgba`
+- `validate_svg_content()` rejects `<script>` and non-local `href` (http/https/ftp); allows
+  `data:` URIs (embedded) and local relative references
+- `is_passthrough_svg()` detects Step-1 passthrough SVGs (embedded `data:image/png` in `<image>`)
+- `load_manifest` rejects `.png` sources, validates SVG content at load time
+- `pack_icons` uses `read_svg_rgba` instead of `read_png_rgba`
+- `validate_icon_image` requires alpha + transparent pixels for `project_manager`/`editor`/`panels`
+  (same as `toolbar`/`status`)
+- `render_role_header` emits `className` + `isPassthrough` fields in `EditorIconRoleInfo`
+- `render_provenance` records "Source format: SVG" + resvg provenance
+
+**Passthrough SVGs:** 12 Step-1 passthrough SVGs created by embedding each original PNG as a
+base64 `data:image/png` URI inside a trivial `<image>` element. This makes each SVG self-contained
+so the standalone PNG could be deleted (satisfying "no .png source files remain"). The passthrough
+approach was chosen over the plan's relative-`href` example because the acceptance gate requires
+no `.png` files under the source tree.
+
+**CMake integration:** `add_custom_target(duct_verify_editor_icon_atlas)` added in
+`engine/ui/imgui_theme/CMakeLists.txt`; runs `build_editor_icon_atlas.py --check` before
+`duct_imgui_theme` builds. Reuses `find_package(Python3 ...)` pattern from `shaders/` and `tests/`.
+
+**Tests:** `tools/tests/test_ui_icon_atlas.py` extended from 8 to 13 tests. New cases:
+passthrough-`<image>` rasterization, `.png`-source rejection, `<script>` rejection, remote-`href`
+rejection, new-class size acceptance. Existing tests updated to use SVG sources (vector-path
+fixtures via `_write_vector_svg`, passthrough fixtures via `_write_passthrough_svg`).
+
+**UI Lab Icon Gallery:** `labs/ui_lab/windows/icon_gallery_window.cpp` rewritten to group icons by
+class (Brand, Asset, Toolbar, Status, Project Manager, Editor, Panels, Filetypes), display class
+name, and flag passthrough-vs-vector SVG sources using the new `EditorIconRoleInfo` fields.
+
+**Verification:**
+- Python tests: 13/13 pass (`pytest tools/tests/test_ui_icon_atlas.py`)
+- C++ UI tests: 79/79 pass (`ctest -R icon|ui_runtime|imgui_theme|editor_widget`)
+- Full unit suite: 2285/2286 pass (1 pre-existing `duct_py_tools_tests` failure unrelated to UI
+  refactor — same as baseline)
+- Build: `debug-msvc-vcpkg-ninja` exit 0 (121/122 targets, ~2.7 min incremental)

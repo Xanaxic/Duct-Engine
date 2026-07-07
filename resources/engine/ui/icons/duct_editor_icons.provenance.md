@@ -6,21 +6,22 @@
 - Atlas: `duct_editor_icons`
 - Size: `512x384`
 - Icons: `12`
-- Generated Atlas SHA-256: `21a80c272062ad119b16f3b6d177a324d1888262746ba90bafbd8c36fb0d6520`
+- Generated Atlas SHA-256: `f1df1fef707baa3a31aa52ba0292500767223b14e17d653a3f83a02dcaab90f8`
+- Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Role Mapping
 
 | Role | Display Name | Class | Source | Source Hash | Source Rect | Atlas Rect |
 | --- | --- | --- | --- | --- | --- | --- |
-| `DuctLogo` | Duct Logo | `brand` | `resources/source/ui/icons/brand/duct_logo_128.png` | `648a6c87f70c62b87c0f7f729a4a624e7e4ae32e222618eec1205ed6f6604092` | `full` | `0,0,128,128` |
-| `NewFile` | New File | `asset` | `resources/source/ui/icons/asset/new_file_128.png` | `f4a3a8750f2d4613a9c1fb5d2c3c57fb4db31dea94b67666186d2555ba161f60` | `full` | `128,0,128,128` |
-| `OpenFolder` | Open Folder | `asset` | `resources/source/ui/icons/asset/open_folder_128.png` | `bb71a888ac3acdea62ca918aaad3a684e33b6b0a6bfc1f3c7b0ccf637cd0f929` | `full` | `256,0,128,128` |
-| `History` | History | `asset` | `resources/source/ui/icons/asset/history_128.png` | `8d616c1783635cb99412205d02a9890f65367f80f9047307ebea9587fcbcf862` | `full` | `384,0,128,128` |
-| `SearchFolder` | Search Folder | `asset` | `resources/source/ui/icons/asset/search_folder_128.png` | `c24d61d95656f6768bfe4f59421f3fbecffd772ce4f6b4ad0c64b12a279ac427` | `full` | `0,128,128,128` |
-| `ImportFolder` | Import Folder | `asset` | `resources/source/ui/icons/asset/import_folder_128.png` | `30edc2bb055ec3306e6dad7cf0c14df9ff5072d71c6f9c86e453cf5ffe30dc3d` | `full` | `128,128,128,128` |
-| `Tiles` | Tiles | `asset` | `resources/source/ui/icons/asset/tiles_128.png` | `4e9a3312a1c766e0cfcf8814f98fe968dd3372e60c5437555bb2cfc7fd81e218` | `full` | `256,128,128,128` |
-| `AssetCubes` | Asset Cubes | `asset` | `resources/source/ui/icons/asset/asset_cubes_128.png` | `94bc55a11cd6e2691bf313f4a9bc5bcd1ec26ffb6318fb875efcb0b1365c42c2` | `full` | `384,128,128,128` |
-| `DocumentList` | Document List | `asset` | `resources/source/ui/icons/asset/document_list_128.png` | `3aa2b279ab52c4a8b3bf7705760bb02596f11a323939603b93fbafd239518bc8` | `full` | `0,256,128,128` |
-| `Settings` | Settings | `asset` | `resources/source/ui/icons/asset/settings_128.png` | `439ec38285cc38f382d436d2daeddc6653c2baa250ed48284874a0ab46c3970a` | `full` | `128,256,128,128` |
-| `Pin` | Pin | `asset` | `resources/source/ui/icons/asset/pin_128.png` | `95413867bbc3433ddc65e1336c41e7e4319372a729a8d905bc0af3b6d57d94f4` | `full` | `256,256,128,128` |
-| `DuplicateFile` | Duplicate File | `asset` | `resources/source/ui/icons/asset/duplicate_file_128.png` | `f3dddd5f111053fca77b9d2595bb7c102e471b8cabfe4fdcde85bd9908ea2e20` | `full` | `384,256,128,128` |
+| `DuctLogo` | Duct Logo | `brand` | `resources/source/ui/icons/brand/duct_logo_128.svg` | `65307e7788953c757a67058628bcf95b16976a4c4fcf26904c5332455f263a2e` | `full` | `0,0,128,128` |
+| `NewFile` | New File | `asset` | `resources/source/ui/icons/asset/new_file_128.svg` | `957778b6b9e1ded0a0053f9b6a13e9553e7b053317632fc82076f569d4a03158` | `full` | `128,0,128,128` |
+| `OpenFolder` | Open Folder | `asset` | `resources/source/ui/icons/asset/open_folder_128.svg` | `13665a0cc1dc755c19ca118a361908a1081d4f8adcc743c70f23b6ed44758778` | `full` | `256,0,128,128` |
+| `History` | History | `asset` | `resources/source/ui/icons/asset/history_128.svg` | `dc1fd5aea601dc433c5f2c10845839c3341ac443ae7e6e08565c1cd14e9c772d` | `full` | `384,0,128,128` |
+| `SearchFolder` | Search Folder | `asset` | `resources/source/ui/icons/asset/search_folder_128.svg` | `9f2b31d7b9a64a0846490beed39912a7e19d343ef882a7392bd971035357a477` | `full` | `0,128,128,128` |
+| `ImportFolder` | Import Folder | `asset` | `resources/source/ui/icons/asset/import_folder_128.svg` | `c8560409647d860ec0073df40b60d2afdce3d0b0f52d0ed4c25881bef7e51584` | `full` | `128,128,128,128` |
+| `Tiles` | Tiles | `asset` | `resources/source/ui/icons/asset/tiles_128.svg` | `ba94a0a5e6daa14318739922a0c9e2934cd573f7fd1bbe1cfa10d01166443fc3` | `full` | `256,128,128,128` |
+| `AssetCubes` | Asset Cubes | `asset` | `resources/source/ui/icons/asset/asset_cubes_128.svg` | `b08b250efa89ab84b40ae51055b644f83ba08676aef8925378025ed644e337c3` | `full` | `384,128,128,128` |
+| `DocumentList` | Document List | `asset` | `resources/source/ui/icons/asset/document_list_128.svg` | `4f434e80aa62484fb68d1119b15be5f05962680063eebdff19c0351327d4d2e9` | `full` | `0,256,128,128` |
+| `Settings` | Settings | `asset` | `resources/source/ui/icons/asset/settings_128.svg` | `a92af76961405ca6edb45ae98986158d183caa94ddef79ba92ac357cc7ab2402` | `full` | `128,256,128,128` |
+| `Pin` | Pin | `asset` | `resources/source/ui/icons/asset/pin_128.svg` | `350fdafcbef554cea467ec57246c002f61e7371ff72fa38c11b9edae17a3ed9a` | `full` | `256,256,128,128` |
+| `DuplicateFile` | Duplicate File | `asset` | `resources/source/ui/icons/asset/duplicate_file_128.svg` | `f0405ec14bf04e2890b9c01b909499cdf044bcd334ec36db4741d4ccbaeba7bd` | `full` | `384,256,128,128` |
