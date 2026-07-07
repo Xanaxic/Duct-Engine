@@ -216,12 +216,51 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
     ]
 
 
+def _check_project_manager_empty_state_icon_placeholder(root: Path) -> list[Violation]:
+    rel = "engine/ui/editor_surfaces/project_manager_surface.cpp"
+    path = root / rel
+    if not path.exists():
+        return []
+
+    violations: list[Violation] = []
+    in_empty_state_desc = False
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if "DuctEmptyStateDesc{" in line:
+            in_empty_state_desc = True
+
+        if in_empty_state_desc:
+            if "EditorIconRole::DuctLogo" in line:
+                violations.append(
+                    Violation(
+                        rel,
+                        line_no,
+                        "EditorIconRole::DuctLogo",
+                        "Project Manager empty state must not use the logo placeholder icon",
+                    )
+                )
+            if ".hasIcon = true" in line:
+                violations.append(
+                    Violation(
+                        rel,
+                        line_no,
+                        ".hasIcon = true",
+                        "Project Manager empty state must remain text-only until an approved semantic icon exists",
+                    )
+                )
+
+        if in_empty_state_desc and ("};" in line or "});" in line):
+            in_empty_state_desc = False
+
+    return violations
+
+
 def check_root(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in _repo_files(root):
         violations.extend(_check_product_lab_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
     violations.extend(_check_literal_patterns(root))
+    violations.extend(_check_project_manager_empty_state_icon_placeholder(root))
     return violations
 
 

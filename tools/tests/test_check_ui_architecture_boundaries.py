@@ -115,6 +115,20 @@ def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:
     assert any("application lifetime" in violation.description for violation in violations)
 
 
+def test_project_manager_empty_state_logo_placeholder_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        "void Draw() { DuctEmptyStateDesc{.iconRole = imgui_theme::EditorIconRole::DuctLogo, "
+        ".hasIcon = true, .title = \"No recent projects\"}; }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("empty state" in violation.description for violation in violations)
+    assert any("logo placeholder" in violation.description for violation in violations)
+
+
 def test_toolbar_gallery_logo_placeholder_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
