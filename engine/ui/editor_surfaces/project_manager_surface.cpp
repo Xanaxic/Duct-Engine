@@ -129,21 +129,18 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
             return Result<void>::Err(rowResult.GetError(), std::string(rowResult.GetMessage()));
         }
         const auto unwrapped = rowResult.Unwrap();
-        if (editor_widgets::IsValid(unwrapped.clickedActionId)) {
-            detail::AppendProjectManagerAction(result, ProjectManagerActionKind::ToggleFavorite,
-                                               TextView(row.stableId));
-            ImGui::PopID();
-            break;
-        }
-        if (unwrapped.clicked) {
-            detail::AppendProjectManagerAction(result, ProjectManagerActionKind::SelectRecent,
-                                               TextView(row.stableId));
-        }
-        if (unwrapped.hovered && isValid && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            detail::AppendProjectManagerAction(result, ProjectManagerActionKind::SelectRecent,
-                                               TextView(row.stableId));
-            detail::AppendProjectManagerAction(result, ProjectManagerActionKind::OpenRecent,
-                                               TextView(row.stableId));
+        const bool favoriteClicked = editor_widgets::IsValid(unwrapped.clickedActionId);
+        const bool rowDoubleClicked =
+            unwrapped.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+        detail::AppendProjectRowActions(
+            row,
+            detail::ProjectManagerRowInput{
+                .rowClicked = unwrapped.clicked,
+                .favoriteClicked = favoriteClicked,
+                .rowDoubleClicked = rowDoubleClicked,
+            },
+            result);
+        if (favoriteClicked || (rowDoubleClicked && isValid)) {
             ImGui::PopID();
             break;
         }

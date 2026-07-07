@@ -310,6 +310,85 @@ TEST(ProjectManagerSurface, ActionContractEmitsSelectedValidRowActions) {
                           "project-a"));
 }
 
+TEST(ProjectManagerSurface, ActionContractEmitsRecentRowClickActions) {
+    duct::editor::ui::ProjectManagerSurfaceResult result;
+    const duct::editor::ui::ProjectManagerRowView row{
+        .stableId = "project-a",
+        .state = duct::editor::ui::ProjectManagerRowState::Valid,
+    };
+
+    duct::editor::ui::detail::AppendProjectRowActions(
+        row,
+        duct::editor::ui::detail::ProjectManagerRowInput{
+            .rowClicked = true,
+        },
+        result);
+
+    ASSERT_EQ(result.actions.size(), 1U);
+    EXPECT_TRUE(
+        HasAction(result, duct::editor::ui::ProjectManagerActionKind::SelectRecent, "project-a"));
+}
+
+TEST(ProjectManagerSurface, ActionContractEmitsRecentRowDoubleClickOpenForValidRow) {
+    duct::editor::ui::ProjectManagerSurfaceResult result;
+    const duct::editor::ui::ProjectManagerRowView row{
+        .stableId = "project-a",
+        .state = duct::editor::ui::ProjectManagerRowState::Valid,
+    };
+
+    duct::editor::ui::detail::AppendProjectRowActions(
+        row,
+        duct::editor::ui::detail::ProjectManagerRowInput{
+            .rowDoubleClicked = true,
+        },
+        result);
+
+    ASSERT_EQ(result.actions.size(), 2U);
+    EXPECT_TRUE(
+        HasAction(result, duct::editor::ui::ProjectManagerActionKind::SelectRecent, "project-a"));
+    EXPECT_TRUE(
+        HasAction(result, duct::editor::ui::ProjectManagerActionKind::OpenRecent, "project-a"));
+}
+
+TEST(ProjectManagerSurface, ActionContractSuppressesOpenRecentForInvalidRows) {
+    for (const auto state : {duct::editor::ui::ProjectManagerRowState::Missing,
+                             duct::editor::ui::ProjectManagerRowState::Corrupt}) {
+        duct::editor::ui::ProjectManagerSurfaceResult result;
+        const duct::editor::ui::ProjectManagerRowView row{
+            .stableId = "project-a",
+            .state = state,
+        };
+
+        duct::editor::ui::detail::AppendProjectRowActions(
+            row,
+            duct::editor::ui::detail::ProjectManagerRowInput{
+                .rowDoubleClicked = true,
+            },
+            result);
+
+        EXPECT_TRUE(result.actions.empty());
+    }
+}
+
+TEST(ProjectManagerSurface, ActionContractEmitsRecentRowFavoriteAction) {
+    duct::editor::ui::ProjectManagerSurfaceResult result;
+    const duct::editor::ui::ProjectManagerRowView row{
+        .stableId = "project-a",
+        .state = duct::editor::ui::ProjectManagerRowState::Valid,
+    };
+
+    duct::editor::ui::detail::AppendProjectRowActions(
+        row,
+        duct::editor::ui::detail::ProjectManagerRowInput{
+            .favoriteClicked = true,
+        },
+        result);
+
+    ASSERT_EQ(result.actions.size(), 1U);
+    EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::ToggleFavorite,
+                          "project-a"));
+}
+
 TEST(ProjectManagerSurface, ActionContractSuppressesEditForMissingSelection) {
     const std::array<duct::editor::ui::ProjectManagerRowView, 1> rows{{
         duct::editor::ui::ProjectManagerRowView{

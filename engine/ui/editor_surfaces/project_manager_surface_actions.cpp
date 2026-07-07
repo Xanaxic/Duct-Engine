@@ -87,6 +87,29 @@ void AppendSearchChangedAction(bool edited, const char* buffer, std::size_t buff
                                BufferText(buffer, bufferSize));
 }
 
+void AppendProjectRowActions(const ProjectManagerRowView& row, const ProjectManagerRowInput& input,
+                             ProjectManagerSurfaceResult& result) {
+    const std::string_view stableId = row.stableId != nullptr ? row.stableId : "";
+
+    if (input.favoriteClicked) {
+        AppendProjectManagerAction(result, ProjectManagerActionKind::ToggleFavorite, stableId);
+        return;
+    }
+
+    const bool canOpenRow = row.state == ProjectManagerRowState::Valid;
+    if (input.rowDoubleClicked) {
+        if (canOpenRow) {
+            AppendProjectManagerAction(result, ProjectManagerActionKind::SelectRecent, stableId);
+            AppendProjectManagerAction(result, ProjectManagerActionKind::OpenRecent, stableId);
+        }
+        return;
+    }
+
+    if (input.rowClicked) {
+        AppendProjectManagerAction(result, ProjectManagerActionKind::SelectRecent, stableId);
+    }
+}
+
 void AppendActionColumnActions(const ProjectManagerSurfaceViewModel& model,
                                const ProjectManagerActionColumnInput& input,
                                ProjectManagerSurfaceResult& result) {

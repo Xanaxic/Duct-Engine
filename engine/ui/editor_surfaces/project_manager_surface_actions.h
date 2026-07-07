@@ -20,6 +20,12 @@ struct ProjectManagerActionColumnInput {
     bool resetIndexClicked = false;
 };
 
+struct ProjectManagerRowInput {
+    bool rowClicked = false;
+    bool favoriteClicked = false;
+    bool rowDoubleClicked = false;
+};
+
 struct ProjectManagerModalInput {
     bool browseClicked = false;
     bool confirmClicked = false;
@@ -31,6 +37,9 @@ void AppendProjectManagerAction(ProjectManagerSurfaceResult& result, ProjectMana
 
 void AppendSearchChangedAction(bool edited, const char* buffer, std::size_t bufferSize,
                                ProjectManagerSurfaceResult& result);
+
+void AppendProjectRowActions(const ProjectManagerRowView& row, const ProjectManagerRowInput& input,
+                             ProjectManagerSurfaceResult& result);
 
 void AppendActionColumnActions(const ProjectManagerSurfaceViewModel& model,
                                const ProjectManagerActionColumnInput& input,
