@@ -327,6 +327,53 @@ struct ModalPathFieldDesc {
     const char* browseId = nullptr;
 };
 
+[[nodiscard]] auto IsWritableBuffer(char* buffer, std::size_t bufferSize) noexcept -> bool {
+    return buffer != nullptr && bufferSize > 0;
+}
+
+[[nodiscard]] auto RequireWritableBuffer(const char* kindName, const char* fieldName, char* buffer,
+                                         std::size_t bufferSize) -> Result<void> {
+    if (IsWritableBuffer(buffer, bufferSize)) {
+        return Result<void>::Ok();
+    }
+
+    return Result<void>::Err(
+        ErrorCode::InvalidData,
+        "ProjectManagerSurface " + std::string(kindName) + " dialog requires writable " +
+            fieldName);
+}
+
+[[nodiscard]] auto ValidateDialogBuffers(const ProjectManagerDialogView& dialog) -> Result<void> {
+    switch (dialog.kind) {
+    case ProjectManagerDialogKind::None:
+        return Result<void>::Ok();
+    case ProjectManagerDialogKind::NewProject:
+        if (auto r = RequireWritableBuffer("NewProject", "projectNameBuffer",
+                                           dialog.projectNameBuffer,
+                                           dialog.projectNameBufferSize);
+            r.IsErr()) {
+            return r;
+        }
+        return RequireWritableBuffer("NewProject", "parentFolderBuffer", dialog.parentFolderBuffer,
+                                     dialog.parentFolderBufferSize);
+    case ProjectManagerDialogKind::ImportProject:
+        return RequireWritableBuffer("ImportProject", "importProjectPathBuffer",
+                                     dialog.importProjectPathBuffer,
+                                     dialog.importProjectPathBufferSize);
+    case ProjectManagerDialogKind::ScanFolder:
+        return RequireWritableBuffer("ScanFolder", "scanFolderPathBuffer",
+                                     dialog.scanFolderPathBuffer,
+                                     dialog.scanFolderPathBufferSize);
+    case ProjectManagerDialogKind::OpenProjectPath:
+        return RequireWritableBuffer("OpenProjectPath", "openProjectPathBuffer",
+                                     dialog.openProjectPathBuffer,
+                                     dialog.openProjectPathBufferSize);
+    }
+
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "ProjectManagerSurface dialog kind is invalid");
+}
+
 [[nodiscard]] auto DrawModalPathField(const ModalPathFieldDesc& field, char* buffer,
                                       std::size_t bufferSize, ProjectManagerSurfaceResult& result,
                                       ProjectManagerActionKind browseAction) -> Result<void> {
@@ -346,6 +393,10 @@ struct ModalPathFieldDesc {
 [[nodiscard]] auto DrawModals(const ui_runtime::UiDrawContext& ui,
                               ProjectManagerSurfaceViewModel& model,
                               ProjectManagerSurfaceResult& result) -> Result<void> {
+    if (auto buffers = ValidateDialogBuffers(model.dialog); buffers.IsErr()) {
+        return buffers;
+    }
+
     if (model.dialog.kind == ProjectManagerDialogKind::NewProject) {
         ImGui::OpenPopup(kNewProjectModalId);
     } else if (model.dialog.kind == ProjectManagerDialogKind::ImportProject) {

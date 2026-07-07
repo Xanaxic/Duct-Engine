@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstddef>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
@@ -220,4 +221,29 @@ TEST(ProjectManagerSurface, DrawsModelWithoutEmittingActionsWhenIdle) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_TRUE(result.Unwrap().actions.empty());
+}
+
+TEST(ProjectManagerSurface, ActiveModalRequiresWritablePathBuffer) {
+    ImGuiContextGuard guard;
+    SurfaceFixture fixture;
+
+    std::array<char, 64> search{};
+    duct::editor::ui::ProjectManagerSurfaceViewModel model{
+        .searchText = search.data(),
+        .searchBuffer = search.data(),
+        .searchBufferSize = search.size(),
+        .dialog =
+            duct::editor::ui::ProjectManagerDialogView{
+                .kind = duct::editor::ui::ProjectManagerDialogKind::ImportProject,
+            },
+    };
+
+    BeginSurfaceWindow();
+    auto result = duct::editor::ui::DrawProjectManagerSurface(fixture.ui, model);
+    EndSurfaceWindow();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("ImportProject"), std::string::npos);
+    EXPECT_NE(std::string(result.GetMessage()).find("importProjectPathBuffer"), std::string::npos);
 }
