@@ -21,6 +21,10 @@
 | `brand` | DUCT logo、应用图标、启动图标 | 可带圆角黑底 | 可有底座、阴影、高光、品牌质感 |
 | `status` | warning/error/success/info 状态提示 | 必须真透明 | 优先由 theme 着色；不要把 hover/disabled/selected 烘进图 |
 | `illustration` | 空状态、宣传图、文档图 | 按场景决定 | 不进入 toolbar / runtime icon atlas |
+| `project_manager` | Project Manager 入口、最近项目、项目操作 | 必须真透明 | 小尺寸产品语义图标；不使用 brand/logo 替代 |
+| `editor` | 通用 editor chrome / command 图标 | 必须真透明 | 面向编辑器全局命令，不带业务 tile 底板 |
+| `panels` | Hierarchy / Inspector / Viewport 等 panel 图标 | 必须真透明 | 与 panel/chrome 视觉一致，优先 theme tint |
+| `filetypes` | 场景、材质、脚本等文件类型 tile | 外部必须真透明 | 128 图标，可有轻量材质感；不要烘焙整块背景 |
 
 ## Source 目录
 
@@ -37,6 +41,10 @@ resources/source/ui/icons/<class>/<role>_<size>.svg
 - `asset/`
 - `brand/`
 - `illustration/`
+- `project_manager/`
+- `editor/`
+- `panels/`
+- `filetypes/`
 
 `resources/engine/ui/icons/duct_editor_icons.png` 是生成结果，不是生产源文件。Product icon
 manifest entry 不允许继续指向整张 runtime atlas 再用 `sourceRect` 切片。Generator 会拒绝
@@ -66,6 +74,10 @@ SVG 不允许通过 `<image>` 嵌入 PNG 或其他 raster payload。
 | `asset` | `128x128` | 透明底；用于 asset/project/file tile |
 | `brand` | `128x128` / `256x256` / `512x512` | 可带圆角底座；用于 logo / app icon |
 | `illustration` | `256x256` / `512x512` | 不默认进入 runtime icon atlas |
+| `project_manager` | `32x32` / `64x64` | 透明底；用于 Project Manager 小尺寸操作语义 |
+| `editor` | `32x32` / `64x64` | 透明底；用于 editor chrome / command |
+| `panels` | `32x32` / `64x64` | 透明底；用于 panel header / panel switcher |
+| `filetypes` | `128x128` | 透明底；用于 file/project asset type tile |
 | Source asset | SVG / Figma | 优先保留矢量源文件，便于重导出 |
 
 构图要求：
@@ -90,6 +102,11 @@ resources/source/ui/icons/asset/file_128.svg
 resources/source/ui/icons/asset/material_128.svg
 
 resources/source/ui/icons/brand/duct_logo_256.svg
+
+resources/source/ui/icons/project_manager/new_project_32.svg
+resources/source/ui/icons/editor/save_32.svg
+resources/source/ui/icons/panels/inspector_64.svg
+resources/source/ui/icons/filetypes/material_128.svg
 ```
 
 ## 接入验收
