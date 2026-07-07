@@ -30,14 +30,14 @@ def _write_vector_svg(path: Path, size: int, *, opaque: bool = False) -> None:
     )
 
 
-def _write_manifest(path: Path, icons: list[dict[str, object]]) -> None:
+def _write_manifest(path: Path, icons: list[dict[str, object]], atlas_width: int = 64) -> None:
     path.write_text(
         json.dumps(
             {
                 "version": 1,
                 "atlas": {
                     "name": "test_icons",
-                    "width": 64,
+                    "width": atlas_width,
                     "padding": 0,
                     "virtualPath": "/engine/ui/icons/test_icons.png",
                 },
@@ -247,6 +247,62 @@ def test_generator_rejects_toolbar_without_transparency(tmp_path: Path) -> None:
         assert "transparent" in str(exc)
     else:
         raise AssertionError("opaque toolbar icon should fail validation")
+
+
+def test_generator_rejects_asset_without_transparency(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    asset_dir = source_dir / "asset"
+    asset_dir.mkdir(parents=True)
+    _write_vector_svg(asset_dir / "folder_128.svg", 128, opaque=True)
+    manifest_path = source_dir / "icons.json"
+    _write_manifest(
+        manifest_path,
+        [
+            {
+                "role": "AssetFolder",
+                "displayName": "Asset Folder",
+                "class": "asset",
+                "source": "asset/folder_128.svg",
+            }
+        ],
+        atlas_width=128,
+    )
+    manifest = atlas.load_manifest(manifest_path)
+
+    try:
+        atlas.pack_icons(manifest)
+    except ValueError as exc:
+        assert "transparent" in str(exc)
+    else:
+        raise AssertionError("opaque asset icon should fail validation")
+
+
+def test_generator_rejects_filetype_without_transparency(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    filetypes_dir = source_dir / "filetypes"
+    filetypes_dir.mkdir(parents=True)
+    _write_vector_svg(filetypes_dir / "material_128.svg", 128, opaque=True)
+    manifest_path = source_dir / "icons.json"
+    _write_manifest(
+        manifest_path,
+        [
+            {
+                "role": "FiletypeMaterial",
+                "displayName": "Material",
+                "class": "filetypes",
+                "source": "filetypes/material_128.svg",
+            }
+        ],
+        atlas_width=128,
+    )
+    manifest = atlas.load_manifest(manifest_path)
+
+    try:
+        atlas.pack_icons(manifest)
+    except ValueError as exc:
+        assert "transparent" in str(exc)
+    else:
+        raise AssertionError("opaque filetype icon should fail validation")
 
 
 def test_generator_rejects_class_source_directory_mismatch(tmp_path: Path) -> None:

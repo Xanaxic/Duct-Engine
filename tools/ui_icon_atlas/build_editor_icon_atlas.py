@@ -45,7 +45,15 @@ ALLOWED_SIZES_BY_CLASS = {
     "panels": {32, 64},
     "filetypes": {128},
 }
-ALPHA_REQUIRED_CLASSES = {"toolbar", "status", "project_manager", "editor", "panels"}
+ALPHA_REQUIRED_CLASSES = {
+    "toolbar",
+    "status",
+    "asset",
+    "project_manager",
+    "editor",
+    "panels",
+    "filetypes",
+}
 
 RESVG_VENDOR_DIR = Path(__file__).resolve().parent / "vendor" / "resvg"
 EXPECTED_RESVG_SHA256 = {
