@@ -31,7 +31,7 @@ workspace product owner and is the only editor-side owner allowed to decide dirt
   registration, frame lifecycle, and a `std::unique_ptr<EditorHost>`.
 - `tests/unit/editor_app/test_editor_host.cpp` is the current host lifecycle test target
   `duct_test_editor_host`.
-- `editor-app/app/editor_bootstrap.*` already distinguishes `ProjectLauncher`, `Workspace`, and
+- `editor-app/app/editor_bootstrap.*` already distinguishes `ProjectManager`, `Workspace`, and
   `DevEmptyWorkspace`, but `DevEmptyWorkspace` is not build-gated.
 
 ## Architecture Decision
@@ -104,7 +104,7 @@ cache `EngineContext*`, `IApplicationControl*`, `Window*`, or other borrowed app
   - Rename `duct_test_editor_host` to `duct_test_editor_workbench`.
 - `editor-app/app/editor_bootstrap.h/.cpp`
   - Add build-mode gate for `--dev-empty-workspace`.
-  - Release/product returns launcher plan with diagnostic instead of workspace mode.
+  - Release/product returns manager plan with diagnostic instead of workspace mode.
 - `tests/unit/editor_app/test_editor_bootstrap.cpp`
   - Cover dev-empty allowed in Debug/Development and rejected in Release.
 
@@ -145,7 +145,7 @@ Follow red-green cycles for behavior changes:
    - save success requests quit
 3. `duct_test_editor_bootstrap`
    - current config permits dev-empty workspace
-   - Release/product gate returns launcher diagnostic
+   - Release/product gate returns manager diagnostic
 
 ## Verification Commands
 

@@ -113,7 +113,7 @@ ApplicationDesc / Project Render Settings
 
 - runtime app scene view
 - editor viewport scene view
-- project launcher preview
+- project manager preview
 - GPU backend execution
 - cooked project asset loading
 - test/golden/perf gates
@@ -371,7 +371,7 @@ Any state
 
 UI/editor 帧所有权规则：
 
-- 每个产品 swapchain frame 只能有一个 acquire/submit/present owner：`RenderFrameLifecycle`。`ImGuiBackend`、editor chrome、project launcher、UI lab 不能直接拥有 RHI frame sequence。
+- 每个产品 swapchain frame 只能有一个 acquire/submit/present owner：`RenderFrameLifecycle`。`ImGuiBackend`、editor chrome、project manager、UI lab 不能直接拥有 RHI frame sequence。
 - `RenderSetup` 仍然是 scene rendering 的强制入口；UI-only frame 不需要创建 scene `RenderSetup`，但必须使用 frame-lifecycle-only contract 来获得 `FrameToken` / `FrameSlot` / `FrameSerial`、device-lost/out-of-date diagnostic 和 fence retirement。
 - editor scene viewport 是 composite frame：同一个 `RenderFrameLifecycle` frame 内，scene pipeline 写 `ViewportTexture` output，ImGui/editor chrome 作为 final swapchain pass 消费该 texture 并输出到 swapchain。不得形成 “scene lifecycle 一套、ImGui swapchain frame 另一套” 的双 owner。
 - editor composite frame 不能被描述成简单的 “scene -> ImGui” 单向线性顺序；contract 必须表达帧内 UI layout 依赖：
@@ -382,7 +382,7 @@ UI/editor 帧所有权规则：
   - `SameFrameLayoutResolved`：推荐最终模式，本帧 `UiLayoutPhase` 解析出的 extent 立刻用于本帧 `SceneViewportPhase`。
   - `OneFrameLatencyViewport`：只允许作为 editor viewport texture 的迁移/兼容执行策略。本帧 scene 使用上一帧已验证的非零 viewport texture extent，本帧 UI layout 产出的 extent 成为下一帧 request；必须有 diagnostic/telemetry 标明 pending resize，且不得用于 runtime scene output、swapchain output 或 offscreen capture 的 stale extent 处理。
   - `OneFrameLatencyViewport` 不违反 §6.2 的 swapchain stale-extent 禁令，因为它只作用于 editor 内嵌 viewport texture 的 render resolution；swapchain resize/out-of-date 后继续 acquire/present 旧 swapchain extent 仍是非法状态。
-- project launcher 是 UI-only frame：没有 scene pipeline，但 ImGui pass 仍作为 lifecycle/FrameGraph consumer 运行，并通过 lifecycle token 获取 per-frame resources。
+- project manager 是 UI-only frame：没有 scene pipeline，但 ImGui pass 仍作为 lifecycle/FrameGraph consumer 运行，并通过 lifecycle token 获取 per-frame resources。
 - `ImGuiBackend::BeginFrame()` 只表示 UI state/draw-list frame begin，不表示 RHI `BeginFrame()`；`ImGuiBackend::Render()` 必须接收 lifecycle/FrameGraph 提供的 frame token，而不是在 pass 内调用 `RHIDevice::GetFrameResourceContext()`。
 - `EditorImGuiFrameScope` 只能管理 ImGui UI frame begin/end 的异常收口，不能成为 swapchain acquire/submit/present/retire owner。
 - labs 可以保留实验性 wrapper，但任何 product path 的 UI frame side-channel 都必须在 RF-02 收口。
@@ -1048,7 +1048,7 @@ git diff --check
 - `engine/application/application.cpp`
 - `engine/application/game_loop.cpp`
 - `editor-app/app/editor_render_path.*`
-- `editor-app/app/project_launcher_render_path.*`
+- `editor-app/app/project_manager_render_path.*`
 - `editor-app/app/editor_product_ui_backend.*`
 - `editor-app/app/editor_imgui_frame_scope.*`
 - `runtime-app/**`（如存在相关 path）
@@ -1072,7 +1072,7 @@ git diff --check
 5. application game loop 不再直接拼接 RHI frame 顺序；scene rendering 通过 `RenderFrameLifecycle` 处理 begin/acquire/submit/present/abort/retire。
 6. 迁移 app/editor 直接调用 `RHIDevice::GetFrameResourceContext()` 的路径，改为通过 `FrameToken` / `FrameSlot` / per-output frame token 获取当前帧资源信息。当前必须覆盖：
    - `editor-app/app/editor_render_path.cpp`
-   - `editor-app/app/project_launcher_render_path.cpp`
+   - `editor-app/app/project_manager_render_path.cpp`
    - `editor-app/app/editor_product_ui_backend.cpp`
    - `labs/ui_lab/ui_lab_render_path.cpp`（lab 可保持实验入口，但不能作为 product side-channel 范本）
 7. `"clear"` / `"triangle"` / `"textured_quad"` 从产品 render path 表中剥离：
@@ -1083,7 +1083,7 @@ git diff --check
    - `editor_render_path.cpp` 的迁移必须把当前 “ImGui panel content size drives `ScenePreviewRenderPath::SetViewportRenderSize()`” 的隐式顺序改成 explicit `UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase`，或在迁移期显式声明 `OneFrameLatencyViewport` policy。
    - 如果选择 `SameFrameLayoutResolved`，本帧 layout 解析出的 viewport extent 必须在本帧 scene render-to-texture 前进入 `RenderOutputSet`。
    - 如果选择 `OneFrameLatencyViewport`，上一帧 extent 必须非零且仍有有效 viewport texture resource；本帧 layout extent 只能作为下一帧 request，并产生 pending-resize diagnostic。该 policy 不得用于 swapchain extent。
-10. project launcher / editor product UI backend / UI lab 的 ImGui frame 必须接入 lifecycle token；`ImGuiBackend::BeginFrame()` 不再代表 RHI frame ownership。
+10. project manager / editor product UI backend / UI lab 的 ImGui frame 必须接入 lifecycle token；`ImGuiBackend::BeginFrame()` 不再代表 RHI frame ownership。
 11. 取消任何 “scene path 缺资源后 fallback 到 clear/triangle” 行为。
 12. 增加 entry-path tests：
    - scene mode creates RenderSetup
@@ -1096,14 +1096,14 @@ git diff --check
    - editor scene+ImGui composite frame has exactly one swapchain frame owner
    - editor composite frame executes layout-before-scene-before-draw ordering, or explicitly records `OneFrameLatencyViewport`
    - viewport texture one-frame latency never masks swapchain stale extent / out-of-date diagnostics
-   - project launcher UI-only frame has lifecycle token and no direct frame-resource side channel
+   - project manager UI-only frame has lifecycle token and no direct frame-resource side channel
 
 ### 接受标准
 
 - 产品 scene path 有唯一真实入口。
 - app layer 没有 shader/material/pipeline 领域决策。
 - editor viewport 和 runtime scene 使用同一个 RenderSetup/RenderFrameLifecycle contract。
-- editor / launcher / product UI path 没有第二套 ImGui-owned swapchain frame sequence。
+- editor / manager / product UI path 没有第二套 ImGui-owned swapchain frame sequence。
 - editor viewport texture extent policy 是显式 contract；`SetViewportRenderSize()` / `SetExternalCameraView()` 不能继续作为无法追踪的 app/editor side-channel。
 - RF-02 过渡期 shader/pipeline/sky 细节的 owner 是 engine 层 transitional composition，且 RF-05 有删除/替换责任。
 - demo render paths 不再影响产品渲染架构。
@@ -1122,7 +1122,7 @@ git diff --check
 ### 停止条件
 
 - 如果 `ScenePreviewRenderPath` 仍是具体 shader/pipeline owner，不能进入下一批。
-- 如果 `project_launcher_render_path.cpp`、`editor_product_ui_backend.cpp` 或 `editor_render_path.cpp` 仍直接调用 `RHIDevice::GetFrameResourceContext()` 作为 product frame path，不能进入下一批。
+- 如果 `project_manager_render_path.cpp`、`editor_product_ui_backend.cpp` 或 `editor_render_path.cpp` 仍直接调用 `RHIDevice::GetFrameResourceContext()` 作为 product frame path，不能进入下一批。
 - 如果 ImGui path 仍独立拥有 swapchain acquire/submit/present/retire，必须先回到 `RenderFrameLifecycle` contract。
 - 如果缺资源会自动 clear screen 并继续，必须先改成可见失败。
 
@@ -2555,7 +2555,7 @@ git diff --check
 ### 接受标准
 
 - renderer setup failure can be understood in editor without reading logs only。
-- editor/launcher can show which lifecycle owns the current swapchain frame and why a frame was paused, aborted, recreated, or marked device-lost。
+- editor/manager can show which lifecycle owns the current swapchain frame and why a frame was paused, aborted, recreated, or marked device-lost。
 - GPU pass timings visible。
 - Vulkan uses RenderDoc-friendly markers; D3D12 uses PIX-friendly markers。
 - GPU device fault artifacts are emitted in a structured format。

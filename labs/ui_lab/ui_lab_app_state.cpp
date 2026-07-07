@@ -76,7 +76,7 @@ void SetUiLabCertification(UiLabAppState& state, UiLabCertificationMatrix matrix
 }
 
 void SetAllUiLabGalleryWindowsVisible(UiLabAppState& state, bool visible) noexcept {
-    state.windows.projectLauncherPage = true;
+    state.windows.projectManagerPage = true;
     state.windows.editorWorkspacePage = true;
     state.windows.windowChromePage = true;
     state.windows.dguiFoundation = visible;

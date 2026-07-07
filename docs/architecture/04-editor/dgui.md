@@ -52,7 +52,7 @@ UI texture registry、RHI renderer 和 GPU-backed texture 生命周期；DGUI �
   `duct_ui_runtime`。
 - 不直接访问 ECS、Scene、Resource、Application、editor framework、editor panels、editor app、
   runtime app 或 labs。
-- 不定义 Project Launcher、Content Browser、Console、Profiler、Settings 等产品流程；Project
+- 不定义 Project Manager、Content Browser、Console、Profiler、Settings 等产品流程；Project
   Launcher v0 由 `editor-app` 拥有，只作为上层 consumer 使用 DGUI/certified widgets。
 - 不作为 runtime game UI 系统；`runtime-ui` 仍是独立 planned 模块。
 - 不提供 silent fallback：缺 theme、缺 icon、缺 font、缺 effect texture、invalid budget 或预算不足都
@@ -64,8 +64,8 @@ UI texture registry、RHI renderer 和 GPU-backed texture 生命周期；DGUI �
   quality 显式允许且对应 catalog texture 可用时绘制。
 - 不实现 rounded gradient fill 或 offscreen blur；Batch 6 的 cheap shadow 仍是低成本
   `AddRectFilled` 多层 effect，gradient 仍是 `AddRectFilledMultiColor` simple gradient。
-- 不提供 Project Launcher / Content Browser 等产品 workflow；Batch 7 widgets 仅是可复用基础控件与
-  foundation shell。已接入的 Project Launcher 仍归 `editor-app` 产品入口所有，不归 DGUI 所有。
+- 不提供 Project Manager / Content Browser 等产品 workflow；Batch 7 widgets 仅是可复用基础控件与
+  foundation shell。已接入的 Project Manager 仍归 `editor-app` 产品入口所有，不归 DGUI 所有。
 
 ## 分层关系
 
@@ -112,7 +112,7 @@ style/widgets/primitives。editor-specific gizmo / viewport adapter 仍由 `duct
    effect texture catalog。
 5. `dgui::BeginDguiFrame()` 校验 draw context、theme store、icon registry 和 texture policy，
    解析 `DguiStyle`，返回 per-frame borrowed `DguiContext`。
-6. UI Lab、editor shell、Project Launcher 或 certified widgets 通过 DGUI / certified widget API 绘制。Batch 5 的
+6. UI Lab、editor shell、Project Manager 或 certified widgets 通过 DGUI / certified widget API 绘制。Batch 5 的
    `ResolveDguiQuality()` 根据 declared budget 与上一帧 stats 生成 deterministic quality policy；
    Batch 6 的 cheap shadow / gradient draw API 显式接收 resolved quality，quality disabled 时
    不绘制但返回 `Ok`；Batch 9 的 texture shadow / noise overlay 在 Product/Cinematic quality
@@ -226,4 +226,4 @@ future offscreen/effect textures）时，必须通过 backend descriptor 显式�
 | blur request 先做 gate，不执行 pass | 当前还没有 offscreen render pass owner；因此 Batch 10 只落地 request 数据、输入验证、resolved-quality/budget gate 和 one-request-per-frame contract，避免让调用方误以为 blur 已可见执行。 |
 | 第一批 widgets 组合 DGUI primitive 而非产品 workflow | Batch 7 的 Button、StatusBadge、DenseRow、Card、SidebarItem、SearchBox 只闭合视觉/交互 foundation；产品流程仍必须由上层 editor surfaces 拥有。 |
 | virtual list public API 隐藏 ImGui clipper | 产品层只看到 Duct-owned range contract；`ImGuiListClipper` 生命周期和调用顺序封装在 DGUI 实现中。 |
-| 产品面必须等 UI Lab 认证后消费 | DGUI 是 foundation，不拥有 Project Launcher / Content Browser 等产品 flow；Project Launcher v0 在 `editor-app` 作为上层 consumer 接入 certified widgets / DGUI runtime。 |
+| 产品面必须等 UI Lab 认证后消费 | DGUI 是 foundation，不拥有 Project Manager / Content Browser 等产品 flow；Project Manager v0 在 `editor-app` 作为上层 consumer 接入 certified widgets / DGUI runtime。 |

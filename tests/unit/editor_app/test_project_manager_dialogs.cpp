@@ -1,10 +1,10 @@
-#include "editor-app/app/launcher/project_launcher_dialogs.h"
+#include "editor-app/app/manager/project_manager_dialogs.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
 
-TEST(ProjectLauncherDialogs, OpenProjectDialogUsesDuctProjectFilterAndCurrentParent) {
+TEST(ProjectManagerDialogs, OpenProjectDialogUsesDuctProjectFilterAndCurrentParent) {
     auto desc = duct::editor::BuildOpenProjectDialogDesc(
         nullptr, std::filesystem::path{"C:/Duct/Projects/Sample/Sample.ductproj"});
 
@@ -16,7 +16,7 @@ TEST(ProjectLauncherDialogs, OpenProjectDialogUsesDuctProjectFilterAndCurrentPar
     EXPECT_TRUE(desc.defaultFileName.empty());
 }
 
-TEST(ProjectLauncherDialogs, CreateProjectParentDialogUsesCurrentFolder) {
+TEST(ProjectManagerDialogs, CreateProjectParentDialogUsesCurrentFolder) {
     auto desc = duct::editor::BuildCreateProjectParentDialogDesc(
         nullptr, std::filesystem::path{"C:/Duct/Projects"});
 
@@ -24,7 +24,7 @@ TEST(ProjectLauncherDialogs, CreateProjectParentDialogUsesCurrentFolder) {
     EXPECT_EQ(desc.initialDirectory.generic_string(), "C:/Duct/Projects");
 }
 
-TEST(ProjectLauncherDialogs, ScanProjectFolderDialogUsesCurrentFolder) {
+TEST(ProjectManagerDialogs, ScanProjectFolderDialogUsesCurrentFolder) {
     auto desc = duct::editor::BuildScanProjectFolderDialogDesc(
         reinterpret_cast<duct::platform::Window*>(0x1), "D:/Projects");
 

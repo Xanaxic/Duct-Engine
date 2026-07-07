@@ -29,13 +29,13 @@ struct EditorLaunchDesc {
     const char* engineResourceRoot = nullptr;
 };
 
-struct EditorProjectLauncherLaunchDesc {
+struct EditorProjectManagerLaunchDesc {
     std::filesystem::path indexPath;
     std::string initialError;
     const char* engineResourceRoot = nullptr;
 };
 
-struct EditorProjectLauncherLaunchResult {
+struct EditorProjectManagerLaunchResult {
     std::optional<std::filesystem::path> selectedProjectPath;
 };
 
@@ -44,7 +44,7 @@ struct EditorProjectLauncherLaunchResult {
 /// Returns the application's run result.
 [[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc = {}) -> duct::Result<void>;
 
-[[nodiscard]] auto RunProjectLauncher(const EditorProjectLauncherLaunchDesc& launchDesc)
-    -> duct::Result<EditorProjectLauncherLaunchResult>;
+[[nodiscard]] auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
+    -> duct::Result<EditorProjectManagerLaunchResult>;
 
 } // namespace duct::editor

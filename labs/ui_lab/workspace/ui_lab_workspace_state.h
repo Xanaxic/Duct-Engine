@@ -47,7 +47,7 @@ template <std::size_t Size, std::size_t TextSize>
     return buffer;
 }
 
-struct UiLabProjectLauncherMockState {
+struct UiLabProjectManagerMockState {
     std::array<char, 96> search{};
     std::array<char, 96> newProjectName = MakeUiLabTextBuffer<96>("DuctLabProject");
     std::array<char, 192> newProjectParent =
@@ -65,7 +65,7 @@ struct UiLabWorkspaceState {
     UiLabFixturePreset preset = UiLabFixturePreset::CleanProject;
     UiLabWorkspaceFixture fixture;
     UiLabManualGateState manualGate;
-    UiLabProjectLauncherMockState launcher;
+    UiLabProjectManagerMockState manager;
     UiLabActionRecorder actions;
     std::string diagnostic;
 };

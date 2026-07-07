@@ -20,7 +20,7 @@ standards:
 ## 职责
 
 Editor project tooling service —— 从默认模板创建新项目：铸造 ProjectId、生成目录树/
-默认 scene/engine.toml、写出 .ductproj manifest；维护 Project Launcher 产品入口使用的
+默认 scene/engine.toml、写出 .ductproj manifest；维护 Project Manager 产品入口使用的
 ProjectIndex 数据模型和 atomic IO。属于 editor/tools 层（不下沉到 core config；
 core 只拥有 manifest contract，template 生成和 editor project index 是 tools 职责）。
 
@@ -37,7 +37,7 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - `CreateProjectFromTemplate(desc)`：铸造 ProjectId → 构造 config::Project → 生成目录树
   （Content/Scenes、Config、.duct/editor）→ 写空 scene → 写 engine.toml →
   调 WriteProjectManifestAtomic（最后一步）。
-- `EditorProjectIndex` / `EditorProjectIndexEntry`：以稳定 `ProjectId` 为 key 保存 Project Launcher recent
+- `EditorProjectIndex` / `EditorProjectIndexEntry`：以稳定 `ProjectId` 为 key 保存 Project Manager recent
   project 数据，包含显示名、project file/root path、engine version、last opened/last seen、
   favorite、valid/missing/corrupt 状态和 diagnostic。
 - `LoadProjectIndex(path)`：缺失 index 文件返回空 index；格式损坏、未知字段、缺失必填字段或
@@ -59,10 +59,10 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - **ProjectId 铸造在此模块**：调 `GenerateProjectIdV4()`，不下沉到 core config（core 只校验非空）。
 - **ProjectIndex identity 是 ProjectId**：路径只是位置字段；不使用 path hash 作为项目身份。
 - **ProjectIndex 是可恢复缓存，不是项目启动真源**：损坏 index load 返回 `Err` 并由
-  Project Launcher 显示 `IndexError`；后续项目 Open/Create 成功也不能自动覆盖损坏文件，必须保留给
+  Project Manager 显示 `IndexError`；后续项目 Open/Create 成功也不能自动覆盖损坏文件，必须保留给
   显式 repair/reset 流程。项目是否可进入 workspace 由 `.ductproj` load/create 成功决定。
 - **manifest 是最后一步**：manifest 写成功前 project dir 视为"未识别"；写成功后 project 才算合法落盘。
-- **ProjectIndex 是项目入口数据/IO 基础**：Project Launcher 已接线 Create/Open/Import/Scan、
+- **ProjectIndex 是项目入口数据/IO 基础**：Project Manager 已接线 Create/Open/Import/Scan、
   recent rows、Favorite、Remove、Refresh、Reveal 和 corrupt-index explicit reset。Scan 只能把成功
   `LoadProject()` 且拥有稳定 `ProjectId` 的 `.ductproj` 写入 index；坏 manifest 进入 scan diagnostics，
   不允许用路径或临时 id 伪造项目身份。

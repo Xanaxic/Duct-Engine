@@ -294,9 +294,9 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
     DrawUiLabControlWindow(impl_->state);
     impl_->state.workspace.diagnostic.clear();
-    if (auto launcher = DrawUiLabProjectLauncherPage(impl_->state, ui, dgui); launcher.IsErr()) {
+    if (auto manager = DrawUiLabProjectManagerPage(impl_->state, ui, dgui); manager.IsErr()) {
         impl_->state.diagnostics.workspace =
-            "Project Launcher page: " + std::string(launcher.GetMessage());
+            "Project Manager page: " + std::string(manager.GetMessage());
     }
     if (auto editor = DrawUiLabEditorWorkspacePage(impl_->state, ui, dgui); editor.IsErr()) {
         impl_->state.diagnostics.workspace =

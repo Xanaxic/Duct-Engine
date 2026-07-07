@@ -45,7 +45,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     `.ducttexture` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F，`.ductenv` 覆盖 RGBA16F environment cube / irradiance / GGX prefilter payload。
   - `duct_camera`：CameraComponent、ProjectionType enum reflection、CameraSystem。
 - ✅ Editor v0
-  - `duct_editor_app` 装配 `EditorRenderPath` 与 Project Launcher render path。
+  - `duct_editor_app` 装配 `EditorRenderPath` 与 Project Manager render path。
   - 自写 `duct_imgui_backend`，不使用 Dear ImGui 官方 SDL/Vulkan backend。
   - DockSpace、Viewport panel、ViewportColor texture、Hierarchy + 可写 Inspector、EditorReflectionContext。
   - 输入路由已收口到 ImGui → Viewport → global 的优先级。
@@ -62,16 +62,16 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_editor_widgets` 已认证 button、toolbar、status pill、shell bar、viewport/gizmo
     相关 primitive；button/status/shell chrome 当前内部组合 DGUI primitives，editor product
     chrome 已接回 caption/menu/toolbar/status。
-  - Project Launcher v0 是真实产品入口：无参数 `duct_editor` 打开 Launcher，invalid `--project`
-    打开 Launcher 并显示错误；recent rows 以稳定 `ProjectId` 为身份，Create/Open 成功后尝试更新
-    recent index 并进入现有 workspace path。若 recent index 损坏或写入失败，Launcher 显示诊断但
+  - Project Manager v0 是真实产品入口：无参数 `duct_editor` 打开 Manager，invalid `--project`
+    打开 Manager 并显示错误；recent rows 以稳定 `ProjectId` 为身份，Create/Open 成功后尝试更新
+    recent index 并进入现有 workspace path。若 recent index 损坏或写入失败，Manager 显示诊断但
     不覆盖损坏 index，也不阻断已验证/已创建项目进入 workspace。
   - `EditorCommandStack`、EditorSceneDocument/SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
     已接入 document-scoped transaction。
 - ✅ Project manifest seam
   - `.ductproj` v1、`ProjectId`、项目内 `engine.toml`、`/project` VFS mount。
   - `duct_runtime --project <path>` / `duct_editor --project <path>` 统一从项目 manifest 启动；
-    `duct_editor` 无参数启动 Project Launcher。
+    `duct_editor` 无参数启动 Project Manager。
     两个入口都支持 `--engine-resource-root <path>` 显式指定内置 `/engine` 资源目录。
   - Editor File → Open Scene / Save / Save As 通过 document controller 和 owner-window native dialogs；
     project mode 默认 Save 写 `Project.defaultScene` 相对 content root；dev-empty/no-project
@@ -84,7 +84,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     和注册进 `SimulationDomain` 的 capture/apply system 壳。
 - ✅ Labs / UI certification path
   - `ui_lab`：E7/E8 UI Lab 多窗口 certification workspace，当前提供 Workspace workflow
-    （Project Launcher / Editor Workspace / Window Chrome fixture）、DGUI Foundation、Theme Gallery、
+    （Project Manager / Editor Workspace / Window Chrome fixture）、DGUI Foundation、Theme Gallery、
     Icon/Button/Toolbar/Panel Shell/Viewport Chrome/Dialog and Feedback/DGUI Quality Matrix 和
     Diagnostics 独立窗口；Control 窗口持有 runtime-only certification 状态，Diagnostics 可只看
     failing/warn matrix。矩阵覆盖 icon role/UV/alpha 检查、button/toolbar 状态、panel shell、
@@ -99,7 +99,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - ⚪ 物理（Jolt Physics 集成）、音频、Lua 脚本、runtime UI、save system。
 - ⚪ Content Browser、Console、Profiler、Graph、Sequencer、Play Mode。
 - ⚪ 多场景 tab、mouse picking / box selection、keymap IO。
-- 🟡 Project Launcher 后续缺口：recent project rows、文本路径 Open、文本目录 Create、owner-window
+- 🟡 Project Manager 后续缺口：recent project rows、文本路径 Open、文本目录 Create、owner-window
   async native Browse、recent index atomic IO、损坏 index 保护和显式 reset UI 已接入；完整
   project manager、运行时切换项目、per-project registry 隔离仍未实现。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
@@ -166,15 +166,15 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
-- Project manifest 是最小 v0 seam：Project Launcher v0 已支持最近项目、文本路径 Open、文本目录
+- Project manifest 是最小 v0 seam：Project Manager v0 已支持最近项目、文本路径 Open、文本目录
   Create、owner-window async native Browse、recent index 损坏保护和显式 reset UI；暂无完整
   project manager、运行时切换项目或 per-project registry 隔离。
-- Editor workspace / Project Launcher 目前在 ImGui font atlas 初始化后检测到 DPI scale 变化会显式返回
+- Editor workspace / Project Manager 目前在 ImGui font atlas 初始化后检测到 DPI scale 变化会显式返回
   错误；尚未实现运行时 font atlas / UI backend 重建或 restart-required 产品状态。
 - Editor 当前仍是单活动 scene document；底层 Open Scene 默认拒绝覆盖 dirty active document，产品路径先进入
   Workbench Save/Discard/Cancel decision surface；Save As 会 rekey document source/binding；no-project/dev-empty
   是 Unsaved dirty scene document，source save state 会进入 SaveAsRequired。
-- DGUI 当前仍是 foundation；Project Launcher 已作为首个产品流程接入，Content Browser、Console、Settings
+- DGUI 当前仍是 foundation；Project Manager 已作为首个产品流程接入，Content Browser、Console、Settings
   尚未接入。Cinematic blur 目前只有 request/budget gate，没有真实 offscreen blur pass。
 - Replication 仍是 N2 pilot：full snapshot + loopback 验证，不包含 delta、spawn/despawn、真实 transport/session、prediction、authority/security policy。
 - 持久反射类型应使用 stable literal 路径；parser-derived type name 仅适合 transient/test 路径。二进制格式 v2 使用 CRC-32 校验并拒绝 v1 additive 文件。当前限制见 [docs/architecture/IMPLEMENTATION_STATUS.md](docs/architecture/IMPLEMENTATION_STATUS.md)。
@@ -330,7 +330,7 @@ docs/          架构与实施文档
 
 1. Editor UI 产品化：按 [docs/plans/editor-ui-lab-roadmap-plan.md](docs/plans/editor-ui-lab-roadmap-plan.md)
    继续在 UI Lab 认证 Panel Shell、Inspector Controls、Viewport Chrome、Asset Browser、
-   Dialog/Feedback primitives；Project Launcher 已作为首个 DGUI 产品入口接回，后续继续硬化
+   Dialog/Feedback primitives；Project Manager 已作为首个 DGUI 产品入口接回，后续继续硬化
    完整 project manager、
    Content Browser / Console / Profiler 产品路径。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level

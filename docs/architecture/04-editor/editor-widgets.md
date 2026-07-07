@@ -102,7 +102,7 @@ borrowed draw context 与 theme color role。`duct_dgui` 被 PRIVATE 链接，�
   platform hit-test 漂移。`DuctViewportOverlay` 在内部 group 中绘制 badge/stat/action
   strip，只在同组 item 之间调用 `SameLine()`，不得把 trailing same-line 状态泄漏给调用方的下一个控件。
   caller 继续拥有 workflow state：toast 消息与生命周期、modal open/close 与 command execution、
-  Project Launcher 的 `ProjectId` / path validation / index IO、Shell active tool 与 panel ownership 均不在
+  Project Manager 的 `ProjectId` / path validation / index IO、Shell active tool 与 panel ownership 均不在
   widget 层持久化。widget result 只返回本帧 click/hover/active 与 caller-provided non-zero
   `DuctWidgetActionId`；不保存 texture id、ImGui id、row index 或 path hash 作为身份。
 - Certified product widget error contract：desc validation 先于 runtime draw；缺 theme、空 theme store、

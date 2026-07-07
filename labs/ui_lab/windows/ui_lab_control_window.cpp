@@ -27,7 +27,7 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
     ImGui::TextUnformatted("Windows");
     ImGui::Separator();
     ImGui::TextDisabled("Pages");
-    ImGui::Checkbox("Project Launcher Page", &state.windows.projectLauncherPage);
+    ImGui::Checkbox("Project Manager Page", &state.windows.projectManagerPage);
     ImGui::Checkbox("Editor Workspace Page", &state.windows.editorWorkspacePage);
     ImGui::Checkbox("Window Chrome Page", &state.windows.windowChromePage);
     ImGui::TextDisabled("Element galleries");

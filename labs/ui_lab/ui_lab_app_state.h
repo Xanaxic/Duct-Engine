@@ -36,7 +36,7 @@ struct UiLabCertificationRecord {
 };
 
 struct UiLabWindowVisibility {
-    bool projectLauncherPage = true;
+    bool projectManagerPage = true;
     bool editorWorkspacePage = true;
     bool windowChromePage = true;
     bool dguiFoundation = true;

@@ -23,16 +23,16 @@ auto CreateValidProject(duct::tests::TempDir& temp) -> std::filesystem::path {
 
 } // namespace
 
-TEST(EditorBootstrap, NoProjectOpensProjectLauncher) {
+TEST(EditorBootstrap, NoProjectOpensProjectManager) {
     const duct::editor::EditorBootstrapDesc desc{};
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectLauncher);
+    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.project.has_value());
-    EXPECT_TRUE(plan.launcherInitialError.empty());
+    EXPECT_TRUE(plan.managerInitialError.empty());
 }
 
 TEST(EditorBootstrap, DevEmptyWorkspaceIsExplicit) {
@@ -57,9 +57,9 @@ TEST(EditorBootstrap, DevEmptyWorkspaceIsRejectedInReleaseBuilds) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectLauncher);
+    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.project.has_value());
-    EXPECT_NE(plan.launcherInitialError.find("--dev-empty-workspace"), std::string_view::npos);
+    EXPECT_NE(plan.managerInitialError.find("--dev-empty-workspace"), std::string_view::npos);
 }
 
 TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
@@ -79,7 +79,7 @@ TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
     EXPECT_EQ(plan.project->projectPath, std::filesystem::weakly_canonical(projectPath));
 }
 
-TEST(EditorBootstrap, InvalidProjectOpensLauncherWithVisibleError) {
+TEST(EditorBootstrap, InvalidProjectOpensManagerWithVisibleError) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_invalid_project").Unwrap();
     const auto missingPath = temp.Subpath("missing.ductproj");
 
@@ -91,9 +91,9 @@ TEST(EditorBootstrap, InvalidProjectOpensLauncherWithVisibleError) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectLauncher);
+    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.project.has_value());
-    EXPECT_NE(plan.launcherInitialError.find("Project load failed"), std::string_view::npos);
+    EXPECT_NE(plan.managerInitialError.find("Project load failed"), std::string_view::npos);
 }
 
 TEST(EditorBootstrap, ProjectAndDevEmptyWorkspaceAreMutuallyExclusive) {

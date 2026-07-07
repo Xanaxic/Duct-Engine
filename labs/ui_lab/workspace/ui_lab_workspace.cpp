@@ -59,14 +59,14 @@ void ApplyPagePlacement(const UiLabAppState& state, const PageWindowPlacement& p
 
 } // namespace
 
-auto DrawUiLabProjectLauncherPage(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
+auto DrawUiLabProjectManagerPage(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
                                   const dgui::DguiContext* dgui,
                                   const UiLabWorkspaceSurfaces& surfaces) -> Result<void> {
-    return DrawPageWindow(state, state.windows.projectLauncherPage, "Project Launcher Page",
+    return DrawPageWindow(state, state.windows.projectManagerPage, "Project Manager Page",
                           PageWindowPlacement{.pos = ImVec2{340.0F, 16.0F},
                                               .size = ImVec2{760.0F, 560.0F}},
-                          ui, dgui, surfaces, surfaces.launcherSurface,
-                          DrawDefaultLauncherWorkspaceSurface);
+                          ui, dgui, surfaces, surfaces.managerSurface,
+                          DrawDefaultManagerWorkspaceSurface);
 }
 
 auto DrawUiLabEditorWorkspacePage(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,

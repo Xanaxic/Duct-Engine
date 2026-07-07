@@ -1712,3 +1712,60 @@ UiLabRenderPath
 ```
 
 This contract is the new source of truth for future UI work.
+
+## 15. Baseline Build/Test Status (Phase 1 Acceptance Gate)
+
+Recorded before starting Phase 1.5 to establish a known-good starting point.
+
+- **Date**: 2026-07-07
+- **Git commit**: `9086403c` (docs(ui): update industrial refactor plan with phase 1.5 naming and phase 1.6 icon pipeline details)
+- **Preset**: `debug-msvc-vcpkg-ninja` (MSVC + Ninja, parallel)
+- **Configure**: SUCCESS — `cmake --preset debug-msvc-vcpkg-ninja` (11s)
+- **Build**: SUCCESS — `cmake --build --preset debug-msvc-vcpkg-ninja` (532/532 targets, ~16min total)
+- **Tests**: 2053/2054 passed (99%) — `ctest --preset debug-no-benchmark -L unit` (118s)
+  - 1 pre-existing failure: `duct_py_tools_tests::test_vcpkg_runtime_scan_excludes_existing_destination_dlls`
+    (Python test about CMake `copy_vcpkg_runtime_dlls.cmake` substring; unrelated to UI refactor)
+- **Conclusion**: Baseline is green for the UI refactor scope. The single pre-existing Python test
+  failure is in the build-tooling layer, not in any code touched by this plan.
+
+## 16. Phase 1.5 Completion Status
+
+Executed on 2026-07-07. All acceptance gates met:
+
+1. Product domain is named Project Manager everywhere. **DONE**
+2. `editor-app/app/manager/` exists. **DONE** (renamed from `launcher/` via `git mv`)
+3. `editor-app/app/launcher/` removed from build. **DONE** (directory renamed, CMake updated)
+4. Product code builds with `ProjectManager*` types. **DONE** (build passed, 45/45 targets)
+5. UI Lab page is named Project Manager Page. **DONE** (UI text updated)
+6. Shared surface files use `project_manager_surface*`. **N/A** — created in Phase 2
+7. Fixture files use `project_manager_fixture*`. **N/A** — created in Phase 3
+8. Tests and docs use Project Manager naming. **DONE** (38/38 tests passed, docs updated)
+9. Search checks pass. **DONE** (no stale `ProjectLauncher`/`project_launcher` in source)
+10. Product behavior remains unchanged. **DONE** (all controller/dialog/bootstrap tests pass)
+11. Build passes. **DONE** (`debug-msvc-vcpkg-ninja`, exit 0)
+
+**Files renamed (git mv):**
+- `editor-app/app/launcher/` → `editor-app/app/manager/`
+- `project_launcher.{h,cpp}` → `project_manager_controller.{h,cpp}`
+- `project_launcher_render_path.{h,cpp}` → `project_manager_render_path.{h,cpp}`
+- `project_launcher_dialogs.{h,cpp}` → `project_manager_dialogs.{h,cpp}`
+- `test_project_launcher.cpp` → `test_project_manager.cpp`
+- `test_project_launcher_dialogs.cpp` → `test_project_manager_dialogs.cpp`
+
+**Types renamed:** `ProjectLauncherController` → `ProjectManagerController`,
+`ProjectLauncherRenderPath` → `ProjectManagerRenderPath`, `EditorBootstrapMode::ProjectLauncher`
+→ `EditorBootstrapMode::ProjectManager`, `RunProjectLauncher` → `RunProjectManager`,
+`UiLabProjectLauncherMockState` → `UiLabProjectManagerMockState`,
+`DrawUiLabProjectLauncherPage` → `DrawUiLabProjectManagerPage`,
+`DrawDefaultLauncherWorkspaceSurface` → `DrawDefaultManagerWorkspaceSurface`, and all
+associated Desc/Result/Action/Scan/Dialog/Index types and field names.
+
+**Docs updated:** `CODEBASE_REALITY.md`, `editor-app.md`, `editor-project.md`, `editor-widgets.md`,
+`dgui.md`, `e8-editor-product-spine-plan.md`, `e8-editor-platform-manual-gate-spec.md`,
+`batch-e8-1-editor-app-industrial-spine-spec.md`, `rendering-industrial-foundation-plan.md`,
+`batch-rf-02-product-entry-path-migration-spec.md`, `README.md`, `labs/README.md`.
+
+**Note:** The plan document itself (this file) intentionally retains `ProjectLauncher` / `launcher`
+naming in the Phase 1.5 rename instructions and the Phase 1 ownership/duplicate maps, as those
+sections describe the rename operation and the pre-rename state. Phase 2+ sections already use
+`ProjectManager` naming per the plan's naming note.

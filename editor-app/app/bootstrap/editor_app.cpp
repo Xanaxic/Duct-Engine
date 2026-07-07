@@ -1,6 +1,6 @@
 #include "editor_app.h"
 
-#include "editor-app/app/launcher/project_launcher_render_path.h"
+#include "editor-app/app/manager/project_manager_render_path.h"
 #include "editor-app/app/render/editor_render_path.h"
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"
@@ -53,9 +53,9 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
     return application.Run();
 }
 
-auto RunProjectLauncher(const EditorProjectLauncherLaunchDesc& launchDesc)
-    -> duct::Result<EditorProjectLauncherLaunchResult> {
-    ProjectLauncherResult launcherResult;
+auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
+    -> duct::Result<EditorProjectManagerLaunchResult> {
+    ProjectManagerResult managerResult;
 
     app::ApplicationDesc desc;
     desc.projectPath = nullptr;
@@ -63,19 +63,19 @@ auto RunProjectLauncher(const EditorProjectLauncherLaunchDesc& launchDesc)
     desc.renderPathRequiresEngineResources = true;
     desc.windowChromeMode = DefaultEditorWindowChromeMode();
     desc.renderPathFactory =
-        [launchDesc, &launcherResult](
+        [launchDesc, &managerResult](
             app::EngineContext& context,
             const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
-        ProjectLauncherRenderPathDesc pathDesc{
-            .launcher =
-                ProjectLauncherDesc{
+        ProjectManagerRenderPathDesc pathDesc{
+            .manager =
+                ProjectManagerDesc{
                     .indexPath = launchDesc.indexPath,
                     .initialError = launchDesc.initialError,
                 },
-            .result = &launcherResult,
+            .result = &managerResult,
         };
         auto pathResult =
-            ProjectLauncherRenderPath::Create(context, shaderDir, std::move(pathDesc));
+            ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));
         if (pathResult.IsErr()) {
             return Result<std::unique_ptr<app::IRenderPath>>::Err(
                 pathResult.GetError(), std::string(pathResult.GetMessage()));
@@ -83,25 +83,25 @@ auto RunProjectLauncher(const EditorProjectLauncherLaunchDesc& launchDesc)
         return Result<std::unique_ptr<app::IRenderPath>>::Ok(std::move(pathResult).Unwrap());
     };
 
-    DUCT_LOG_INFO(kLogCategory, "Creating project launcher application");
+    DUCT_LOG_INFO(kLogCategory, "Creating project manager application");
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        return Result<EditorProjectLauncherLaunchResult>::Err(appResult.GetError(),
+        return Result<EditorProjectManagerLaunchResult>::Err(appResult.GetError(),
                                                               std::string(appResult.GetMessage()));
     }
     auto application = std::move(appResult).Unwrap();
     auto run = application.Run();
     if (run.IsErr()) {
-        return Result<EditorProjectLauncherLaunchResult>::Err(run.GetError(),
+        return Result<EditorProjectManagerLaunchResult>::Err(run.GetError(),
                                                               std::string(run.GetMessage()));
     }
 
-    EditorProjectLauncherLaunchResult result;
-    if (launcherResult.selectedProject.has_value()) {
-        result.selectedProjectPath = launcherResult.selectedProject->projectPath;
+    EditorProjectManagerLaunchResult result;
+    if (managerResult.selectedProject.has_value()) {
+        result.selectedProjectPath = managerResult.selectedProject->projectPath;
     }
-    return Result<EditorProjectLauncherLaunchResult>::Ok(std::move(result));
+    return Result<EditorProjectManagerLaunchResult>::Ok(std::move(result));
 }
 
 } // namespace duct::editor

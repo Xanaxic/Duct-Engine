@@ -18,13 +18,13 @@ struct UiLabWorkspaceSurfaceContext {
 };
 
 struct UiLabWorkspaceSurfaces {
-    UiLabWorkspaceSurfaceFn launcherSurface = nullptr;
+    UiLabWorkspaceSurfaceFn managerSurface = nullptr;
     UiLabWorkspaceSurfaceFn editorWorkspaceSurface = nullptr;
     UiLabWorkspaceSurfaceFn chromeSurface = nullptr;
     UiLabWorkspaceSurfaceFn viewportSlot = nullptr;
 };
 
-[[nodiscard]] auto DrawDefaultLauncherWorkspaceSurface(UiLabWorkspaceSurfaceContext& context)
+[[nodiscard]] auto DrawDefaultManagerWorkspaceSurface(UiLabWorkspaceSurfaceContext& context)
     -> Result<void>;
 [[nodiscard]] auto DrawDefaultEditorWorkspaceSurface(UiLabWorkspaceSurfaceContext& context)
     -> Result<void>;

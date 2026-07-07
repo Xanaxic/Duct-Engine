@@ -19,12 +19,12 @@ namespace duct::ui_lab {
 
 namespace {
 
-constexpr float kLauncherActionColumnWidth = 184.0F;
-constexpr float kLauncherModalContentWidth = 460.0F;
-constexpr const char* kLabNewProjectModalId = "New Project##ui_lab_launcher_new";
-constexpr const char* kLabImportModalId = "Import Project##ui_lab_launcher_import";
-constexpr const char* kLabScanModalId = "Scan Folder##ui_lab_launcher_scan";
-constexpr const char* kLabOpenPathModalId = "Open Project##ui_lab_launcher_open";
+constexpr float kManagerActionColumnWidth = 184.0F;
+constexpr float kManagerModalContentWidth = 460.0F;
+constexpr const char* kLabNewProjectModalId = "New Project##ui_lab_manager_new";
+constexpr const char* kLabImportModalId = "Import Project##ui_lab_manager_import";
+constexpr const char* kLabScanModalId = "Scan Folder##ui_lab_manager_scan";
+constexpr const char* kLabOpenPathModalId = "Open Project##ui_lab_manager_open";
 
 [[nodiscard]] auto ToRect(const ImVec2& min, const ImVec2& size) noexcept -> dgui::DguiRect {
     return dgui::DguiRect{
@@ -54,7 +54,7 @@ struct LabProjectRow {
     const char* lastOpened = nullptr;
 };
 
-constexpr std::array<LabProjectRow, 4> kLauncherRows{{
+constexpr std::array<LabProjectRow, 4> kManagerRows{{
     LabProjectRow{
         .name = "DuctLabProject",
         .path = "D:\\DuctLab\\Projects\\DuctLabProject\\DuctLabProject.ductproj",
@@ -88,13 +88,13 @@ constexpr std::array<LabProjectRow, 4> kLauncherRows{{
     return haystack.find(needle) != std::string_view::npos;
 }
 
-void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
+void RecordManagerAction(UiLabWorkspaceState& workspace, const char* action,
                           const char* detail = "") {
-    workspace.actions.Record("launcher", action, detail);
-    workspace.diagnostic = std::string("Project Launcher mock action: ") + action;
+    workspace.actions.Record("manager", action, detail);
+    workspace.diagnostic = std::string("Project Manager mock action: ") + action;
 }
 
-[[nodiscard]] auto DrawLauncherBanner(UiLabWorkspaceSurfaceContext& context,
+[[nodiscard]] auto DrawManagerBanner(UiLabWorkspaceSurfaceContext& context,
                                       editor_widgets::DuctFeedbackKind kind, const char* message)
     -> Result<void> {
     auto banner = editor_widgets::DuctFeedbackBanner(
@@ -109,7 +109,7 @@ void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawLauncherButton(UiLabWorkspaceSurfaceContext& context, const char* label,
+[[nodiscard]] auto DrawManagerButton(UiLabWorkspaceSurfaceContext& context, const char* label,
                                       editor_widgets::DuctButtonVariant variant, bool disabled,
                                       bool& clickedOut) -> Result<void> {
     auto button = editor_widgets::DuctTextButton(
@@ -127,9 +127,9 @@ void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawLauncherProjectList(UiLabWorkspaceSurfaceContext& context,
+[[nodiscard]] auto DrawManagerProjectList(UiLabWorkspaceSurfaceContext& context,
                                            std::string_view searchNeedle) -> Result<void> {
-    auto& launcher = context.workspace.launcher;
+    auto& manager = context.workspace.manager;
     if (context.workspace.fixture.blockingDiagnostic) {
         ImGui::TextWrapped(
             "Recent projects are unavailable until the index is repaired. Use Reset Index in "
@@ -139,8 +139,8 @@ void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
 
     const float rowWidth = ImGui::GetContentRegionAvail().x;
     std::size_t matchCount = 0;
-    for (std::size_t i = 0; i < kLauncherRows.size(); ++i) {
-        const auto& entry = kLauncherRows[i];
+    for (std::size_t i = 0; i < kManagerRows.size(); ++i) {
+        const auto& entry = kManagerRows[i];
         if (!ContainsText(entry.name, searchNeedle) && !ContainsText(entry.path, searchNeedle)) {
             continue;
         }
@@ -151,9 +151,9 @@ void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
                             .displayName = entry.name,
                             .path = entry.path,
                             .state = entry.state,
-                            .favorite = launcher.favorites[i],
+                            .favorite = manager.favorites[i],
                             .lastOpenedText = entry.lastOpened,
-                            .selected = launcher.selectedRow == static_cast<std::int32_t>(i),
+                            .selected = manager.selectedRow == static_cast<std::int32_t>(i),
                             .disabled = false,
                             .favoriteActionId = editor_widgets::DuctWidgetActionId{1},
                             .width = std::max(0.0F, rowWidth - 56.0F),
@@ -164,18 +164,18 @@ void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
         }
         const auto result = row.Unwrap();
         if (editor_widgets::IsValid(result.clickedActionId)) {
-            launcher.favorites[i] = !launcher.favorites[i];
-            RecordLauncherAction(context.workspace, launcher.favorites[i] ? "Pin" : "Unpin",
+            manager.favorites[i] = !manager.favorites[i];
+            RecordManagerAction(context.workspace, manager.favorites[i] ? "Pin" : "Unpin",
                                  entry.name);
         }
         if (result.clicked) {
-            launcher.selectedRow = static_cast<std::int32_t>(i);
-            RecordLauncherAction(context.workspace, "Select", entry.name);
+            manager.selectedRow = static_cast<std::int32_t>(i);
+            RecordManagerAction(context.workspace, "Select", entry.name);
         }
         if (result.hovered && entry.state == editor_widgets::DuctProjectRowState::Valid &&
             ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            launcher.selectedRow = static_cast<std::int32_t>(i);
-            RecordLauncherAction(context.workspace, "Open Recent", entry.name);
+            manager.selectedRow = static_cast<std::int32_t>(i);
+            RecordManagerAction(context.workspace, "Open Recent", entry.name);
         }
         ImGui::PopID();
     }
@@ -195,18 +195,18 @@ void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto SelectedLauncherRow(const UiLabProjectLauncherMockState& launcher)
+[[nodiscard]] auto SelectedManagerRow(const UiLabProjectManagerMockState& manager)
     -> const LabProjectRow* {
-    if (launcher.selectedRow < 0 ||
-        launcher.selectedRow >= static_cast<std::int32_t>(kLauncherRows.size())) {
+    if (manager.selectedRow < 0 ||
+        manager.selectedRow >= static_cast<std::int32_t>(kManagerRows.size())) {
         return nullptr;
     }
-    return &kLauncherRows[static_cast<std::size_t>(launcher.selectedRow)];
+    return &kManagerRows[static_cast<std::size_t>(manager.selectedRow)];
 }
 
-[[nodiscard]] auto DrawLauncherActionColumn(UiLabWorkspaceSurfaceContext& context) -> Result<void> {
-    auto& launcher = context.workspace.launcher;
-    const auto* selected = SelectedLauncherRow(launcher);
+[[nodiscard]] auto DrawManagerActionColumn(UiLabWorkspaceSurfaceContext& context) -> Result<void> {
+    auto& manager = context.workspace.manager;
+    const auto* selected = SelectedManagerRow(manager);
     const bool hasSelection = selected != nullptr;
     const bool canOpenSelection =
         hasSelection && selected->state == editor_widgets::DuctProjectRowState::Valid;
@@ -215,25 +215,25 @@ void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
     bool importClicked = false;
     bool scanClicked = false;
     bool openPathClicked = false;
-    if (auto r = DrawLauncherButton(context, "New Project",
+    if (auto r = DrawManagerButton(context, "New Project",
                                     editor_widgets::DuctButtonVariant::Primary, false,
                                     newClicked);
         r.IsErr()) {
         return r;
     }
-    if (auto r = DrawLauncherButton(context, "Import",
+    if (auto r = DrawManagerButton(context, "Import",
                                     editor_widgets::DuctButtonVariant::Secondary, false,
                                     importClicked);
         r.IsErr()) {
         return r;
     }
     if (auto r =
-            DrawLauncherButton(context, "Scan", editor_widgets::DuctButtonVariant::Secondary,
+            DrawManagerButton(context, "Scan", editor_widgets::DuctButtonVariant::Secondary,
                                false, scanClicked);
         r.IsErr()) {
         return r;
     }
-    if (auto r = DrawLauncherButton(context, "Open Path",
+    if (auto r = DrawManagerButton(context, "Open Path",
                                     editor_widgets::DuctButtonVariant::Secondary, false,
                                     openPathClicked);
         r.IsErr()) {
@@ -259,68 +259,68 @@ void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
     bool refreshClicked = false;
     bool favoriteClicked = false;
     bool removeClicked = false;
-    if (auto r = DrawLauncherButton(context, "Edit", editor_widgets::DuctButtonVariant::Primary,
+    if (auto r = DrawManagerButton(context, "Edit", editor_widgets::DuctButtonVariant::Primary,
                                     !canOpenSelection, editClicked);
         r.IsErr()) {
         return r;
     }
-    if (auto r = DrawLauncherButton(context, "Reveal",
+    if (auto r = DrawManagerButton(context, "Reveal",
                                     editor_widgets::DuctButtonVariant::Secondary, !hasSelection,
                                     revealClicked);
         r.IsErr()) {
         return r;
     }
-    if (auto r = DrawLauncherButton(context, "Refresh",
+    if (auto r = DrawManagerButton(context, "Refresh",
                                     editor_widgets::DuctButtonVariant::Secondary, !hasSelection,
                                     refreshClicked);
         r.IsErr()) {
         return r;
     }
     const bool selectedFavorite =
-        hasSelection && launcher.favorites[static_cast<std::size_t>(launcher.selectedRow)];
+        hasSelection && manager.favorites[static_cast<std::size_t>(manager.selectedRow)];
     if (auto r =
-            DrawLauncherButton(context, selectedFavorite ? "Unpin" : "Pin",
+            DrawManagerButton(context, selectedFavorite ? "Unpin" : "Pin",
                                editor_widgets::DuctButtonVariant::Secondary, !hasSelection,
                                favoriteClicked);
         r.IsErr()) {
         return r;
     }
-    if (auto r = DrawLauncherButton(context, "Remove", editor_widgets::DuctButtonVariant::Danger,
+    if (auto r = DrawManagerButton(context, "Remove", editor_widgets::DuctButtonVariant::Danger,
                                     !hasSelection, removeClicked);
         r.IsErr()) {
         return r;
     }
 
     if (editClicked) {
-        RecordLauncherAction(context.workspace, "Edit", selected->name);
+        RecordManagerAction(context.workspace, "Edit", selected->name);
     }
     if (revealClicked) {
-        RecordLauncherAction(context.workspace, "Reveal", selected->path);
+        RecordManagerAction(context.workspace, "Reveal", selected->path);
     }
     if (refreshClicked) {
-        RecordLauncherAction(context.workspace, "Refresh", selected->name);
+        RecordManagerAction(context.workspace, "Refresh", selected->name);
     }
     if (favoriteClicked) {
-        const auto index = static_cast<std::size_t>(launcher.selectedRow);
-        launcher.favorites[index] = !launcher.favorites[index];
-        RecordLauncherAction(context.workspace, launcher.favorites[index] ? "Pin" : "Unpin",
+        const auto index = static_cast<std::size_t>(manager.selectedRow);
+        manager.favorites[index] = !manager.favorites[index];
+        RecordManagerAction(context.workspace, manager.favorites[index] ? "Pin" : "Unpin",
                              selected->name);
     }
     if (removeClicked) {
-        RecordLauncherAction(context.workspace, "Remove", selected->name);
+        RecordManagerAction(context.workspace, "Remove", selected->name);
     }
 
     if (context.workspace.fixture.blockingDiagnostic) {
         ImGui::Separator();
         bool resetClicked = false;
-        if (auto r = DrawLauncherButton(context, "Reset Index",
+        if (auto r = DrawManagerButton(context, "Reset Index",
                                         editor_widgets::DuctButtonVariant::Danger, false,
                                         resetClicked);
             r.IsErr()) {
             return r;
         }
         if (resetClicked) {
-            RecordLauncherAction(context.workspace, "Reset Index", "mock corrupt index repair");
+            RecordManagerAction(context.workspace, "Reset Index", "mock corrupt index repair");
         }
     }
 
@@ -328,19 +328,19 @@ void RecordLauncherAction(UiLabWorkspaceState& workspace, const char* action,
 }
 
 template <std::size_t Size>
-void DrawLauncherMockPathField(UiLabWorkspaceState& workspace, const char* label,
+void DrawManagerMockPathField(UiLabWorkspaceState& workspace, const char* label,
                                const char* inputId, const char* browseAction,
                                std::array<char, Size>& buffer) {
     ImGui::TextUnformatted(label);
-    ImGui::SetNextItemWidth(std::max(0.0F, kLauncherModalContentWidth - 96.0F));
+    ImGui::SetNextItemWidth(std::max(0.0F, kManagerModalContentWidth - 96.0F));
     ImGui::InputText(inputId, buffer.data(), buffer.size());
     ImGui::SameLine();
     if (ImGui::Button("Browse")) {
-        RecordLauncherAction(workspace, browseAction, "mock native dialog");
+        RecordManagerAction(workspace, browseAction, "mock native dialog");
     }
 }
 
-[[nodiscard]] auto DrawLauncherMockPrimaryButton(UiLabWorkspaceSurfaceContext& context,
+[[nodiscard]] auto DrawManagerMockPrimaryButton(UiLabWorkspaceSurfaceContext& context,
                                                  const char* label) -> Result<bool> {
     auto button = editor_widgets::DuctTextButton(
         context.ui, editor_widgets::DuctButtonDesc{
@@ -353,28 +353,28 @@ void DrawLauncherMockPathField(UiLabWorkspaceState& workspace, const char* label
     return Result<bool>::Ok(button.Unwrap().clicked);
 }
 
-[[nodiscard]] auto DrawLauncherModals(UiLabWorkspaceSurfaceContext& context) -> Result<void> {
-    auto& launcher = context.workspace.launcher;
-    ImGui::SetNextWindowSize(ImVec2{kLauncherModalContentWidth + 32.0F, 0.0F},
+[[nodiscard]] auto DrawManagerModals(UiLabWorkspaceSurfaceContext& context) -> Result<void> {
+    auto& manager = context.workspace.manager;
+    ImGui::SetNextWindowSize(ImVec2{kManagerModalContentWidth + 32.0F, 0.0F},
                              ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal(kLabNewProjectModalId, nullptr,
                                ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted("Project name");
-        ImGui::SetNextItemWidth(kLauncherModalContentWidth);
-        ImGui::InputText("##ui_lab_modal_project_name", launcher.newProjectName.data(),
-                         launcher.newProjectName.size());
-        DrawLauncherMockPathField(context.workspace, "Parent folder", "##ui_lab_modal_parent",
-                                  "Browse Create Parent", launcher.newProjectParent);
+        ImGui::SetNextItemWidth(kManagerModalContentWidth);
+        ImGui::InputText("##ui_lab_modal_project_name", manager.newProjectName.data(),
+                         manager.newProjectName.size());
+        DrawManagerMockPathField(context.workspace, "Parent folder", "##ui_lab_modal_parent",
+                                  "Browse Create Parent", manager.newProjectParent);
         ImGui::Separator();
-        auto createClicked = DrawLauncherMockPrimaryButton(context, "Create");
+        auto createClicked = DrawManagerMockPrimaryButton(context, "Create");
         if (createClicked.IsErr()) {
             ImGui::EndPopup();
             return Result<void>::Err(createClicked.GetError(),
                                      std::string(createClicked.GetMessage()));
         }
         if (createClicked.Unwrap()) {
-            RecordLauncherAction(context.workspace, "Create Project",
-                                 launcher.newProjectName.data());
+            RecordManagerAction(context.workspace, "Create Project",
+                                 manager.newProjectName.data());
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -384,22 +384,22 @@ void DrawLauncherMockPathField(UiLabWorkspaceState& workspace, const char* label
         ImGui::EndPopup();
     }
 
-    ImGui::SetNextWindowSize(ImVec2{kLauncherModalContentWidth + 32.0F, 0.0F},
+    ImGui::SetNextWindowSize(ImVec2{kManagerModalContentWidth + 32.0F, 0.0F},
                              ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal(kLabImportModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        DrawLauncherMockPathField(context.workspace, "Project path (.ductproj)",
+        DrawManagerMockPathField(context.workspace, "Project path (.ductproj)",
                                   "##ui_lab_modal_import", "Browse Import",
-                                  launcher.importProjectPath);
+                                  manager.importProjectPath);
         ImGui::Separator();
-        auto importClicked = DrawLauncherMockPrimaryButton(context, "Import");
+        auto importClicked = DrawManagerMockPrimaryButton(context, "Import");
         if (importClicked.IsErr()) {
             ImGui::EndPopup();
             return Result<void>::Err(importClicked.GetError(),
                                      std::string(importClicked.GetMessage()));
         }
         if (importClicked.Unwrap()) {
-            RecordLauncherAction(context.workspace, "Import Project",
-                                 launcher.importProjectPath.data());
+            RecordManagerAction(context.workspace, "Import Project",
+                                 manager.importProjectPath.data());
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -409,20 +409,20 @@ void DrawLauncherMockPathField(UiLabWorkspaceState& workspace, const char* label
         ImGui::EndPopup();
     }
 
-    ImGui::SetNextWindowSize(ImVec2{kLauncherModalContentWidth + 32.0F, 0.0F},
+    ImGui::SetNextWindowSize(ImVec2{kManagerModalContentWidth + 32.0F, 0.0F},
                              ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal(kLabScanModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        DrawLauncherMockPathField(context.workspace, "Scan folder", "##ui_lab_modal_scan",
-                                  "Browse Scan", launcher.scanFolderPath);
+        DrawManagerMockPathField(context.workspace, "Scan folder", "##ui_lab_modal_scan",
+                                  "Browse Scan", manager.scanFolderPath);
         ImGui::Separator();
-        auto scanClicked = DrawLauncherMockPrimaryButton(context, "Scan");
+        auto scanClicked = DrawManagerMockPrimaryButton(context, "Scan");
         if (scanClicked.IsErr()) {
             ImGui::EndPopup();
             return Result<void>::Err(scanClicked.GetError(),
                                      std::string(scanClicked.GetMessage()));
         }
         if (scanClicked.Unwrap()) {
-            RecordLauncherAction(context.workspace, "Scan Folder", launcher.scanFolderPath.data());
+            RecordManagerAction(context.workspace, "Scan Folder", manager.scanFolderPath.data());
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -432,21 +432,21 @@ void DrawLauncherMockPathField(UiLabWorkspaceState& workspace, const char* label
         ImGui::EndPopup();
     }
 
-    ImGui::SetNextWindowSize(ImVec2{kLauncherModalContentWidth + 32.0F, 0.0F},
+    ImGui::SetNextWindowSize(ImVec2{kManagerModalContentWidth + 32.0F, 0.0F},
                              ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal(kLabOpenPathModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        DrawLauncherMockPathField(context.workspace, "Project path (.ductproj)",
+        DrawManagerMockPathField(context.workspace, "Project path (.ductproj)",
                                   "##ui_lab_modal_open", "Browse Open",
-                                  launcher.openProjectPath);
+                                  manager.openProjectPath);
         ImGui::Separator();
-        auto openClicked = DrawLauncherMockPrimaryButton(context, "Open");
+        auto openClicked = DrawManagerMockPrimaryButton(context, "Open");
         if (openClicked.IsErr()) {
             ImGui::EndPopup();
             return Result<void>::Err(openClicked.GetError(),
                                      std::string(openClicked.GetMessage()));
         }
         if (openClicked.Unwrap()) {
-            RecordLauncherAction(context.workspace, "Open Path", launcher.openProjectPath.data());
+            RecordManagerAction(context.workspace, "Open Path", manager.openProjectPath.data());
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -461,10 +461,10 @@ void DrawLauncherMockPathField(UiLabWorkspaceState& workspace, const char* label
 
 } // namespace
 
-auto DrawDefaultLauncherWorkspaceSurface(UiLabWorkspaceSurfaceContext& context) -> Result<void> {
+auto DrawDefaultManagerWorkspaceSurface(UiLabWorkspaceSurfaceContext& context) -> Result<void> {
     auto header = editor_widgets::DuctPanelHeader(
         context.ui, editor_widgets::DuctPanelHeaderDesc{
-                        .title = "Project Launcher",
+                        .title = "Project Manager",
                         .subtitle = "Open a recent project or enter a project path.",
                         .hasLeadingIcon = true,
                         .leadingIconRole = imgui_theme::EditorIconRole::DuctLogo,
@@ -475,13 +475,13 @@ auto DrawDefaultLauncherWorkspaceSurface(UiLabWorkspaceSurfaceContext& context) 
     }
 
     if (context.workspace.fixture.blockingDiagnostic) {
-        auto banner = DrawLauncherBanner(context, editor_widgets::DuctFeedbackKind::Error,
+        auto banner = DrawManagerBanner(context, editor_widgets::DuctFeedbackKind::Error,
                                          context.workspace.fixture.diagnostic.c_str());
         if (banner.IsErr()) {
             return banner;
         }
     } else if (!context.workspace.diagnostic.empty()) {
-        auto banner = DrawLauncherBanner(context, editor_widgets::DuctFeedbackKind::Info,
+        auto banner = DrawManagerBanner(context, editor_widgets::DuctFeedbackKind::Info,
                                          context.workspace.diagnostic.c_str());
         if (banner.IsErr()) {
             return banner;
@@ -495,9 +495,9 @@ auto DrawDefaultLauncherWorkspaceSurface(UiLabWorkspaceSurfaceContext& context) 
     auto search =
         dgui::SearchBox(dguiContext.Unwrap(), dgui::DguiSearchBoxDesc{
                                                   .label = "Search projects",
-                                                  .buffer = context.workspace.launcher.search.data(),
+                                                  .buffer = context.workspace.manager.search.data(),
                                                   .bufferSize =
-                                                      context.workspace.launcher.search.size(),
+                                                      context.workspace.manager.search.size(),
                                                   .placeholder = "Search projects",
                                                   .width = ImGui::GetContentRegionAvail().x,
                                               });
@@ -509,12 +509,12 @@ auto DrawDefaultLauncherWorkspaceSurface(UiLabWorkspaceSurfaceContext& context) 
     const float contentWidth = ImGui::GetContentRegionAvail().x;
     const float bodyHeight = std::max(280.0F, ImGui::GetContentRegionAvail().y);
     Result<void> listResult = Result<void>::Ok();
-    if (ImGui::BeginChild("ui_lab_launcher_project_list",
-                          ImVec2{std::max(0.0F, contentWidth - kLauncherActionColumnWidth - 8.0F),
+    if (ImGui::BeginChild("ui_lab_manager_project_list",
+                          ImVec2{std::max(0.0F, contentWidth - kManagerActionColumnWidth - 8.0F),
                                  bodyHeight},
                           ImGuiChildFlags_Borders)) {
         listResult =
-            DrawLauncherProjectList(context, context.workspace.launcher.search.data());
+            DrawManagerProjectList(context, context.workspace.manager.search.data());
     }
     ImGui::EndChild();
     if (listResult.IsErr()) {
@@ -524,16 +524,16 @@ auto DrawDefaultLauncherWorkspaceSurface(UiLabWorkspaceSurfaceContext& context) 
     ImGui::SameLine();
 
     Result<void> columnResult = Result<void>::Ok();
-    if (ImGui::BeginChild("ui_lab_launcher_action_column",
-                          ImVec2{kLauncherActionColumnWidth, bodyHeight})) {
-        columnResult = DrawLauncherActionColumn(context);
+    if (ImGui::BeginChild("ui_lab_manager_action_column",
+                          ImVec2{kManagerActionColumnWidth, bodyHeight})) {
+        columnResult = DrawManagerActionColumn(context);
     }
     ImGui::EndChild();
     if (columnResult.IsErr()) {
         return columnResult;
     }
 
-    auto modals = DrawLauncherModals(context);
+    auto modals = DrawManagerModals(context);
     if (modals.IsErr()) {
         return modals;
     }

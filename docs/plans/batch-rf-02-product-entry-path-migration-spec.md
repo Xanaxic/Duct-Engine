@@ -60,7 +60,7 @@ Update or create:
 - `engine/application/game_loop.cpp`
 - `engine/application/CMakeLists.txt`
 - `editor-app/app/editor_render_path.*`
-- `editor-app/app/project_launcher_render_path.*`
+- `editor-app/app/project_manager_render_path.*`
 - `editor-app/app/editor_imgui_frame_scope.*`
 - `editor-app/app/editor_product_ui_backend.*` if present or needed
 - `labs/ui_lab/ui_lab_render_path.cpp`

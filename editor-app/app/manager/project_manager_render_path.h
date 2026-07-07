@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor-app/app/launcher/project_launcher.h"
+#include "editor-app/app/manager/project_manager_controller.h"
 
 #include "engine/application/render_path.h"
 
@@ -9,23 +9,23 @@
 
 namespace duct::editor {
 
-struct ProjectLauncherRenderPathDesc {
-    ProjectLauncherDesc launcher;
-    ProjectLauncherResult* result = nullptr;
+struct ProjectManagerRenderPathDesc {
+    ProjectManagerDesc manager;
+    ProjectManagerResult* result = nullptr;
 };
 
-class ProjectLauncherRenderPath final : public app::IRenderPath,
+class ProjectManagerRenderPath final : public app::IRenderPath,
                                         public app::IRenderFrameLifecyclePath {
   public:
     [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir,
-                                     ProjectLauncherRenderPathDesc desc)
-        -> Result<std::unique_ptr<ProjectLauncherRenderPath>>;
+                                     ProjectManagerRenderPathDesc desc)
+        -> Result<std::unique_ptr<ProjectManagerRenderPath>>;
 
-    ProjectLauncherRenderPath() noexcept;
-    ~ProjectLauncherRenderPath() override;
+    ProjectManagerRenderPath() noexcept;
+    ~ProjectManagerRenderPath() override;
 
-    ProjectLauncherRenderPath(const ProjectLauncherRenderPath&) = delete;
-    auto operator=(const ProjectLauncherRenderPath&) -> ProjectLauncherRenderPath& = delete;
+    ProjectManagerRenderPath(const ProjectManagerRenderPath&) = delete;
+    auto operator=(const ProjectManagerRenderPath&) -> ProjectManagerRenderPath& = delete;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     auto Tick(app::EngineContext& engine) -> Result<void> override;

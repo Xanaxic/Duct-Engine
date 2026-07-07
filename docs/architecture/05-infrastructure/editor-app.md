@@ -33,7 +33,7 @@ standards:
 ## E0 状态
 
 `duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath` 或
-`ProjectLauncherRenderPath`。workspace editor render path
+`ProjectManagerRenderPath`。workspace editor render path
 只保留 RenderPath 边界：render_runtime::RenderRuntimeInstance(ViewportTexture + ExternalSceneCameraView，显式注册 Forward provider)、ImGui backend、
 viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务由
 `EditorWorkbench` 组合，但长期 owner 不再集中在一个方法体里：`EditorDocumentController`
@@ -105,22 +105,22 @@ document identity 构造和 registry preflight。`CanSaveSceneNow()` 仍只反�
 状态，避免未来 inactive dirty document 错误启用当前 active document 的 Save 命令。
 render path close callback 自身返回 Err 时，application fail-open 继续退出并记录 warning，避免窗口被永久卡死。
 启动入口由 `EditorBootstrap` 决策：`--project <path>` 校验成功后进入 workspace；无参数启动进入
-Project Launcher；`--project <path>` 校验失败时进入 Project Launcher 并显示阻塞错误。Launcher
+Project Manager；`--project <path>` 校验失败时进入 Project Manager 并显示阻塞错误。Manager
 使用与 workspace 相同的产品 UI runtime/backend 路径：`BuildDuctGraphiteFontAssets`、raster icon atlas、
 Product DGUI texture budget、noise/shadow effect atlases 和 `EditorUiRuntime`，不使用
-`BuiltInImGuiFontResolver` fallback。workspace 与 launcher 都通过 app 私有
+`BuiltInImGuiFontResolver` fallback。workspace 与 manager 都通过 app 私有
 `InitializeEditorProductUiBackend()` helper 初始化 backend/font/icon/effect 资产，避免两条产品路径漂移。
-Launcher create/open 成功后先得到已验证/已创建的
+Manager create/open 成功后先得到已验证/已创建的
 `config::Project`，再通过 `Application` 的窄 `IApplicationControl::RequestQuit()` 生命周期边界退出
-launcher app，由 `RunEditorBootstrap` 重新进入既有 workspace launch path；不创建半初始化
-`EditorWorkbench`。recent index 写入是 Project Launcher 的可恢复入口缓存更新，不是 workspace 启动前置
-条件：项目 load/create 已经成功但 index 写入失败时，launcher 返回可启动的 project + warning；
-`ProjectLauncherRenderPath` 在调用 `RequestQuit()` 进入 workspace 前先写 `ProjectLauncher` warn 日志
+manager app，由 `RunEditorBootstrap` 重新进入既有 workspace launch path；不创建半初始化
+`EditorWorkbench`。recent index 写入是 Project Manager 的可恢复入口缓存更新，不是 workspace 启动前置
+条件：项目 load/create 已经成功但 index 写入失败时，manager 返回可启动的 project + warning；
+`ProjectManagerRenderPath` 在调用 `RequestQuit()` 进入 workspace 前先写 `ProjectManager` warn 日志
 保留诊断；后续 first-frame workspace toast/notification 仍是产品化增强项。若启动时 `ProjectIndex`
-格式损坏，controller 保持 `IndexError`，后续 Open/Create 不会静默覆盖损坏 index 文件；Launcher
+格式损坏，controller 保持 `IndexError`，后续 Open/Create 不会静默覆盖损坏 index 文件；Manager
 暴露显式 reset action，只有用户选择 reset 时才用空 `ProjectIndex` 原子替换损坏文件并恢复 ready 状态。
 空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入；Release build 下该 flag 不进入
-workspace，而是回到 Project Launcher 并显示阻塞错误。
+workspace，而是回到 Project Manager 并显示阻塞错误。
 dev-empty workspace 是 0 个 scene 实体、`Unsaved` dirty scene document；Save 不会写默认路径，
 而是显式要求 SaveAs 并走 owner-window native Save As dialog。Open Scene 在 dirty 状态下不返回
 用户决策错误，而是进入 Workbench dirty decision surface。
@@ -135,15 +135,15 @@ adapter；`EditorRenderPath::NotifySubmittedRenderFrameDeviceLost()` 会回写
 device-lost 后的 preview environment residency rebuild 本身仍是后续生命周期硬化项。
 viewport texture、external camera 和 diagnostics 通过 runtime-neutral controls 暴露，因此无环境 preview
 是 editor policy，不是 product runtime fallback。
-Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_editor_project` 的
+Project Manager 是真实产品入口，不是 UI Lab demo。它消费 `duct_editor_project` 的
 `ProjectIndex`、atomic IO 和 project template service，recent rows 以稳定 `ProjectId` 为身份；
 所有 recent row mutation 先写 draft index，atomic save 成功后才提交到 controller 内存状态。
 recent row 打开失败按 `LoadProject` 错误分类：`FileNotFound` 标记 Missing，
 `FileCorrupted` / `InvalidData` 标记 Corrupt，权限/IO 等其它错误只显示诊断，不改变 row state。
-损坏 index 显示为 `IndexError`，不 silent fallback 为空列表。Project Launcher 的 Open Project、
+损坏 index 显示为 `IndexError`，不 silent fallback 为空列表。Project Manager 的 Open Project、
 Import Project、Create Project parent folder 和 Scan Project Folder 均通过 owner-window async native
-dialog 启动，并在 launcher frame 中轮询；cancel 为非错误 `Ok(nullopt)`，dialog/backend 失败作为
-launcher 可恢复诊断显示，不绕过 `ProjectLauncherController` 的 load/create/import/scan 校验、recent
+dialog 启动，并在 manager frame 中轮询；cancel 为非错误 `Ok(nullopt)`，dialog/backend 失败作为
+manager 可恢复诊断显示，不绕过 `ProjectManagerController` 的 load/create/import/scan 校验、recent
 index 原子写和 corrupt-index guard。Project Manager surface 支持 Import existing `.ductproj`、Scan
 folder、Reveal project location、Refresh status、Favorite 和 Remove-from-list；Remove 只删除 index row，
 不删除磁盘项目。Scan 只把成功加载并带稳定 `ProjectId` 的 `.ductproj` 写入 index；损坏 project file
@@ -152,29 +152,29 @@ manager seam，不直接调用 Win32。路径和项目名的业务状态保存�
 char buffer 只是当前 text-edit view；native Browse 返回的长路径不会因为 view buffer 截断而改写业务
 状态。文本输入控件仍保留为产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget
 毕业。Document Open/SaveAs 已接入；多场景 tab 尚未接入。
-`ProjectLauncherRenderPath::Shutdown` tear down ImGui backend 后会清理 font dpi、frame time、
+`ProjectManagerRenderPath::Shutdown` tear down ImGui backend 后会清理 font dpi、frame time、
 icon/effect texture descriptors、texture policy 和 `EditorUiRuntime`，下一次初始化会重新创建 backend；
 当前窗口 DPI 在 backend 初始化后变化仍显式返回 Err，要求重启/重建路径而不是 silent rescale。
 
-RF-02 后，Workspace `EditorRenderPath` 与 `ProjectLauncherRenderPath` 都实现
+RF-02 后，Workspace `EditorRenderPath` 与 `ProjectManagerRenderPath` 都实现
 `app::IRenderFrameLifecyclePath`。Workspace 使用 `RenderFrameKind::SceneWithUiComposite`，并显式守护
 `UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase` 顺序：同一个 render-core lifecycle frame 覆盖
-viewport texture 输出和最终 swapchain ImGui pass。Project Launcher 使用 `RenderFrameKind::UiOnly`。
+viewport texture 输出和最终 swapchain ImGui pass。Project Manager 使用 `RenderFrameKind::UiOnly`。
 两个产品 UI pass 的 per-frame descriptor slot 都来自 lifecycle `FrameToken` 注入的
 `RenderPathFrameContext::renderFrameResource`；该 context 由 application game loop 在当前 RHI
-`BeginFrame()` 成功后绑定，保证 descriptor slot 与实际 RHI frame slot 一致。Editor/launcher pass
+`BeginFrame()` 成功后绑定，保证 descriptor slot 与实际 RHI frame slot 一致。Editor/manager pass
 callback 不再直接调用 `RHIDevice::GetFrameResourceContext()`。`InitializeEditorProductUiBackend()`
 仍接收一个 RF-02 migration frame context，用于把当前 ImGui backend 的 `framesInFlight`
 初始化需求桥接到现有 RHI backend；这是 RF-03/RF-05 前的迁移点，不是最终 renderer abstraction。
 绑定时会使用 application 共享的 frame-resource binding guard 校验 `framesInFlight`、RHI frame
 serial 和 RHI frame slot 必须分别匹配当前 `RenderSetupDesc` 与 `RenderFrameLifecycle` token；
 不匹配会显式返回 `Err`，不会让 UI descriptor slot 和 lifecycle backpressure 分别沿两套状态继续运行。
-Editor/launcher lifecycle backpressure uses the shared application-side
+Editor/manager lifecycle backpressure uses the shared application-side
 `RhiFrameRetirementWaiter`, which calls `RHIDevice::WaitForFrameCompletion()` before
 `RenderFrameLifecycle` releases an in-flight frame slot. Bound RHI frames are tracked for backend
 completion on abort/retire; only CPU-only aborts may call `MarkGpuFenceRetired()` immediately.
 
-Workspace `EditorRenderPath` 与 `ProjectLauncherRenderPath` 目前共享产品 UI asset/backend 初始化 helper，
+Workspace `EditorRenderPath` 与 `ProjectManagerRenderPath` 目前共享产品 UI asset/backend 初始化 helper，
 但仍各自维护 frame delta、DPI 检测、Begin/Render frame 和 swapchain frame-graph pass。若后续新增
 Content Browser / Settings 等第三个 standalone editor 产品入口，必须先抽 app-side UI render path
 生命周期 helper，避免复制第三套 frame loop glue。

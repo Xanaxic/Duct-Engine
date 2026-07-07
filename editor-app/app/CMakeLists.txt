@@ -5,12 +5,12 @@ set(DUCT_EDITOR_APP_SOURCES
     bootstrap/editor_bootstrap.cpp
     bootstrap/editor_project_paths.h
     bootstrap/editor_project_paths.cpp
-    launcher/project_launcher.h
-    launcher/project_launcher.cpp
-    launcher/project_launcher_dialogs.h
-    launcher/project_launcher_dialogs.cpp
-    launcher/project_launcher_render_path.h
-    launcher/project_launcher_render_path.cpp
+    manager/project_manager_controller.h
+    manager/project_manager_controller.cpp
+    manager/project_manager_dialogs.h
+    manager/project_manager_dialogs.cpp
+    manager/project_manager_render_path.h
+    manager/project_manager_render_path.cpp
     render/editor_product_ui_backend.h
     render/editor_product_ui_backend.cpp
     render/editor_imgui_frame_scope.h

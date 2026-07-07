@@ -1,4 +1,4 @@
-#include "project_launcher_dialogs.h"
+#include "project_manager_dialogs.h"
 
 #include <algorithm>
 #include <cctype>

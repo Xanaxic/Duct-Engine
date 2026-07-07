@@ -27,8 +27,8 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
     if (desc.devEmptyWorkspace) {
         EditorBootstrapPlan plan;
         if (desc.buildKind == EditorBuildKind::Release) {
-            plan.mode = EditorBootstrapMode::ProjectLauncher;
-            plan.launcherInitialError =
+            plan.mode = EditorBootstrapMode::ProjectManager;
+            plan.managerInitialError =
                 "--dev-empty-workspace is unavailable in release editor builds";
         } else {
             plan.mode = EditorBootstrapMode::DevEmptyWorkspace;
@@ -38,15 +38,15 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
 
     if (!HasProjectPath(desc)) {
         EditorBootstrapPlan plan;
-        plan.mode = EditorBootstrapMode::ProjectLauncher;
+        plan.mode = EditorBootstrapMode::ProjectManager;
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
     auto project = config::LoadProject(desc.projectPath);
     if (project.IsErr()) {
         EditorBootstrapPlan plan;
-        plan.mode = EditorBootstrapMode::ProjectLauncher;
-        plan.launcherInitialError = "Project load failed: " + std::string(project.GetMessage());
+        plan.mode = EditorBootstrapMode::ProjectManager;
+        plan.managerInitialError = "Project load failed: " + std::string(project.GetMessage());
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
@@ -64,7 +64,7 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
 
     auto plan = std::move(planResult).Unwrap();
     switch (plan.mode) {
-    case EditorBootstrapMode::ProjectLauncher: {
+    case EditorBootstrapMode::ProjectManager: {
         std::filesystem::path indexPath;
         if (desc.projectIndexPath != nullptr) {
             indexPath = desc.projectIndexPath;
@@ -72,24 +72,24 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
             auto resolved = ResolveEditorRecentProjectsPath();
             if (resolved.IsErr()) {
                 return Result<void>::Err(resolved.GetError(),
-                                         "Project Launcher recent projects path: " +
+                                         "Project Manager recent projects path: " +
                                              std::string(resolved.GetMessage()));
             }
             indexPath = std::move(resolved).Unwrap();
         }
-        auto launcher = RunProjectLauncher(EditorProjectLauncherLaunchDesc{
+        auto manager = RunProjectManager(EditorProjectManagerLaunchDesc{
             .indexPath = std::move(indexPath),
-            .initialError = std::move(plan.launcherInitialError),
+            .initialError = std::move(plan.managerInitialError),
             .engineResourceRoot = desc.engineResourceRoot,
         });
-        if (launcher.IsErr()) {
-            return Result<void>::Err(launcher.GetError(), std::string(launcher.GetMessage()));
+        if (manager.IsErr()) {
+            return Result<void>::Err(manager.GetError(), std::string(manager.GetMessage()));
         }
-        auto launcherResult = std::move(launcher).Unwrap();
-        if (!launcherResult.selectedProjectPath.has_value()) {
+        auto managerResult = std::move(manager).Unwrap();
+        if (!managerResult.selectedProjectPath.has_value()) {
             return Result<void>::Ok();
         }
-        const auto projectPathText = launcherResult.selectedProjectPath->string();
+        const auto projectPathText = managerResult.selectedProjectPath->string();
         return RunEditor(EditorLaunchDesc{
             .projectPath = projectPathText.c_str(),
             .engineResourceRoot = desc.engineResourceRoot,

@@ -3,8 +3,8 @@
 > Status: active macro plan (not yet started — planning only)
 > Scope: industrial editor product spine: `editor-app` decomposition, `EditorWorkbench`,
 > true empty scene product path, document lifecycle, render preview seams, analytic grid, native
-> file/folder dialogs, required Windows-native-preserving custom titlebar/chrome, minimal launcher/workbench workflow
-> wiring, and a `ui_lab` workspace workflow for Project Launcher / Editor UI experiments.
+> file/folder dialogs, required Windows-native-preserving custom titlebar/chrome, minimal manager/workbench workflow
+> wiring, and a `ui_lab` workspace workflow for Project Manager / Editor UI experiments.
 > Language: Chinese (code identifiers in English)
 > Created: 2026-07-02
 > Updated: 2026-07-02
@@ -17,7 +17,7 @@
 - 本计划替代早期 E8A/E8B/E8C/E8D/E8E/E8F 字母批次。后续可执行 spec 统一按
   `batch-e8-1-...-spec.md`、`batch-e8-2-...-spec.md` 命名。
 - 本阶段的目标不是设计正式 editor 界面,也不是做一个临时可看的 editor demo,而是把 editor 产品
-  主干的 owner、入口、窗口、document、viewport、platform 能力一次打正。launcher/editor UI 叙事、
+  主干的 owner、入口、窗口、document、viewport、platform 能力一次打正。manager/editor UI 叙事、
   布局和视觉语言在 `ui_lab` 的 workspace workflow 中由用户迭代;产品路径不得依赖 lab 代码、
   隐藏 scene entity、路径 hash、默认磁盘路径或 silent fallback。
 - `CustomEditorChrome` 是本阶段 final product 的必交地基,不是后续 polish。它不是"丢掉系统窗口
@@ -32,10 +32,10 @@
 
 完成时应达到:
 
-- 启动:`duct_editor` 无参数进入 Project Launcher;valid `--project` 进入 Workbench;invalid
-  `--project` 回 Launcher 并显示阻塞诊断;Release/product build 不允许无 project Workbench。
+- 启动:`duct_editor` 无参数进入 Project Manager;valid `--project` 进入 Workbench;invalid
+  `--project` 回 Manager 并显示阻塞诊断;Release/product build 不允许无 project Workbench。
   `--dev-empty-workspace` 仅限 Debug/Development、自动化测试或 lab harness。
-- `editor-app`:拆掉业余化 `EditorHost` 巨石;`EditorRenderPath` / `ProjectLauncherRenderPath` 只是
+- `editor-app`:拆掉业余化 `EditorHost` 巨石;`EditorRenderPath` / `ProjectManagerRenderPath` 只是
   Application render-path adapter;`EditorWorkbench` 是 workspace 产品 owner;各 workflow controller
   边界清晰、可测试。
 - 场景:项目默认 scene 是真 0 用户实体 Empty Scene;缺失 default scene 时创建 0 实体 document 并把
@@ -50,12 +50,12 @@
   maximize/restore、close、窗口状态恢复,并与 OS close 共用 dirty close guard。必须保留 DWM 阴影、
   Win11 圆角、native snap/tile、最大化拖拽还原、DPI/多显示器窗口行为;若平台证明确实保不住某项,
   必须停下来让用户决定,不能默认降级;不规定 editor menu/toolbar/panel 设计。
-- Project Launcher:继续作为真实产品入口 workflow;支持 native Browse/Open/Create folder 行为;recent
-  index 损坏和写入失败保持可观察、可恢复,不 silent overwrite。launcher 视觉界面不在本阶段定稿。
+- Project Manager:继续作为真实产品入口 workflow;支持 native Browse/Open/Create folder 行为;recent
+  index 损坏和写入失败保持可观察、可恢复,不 silent overwrite。manager 视觉界面不在本阶段定稿。
 - 工作区:只交付承载 empty scene viewport、document lifecycle、dirty close、diagnostics contract 所需的
   最小 Workbench 宿主能力;Hierarchy/Inspector/Content Browser/Console/Toolbar/Status bar 的正式 UI
   设计不在本阶段交付。
-- Lab:在 `ui_lab` 交付一个明确的 workspace workflow/interface,作为 Project Launcher UI 与 Editor UI
+- Lab:在 `ui_lab` 交付一个明确的 workspace workflow/interface,作为 Project Manager UI 与 Editor UI
   的试验地;用户可以在其中制作界面,成熟后按 graduation 规则接入正式代码。lab UI 本身不是产品交付,
   产品代码不得 include `labs/**`。
 
@@ -63,7 +63,7 @@
 
 - Play Mode / runtime simulation session boundary。
 - Material Editor / Blueprint / Prefab / Asset Browser / Content Browser / Console。
-- Editor / Project Launcher 正式 UI 设计:菜单、toolbar、panel layout、status bar、视觉叙事、图标体系、
+- Editor / Project Manager 正式 UI 设计:菜单、toolbar、panel layout、status bar、视觉叙事、图标体系、
   交互细节均由 lab 迭代,不作为本阶段产品验收。
 - Asset Database identity / thumbnails / cook/import pipeline,后续接 RF-12。
 - Multi-scene tabs。本阶段只做 single active scene document,但 document/source 状态机不能阻塞未来
@@ -80,14 +80,14 @@
 - `EditorRenderPath` 已是 `app::IRenderPath` + `app::IRenderFrameLifecyclePath` adapter,并不应该重新
   吸收 document/menu/tool/panel policy。它应只负责 render runtime、ImGui backend/frame lifecycle、
   viewport texture registration、swapchain UI pass 和调用 Workbench。
-- `ProjectLauncherRenderPath` 是真实产品入口,不是 lab demo。它已有 create/open/recent/index
+- `ProjectManagerRenderPath` 是真实产品入口,不是 lab demo。它已有 create/open/recent/index
   controller,但只有文本路径字段,没有 native file/folder dialog、repair/reset UI 或完整创建向导。
 - `engine/tools/editor_project/project_template.cpp` 已经写出 0 entity default scene blob。真正错误的
   "Root + DirectionalLight" fallback 在 `editor-app/app/editor_scene_binding.cpp::BuildMinimalScene`。
 - `engine/application/event_routing.cpp` 当前把 `Quit` / `WindowClose` / `WindowFramebufferResize` 归为
   不可消费 system event;`Quit` / `WindowClose` 无条件 request quit。dirty guard 和 custom close
   button 因此需要 application close/quit veto seam。
-- `IApplicationControl::RequestQuit()` 已存在,launcher 已用它在选中项目后干净退出当前 app。
+- `IApplicationControl::RequestQuit()` 已存在,manager 已用它在选中项目后干净退出当前 app。
 - Forward preview 当前可在 editor/test 选择 `AllowNoEnvironment`,但 IBL 和 skybox 绘制由同一个
   environment-present flag 耦合。需要拆 `drawSkybox`,并增加 caller-supplied preview environment
   override 和 scene clear color。
@@ -96,7 +96,7 @@
 - `ui_lab` / `rendering_lab` 是 opt-in 沙盒。labs 只能依赖 `engine/`,生产代码不得依赖 labs;成熟组件
   必须毕业到 engine/platform/render 正规层后由产品消费。
 - 当前 `ui_lab` 已有 Control、Icon/Button/Toolbar/Panel Shell/Viewport Chrome/Dialog、Theme/DGUI
-  Foundation、Diagnostics 等独立窗口,但缺少一个面向 Project Launcher / Editor 制作流程的
+  Foundation、Diagnostics 等独立窗口,但缺少一个面向 Project Manager / Editor 制作流程的
   workspace workflow。E8 不应把这些 gallery 直接当产品 UI;它应补一个 lab-only workflow 壳,
   让用户能在 lab 中组合、验证、迭代界面。
 
@@ -110,12 +110,12 @@
 ```text
 duct_editor executable
   -> EditorBootstrap / EditorAppFlow
-       - command-line decision, launcher/workspace transition
-       - no half-initialized Workbench during launcher
-  -> ProjectLauncherRenderPath
+       - command-line decision, manager/workspace transition
+       - no half-initialized Workbench during manager
+  -> ProjectManagerRenderPath
        - UI-only render-path adapter
-       - ProjectLauncherController + native dialog actions
-       - shared app UI backend helper, not final launcher UI
+       - ProjectManagerController + native dialog actions
+       - shared app UI backend helper, not final manager UI
   -> EditorRenderPath
        - scene+UI render-path adapter
        - render runtime / ImGui backend / frame lifecycle / swapchain pass
@@ -173,20 +173,20 @@ document 或渲染架构。
 
 ```text
 duct_editor
-  -> ProjectLauncher
+  -> ProjectManager
 
 duct_editor --project valid.ductproj
   -> Application project mode
   -> Workbench(ProjectSceneFile(defaultScene))
 
 duct_editor --project invalid/missing/corrupt.ductproj
-  -> ProjectLauncher(initial blocking diagnostic)
+  -> ProjectManager(initial blocking diagnostic)
 
 duct_editor --dev-empty-workspace        (Debug/Development or automated test only)
   -> Workbench(Unsaved empty scene, SaveAsRequired)
 
 duct_editor --dev-empty-workspace        (Release/product build)
-  -> ProjectLauncher(initial diagnostic: dev empty workspace unavailable)
+  -> ProjectManager(initial diagnostic: dev empty workspace unavailable)
 
 unit/integration/lab harness             (test-only)
   -> Workbench/TestViewport(Unsaved empty scene, SaveAsRequired)
@@ -197,7 +197,7 @@ unit/integration/lab harness             (test-only)
 - 文件存在:作为 `ProjectSceneFile` 加载,加载后 clean。
 - 文件缺失:创建 0 实体 scene,source 为 `ProjectSceneFile(defaultScene target)`,
   `requiresInitialSave=true`,dirty 指示可见,`Save` 写入配置的 default scene 路径。
-- 加载错误:不构造 fallback scene。按调用路径留在 Launcher 或显示阻塞 workspace 错误;不得掩盖
+- 加载错误:不构造 fallback scene。按调用路径留在 Manager 或显示阻塞 workspace 错误;不得掩盖
   损坏的项目内容。
 
 Unsaved document:
@@ -221,7 +221,7 @@ Unsaved document:
 
 ### 4.5 `ui_lab` workspace workflow 契约
 
-`ui_lab` 必须提供一个 lab-only workflow 表面,让用户在不动 `editor-app` 的情况下设计 Project Launcher
+`ui_lab` 必须提供一个 lab-only workflow 表面,让用户在不动 `editor-app` 的情况下设计 Project Manager
 与 Editor 界面:
 
 ```text
@@ -231,9 +231,9 @@ ui_lab executable
        - fixture/state presets
        - action recorder and diagnostics
        - shared theme/widget/chrome tokens under test
-  -> ProjectLauncherExperiment
+  -> ProjectManagerExperiment
        - recent projects, empty state, error/corrupt-index state, create/open/browse action states
-       - no dependency on ProjectLauncherRenderPath or editor-app
+       - no dependency on ProjectManagerRenderPath or editor-app
   -> EditorWorkspaceExperiment
        - custom titlebar/chrome composition region with native-behavior checklist
        - empty-scene viewport slot or preview texture slot
@@ -248,8 +248,8 @@ ui_lab executable
 - `UiLabWorkspace` 是 interface/workflow 脚手架,不是最终产品 UI。
 - 它可以使用 mock project/document 数据和 fixture 状态;任何触及真实项目文件的路径必须使用为产品
   规划的同款 platform dialog 和 Result/cancel 语义。
-- 它不得 include `editor-app/**`、调用 `ProjectLauncherController` 或依赖 `EditorWorkbench`。
-- 它应暴露稳定的 lab 扩展点供用户自写表面,例如注册 launcher surface、editor workspace surface、
+- 它不得 include `editor-app/**`、调用 `ProjectManagerController` 或依赖 `EditorWorkbench`。
+- 它应暴露稳定的 lab 扩展点供用户自写表面,例如注册 manager surface、editor workspace surface、
   chrome button/drag rect provider、fixture preset 和 action sink。
 - 毕业通过把可复用 widget/token/layout 原语移入 `engine/ui/*` 或把平台契约移入 `engine/platform/*`
   完成;`editor-app` 之后把真实 controller 绑到这些毕业后的 API。
@@ -286,7 +286,7 @@ workflow 闭环和硬化。
   `tests/unit/editor_app/CMakeLists.txt` 中的 `duct_test_editor_host`。
 - Startup / no-project gate:
   `editor-app/app/editor_bootstrap.h/.cpp` 已有
-  `EditorBootstrapMode::ProjectLauncher / Workspace / DevEmptyWorkspace`;
+  `EditorBootstrapMode::ProjectManager / Workspace / DevEmptyWorkspace`;
   `editor-app/main.cpp` 解析 `--dev-empty-workspace`;
   `tests/unit/editor_app/test_editor_bootstrap.cpp` 已锁定现有模式选择。
 - Empty scene:
@@ -343,8 +343,8 @@ workspace 产品 workflow;render path 仍是 adapter;Application close 事件可
      它是可复用 framework 契约。
 
 2. 拆 `editor-app` 生命周期 glue。
-   - 保持 `EditorBootstrap` / launcher/workspace 切换与 Workbench 分离。
-   - 扩展现有共享 `editor_product_ui_backend.*` helper,使 launcher/workspace 不重复
+   - 保持 `EditorBootstrap` / manager/workspace 切换与 Workbench 分离。
+   - 扩展现有共享 `editor_product_ui_backend.*` helper,使 manager/workspace 不重复
      font/icon/effect/runtime 设置。不要发明第三条 UI 生命周期路径。
    - `EditorRenderPath` 可拥有 render runtime 与 ImGui backend,但只能调用:
      `Workbench.Initialize`、`BeginFrame`、`Draw`、`EndFrame`、`HandleEvent`、`OnCloseRequested`、
@@ -441,10 +441,10 @@ workspace 产品 workflow;render path 仍是 adapter;Application close 事件可
 
 5. 同 batch 锁住 dev-only Workbench 入口。
    - 在 `editor-app/main.cpp` 或 `editor-app/app/editor_bootstrap.cpp` 对
-     `--dev-empty-workspace` 做 build gate;Release/product build 返回 Launcher diagnostic,
+     `--dev-empty-workspace` 做 build gate;Release/product build 返回 Manager diagnostic,
      不能进入 Workbench。
    - 更新 `tests/unit/editor_app/test_editor_bootstrap.cpp`:Debug/Development 允许
-     `DevEmptyWorkspace`;Release 预期 `ProjectLauncher` + diagnostic。
+     `DevEmptyWorkspace`;Release 预期 `ProjectManager` + diagnostic。
 
 ### Acceptance
 
@@ -454,7 +454,7 @@ workspace 产品 workflow;render path 仍是 adapter;Application close 事件可
 - 未把产品 workflow 代码移入 render path。
 - Application close veto 在 `unit/application` 有单测。
 - Workbench 单测覆盖生命周期/事件义务与 pending close 状态机。
-- 现有 launcher 路径仍通过 `RequestQuit()` 在选中项目后切换。
+- 现有 manager 路径仍通过 `RequestQuit()` 在选中项目后切换。
 
 ### Stop conditions
 
@@ -468,7 +468,7 @@ workspace 产品 workflow;render path 仍是 adapter;Application close 事件可
 ### Goal
 
 把真空场景和单活动 scene document 做成真实产品路径,含 Save/SaveAs/Open/New/Close 状态机、
-native file/folder dialog、launcher browse 流程和非持久化的 preview 打光。
+native file/folder dialog、manager browse 流程和非持久化的 preview 打光。
 
 ### Work
 
@@ -478,7 +478,7 @@ native file/folder dialog、launcher browse 流程和非持久化的 preview 打
    - 缺失项目 default scene 时创建空 document,目标为 `Project.defaultScene`,标记
      initial-save-required,允许 File -> Save 写入该路径。
    - Debug/Development `--dev-empty-workspace` 与 unit/integration/lab harness 仍是明确的 no-project
-     `Unsaved` 路径且 SaveAsRequired;Release/product build 拒绝 `--dev-empty-workspace`,回到 Launcher
+     `Unsaved` 路径且 SaveAsRequired;Release/product build 拒绝 `--dev-empty-workspace`,回到 Manager
      diagnostics。
 
 2. 定义 `SceneDocumentSource`。
@@ -500,7 +500,7 @@ native file/folder dialog、launcher browse 流程和非持久化的 preview 打
    - `Save`:写入 `ProjectSceneFile` 或 `ExternalSceneFile`;对 `Unsaved` 返回 `SaveAsRequired`。
    - `SaveAs`:native save-file dialog;cancel 不是错误;成功写入按项目根包含性把 source 转为
      `ProjectSceneFile` 或 `ExternalSceneFile`。
-   - `Close`:使用 dirty guard;若最后一个 document 关闭,要么回到 Launcher,要么仅在 batch spec
+   - `Close`:使用 dirty guard;若最后一个 document 关闭,要么回到 Manager,要么仅在 batch spec
      明确写入产品决策时才创建一个新 unsaved 空 document。
 
 4. 加入平台 native dialog。
@@ -510,7 +510,7 @@ native file/folder dialog、launcher browse 流程和非持久化的 preview 打
    - SDL3/Win32 实现拥有 OS 调用;editor 代码不直接调 Win32/SDL。
    - 单测覆盖 API 契约;手动 gate 覆盖真实 OS dialog 交互。
 
-5. 在 Project Launcher 中使用 dialog。
+5. 在 Project Manager 中使用 dialog。
    - Open 时 Browse `.ductproj`。
    - Create 时 Browse 父文件夹。
    - 保留 ProjectIndex 规则:即使 index 更新失败,成功的项目加载/create 仍可继续;损坏的 index
@@ -577,11 +577,11 @@ native file/folder dialog、launcher browse 流程和非持久化的 preview 打
      unsupported/cancel adapter;真实 OS dialog 走手动 gate。
 
 5. 把 dialog 接到产品入口。
-   - `editor-app/app/project_launcher_render_path.cpp` 的 Open/Create Browse action 调用
+   - `editor-app/app/project_manager_render_path.cpp` 的 Open/Create Browse action 调用
      platform dialog,不要让用户只填文本路径。
    - Document `Open Scene` / `SaveAs` 通过 `EditorDocumentController` 调 dialog;
      UI 只发 command,不直接决定 source type。
-   - Project index 损坏/写入失败继续按现有 `ProjectLauncher` 规则报 diagnostic,不要 silent overwrite。
+   - Project index 损坏/写入失败继续按现有 `ProjectManager` 规则报 diagnostic,不要 silent overwrite。
 
 6. 最后修 preview environment seam。
    - 在 `engine/rendering/render_runtime/render_runtime_pipeline_registry.h` 和
@@ -608,12 +608,12 @@ native file/folder dialog、launcher browse 流程和非持久化的 preview 打
 - 项目模板 default scene 以 0 实体 round-trip。
 - 缺失项目 default scene 打开 0 实体 workspace document,Save 写入配置的项目 default scene 路径。
 - Debug/Development `--dev-empty-workspace` 与 test/lab harness 的空场景是 0 实体、Unsaved、且
-  SaveAsRequired;无参 `duct_editor` 仍打开 Project Launcher,Release/product build 不暴露
+  SaveAsRequired;无参 `duct_editor` 仍打开 Project Manager,Release/product build 不暴露
   no-project Workbench。
 - `Unsaved + Save` 不静默写入默认路径。
 - `Unsaved + SaveAs` 写入选定文件并更新 source 状态。
 - Native dialog cancel 可观察且非错误。
-- Project Launcher 对 Open 与 Create 有 native Browse 流程。
+- Project Manager 对 Open 与 Create 有 native Browse 流程。
 - 空场景以平灰背景、无 skybox、preview IBL 打光渲染。
 - `SceneSerializer` 输出只包含用户 scene 实体;preview environment/grid/camera 从不出现。
 
@@ -722,7 +722,7 @@ editor caption/menu/toolbar。
 5. Lab 认证。
    - `ui_lab` 验证 custom titlebar drag region、edge/corner resize、min/max/close 状态、hit rect
      可视化、DWM/native 行为清单展示、高 DPI 指标与 diagnostics。
-   - `ui_lab` 可探索 launcher/editor UI 变体,但那些变体不是 Batch 3 交付物。
+   - `ui_lab` 可探索 manager/editor UI 变体,但那些变体不是 Batch 3 交付物。
    - Lab 代码仍是叶子。任何可复用 widget 原语必须在 `editor-app` 消费之前毕业到
      `engine/ui/editor_widgets` 或 `engine/ui/dgui` 并带测试。
 
@@ -839,8 +839,8 @@ Win32/DWM custom non-client contract"。
 
 ### Goal
 
-完成 editor foundation 切片:analytic grid、空场景 viewport 可用性、launcher/workbench workflow 闭环、
-以及让用户可设计 Project Launcher 与 Editor 界面的真实 `ui_lab` workflow workspace。本 batch 不交付最终
+完成 editor foundation 切片:analytic grid、空场景 viewport 可用性、manager/workbench workflow 闭环、
+以及让用户可设计 Project Manager 与 Editor 界面的真实 `ui_lab` workflow workspace。本 batch 不交付最终
 editor UI。
 
 ### Work
@@ -866,14 +866,14 @@ editor UI。
 2. 构建 `UiLabWorkspace` workflow。
    - 文件目标应在 `labs/ui_lab/` 下,例如 `workspace/` 或 `workflows/`,CMake 接线在
      `labs/ui_lab/CMakeLists.txt`。
-   - 为 `ProjectLauncherExperiment`、`EditorWorkspaceExperiment` 与 chrome/window 行为实验提供
+   - 为 `ProjectManagerExperiment`、`EditorWorkspaceExperiment` 与 chrome/window 行为实验提供
      workflow 模式。
    - 提供 fixture preset:空 recent list、填充 recent list、缺失/损坏项目 diagnostic、create project
      表单状态、open project browse 状态、干净 scene、dirty scene、SaveAsRequired、阻塞 diagnostic、
      DPI/chrome restart 警告。
    - 为 Open/Create/Browse/Save/SaveAs/Discard/Cancel/min/max/close 提供 action sink/recorder,无需
      真实产品 controller。
-   - 为用户自写表面提供扩展点:launcher surface、editor workspace surface、chrome control、
+   - 为用户自写表面提供扩展点:manager surface、editor workspace surface、chrome control、
      viewport slot、diagnostics slot、fixture preset 注册。
    - `ui_lab` 可使用 mock project/document 状态与 preview texture;它不得 include `editor-app/**`
      或调用产品 controller。
@@ -887,14 +887,14 @@ editor UI。
    - 用于测试/手动 gate 的任何临时呈现必须明确作为 harness glue,不得成为产品 UI 契约。
 
 4. 闭合产品 workflow 环。
-   - Launcher -> Workbench -> dirty edit -> OS close/custom close -> Save/Discard/Cancel。
-   - Launcher Browse/Open/Create 在 native 与 custom chrome 模式下都工作。
-   - Debug/Development `--dev-empty-workspace` 与 test/lab harness 仍与无参 launcher 启动明确分开;
+   - Manager -> Workbench -> dirty edit -> OS close/custom close -> Save/Discard/Cancel。
+   - Manager Browse/Open/Create 在 native 与 custom chrome 模式下都工作。
+   - Debug/Development `--dev-empty-workspace` 与 test/lab harness 仍与无参 manager 启动明确分开;
      Release/product build 拒绝 no-project Workbench 入口。
    - 空场景 viewport 视觉可用:void 灰、preview IBL、grid、editor camera。
 
 5. Lab 毕业。
-   - `ui_lab`:launcher/editor UI 实验的 lab workflow 存在;它是升级前制作那些界面的地方。
+   - `ui_lab`:manager/editor UI 实验的 lab workflow 存在;它是升级前制作那些界面的地方。
    - Batch 4 只能毕业 foundation 切片所需的可复用原语或平台契约。
    - 未经单独经用户批准的 UI spec,不得毕业最终 editor 界面。
    - `rendering_lab` 或渲染测试:验证 grid shader 行为与非空空场景 preview。
@@ -963,7 +963,7 @@ editor UI。
 4. 构建 `UiLabWorkspace` 工作流壳。
    - 新增 `labs/ui_lab/workspace/ui_lab_workspace.h/.cpp`、
      `workspace/ui_lab_workspace_state.h/.cpp`、
-     `workspace/project_launcher_experiment.*`、
+     `workspace/project_manager_experiment.*`、
      `workspace/editor_workspace_experiment.*`、
      `workspace/ui_lab_action_recorder.*`。
    - 更新 `labs/ui_lab/CMakeLists.txt` source 和 source_group。
@@ -976,16 +976,16 @@ editor UI。
 
 5. 给用户留可制作 UI 的接口,不是做正式 UI。
    - `UiLabWorkspace` 暴露注册点:
-     launcher surface、editor workspace surface、chrome surface、viewport slot、diagnostics slot、
+     manager surface、editor workspace surface、chrome surface、viewport slot、diagnostics slot、
      fixture preset、action sink。
-   - 内置两个默认 surface 只作为 lab harness:Project Launcher experiment 和 Editor Workspace experiment。
+   - 内置两个默认 surface 只作为 lab harness:Project Manager experiment 和 Editor Workspace experiment。
    - Mock 状态覆盖 recent list、corrupt index、create/open browse、clean/dirty scene、
      SaveAsRequired、blocking diagnostic、DPI/chrome restart warning。
    - action recorder 记录 Open/Create/Browse/Save/SaveAs/Discard/Cancel/min/max/close,
-     但不调用真实 `ProjectLauncherController` / `EditorWorkbench`。
+     但不调用真实 `ProjectManagerController` / `EditorWorkbench`。
 
 6. 最后闭合手动产品 workflow。
-   - 验证 `duct_editor` -> Launcher -> create/open project -> Workbench -> empty scene viewport。
+   - 验证 `duct_editor` -> Manager -> create/open project -> Workbench -> empty scene viewport。
    - 验证 dirty edit -> OS close/custom close -> Save/Discard/Cancel。
    - 验证 `--project valid` / `--project invalid` / `--dev-empty-workspace` Debug/Release gate。
    - 只有这些 foundation workflow 通过后,才更新 CODEBASE_REALITY 和架构文档。
@@ -993,14 +993,14 @@ editor UI。
 ### Acceptance
 
 - 最终产品路径:
-  `duct_editor` -> Launcher -> create/open project -> Workbench -> 空场景 viewport -> 编辑 dirty
+  `duct_editor` -> Manager -> create/open project -> Workbench -> 空场景 viewport -> 编辑 dirty
   状态 -> Save/SaveAs -> custom close dirty guard -> 干净退出。
 - `duct_editor --project valid.ductproj` 直接进入 Workbench。
-- `duct_editor --project invalid.ductproj` 进入带 diagnostic 的 Launcher。
+- `duct_editor --project invalid.ductproj` 进入带 diagnostic 的 Manager。
 - 没有 scene 序列化包含 editor camera/grid/preview environment/chrome 状态。
 - Grid 是 analytic、无限感、稳定像素线宽、随距离 fade,且被前景 mesh 深度遮挡。
 - Grid 通过 overlay 注入 seam 渲染;forward pipeline 不包含 editor-grid 私有策略,runtime 默认无 overlay。
-- `ui_lab` 暴露 `UiLabWorkspace` workflow,含 Project Launcher 实验模式、Editor Workspace 实验模式、
+- `ui_lab` 暴露 `UiLabWorkspace` workflow,含 Project Manager 实验模式、Editor Workspace 实验模式、
   chrome/window 行为模式、fixture preset、action recorder 与用户可扩展表面注册。
 - `UiLabWorkspace` 在无任何 `editor-app/**` include 或产品 controller 依赖的情况下构建。
 - Diagnostics 有可恢复错误契约,且在当前 harness/手动 gate 中可观察;最终 console/status 呈现推迟到
@@ -1022,7 +1022,7 @@ editor UI。
 
 ## 10. 跨 batch 不变量
 
-1. `EditorRenderPath` 与 `ProjectLauncherRenderPath` 是 adapter。它们可拥有 render/UI backend 生命周期,
+1. `EditorRenderPath` 与 `ProjectManagerRenderPath` 是 adapter。它们可拥有 render/UI backend 生命周期,
    但不拥有 document、tool、panel、chrome 策略或 scene source 状态。
 2. `EditorWorkbench` 拥有 workspace 产品 workflow。它不直接调 SDL/Win32/RHI。
 3. 平台 OS 行为位于 `engine/platform`;DGUI/widgets 只绘制并上报用户 action/rect。
@@ -1033,10 +1033,10 @@ editor UI。
    unit/integration test 与 lab 中允许;Release/product build 必须拒绝。
 7. 不允许 path hash、runtime handle、默认硬编码文件路径、隐藏 scene 实体或 test-only identity 成为
    持久产品契约。
-8. Launcher 与 Workbench 不得漂移成各自独立的 UI backend 生命周期。在更低可复用 owner 出现前,共享
+8. Manager 与 Workbench 不得漂移成各自独立的 UI backend 生命周期。在更低可复用 owner 出现前,共享
    app-side helper 是必需的。
 9. Lab 是叶子可执行文件。生产代码不得 include 或链接 lab 实现。
-10. `UiLabWorkspace` 是用户自写 launcher/editor UI 实验的批准地点。升级到产品需要把可复用代码毕业到
+10. `UiLabWorkspace` 是用户自写 manager/editor UI 实验的批准地点。升级到产品需要把可复用代码毕业到
     `engine/ui/*`,或通过 `editor-app` adapter 绑定真实产品 controller;不得把 lab mock 或 fixture 复制
     进产品契约。
 11. 公共 API、平台契约、render 契约、workflow 或持久化变更,在实现后需相应更新架构文档。
@@ -1059,12 +1059,12 @@ editor UI。
 - `unit/rendering`:drawSkybox 拆分、preview environment bind group override 优先级、clear color、
   depth preserve 默认关且 editor 开;overlay pass 调用顺序;depth store/finalState contract;
   `duct_test_d3d12_overlay_shader_contract` 锁定 analytic grid DXIL shader package。
-- `integration/editor_startup`:无参 launcher、invalid 项目 launcher diagnostic、valid 项目 workspace。
+- `integration/editor_startup`:无参 manager、invalid 项目 manager diagnostic、valid 项目 workspace。
 - `integration/editor_empty_scene`:项目 default 缺失 -> 0 实体 workspace -> Save 写入 default scene。
 - `integration/editor_close_guard`:OS close 与 custom close 共享 dirty Save/Discard/Cancel 路径;重复 close
   不叠 modal;Save 失败保持 pending。
 - `integration/editor_custom_chrome`:native/custom 模式烟雾测试,在平台测试基础设施支持处测 hit-test/window 命令行为。
-- `ui_lab` build/手动 gate:Project Launcher 实验模式、Editor Workspace 实验模式、fixture 切换、action recorder、chrome min/max/close workflow,且不依赖 `editor-app`。
+- `ui_lab` build/手动 gate:Project Manager 实验模式、Editor Workspace 实验模式、fixture 切换、action recorder、chrome min/max/close workflow,且不依赖 `editor-app`。
 - GPU/手动 gate:空场景 viewport 非空、灰 void、preview IBL residency/device-lost rebuild、grid depth 遮挡、
   grid pre-tonemap 色彩、custom chrome 拖拽/resize/min/max/close、DWM 阴影、圆角、snap/tile、
   maximize-drag-restore、Win11 Snap Layouts hover、dialog parenting、SDL/Win32 坐标一致性;D3D12/WARP
@@ -1110,7 +1110,7 @@ archmap 流程。
 推荐 PR 形式:
 
 1. Batch 1 PR:Workbench 拆分 + close veto。除 Escape 与 close 路由修复外,保持渲染/空场景视觉行为不变。
-2. Batch 2 PR:平台 dialog、document source、空场景、preview IBL/void render seam、launcher browse。
+2. Batch 2 PR:平台 dialog、document source、空场景、preview IBL/void render seam、manager browse。
 3. Batch 3 PR:平台 custom chrome API、Windows-native 保留自绘 titlebar 集成与 min/max/close 行为。
 4. Batch 4 PR:analytic grid、`UiLabWorkspace` workflow、workflow 闭环与最终 gate。
 

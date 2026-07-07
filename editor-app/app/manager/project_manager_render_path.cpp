@@ -1,10 +1,10 @@
-#include "project_launcher_render_path.h"
+#include "project_manager_render_path.h"
 
 #include "editor-app/app/render/editor_imgui_frame_scope.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_ui_runtime_assets.h"
 #include "editor-app/app/workbench/chrome/editor_chrome_controller.h"
-#include "project_launcher_dialogs.h"
+#include "project_manager_dialogs.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -55,21 +55,21 @@ namespace duct::editor {
 
 namespace {
 
-constexpr log::Category kLogCategory{"ProjectLauncher"};
+constexpr log::Category kLogCategory{"ProjectManager"};
 constexpr std::size_t kPathBufferSize = 1024;
 constexpr std::size_t kNameBufferSize = 128;
-constexpr render::OwnerThreadToken kProjectLauncherRenderOwner{1};
-constexpr std::uint32_t kProjectLauncherFramesInFlight = 2;
+constexpr render::OwnerThreadToken kProjectManagerRenderOwner{1};
+constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
 
-// Godot-style launcher layout constants.
+// Godot-style manager layout constants.
 constexpr float kActionColumnWidth = 168.0F;
 constexpr float kModalContentWidth = 420.0F;
-constexpr const char* kNewProjectModalId = "New Project##launcher_new";
-constexpr const char* kImportModalId = "Import Project##launcher_import";
-constexpr const char* kScanModalId = "Scan Folder##launcher_scan";
-constexpr const char* kOpenPathModalId = "Open Project##launcher_open";
+constexpr const char* kNewProjectModalId = "New Project##manager_new";
+constexpr const char* kImportModalId = "Import Project##manager_import";
+constexpr const char* kScanModalId = "Scan Folder##manager_scan";
+constexpr const char* kOpenPathModalId = "Open Project##manager_open";
 
-[[nodiscard]] auto DefaultLauncherChromeMode() noexcept -> platform::WindowChromeMode {
+[[nodiscard]] auto DefaultManagerChromeMode() noexcept -> platform::WindowChromeMode {
 #if defined(DUCT_PLATFORM_WINDOWS)
     return platform::WindowChromeMode::CustomEditorChrome;
 #else
@@ -77,37 +77,37 @@ constexpr const char* kOpenPathModalId = "Open Project##launcher_open";
 #endif
 }
 
-[[nodiscard]] auto ValidateLauncherContext(const app::EngineContext& context) -> Result<void> {
+[[nodiscard]] auto ValidateManagerContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr || context.vfs == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectLauncher requires window and VFS services");
+                                 "ProjectManager requires window and VFS services");
     }
     return app::ValidateRenderDeviceContext(context);
 }
 
-[[nodiscard]] auto ProjectLauncherCapabilities() -> std::vector<render::RenderCapability> {
+[[nodiscard]] auto ProjectManagerCapabilities() -> std::vector<render::RenderCapability> {
     return {
         render::RenderCapability::SwapchainOutput,
         render::RenderCapability::FrameGraphBuild,
     };
 }
 
-[[nodiscard]] auto BuildProjectLauncherOutputSet(app::EngineContext& engine)
+[[nodiscard]] auto BuildProjectManagerOutputSet(app::EngineContext& engine)
     -> Result<render::RenderOutputSetDesc> {
     if (engine.rhiDevice == nullptr) {
         return Result<render::RenderOutputSetDesc>::Err(
-            ErrorCode::InvalidData, "ProjectLauncher setup requires an RHI device");
+            ErrorCode::InvalidData, "ProjectManager setup requires an RHI device");
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
         return Result<render::RenderOutputSetDesc>::Err(
             swapchainResult.GetError(),
-            "ProjectLauncher swapchain query failed: " + std::string(swapchainResult.GetMessage()));
+            "ProjectManager swapchain query failed: " + std::string(swapchainResult.GetMessage()));
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
     render::RenderOutputSetDesc outputSet;
     outputSet.outputs.push_back(render::RenderOutputDesc{
-        .outputId = render::RenderOutputId{"project_launcher.swapchain"},
+        .outputId = render::RenderOutputId{"project_manager.swapchain"},
         .surfaceId = render::RenderSurfaceId{"application.window.swapchain"},
         .kind = render::RenderOutputKind::Swapchain,
         .format = swapchain.GetFormat(),
@@ -121,27 +121,27 @@ constexpr const char* kOpenPathModalId = "Open Project##launcher_open";
     return Result<render::RenderOutputSetDesc>::Ok(std::move(outputSet));
 }
 
-[[nodiscard]] auto BuildProjectLauncherSetupDesc(app::EngineContext& engine)
+[[nodiscard]] auto BuildProjectManagerSetupDesc(app::EngineContext& engine)
     -> Result<render::RenderSetupDesc> {
-    auto outputSetResult = BuildProjectLauncherOutputSet(engine);
+    auto outputSetResult = BuildProjectManagerOutputSet(engine);
     if (outputSetResult.IsErr()) {
         return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError(),
                                                     std::string(outputSetResult.GetMessage()));
     }
     render::RenderSetupDesc desc;
-    desc.pipelineId = render::RenderPipelineId{"duct.editor.project_launcher.migration"};
+    desc.pipelineId = render::RenderPipelineId{"duct.editor.project_manager.migration"};
     desc.outputSet = std::move(outputSetResult).Unwrap();
     desc.capabilityRequest.required = {
         render::RenderCapability::SwapchainOutput,
         render::RenderCapability::FrameGraphBuild,
     };
     desc.framesInFlight = render::FramesInFlightConfig{
-        .maxFramesInFlight = kProjectLauncherFramesInFlight, .cpuSubmitLead = 1};
+        .maxFramesInFlight = kProjectManagerFramesInFlight, .cpuSubmitLead = 1};
     desc.backPressurePolicy = render::FrameBackPressurePolicy::WaitForRetirement;
     desc.ownerThreadPolicy = render::OwnerThreadAccessPolicy::SingleOwnerThread;
     desc.pacing =
         render::FramePacingPolicy{.maxQueuedPresents = 1, .ownsInterpolationAlpha = false};
-    desc.setupName = "project_launcher_ui_only_migration";
+    desc.setupName = "project_manager_ui_only_migration";
     return Result<render::RenderSetupDesc>::Ok(std::move(desc));
 }
 
@@ -178,7 +178,7 @@ constexpr const char* kOpenPathModalId = "Open Project##launcher_open";
     return path.find(needleLower) != std::string::npos;
 }
 
-[[nodiscard]] auto FormatScanResult(const ProjectLauncherScanResult& result) -> std::string {
+[[nodiscard]] auto FormatScanResult(const ProjectManagerScanResult& result) -> std::string {
     std::string message = "Scan completed: ";
     message += std::to_string(result.importedProjects);
     message += " imported, ";
@@ -215,7 +215,7 @@ void CopyBufferToText(const std::array<char, Size>& buffer, std::string& text) {
 
 } // namespace
 
-struct ProjectLauncherRenderPath::Impl {
+struct ProjectManagerRenderPath::Impl {
     enum class PendingDialogKind : std::uint8_t {
         OpenProject,
         CreateParent,
@@ -247,8 +247,8 @@ struct ProjectLauncherRenderPath::Impl {
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
     ui_runtime::EditorUiRuntime uiRuntime{};
 
-    ProjectLauncherController controller;
-    ProjectLauncherResult* result = nullptr;
+    ProjectManagerController controller;
+    ProjectManagerResult* result = nullptr;
     EditorChromeController chromeController;
     std::string openProjectPathText;
     std::string importProjectPathText;
@@ -288,7 +288,7 @@ struct ProjectLauncherRenderPath::Impl {
 
         auto uiBackend = InitializeEditorProductUiBackend(
             *imgui, engine, setupDesc.framesInFlight.maxFramesInFlight, shaderDir,
-            "ProjectLauncher");
+            "ProjectManager");
         if (uiBackend.IsErr()) {
             imgui.reset();
             ResetUiRuntimeState();
@@ -318,14 +318,14 @@ struct ProjectLauncherRenderPath::Impl {
         if (runtime.IsErr()) {
             imgui->Shutdown();
             ResetUiRuntimeState();
-            return Result<void>::Err(runtime.GetError(), "ProjectLauncher UI runtime: " +
+            return Result<void>::Err(runtime.GetError(), "ProjectManager UI runtime: " +
                                                              std::string(runtime.GetMessage()));
         }
 
         fontDpiScale = uiBackendInfo.dpiScale;
         imguiInitialized = true;
         DUCT_LOG_INFO(kLogCategory,
-                      "Project Launcher ImGui backend initialized (%u frames in flight)",
+                      "Project Manager ImGui backend initialized (%u frames in flight)",
                       uiBackendInfo.framesInFlight);
         return Result<void>::Ok();
     }
@@ -493,7 +493,7 @@ struct ProjectLauncherRenderPath::Impl {
         auto opened = controller.OpenProjectPath(entry.projectFilePath);
         if (opened.IsOk()) {
             auto action = std::move(opened).Unwrap();
-            LogProjectLauncherIndexWarning("Recent project open", action.indexWarning);
+            LogProjectManagerIndexWarning("Recent project open", action.indexWarning);
             result->selectedProject = std::move(action.project);
             engine.applicationControl->RequestQuit();
             return Result<void>::Ok();
@@ -508,13 +508,13 @@ struct ProjectLauncherRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    // Left pane: the scrollable project list that occupies the bulk of the launcher. A single click
+    // Left pane: the scrollable project list that occupies the bulk of the manager. A single click
     // selects a row; a double click on a valid project opens it. The favorite (pin) action is the
     // only inline row action; every other operation lives in the right-hand action column.
     [[nodiscard]] auto DrawProjectList(app::EngineContext& engine,
                                        const ui_runtime::UiDrawContext& uiCtx,
                                        const std::string& searchNeedle) -> Result<void> {
-        if (controller.IndexState() == ProjectLauncherIndexState::IndexError) {
+        if (controller.IndexState() == ProjectManagerIndexState::IndexError) {
             ImGui::TextWrapped(
                 "Recent projects are unavailable until the index is repaired. Use Reset Index in "
                 "the action column to rebuild it.");
@@ -746,7 +746,7 @@ struct ProjectLauncherRenderPath::Impl {
             actionMessage = "Project removed from the manager.";
         }
 
-        if (controller.IndexState() == ProjectLauncherIndexState::IndexError) {
+        if (controller.IndexState() == ProjectManagerIndexState::IndexError) {
             ImGui::Separator();
             bool resetClicked = false;
             if (auto r = emit("Reset Index", editor_widgets::DuctButtonVariant::Danger, false,
@@ -794,7 +794,7 @@ struct ProjectLauncherRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    // Modal dialogs for the global actions. Kept out of the main body so the launcher window stays
+    // Modal dialogs for the global actions. Kept out of the main body so the manager window stays
     // a clean list-plus-actions surface; only one modal is ever open at a time.
     [[nodiscard]] auto DrawModals(app::EngineContext& engine,
                                   const ui_runtime::UiDrawContext& uiCtx) -> Result<void> {
@@ -833,7 +833,7 @@ struct ProjectLauncherRenderPath::Impl {
                     createProjectNameText, std::filesystem::path{createParentPathText});
                 if (created.IsOk()) {
                     auto action = std::move(created).Unwrap();
-                    LogProjectLauncherIndexWarning("Project create", action.indexWarning);
+                    LogProjectManagerIndexWarning("Project create", action.indexWarning);
                     result->selectedProject = std::move(action.project);
                     engine.applicationControl->RequestQuit();
                 } else {
@@ -877,7 +877,7 @@ struct ProjectLauncherRenderPath::Impl {
                     controller.ImportProjectPath(std::filesystem::path{importProjectPathText});
                 if (imported.IsOk()) {
                     auto action = std::move(imported).Unwrap();
-                    LogProjectLauncherIndexWarning("Project import", action.indexWarning);
+                    LogProjectManagerIndexWarning("Project import", action.indexWarning);
                     actionMessage = "Project imported: " + action.project.name;
                     if (!action.indexWarning.empty()) {
                         actionMessage += ". ";
@@ -965,7 +965,7 @@ struct ProjectLauncherRenderPath::Impl {
                     controller.OpenProjectPath(std::filesystem::path{openProjectPathText});
                 if (opened.IsOk()) {
                     auto action = std::move(opened).Unwrap();
-                    LogProjectLauncherIndexWarning("Project path open", action.indexWarning);
+                    LogProjectManagerIndexWarning("Project path open", action.indexWarning);
                     result->selectedProject = std::move(action.project);
                     engine.applicationControl->RequestQuit();
                 } else {
@@ -982,10 +982,10 @@ struct ProjectLauncherRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto DrawLauncher(app::EngineContext& engine) -> Result<void> {
+    [[nodiscard]] auto DrawManager(app::EngineContext& engine) -> Result<void> {
         if (engine.applicationControl == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectLauncher frame requires application control");
+                                     "ProjectManager frame requires application control");
         }
         auto advancedDialog = AdvancePendingDialog();
         if (advancedDialog.IsErr()) {
@@ -1005,7 +1005,7 @@ struct ProjectLauncherRenderPath::Impl {
         ImGui::SetNextWindowPos(ImVec2{viewport->WorkPos.x, viewport->WorkPos.y + chromeInset});
         ImGui::SetNextWindowSize(
             ImVec2{viewport->WorkSize.x, std::max(0.0F, viewport->WorkSize.y - chromeInset)});
-        ImGui::Begin("Duct Project Launcher", nullptr,
+        ImGui::Begin("Duct Project Manager", nullptr,
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
                          ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
@@ -1013,7 +1013,7 @@ struct ProjectLauncherRenderPath::Impl {
         const float contentWidth = ImGui::GetContentRegionAvail().x;
         const auto header = editor_widgets::DuctPanelHeader(
             ui.Unwrap(), editor_widgets::DuctPanelHeaderDesc{
-                             .title = "Project Launcher",
+                             .title = "Project Manager",
                              .subtitle = "Open a recent project or enter a project path.",
                              .hasLeadingIcon = true,
                              .leadingIconRole = imgui_theme::EditorIconRole::DuctLogo,
@@ -1089,7 +1089,7 @@ struct ProjectLauncherRenderPath::Impl {
         const float bodyHeight = ImGui::GetContentRegionAvail().y;
         Result<void> listResult = Result<void>::Ok();
         if (ImGui::BeginChild(
-                "launcher_project_list",
+                "manager_project_list",
                 ImVec2{std::max(0.0F, contentWidth - kActionColumnWidth - 8.0F), bodyHeight},
                 ImGuiChildFlags_Borders)) {
             listResult = DrawProjectList(engine, ui.Unwrap(), searchNeedle);
@@ -1103,7 +1103,7 @@ struct ProjectLauncherRenderPath::Impl {
         ImGui::SameLine();
 
         Result<void> columnResult = Result<void>::Ok();
-        if (ImGui::BeginChild("launcher_action_column", ImVec2{kActionColumnWidth, bodyHeight})) {
+        if (ImGui::BeginChild("manager_action_column", ImVec2{kActionColumnWidth, bodyHeight})) {
             columnResult = DrawActionColumn(engine, ui.Unwrap());
         }
         ImGui::EndChild();
@@ -1123,66 +1123,66 @@ struct ProjectLauncherRenderPath::Impl {
     }
 };
 
-ProjectLauncherRenderPath::ProjectLauncherRenderPath() noexcept = default;
-ProjectLauncherRenderPath::~ProjectLauncherRenderPath() = default;
+ProjectManagerRenderPath::ProjectManagerRenderPath() noexcept = default;
+ProjectManagerRenderPath::~ProjectManagerRenderPath() = default;
 
-auto ProjectLauncherRenderPath::Create(app::EngineContext& context, const std::string& shaderDir,
-                                       ProjectLauncherRenderPathDesc desc)
-    -> Result<std::unique_ptr<ProjectLauncherRenderPath>> {
-    auto validate = ValidateLauncherContext(context);
+auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::string& shaderDir,
+                                       ProjectManagerRenderPathDesc desc)
+    -> Result<std::unique_ptr<ProjectManagerRenderPath>> {
+    auto validate = ValidateManagerContext(context);
     if (validate.IsErr()) {
-        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             validate.GetError(), std::string(validate.GetMessage()));
     }
     if (desc.result == nullptr) {
-        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
-            ErrorCode::InvalidData, "ProjectLauncher result sink is null");
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            ErrorCode::InvalidData, "ProjectManager result sink is null");
     }
-    auto setupDescResult = BuildProjectLauncherSetupDesc(context);
+    auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
-        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             setupDescResult.GetError(),
-            "ProjectLauncher RenderSetup: " + std::string(setupDescResult.GetMessage()));
+            "ProjectManager RenderSetup: " + std::string(setupDescResult.GetMessage()));
     }
     auto setupDesc = std::move(setupDescResult).Unwrap();
     auto setupValidation =
-        render::ValidateRenderSetupDesc(setupDesc, ProjectLauncherCapabilities());
+        render::ValidateRenderSetupDesc(setupDesc, ProjectManagerCapabilities());
     if (setupValidation.IsErr()) {
-        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             setupValidation.GetError(),
-            "ProjectLauncher RenderSetup validation: " + std::string(setupValidation.GetMessage()));
+            "ProjectManager RenderSetup validation: " + std::string(setupValidation.GetMessage()));
     }
-    auto path = std::make_unique<ProjectLauncherRenderPath>();
+    auto path = std::make_unique<ProjectManagerRenderPath>();
     path->impl_ = std::make_unique<Impl>();
 
     auto chromeTokens = path->impl_->chromeController.LayoutTokens();
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
     if (chromeTokensResult.IsErr()) {
-        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             chromeTokensResult.GetError(),
-            "ProjectLauncher chrome layout: " + std::string(chromeTokensResult.GetMessage()));
+            "ProjectManager chrome layout: " + std::string(chromeTokensResult.GetMessage()));
     }
 
     editor_framework::EditorWindowSettings windowSettings;
-    windowSettings.chromeMode = DefaultLauncherChromeMode();
+    windowSettings.chromeMode = DefaultManagerChromeMode();
     auto chrome = path->impl_->chromeController.Initialize(*context.window, windowSettings);
     if (chrome.IsErr()) {
-        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
-            chrome.GetError(), "ProjectLauncher chrome: " + std::string(chrome.GetMessage()));
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            chrome.GetError(), "ProjectManager chrome: " + std::string(chrome.GetMessage()));
     }
 
     auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
         .framesInFlight = setupDesc.framesInFlight,
         .backPressurePolicy = setupDesc.backPressurePolicy,
         .ownerThreadPolicy = setupDesc.ownerThreadPolicy,
-        .ownerToken = kProjectLauncherRenderOwner,
+        .ownerToken = kProjectManagerRenderOwner,
         .retirementWaiter = &path->impl_->retirementWaiter,
     });
     if (lifecycleResult.IsErr()) {
-        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             lifecycleResult.GetError(),
-            "ProjectLauncher lifecycle: " + std::string(lifecycleResult.GetMessage()));
+            "ProjectManager lifecycle: " + std::string(lifecycleResult.GetMessage()));
     }
 
     path->impl_->shaderDir = shaderDir;
@@ -1190,21 +1190,21 @@ auto ProjectLauncherRenderPath::Create(app::EngineContext& context, const std::s
     path->impl_->result = desc.result;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
-    auto init = path->impl_->controller.Initialize(std::move(desc.launcher));
+    auto init = path->impl_->controller.Initialize(std::move(desc.manager));
     if (init.IsErr()) {
-        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             init.GetError(), std::string(init.GetMessage()));
     }
 
-    DUCT_LOG_INFO(kLogCategory, "Project Launcher render path created");
-    return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Ok(std::move(path));
+    DUCT_LOG_INFO(kLogCategory, "Project Manager render path created");
+    return Result<std::unique_ptr<ProjectManagerRenderPath>>::Ok(std::move(path));
 }
 
-auto ProjectLauncherRenderPath::Name() const noexcept -> std::string_view {
-    return "project_launcher";
+auto ProjectManagerRenderPath::Name() const noexcept -> std::string_view {
+    return "project_manager";
 }
 
-auto ProjectLauncherRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
+auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto init = impl_->EnsureImGuiInitialized(engine);
     if (init.IsErr()) {
         return init;
@@ -1226,20 +1226,20 @@ auto ProjectLauncherRenderPath::Tick(app::EngineContext& engine) -> Result<void>
         return begin;
     }
     EditorImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window, kLogCategory,
-                                     "ProjectLauncher"};
+                                     "ProjectManager"};
 
     auto dpiScale = engine.window->GetDisplayScale();
     if (dpiScale.IsErr()) {
-        return Result<void>::Err(dpiScale.GetError(), "ProjectLauncher dpi scale: " +
+        return Result<void>::Err(dpiScale.GetError(), "ProjectManager dpi scale: " +
                                                           std::string(dpiScale.GetMessage()));
     }
     if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ProjectLauncher dpi scale changed after ImGui font atlas initialization");
+            "ProjectManager dpi scale changed after ImGui font atlas initialization");
     }
 
-    auto draw = impl_->DrawLauncher(engine);
+    auto draw = impl_->DrawManager(engine);
     if (draw.IsErr()) {
         return draw;
     }
@@ -1247,18 +1247,18 @@ auto ProjectLauncherRenderPath::Tick(app::EngineContext& engine) -> Result<void>
     return imguiFrame.End();
 }
 
-auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
+auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
     -> Result<void> {
     if (!impl_->imguiInitialized || !impl_->imgui) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectLauncher frame graph requested before ImGui init");
+                                 "ProjectManager frame graph requested before ImGui init");
     }
 
     auto& builder = context.frameGraph.GetBuilder();
     if (!context.renderFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ProjectLauncher: requires frame resource context for UI descriptors");
+            "ProjectManager: requires frame resource context for UI descriptors");
     }
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
     const auto backbuffer = builder.ImportBackbuffer(
@@ -1267,7 +1267,7 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
                          .height = impl_->setupDesc.outputSet.outputs[0].extent.height,
                          .format = impl_->setupDesc.outputSet.outputs[0].format,
                          .initialState = rhi::ResourceState::Present,
-                         .debugName = "project_launcher.swapchain",
+                         .debugName = "project_manager.swapchain",
                          .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
                          .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
                          .outputKind = frame_graph::FrameOutputKind::Swapchain,
@@ -1277,12 +1277,12 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
                      });
 
     auto pass = builder.BeginPass(
-        "project_launcher_swapchain", frame_graph::PassType::Graphics,
+        "project_manager_swapchain", frame_graph::PassType::Graphics,
         [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
                 return Result<void>::Err(swapchainResult.GetError(),
-                                         "ProjectLauncher swapchain pass: " +
+                                         "ProjectManager swapchain pass: " +
                                              std::string(swapchainResult.GetMessage()));
             }
             const auto& swapchain = swapchainResult.Unwrap().get();
@@ -1316,11 +1316,11 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
     return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
-void ProjectLauncherRenderPath::OnFramebufferResized(app::EngineContext& /*engine*/,
+void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& /*engine*/,
                                                      std::uint32_t /*width*/,
                                                      std::uint32_t /*height*/) {}
 
-void ProjectLauncherRenderPath::Shutdown(app::EngineContext& /*engine*/) {
+void ProjectManagerRenderPath::Shutdown(app::EngineContext& /*engine*/) {
     if (impl_->imgui && impl_->imguiInitialized) {
         impl_->imgui->Shutdown();
     }
@@ -1331,32 +1331,32 @@ void ProjectLauncherRenderPath::Shutdown(app::EngineContext& /*engine*/) {
     impl_->ResetUiRuntimeState();
 }
 
-auto ProjectLauncherRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
+auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
     if (!impl_->lifecycle.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectLauncher lifecycle is not initialized");
+                                 "ProjectManager lifecycle is not initialized");
     }
     if (impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectLauncher already has an active lifecycle frame");
+                                 "ProjectManager already has an active lifecycle frame");
     }
     impl_->retirementWaiter.SetDevice(engine.rhiDevice);
     impl_->activeFrameResource.reset();
-    auto outputSet = BuildProjectLauncherOutputSet(engine);
+    auto outputSet = BuildProjectManagerOutputSet(engine);
     if (outputSet.IsErr()) {
         return Result<void>::Err(outputSet.GetError(), std::string(outputSet.GetMessage()));
     }
     impl_->setupDesc.outputSet = std::move(outputSet).Unwrap();
     auto validation =
-        render::ValidateRenderSetupDesc(impl_->setupDesc, ProjectLauncherCapabilities());
+        render::ValidateRenderSetupDesc(impl_->setupDesc, ProjectManagerCapabilities());
     if (validation.IsErr()) {
         return Result<void>::Err(validation.GetError(),
-                                 "ProjectLauncher per-frame RenderSetup validation: " +
+                                 "ProjectManager per-frame RenderSetup validation: " +
                                      std::string(validation.GetMessage()));
     }
     auto token = impl_->lifecycle->BeginFrame(render::RenderFrameBeginDesc{
         .kind = render::RenderFrameKind::UiOnly,
-        .ownerToken = kProjectLauncherRenderOwner,
+        .ownerToken = kProjectManagerRenderOwner,
         .outputSet = impl_->setupDesc.outputSet,
     });
     if (token.IsErr()) {
@@ -1371,11 +1371,11 @@ auto ProjectLauncherRenderPath::BeginRenderFrame(app::EngineContext& engine) -> 
     return Result<void>::Ok();
 }
 
-auto ProjectLauncherRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
+auto ProjectManagerRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
     -> Result<void> {
     const auto validation =
         app::ValidateRenderFrameResourceBinding(app::RenderFrameResourceBindingDesc{
-            .ownerName = "ProjectLauncher",
+            .ownerName = "ProjectManager",
             .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
             .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
             .context = context,
@@ -1387,23 +1387,23 @@ auto ProjectLauncherRenderPath::BindFrameResourceContext(app::RenderFrameResourc
     return Result<void>::Ok();
 }
 
-auto ProjectLauncherRenderPath::AcquireFrameOutputs(app::EngineContext&) -> Result<void> {
+auto ProjectManagerRenderPath::AcquireFrameOutputs(app::EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectLauncher AcquireOutputs without active frame");
+                                 "ProjectManager AcquireOutputs without active frame");
     }
     return impl_->lifecycle->AcquireOutputs(*impl_->activeToken);
 }
 
-auto ProjectLauncherRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void> {
+auto ProjectManagerRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectLauncher BeginGraphBuild without active frame");
+                                 "ProjectManager BeginGraphBuild without active frame");
     }
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
 
-auto ProjectLauncherRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason)
+auto ProjectManagerRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason)
     -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -1426,7 +1426,7 @@ auto ProjectLauncherRenderPath::AbortRenderFrame(render::RenderFrameAbortReason 
     return fence;
 }
 
-auto ProjectLauncherRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
+auto ProjectManagerRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
     render::RenderFrameAbortReason reason) -> Result<void> {
     (void)reason;
     if (!impl_->activeToken.has_value()) {
@@ -1441,7 +1441,7 @@ auto ProjectLauncherRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
     return impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
 }
 
-auto ProjectLauncherRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+auto ProjectManagerRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
     -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -1452,23 +1452,23 @@ auto ProjectLauncherRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string
     return notify;
 }
 
-auto ProjectLauncherRenderPath::SubmitRenderFrame() -> Result<void> {
+auto ProjectManagerRenderPath::SubmitRenderFrame() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectLauncher Submit without active frame");
+                                 "ProjectManager Submit without active frame");
     }
     return impl_->lifecycle->Submit(*impl_->activeToken);
 }
 
-auto ProjectLauncherRenderPath::PresentRenderFrame() -> Result<void> {
+auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
     return impl_->lifecycle->Present();
 }
 
-auto ProjectLauncherRenderPath::RetireRenderFrame() -> Result<void> {
+auto ProjectManagerRenderPath::RetireRenderFrame() -> Result<void> {
     if (!impl_->activeFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ProjectLauncher RetireRenderFrame requires a bound RHI frame resource context");
+            "ProjectManager RetireRenderFrame requires a bound RHI frame resource context");
     }
     const auto frameResource = *impl_->activeFrameResource;
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
@@ -1481,20 +1481,20 @@ auto ProjectLauncherRenderPath::RetireRenderFrame() -> Result<void> {
     return track;
 }
 
-auto ProjectLauncherRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
+auto ProjectManagerRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
     if (!impl_->activeToken.has_value()) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                          "ProjectLauncher frame slot without active frame");
+                                          "ProjectManager frame slot without active frame");
     }
     if (!impl_->activeFrameResource.has_value()) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData,
-            "ProjectLauncher frame slot requested before RHI frame resource binding");
+            "ProjectManager frame slot requested before RHI frame resource binding");
     }
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }
 
-auto ProjectLauncherRenderPath::HandleEvent(app::EngineContext& /*engine*/,
+auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
                                             const platform::Event& event)
     -> Result<app::EventRouteResult> {
     using ET = platform::EventType;

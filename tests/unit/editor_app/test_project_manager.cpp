@@ -1,4 +1,4 @@
-#include "editor-app/app/launcher/project_launcher.h"
+#include "editor-app/app/manager/project_manager_controller.h"
 
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_sinks.h"
@@ -64,41 +64,41 @@ auto ReadText(const std::filesystem::path& path) -> std::string {
 
 } // namespace
 
-TEST(ProjectLauncherController, MissingIndexLoadsReadyEmpty) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_missing_index").Unwrap();
-    duct::editor::ProjectLauncherController controller;
+TEST(ProjectManagerController, MissingIndexLoadsReadyEmpty) {
+    auto temp = duct::tests::TempDir::Create("project_manager_missing_index").Unwrap();
+    duct::editor::ProjectManagerController controller;
 
-    auto init = controller.Initialize(duct::editor::ProjectLauncherDesc{
+    auto init = controller.Initialize(duct::editor::ProjectManagerDesc{
         .indexPath = temp.Path() / "recent_projects.toml",
     });
 
     ASSERT_TRUE(init.IsOk()) << init.GetMessage();
-    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectLauncherIndexState::ReadyEmpty);
+    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::ReadyEmpty);
     EXPECT_TRUE(controller.Index().entries.empty());
 }
 
-TEST(ProjectLauncherController, CorruptIndexIsVisibleState) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_corrupt_index").Unwrap();
+TEST(ProjectManagerController, CorruptIndexIsVisibleState) {
+    auto temp = duct::tests::TempDir::Create("project_manager_corrupt_index").Unwrap();
     const auto indexPath = temp.Path() / "recent_projects.toml";
     std::ofstream out(indexPath);
     out << "not a project index";
     out.close();
 
-    duct::editor::ProjectLauncherController controller;
-    auto init = controller.Initialize(duct::editor::ProjectLauncherDesc{.indexPath = indexPath});
+    duct::editor::ProjectManagerController controller;
+    auto init = controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath});
 
     ASSERT_TRUE(init.IsOk()) << init.GetMessage();
-    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectLauncherIndexState::IndexError);
+    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
     EXPECT_NE(controller.LastError().find("Recent projects index failed"), std::string::npos);
 }
 
-TEST(ProjectLauncherController, OpenProjectUpdatesIndexByStableProjectId) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_open_updates_index").Unwrap();
+TEST(ProjectManagerController, OpenProjectUpdatesIndexByStableProjectId) {
+    auto temp = duct::tests::TempDir::Create("project_manager_open_updates_index").Unwrap();
     const auto project = CreateProject(temp, "OpenMe");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
@@ -114,13 +114,13 @@ TEST(ProjectLauncherController, OpenProjectUpdatesIndexByStableProjectId) {
               std::filesystem::weakly_canonical(project.projectPath));
 }
 
-TEST(ProjectLauncherController, ImportProjectUpdatesIndexWithoutLaunchingPolicy) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_import_updates_index").Unwrap();
+TEST(ProjectManagerController, ImportProjectUpdatesIndexWithoutLaunchingPolicy) {
+    auto temp = duct::tests::TempDir::Create("project_manager_import_updates_index").Unwrap();
     const auto project = CreateProject(temp, "ImportMe");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
@@ -135,11 +135,11 @@ TEST(ProjectLauncherController, ImportProjectUpdatesIndexWithoutLaunchingPolicy)
               duct::editor_project::EditorProjectIndexEntryState::Valid);
 }
 
-TEST(ProjectLauncherController, CreateProjectUpdatesIndexAndReturnsValidatedProject) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_create_updates_index").Unwrap();
-    duct::editor::ProjectLauncherController controller;
+TEST(ProjectManagerController, CreateProjectUpdatesIndexAndReturnsValidatedProject) {
+    auto temp = duct::tests::TempDir::Create("project_manager_create_updates_index").Unwrap();
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
@@ -152,9 +152,9 @@ TEST(ProjectLauncherController, CreateProjectUpdatesIndexAndReturnsValidatedProj
     ASSERT_EQ(controller.Index().entries.size(), 1U);
     EXPECT_EQ(controller.Index().entries[0].projectId, project.id);
 
-    duct::editor::ProjectLauncherController reloaded;
+    duct::editor::ProjectManagerController reloaded;
     ASSERT_TRUE(reloaded
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
@@ -162,16 +162,16 @@ TEST(ProjectLauncherController, CreateProjectUpdatesIndexAndReturnsValidatedProj
     EXPECT_EQ(reloaded.Index().entries[0].projectId, project.id);
 }
 
-TEST(ProjectLauncherController, ScanFolderImportsValidProjectsAndReportsCorruptFiles) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_scan_folder").Unwrap();
+TEST(ProjectManagerController, ScanFolderImportsValidProjectsAndReportsCorruptFiles) {
+    auto temp = duct::tests::TempDir::Create("project_manager_scan_folder").Unwrap();
     const auto first = CreateProject(temp, "ScanFirst");
     const auto second = CreateProject(temp, "ScanSecond");
     const auto corruptPath = temp.Path() / "Broken.ductproj";
     WriteText(corruptPath, "[project]\nversion = 1\n");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
@@ -195,16 +195,16 @@ TEST(ProjectLauncherController, ScanFolderImportsValidProjectsAndReportsCorruptF
     EXPECT_NE(std::find(ids.begin(), ids.end(), second.id), ids.end());
 }
 
-TEST(ProjectLauncherController, ScanFolderRequiresRepairBeforeWritingCorruptIndex) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_scan_corrupt_index").Unwrap();
+TEST(ProjectManagerController, ScanFolderRequiresRepairBeforeWritingCorruptIndex) {
+    auto temp = duct::tests::TempDir::Create("project_manager_scan_corrupt_index").Unwrap();
     const auto project = CreateProject(temp, "ScanBlockedByIndex");
     const auto indexPath = temp.Path() / "recent_projects.toml";
     WriteText(indexPath, "not a project index");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(
-        controller.Initialize(duct::editor::ProjectLauncherDesc{.indexPath = indexPath}).IsOk());
-    ASSERT_EQ(controller.IndexState(), duct::editor::ProjectLauncherIndexState::IndexError);
+        controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath}).IsOk());
+    ASSERT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
 
     auto scanned = controller.ScanProjectFolder(project.projectRoot);
 
@@ -213,11 +213,11 @@ TEST(ProjectLauncherController, ScanFolderRequiresRepairBeforeWritingCorruptInde
     EXPECT_EQ(ReadText(indexPath), "not a project index");
 }
 
-TEST(ProjectLauncherController, InvalidOpenDoesNotLaunchOrMutateIndex) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_invalid_open").Unwrap();
-    duct::editor::ProjectLauncherController controller;
+TEST(ProjectManagerController, InvalidOpenDoesNotLaunchOrMutateIndex) {
+    auto temp = duct::tests::TempDir::Create("project_manager_invalid_open").Unwrap();
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
@@ -229,78 +229,78 @@ TEST(ProjectLauncherController, InvalidOpenDoesNotLaunchOrMutateIndex) {
     EXPECT_NE(controller.LastError().find("Open project failed"), std::string::npos);
 }
 
-TEST(ProjectLauncherController, CorruptIndexOpenDoesNotOverwriteRecoverableFile) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_corrupt_index_open_guard").Unwrap();
+TEST(ProjectManagerController, CorruptIndexOpenDoesNotOverwriteRecoverableFile) {
+    auto temp = duct::tests::TempDir::Create("project_manager_corrupt_index_open_guard").Unwrap();
     const auto project = CreateProject(temp, "OpenWithCorruptIndex");
     const auto indexPath = temp.Path() / "recent_projects.toml";
     constexpr std::string_view kCorruptText = "not a project index\n";
     WriteText(indexPath, kCorruptText);
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(
-        controller.Initialize(duct::editor::ProjectLauncherDesc{.indexPath = indexPath}).IsOk());
+        controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath}).IsOk());
 
     auto opened = controller.OpenProjectPath(project.projectPath);
 
     ASSERT_TRUE(opened.IsOk()) << opened.GetMessage();
     EXPECT_EQ(opened.Unwrap().project.id, project.id);
     EXPECT_NE(opened.Unwrap().indexWarning.find("repair"), std::string::npos);
-    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectLauncherIndexState::IndexError);
+    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
     EXPECT_EQ(ReadText(indexPath), kCorruptText);
 }
 
-TEST(ProjectLauncherController, CorruptIndexCreateDoesNotOverwriteRecoverableFile) {
+TEST(ProjectManagerController, CorruptIndexCreateDoesNotOverwriteRecoverableFile) {
     auto temp =
-        duct::tests::TempDir::Create("project_launcher_corrupt_index_create_guard").Unwrap();
+        duct::tests::TempDir::Create("project_manager_corrupt_index_create_guard").Unwrap();
     const auto indexPath = temp.Path() / "recent_projects.toml";
     constexpr std::string_view kCorruptText = "still not a project index\n";
     WriteText(indexPath, kCorruptText);
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(
-        controller.Initialize(duct::editor::ProjectLauncherDesc{.indexPath = indexPath}).IsOk());
+        controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath}).IsOk());
 
     auto created = controller.CreateProject("CreatedWithCorruptIndex", temp.Path());
 
     ASSERT_TRUE(created.IsOk()) << created.GetMessage();
     EXPECT_FALSE(created.Unwrap().project.id.IsNull());
     EXPECT_NE(created.Unwrap().indexWarning.find("repair"), std::string::npos);
-    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectLauncherIndexState::IndexError);
+    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
     EXPECT_EQ(ReadText(indexPath), kCorruptText);
 }
 
-TEST(ProjectLauncherController, ResetRecentIndexExplicitlyReplacesCorruptIndex) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_corrupt_index_reset").Unwrap();
+TEST(ProjectManagerController, ResetRecentIndexExplicitlyReplacesCorruptIndex) {
+    auto temp = duct::tests::TempDir::Create("project_manager_corrupt_index_reset").Unwrap();
     const auto indexPath = temp.Path() / "recent_projects.toml";
     WriteText(indexPath, "not a project index");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(
-        controller.Initialize(duct::editor::ProjectLauncherDesc{.indexPath = indexPath}).IsOk());
-    ASSERT_EQ(controller.IndexState(), duct::editor::ProjectLauncherIndexState::IndexError);
+        controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath}).IsOk());
+    ASSERT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
 
     auto reset = controller.ResetRecentIndex();
 
     ASSERT_TRUE(reset.IsOk()) << reset.GetMessage();
-    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectLauncherIndexState::ReadyEmpty);
+    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::ReadyEmpty);
     EXPECT_TRUE(controller.Index().entries.empty());
     EXPECT_TRUE(controller.LastError().empty());
 
-    duct::editor::ProjectLauncherController reloaded;
+    duct::editor::ProjectManagerController reloaded;
     ASSERT_TRUE(
-        reloaded.Initialize(duct::editor::ProjectLauncherDesc{.indexPath = indexPath}).IsOk());
-    EXPECT_EQ(reloaded.IndexState(), duct::editor::ProjectLauncherIndexState::ReadyEmpty);
+        reloaded.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath}).IsOk());
+    EXPECT_EQ(reloaded.IndexState(), duct::editor::ProjectManagerIndexState::ReadyEmpty);
     EXPECT_TRUE(reloaded.Index().entries.empty());
 }
 
-TEST(ProjectLauncherController, CreatedProjectCanLaunchWhenIndexSaveFails) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_create_index_save_failure").Unwrap();
+TEST(ProjectManagerController, CreatedProjectCanLaunchWhenIndexSaveFails) {
+    auto temp = duct::tests::TempDir::Create("project_manager_create_index_save_failure").Unwrap();
     const auto parentFile = temp.Path() / "index_parent_is_file";
     WriteText(parentFile, "not a directory");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = parentFile / "recent_projects.toml",
                     })
                     .IsOk());
@@ -314,15 +314,15 @@ TEST(ProjectLauncherController, CreatedProjectCanLaunchWhenIndexSaveFails) {
     EXPECT_TRUE(controller.Index().entries.empty());
 }
 
-TEST(ProjectLauncherController, LoadedProjectCanLaunchWhenIndexSaveFails) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_open_index_save_failure").Unwrap();
+TEST(ProjectManagerController, LoadedProjectCanLaunchWhenIndexSaveFails) {
+    auto temp = duct::tests::TempDir::Create("project_manager_open_index_save_failure").Unwrap();
     const auto project = CreateProject(temp, "OpenDespiteIndexFailure");
     const auto parentFile = temp.Path() / "index_parent_is_file";
     WriteText(parentFile, "not a directory");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = parentFile / "recent_projects.toml",
                     })
                     .IsOk());
@@ -335,7 +335,7 @@ TEST(ProjectLauncherController, LoadedProjectCanLaunchWhenIndexSaveFails) {
     EXPECT_TRUE(controller.Index().entries.empty());
 }
 
-TEST(ProjectLauncherController, IndexWarningLoggerEmitsWarnForProductRenderPath) {
+TEST(ProjectManagerController, IndexWarningLoggerEmitsWarnForProductRenderPath) {
     const LogSessionGuard logSession;
     ASSERT_TRUE(duct::log::Init({.enableConsoleSink = false,
                                  .enableFileSink = false,
@@ -348,30 +348,30 @@ TEST(ProjectLauncherController, IndexWarningLoggerEmitsWarnForProductRenderPath)
     const auto* capture = sink.get();
     ASSERT_TRUE(duct::log::AddSink(std::move(sink)).IsOk());
 
-    duct::editor::LogProjectLauncherIndexWarning("Project path open", "");
+    duct::editor::LogProjectManagerIndexWarning("Project path open", "");
     ASSERT_TRUE(duct::log::Flush().IsOk());
     EXPECT_TRUE(capture->entries.empty());
 
-    duct::editor::LogProjectLauncherIndexWarning(
+    duct::editor::LogProjectManagerIndexWarning(
         "Project path open", "Project loaded, but recent projects index was not updated");
     ASSERT_TRUE(duct::log::Flush().IsOk());
 
     ASSERT_EQ(capture->entries.size(), 1U);
     EXPECT_EQ(capture->entries.front().level, duct::log::Level::Warn);
-    EXPECT_EQ(capture->entries.front().category, "ProjectLauncher");
+    EXPECT_EQ(capture->entries.front().category, "ProjectManager");
     EXPECT_NE(capture->entries.front().message.find("Project path open"), std::string::npos);
     EXPECT_NE(capture->entries.front().message.find("recent projects index"), std::string::npos);
 }
 
-TEST(ProjectLauncherController, RecentOpenFailureClassifiesMissingAndCorruptProjects) {
+TEST(ProjectManagerController, RecentOpenFailureClassifiesMissingAndCorruptProjects) {
     auto temp =
-        duct::tests::TempDir::Create("project_launcher_recent_failure_classification").Unwrap();
+        duct::tests::TempDir::Create("project_manager_recent_failure_classification").Unwrap();
     const auto missingProject = CreateProject(temp, "MissingRecentProject");
     const auto corruptProject = CreateProject(temp, "CorruptRecentProject");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
@@ -410,14 +410,14 @@ TEST(ProjectLauncherController, RecentOpenFailureClassifiesMissingAndCorruptProj
     EXPECT_EQ(corruptIt->state, duct::editor_project::EditorProjectIndexEntryState::Corrupt);
 }
 
-TEST(ProjectLauncherController, RefreshProjectStatusUpdatesRecentRowState) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_refresh_status").Unwrap();
+TEST(ProjectManagerController, RefreshProjectStatusUpdatesRecentRowState) {
+    auto temp = duct::tests::TempDir::Create("project_manager_refresh_status").Unwrap();
     const auto project = CreateProject(temp, "RefreshMe");
     const auto originalManifest = ReadText(project.projectPath);
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
@@ -437,13 +437,13 @@ TEST(ProjectLauncherController, RefreshProjectStatusUpdatesRecentRowState) {
               duct::editor_project::EditorProjectIndexEntryState::Valid);
 }
 
-TEST(ProjectLauncherController, ProjectRootForRevealUsesStableProjectId) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_reveal_root").Unwrap();
+TEST(ProjectManagerController, ProjectRootForRevealUsesStableProjectId) {
+    auto temp = duct::tests::TempDir::Create("project_manager_reveal_root").Unwrap();
     const auto project = CreateProject(temp, "RevealMe");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
@@ -455,14 +455,14 @@ TEST(ProjectLauncherController, ProjectRootForRevealUsesStableProjectId) {
     EXPECT_EQ(root.Unwrap(), std::filesystem::weakly_canonical(project.projectRoot));
 }
 
-TEST(ProjectLauncherController, FavoriteRemoveAndMissingUseStableProjectId) {
-    auto temp = duct::tests::TempDir::Create("project_launcher_project_id_actions").Unwrap();
+TEST(ProjectManagerController, FavoriteRemoveAndMissingUseStableProjectId) {
+    auto temp = duct::tests::TempDir::Create("project_manager_project_id_actions").Unwrap();
     const auto first = CreateProject(temp, "FirstProject");
     const auto second = CreateProject(temp, "SecondProject");
 
-    duct::editor::ProjectLauncherController controller;
+    duct::editor::ProjectManagerController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::ProjectLauncherDesc{
+                    .Initialize(duct::editor::ProjectManagerDesc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());

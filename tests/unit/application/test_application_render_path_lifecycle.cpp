@@ -513,7 +513,7 @@ TEST(ApplicationRenderPathLifecycle,
 }
 
 TEST(ApplicationRenderPathLifecycle,
-     ProjectLauncherUiOnlyBackpressureWaitsForRhiFrameCompletionBeforeSlotRelease) {
+     ProjectManagerUiOnlyBackpressureWaitsForRhiFrameCompletionBeforeSlotRelease) {
     MockDevice device;
     duct::app::RhiFrameRetirementWaiter retirementWaiter;
     retirementWaiter.SetDevice(&device);
@@ -558,7 +558,7 @@ TEST(ApplicationRenderPathLifecycle,
                         .outputSet = MakeOutputSet(),
                     })
                     .IsErr())
-        << "launcher UI-only frames must not release lifecycle backpressure before the "
+        << "manager UI-only frames must not release lifecycle backpressure before the "
            "RHI completion boundary";
     EXPECT_EQ(device.GetWaitForFrameCompletionCount(), 1U);
 

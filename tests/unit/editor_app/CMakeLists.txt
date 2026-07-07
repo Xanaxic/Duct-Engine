@@ -17,8 +17,8 @@ duct_add_gtest(duct_test_editor_bootstrap
     LABELS "unit;editor_app"
 )
 
-duct_add_gtest(duct_test_project_launcher
-    SOURCES test_project_launcher.cpp
+duct_add_gtest(duct_test_project_manager
+    SOURCES test_project_manager.cpp
     LIBS
         duct_editor_app
         duct_editor_project
@@ -26,8 +26,8 @@ duct_add_gtest(duct_test_project_launcher
     LABELS "unit;editor_app"
 )
 
-duct_add_gtest(duct_test_project_launcher_dialogs
-    SOURCES test_project_launcher_dialogs.cpp
+duct_add_gtest(duct_test_project_manager_dialogs
+    SOURCES test_project_manager_dialogs.cpp
     LIBS
         duct_editor_app
         duct_platform

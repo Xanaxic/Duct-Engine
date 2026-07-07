@@ -13,60 +13,60 @@
 
 namespace duct::editor {
 
-enum class ProjectLauncherIndexState {
+enum class ProjectManagerIndexState {
     ReadyEmpty,
     ReadyList,
     IndexError,
 };
 
-struct ProjectLauncherDesc {
+struct ProjectManagerDesc {
     std::filesystem::path indexPath;
     std::string initialError;
 };
 
-struct ProjectLauncherResult {
+struct ProjectManagerResult {
     std::optional<config::Project> selectedProject;
 };
 
-struct ProjectLauncherActionResult {
+struct ProjectManagerActionResult {
     config::Project project;
     std::string indexWarning;
 };
 
-struct ProjectLauncherScanDiagnostic {
+struct ProjectManagerScanDiagnostic {
     std::filesystem::path projectPath;
     ErrorCode error = ErrorCode::Unknown;
     std::string message;
 };
 
-struct ProjectLauncherScanResult {
+struct ProjectManagerScanResult {
     std::uint32_t scannedProjectFiles = 0;
     std::uint32_t importedProjects = 0;
     std::uint32_t failedProjects = 0;
     std::string indexWarning;
-    std::vector<ProjectLauncherScanDiagnostic> diagnostics;
+    std::vector<ProjectManagerScanDiagnostic> diagnostics;
 };
 
-void LogProjectLauncherIndexWarning(std::string_view operation, std::string_view indexWarning);
+void LogProjectManagerIndexWarning(std::string_view operation, std::string_view indexWarning);
 
-class ProjectLauncherController {
+class ProjectManagerController {
   public:
-    [[nodiscard]] auto Initialize(ProjectLauncherDesc desc) -> Result<void>;
+    [[nodiscard]] auto Initialize(ProjectManagerDesc desc) -> Result<void>;
 
-    [[nodiscard]] auto IndexState() const noexcept -> ProjectLauncherIndexState;
+    [[nodiscard]] auto IndexState() const noexcept -> ProjectManagerIndexState;
     [[nodiscard]] auto Index() const noexcept -> const editor_project::EditorProjectIndex&;
     [[nodiscard]] auto LastError() const noexcept -> const std::string&;
     [[nodiscard]] auto IndexPath() const noexcept -> const std::filesystem::path&;
 
     [[nodiscard]] auto OpenProjectPath(const std::filesystem::path& projectPath)
-        -> Result<ProjectLauncherActionResult>;
+        -> Result<ProjectManagerActionResult>;
     [[nodiscard]] auto ImportProjectPath(const std::filesystem::path& projectPath)
-        -> Result<ProjectLauncherActionResult>;
+        -> Result<ProjectManagerActionResult>;
     [[nodiscard]] auto ScanProjectFolder(const std::filesystem::path& rootFolder)
-        -> Result<ProjectLauncherScanResult>;
+        -> Result<ProjectManagerScanResult>;
     [[nodiscard]] auto CreateProject(std::string projectName,
                                      const std::filesystem::path& targetParentDir)
-        -> Result<ProjectLauncherActionResult>;
+        -> Result<ProjectManagerActionResult>;
     [[nodiscard]] auto RecordRecentOpenFailure(core::ProjectId projectId, ErrorCode error,
                                                std::string diagnostic) -> Result<void>;
     [[nodiscard]] auto RefreshProjectStatus(core::ProjectId projectId) -> Result<void>;
@@ -81,7 +81,7 @@ class ProjectLauncherController {
   private:
     [[nodiscard]] auto LoadProjectForManager(const std::filesystem::path& projectPath,
                                              std::string_view operation)
-        -> Result<ProjectLauncherActionResult>;
+        -> Result<ProjectManagerActionResult>;
     [[nodiscard]] auto UpsertAndSave(const config::Project& project) -> Result<void>;
     [[nodiscard]] auto UpsertIntoDraft(editor_project::EditorProjectIndex& draft,
                                        const config::Project& project) const -> Result<void>;
@@ -94,7 +94,7 @@ class ProjectLauncherController {
     [[nodiscard]] auto CommitIndex(editor_project::EditorProjectIndex nextIndex) -> Result<void>;
     [[nodiscard]] auto EnsureIndexWritable() const -> Result<void>;
 
-    ProjectLauncherIndexState state_ = ProjectLauncherIndexState::ReadyEmpty;
+    ProjectManagerIndexState state_ = ProjectManagerIndexState::ReadyEmpty;
     std::filesystem::path indexPath_;
     editor_project::EditorProjectIndex index_{};
     std::string lastError_;

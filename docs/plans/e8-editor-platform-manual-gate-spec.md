@@ -76,8 +76,8 @@ binary path, commit, GPU, monitor layout and Windows version before testing:
 
 | ID | Steps | Expected result | Result | Evidence / notes |
 |---|---|---|---|---|
-| ND-01 | Start Project Launcher, click Open Project, then cancel the native file dialog. | Dialog is parented to the editor window; cancel returns to launcher with no error and no stale pending state. | Not Run |  |
-| ND-02 | Open Project dialog, Alt-Tab away and back, then select a valid `.ductproj`. | Launcher remains responsive after callback; selected project is validated through Project Launcher controller before workspace launch. | Not Run |  |
+| ND-01 | Start Project Manager, click Open Project, then cancel the native file dialog. | Dialog is parented to the editor window; cancel returns to manager with no error and no stale pending state. | Not Run |  |
+| ND-02 | Open Project dialog, Alt-Tab away and back, then select a valid `.ductproj`. | Manager remains responsive after callback; selected project is validated through Project Manager controller before workspace launch. | Not Run |  |
 | ND-03 | Open Project dialog, try to close/minimize the editor window while dialog is visible. | OS modal behavior is consistent: no hidden orphan dialog, no crash, and close either waits for the dialog callback or returns to dirty/close guard after callback. | Not Run |  |
 | ND-04 | Create Project, open folder dialog, select a long path that exceeds the visible text field width. | Business state keeps the full path; visible field may scroll/truncate visually without corrupting the path. | Not Run |  |
 | ND-05 | Trigger Save As from a dirty unsaved scene, cancel the save dialog. | Dirty state remains; pending close/open action is not incorrectly completed. | Not Run |  |
@@ -104,9 +104,9 @@ binary path, commit, GPU, monitor layout and Windows version before testing:
 | PM-02 | Import an existing `.ductproj`. | Project validates before index mutation; valid import appears in project list. | Not Run |  |
 | PM-03 | Scan a folder containing valid, missing and corrupt projects. | Valid projects are imported; missing/corrupt states are visible and do not block valid imports. | Not Run |  |
 | PM-04 | Remove a project row from the manager. | Row is removed from index only; project files remain on disk. | Not Run |  |
-| PM-05 | Mark/unmark favorite, restart launcher. | Favorite state persists and sort/filter behavior remains stable. | Not Run |  |
+| PM-05 | Mark/unmark favorite, restart manager. | Favorite state persists and sort/filter behavior remains stable. | Not Run |  |
 | PM-06 | Reveal a project in Explorer. | The OS opens the project location or reports a visible error; no silent failure. | Not Run |  |
-| PM-07 | Corrupt the project index file, restart launcher, choose reset. | Launcher shows recoverable index error; reset atomically replaces only the index, not project data. | Not Run |  |
+| PM-07 | Corrupt the project index file, restart manager, choose reset. | Manager shows recoverable index error; reset atomically replaces only the index, not project data. | Not Run |  |
 
 ## Single Active Scene Document Gate
 
@@ -139,7 +139,7 @@ plan wires multi-document tabs into the product path.
 ## Future / Deferred Workspace Project Switch Gate
 
 Workspace project switching is outside the current E8 acceptance scope. Current product project
-selection happens through Project Launcher/bootstrap; the rows below must not be counted as
+selection happens through Project Manager/bootstrap; the rows below must not be counted as
 Pass/Fail/Blocked until a later plan wires Switch Project into the workspace product path.
 
 | ID | Future steps | Future expected result |
