@@ -1,16 +1,7 @@
 #pragma once
 
-// Project Manager shared surface data model.
-//
-// This header defines the pure-data view model consumed by
-// DrawProjectManagerSurface() and the action intents it returns. The model is
-// intentionally free of UI runtime types, controller types, and render path
-// types so that both the product path (editor-app) and the lab path (labs/ui_lab)
-// can share the same surface implementation without pulling in each other's
-// dependencies.
-//
-// Lives in engine/ui/editor_surfaces/ (layer ~L8, sibling of editor_widgets) so
-// that labs/ can depend on it without crossing the labs->editor-app boundary.
+// Pure-data model for the shared Project Manager surface. It excludes
+// controller and render-path types so callers own state and action handling.
 
 #include <cstddef>
 #include <cstdint>

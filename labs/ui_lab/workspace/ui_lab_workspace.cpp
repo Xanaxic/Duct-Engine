@@ -77,10 +77,8 @@ auto DrawUiLabEditorWorkspacePage(UiLabAppState& state, const ui_runtime::UiDraw
     if (!state.windows.editorWorkspacePage) {
         return Result<void>::Ok();
     }
-    // The Editor Workspace Page drives the real EditorShell, which creates its
-    // own full-viewport "Workspace###duct.editor.workspace" window. It cannot
-    // be nested inside a Lab page window, so this page bypasses DrawPageWindow
-    // and delegates directly to the EditorShellLabHost.
+    // EditorShell owns a full-viewport workspace window and cannot be nested in
+    // a Lab page window.
     if (state.editorShellHost == nullptr) {
         state.workspace.diagnostic =
             "EditorShellLabHost is not initialized (theme store unavailable).";

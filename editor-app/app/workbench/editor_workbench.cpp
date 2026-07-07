@@ -827,9 +827,8 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                       std::string(pendingNativeDialog.GetMessage()).c_str());
     }
 
-    // FOV viewport slider (spec §2.3): direct UI setter on the camera FOV,
-    // clamped to [20°, 90°]. Adjusted ONLY here — never via the mouse wheel
-    // or the action map. Drawn as a small overlay inside the viewport.
+    // The FOV overlay writes directly to camera state; mouse-wheel input is
+    // reserved for navigation speed.
     auto fovOverlay = [this]() {
         auto& viewportCamera = impl_->viewportController.Camera();
         float fovDegrees = duct::math::RadiansToDegrees(viewportCamera.verticalFovRadians);

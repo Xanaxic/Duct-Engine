@@ -60,9 +60,7 @@ struct UiLabProjectManagerMockState {
     std::array<char, 192> scanFolderPath = MakeUiLabTextBuffer<192>("D:\\DuctLab\\Scan");
     std::array<bool, 4> favorites{true, false, false, true};
     std::int32_t selectedRow = 0;
-    // Drives the shared surface's modal lifecycle, mirroring the product
-    // adapter's pendingModalKind. Set to NewProject/Import/Scan/OpenProjectPath
-    // to open a modal; reset to None on confirm/cancel.
+    // Keeps modal state alive across frames while the shared surface is open.
     editor::ui::ProjectManagerDialogKind pendingModalKind =
         editor::ui::ProjectManagerDialogKind::None;
 };

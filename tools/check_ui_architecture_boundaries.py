@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """UI architecture guard for the editor/product/lab split.
 
-This checker protects the UI industrial refactor contract:
+This checker protects the editor UI ownership contract:
   - product code must not depend on labs
   - Project Manager visual drawing lives in editor_surfaces
   - UI Lab owns fixtures and harnesses only

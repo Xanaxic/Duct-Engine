@@ -16,10 +16,8 @@ namespace duct::ui_lab {
 
 namespace {
 
-// Mock project rows for the Lab fixture. These mirror the old
-// kManagerRows in ui_lab_workspace_surfaces.cpp; the data is intentionally
-// synthetic so the Lab can exercise the shared surface without a real
-// controller or project index.
+// Synthetic rows let the Lab exercise the shared surface without a project
+// index or controller.
 struct LabManagerRow {
     const char* stableId;
     const char* name;
@@ -80,9 +78,7 @@ auto BuildProjectManagerLabViewModel(UiLabWorkspaceState& state)
     -> editor::ui::ProjectManagerSurfaceViewModel {
     auto& manager = state.manager;
 
-    // Row storage for this frame. Stable across the surface call because the
-    // caller holds the returned model alive until DrawProjectManagerSurface
-    // returns.
+    // Stable for the draw call that owns this thread-local storage.
     static thread_local std::vector<editor::ui::ProjectManagerRowView> rows;
     static thread_local std::vector<editor::ui::ProjectManagerBannerView> banners;
     rows.clear();
@@ -151,8 +147,6 @@ void ApplyProjectManagerLabAction(UiLabWorkspaceState& state,
     case AK::None:
         return;
     case AK::SearchChanged:
-        // The shared surface already wrote into manager.search via the buffer
-        // pointer; record the action and refresh the diagnostic.
         RecordManagerAction(state, "Search", action.text.c_str());
         return;
     case AK::SelectRecent: {

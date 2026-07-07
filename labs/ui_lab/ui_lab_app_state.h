@@ -92,9 +92,6 @@ struct UiLabAppState {
     std::array<char, 64> dguiSearch{};
     editor_widgets::DuctToolbarState toolbar;
     bool resetWindowLayout = true;
-    // EditorShellLabHost drives the real EditorShell with mock services when
-    // the Editor Workspace Page is visible. Lazily initialized by the render
-    // path (which owns the theme store); null until then.
     std::unique_ptr<EditorShellLabHost> editorShellHost;
 };
 

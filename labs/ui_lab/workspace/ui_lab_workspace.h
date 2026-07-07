@@ -8,10 +8,8 @@
 
 namespace duct::ui_lab {
 
-// Each workflow experiment is its own top-level page window so UI layout work on one page never
-// crowds another. Shared fixture presets and the action recorder live in the Control window.
 [[nodiscard]] auto DrawUiLabProjectManagerPage(UiLabAppState& state,
-                                                const ui_runtime::UiDrawContext& ui,
+                                               const ui_runtime::UiDrawContext& ui,
                                                 const dgui::DguiContext* dgui,
                                                 const UiLabWorkspaceSurfaces& surfaces = {})
     -> Result<void>;

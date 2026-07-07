@@ -24,16 +24,8 @@ struct UiLabWorkspaceSurfaces {
     UiLabWorkspaceSurfaceFn viewportSlot = nullptr;
 };
 
-// The Project Manager page now renders through the shared
-// DrawProjectManagerSurface() via the fixture harness in
-// labs/ui_lab/surfaces/project_manager_fixture.{h,cpp}. This default entry
-// point delegates to DrawProjectManagerFixtureSurface().
 [[nodiscard]] auto DrawDefaultManagerWorkspaceSurface(UiLabWorkspaceSurfaceContext& context)
     -> Result<void>;
-// The Editor Workspace page now drives the real EditorShell via
-// EditorShellLabHost (see labs/ui_lab/surfaces/editor_shell_lab_host.{h,cpp})
-// and no longer has a fake default surface. DrawDefaultWorkspaceViewportSlot
-// remains as an optional helper for mock viewport panels.
 [[nodiscard]] auto DrawDefaultChromeWorkspaceSurface(UiLabWorkspaceSurfaceContext& context)
     -> Result<void>;
 [[nodiscard]] auto DrawDefaultWorkspaceViewportSlot(UiLabWorkspaceSurfaceContext& context)

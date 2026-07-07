@@ -30,12 +30,9 @@ namespace {
 
 constexpr const char* kLogSurface = "editor_shell_lab";
 
-// Thread-local recorder pointer set by EditorShellLabHost::Draw before invoking
-// the shell, so mock command handlers can record dispatches without a direct
-// reference to the workspace.
+// Command handlers only receive EditorServices; the Lab action recorder is
+// scoped around EditorShell::Draw.
 thread_local UiLabActionRecorder* g_activeRecorder = nullptr;
-
-// ---- Mock panels -----------------------------------------------------------
 
 class MockEditorPanel : public editor_framework::IEditorPanel {
   public:
@@ -85,17 +82,11 @@ class MockEditorPanel : public editor_framework::IEditorPanel {
                                              dockSlot, std::move(drawText));
 }
 
-// ---- Mock command handler --------------------------------------------------
-
 class MockCommandHandler : public editor_framework::IEditorCommandHandler {
   public:
     explicit MockCommandHandler(std::string commandName) : commandName_{std::move(commandName)} {}
 
     auto Execute(editor_framework::EditorCommandInvokeContext&) -> Result<void> override {
-        // The Lab host stashes a pointer to the active UiLabActionRecorder in
-        // the EditContext's sceneWorld slot is not safe; instead the host sets
-        // a thread-local recorder pointer before invoking the shell, and the
-        // command handler reads it here.
         if (g_activeRecorder != nullptr) {
             g_activeRecorder->Record(kLogSurface, "command", commandName_);
         }
@@ -117,8 +108,6 @@ class MockCommandHandler : public editor_framework::IEditorCommandHandler {
 }
 
 } // namespace
-
-// ---- Host implementation ---------------------------------------------------
 
 struct EditorShellLabHost::Impl {
     imgui_theme::EditorThemeRuntimeStore* theme = nullptr;
@@ -157,7 +146,6 @@ auto EditorShellLabHost::Initialize() -> Result<void> {
                                  "EditorShellLabHost::Initialize: theme store is null");
     }
 
-    // Reflection context (registers Transform + CameraComponent).
     auto reflectionResult = editor_framework::EditorReflectionContext::Create();
     if (reflectionResult.IsErr()) {
         return Result<void>::Err(reflectionResult.GetError(),
@@ -165,7 +153,6 @@ auto EditorShellLabHost::Initialize() -> Result<void> {
     }
     impl_->reflection.emplace(std::move(reflectionResult).Unwrap());
 
-    // Mock panels.
     const auto registerPanel = [&](std::string stableName, std::string displayTitle,
                                    editor_framework::EditorDockSlot slot,
                                    std::string drawText) -> Result<void> {
@@ -210,7 +197,6 @@ auto EditorShellLabHost::Initialize() -> Result<void> {
         return r;
     }
 
-    // Mock commands.
     const auto registerCommand = [&](std::string stableName,
                                      std::string displayName) -> Result<void> {
         auto [desc, handler] = MakeCommand(std::move(stableName), std::move(displayName));
@@ -249,7 +235,6 @@ auto EditorShellLabHost::Initialize() -> Result<void> {
         return r;
     }
 
-    // Mock menus — each binds a command to a menu path.
     const auto registerMenu = [&](editor_framework::EditorCommandId command, std::string path,
                                   std::string label, std::uint32_t order) -> Result<void> {
         auto reg = impl_->menus.RegisterMenuItem(editor_framework::EditorMenuItemDesc{
@@ -264,7 +249,6 @@ auto EditorShellLabHost::Initialize() -> Result<void> {
         }
         return Result<void>::Ok();
     };
-    // Resolve command ids for menu binding.
     const auto resolve = [&](std::string_view name) -> Result<editor_framework::EditorCommandId> {
         auto found = impl_->commands.Find(name);
         if (found.IsErr()) {
@@ -341,8 +325,8 @@ auto EditorShellLabHost::Initialize() -> Result<void> {
         return r;
     }
 
-    // Services bag. tools/input/projectSession/ownerWindow left null — the shell
-    // does not validate them. activeToolName must be toolbar-addressable.
+    // Optional services stay null; the shell only requires the registries and
+    // active tool name exercised by this harness.
     impl_->services.ui = nullptr; // set per-frame in Draw
     impl_->services.theme = impl_->theme;
     impl_->services.reflection = &(*impl_->reflection);
@@ -370,7 +354,6 @@ auto EditorShellLabHost::Draw(UiLabWorkspaceState& state, const ui_runtime::UiDr
     }
     impl_->services.ui = &ui;
 
-    // Feed fixture state into the shell draw desc.
     editor_framework::EditorShellDrawDesc shellDesc{
         .services = &impl_->services,
         .viewportTextureRaw = 0,
@@ -378,13 +361,10 @@ auto EditorShellLabHost::Draw(UiLabWorkspaceState& state, const ui_runtime::UiDr
         .viewportOverlayDraw = {},
     };
 
-    // Surface fixture diagnostics into the workspace so the Diagnostics panel
-    // (mock) and the Lab diagnostics window can observe them.
     if (state.fixture.blockingDiagnostic) {
         state.diagnostic = state.fixture.diagnostic;
     }
 
-    // Let mock command handlers record into the Lab action recorder.
     g_activeRecorder = &state.actions;
     auto drawResult = impl_->shell.Draw(std::move(shellDesc));
     g_activeRecorder = nullptr;
@@ -393,8 +373,6 @@ auto EditorShellLabHost::Draw(UiLabWorkspaceState& state, const ui_runtime::UiDr
         return drawResult;
     }
 
-    // Reflect fixture document state into the workspace diagnostic so the
-    // dirty/save-as fixture is visible through the mock editor surface.
     if (state.fixture.documentDirty && state.diagnostic.empty()) {
         state.diagnostic = "Document is dirty (fixture).";
     }
