@@ -69,6 +69,17 @@ def _write_manifest(path: Path, icons: list[dict[str, object]]) -> None:
     )
 
 
+def _svg_with_href(href: str) -> str:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'width="32" height="32" viewBox="0 0 32 32">\n'
+        f'  <image width="32" height="32" xlink:href="{href}"/>\n'
+        "</svg>\n"
+    )
+
+
 def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
     toolbar_dir = source_dir / "toolbar"
@@ -163,6 +174,49 @@ def test_generator_rasterizes_passthrough_image_svg(tmp_path: Path) -> None:
     ]
     assert atlas.main(args) == 0
     assert "EditorIconRole::Save" in role_header.read_text(encoding="utf-8")
+
+
+def test_generator_rejects_svg_href_external_or_local_references() -> None:
+    forbidden_hrefs = [
+        "https://example.test/icon.png",
+        "file:///C:/icons/icon.png",
+        "../icons/icon.png",
+        "/var/tmp/icon.png",
+        "C:\\icons\\icon.png",
+        "data:image/svg+xml;base64,PHN2Zy8+",
+    ]
+    for href in forbidden_hrefs:
+        try:
+            atlas.validate_svg_content(_svg_with_href(href), "test.svg")
+        except ValueError as exc:
+            assert "forbidden href reference" in str(exc)
+        else:
+            raise AssertionError(f"href should be rejected: {href}")
+
+
+def test_generator_allows_fragment_and_embedded_png_hrefs() -> None:
+    atlas.validate_svg_content(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">\n'
+        '  <defs><path id="shape" d="M0 0h8v8z"/></defs>\n'
+        '  <use href="#shape"/>\n'
+        "</svg>\n",
+        "fragment.svg",
+    )
+    atlas.validate_svg_content(_svg_with_href("data:image/png;base64,AAAA"), "embedded.svg")
+
+
+def test_generator_rejects_resvg_binary_hash_mismatch(tmp_path: Path, monkeypatch) -> None:
+    binary = tmp_path / "resvg.exe"
+    binary.write_bytes(b"not the pinned binary")
+    monkeypatch.setattr(atlas.platform, "system", lambda: "Windows")
+
+    try:
+        atlas.validate_resvg_binary(binary)
+    except RuntimeError as exc:
+        assert "hash mismatch" in str(exc)
+    else:
+        raise AssertionError("resvg hash mismatch should fail")
 
 
 def test_generator_rejects_production_source_rect(tmp_path: Path) -> None:

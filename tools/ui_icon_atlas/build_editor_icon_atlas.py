@@ -48,6 +48,10 @@ ALLOWED_SIZES_BY_CLASS = {
 ALPHA_REQUIRED_CLASSES = {"toolbar", "status", "project_manager", "editor", "panels"}
 
 RESVG_VENDOR_DIR = Path(__file__).resolve().parent / "vendor" / "resvg"
+EXPECTED_RESVG_SHA256 = {
+    "Windows": "433a7c744cff561ed64fcf73c7c04e239d7a07ae5f0aadbf1ba8471d63707402",
+    "Linux": "a53a45eafcaf3c04ceefc0c150c3d10fdf582d143d1ca5e4a7a64e661c55f02e",
+}
 
 
 @dataclass(frozen=True)
@@ -217,6 +221,29 @@ def resvg_binary_path() -> Path:
     raise RuntimeError(f"unsupported platform for resvg: {system}")
 
 
+def validate_resvg_binary(binary: Path) -> None:
+    system = platform.system()
+    expected = EXPECTED_RESVG_SHA256.get(system)
+    if expected is None:
+        raise RuntimeError(f"unsupported platform for resvg: {system}")
+    if not binary.exists():
+        raise RuntimeError(f"resvg binary not found at {binary}")
+    actual = hashlib.sha256(binary.read_bytes()).hexdigest()
+    if actual != expected:
+        raise RuntimeError(
+            f"resvg binary hash mismatch for {binary}: expected {expected}, got {actual}"
+        )
+
+
+def validate_svg_href(href: str, source_name: str) -> None:
+    value = href.strip()
+    if value == "" or value.startswith("#"):
+        return
+    if value.startswith("data:image/png;base64,"):
+        return
+    raise ValueError(f"{source_name} contains forbidden href reference (non-local href): {href}")
+
+
 def validate_svg_content(svg_text: str, source_name: str) -> None:
     if "<script" in svg_text.lower():
         raise ValueError(f"{source_name} contains a <script> element, which is forbidden")
@@ -226,10 +253,8 @@ def validate_svg_content(svg_text: str, source_name: str) -> None:
         raise ValueError(f"{source_name} is not well-formed XML: {exc}") from exc
     for elem in root.iter():
         href = elem.get("href") or elem.get("{http://www.w3.org/1999/xlink}href")
-        if href is not None and href.startswith(("http://", "https://", "ftp://")):
-            raise ValueError(
-                f"{source_name} contains non-local href reference: {href}"
-            )
+        if href is not None:
+            validate_svg_href(href, source_name)
 
 
 def is_passthrough_svg(svg_text: str) -> bool:
@@ -240,7 +265,7 @@ def is_passthrough_svg(svg_text: str) -> bool:
     for elem in root.iter():
         if elem.tag.endswith("image"):
             href = elem.get("href") or elem.get("{http://www.w3.org/1999/xlink}href")
-            if href is not None and href.startswith("data:image/png"):
+            if href is not None and href.startswith("data:image/png;base64,"):
                 return True
     return False
 
@@ -249,8 +274,7 @@ def read_svg_rgba(path: Path, nominal_size: int) -> RgbaImage:
     svg_text = path.read_text(encoding="utf-8")
     validate_svg_content(svg_text, path.as_posix())
     binary = resvg_binary_path()
-    if not binary.exists():
-        raise RuntimeError(f"resvg binary not found at {binary}")
+    validate_resvg_binary(binary)
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
         tmp_png = Path(tmp.name)
     try:
