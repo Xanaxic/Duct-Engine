@@ -54,6 +54,14 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
     return editor_widgets::DuctFeedbackKind::Info;
 }
 
+[[nodiscard]] auto SafeText(const char* text) noexcept -> const char* {
+    return text != nullptr ? text : "";
+}
+
+[[nodiscard]] auto TextView(const char* text) noexcept -> std::string_view {
+    return SafeText(text);
+}
+
 [[nodiscard]] auto ToLowerAscii(std::string_view value) -> std::string {
     std::string out{value};
     std::transform(out.begin(), out.end(), out.begin(),
@@ -61,16 +69,16 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
     return out;
 }
 
-[[nodiscard]] auto MatchesSearch(const ProjectManagerRowView& row,
-                                 std::string_view needleLower) -> bool {
+[[nodiscard]] auto MatchesSearch(const ProjectManagerRowView& row, std::string_view needleLower)
+    -> bool {
     if (needleLower.empty()) {
         return true;
     }
-    const std::string display = ToLowerAscii(row.displayName);
+    const std::string display = ToLowerAscii(TextView(row.displayName));
     if (display.find(needleLower) != std::string::npos) {
         return true;
     }
-    const std::string path = ToLowerAscii(row.path);
+    const std::string path = ToLowerAscii(TextView(row.path));
     return path.find(needleLower) != std::string::npos;
 }
 
@@ -120,18 +128,18 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
             continue;
         }
         ++matchCount;
-        const std::string rowId{row.stableId};
+        const std::string rowId{SafeText(row.stableId)};
         const bool isValid = row.state == ProjectManagerRowState::Valid;
 
         ImGui::PushID(rowId.c_str());
         const float rowWidth = ImGui::GetContentRegionAvail().x;
         auto rowResult = editor_widgets::DuctProjectRow(
             ui, editor_widgets::DuctProjectRowDesc{
-                    .displayName = row.displayName.data(),
-                    .path = row.path.data(),
+                    .displayName = SafeText(row.displayName),
+                    .path = SafeText(row.path),
                     .state = ToRowState(row.state),
                     .favorite = row.favorite,
-                    .lastOpenedText = row.lastOpenedText.data(),
+                    .lastOpenedText = SafeText(row.lastOpenedText),
                     .selected = row.selected,
                     .disabled = false,
                     .favoriteActionId = editor_widgets::DuctWidgetActionId{1},
@@ -143,16 +151,16 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
         }
         const auto unwrapped = rowResult.Unwrap();
         if (editor_widgets::IsValid(unwrapped.clickedActionId)) {
-            RecordAction(result, ProjectManagerActionKind::ToggleFavorite, row.stableId);
+            RecordAction(result, ProjectManagerActionKind::ToggleFavorite, TextView(row.stableId));
             ImGui::PopID();
             break;
         }
         if (unwrapped.clicked) {
-            RecordAction(result, ProjectManagerActionKind::SelectRecent, row.stableId);
+            RecordAction(result, ProjectManagerActionKind::SelectRecent, TextView(row.stableId));
         }
         if (unwrapped.hovered && isValid && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            RecordAction(result, ProjectManagerActionKind::SelectRecent, row.stableId);
-            RecordAction(result, ProjectManagerActionKind::OpenRecent, row.stableId);
+            RecordAction(result, ProjectManagerActionKind::SelectRecent, TextView(row.stableId));
+            RecordAction(result, ProjectManagerActionKind::OpenRecent, TextView(row.stableId));
             ImGui::PopID();
             break;
         }
@@ -202,8 +210,8 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
         r.IsErr()) {
         return r;
     }
-    if (auto r = emit("Open Path", editor_widgets::DuctButtonVariant::Secondary, false,
-                      openPathClicked);
+    if (auto r =
+            emit("Open Path", editor_widgets::DuctButtonVariant::Secondary, false, openPathClicked);
         r.IsErr()) {
         return r;
     }
@@ -242,9 +250,8 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
         }
         return nullptr;
     }();
-    const bool canOpenSelection =
-        hasSelection && selectedRow != nullptr &&
-        selectedRow->state == ProjectManagerRowState::Valid;
+    const bool canOpenSelection = hasSelection && selectedRow != nullptr &&
+                                  selectedRow->state == ProjectManagerRowState::Valid;
 
     bool editClicked = false;
     bool revealClicked = false;
@@ -266,40 +273,44 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
         r.IsErr()) {
         return r;
     }
-    const char* favoriteLabel =
-        (selectedRow != nullptr && selectedRow->favorite) ? "Unpin" : "Pin";
+    const char* favoriteLabel = (selectedRow != nullptr && selectedRow->favorite) ? "Unpin" : "Pin";
     if (auto r = emit(favoriteLabel, editor_widgets::DuctButtonVariant::Secondary, !hasSelection,
                       favoriteClicked);
         r.IsErr()) {
         return r;
     }
-    if (auto r = emit("Remove", editor_widgets::DuctButtonVariant::Danger, !hasSelection,
-                      removeClicked);
+    if (auto r =
+            emit("Remove", editor_widgets::DuctButtonVariant::Danger, !hasSelection, removeClicked);
         r.IsErr()) {
         return r;
     }
 
     if (editClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::EditSelected, selectedRow->stableId);
+        RecordAction(result, ProjectManagerActionKind::EditSelected,
+                     TextView(selectedRow->stableId));
     }
     if (revealClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::RevealSelected, selectedRow->stableId);
+        RecordAction(result, ProjectManagerActionKind::RevealSelected,
+                     TextView(selectedRow->stableId));
     }
     if (refreshClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::RefreshSelected, selectedRow->stableId);
+        RecordAction(result, ProjectManagerActionKind::RefreshSelected,
+                     TextView(selectedRow->stableId));
     }
     if (favoriteClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::ToggleFavorite, selectedRow->stableId);
+        RecordAction(result, ProjectManagerActionKind::ToggleFavorite,
+                     TextView(selectedRow->stableId));
     }
     if (removeClicked && selectedRow != nullptr) {
-        RecordAction(result, ProjectManagerActionKind::RemoveSelected, selectedRow->stableId);
+        RecordAction(result, ProjectManagerActionKind::RemoveSelected,
+                     TextView(selectedRow->stableId));
     }
 
     if (model.indexRepairAvailable) {
         ImGui::Separator();
         bool resetClicked = false;
-        if (auto r = emit("Reset Index", editor_widgets::DuctButtonVariant::Danger, false,
-                          resetClicked);
+        if (auto r =
+                emit("Reset Index", editor_widgets::DuctButtonVariant::Danger, false, resetClicked);
             r.IsErr()) {
             return r;
         }
@@ -353,12 +364,12 @@ struct ModalPathFieldDesc {
             ImGui::InputText("##modal_project_name", model.dialog.projectNameBuffer,
                              model.dialog.projectNameBufferSize);
         }
-        if (auto field = DrawModalPathField(
-                ModalPathFieldDesc{.label = "Parent folder",
-                                   .inputId = "##modal_parent_folder",
-                                   .browseId = "modal_browse_parent"},
-                model.dialog.parentFolderBuffer, model.dialog.parentFolderBufferSize, result,
-                ProjectManagerActionKind::BrowseCreateParent);
+        if (auto field = DrawModalPathField(ModalPathFieldDesc{.label = "Parent folder",
+                                                               .inputId = "##modal_parent_folder",
+                                                               .browseId = "modal_browse_parent"},
+                                            model.dialog.parentFolderBuffer,
+                                            model.dialog.parentFolderBufferSize, result,
+                                            ProjectManagerActionKind::BrowseCreateParent);
             field.IsErr()) {
             ImGui::EndPopup();
             return field;
@@ -371,7 +382,8 @@ struct ModalPathFieldDesc {
                 });
         if (createButton.IsErr()) {
             ImGui::EndPopup();
-            return Result<void>::Err(createButton.GetError(), std::string(createButton.GetMessage()));
+            return Result<void>::Err(createButton.GetError(),
+                                     std::string(createButton.GetMessage()));
         }
         if (createButton.Unwrap().clicked) {
             RecordAction(result, ProjectManagerActionKind::CreateProjectConfirmed);
@@ -387,12 +399,12 @@ struct ModalPathFieldDesc {
 
     ImGui::SetNextWindowSize(ImVec2{kModalContentWidth + 32.0F, 0.0F}, ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal(kImportModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        if (auto field = DrawModalPathField(
-                ModalPathFieldDesc{.label = "Project path (.ductproj)",
-                                   .inputId = "##modal_import_path",
-                                   .browseId = "modal_browse_import"},
-                model.dialog.importProjectPathBuffer, model.dialog.importProjectPathBufferSize,
-                result, ProjectManagerActionKind::BrowseImportProject);
+        if (auto field = DrawModalPathField(ModalPathFieldDesc{.label = "Project path (.ductproj)",
+                                                               .inputId = "##modal_import_path",
+                                                               .browseId = "modal_browse_import"},
+                                            model.dialog.importProjectPathBuffer,
+                                            model.dialog.importProjectPathBufferSize, result,
+                                            ProjectManagerActionKind::BrowseImportProject);
             field.IsErr()) {
             ImGui::EndPopup();
             return field;
@@ -422,12 +434,12 @@ struct ModalPathFieldDesc {
 
     ImGui::SetNextWindowSize(ImVec2{kModalContentWidth + 32.0F, 0.0F}, ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal(kScanModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        if (auto field = DrawModalPathField(
-                ModalPathFieldDesc{.label = "Scan folder",
-                                   .inputId = "##modal_scan_folder",
-                                   .browseId = "modal_browse_scan"},
-                model.dialog.scanFolderPathBuffer, model.dialog.scanFolderPathBufferSize, result,
-                ProjectManagerActionKind::BrowseScanFolder);
+        if (auto field = DrawModalPathField(ModalPathFieldDesc{.label = "Scan folder",
+                                                               .inputId = "##modal_scan_folder",
+                                                               .browseId = "modal_browse_scan"},
+                                            model.dialog.scanFolderPathBuffer,
+                                            model.dialog.scanFolderPathBufferSize, result,
+                                            ProjectManagerActionKind::BrowseScanFolder);
             field.IsErr()) {
             ImGui::EndPopup();
             return field;
@@ -456,12 +468,12 @@ struct ModalPathFieldDesc {
 
     ImGui::SetNextWindowSize(ImVec2{kModalContentWidth + 32.0F, 0.0F}, ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal(kOpenPathModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        if (auto field = DrawModalPathField(
-                ModalPathFieldDesc{.label = "Project path (.ductproj)",
-                                   .inputId = "##modal_open_path",
-                                   .browseId = "modal_browse_open"},
-                model.dialog.openProjectPathBuffer, model.dialog.openProjectPathBufferSize, result,
-                ProjectManagerActionKind::BrowseOpenProject);
+        if (auto field = DrawModalPathField(ModalPathFieldDesc{.label = "Project path (.ductproj)",
+                                                               .inputId = "##modal_open_path",
+                                                               .browseId = "modal_browse_open"},
+                                            model.dialog.openProjectPathBuffer,
+                                            model.dialog.openProjectPathBufferSize, result,
+                                            ProjectManagerActionKind::BrowseOpenProject);
             field.IsErr()) {
             ImGui::EndPopup();
             return field;
@@ -500,24 +512,24 @@ auto DrawProjectManagerSurface(const ui_runtime::UiDrawContext& ui,
     const float contentWidth = ImGui::GetContentRegionAvail().x;
     auto header = editor_widgets::DuctPanelHeader(
         ui, editor_widgets::DuctPanelHeaderDesc{
-                .title = model.title.data(),
-                .subtitle = model.subtitle.data(),
+                .title = SafeText(model.title),
+                .subtitle = SafeText(model.subtitle),
                 .hasLeadingIcon = true,
                 .leadingIconRole = imgui_theme::EditorIconRole::DuctLogo,
                 .width = contentWidth,
             });
     if (header.IsErr()) {
         return Result<ProjectManagerSurfaceResult>::Err(header.GetError(),
-                                                         std::string(header.GetMessage()));
+                                                        std::string(header.GetMessage()));
     }
 
     for (const auto& banner : model.banners) {
-        auto bannerResult = editor_widgets::DuctFeedbackBanner(
-            ui, editor_widgets::DuctFeedbackBannerDesc{
-                    .kind = ToFeedbackKind(banner.kind),
-                    .message = banner.message.data(),
-                    .width = contentWidth,
-                });
+        auto bannerResult =
+            editor_widgets::DuctFeedbackBanner(ui, editor_widgets::DuctFeedbackBannerDesc{
+                                                       .kind = ToFeedbackKind(banner.kind),
+                                                       .message = SafeText(banner.message),
+                                                       .width = contentWidth,
+                                                   });
         if (bannerResult.IsErr()) {
             return Result<ProjectManagerSurfaceResult>::Err(bannerResult.GetError(),
                                                             std::string(bannerResult.GetMessage()));
@@ -529,14 +541,13 @@ auto DrawProjectManagerSurface(const ui_runtime::UiDrawContext& ui,
         return Result<ProjectManagerSurfaceResult>::Err(dguiContext.GetError(),
                                                         std::string(dguiContext.GetMessage()));
     }
-    auto search = dgui::SearchBox(dguiContext.Unwrap(),
-                                  dgui::DguiSearchBoxDesc{
-                                      .label = "Search projects",
-                                      .buffer = model.searchBuffer,
-                                      .bufferSize = model.searchBufferSize,
-                                      .placeholder = "Search projects",
-                                      .width = contentWidth,
-                                  });
+    auto search = dgui::SearchBox(dguiContext.Unwrap(), dgui::DguiSearchBoxDesc{
+                                                            .label = "Search projects",
+                                                            .buffer = model.searchBuffer,
+                                                            .bufferSize = model.searchBufferSize,
+                                                            .placeholder = "Search projects",
+                                                            .width = contentWidth,
+                                                        });
     if (search.IsErr()) {
         return Result<ProjectManagerSurfaceResult>::Err(search.GetError(),
                                                         std::string(search.GetMessage()));
@@ -549,7 +560,7 @@ auto DrawProjectManagerSurface(const ui_runtime::UiDrawContext& ui,
 
     ImGui::Separator();
 
-    const std::string searchNeedle = ToLowerAscii(model.searchText);
+    const std::string searchNeedle = ToLowerAscii(TextView(model.searchText));
     const float bodyHeight = ImGui::GetContentRegionAvail().y;
     Result<void> listResult = Result<void>::Ok();
     if (ImGui::BeginChild(
@@ -579,7 +590,7 @@ auto DrawProjectManagerSurface(const ui_runtime::UiDrawContext& ui,
     auto modalResult = DrawModals(ui, model, result);
     if (modalResult.IsErr()) {
         return Result<ProjectManagerSurfaceResult>::Err(modalResult.GetError(),
-                                                       std::string(modalResult.GetMessage()));
+                                                        std::string(modalResult.GetMessage()));
     }
 
     return Result<ProjectManagerSurfaceResult>::Ok(std::move(result));

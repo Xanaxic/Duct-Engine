@@ -1,8 +1,8 @@
 #include "labs/ui_lab/surfaces/project_manager_fixture.h"
 
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
-#include "labs/ui_lab/workspace/ui_lab_workspace_surfaces.h"
 #include "labs/ui_lab/workspace/ui_lab_workspace_state.h"
+#include "labs/ui_lab/workspace/ui_lab_workspace_surfaces.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -16,8 +16,6 @@ namespace duct::ui_lab {
 
 namespace {
 
-// Synthetic rows let the Lab exercise the shared surface without a project
-// index or controller.
 struct LabManagerRow {
     const char* stableId;
     const char* name;
@@ -51,14 +49,15 @@ constexpr std::array<LabManagerRow, 4> kLabRows{{
     LabManagerRow{
         .stableId = "lab-row-3",
         .name = "LongPathVisualStress",
-        .path = "D:\\DuctLab\\Projects\\Very\\Long\\Nested\\Path\\That\\Should\\Clip\\Cleanly\\LongPathVisualStress.ductproj",
+        .path = "D:"
+                "\\DuctLab\\Projects\\Very\\Long\\Nested\\Path\\That\\Should\\Clip\\Cleanly\\LongPa"
+                "thVisualStress.ductproj",
         .state = editor::ui::ProjectManagerRowState::Valid,
         .lastOpened = "Yesterday",
     },
 }};
 
-void RecordManagerAction(UiLabWorkspaceState& state, const char* action,
-                         const char* detail = "") {
+void RecordManagerAction(UiLabWorkspaceState& state, const char* action, const char* detail = "") {
     state.actions.Record("manager", action, detail);
     state.diagnostic = std::string("Project Manager mock action: ") + action;
 }
@@ -78,17 +77,15 @@ auto BuildProjectManagerLabViewModel(UiLabWorkspaceState& state)
     -> editor::ui::ProjectManagerSurfaceViewModel {
     auto& manager = state.manager;
 
-    // Stable for the draw call that owns this thread-local storage.
-    static thread_local std::vector<editor::ui::ProjectManagerRowView> rows;
-    static thread_local std::vector<editor::ui::ProjectManagerBannerView> banners;
-    rows.clear();
-    banners.clear();
+    manager.rowViews.clear();
+    manager.bannerViews.clear();
 
     const bool blocking = state.fixture.blockingDiagnostic;
     if (!blocking) {
+        manager.rowViews.reserve(kLabRows.size());
         for (std::size_t i = 0; i < kLabRows.size(); ++i) {
             const auto& entry = kLabRows[i];
-            rows.push_back(editor::ui::ProjectManagerRowView{
+            manager.rowViews.push_back(editor::ui::ProjectManagerRowView{
                 .stableId = entry.stableId,
                 .displayName = entry.name,
                 .path = entry.path,
@@ -101,15 +98,15 @@ auto BuildProjectManagerLabViewModel(UiLabWorkspaceState& state)
     }
 
     if (blocking) {
-        banners.push_back(editor::ui::ProjectManagerBannerView{
+        manager.bannerViews.push_back(editor::ui::ProjectManagerBannerView{
             .kind = editor::ui::ProjectManagerBannerKind::Error,
             .message = "Recent projects are unavailable until the index is repaired. "
                        "Use Reset Index in the action column to rebuild it.",
         });
     } else if (!state.diagnostic.empty()) {
-        banners.push_back(editor::ui::ProjectManagerBannerView{
+        manager.bannerViews.push_back(editor::ui::ProjectManagerBannerView{
             .kind = editor::ui::ProjectManagerBannerKind::Info,
-            .message = state.diagnostic,
+            .message = state.diagnostic.c_str(),
         });
     }
 
@@ -131,8 +128,8 @@ auto BuildProjectManagerLabViewModel(UiLabWorkspaceState& state)
     model.searchText = manager.search.data();
     model.searchBuffer = manager.search.data();
     model.searchBufferSize = manager.search.size();
-    model.rows = rows;
-    model.banners = banners;
+    model.rows = manager.rowViews;
+    model.banners = manager.bannerViews;
     model.dialog = dialog;
     model.indexRepairAvailable = blocking;
     return model;
@@ -170,8 +167,7 @@ void ApplyProjectManagerLabAction(UiLabWorkspaceState& state,
         if (idx >= 0) {
             const auto i = static_cast<std::size_t>(idx);
             manager.favorites[i] = !manager.favorites[i];
-            RecordManagerAction(state, manager.favorites[i] ? "Pin" : "Unpin",
-                                kLabRows[i].name);
+            RecordManagerAction(state, manager.favorites[i] ? "Pin" : "Unpin", kLabRows[i].name);
         }
         return;
     }
@@ -261,8 +257,7 @@ auto DrawProjectManagerFixtureSurface(UiLabWorkspaceSurfaceContext& context) -> 
     auto model = BuildProjectManagerLabViewModel(context.workspace);
     auto surfaceResult = editor::ui::DrawProjectManagerSurface(context.ui, model);
     if (surfaceResult.IsErr()) {
-        return Result<void>::Err(surfaceResult.GetError(),
-                                 std::string(surfaceResult.GetMessage()));
+        return Result<void>::Err(surfaceResult.GetError(), std::string(surfaceResult.GetMessage()));
     }
     auto surfaceData = std::move(surfaceResult).Unwrap();
     for (const auto& action : surfaceData.actions) {

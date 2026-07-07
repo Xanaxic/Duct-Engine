@@ -9,6 +9,8 @@ set(DUCT_EDITOR_APP_SOURCES
     manager/project_manager_controller.cpp
     manager/project_manager_dialogs.h
     manager/project_manager_dialogs.cpp
+    manager/project_manager_surface_adapter.h
+    manager/project_manager_surface_adapter.cpp
     manager/project_manager_render_path.h
     manager/project_manager_render_path.cpp
     render/editor_product_ui_backend.h

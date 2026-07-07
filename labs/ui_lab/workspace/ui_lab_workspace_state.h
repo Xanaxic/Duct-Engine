@@ -1,11 +1,12 @@
 #pragma once
 
-#include "labs/ui_lab/workspace/ui_lab_action_recorder.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_model.h"
+#include "labs/ui_lab/workspace/ui_lab_action_recorder.h"
 
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace duct::ui_lab {
 
@@ -51,8 +52,7 @@ template <std::size_t Size, std::size_t TextSize>
 struct UiLabProjectManagerMockState {
     std::array<char, 96> search{};
     std::array<char, 96> newProjectName = MakeUiLabTextBuffer<96>("DuctLabProject");
-    std::array<char, 192> newProjectParent =
-        MakeUiLabTextBuffer<192>("D:\\DuctLab\\Projects");
+    std::array<char, 192> newProjectParent = MakeUiLabTextBuffer<192>("D:\\DuctLab\\Projects");
     std::array<char, 192> openProjectPath =
         MakeUiLabTextBuffer<192>("D:\\DuctLab\\Projects\\Sample\\Sample.ductproj");
     std::array<char, 192> importProjectPath =
@@ -60,9 +60,10 @@ struct UiLabProjectManagerMockState {
     std::array<char, 192> scanFolderPath = MakeUiLabTextBuffer<192>("D:\\DuctLab\\Scan");
     std::array<bool, 4> favorites{true, false, false, true};
     std::int32_t selectedRow = 0;
-    // Keeps modal state alive across frames while the shared surface is open.
     editor::ui::ProjectManagerDialogKind pendingModalKind =
         editor::ui::ProjectManagerDialogKind::None;
+    std::vector<editor::ui::ProjectManagerRowView> rowViews;
+    std::vector<editor::ui::ProjectManagerBannerView> bannerViews;
 };
 
 struct UiLabWorkspaceState {

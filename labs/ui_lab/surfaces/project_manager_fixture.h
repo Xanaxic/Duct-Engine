@@ -10,8 +10,6 @@ namespace duct::ui_lab {
 struct UiLabWorkspaceState;
 struct UiLabWorkspaceSurfaceContext;
 
-// The returned model borrows buffers and row/banner storage from the caller's
-// frame; keep them alive through DrawProjectManagerSurface().
 [[nodiscard]] auto BuildProjectManagerLabViewModel(UiLabWorkspaceState& state)
     -> editor::ui::ProjectManagerSurfaceViewModel;
 

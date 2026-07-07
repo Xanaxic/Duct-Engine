@@ -1,13 +1,12 @@
 #pragma once
 
-// Pure-data model for the shared Project Manager surface. It excludes
-// controller and render-path types so callers own state and action handling.
+// Pure-data model for the shared Project Manager surface. Text pointers are
+// borrowed and must remain NUL-terminated for the duration of the draw call.
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace duct::editor::ui {
@@ -19,10 +18,10 @@ enum class ProjectManagerRowState : std::uint8_t {
 };
 
 struct ProjectManagerRowView {
-    std::string_view stableId;
-    std::string_view displayName;
-    std::string_view path;
-    std::string_view lastOpenedText;
+    const char* stableId = "";
+    const char* displayName = "";
+    const char* path = "";
+    const char* lastOpenedText = "";
     ProjectManagerRowState state = ProjectManagerRowState::Valid;
     bool favorite = false;
     bool selected = false;
@@ -36,7 +35,7 @@ enum class ProjectManagerBannerKind : std::uint8_t {
 
 struct ProjectManagerBannerView {
     ProjectManagerBannerKind kind = ProjectManagerBannerKind::Info;
-    std::string_view message;
+    const char* message = "";
 };
 
 enum class ProjectManagerDialogKind : std::uint8_t {
@@ -49,27 +48,22 @@ enum class ProjectManagerDialogKind : std::uint8_t {
 
 struct ProjectManagerDialogView {
     ProjectManagerDialogKind kind = ProjectManagerDialogKind::None;
-    std::string_view projectName;
     char* projectNameBuffer = nullptr;
     std::size_t projectNameBufferSize = 0;
-    std::string_view parentFolder;
     char* parentFolderBuffer = nullptr;
     std::size_t parentFolderBufferSize = 0;
-    std::string_view importProjectPath;
     char* importProjectPathBuffer = nullptr;
     std::size_t importProjectPathBufferSize = 0;
-    std::string_view scanFolderPath;
     char* scanFolderPathBuffer = nullptr;
     std::size_t scanFolderPathBufferSize = 0;
-    std::string_view openProjectPath;
     char* openProjectPathBuffer = nullptr;
     std::size_t openProjectPathBufferSize = 0;
 };
 
 struct ProjectManagerSurfaceViewModel {
-    std::string_view title = "Project Manager";
-    std::string_view subtitle = "Open a recent project or enter a project path.";
-    std::string_view searchText;
+    const char* title = "Project Manager";
+    const char* subtitle = "Open a recent project or enter a project path.";
+    const char* searchText = "";
     char* searchBuffer = nullptr;
     std::size_t searchBufferSize = 0;
     std::span<const ProjectManagerRowView> rows;

@@ -6,6 +6,7 @@
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
 #include "project_manager_dialogs.h"
+#include "project_manager_surface_adapter.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -115,7 +116,7 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
                                                     std::string(outputSetResult.GetMessage()));
     }
     render::RenderSetupDesc desc;
-    desc.pipelineId = render::RenderPipelineId{"duct.editor.project_manager.migration"};
+    desc.pipelineId = render::RenderPipelineId{"duct.editor.project_manager"};
     desc.outputSet = std::move(outputSetResult).Unwrap();
     desc.capabilityRequest.required = {
         render::RenderCapability::SwapchainOutput,
@@ -127,7 +128,7 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     desc.ownerThreadPolicy = render::OwnerThreadAccessPolicy::SingleOwnerThread;
     desc.pacing =
         render::FramePacingPolicy{.maxQueuedPresents = 1, .ownsInterpolationAlpha = false};
-    desc.setupName = "project_manager_ui_only_migration";
+    desc.setupName = "project_manager_ui_only";
     return Result<render::RenderSetupDesc>::Ok(std::move(desc));
 }
 
@@ -220,21 +221,7 @@ struct ProjectManagerRenderPath::Impl {
     std::string actionError;
     std::string actionMessage;
 
-    // Surface view model storage. The string_views in RowView/BannerView point
-    // into these owning containers; they must outlive the surface call.
-    struct SurfaceRowStorage {
-        std::string stableId;
-        std::string displayName;
-        std::string path;
-        std::string lastOpenedText;
-    };
-    struct SurfaceBannerStorage {
-        std::string message;
-    };
-    std::vector<SurfaceRowStorage> surfaceRowStorage;
-    std::vector<editor::ui::ProjectManagerRowView> surfaceRows;
-    std::vector<SurfaceBannerStorage> surfaceBannerStorage;
-    std::vector<editor::ui::ProjectManagerBannerView> surfaceBanners;
+    ProjectManagerSurfaceAdapterStorage surfaceAdapterStorage;
     editor::ui::ProjectManagerDialogKind pendingModalKind =
         editor::ui::ProjectManagerDialogKind::None;
 
@@ -479,109 +466,44 @@ struct ProjectManagerRenderPath::Impl {
         return nullptr;
     }
 
-    [[nodiscard]] auto ToModelState(editor_project::EditorProjectIndexEntryState state) noexcept
-        -> editor::ui::ProjectManagerRowState {
-        switch (state) {
-        case editor_project::EditorProjectIndexEntryState::Missing:
-            return editor::ui::ProjectManagerRowState::Missing;
-        case editor_project::EditorProjectIndexEntryState::Corrupt:
-            return editor::ui::ProjectManagerRowState::Corrupt;
-        case editor_project::EditorProjectIndexEntryState::Valid:
-            break;
+    void ReportUnknownRecentAction(std::string_view actionName, std::string_view stableId) {
+        actionMessage.clear();
+        actionError = "Project Manager action failed: ";
+        actionError += actionName;
+        actionError += " referenced an unknown recent project";
+        if (!stableId.empty()) {
+            actionError += " (";
+            actionError += stableId;
+            actionError += ")";
         }
-        return editor::ui::ProjectManagerRowState::Valid;
+        actionError += ".";
     }
 
     [[nodiscard]] auto BuildSurfaceViewModel() -> editor::ui::ProjectManagerSurfaceViewModel {
-        surfaceRowStorage.clear();
-        surfaceRows.clear();
-        surfaceBannerStorage.clear();
-        surfaceBanners.clear();
-
-        const bool indexError = controller.IndexState() == ProjectManagerIndexState::IndexError;
-        if (!indexError) {
-            for (const auto& entry : controller.Index().entries) {
-                SurfaceRowStorage storage;
-                storage.stableId = core::FormatGuid(entry.projectId);
-                storage.displayName = entry.displayName;
-                storage.path = entry.projectFilePath.string();
-                storage.lastOpenedText = storage.path;
-                surfaceRowStorage.push_back(std::move(storage));
-                const auto& s = surfaceRowStorage.back();
-                surfaceRows.push_back(editor::ui::ProjectManagerRowView{
-                    .stableId = s.stableId,
-                    .displayName = s.displayName,
-                    .path = s.path,
-                    .lastOpenedText = s.lastOpenedText,
-                    .state = ToModelState(entry.state),
-                    .favorite = entry.favorite,
-                    .selected = s.stableId == selectedProjectGuid,
-                });
-            }
-        }
-
-        if (indexError) {
-            surfaceBannerStorage.push_back(SurfaceBannerStorage{
-                .message = "Recent projects are unavailable until the index is repaired. "
-                           "Use Reset Index in the action column to rebuild it.",
-            });
-            surfaceBanners.push_back(editor::ui::ProjectManagerBannerView{
-                .kind = editor::ui::ProjectManagerBannerKind::Error,
-                .message = surfaceBannerStorage.back().message,
-            });
-        }
-        if (!controller.LastError().empty()) {
-            surfaceBannerStorage.push_back(SurfaceBannerStorage{.message = controller.LastError()});
-            surfaceBanners.push_back(editor::ui::ProjectManagerBannerView{
-                .kind = editor::ui::ProjectManagerBannerKind::Error,
-                .message = surfaceBannerStorage.back().message,
-            });
-        }
-        if (!actionError.empty()) {
-            surfaceBannerStorage.push_back(SurfaceBannerStorage{.message = actionError});
-            surfaceBanners.push_back(editor::ui::ProjectManagerBannerView{
-                .kind = editor::ui::ProjectManagerBannerKind::Error,
-                .message = surfaceBannerStorage.back().message,
-            });
-        }
-        if (!actionMessage.empty()) {
-            surfaceBannerStorage.push_back(SurfaceBannerStorage{.message = actionMessage});
-            surfaceBanners.push_back(editor::ui::ProjectManagerBannerView{
-                .kind = editor::ui::ProjectManagerBannerKind::Info,
-                .message = surfaceBannerStorage.back().message,
-            });
-        }
-
-        editor::ui::ProjectManagerDialogView dialog{
-            .kind = pendingModalKind,
-            .projectName = createProjectNameText,
-            .projectNameBuffer = createProjectName.data(),
-            .projectNameBufferSize = createProjectName.size(),
-            .parentFolder = createParentPathText,
-            .parentFolderBuffer = createParentPath.data(),
-            .parentFolderBufferSize = createParentPath.size(),
-            .importProjectPath = importProjectPathText,
-            .importProjectPathBuffer = importProjectPath.data(),
-            .importProjectPathBufferSize = importProjectPath.size(),
-            .scanFolderPath = scanFolderPathText,
-            .scanFolderPathBuffer = scanFolderPath.data(),
-            .scanFolderPathBufferSize = scanFolderPath.size(),
-            .openProjectPath = openProjectPathText,
-            .openProjectPathBuffer = openProjectPath.data(),
-            .openProjectPathBufferSize = openProjectPath.size(),
-        };
-
-        return editor::ui::ProjectManagerSurfaceViewModel{
-            .title = "Project Manager",
-            .subtitle = "Open a recent project or enter a project path.",
-            .searchText = searchText,
-            .searchBuffer = searchBuffer.data(),
-            .searchBufferSize = searchBuffer.size(),
-            .rows = surfaceRows,
-            .banners = surfaceBanners,
-            .dialog = dialog,
-            .indexRepairAvailable = indexError,
-        };
+        return BuildProjectManagerSurfaceViewModel(
+            ProjectManagerSurfaceAdapterDesc{
+                .indexState = controller.IndexState(),
+                .index = controller.Index(),
+                .lastError = controller.LastError(),
+                .actionError = actionError,
+                .actionMessage = actionMessage,
+                .selectedProjectGuid = selectedProjectGuid,
+                .pendingModalKind = pendingModalKind,
+                .searchText = searchText.c_str(),
+                .searchBuffer = searchBuffer.data(),
+                .searchBufferSize = searchBuffer.size(),
+                .projectNameBuffer = createProjectName.data(),
+                .projectNameBufferSize = createProjectName.size(),
+                .parentFolderBuffer = createParentPath.data(),
+                .parentFolderBufferSize = createParentPath.size(),
+                .importProjectPathBuffer = importProjectPath.data(),
+                .importProjectPathBufferSize = importProjectPath.size(),
+                .scanFolderPathBuffer = scanFolderPath.data(),
+                .scanFolderPathBufferSize = scanFolderPath.size(),
+                .openProjectPathBuffer = openProjectPath.data(),
+                .openProjectPathBufferSize = openProjectPath.size(),
+            },
+            surfaceAdapterStorage);
     }
 
     [[nodiscard]] auto HandleSurfaceAction(app::EngineContext& engine,
@@ -596,13 +518,19 @@ struct ProjectManagerRenderPath::Impl {
             CopyTextToBuffer(searchText, searchBuffer);
             return Result<void>::Ok();
         case AK::SelectRecent:
+            if (FindEntryByGuid(action.stableId) == nullptr) {
+                ReportUnknownRecentAction("select recent", action.stableId);
+                return Result<void>::Ok();
+            }
             selectedProjectGuid = action.stableId;
+            actionError.clear();
             return Result<void>::Ok();
         case AK::OpenRecent: {
             const auto* entry = FindEntryByGuid(action.stableId);
             if (entry != nullptr) {
                 return OpenRecentEntry(engine, *entry);
             }
+            ReportUnknownRecentAction("open recent", action.stableId);
             return Result<void>::Ok();
         }
         case AK::ToggleFavorite: {
@@ -611,7 +539,11 @@ struct ProjectManagerRenderPath::Impl {
                 if (auto fav = controller.ToggleFavorite(entry->projectId); fav.IsErr()) {
                     return Result<void>::Err(fav.GetError(), std::string(fav.GetMessage()));
                 }
+                actionError.clear();
+                actionMessage.clear();
+                return Result<void>::Ok();
             }
+            ReportUnknownRecentAction("toggle favorite", action.stableId);
             return Result<void>::Ok();
         }
         case AK::NewProjectRequested:
@@ -706,11 +638,13 @@ struct ProjectManagerRenderPath::Impl {
             if (entry != nullptr) {
                 return OpenRecentEntry(engine, *entry);
             }
+            ReportUnknownRecentAction("edit selected", action.stableId);
             return Result<void>::Ok();
         }
         case AK::RevealSelected: {
             const auto* entry = FindEntryByGuid(action.stableId);
             if (entry == nullptr) {
+                ReportUnknownRecentAction("reveal selected", action.stableId);
                 return Result<void>::Ok();
             }
             auto root = controller.ProjectRootForReveal(entry->projectId);
@@ -728,6 +662,7 @@ struct ProjectManagerRenderPath::Impl {
         case AK::RefreshSelected: {
             const auto* entry = FindEntryByGuid(action.stableId);
             if (entry == nullptr) {
+                ReportUnknownRecentAction("refresh selected", action.stableId);
                 return Result<void>::Ok();
             }
             if (auto refreshed = controller.RefreshProjectStatus(entry->projectId);
@@ -742,6 +677,7 @@ struct ProjectManagerRenderPath::Impl {
         case AK::RemoveSelected: {
             const auto* entry = FindEntryByGuid(action.stableId);
             if (entry == nullptr) {
+                ReportUnknownRecentAction("remove selected", action.stableId);
                 return Result<void>::Ok();
             }
             if (auto removed = controller.RemoveRecent(entry->projectId); removed.IsErr()) {

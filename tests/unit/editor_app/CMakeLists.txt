@@ -35,6 +35,14 @@ duct_add_gtest(duct_test_project_manager_dialogs
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_project_manager_surface_adapter
+    SOURCES test_project_manager_surface_adapter.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_viewport_camera
     SOURCES test_editor_viewport_camera.cpp
     LIBS
