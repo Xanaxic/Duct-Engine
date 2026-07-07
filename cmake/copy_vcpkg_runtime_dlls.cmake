@@ -21,6 +21,12 @@ endif()
 cmake_path(SET _duct_search_dir NORMALIZE "${DUCT_SEARCH_DIR}")
 cmake_path(SET _duct_dest_dir NORMALIZE "${DUCT_DEST_DIR}")
 
+file(GLOB _duct_dest_runtime_dlls "${DUCT_DEST_DIR}/*.dll")
+set(_duct_post_exclude_file_args)
+if(_duct_dest_runtime_dlls)
+    list(APPEND _duct_post_exclude_file_args POST_EXCLUDE_FILES ${_duct_dest_runtime_dlls})
+endif()
+
 file(GET_RUNTIME_DEPENDENCIES
     EXECUTABLES "${DUCT_EXECUTABLE}"
     DIRECTORIES "${DUCT_SEARCH_DIR}"
@@ -29,6 +35,7 @@ file(GET_RUNTIME_DEPENDENCIES
     UNRESOLVED_DEPENDENCIES_VAR _duct_unresolved_deps
     PRE_EXCLUDE_REGEXES "api-ms-" "ext-ms-"
     POST_EXCLUDE_REGEXES "[/\\\\][Ww]indows[/\\\\][Ss]ystem32[/\\\\]"
+    ${_duct_post_exclude_file_args}
 )
 
 foreach(_duct_conflict_filename IN LISTS _duct_conflicting_deps_FILENAMES)
