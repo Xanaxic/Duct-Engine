@@ -1,0 +1,223 @@
+#include "engine/ui/editor_surfaces/project_manager_surface.h"
+
+#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_texture_policy.h"
+
+#include <gtest/gtest.h>
+#include <imgui.h>
+
+#include <array>
+#include <cstddef>
+#include <string_view>
+#include <type_traits>
+
+namespace {
+
+class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
+  public:
+    auto ResolveFont(const duct::imgui_theme::EditorFontSpec& spec)
+        -> duct::Result<duct::imgui_theme::EditorFontBinding> override {
+        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
+            return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
+                duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
+        }
+        return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
+            duct::imgui_theme::EditorFontBinding{
+                .font = static_cast<ImFont*>(static_cast<void*>(&sentinel_))});
+    }
+
+  private:
+    int sentinel_ = 0;
+};
+
+class ImGuiContextGuard {
+  public:
+    ImGuiContextGuard() {
+        IMGUI_CHECKVERSION();
+        context_ = ImGui::CreateContext();
+        ImGui::SetCurrentContext(context_);
+        ImGui::GetIO().Fonts->AddFontDefault();
+        unsigned char* pixels = nullptr;
+        int width = 0;
+        int height = 0;
+        ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+        ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(1));
+        ImGui::GetIO().DisplaySize = ImVec2{900.0F, 640.0F};
+    }
+
+    ~ImGuiContextGuard() {
+        if (context_ != nullptr) {
+            ImGui::DestroyContext(context_);
+        }
+    }
+
+    ImGuiContextGuard(const ImGuiContextGuard&) = delete;
+    auto operator=(const ImGuiContextGuard&) -> ImGuiContextGuard& = delete;
+
+  private:
+    ImGuiContext* context_ = nullptr;
+};
+
+[[nodiscard]] auto ApplyThemeStore(duct::imgui_theme::EditorThemeRuntimeStore& store)
+    -> duct::Result<void> {
+    StubFontResolver fonts;
+    auto source = duct::imgui_theme::MakeThemeSource(
+        duct::imgui_theme::EditorThemeId::DuctIndustrialGraphite);
+    if (source.IsErr()) {
+        return duct::Result<void>::Err(source.GetError(), "ApplyThemeStore: source failed");
+    }
+    auto tokens = duct::imgui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    if (tokens.IsErr()) {
+        return duct::Result<void>::Err(tokens.GetError(), "ApplyThemeStore: token resolve failed");
+    }
+    return store.Apply(tokens.Unwrap());
+}
+
+[[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::UiIconRegistry {
+    duct::ui_runtime::UiIconRegistry icons;
+    constexpr duct::ui_runtime::UiIconAtlasDesc kAtlas{
+        .textureId = 0x0000000200000001ULL,
+        .width = 512,
+        .height = 384,
+    };
+    auto applied = icons.ApplyAtlas(kAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
+    EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
+    return icons;
+}
+
+[[nodiscard]] auto MakeTexturePolicy() -> duct::ui_runtime::UiTexturePolicy {
+    duct::ui_runtime::UiTexturePolicy policy;
+    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability[]{
+        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .availableSlots = 1,
+        },
+    };
+    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    desc.availability = availability;
+    desc.availabilityCount = 1;
+    auto initialized = policy.Initialize(desc);
+    EXPECT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    return policy;
+}
+
+struct SurfaceFixture {
+    duct::imgui_theme::EditorThemeRuntimeStore theme{};
+    duct::ui_runtime::UiIconRegistry icons{};
+    duct::ui_runtime::UiTexturePolicy texturePolicy{};
+    duct::ui_runtime::UiDrawContext ui{};
+
+    SurfaceFixture() : icons(MakeIconRegistry()), texturePolicy(MakeTexturePolicy()) {
+        auto applied = ApplyThemeStore(theme);
+        EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
+        ui = duct::ui_runtime::UiDrawContext{
+            .theme = &theme,
+            .icons = &icons,
+            .texturePolicy = &texturePolicy,
+        };
+    }
+};
+
+template <std::size_t Size, std::size_t TextSize>
+[[nodiscard]] constexpr auto MakeTextBuffer(const char (&text)[TextSize]) noexcept
+    -> std::array<char, Size> {
+    static_assert(Size > 0);
+    std::array<char, Size> buffer{};
+    const std::size_t copyCount = TextSize < Size ? TextSize : Size;
+    for (std::size_t i = 0; i < copyCount; ++i) {
+        buffer[i] = text[i];
+    }
+    buffer[Size - 1] = '\0';
+    return buffer;
+}
+
+void BeginSurfaceWindow() {
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{820.0F, 560.0F});
+    ImGui::Begin("Project Manager Surface Test");
+}
+
+void EndSurfaceWindow() {
+    ImGui::End();
+    ImGui::Render();
+}
+
+} // namespace
+
+TEST(ProjectManagerSurface, PublicTextContractUsesNulTerminatedPointers) {
+    static_assert(
+        std::is_same_v<decltype(duct::editor::ui::ProjectManagerRowView{}.stableId), const char*>);
+    static_assert(std::is_same_v<decltype(duct::editor::ui::ProjectManagerRowView{}.displayName),
+                                 const char*>);
+    static_assert(std::is_same_v<decltype(duct::editor::ui::ProjectManagerBannerView{}.message),
+                                 const char*>);
+    static_assert(
+        std::is_same_v<decltype(duct::editor::ui::ProjectManagerSurfaceViewModel{}.searchText),
+                       const char*>);
+}
+
+TEST(ProjectManagerSurface, DrawsModelWithoutEmittingActionsWhenIdle) {
+    ImGuiContextGuard guard;
+    SurfaceFixture fixture;
+
+    std::array<char, 64> search{};
+    std::array<char, 96> projectName = MakeTextBuffer<96>("NewDuctProject");
+    std::array<char, 192> parentFolder = MakeTextBuffer<192>("D:/Duct/Projects");
+    std::array<char, 192> importPath = MakeTextBuffer<192>("D:/External/Imported.ductproj");
+    std::array<char, 192> scanFolder = MakeTextBuffer<192>("D:/Duct/Scan");
+    std::array<char, 192> openPath = MakeTextBuffer<192>("D:/Duct/Projects/Demo/Demo.ductproj");
+    const std::array<duct::editor::ui::ProjectManagerRowView, 2> rows{{
+        duct::editor::ui::ProjectManagerRowView{
+            .stableId = "project-a",
+            .displayName = "Duct Project A",
+            .path = "D:/Duct/Projects/A/A.ductproj",
+            .lastOpenedText = "Today",
+            .state = duct::editor::ui::ProjectManagerRowState::Valid,
+            .favorite = true,
+            .selected = true,
+        },
+        duct::editor::ui::ProjectManagerRowView{
+            .stableId = "project-b",
+            .displayName = "Missing Project",
+            .path = "D:/Duct/Missing/Missing.ductproj",
+            .lastOpenedText = "Missing on disk",
+            .state = duct::editor::ui::ProjectManagerRowState::Missing,
+        },
+    }};
+    const std::array<duct::editor::ui::ProjectManagerBannerView, 1> banners{{
+        duct::editor::ui::ProjectManagerBannerView{
+            .kind = duct::editor::ui::ProjectManagerBannerKind::Info,
+            .message = "Project manager ready.",
+        },
+    }};
+    duct::editor::ui::ProjectManagerSurfaceViewModel model{
+        .searchText = search.data(),
+        .searchBuffer = search.data(),
+        .searchBufferSize = search.size(),
+        .rows = std::span<const duct::editor::ui::ProjectManagerRowView>{rows},
+        .banners = std::span<const duct::editor::ui::ProjectManagerBannerView>{banners},
+        .dialog =
+            duct::editor::ui::ProjectManagerDialogView{
+                .projectNameBuffer = projectName.data(),
+                .projectNameBufferSize = projectName.size(),
+                .parentFolderBuffer = parentFolder.data(),
+                .parentFolderBufferSize = parentFolder.size(),
+                .importProjectPathBuffer = importPath.data(),
+                .importProjectPathBufferSize = importPath.size(),
+                .scanFolderPathBuffer = scanFolder.data(),
+                .scanFolderPathBufferSize = scanFolder.size(),
+                .openProjectPathBuffer = openPath.data(),
+                .openProjectPathBufferSize = openPath.size(),
+            },
+    };
+
+    BeginSurfaceWindow();
+    auto result = duct::editor::ui::DrawProjectManagerSurface(fixture.ui, model);
+    EndSurfaceWindow();
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(result.Unwrap().actions.empty());
+}
