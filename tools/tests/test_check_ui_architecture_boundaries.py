@@ -44,8 +44,27 @@ def test_project_manager_render_path_visual_duplication_is_rejected(tmp_path: Pa
 
     violations = module.check_root(tmp_path)
 
-    assert any("row visual drawing" in violation.description for violation in violations)
-    assert any("search visual drawing" in violation.description for violation in violations)
+    assert any("rows must live" in violation.description for violation in violations)
+    assert any("search UI must live" in violation.description for violation in violations)
+
+
+def test_project_manager_render_path_widget_family_duplication_is_rejected(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
+        "void Draw() { DuctPanelHeader(); DuctTextButton(); DuctFeedbackBanner(); "
+        "DuctEmptyState(); BeginPopupModal(); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("visual shell" in violation.description for violation in violations)
+    assert any("action buttons" in violation.description for violation in violations)
+    assert any("feedback banners" in violation.description for violation in violations)
+    assert any("empty state" in violation.description for violation in violations)
+    assert any("modal UI" in violation.description for violation in violations)
 
 
 def test_ui_lab_workspace_modal_duplication_is_rejected(tmp_path: Path) -> None:
@@ -59,6 +78,28 @@ def test_ui_lab_workspace_modal_duplication_is_rejected(tmp_path: Path) -> None:
 
     assert any("modal UI" in violation.description for violation in violations)
     assert any("modal IDs" in violation.description for violation in violations)
+
+
+def test_duplicate_project_manager_surface_file_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "labs/ui_lab/workspace/project_manager_surface.cpp",
+        "void DrawProjectManagerSurfaceCopy() {}\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("one shared implementation" in violation.description for violation in violations)
+
+
+def test_project_manager_surface_named_tests_are_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "tests/unit/editor_app/test_project_manager_surface_adapter.cpp",
+        "void Test() {}\n",
+    )
+
+    assert module.check_root(tmp_path) == []
 
 
 def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:

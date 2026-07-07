@@ -57,27 +57,37 @@ class FilePatternRule:
     patterns: tuple[tuple[str, str], ...]
 
 
+@dataclass(frozen=True)
+class DirectoryPatternRule:
+    rel_prefix: str
+    patterns: tuple[tuple[str, str], ...]
+
+
+PROJECT_MANAGER_VISUAL_PATTERNS = (
+    ("DuctPanelHeader(", "Project Manager visual shell must live in shared surface"),
+    ("DuctTextButton(", "Project Manager action buttons must live in shared surface"),
+    ("DuctFeedbackBanner(", "Project Manager feedback banners must live in shared surface"),
+    ("DuctEmptyState(", "Project Manager empty state must live in shared surface"),
+    ("DuctProjectRow(", "Project Manager rows must live in shared surface"),
+    ("SearchBox(", "Project Manager search UI must live in shared surface"),
+    ("BeginPopupModal", "Project Manager modal UI must live in shared surface"),
+    ("##manager_", "Project Manager modal IDs must live in shared surface"),
+    ("##modal_", "Project Manager modal IDs must live in shared surface"),
+)
+
+
+DIRECTORY_PATTERN_RULES = (
+    DirectoryPatternRule(
+        "editor-app/app/manager/",
+        PROJECT_MANAGER_VISUAL_PATTERNS,
+    ),
+    DirectoryPatternRule(
+        "labs/ui_lab/workspace/",
+        PROJECT_MANAGER_VISUAL_PATTERNS,
+    ),
+)
+
 FILE_PATTERN_RULES = (
-    FilePatternRule(
-        "editor-app/app/manager/project_manager_render_path.cpp",
-        (
-            ("DuctProjectRow(", "ProjectManagerRenderPath must not own row visual drawing"),
-            (
-                "SearchBox(",
-                "ProjectManagerRenderPath must not own manager body search visual drawing",
-            ),
-        ),
-    ),
-    FilePatternRule(
-        "labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp",
-        (
-            ("DuctProjectRow(", "UI Lab workspace surfaces must not duplicate manager rows"),
-            ("SearchBox(", "UI Lab workspace surfaces must not duplicate manager search UI"),
-            ("BeginPopupModal", "UI Lab workspace surfaces must not own manager modal UI"),
-            ("##manager_", "UI Lab workspace surfaces must not own manager modal IDs"),
-            ("##modal_", "UI Lab workspace surfaces must not own manager modal IDs"),
-        ),
-    ),
     FilePatternRule(
         "engine/ui/editor_surfaces/project_manager_surface.cpp",
         (
@@ -97,6 +107,15 @@ FILE_PATTERN_RULES = (
         ),
     ),
 )
+
+ALLOWED_PROJECT_MANAGER_SURFACE_PATHS = {
+    "engine/ui/editor_surfaces/project_manager_surface.h",
+    "engine/ui/editor_surfaces/project_manager_surface.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface_model.h",
+    "engine/ui/editor_surfaces/project_manager_surface_model.cpp",
+    "editor-app/app/manager/project_manager_surface_adapter.h",
+    "editor-app/app/manager/project_manager_surface_adapter.cpp",
+}
 
 
 def _repo_files(root: Path) -> Iterable[Path]:
@@ -145,6 +164,15 @@ def _check_product_lab_includes(path: Path, root: Path) -> list[Violation]:
 
 def _check_literal_patterns(root: Path) -> list[Violation]:
     violations: list[Violation] = []
+    for path in _repo_files(root):
+        rel = path.relative_to(root).as_posix()
+        for rule in DIRECTORY_PATTERN_RULES:
+            if not rel.startswith(rule.rel_prefix):
+                continue
+            for line_no, line in enumerate(_read_lines(path), start=1):
+                for pattern, description in rule.patterns:
+                    if pattern in line:
+                        violations.append(Violation(rel, line_no, pattern, description))
     for rule in FILE_PATTERN_RULES:
         path = root / rule.rel_path
         if not path.exists():
@@ -156,10 +184,34 @@ def _check_literal_patterns(root: Path) -> list[Violation]:
     return violations
 
 
+def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> list[Violation]:
+    rel = path.relative_to(root).as_posix()
+    if not (
+        rel.startswith("engine/")
+        or rel.startswith("editor-app/")
+        or rel.startswith("runtime-app/")
+        or rel.startswith("labs/")
+    ):
+        return []
+    if rel in ALLOWED_PROJECT_MANAGER_SURFACE_PATHS:
+        return []
+    if "project_manager_surface" not in path.stem:
+        return []
+    return [
+        Violation(
+            rel,
+            1,
+            path.name,
+            "ProjectManagerSurface must have one shared implementation in engine/ui/editor_surfaces",
+        )
+    ]
+
+
 def check_root(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in _repo_files(root):
         violations.extend(_check_product_lab_includes(path, root))
+        violations.extend(_check_duplicate_project_manager_surface_files(path, root))
     violations.extend(_check_literal_patterns(root))
     return violations
 
