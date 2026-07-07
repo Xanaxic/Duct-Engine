@@ -36,7 +36,7 @@ void ClampCameraState(EditorViewportCameraState& camera) noexcept;
 /// User-tunable fly-camera preferences.  Persisted to editor_settings.toml.
 struct EditorViewportCameraTuning {
     float moveSpeed = 5.0F;           // base fly speed (m/s); RMB+wheel adjusts + writes back
-    float boostMultiplier = 4.0F;     // Shift held: temporary sprint multiplier (>= 1)
+    float boostMultiplier = 4.0F;     // Shift-held speed boost multiplier (>= 1)
     float mouseSensitivity = 0.0025F; // yaw/pitch radians per pixel
     float minMoveSpeed = 0.05F;       // wheel-adjust lower clamp
     float maxMoveSpeed = 500.0F;      // wheel-adjust upper clamp

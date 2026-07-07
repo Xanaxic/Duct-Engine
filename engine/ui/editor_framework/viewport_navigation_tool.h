@@ -5,7 +5,7 @@
 //   RMB drag                     → mouse dx → yaw, mouse dy → pitch
 //   RMB + W/S/A/D                → move forward/back/left/right
 //   RMB + Q/E                    → move down/up
-//   RMB + Shift                  → speed boost (temporary)
+//   RMB + Shift                  → speed boost
 //   RMB + Mouse wheel            → geometric speed adjust (writes back to tuning)
 //   RMB up                       → exit navigation mode
 //

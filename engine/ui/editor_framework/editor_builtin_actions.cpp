@@ -44,7 +44,7 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
     using CTX = EditorInputContext;
     using F = EditorModifierFlag;
 
-    // ── Phase 1: Register all built-in actions ────────────────────────────────
+    // Register action names before binding chords so invalid bindings fail explicitly.
 
 #define REG(name, display, kind)                              \
     do {                                                      \
@@ -74,7 +74,7 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
 
 #undef REG
 
-    // ── Phase 2: Bind default chords ─────────────────────────────────────────
+    // Bind default input chords after the action registry is complete.
 
 #define BIND(name, ctx, chord)                                     \
     do {                                                           \

@@ -268,9 +268,8 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
         // Unknown sections are ignored (forward-compatible).
     }
 
-    // Version handling: default to current if absent; migrate older versions by
-    // filling missing fields with defaults (already done — we started from
-    // defaults). Normalise after migration.
+    // Version handling: default absent versions to current and upgrade older
+    // files after missing fields have already been filled from struct defaults.
     if (!sawVersion) {
         s.version = EditorSettings::kCurrentVersion;
     } else if (s.version < EditorSettings::kCurrentVersion) {
