@@ -14,6 +14,14 @@ namespace duct::ui_lab {
 
 class EditorShellLabHost;
 
+enum class UiLabMode : std::uint8_t {
+    ComponentGallery,
+    ProductSurfaces,
+    EditorShellHarness,
+    ChromeVisualMatrix,
+    AllDiagnostics,
+};
+
 enum class UiLabCertificationState : std::uint8_t {
     Pass,
     Warn,
@@ -82,6 +90,7 @@ struct UiLabAppState {
     ~UiLabAppState();
 
     UiLabWindowVisibility windows;
+    UiLabMode activeMode = UiLabMode::ComponentGallery;
     UiLabWorkspaceState workspace;
     UiLabIconPreviewSettings iconPreview;
     UiLabDiagnostics diagnostics;
@@ -95,6 +104,7 @@ struct UiLabAppState {
     std::unique_ptr<EditorShellLabHost> editorShellHost;
 };
 
+[[nodiscard]] auto UiLabModeLabel(UiLabMode mode) noexcept -> const char*;
 [[nodiscard]] auto CertificationIndex(UiLabCertificationMatrix matrix) noexcept -> std::size_t;
 [[nodiscard]] auto CertificationStateLabel(UiLabCertificationState state) noexcept -> const char*;
 [[nodiscard]] auto CertificationStateIsFailing(UiLabCertificationState state) noexcept -> bool;

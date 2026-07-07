@@ -29,6 +29,22 @@ UiLabAppState::UiLabAppState() {
 
 UiLabAppState::~UiLabAppState() = default;
 
+auto UiLabModeLabel(UiLabMode mode) noexcept -> const char* {
+    switch (mode) {
+    case UiLabMode::ComponentGallery:
+        return "Component Gallery";
+    case UiLabMode::ProductSurfaces:
+        return "Product Surfaces";
+    case UiLabMode::EditorShellHarness:
+        return "Editor Shell";
+    case UiLabMode::ChromeVisualMatrix:
+        return "Chrome Matrix";
+    case UiLabMode::AllDiagnostics:
+        return "Diagnostics";
+    }
+    return "Component Gallery";
+}
+
 auto CertificationIndex(UiLabCertificationMatrix matrix) noexcept -> std::size_t {
     return static_cast<std::size_t>(matrix);
 }
@@ -101,6 +117,7 @@ void ResetUiLabWindowLayout(UiLabAppState& state) noexcept {
 
 void ResetUiLabControls(UiLabAppState& state) {
     state.windows = UiLabWindowVisibility{};
+    state.activeMode = UiLabMode::ComponentGallery;
     state.iconPreview = UiLabIconPreviewSettings{};
     state.diagnostics = UiLabDiagnostics{};
     ResetUiLabCertificationRecords(state);

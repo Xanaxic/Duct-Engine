@@ -24,6 +24,21 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
         return;
     }
 
+    ImGui::TextUnformatted("Mode");
+    int activeMode = static_cast<int>(state.activeMode);
+    const char* modes[] = {
+        UiLabModeLabel(UiLabMode::ComponentGallery),
+        UiLabModeLabel(UiLabMode::ProductSurfaces),
+        UiLabModeLabel(UiLabMode::EditorShellHarness),
+        UiLabModeLabel(UiLabMode::ChromeVisualMatrix),
+        UiLabModeLabel(UiLabMode::AllDiagnostics),
+    };
+    if (ImGui::Combo("##ui_lab_mode", &activeMode, modes, IM_ARRAYSIZE(modes))) {
+        state.activeMode = static_cast<UiLabMode>(activeMode);
+        ResetUiLabWindowLayout(state);
+    }
+    ImGui::Separator();
+
     ImGui::TextUnformatted("Windows");
     ImGui::Separator();
     ImGui::TextDisabled("Pages");
