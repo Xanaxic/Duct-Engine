@@ -1,7 +1,6 @@
 #include "labs/ui_lab/windows/toolbar_gallery_window.h"
 
 #include "engine/ui/editor_widgets/duct_toolbar.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
 
 #include <imgui.h>
 
@@ -83,30 +82,26 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
         DuctToolbarItemDesc{
             .itemId = kSelectTool,
             .label = "Select",
-            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+            .visual = editor_widgets::DuctToolbarItemVisual::Text,
         },
         DuctToolbarItemDesc{
             .itemId = kTranslateTool,
             .label = "Translate",
-            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+            .visual = editor_widgets::DuctToolbarItemVisual::Text,
         },
         DuctToolbarItemDesc{
             .itemId = kRotateTool,
             .label = "Rotate",
-            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+            .visual = editor_widgets::DuctToolbarItemVisual::Text,
         },
         DuctToolbarItemDesc{
             .itemId = kScaleTool,
             .label = "Scale",
-            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+            .visual = editor_widgets::DuctToolbarItemVisual::Text,
         },
     }};
 
-    ImGui::TextUnformatted("Horizontal icon + text");
+    ImGui::TextUnformatted("Horizontal text tools");
     CaptureToolbarDiagnostic(
         state, editor_widgets::DuctToolbar(ui, state.toolbar,
                                            editor_widgets::DuctToolbarDesc{.items = kTools}));
@@ -121,8 +116,7 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
             .itemId = kScaleTool,
             .label = "Disabled Scale",
             .flags = DuctToolbarItemFlags::Disabled,
-            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
-            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+            .visual = editor_widgets::DuctToolbarItemVisual::Text,
         },
     }};
     CaptureToolbarDiagnostic(state, editor_widgets::DuctToolbar(ui, state.toolbar,
@@ -149,32 +143,29 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
     }
 
     ImGui::Spacing();
-    ImGui::TextUnformatted("Vertical icon-only");
+    ImGui::TextUnformatted("Vertical text tools");
     DuctToolbarState verticalState{.activeItemId = kTranslateTool};
-    constexpr std::array<DuctToolbarItemDesc, 3> kIconOnlyTools{{
+    constexpr std::array<DuctToolbarItemDesc, 3> kVerticalTools{{
         DuctToolbarItemDesc{
             .itemId = kSelectTool,
             .label = "Select",
-            .visual = editor_widgets::DuctToolbarItemVisual::Icon,
-            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+            .visual = editor_widgets::DuctToolbarItemVisual::Text,
         },
         DuctToolbarItemDesc{
             .itemId = kTranslateTool,
             .label = "Translate",
-            .visual = editor_widgets::DuctToolbarItemVisual::Icon,
-            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+            .visual = editor_widgets::DuctToolbarItemVisual::Text,
         },
         DuctToolbarItemDesc{
             .itemId = kRotateTool,
             .label = "Rotate disabled",
             .flags = DuctToolbarItemFlags::Disabled,
-            .visual = editor_widgets::DuctToolbarItemVisual::Icon,
-            .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+            .visual = editor_widgets::DuctToolbarItemVisual::Text,
         },
     }};
     CaptureToolbarDiagnostic(state, editor_widgets::DuctToolbar(ui, verticalState,
                                                                 editor_widgets::DuctToolbarDesc{
-                                                                    .items = kIconOnlyTools,
+                                                                    .items = kVerticalTools,
                                                                     .horizontal = false,
                                                                 }));
 

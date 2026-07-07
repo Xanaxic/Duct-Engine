@@ -85,6 +85,15 @@ DIRECTORY_PATTERN_RULES = (
         "labs/ui_lab/workspace/",
         PROJECT_MANAGER_VISUAL_PATTERNS,
     ),
+    DirectoryPatternRule(
+        "labs/ui_lab/windows/",
+        (
+            (
+                "EditorIconRole::DuctLogo",
+                "UI Lab window examples must not use the engine logo placeholder for missing semantic SVG icons",
+            ),
+        ),
+    ),
 )
 
 FILE_PATTERN_RULES = (

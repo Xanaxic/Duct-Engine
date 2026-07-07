@@ -192,6 +192,7 @@ TEST(CertifiedProductWidgets, MissingIconRegistryReturnsErrBeforeLiveContext) {
     auto result = duct::editor_widgets::DuctEmptyState(
         ui, duct::editor_widgets::DuctEmptyStateDesc{
                 .iconRole = duct::imgui_theme::EditorIconRole::DuctLogo,
+                .hasIcon = true,
                 .title = "No recent projects",
             });
 
@@ -199,6 +200,20 @@ TEST(CertifiedProductWidgets, MissingIconRegistryReturnsErrBeforeLiveContext) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetMessage().find("icon registry"), std::string_view::npos);
     EXPECT_EQ(result.GetMessage().find("live ImGui context"), std::string::npos);
+}
+
+TEST(CertifiedProductWidgets, EmptyStateWithoutIconDoesNotRequireIconRegistryBeforeLiveContext) {
+    duct::imgui_theme::EditorThemeRuntimeStore store;
+    ASSERT_TRUE(ApplyThemeStore(store).IsOk());
+    duct::ui_runtime::UiDrawContext ui{.theme = &store};
+
+    auto result = duct::editor_widgets::DuctEmptyState(
+        ui, duct::editor_widgets::DuctEmptyStateDesc{.title = "No selection"});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetMessage().find("icon registry"), std::string::npos);
+    EXPECT_NE(result.GetMessage().find("live ImGui context"), std::string_view::npos);
 }
 
 TEST(CertifiedProductWidgets, DisabledActionsDoNotReportClicks) {
@@ -288,6 +303,7 @@ TEST(CertifiedProductWidgets, EmptyStateDrawsIconAndActionsInLiveContext) {
     auto result = duct::editor_widgets::DuctEmptyState(
         fixture.ui, duct::editor_widgets::DuctEmptyStateDesc{
                         .iconRole = duct::imgui_theme::EditorIconRole::DuctLogo,
+                        .hasIcon = true,
                         .title = "No recent projects",
                         .detail = "Create or open a project to continue.",
                         .primaryAction = &kPrimaryAction,

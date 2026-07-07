@@ -111,7 +111,6 @@ void DrawPanelShellMatrixWindow(UiLabAppState& state, const ui_runtime::UiDrawCo
     CapturePanelDiagnostic(state, "Empty state",
                            editor_widgets::DuctEmptyState(
                                ui, editor_widgets::DuctEmptyStateDesc{
-                                       .iconRole = imgui_theme::EditorIconRole::DuctLogo,
                                        .title = "No selection",
                                        .detail = "Choose an entity to inspect.",
                                        .width = width,

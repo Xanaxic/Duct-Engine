@@ -228,9 +228,12 @@ auto DuctEmptyState(const ui_runtime::UiDrawContext& ui, const DuctEmptyStateDes
     if (size.IsErr()) {
         return Result<DuctEmptyStateResult>::Err(size.GetError(), std::string(size.GetMessage()));
     }
-    auto icon = detail::ValidateIconRole(ui, desc.iconRole, "DuctEmptyState");
-    if (icon.IsErr()) {
-        return Result<DuctEmptyStateResult>::Err(icon.GetError(), std::string(icon.GetMessage()));
+    if (desc.hasIcon) {
+        auto icon = detail::ValidateIconRole(ui, desc.iconRole, "DuctEmptyState");
+        if (icon.IsErr()) {
+            return Result<DuctEmptyStateResult>::Err(icon.GetError(),
+                                                     std::string(icon.GetMessage()));
+        }
     }
     if (desc.primaryAction != nullptr) {
         auto valid = detail::ValidateAction(ui, *desc.primaryAction, "DuctEmptyState");
@@ -253,10 +256,12 @@ auto DuctEmptyState(const ui_runtime::UiDrawContext& ui, const DuctEmptyStateDes
                                                  std::string(context.GetMessage()));
     }
 
-    auto drawnIcon = DrawLeadingIcon(context.Unwrap(), desc.iconRole, "DuctEmptyState");
-    if (drawnIcon.IsErr()) {
-        return Result<DuctEmptyStateResult>::Err(drawnIcon.GetError(),
-                                                 std::string(drawnIcon.GetMessage()));
+    if (desc.hasIcon) {
+        auto drawnIcon = DrawLeadingIcon(context.Unwrap(), desc.iconRole, "DuctEmptyState");
+        if (drawnIcon.IsErr()) {
+            return Result<DuctEmptyStateResult>::Err(drawnIcon.GetError(),
+                                                     std::string(drawnIcon.GetMessage()));
+        }
     }
 
     auto card =

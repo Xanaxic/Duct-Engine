@@ -112,6 +112,7 @@ void CopyBufferToText(const char* buffer, std::size_t bufferSize, std::string& t
         auto empty = editor_widgets::DuctEmptyState(
             ui, editor_widgets::DuctEmptyStateDesc{
                     .iconRole = imgui_theme::EditorIconRole::DuctLogo,
+                    .hasIcon = true,
                     .title = "No recent projects",
                     .detail = "Use New Project, Import, or Open to get started.",
                     .width = rowWidth,

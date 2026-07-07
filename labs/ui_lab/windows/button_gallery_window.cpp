@@ -184,24 +184,6 @@ void DrawButtonGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawConte
                    });
 
     ImGui::Spacing();
-    ImGui::TextUnformatted("Raster Icon Buttons");
-    CaptureButtonDiagnostic(state, "New file",
-                            editor_widgets::DuctIconButton(
-                                ui, editor_widgets::DuctButtonDesc{
-                                        .label = "New file",
-                                        .variant = editor_widgets::DuctButtonVariant::Primary,
-                                        .iconRole = imgui_theme::EditorIconRole::DuctLogo,
-                                    }));
-    CaptureButtonDiagnostic(state, "Open folder",
-                            editor_widgets::DuctToolButton(
-                                ui, editor_widgets::DuctButtonDesc{
-                                        .label = "Icon + text",
-                                        .variant = editor_widgets::DuctButtonVariant::Secondary,
-                                        .state = editor_widgets::DuctButtonStateFlags::Selected,
-                                        .iconRole = imgui_theme::EditorIconRole::DuctLogo,
-                                    }));
-
-    ImGui::Spacing();
     ImGui::TextUnformatted("Narrow and long-label cases");
     DrawTextButton(state, ui,
                    editor_widgets::DuctButtonDesc{

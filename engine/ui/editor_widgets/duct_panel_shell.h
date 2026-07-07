@@ -39,6 +39,7 @@ struct DuctPanelHeaderResult {
 
 struct DuctEmptyStateDesc {
     imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::DuctLogo;
+    bool hasIcon = false;
     const char* title = nullptr;
     const char* detail = nullptr;
     const DuctWidgetActionDesc* primaryAction = nullptr;
