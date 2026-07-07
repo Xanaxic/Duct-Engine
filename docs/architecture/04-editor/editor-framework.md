@@ -64,6 +64,12 @@ panel/menu/command registry，以及后续编辑器事件总线。
   服务均返回显式 `Err`，不使用本地颜色/spacing fallback。
   Panel header chrome 与 viewport overlay stats/action strip 仍只在当前合约允许的 widget/lab 层验证；
   framework 不为 panels 或 viewport overlay 发明新的 domain state。
+- `EditorChromeController`：engine-side window chrome controller。它把
+  `duct_editor_widgets::DuctWindowChromeButtonStrip` 返回的 titlebar/button rect snapshot 转换成
+  `platform::WindowHitTestProvider`，并通过 `platform::Window` 提交 `NativeDecorated` /
+  `CustomEditorChrome` 模式、hit-test provider、minimize/maximize/close 命令和 placement capture。
+  `editor-app` 产品路径和 `native_chrome_lab` 都消费同一 controller；framework 仍不依赖
+  `duct_application`，dirty-close 决策状态仍归调用方产品/lab render path。
 - `EditorLayoutManager`：dock 状态唯一所有者（`io.IniFilename = nullptr`）。Load 按优先级
   （user project → project-recommended → global user → built-in default）加载 .ini blob，
   失败降级并记录 diagnostic。Save 用 `SaveIniSettingsToMemory` 原子写。ResetToBuiltInDefault

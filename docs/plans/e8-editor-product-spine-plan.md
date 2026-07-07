@@ -136,7 +136,8 @@ duct_editor executable
 - `EditorSurfaceMount`:用于 viewport/chrome/diagnostic 呈现的最小挂载点。它不得规定
   Hierarchy/Inspector/Content Browser/Console 布局。
 - `EditorToolController`:`EditorToolManager`、document 作用域事务、Escape 取消语义。
-- `EditorChromeController`:窗口 chrome 模式、逻辑 hit rect、min/max/close 动作与 dirty-close 集成。
+- `EditorChromeController`:engine-side 窗口 chrome controller，负责 chrome 模式、逻辑 hit rect、
+  min/max/close 动作与调用方 dirty-close route 集成。
   它不负责最终 editor caption/menu/toolbar 设计。
 - `EditorDiagnostics`:可恢复错误的收集与呈现契约。最终 console/status UI 推迟到 lab 或单独经用户
   批准的 UI 工作;仅靠日志不等于产品可观测性。

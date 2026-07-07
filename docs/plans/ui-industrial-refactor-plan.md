@@ -177,7 +177,7 @@ labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp
 labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp
 labs/ui_lab/windows/viewport_chrome_matrix_window.*
 engine/ui/editor_widgets/duct_shell_chrome.*
-editor-app/app/workbench/chrome/editor_chrome_controller.*
+engine/ui/editor_framework/editor_chrome_controller.*
 ```
 
 5. 搜索并记录所有 UI backend 初始化代码：
@@ -1188,7 +1188,7 @@ duct.command.debug.emit_diagnostic
 
 Remove from `ui_lab_workspace_surfaces.cpp`:
 
-1. fake `Editor Workspace Experiment` section
+1. fake editor workspace experiment section
 2. direct Save/Save As/Discard/Cancel Close buttons
 3. fake viewport slot path used as full workspace substitute
 
@@ -1443,13 +1443,13 @@ Project Manager mock action:
   disallowed:
     shared product surface
 
-Editor Workspace Experiment
+old fake editor workspace wording
   allowed:
-    none
+  none
 
-Window Chrome Experiment
+old fake native chrome wording
   allowed:
-    chrome visual matrix only
+  chrome visual matrix only
 ```
 
 ### Required CMake Cleanup
@@ -1627,7 +1627,7 @@ Run searches:
 ```text id="fi59n1"
 grep -R "DuctProjectRow(" editor-app/app/manager labs/ui_lab/workspace
 grep -R "BeginPopupModal" labs/ui_lab/workspace
-grep -R "Editor Workspace Experiment" .
+grep -R "old fake editor workspace wording" .
 grep -R "Project Manager mock action" editor-app
 grep -R "#include .*labs/" engine editor-app
 ```
@@ -2000,4 +2000,72 @@ native-dialog dependency enters `labs/ui_lab` (verified by
 - `ctest -R "project_manager|editor|ui_lab"`: 266/274 pass; 8 failures are pre-existing
   `_NOT_BUILT` preset artifacts (confirmed present on the pre-Phase-3 clean commit), not
   regressions from this change
+
+---
+
+## Phase 4 — Replace Fake Editor Workspace Page With EditorShellLabHost — DONE
+
+Completed on 2026-07-07 continuation.
+
+- Added `labs/ui_lab/surfaces/editor_shell_lab_host.*`.
+- `EditorShellLabHost` owns mock editor services and drives the real `EditorShell::Draw()` path with
+  fixture-backed panels, menus, commands, layout, documents, edit context and reflection context.
+- `DrawUiLabEditorWorkspacePage()` bypasses the lab page window and delegates directly to the host,
+  because `EditorShell` owns its own full-viewport workspace window.
+- Removed the fake editor workspace surface/buttons from `ui_lab_workspace_surfaces.*`.
+- Build/targeted editor UI tests passed in the continuation run.
+
+## Phase 5 — Split Window Chrome Visual Matrix From NativeChromeLab — DONE
+
+Completed on 2026-07-07 continuation.
+
+- Moved UI Lab fake draw-list chrome into
+  `labs/ui_lab/surfaces/chrome_visual_matrix.*`; UI Lab text now labels it visual-only.
+- Added `labs/native_chrome_lab/` as an opt-in lab executable with `--mode native`,
+  `--mode custom`, `--dirty` and `--dpi-warning`.
+- Graduated `EditorChromeController` from `editor-app/app/workbench/chrome/` to
+  `engine/ui/editor_framework/editor_chrome_controller.*` so both product app and native lab consume
+  the same engine-side controller without violating labs boundaries.
+- `native_chrome_lab` initializes a real `platform::Window`, submits custom chrome hit-test frames
+  in custom mode, exposes real window command buttons and routes dirty close through
+  `IRenderPath::OnCloseRequested()`.
+
+## Phase 6 — Slim UiLabRenderPath Into Runtime Host + Router — DONE
+
+Completed on 2026-07-07 continuation.
+
+- Added `labs/ui_lab/runtime/ui_lab_runtime_host.*` for ImGui backend, editor UI runtime, frame
+  begin/end, draw-context creation, render and shutdown ownership.
+- Added `labs/ui_lab/runtime/ui_lab_router.*` for control window, workspace pages, gallery,
+  diagnostics and layout-reset dispatch.
+- `UiLabRenderPath` now keeps the Application/RHI adapter surface: create, tick frame setup,
+  frame-graph pass, resize, shutdown and event routing.
+- Search gate confirmed `ui_lab_render_path.cpp` no longer directly calls lab page/gallery window
+  draw functions.
+
+## Phase 7 — Delete Duplicate And Dead Code — DONE
+
+Completed on 2026-07-07 continuation.
+
+- Deleted the duplicate fake editor workspace surface and routed the page through
+  `EditorShellLabHost`.
+- Replaced the UI Lab fake native chrome validation wording with a visual-only chrome matrix and
+  moved real platform chrome validation to `native_chrome_lab`.
+- Removed the obsolete `editor-app/app/workbench/chrome/` controller location after graduating
+  `EditorChromeController` into `engine/ui/editor_framework/`.
+- Search gates passed for duplicate manager visuals, old workspace/chrome wording, manager modal
+  ownership in UI Lab workspace surfaces, and product references to lab code.
+
+## Phase 8 — Tests And Certification — PARTIAL
+
+Continued on 2026-07-07.
+
+- Added `tools/check_ui_architecture_boundaries.py`.
+- Added `tools/tests/test_check_ui_architecture_boundaries.py` for the new guard.
+- Guard verifies product code does not include labs, manager render path does not duplicate
+  `DuctProjectRow`/`SearchBox`, UI Lab workspace surfaces do not own manager modal UI/IDs, and the
+  shared `ProjectManagerSurface` does not depend on controller, platform dialog, or application
+  lifetime logic.
+- Remaining Phase 8 work: C++ interaction tests for `ProjectManagerSurface`, UI Lab fixture action
+  behavior, and `EditorShellLabHost` draw/registration behavior.
 

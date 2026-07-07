@@ -1,18 +1,27 @@
-# labs/ — Duct Engine 实验沙盒
+#labs / — Duct Engine 实验沙盒
 
-> 这里是**沙盒**,不是产品面。规则与 `engine/` / `editor-app/` / `runtime-app/` 不同。
-> 写代码前先读本文件 + 仓库根 `AGENTS.md` 的「labs/ 沙盒规则」一节。
+> 这里是 * * 沙盒 **,
+    不是产品面。规则与 `engine /` / `editor - app /` / `runtime - app /` 不同。 >
+        写代码前先读本文件 + 仓库根 `AGENTS.md` 的「labs /
+                                 沙盒规则」一节。
 
-## labs/ 是什么
+                                 ##labs /
+                                 是什么
 
-`labs/` 装的是**隔离的实验性可执行程序**,用来在接进产品面之前,先把某个引擎子系统的某一块做对、看明白、测过。
+`labs /` 装的是 * * 隔离的实验性可执行程序 **,
+    用来在接进产品面之前,
+    先把某个引擎子系统的某一块做对、看明白、测过。
 
-每个 lab 是一个独立的 `add_executable` target,有自己的 `main()`、自己的窗口/帧循环,
-只链接它要验证的那层引擎库:
+        每个 lab 是一个独立的 `add_executable` target,
+    有自己的 `main()`、自己的窗口 / 帧循环,
+    只链接它要验证的那层引擎库 :
 
-| Lab | 目的 | 依赖 |
-|-----|------|------|
-| `ui_lab` | 多窗口 UI certification workspace，把 theme / widget / 按钮 / 图标 / editor workflow fixture 在隔离环境里做对、测过 | `engine/ui/*`(+ platform/rhi/application 装配所需) |
+    |
+    Lab | 目的 | 依赖 | | -- -- -| -- -- --| -- -- --| | `ui_lab` |
+    多窗口 UI certification workspace，把 theme / widget / 按钮 / 图标
+        / editor workflow fixture 在隔离环境里做对、测过
+    | `engine / ui/*`(+ platform/rhi/application 装配所需) |
+| `native_chrome_lab` | 真实 OS/native window chrome 验证：NativeDecorated / CustomEditorChrome、hit-test、窗口命令、dirty close guard 和 DPI diagnostics | `engine/application` + `engine/platform` + `engine/ui/editor_framework` / `editor_widgets` |
 | `rendering_lab` | 隔离验证渲染管线地基；当前有 app shell + Clear/PBR/Grid screen registry，PBR/Grid 尚未毕业为真实 GPU 管线 | `engine/application` + `engine/rendering/rhi/frame_graph` 装配所需 |
 
 labs 在概念上是 `editor-app` / `runtime-app` 的**兄弟**(都是 app:有 main + 窗口 + 帧循环),
@@ -56,6 +65,7 @@ diagnostics surface。它只能验证产品工作流和 UI 交互形状；任何
 ```powershell
 .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg -DDUCT_BUILD_LABS=ON
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target ui_lab
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target native_chrome_lab
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target rendering_lab
 ```
 

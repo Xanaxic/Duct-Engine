@@ -42,7 +42,7 @@ close scan、pending close / pending document action 和 pending native dialog o
 `EditorCommandRouter` 拥有 v0 内置 command/menu glue 的注册与按名执行，不是最终菜单/toolbar
 composition owner；
 `EditorViewportController` 拥有 editor camera、viewport size、preview runtime policy 和 analytic grid
-theme-derived config；`EditorChromeController` 拥有 custom chrome button overlay frame submission，
+theme-derived config；engine-side `EditorChromeController` 拥有 custom chrome button overlay frame submission，
 显式 `EditorChromeLayoutTokens`（titlebar、resize border、button width、caption drag width）以及
 从 widget 返回的上一帧 button/caption rect snapshot 构造 OS hit-test provider；
 `EditorSettingsController` 拥有 `editor_settings.toml` path/load/persist 与 window placement capture。

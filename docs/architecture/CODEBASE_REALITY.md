@@ -16,7 +16,7 @@ RF-05~RF-11 新增/硬化的 `duct_render_core`、`duct_render_runtime`、`duct_
 `duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、
 `duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已被 `duct_gpu_runtime` +
 `duct_render_residency` 替代移除）。再加上
-`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `ui_lab` / `rendering_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
+`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `ui_lab` / `rendering_lab` / `native_chrome_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
 JobSystem、编辑器 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、
 Project manifest seam、networking N0+N1 地基以及 N2 replication pilot，
 **加上 E6 新增并在 E8 收口命名的 Editor Platform Foundation（主题系统、EditorWorkbench composition
@@ -194,11 +194,12 @@ L0 平台
   UI render path lifecycle helper，避免继续复制 frame delta / DPI / BeginFrame / swapchain pass glue。
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
 - `ui_lab`（`labs/ui_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7/E8 UI Lab 多窗口 certification
-  workspace，独立 `ApplicationDesc::renderPathFactory` 注入 `UiLabRenderPath`，只依赖 engine
+  workspace，独立 `ApplicationDesc::renderPathFactory` 注入 slim `UiLabRenderPath`，通过
+  `UiLabRuntimeHost` 拥有 ImGui/UI runtime，通过 `UiLabRouter` 分发 lab windows，只依赖 engine
   侧 UI/backend/runtime targets。当前提供 UI Lab Control、`UiLabWorkspace`、Diagnostics、DGUI Foundation、Theme
   Gallery，以及 Icon / Button / Toolbar / Panel Shell / Viewport Chrome / Dialog and Feedback /
   DGUI Quality Matrix 独立 ImGui 窗口；`UiLabWorkspace` 提供 Project Manager / Editor Workspace /
-  Window Chrome lab-only workflow fixture、preset 切换、manual gate checklist、action recorder 和
+  Window Chrome visual-only lab fixture、preset 切换、manual gate checklist、action recorder 和
   manager/editor/chrome/viewport/diagnostics surface 注册点；`UiLabAppState` 持有 runtime-only certification record
   （matrix name、pass/warn/error、first diagnostic、manual notes），不写持久 report。Diagnostics
   汇总 runtime/widget/DGUI errors，并支持只显示 failing/warn matrix。DGUI Foundation Gallery 展示
@@ -211,6 +212,11 @@ L0 平台
   `duct_editor_widgets` Batch 3 毕业为 engine API；DGUI Quality Matrix 枚举四档
   quality、effect texture availability、blur request acceptance/rejection、downgrade reason 和
   previous-frame stats。`UiLabWorkspace` 不包含或依赖任何 `editor-app/**` 产品 controller；成熟组件必须先毕业到 `engine/` 或产品 owner。
+- `native_chrome_lab`（`labs/native_chrome_lab/`，需 `DUCT_BUILD_LABS=ON`）：真实 OS/native window
+  chrome validation lab，独立 `ApplicationDesc::renderPathFactory` 注入 `NativeChromeLabRenderPath`。
+  支持 `--mode native`、`--mode custom`、`--dirty`、`--dpi-warning`，使用 engine-side
+  `EditorChromeController` 初始化 `platform::Window` chrome mode、提交 custom chrome hit-test provider，
+  并通过 render path close seam 验证 dirty close guard route；不依赖 `editor-app/**`。
 - `rendering_lab`（`labs/rendering_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7.6 Rendering Lab
   shell，独立 `ApplicationDesc::renderPathFactory` 注入 `RenderingLabRenderPath`，只依赖
   engine 侧 application/core/RHI/frame-graph 装配。当前提供 Clear Screen、PBR Material
@@ -291,7 +297,7 @@ L0 平台
   - 口径拆分：`engine/` 90,797 + `editor-app/` 5,981 + `runtime-app/` 60 + `tests/` 71,103 + `labs/` 3,393 + `tools/` 4,315 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
 - `engine/` 静态库 target：**40** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`，E7 新增 `duct_ui_runtime`、`duct_dgui`，RF-05~RF-11/E8 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
-- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **2** 个 opt-in lab（`ui_lab`、`rendering_lab`，需 `DUCT_BUILD_LABS=ON`）。
+- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **3** 个 opt-in lab（`ui_lab`、`rendering_lab`、`native_chrome_lab`，需 `DUCT_BUILD_LABS=ON`）。
 - 测试源码文件：**308** 个。
 - 快照日期：2026-07-02（per-module LOC 经磁盘重新枚举校准为 `Measure-Object -Line` 口径；总量较旧口径偏小纯属计数方法变化，代码并未删除）。
 
