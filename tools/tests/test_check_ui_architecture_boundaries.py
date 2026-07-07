@@ -102,6 +102,34 @@ def test_project_manager_surface_named_tests_are_allowed(tmp_path: Path) -> None
     assert module.check_root(tmp_path) == []
 
 
+def test_product_and_lab_include_of_project_manager_surface_internal_actions_is_rejected(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    for rel in (
+        "editor-app/app/manager/project_manager_render_path.cpp",
+        "labs/ui_lab/windows/project_manager_internal_actions_window.cpp",
+    ):
+        _write(
+            tmp_path / rel,
+            '#include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"\n',
+        )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("internal action seam" in violation.description for violation in violations) == 2
+
+
+def test_project_manager_surface_internal_actions_tests_are_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "tests/unit/editor_surfaces/test_project_manager_surface.cpp",
+        '#include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"\n',
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
 def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
@@ -178,7 +206,7 @@ def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
         "void DrawProjectManagerSurface() {}\n",
     )
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_actions.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp",
         "void AppendActionColumnActions() {}\n",
     )
 

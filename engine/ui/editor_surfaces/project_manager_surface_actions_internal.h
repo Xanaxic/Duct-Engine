@@ -1,5 +1,9 @@
 #pragma once
 
+// Internal action-intent decision seam for ProjectManagerSurface implementation
+// and unit tests. Product adapters and labs must go through
+// DrawProjectManagerSurface instead of including this header directly.
+
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_model.h"
 

@@ -1,5 +1,5 @@
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
-#include "engine/ui/editor_surfaces/project_manager_surface_actions.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
 #include "engine/ui/imgui_theme/imgui_theme.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"

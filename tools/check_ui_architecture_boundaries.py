@@ -41,6 +41,9 @@ SOURCE_SUFFIXES = {
 }
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s+([<"][^>"]+[>"])')
+PROJECT_MANAGER_SURFACE_INTERNAL_ACTIONS_HEADER = (
+    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
+)
 
 
 @dataclass(frozen=True)
@@ -138,8 +141,8 @@ FILE_PATTERN_RULES = (
 ALLOWED_PROJECT_MANAGER_SURFACE_PATHS = {
     "engine/ui/editor_surfaces/project_manager_surface.h",
     "engine/ui/editor_surfaces/project_manager_surface.cpp",
-    "engine/ui/editor_surfaces/project_manager_surface_actions.h",
-    "engine/ui/editor_surfaces/project_manager_surface_actions.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h",
+    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp",
     "engine/ui/editor_surfaces/project_manager_surface_model.h",
     "engine/ui/editor_surfaces/project_manager_surface_model.cpp",
     "editor-app/app/manager/project_manager_surface_adapter.h",
@@ -186,6 +189,34 @@ def _check_product_lab_includes(path: Path, root: Path) -> list[Violation]:
                     line_no,
                     include_text,
                     "product and tests must not include labs headers",
+                )
+            )
+    return violations
+
+
+def _check_project_manager_surface_internal_includes(path: Path, root: Path) -> list[Violation]:
+    rel = path.relative_to(root).as_posix()
+    if not (
+        rel.startswith("editor-app/")
+        or rel.startswith("runtime-app/")
+        or rel.startswith("labs/")
+    ):
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        match = INCLUDE_RE.match(line)
+        if not match:
+            continue
+        include_text = match.group(1)
+        include_path = include_text.strip('<>"')
+        if include_path == PROJECT_MANAGER_SURFACE_INTERNAL_ACTIONS_HEADER:
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    include_text,
+                    "product and lab code must not include the ProjectManagerSurface internal action seam",
                 )
             )
     return violations
@@ -278,6 +309,7 @@ def check_root(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in _repo_files(root):
         violations.extend(_check_product_lab_includes(path, root))
+        violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_empty_state_icon_placeholder(root))

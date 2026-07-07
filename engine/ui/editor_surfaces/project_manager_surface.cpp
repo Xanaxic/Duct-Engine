@@ -1,6 +1,6 @@
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
 
-#include "engine/ui/editor_surfaces/project_manager_surface_actions.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_button.h"
