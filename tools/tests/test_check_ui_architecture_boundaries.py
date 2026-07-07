@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+MODULE_PATH = REPO_ROOT / "tools" / "check_ui_architecture_boundaries.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location("check_ui_architecture_boundaries", MODULE_PATH)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_product_include_of_labs_header_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/illegal_lab_include.cpp",
+        '#include "labs/ui_lab/workspace/ui_lab_workspace.h"\n',
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("must not include labs" in violation.description for violation in violations)
+
+
+def test_project_manager_render_path_visual_duplication_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
+        "void Draw() { DuctProjectRow(); SearchBox(); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("row visual drawing" in violation.description for violation in violations)
+    assert any("search visual drawing" in violation.description for violation in violations)
+
+
+def test_ui_lab_workspace_modal_duplication_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp",
+        'void Draw() { BeginPopupModal("New Project##manager_new"); }\n',
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("modal UI" in violation.description for violation in violations)
+    assert any("modal IDs" in violation.description for violation in violations)
+
+
+def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        "void Draw() { ProjectManagerController controller; RequestQuit(); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("controller logic" in violation.description for violation in violations)
+    assert any("application lifetime" in violation.description for violation in violations)
+
+
+def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
+        '#include "engine/ui/editor_surfaces/project_manager_surface.h"\n',
+    )
+    _write(
+        tmp_path / "labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp",
+        '#include "labs/ui_lab/surfaces/project_manager_fixture.h"\n',
+    )
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        "void DrawProjectManagerSurface() {}\n",
+    )
+
+    assert module.check_root(tmp_path) == []
