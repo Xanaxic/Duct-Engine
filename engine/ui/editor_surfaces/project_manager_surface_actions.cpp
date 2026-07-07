@@ -20,14 +20,33 @@ namespace {
     return text;
 }
 
-[[nodiscard]] auto SelectedRow(const ProjectManagerSurfaceViewModel& model) noexcept
-    -> const ProjectManagerRowView* {
+[[nodiscard]] auto HasStableId(const ProjectManagerRowView& row) noexcept -> bool {
+    return row.stableId != nullptr && row.stableId[0] != '\0';
+}
+
+[[nodiscard]] auto HasRowInput(const ProjectManagerRowInput& input) noexcept -> bool {
+    return input.rowClicked || input.favoriteClicked || input.rowDoubleClicked;
+}
+
+[[nodiscard]] auto SelectedRow(const ProjectManagerSurfaceViewModel& model)
+    -> Result<const ProjectManagerRowView*> {
+    const ProjectManagerRowView* selectedRow = nullptr;
     for (const auto& row : model.rows) {
-        if (row.selected) {
-            return &row;
+        if (!row.selected) {
+            continue;
         }
+        if (selectedRow != nullptr) {
+            return Result<const ProjectManagerRowView*>::Err(
+                ErrorCode::InvalidData,
+                "ProjectManagerSurface model must not contain multiple selected rows");
+        }
+        if (auto identity = ValidateProjectRowIdentity(row); identity.IsErr()) {
+            return Result<const ProjectManagerRowView*>::Err(identity.GetError(),
+                                                             std::string(identity.GetMessage()));
+        }
+        selectedRow = &row;
     }
-    return nullptr;
+    return Result<const ProjectManagerRowView*>::Ok(selectedRow);
 }
 
 [[nodiscard]] auto ConfirmActionFor(ProjectManagerDialogKind kind) noexcept
@@ -87,13 +106,29 @@ void AppendSearchChangedAction(bool edited, const char* buffer, std::size_t buff
                                BufferText(buffer, bufferSize));
 }
 
-void AppendProjectRowActions(const ProjectManagerRowView& row, const ProjectManagerRowInput& input,
-                             ProjectManagerSurfaceResult& result) {
-    const std::string_view stableId = row.stableId != nullptr ? row.stableId : "";
+auto ValidateProjectRowIdentity(const ProjectManagerRowView& row) -> Result<void> {
+    if (!HasStableId(row)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManagerSurface recent project row requires a non-empty stableId");
+    }
+    return Result<void>::Ok();
+}
+
+auto AppendProjectRowActions(const ProjectManagerRowView& row, const ProjectManagerRowInput& input,
+                             ProjectManagerSurfaceResult& result) -> Result<void> {
+    if (!HasRowInput(input)) {
+        return Result<void>::Ok();
+    }
+    if (auto identity = ValidateProjectRowIdentity(row); identity.IsErr()) {
+        return identity;
+    }
+
+    const std::string_view stableId = row.stableId;
 
     if (input.favoriteClicked) {
         AppendProjectManagerAction(result, ProjectManagerActionKind::ToggleFavorite, stableId);
-        return;
+        return Result<void>::Ok();
     }
 
     const bool canOpenRow = row.state == ProjectManagerRowState::Valid;
@@ -102,17 +137,25 @@ void AppendProjectRowActions(const ProjectManagerRowView& row, const ProjectMana
             AppendProjectManagerAction(result, ProjectManagerActionKind::SelectRecent, stableId);
             AppendProjectManagerAction(result, ProjectManagerActionKind::OpenRecent, stableId);
         }
-        return;
+        return Result<void>::Ok();
     }
 
     if (input.rowClicked) {
         AppendProjectManagerAction(result, ProjectManagerActionKind::SelectRecent, stableId);
     }
+    return Result<void>::Ok();
 }
 
-void AppendActionColumnActions(const ProjectManagerSurfaceViewModel& model,
+auto AppendActionColumnActions(const ProjectManagerSurfaceViewModel& model,
                                const ProjectManagerActionColumnInput& input,
-                               ProjectManagerSurfaceResult& result) {
+                               ProjectManagerSurfaceResult& result) -> Result<void> {
+    auto selectedRowResult = SelectedRow(model);
+    if (selectedRowResult.IsErr()) {
+        return Result<void>::Err(selectedRowResult.GetError(),
+                                 std::string(selectedRowResult.GetMessage()));
+    }
+    const ProjectManagerRowView* selectedRow = selectedRowResult.Unwrap();
+
     if (input.newProjectClicked) {
         AppendProjectManagerAction(result, ProjectManagerActionKind::NewProjectRequested);
     }
@@ -126,15 +169,14 @@ void AppendActionColumnActions(const ProjectManagerSurfaceViewModel& model,
         AppendProjectManagerAction(result, ProjectManagerActionKind::OpenPathRequested);
     }
 
-    const ProjectManagerRowView* selectedRow = SelectedRow(model);
     if (selectedRow == nullptr) {
         if (input.resetIndexClicked && model.indexRepairAvailable) {
             AppendProjectManagerAction(result, ProjectManagerActionKind::ResetIndex);
         }
-        return;
+        return Result<void>::Ok();
     }
 
-    const std::string_view stableId = selectedRow->stableId != nullptr ? selectedRow->stableId : "";
+    const std::string_view stableId = selectedRow->stableId;
     const bool canOpenSelection = selectedRow->state == ProjectManagerRowState::Valid;
     if (input.editSelectedClicked && canOpenSelection) {
         AppendProjectManagerAction(result, ProjectManagerActionKind::EditSelected, stableId);
@@ -154,6 +196,7 @@ void AppendActionColumnActions(const ProjectManagerSurfaceViewModel& model,
     if (input.resetIndexClicked && model.indexRepairAvailable) {
         AppendProjectManagerAction(result, ProjectManagerActionKind::ResetIndex);
     }
+    return Result<void>::Ok();
 }
 
 void AppendModalActions(ProjectManagerDialogKind kind, const ProjectManagerModalInput& input,

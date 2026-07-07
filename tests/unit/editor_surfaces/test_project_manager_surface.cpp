@@ -287,7 +287,7 @@ TEST(ProjectManagerSurface, ActionContractEmitsSelectedValidRowActions) {
     };
     duct::editor::ui::ProjectManagerSurfaceResult result;
 
-    duct::editor::ui::detail::AppendActionColumnActions(
+    const auto append = duct::editor::ui::detail::AppendActionColumnActions(
         model,
         duct::editor::ui::detail::ProjectManagerActionColumnInput{
             .editSelectedClicked = true,
@@ -297,6 +297,7 @@ TEST(ProjectManagerSurface, ActionContractEmitsSelectedValidRowActions) {
             .removeSelectedClicked = true,
         },
         result);
+    ASSERT_TRUE(append.IsOk());
 
     EXPECT_TRUE(
         HasAction(result, duct::editor::ui::ProjectManagerActionKind::EditSelected, "project-a"));
@@ -317,12 +318,13 @@ TEST(ProjectManagerSurface, ActionContractEmitsRecentRowClickActions) {
         .state = duct::editor::ui::ProjectManagerRowState::Valid,
     };
 
-    duct::editor::ui::detail::AppendProjectRowActions(
+    const auto append = duct::editor::ui::detail::AppendProjectRowActions(
         row,
         duct::editor::ui::detail::ProjectManagerRowInput{
             .rowClicked = true,
         },
         result);
+    ASSERT_TRUE(append.IsOk());
 
     ASSERT_EQ(result.actions.size(), 1U);
     EXPECT_TRUE(
@@ -336,12 +338,13 @@ TEST(ProjectManagerSurface, ActionContractEmitsRecentRowDoubleClickOpenForValidR
         .state = duct::editor::ui::ProjectManagerRowState::Valid,
     };
 
-    duct::editor::ui::detail::AppendProjectRowActions(
+    const auto append = duct::editor::ui::detail::AppendProjectRowActions(
         row,
         duct::editor::ui::detail::ProjectManagerRowInput{
             .rowDoubleClicked = true,
         },
         result);
+    ASSERT_TRUE(append.IsOk());
 
     ASSERT_EQ(result.actions.size(), 2U);
     EXPECT_TRUE(
@@ -359,13 +362,14 @@ TEST(ProjectManagerSurface, ActionContractSuppressesOpenRecentForInvalidRows) {
             .state = state,
         };
 
-        duct::editor::ui::detail::AppendProjectRowActions(
+        const auto append = duct::editor::ui::detail::AppendProjectRowActions(
             row,
             duct::editor::ui::detail::ProjectManagerRowInput{
                 .rowDoubleClicked = true,
             },
             result);
 
+        ASSERT_TRUE(append.IsOk());
         EXPECT_TRUE(result.actions.empty());
     }
 }
@@ -377,16 +381,95 @@ TEST(ProjectManagerSurface, ActionContractEmitsRecentRowFavoriteAction) {
         .state = duct::editor::ui::ProjectManagerRowState::Valid,
     };
 
-    duct::editor::ui::detail::AppendProjectRowActions(
+    const auto append = duct::editor::ui::detail::AppendProjectRowActions(
         row,
         duct::editor::ui::detail::ProjectManagerRowInput{
             .favoriteClicked = true,
         },
         result);
+    ASSERT_TRUE(append.IsOk());
 
     ASSERT_EQ(result.actions.size(), 1U);
     EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::ToggleFavorite,
                           "project-a"));
+}
+
+TEST(ProjectManagerSurface, ActionContractRejectsInteractedRowWithoutStableId) {
+    for (const char* stableId : std::array<const char*, 2>{nullptr, ""}) {
+        duct::editor::ui::ProjectManagerSurfaceResult result;
+        const duct::editor::ui::ProjectManagerRowView row{
+            .stableId = stableId,
+            .state = duct::editor::ui::ProjectManagerRowState::Valid,
+        };
+
+        const auto append = duct::editor::ui::detail::AppendProjectRowActions(
+            row,
+            duct::editor::ui::detail::ProjectManagerRowInput{
+                .rowClicked = true,
+            },
+            result);
+
+        ASSERT_TRUE(append.IsErr());
+        EXPECT_EQ(append.GetError(), duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.actions.empty());
+    }
+}
+
+TEST(ProjectManagerSurface, ActionContractRejectsSelectedRowWithoutStableId) {
+    for (const char* stableId : std::array<const char*, 2>{nullptr, ""}) {
+        const std::array<duct::editor::ui::ProjectManagerRowView, 1> rows{{
+            duct::editor::ui::ProjectManagerRowView{
+                .stableId = stableId,
+                .state = duct::editor::ui::ProjectManagerRowState::Valid,
+                .selected = true,
+            },
+        }};
+        duct::editor::ui::ProjectManagerSurfaceViewModel model{
+            .rows = std::span<const duct::editor::ui::ProjectManagerRowView>{rows},
+        };
+        duct::editor::ui::ProjectManagerSurfaceResult result;
+
+        const auto append = duct::editor::ui::detail::AppendActionColumnActions(
+            model,
+            duct::editor::ui::detail::ProjectManagerActionColumnInput{
+                .revealSelectedClicked = true,
+            },
+            result);
+
+        ASSERT_TRUE(append.IsErr());
+        EXPECT_EQ(append.GetError(), duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.actions.empty());
+    }
+}
+
+TEST(ProjectManagerSurface, ActionContractRejectsMultipleSelectedRows) {
+    const std::array<duct::editor::ui::ProjectManagerRowView, 2> rows{{
+        duct::editor::ui::ProjectManagerRowView{
+            .stableId = "project-a",
+            .state = duct::editor::ui::ProjectManagerRowState::Valid,
+            .selected = true,
+        },
+        duct::editor::ui::ProjectManagerRowView{
+            .stableId = "project-b",
+            .state = duct::editor::ui::ProjectManagerRowState::Valid,
+            .selected = true,
+        },
+    }};
+    duct::editor::ui::ProjectManagerSurfaceViewModel model{
+        .rows = std::span<const duct::editor::ui::ProjectManagerRowView>{rows},
+    };
+    duct::editor::ui::ProjectManagerSurfaceResult result;
+
+    const auto append = duct::editor::ui::detail::AppendActionColumnActions(
+        model,
+        duct::editor::ui::detail::ProjectManagerActionColumnInput{
+            .editSelectedClicked = true,
+        },
+        result);
+
+    ASSERT_TRUE(append.IsErr());
+    EXPECT_EQ(append.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.actions.empty());
 }
 
 TEST(ProjectManagerSurface, ActionContractSuppressesEditForMissingSelection) {
@@ -402,13 +485,14 @@ TEST(ProjectManagerSurface, ActionContractSuppressesEditForMissingSelection) {
     };
     duct::editor::ui::ProjectManagerSurfaceResult result;
 
-    duct::editor::ui::detail::AppendActionColumnActions(
+    const auto append = duct::editor::ui::detail::AppendActionColumnActions(
         model,
         duct::editor::ui::detail::ProjectManagerActionColumnInput{
             .editSelectedClicked = true,
             .revealSelectedClicked = true,
         },
         result);
+    ASSERT_TRUE(append.IsOk());
 
     EXPECT_FALSE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::EditSelected,
                            "missing-project"));
@@ -420,7 +504,7 @@ TEST(ProjectManagerSurface, ActionContractEmitsLaunchAndResetActions) {
     duct::editor::ui::ProjectManagerSurfaceViewModel model{.indexRepairAvailable = true};
     duct::editor::ui::ProjectManagerSurfaceResult result;
 
-    duct::editor::ui::detail::AppendActionColumnActions(
+    const auto append = duct::editor::ui::detail::AppendActionColumnActions(
         model,
         duct::editor::ui::detail::ProjectManagerActionColumnInput{
             .newProjectClicked = true,
@@ -430,6 +514,7 @@ TEST(ProjectManagerSurface, ActionContractEmitsLaunchAndResetActions) {
             .resetIndexClicked = true,
         },
         result);
+    ASSERT_TRUE(append.IsOk());
 
     EXPECT_TRUE(HasAction(result, duct::editor::ui::ProjectManagerActionKind::NewProjectRequested));
     EXPECT_TRUE(

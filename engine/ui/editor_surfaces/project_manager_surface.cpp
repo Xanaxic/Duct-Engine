@@ -107,7 +107,10 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
             continue;
         }
         ++matchCount;
-        const std::string rowId{SafeText(row.stableId)};
+        if (auto identity = detail::ValidateProjectRowIdentity(row); identity.IsErr()) {
+            return Result<void>::Err(identity.GetError(), std::string(identity.GetMessage()));
+        }
+        const std::string rowId{row.stableId};
         const bool isValid = row.state == ProjectManagerRowState::Valid;
 
         ImGui::PushID(rowId.c_str());
@@ -132,7 +135,7 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
         const bool favoriteClicked = editor_widgets::IsValid(unwrapped.clickedActionId);
         const bool rowDoubleClicked =
             unwrapped.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-        detail::AppendProjectRowActions(
+        const auto rowActions = detail::AppendProjectRowActions(
             row,
             detail::ProjectManagerRowInput{
                 .rowClicked = unwrapped.clicked,
@@ -140,6 +143,10 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
                 .rowDoubleClicked = rowDoubleClicked,
             },
             result);
+        if (rowActions.IsErr()) {
+            ImGui::PopID();
+            return Result<void>::Err(rowActions.GetError(), std::string(rowActions.GetMessage()));
+        }
         if (favoriteClicked || (rowDoubleClicked && isValid)) {
             ImGui::PopID();
             break;
@@ -271,7 +278,7 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
         }
     }
 
-    detail::AppendActionColumnActions(
+    auto actions = detail::AppendActionColumnActions(
         model,
         detail::ProjectManagerActionColumnInput{
             .newProjectClicked = newClicked,
@@ -286,6 +293,9 @@ constexpr const char* kOpenPathModalId = "Open Project##manager_open";
             .resetIndexClicked = resetClicked,
         },
         result);
+    if (actions.IsErr()) {
+        return Result<void>::Err(actions.GetError(), std::string(actions.GetMessage()));
+    }
     return Result<void>::Ok();
 }
 

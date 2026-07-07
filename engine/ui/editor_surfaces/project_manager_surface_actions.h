@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/error/result.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_model.h"
 
 #include <cstddef>
@@ -38,12 +39,15 @@ void AppendProjectManagerAction(ProjectManagerSurfaceResult& result, ProjectMana
 void AppendSearchChangedAction(bool edited, const char* buffer, std::size_t bufferSize,
                                ProjectManagerSurfaceResult& result);
 
-void AppendProjectRowActions(const ProjectManagerRowView& row, const ProjectManagerRowInput& input,
-                             ProjectManagerSurfaceResult& result);
+[[nodiscard]] auto ValidateProjectRowIdentity(const ProjectManagerRowView& row) -> Result<void>;
 
-void AppendActionColumnActions(const ProjectManagerSurfaceViewModel& model,
-                               const ProjectManagerActionColumnInput& input,
-                               ProjectManagerSurfaceResult& result);
+[[nodiscard]] auto AppendProjectRowActions(const ProjectManagerRowView& row,
+                                           const ProjectManagerRowInput& input,
+                                           ProjectManagerSurfaceResult& result) -> Result<void>;
+
+[[nodiscard]] auto AppendActionColumnActions(const ProjectManagerSurfaceViewModel& model,
+                                             const ProjectManagerActionColumnInput& input,
+                                             ProjectManagerSurfaceResult& result) -> Result<void>;
 
 void AppendModalActions(ProjectManagerDialogKind kind, const ProjectManagerModalInput& input,
                         ProjectManagerSurfaceResult& result);
