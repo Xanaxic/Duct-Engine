@@ -11,8 +11,11 @@
 //
 // Both the product path (ProjectManagerRenderPath) and the lab path
 // (labs/ui_lab fixture harness) call this same function.
+//
+// Lives in engine/ui/editor_surfaces/ so labs/ can depend on it without
+// crossing the labs->editor-app boundary.
 
-#include "editor-app/app/ui/project_manager_surface_model.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_model.h"
 #include "engine/core/error/result.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 

@@ -24,6 +24,10 @@ struct UiLabWorkspaceSurfaces {
     UiLabWorkspaceSurfaceFn viewportSlot = nullptr;
 };
 
+// The Project Manager page now renders through the shared
+// DrawProjectManagerSurface() via the fixture harness in
+// labs/ui_lab/surfaces/project_manager_fixture.{h,cpp}. This default entry
+// point delegates to DrawProjectManagerFixtureSurface().
 [[nodiscard]] auto DrawDefaultManagerWorkspaceSurface(UiLabWorkspaceSurfaceContext& context)
     -> Result<void>;
 [[nodiscard]] auto DrawDefaultEditorWorkspaceSurface(UiLabWorkspaceSurfaceContext& context)

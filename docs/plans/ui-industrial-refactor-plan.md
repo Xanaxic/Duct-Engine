@@ -25,7 +25,9 @@ Primary goal: 将 UI Lab 从“综合展示窗口集合”重构为工业化 UI 
 ## 1. Hard Architecture Rules
 
 1. 产品代码保持零 `labs/**` include。
-2. `labs/**` 可以 include `engine/**` 和允许暴露给 Lab 的 `editor-app/app/ui/**` surface headers。
+2. `labs/**` 只能向下依赖 `engine/**`。shared editor surfaces（如 Project Manager
+   surface）放在 `engine/ui/editor_surfaces/**`，labs 和 editor-app 都从这里 include，不
+   跨越 labs→editor-app 边界。`editor-app/app/ui/**` 只放产品专属 adapter 胶水。
 3. UI 控件只放在 `engine/ui/editor_widgets/**`。
 4. Project Manager 页面绘制只保留一套 shared product surface。
 5. Project Manager 真实业务只保留在 controller / product adapter。
@@ -50,17 +52,18 @@ engine/ui/
   dgui/
   ui_runtime/
   editor_widgets/
+  editor_surfaces/            # shared stateless editor screen drawing (~L8, sibling of editor_widgets)
+    project_manager_surface.h
+    project_manager_surface.cpp
+    project_manager_surface_model.h
+    project_manager_surface_model.cpp
 
 editor-app/app/
   render/
     editor_product_ui_backend.h
     editor_product_ui_backend.cpp
 
-  ui/
-    project_manager_surface.h
-    project_manager_surface.cpp
-    project_manager_surface_model.h
-    project_manager_surface_model.cpp
+  ui/                        # product-only UI glue (adapter helpers); shared surfaces live in engine/ui/editor_surfaces/
 
   manager/
     project_manager_controller.h
@@ -749,11 +752,16 @@ Icon roles are consumed through generated manifest, including the 12 migrated ro
 新增：
 
 ```text id="mq9mja"
-editor-app/app/ui/project_manager_surface_model.h
-editor-app/app/ui/project_manager_surface_model.cpp
-editor-app/app/ui/project_manager_surface.h
-editor-app/app/ui/project_manager_surface.cpp
+engine/ui/editor_surfaces/project_manager_surface_model.h
+engine/ui/editor_surfaces/project_manager_surface_model.cpp
+engine/ui/editor_surfaces/project_manager_surface.h
+engine/ui/editor_surfaces/project_manager_surface.cpp
 ```
+
+> Surface 归属说明：shared surface 放在 `engine/ui/editor_surfaces/`（~L8，与
+> `editor_widgets` 平级），而不是 `editor-app/app/ui/`。这样 labs 可以向下依赖
+> `engine/` 调用同一套 surface，不跨越 labs→editor-app 边界（见 §1 rule 2）。
+> `editor-app/app/ui/` 只保留产品专属 adapter 胶水。
 
 ### Required Public Model
 
@@ -968,7 +976,7 @@ After product path compiles through surface:
 3. `project_manager_render_path.cpp` contains no direct `DuctPanelHeader()` call for manager body.
 4. `project_manager_render_path.cpp` contains no direct `SearchBox()` call for manager body.
 5. `project_manager_render_path.cpp` retains controller/native dialog/application quit logic.
-6. `editor-app/app/ui/project_manager_surface.cpp` contains all manager visual layout.
+6. `engine/ui/editor_surfaces/project_manager_surface.cpp` contains all manager visual layout.
 7. Product build passes.
 8. Existing manager behavior remains:
    - recent list selection
@@ -1415,7 +1423,7 @@ Run repository searches and confirm:
 ```text id="h01amh"
 DuctProjectRow(
   allowed:
-    editor-app/app/ui/project_manager_surface.cpp
+    engine/ui/editor_surfaces/project_manager_surface.cpp
     tests
   disallowed:
     project_manager_render_path.cpp
@@ -1845,14 +1853,14 @@ name, and flag passthrough-vs-vector SVG sources using the new `EditorIconRoleIn
 Executed on 2026-07-07. All acceptance gates met:
 
 1. `ProjectManagerSurfaceViewModel` (pure-data) defined in
-   `editor-app/app/ui/project_manager_surface_model.h`. **DONE** — structs `ProjectManagerRowView`,
+   `engine/ui/editor_surfaces/project_manager_surface_model.h`. **DONE** — structs `ProjectManagerRowView`,
    `ProjectManagerBannerView`, `ProjectManagerDialogView`, `ProjectManagerSurfaceViewModel`,
    `ProjectManagerAction`, `ProjectManagerSurfaceResult` + enums `ProjectManagerRowState`,
    `ProjectManagerBannerKind`, `ProjectManagerDialogKind`, `ProjectManagerActionKind`. No UI runtime,
    controller, or render path types leak into the model header.
 2. `DrawProjectManagerSurface(const UiDrawContext&, ProjectManagerSurfaceViewModel&)` declared in
-   `editor-app/app/ui/project_manager_surface.h` and implemented in
-   `editor-app/app/ui/project_manager_surface.cpp`. **DONE** — renders header, banners, search,
+   `engine/ui/editor_surfaces/project_manager_surface.h` and implemented in
+   `engine/ui/editor_surfaces/project_manager_surface.cpp`. **DONE** — renders header, banners, search,
    project list, action column, and all four modal dialogs (New / Import / Scan / Open Path) from the
    view model; returns `Result<ProjectManagerSurfaceResult>` with a vector of `ProjectManagerAction`.
    Zero persistent business state; never calls native dialogs, file I/O, or `RequestQuit`.
@@ -1899,10 +1907,10 @@ confirm / cancel modal, edit / reveal / refresh / remove selected, reset index, 
 Modal lifecycle is driven by `pendingModalKind` (set on request, cleared on confirm / cancel).
 
 **Files added:**
-- `editor-app/app/ui/project_manager_surface_model.h` (123 lines)
-- `editor-app/app/ui/project_manager_surface_model.cpp` (17 lines)
-- `editor-app/app/ui/project_manager_surface.h` (26 lines)
-- `editor-app/app/ui/project_manager_surface.cpp` (588 lines)
+- `engine/ui/editor_surfaces/project_manager_surface_model.h` (123 lines)
+- `engine/ui/editor_surfaces/project_manager_surface_model.cpp` (17 lines)
+- `engine/ui/editor_surfaces/project_manager_surface.h` (26 lines)
+- `engine/ui/editor_surfaces/project_manager_surface.cpp` (588 lines)
 
 **Files modified:**
 - `editor-app/app/manager/project_manager_render_path.cpp` — removed ~470 lines of visual code,
@@ -1918,4 +1926,78 @@ driven by `pendingModalKind` (adapter-owned), not by hidden ImGui popup state. T
 adapter-owned buffers; the adapter reads them back on confirm. No silent fallbacks, no reverse
 dependencies — the surface depends only downward on `ui_runtime` + `editor_widgets` + `dgui` +
 `imgui_theme`, not on the controller or render path.
+
+---
+
+## Phase 3 — Convert UiLab Project Manager Page To Fixture Harness — DONE
+
+### Architecture decision (surface relocation)
+
+Phase 2 originally placed the shared surface at `editor-app/app/ui/`. Before starting Phase 3,
+a conflict was identified: `tools/check_include_boundaries.py` and AGENTS.md labs rule 1 enforce
+that `labs/**` may only depend downward on `engine/` (no `editor-app/` includes), but Phase 3
+requires `labs/ui_lab` to call `DrawProjectManagerSurface()`. Two directions were evaluated;
+the user approved **direction A**: relocate the shared surface from `editor-app/app/ui/` to
+`engine/ui/editor_surfaces/` (~L8, sibling of `editor_widgets`). This keeps the labs boundary
+intact (labs depend on `engine/` only) and treats the surface as what it is — stateless reusable
+editor screen drawing, same layer as `editor_widgets`. `editor-app/app/ui/` now holds only
+product-specific adapter glue.
+
+### Surface relocation (pre-Phase-3 prerequisite)
+
+**Files moved** from `editor-app/app/ui/` to `engine/ui/editor_surfaces/`:
+- `project_manager_surface_model.h/.cpp`
+- `project_manager_surface.h/.cpp`
+
+**New CMake target:** `duct_editor_surfaces` (engine/ui/editor_surfaces/CMakeLists.txt), layer ~L8,
+links `duct_editor_widgets` + `duct_ui_runtime` + `duct_imgui_theme` (PUBLIC) and `duct_core` +
+`duct_dgui` + `imgui::imgui` (PRIVATE). Registered in `engine/ui/CMakeLists.txt`.
+
+**Updated:** `editor-app/app/CMakeLists.txt` (removed 4 surface source entries, added
+`duct_editor_surfaces` to `duct_editor_app` PRIVATE link), `editor-app/app/manager/
+project_manager_render_path.cpp` (include path → `engine/ui/editor_surfaces/...`), `engine/ui/
+CMakeLists.txt` (subdirectory + layer comment). Old `editor-app/app/ui/` surface files deleted.
+
+### Phase 3 fixture harness
+
+**Files added:**
+- `labs/ui_lab/surfaces/project_manager_fixture.h` — `BuildProjectManagerLabViewModel`,
+  `ApplyProjectManagerLabAction`, `DrawProjectManagerFixtureSurface` API
+- `labs/ui_lab/surfaces/project_manager_fixture.cpp` — mock rows (`kLabRows`), view-model
+  builder, action handler mirroring the product adapter's `pendingModalKind` lifecycle, and
+  the surface draw+drain loop
+
+**Files modified:**
+- `labs/ui_lab/workspace/ui_lab_workspace_state.h` — added `pendingModalKind` field to
+  `UiLabProjectManagerMockState` (drives shared surface modal lifecycle), include of the
+  surface model header
+- `labs/ui_lab/workspace/ui_lab_workspace_surfaces.{h,cpp}` — removed all manager mock code
+  (`LabProjectRow`, `kManagerRows`, `ContainsText`, `DrawManagerBanner`, `DrawManagerButton`,
+  `DrawManagerProjectList`, `SelectedManagerRow`, `DrawManagerActionColumn`,
+  `DrawManagerMockPathField`, `DrawManagerMockPrimaryButton`, `DrawManagerModals`, all
+  `kLab*ModalId`, `kManagerActionColumnWidth`, `kManagerModalContentWidth`,
+  `RecordManagerAction`); `DrawDefaultManagerWorkspaceSurface` now delegates to
+  `DrawProjectManagerFixtureSurface()`. File went from 615 → 147 lines.
+- `labs/ui_lab/CMakeLists.txt` — added fixture files to `add_executable` + `source_group`,
+  added `duct_editor_surfaces` to `ui_lab` PRIVATE link
+
+### Architecture closure
+
+Real entry path: `UiLabRenderPath::Tick → DrawDefaultManagerWorkspaceSurface →
+DrawProjectManagerFixtureSurface → BuildProjectManagerLabViewModel →
+DrawProjectManagerSurface (shared) → ApplyProjectManagerLabAction`. The Lab page and the
+product page now render through the same `DrawProjectManagerSurface()` implementation. The
+fixture owns mock rows + `pendingModalKind` + buffer pointers; the shared surface owns zero
+persistent state. Modal lifecycle mirrors the product adapter: request actions set
+`pendingModalKind`, confirm/cancel reset it to `None`. No `ProjectManagerController` or
+native-dialog dependency enters `labs/ui_lab` (verified by
+`check_include_boundaries.py`).
+
+### Verification
+
+- `python tools/check_include_boundaries.py`: clean (labs→engine-only boundary preserved)
+- `debug-msvc-vcpkg-ninja` build: 20/20 targets, exit 0
+- `ctest -R "project_manager|editor|ui_lab"`: 266/274 pass; 8 failures are pre-existing
+  `_NOT_BUILT` preset artifacts (confirmed present on the pre-Phase-3 clean commit), not
+  regressions from this change
 

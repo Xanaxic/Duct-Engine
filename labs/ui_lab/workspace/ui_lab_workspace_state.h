@@ -1,6 +1,7 @@
 #pragma once
 
 #include "labs/ui_lab/workspace/ui_lab_action_recorder.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_model.h"
 
 #include <array>
 #include <cstdint>
@@ -59,6 +60,11 @@ struct UiLabProjectManagerMockState {
     std::array<char, 192> scanFolderPath = MakeUiLabTextBuffer<192>("D:\\DuctLab\\Scan");
     std::array<bool, 4> favorites{true, false, false, true};
     std::int32_t selectedRow = 0;
+    // Drives the shared surface's modal lifecycle, mirroring the product
+    // adapter's pendingModalKind. Set to NewProject/Import/Scan/OpenProjectPath
+    // to open a modal; reset to None on confirm/cancel.
+    editor::ui::ProjectManagerDialogKind pendingModalKind =
+        editor::ui::ProjectManagerDialogKind::None;
 };
 
 struct UiLabWorkspaceState {

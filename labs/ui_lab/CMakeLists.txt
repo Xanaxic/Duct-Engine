@@ -12,6 +12,8 @@ add_executable(ui_lab
     workspace/ui_lab_workspace_surfaces.cpp
     workspace/ui_lab_workspace.h
     workspace/ui_lab_workspace.cpp
+    surfaces/project_manager_fixture.h
+    surfaces/project_manager_fixture.cpp
     windows/ui_lab_control_window.h
     windows/ui_lab_control_window.cpp
     windows/diagnostics_window.h
@@ -50,6 +52,7 @@ target_link_libraries(ui_lab
             duct_ui_runtime
             duct_dgui
             duct_editor_widgets
+            duct_editor_surfaces
 )
 
 duct_set_target_warnings(ui_lab)
@@ -70,6 +73,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     workspace/ui_lab_workspace_surfaces.cpp
     workspace/ui_lab_workspace.h
     workspace/ui_lab_workspace.cpp
+    surfaces/project_manager_fixture.h
+    surfaces/project_manager_fixture.cpp
     windows/ui_lab_control_window.h
     windows/ui_lab_control_window.cpp
     windows/diagnostics_window.h

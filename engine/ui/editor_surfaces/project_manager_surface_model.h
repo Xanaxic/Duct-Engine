@@ -8,6 +8,9 @@
 // types so that both the product path (editor-app) and the lab path (labs/ui_lab)
 // can share the same surface implementation without pulling in each other's
 // dependencies.
+//
+// Lives in engine/ui/editor_surfaces/ (layer ~L8, sibling of editor_widgets) so
+// that labs/ can depend on it without crossing the labs->editor-app boundary.
 
 #include <cstddef>
 #include <cstdint>

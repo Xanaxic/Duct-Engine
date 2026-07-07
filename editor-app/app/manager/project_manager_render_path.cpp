@@ -3,7 +3,7 @@
 #include "editor-app/app/render/editor_imgui_frame_scope.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_ui_runtime_assets.h"
-#include "editor-app/app/ui/project_manager_surface.h"
+#include "engine/ui/editor_surfaces/project_manager_surface.h"
 #include "editor-app/app/workbench/chrome/editor_chrome_controller.h"
 #include "project_manager_dialogs.h"
 

@@ -5,7 +5,7 @@
 // model types and controller types) and to keep the surface .cpp focused on
 // visual implementation.
 
-#include "editor-app/app/ui/project_manager_surface_model.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_model.h"
 
 namespace duct::editor::ui {
 
