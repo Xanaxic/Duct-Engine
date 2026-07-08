@@ -78,7 +78,6 @@ void DrawDiagnosticsWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
     DrawDiagnosticRow("Dialog Feedback", state.diagnostics.dialogFeedback, hasMessages);
     DrawDiagnosticRow("DGUI Quality", state.diagnostics.dguiQuality, hasMessages);
     DrawDiagnosticRow("Theme", state.diagnostics.theme, hasMessages);
-    DrawDiagnosticRow("Workspace", state.diagnostics.workspace, hasMessages);
     if (!hasMessages) {
         ImGui::TextUnformatted("No diagnostics.");
     }

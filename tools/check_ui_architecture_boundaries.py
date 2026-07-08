@@ -4,7 +4,7 @@
 This checker protects the editor UI ownership contract:
   - product code must not depend on labs
   - Project Manager visual drawing lives in editor_surfaces
-  - UI Lab owns fixtures and harnesses only
+  - UI Lab remains DGUI QA only; legacy product shell paths must not reappear
   - shared surfaces must not own product controller or platform workflow logic
 
 Usage:
@@ -84,10 +84,14 @@ DIRECTORY_PATTERN_RULES = (
         "editor-app/app/manager/",
         PROJECT_MANAGER_VISUAL_PATTERNS,
     ),
-    DirectoryPatternRule(
-        "labs/ui_lab/workspace/",
-        PROJECT_MANAGER_VISUAL_PATTERNS,
-    ),
+)
+
+LEGACY_UI_LAB_PRODUCT_SHELL_PREFIXES = (
+    "labs/ui_lab/workspace/",
+    "labs/ui_lab/surfaces/project_manager_",
+    "labs/ui_lab/surfaces/editor_shell_lab_host",
+    "labs/ui_lab/surfaces/chrome_visual_matrix",
+    "labs/ui_lab/windows/widget_inspector",
 )
 
 FILE_PATTERN_RULES = (
@@ -267,6 +271,20 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
     ]
 
 
+def _check_legacy_ui_lab_product_shell_path(path: Path, root: Path) -> list[Violation]:
+    rel = path.relative_to(root).as_posix()
+    if not any(rel.startswith(prefix) for prefix in LEGACY_UI_LAB_PRODUCT_SHELL_PREFIXES):
+        return []
+    return [
+        Violation(
+            rel,
+            1,
+            path.name,
+            "legacy UI Lab product shell paths must not be reintroduced",
+        )
+    ]
+
+
 def _check_project_manager_empty_state_icon_placeholder(root: Path) -> list[Violation]:
     rel = "engine/ui/editor_surfaces/project_manager_surface.cpp"
     path = root / rel
@@ -311,6 +329,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_product_lab_includes(path, root))
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
+        violations.extend(_check_legacy_ui_lab_product_shell_path(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_empty_state_icon_placeholder(root))
     return violations

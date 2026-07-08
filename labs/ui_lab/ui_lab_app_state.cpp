@@ -1,8 +1,5 @@
 #include "labs/ui_lab/ui_lab_app_state.h"
 
-#include "labs/ui_lab/surfaces/editor_shell_lab_host.h"
-#include "labs/ui_lab/windows/widget_inspector_persist.h"
-
 #include <array>
 #include <cstddef>
 #include <utility>
@@ -34,14 +31,6 @@ auto UiLabModeLabel(UiLabMode mode) noexcept -> const char* {
     switch (mode) {
     case UiLabMode::ComponentGallery:
         return "Component Gallery";
-    case UiLabMode::ProductSurfaces:
-        return "Product Surfaces";
-    case UiLabMode::ProjectShowcase:
-        return "Project Showcase";
-    case UiLabMode::EditorShellHarness:
-        return "Editor Shell";
-    case UiLabMode::ChromeVisualMatrix:
-        return "Chrome Matrix";
     case UiLabMode::AllDiagnostics:
         return "Diagnostics";
     }
@@ -99,9 +88,6 @@ void SetUiLabCertification(UiLabAppState& state, UiLabCertificationMatrix matrix
 }
 
 void SetAllUiLabGalleryWindowsVisible(UiLabAppState& state, bool visible) noexcept {
-    state.windows.projectManagerPage = true;
-    state.windows.editorWorkspacePage = true;
-    state.windows.windowChromePage = true;
     state.windows.dguiFoundation = visible;
     state.windows.iconGallery = visible;
     state.windows.buttonGallery = visible;
@@ -111,7 +97,6 @@ void SetAllUiLabGalleryWindowsVisible(UiLabAppState& state, bool visible) noexce
     state.windows.dialogFeedbackMatrix = visible;
     state.windows.dguiQualityMatrix = visible;
     state.windows.themeGallery = visible;
-    state.windows.widgetInspector = visible;
     state.windows.diagnostics = true;
 }
 
@@ -132,14 +117,6 @@ void ResetUiLabControls(UiLabAppState& state) {
     state.previousDguiFrameStats = dgui::DguiFrameStats{};
     state.dguiSearch = {};
     state.toolbar = editor_widgets::DuctToolbarState{};
-    ResetUiLabWorkspaceState(state.workspace);
-    // Reseed the widget-inspector draft back to the compiled theme/geometry
-    // defaults. Keep `initialized` so the render path does not reload from disk.
-    const bool wasInitialized = state.inspector.initialized;
-    (void)SeedWidgetInspectorDraft(state.inspector);
-    state.inspector.livePreview = true;
-    state.inspector.exportValid = false;
-    state.inspector.initialized = wasInitialized;
     state.resetWindowLayout = true;
 }
 

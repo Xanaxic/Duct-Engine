@@ -11,12 +11,9 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_frame_stats.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
 #include "labs/ui_lab/runtime/ui_lab_router.h"
 #include "labs/ui_lab/runtime/ui_lab_runtime_host.h"
-#include "labs/ui_lab/surfaces/editor_shell_lab_host.h"
 #include "labs/ui_lab/ui_lab_app_state.h"
-#include "labs/ui_lab/windows/widget_inspector_persist.h"
 
 #include <memory>
 #include <string>
@@ -78,32 +75,6 @@ struct UiLabRenderPath::Impl {
             return initResult;
         }
 
-        if (state.editorShellHost != nullptr) {
-            return Result<void>::Ok();
-        }
-
-        state.editorShellHost = std::make_unique<EditorShellLabHost>();
-        state.editorShellHost->SetThemeStore(runtime.ThemeStore());
-        auto hostInit = state.editorShellHost->Initialize();
-        if (hostInit.IsErr()) {
-            runtime.Shutdown();
-            return Result<void>::Err(hostInit.GetError(), "UiLab EditorShellLabHost: " +
-                                                              std::string(hostInit.GetMessage()));
-        }
-
-        // Seed the widget-inspector draft from the compiled theme source, then
-        // overlay any persisted scratch draft. Missing file is not an error.
-        if (auto seed = SeedWidgetInspectorDraft(state.inspector); seed.IsErr()) {
-            return Result<void>::Err(seed.GetError(), "UiLab widget inspector seed: " +
-                                                          std::string(seed.GetMessage()));
-        }
-        if (auto load = LoadWidgetInspectorDraft(state.inspector, WidgetInspectorDraftPath());
-            load.IsErr()) {
-            DUCT_LOG_WARN(kLogCategory, "UiLab widget draft load failed: %s",
-                          std::string(load.GetMessage()).c_str());
-        }
-        state.inspector.initialized = true;
-
         DUCT_LOG_INFO(kLogCategory, "UI Lab render path initialized");
         return Result<void>::Ok();
     }
@@ -141,28 +112,6 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return beginResult;
     }
     UiLabFrameScope frame{impl_->runtime, engine};
-
-    // Reapply the widget-inspector theme at the top of the frame (ImGui context
-    // is live, before BeginDguiFrame). Live preview applies the mutable draft;
-    // when off, the compiled defaults are reapplied so the draft is bypassed
-    // without being discarded. This drives the whole showcase — both DGUI
-    // self-drawn widgets (via the theme store) and raw ImGui widgets (via
-    // ApplyThemeToImGuiStyle inside ReapplyTheme). A 1-frame latency vs. the
-    // inspector edit is intentional and imperceptible.
-    if (impl_->state.inspector.initialized) {
-        Result<void> reapply = Result<void>::Ok();
-        if (impl_->state.inspector.livePreview) {
-            reapply = impl_->runtime.ReapplyTheme(impl_->state.inspector.draftSource);
-        } else if (auto defaults =
-                       imgui_theme::MakeThemeSource(imgui_theme::EditorThemeId::DuctIndustrialGraphite);
-                   defaults.IsOk()) {
-            reapply = impl_->runtime.ReapplyTheme(defaults.Unwrap());
-        }
-        if (reapply.IsErr()) {
-            impl_->state.diagnostics.theme =
-                "Widget inspector reapply: " + std::string(reapply.GetMessage());
-        }
-    }
 
     auto drawContext = impl_->runtime.CreateDrawContext();
     if (drawContext.IsErr()) {
@@ -284,15 +233,6 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
 void UiLabRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t, std::uint32_t) {}
 
 void UiLabRenderPath::Shutdown(app::EngineContext&) {
-    // Backstop: persist the widget-inspector draft even if the last edit did not
-    // trigger a debounced save (e.g. app closed mid-drag).
-    if (impl_->state.inspector.initialized) {
-        if (auto save = SaveWidgetInspectorDraft(impl_->state.inspector, WidgetInspectorDraftPath());
-            save.IsErr()) {
-            DUCT_LOG_WARN(kLogCategory, "UiLab widget draft shutdown-save failed: %s",
-                          std::string(save.GetMessage()).c_str());
-        }
-    }
     impl_->runtime.Shutdown();
     DUCT_LOG_INFO(kLogCategory, "UI Lab render path shut down");
 }

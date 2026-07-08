@@ -6,12 +6,12 @@
 > project-mode 默认场景保存、Open Scene / Save As、Undo/Redo、认证 caption/menu/toolbar/status chrome 和 gizmo tools；
 > SimulationDomain、Project manifest seam、Networking N0+N1 地基、N2 replication pilot、
 > DGUI Foundation（真实字体、Duct-owned style/layout/draw/effects/widgets、visual budget）、
-> opt-in `ui_lab` / `rendering_lab` 已落地。
+> opt-in `ui_lab` / `rendering_lab` / `native_chrome_lab` 已落地。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
-Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 40 个 `engine/` 静态库 target、
-3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 2 个 opt-in lab
-入口（`ui_lab`、`rendering_lab`）、Application 游戏循环、
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 41 个 `engine/` 静态库 target、
+3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 3 个 opt-in lab
+入口（`ui_lab`、`rendering_lab`、`native_chrome_lab`）、Application 游戏循环、
 Vulkan/SDL3 runtime、D3D12 resource/copy/draw Forward slice、场景渲染、资源/序列化、SimulationDomain、
 Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。当前真实/计划边界以
 [docs/architecture/CODEBASE_REALITY.md](docs/architecture/CODEBASE_REALITY.md) 为准。
@@ -82,15 +82,13 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - core reflection 增加 `PropertyHints::Replicated`，仅表示静态复制资格。
   - `duct_replication` 作为独立 pilot target，已落地 reflected schema、announce、full snapshot capture/apply
     和注册进 `SimulationDomain` 的 capture/apply system 壳。
-- ✅ Labs / UI certification path
-  - `ui_lab`：E7/E8 UI Lab 多窗口 certification workspace，当前提供 Workspace workflow
-    （Project Manager / Editor Workspace / Window Chrome fixture）、DGUI Foundation、Theme Gallery、
+- ✅ Labs / DGUI QA path
+  - `ui_lab`：opt-in DGUI QA lab，当前保留 DGUI Foundation、Theme Gallery、
     Icon/Button/Toolbar/Panel Shell/Viewport Chrome/Dialog and Feedback/DGUI Quality Matrix 和
-    Diagnostics 独立窗口；Control 窗口持有 runtime-only certification 状态，Diagnostics 可只看
-    failing/warn matrix。矩阵覆盖 icon role/UV/alpha 检查、button/toolbar 状态、panel shell、
-    viewport chrome、feedback primitives、DGUI quality/effect/blur request gate 和 previous-frame
-    stats。产品 UI 组件先在 lab 认证，再毕业到 `engine/ui/editor_widgets` 或直接消费 DGUI/certified
-    widgets；lab workflow fixture 不会被产品代码 include。
+    Diagnostics 独立窗口；Control 窗口只持有 runtime-only QA 状态，Diagnostics 可只看
+    failing/warn matrix。旧 Project Manager / Editor Workspace / Window Chrome 产品 fixture、
+    Project Manager showcase 和 widget inspector 已从 lab path 移除。未来 UI Authoring Workbench
+    必须走新的 asset-centric 工具路线，不复用旧 `labs/ui_lab` 产品壳。
   - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
     Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。
 
@@ -317,7 +315,7 @@ Editor / UI icon 资产交付标准见 [docs/engineering/ui-icon-asset-standards
 engine/        引擎静态库源码
 runtime-app/   运行时入口
 editor-app/    编辑器入口
-labs/          opt-in 实验沙盒（ui_lab / rendering_lab）
+labs/          opt-in 实验沙盒（ui_lab / rendering_lab / native_chrome_lab）
 tests/         单元测试
 cmake/         公共 CMake 模块
 config/        默认配置
@@ -328,11 +326,10 @@ docs/          架构与实施文档
 
 当前下一阶段有三条并行主线：
 
-1. Editor UI 产品化：按 [docs/plans/editor-ui-lab-roadmap-plan.md](docs/plans/editor-ui-lab-roadmap-plan.md)
-   继续在 UI Lab 认证 Panel Shell、Inspector Controls、Viewport Chrome、Asset Browser、
-   Dialog/Feedback primitives；Project Manager 已作为首个 DGUI 产品入口接回，后续继续硬化
-   完整 project manager、
-   Content Browser / Console / Profiler 产品路径。
+1. Editor UI 产品化：`ui_lab` 只保留 DGUI QA 职责；新的 UI Authoring Workbench 后续必须以
+   versioned UI asset、validation、preview adapter 和 handoff contract 为中心另行推进。Project
+   Manager 已作为首个 DGUI 产品入口接回，后续继续硬化完整 project manager、Content Browser /
+   Console / Profiler 产品路径。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
    environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；
    GPU texture readback/golden 基础已经落地；analytic editor grid 已毕业到产品 overlay pass；

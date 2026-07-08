@@ -94,11 +94,9 @@ borrowed draw context 与 theme color role。`duct_dgui` 被 PRIVATE 链接，�
   非负几何）先于 runtime draw，disabled 卡片绘制但不报告 click，不泄漏 trailing same-line。
   `DuctProjectCardDesc::style` 是可选的 `const DuctProjectCardStyle*` 几何 override（缩略图占比、
   行间距比例、最小行高倍数、accent 竖条宽度、favorite 星形内径比），默认 `nullptr` 走内置常量，
-  与旧行为像素一致；产品调用方保持不传，仅设计期工具（`labs/ui_lab` widget inspector）传入
-  可变 style 以便免重编译实时调节。这三个 widget 只依赖
-  theme/DGUI，不依赖 Scene、ECS、editor-framework、editor-app 或 labs；整页组装（tab 栏 + 工具行 +
-  卡片列表 + 详情面板 + 状态栏）目前只存在于 `labs/ui_lab` 的 showcase surface，未回迁到正式
-  `project_manager_surface.cpp`。
+  与旧行为像素一致；产品调用方保持不传。这三个 widget 只依赖 theme/DGUI，不依赖 Scene、ECS、
+  editor-framework、editor-app 或 labs；旧 `labs/ui_lab` Project Manager showcase / widget inspector
+  已删除，正式 Project Manager 组装仍归 `editor-app` / `engine/ui/editor_surfaces` 产品路径所有。
 - DGUI migration contract（current）：button / status 已迁移到 DGUI composition，且保持 disabled
   item 不可激活、缺 raster icon 显式 Err、theme-only styling 等现有 public 行为。toolbar 继续通过
   existing button API 间接使用 DGUI；gizmo / viewport adapter 这类 editor-specific helper 仍由

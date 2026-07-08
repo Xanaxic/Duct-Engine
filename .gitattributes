@@ -1,0 +1,6 @@
+# Editor icon atlas generated outputs are byte-checked by
+# tools/ui_icon_atlas/build_editor_icon_atlas.py.
+engine/ui/imgui_theme/generated/editor_icon_roles.generated.h text eol=lf
+engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h text eol=lf
+resources/engine/ui/icons/duct_editor_icons.provenance.md text eol=lf
+resources/engine/ui/icons/duct_editor_icons.png binary
