@@ -6,6 +6,6 @@
 | Lab | 状态 | 目的 |
 | --- | --- | --- |
 | `dgui_lab` | opt-in executable | DGUI / theme / icon / widget / visual budget QA。它继承旧 `ui_lab` 的 QA 职责，但不承载产品 Workbench 或 authoring workflow。 |
-| `workbench_lab` | README-only placeholder | 未来 UI Authoring Workbench 的隔离位置。当前不进 CMake，不提供 executable，不定义 asset schema。 |
+| `workbench_lab` | opt-in executable | UI Authoring Workbench 第一批入口。当前支持 Button Component `.ductwidget` v1 的 New / Open / Save / Validate / DGUI Canvas preview。 |
 
-`dgui_lab` 是显式 QA harness；`workbench_lab` 是未来 authoring 工具路线的占位边界。两者不能共享产品 workflow state，也不能把 lab 内实现直接当作产品交付物。
+`dgui_lab` 是显式 QA harness；`workbench_lab` 是 asset-centric authoring 工具路线的隔离入口。两者不能共享产品 workflow state，也不能把 lab 内实现直接当作 editor-app 交付物。

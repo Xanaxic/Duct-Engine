@@ -99,6 +99,7 @@ flowchart TB
     m_testing["Testing"]
     m_testing_gates["Testing Gates"]
     m_tools_cli["Tools CLI"]
+    m_ui_authoring["UI Authoring"]
   end
   m_error_policy --> m_core
   m_foundation_lifetime --> m_core
@@ -377,6 +378,7 @@ flowchart TB
   m_tools_cli -. planned .-> m_serialization
   m_tools_cli -. planned .-> m_cook_pack_pipeline
   m_tools_cli -. planned .-> m_gpu_runtime
+  m_ui_authoring --> m_core
   classDef planned fill:#eeeeee,stroke:#999999,color:#333333
   classDef v0 fill:#fff2cc,stroke:#d6b656,color:#333333
   classDef v1 fill:#dae8fc,stroke:#6c8ebf,color:#333333
@@ -521,6 +523,8 @@ flowchart TB
   click m_testing_gates "05-infrastructure/testing-gates.md" "Testing Gates"
   class m_tools_cli v0
   click m_tools_cli "05-infrastructure/29-tools-cli.md" "Tools CLI"
+  class m_ui_authoring v0
+  click m_ui_authoring "05-infrastructure/ui-authoring.md" "UI Authoring"
 ```
 
 ## Module Index
@@ -597,3 +601,4 @@ flowchart TB
 | testing | L12 | Testing | v0 |  | [05-infrastructure/28-testing.md](05-infrastructure/28-testing.md) | build-system |
 | testing-gates | L12 | Testing Gates | v0 |  | [05-infrastructure/testing-gates.md](05-infrastructure/testing-gates.md) | build-system, testing |
 | tools-cli | L12 | Tools CLI | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource |
+| ui-authoring | L12 | UI Authoring | v0 | duct_ui_authoring | [05-infrastructure/ui-authoring.md](05-infrastructure/ui-authoring.md) | core |

@@ -1,19 +1,19 @@
-# workbench_lab — UI Authoring Workbench 占位
+# workbench_lab — UI Authoring Workbench
 
-本目录是未来 UI Authoring Workbench 的隔离实验位置。当前只定义边界，不实现代码。
+本目录是 UI Authoring Workbench 的隔离入口。当前第一批只做 Button Component authoring
+闭环：创建、编辑、DGUI Canvas preview、保存、重新打开和验证 `.ductwidget` v1。
 
 ## 当前状态
 
-- 不参与 CMake。
-- 不提供 `main()` 或 executable。
-- 不定义 UI asset schema、validation、preview adapter、export/handoff contract。
+- 参与 `DUCT_BUILD_LABS=ON` CMake，target 为 `ui_workbench_lab`。
+- 提供独立 `main()`、render path、runtime host 和 app state。
+- 使用 `engine/tools/ui_authoring` 的 `.ductwidget` v1 authoring model。
+- Preview UI 只在 Canvas 区域通过 DGUI 绘制当前 Button Component。
 - 不复用 `dgui_lab` 的 DGUI QA window/router/app state 作为产品壳。
 
-## 后续进入条件
+## 当前边界
 
-WorkBench 第一批实现前，必须先明确：
-
-- UI asset 的最小持久格式和版本策略。
-- validation owner 与错误报告方式。
-- DGUI preview adapter 的输入/输出边界。
-- 产物交给 editor/runtime 的 handoff contract。
+- 只支持 Component / Button `.ductwidget`。
+- 只提供文本路径 Open / Save；native file dialog 留给后续。
+- 不实现 Surface Composer、Style Kit 完整编辑、Mock Data、Binding 或 Handoff Contract。
+- 不让 editor-app 消费 `.ductwidget`；本批只验证 authoring route。

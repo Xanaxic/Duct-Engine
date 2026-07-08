@@ -231,4 +231,4 @@ future offscreen/effect textures）时，必须通过 backend descriptor 显式�
 | blur request 先做 gate，不执行 pass | 当前还没有 offscreen render pass owner；因此 Batch 10 只落地 request 数据、输入验证、resolved-quality/budget gate 和 one-request-per-frame contract，避免让调用方误以为 blur 已可见执行。 |
 | 第一批 widgets 组合 DGUI primitive 而非产品 workflow | Batch 7 的 Button、StatusBadge、DenseRow、Card、SidebarItem、SearchBox 只闭合视觉/交互 foundation；产品流程仍必须由上层 editor surfaces 拥有。 |
 | virtual list public API 隐藏 ImGui clipper | 产品层只看到 Duct-owned range contract；`ImGuiListClipper` 生命周期和调用顺序封装在 DGUI 实现中。 |
-| DGUI QA 与产品 authoring 分离 | DGUI 是 foundation，不拥有 Project Manager / Content Browser 等产品 flow；`dgui_lab` 只保留 DGUI QA surface。未来 UI Authoring Workbench 必须走 asset-centric 新工具路线，不复用旧 `labs/ui_lab` 产品壳，也不把 `dgui_lab` QA router/app state 当作 Workbench 壳。 |
+| DGUI QA 与产品 authoring 分离 | DGUI 是 foundation，不拥有 Project Manager / Content Browser 等产品 flow；`dgui_lab` 只保留 DGUI QA surface。UI Authoring Workbench 已从 `labs/ui/workbench_lab` 开始走 asset-centric 工具路线，第一批只用 DGUI 做 Button Component Canvas preview；authoring document / `.ductwidget` v1 读写验证归 `duct_ui_authoring`，不复用旧 `labs/ui_lab` 产品壳，也不把 `dgui_lab` QA router/app state 当作 Workbench 壳。 |

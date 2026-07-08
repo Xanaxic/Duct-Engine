@@ -6,12 +6,12 @@
 > project-mode 默认场景保存、Open Scene / Save As、Undo/Redo、认证 caption/menu/toolbar/status chrome 和 gizmo tools；
 > SimulationDomain、Project manifest seam、Networking N0+N1 地基、N2 replication pilot、
 > DGUI Foundation（真实字体、Duct-owned style/layout/draw/effects/widgets、visual budget）、
-> opt-in `dgui_lab` / `rendering_lab` / `native_chrome_lab` 已落地。
+> opt-in `dgui_lab` / `ui_workbench_lab` / `rendering_lab` / `native_chrome_lab` 已落地。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
-Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 41 个 `engine/` 静态库 target、
-3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 3 个 opt-in lab
-入口（`dgui_lab`、`rendering_lab`、`native_chrome_lab`）、Application 游戏循环、
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 42 个 `engine/` 静态库 target、
+3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 4 个 opt-in lab
+入口（`dgui_lab`、`ui_workbench_lab`、`rendering_lab`、`native_chrome_lab`）、Application 游戏循环、
 Vulkan/SDL3 runtime、D3D12 resource/copy/draw Forward slice、场景渲染、资源/序列化、SimulationDomain、
 Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。当前真实/计划边界以
 [docs/architecture/CODEBASE_REALITY.md](docs/architecture/CODEBASE_REALITY.md) 为准。
@@ -87,9 +87,11 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     Icon/Button/Toolbar/Panel Shell/Viewport Chrome/Dialog and Feedback/DGUI Quality Matrix 和
     Diagnostics 独立窗口；Control 窗口只持有 runtime-only QA 状态，Diagnostics 可只看
     failing/warn matrix。旧 Project Manager / Editor Workspace / Window Chrome 产品 fixture、
-    Project Manager showcase 和 widget inspector 已从 lab path 移除。未来 UI Authoring Workbench
-    预留在 `labs/ui/workbench_lab`，必须走新的 asset-centric 工具路线，不复用旧
-    `labs/ui_lab` 产品壳或当前 `dgui_lab` QA router/app state。
+    Project Manager showcase 和 widget inspector 已从 lab path 移除。
+  - `ui_workbench_lab`：UI Authoring Workbench 第一批入口，当前支持 Button Component
+    `.ductwidget` v1 的创建、Inspector 编辑、DGUI Canvas preview、文本路径 Open/Save 和
+    Validate；资产模型与读写/验证在 `duct_ui_authoring`，不复用旧 `labs/ui_lab` 产品壳或当前
+    `dgui_lab` QA router/app state。
   - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
     Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。
 
@@ -316,7 +318,7 @@ Editor / UI icon 资产交付标准见 [docs/engineering/ui-icon-asset-standards
 engine/        引擎静态库源码
 runtime-app/   运行时入口
 editor-app/    编辑器入口
-labs/          opt-in 实验沙盒（ui/dgui_lab / rendering_lab / native_chrome_lab；ui/workbench_lab 为占位）
+labs/          opt-in 实验沙盒（ui/dgui_lab / ui/workbench_lab / rendering_lab / native_chrome_lab）
 tests/         单元测试
 cmake/         公共 CMake 模块
 config/        默认配置
@@ -327,8 +329,9 @@ docs/          架构与实施文档
 
 当前下一阶段有三条并行主线：
 
-1. Editor UI 产品化：`dgui_lab` 只保留 DGUI QA 职责；新的 UI Authoring Workbench 后续必须以
-   versioned UI asset、validation、preview adapter 和 handoff contract 为中心另行推进。Project
+1. Editor UI 产品化：`dgui_lab` 只保留 DGUI QA 职责；`ui_workbench_lab` 已开始以
+   versioned UI asset、validation 和 DGUI preview 为中心推进 Button Component authoring，后续继续扩展
+   Surface、Style Kit、Mock Data 和 handoff contract。Project
    Manager 已作为首个 DGUI 产品入口接回，后续继续硬化完整 project manager、Content Browser /
    Console / Profiler 产品路径。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level

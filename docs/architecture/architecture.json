@@ -1705,6 +1705,28 @@
         "versioned-persistent-format": "implements",
         "components-pure-data": "n/a"
       }
+    },
+    {
+      "id": "ui-authoring",
+      "layer": 12,
+      "title": "UI Authoring",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_ui_authoring"
+      ],
+      "doc": "05-infrastructure/ui-authoring.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
     }
   ],
   "edges": [
@@ -3092,6 +3114,11 @@
       "from": "tools-cli",
       "to": "gpu-runtime",
       "kind": "depends_on_planned"
+    },
+    {
+      "from": "ui-authoring",
+      "to": "core",
+      "kind": "depends_on"
     }
   ],
   "layers": {
@@ -3189,7 +3216,8 @@
       "replication",
       "testing",
       "testing-gates",
-      "tools-cli"
+      "tools-cli",
+      "ui-authoring"
     ]
   },
   "violations_at_generation": []
