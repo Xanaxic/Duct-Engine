@@ -27,7 +27,7 @@ def test_product_include_of_labs_header_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/illegal_lab_include.cpp",
-        '#include "labs/ui_lab/workspace/ui_lab_workspace.h"\n',
+        '#include "labs/ui/dgui_lab/workspace/dgui_lab_workspace.h"\n',
     )
 
     violations = module.check_root(tmp_path)
@@ -67,38 +67,47 @@ def test_project_manager_render_path_widget_family_duplication_is_rejected(
     assert any("modal UI" in violation.description for violation in violations)
 
 
-def test_legacy_ui_lab_workspace_path_is_rejected(tmp_path: Path) -> None:
+def test_legacy_dgui_lab_workspace_path_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "labs/ui_lab/workspace/ui_lab_workspace_surfaces.cpp",
+        tmp_path / "labs/ui/dgui_lab/workspace/dgui_lab_workspace_surfaces.cpp",
         'void Draw() { BeginPopupModal("New Project##manager_new"); }\n',
     )
 
     violations = module.check_root(tmp_path)
 
-    assert any("legacy UI Lab product shell" in violation.description for violation in violations)
+    assert any("legacy DGUI Lab product shell" in violation.description for violation in violations)
 
 
-def test_legacy_ui_lab_project_shell_surfaces_are_rejected(tmp_path: Path) -> None:
+def test_legacy_dgui_lab_project_shell_surfaces_are_rejected(tmp_path: Path) -> None:
     module = _load_module()
     for rel in (
-        "labs/ui_lab/surfaces/project_manager_fixture.cpp",
-        "labs/ui_lab/surfaces/project_manager_showcase_fixture.cpp",
-        "labs/ui_lab/surfaces/editor_shell_lab_host.cpp",
-        "labs/ui_lab/surfaces/chrome_visual_matrix.cpp",
-        "labs/ui_lab/windows/widget_inspector_window.cpp",
+        "labs/ui/dgui_lab/surfaces/project_manager_fixture.cpp",
+        "labs/ui/dgui_lab/surfaces/project_manager_showcase_fixture.cpp",
+        "labs/ui/dgui_lab/surfaces/editor_shell_lab_host.cpp",
+        "labs/ui/dgui_lab/surfaces/chrome_visual_matrix.cpp",
+        "labs/ui/dgui_lab/windows/widget_inspector_window.cpp",
     ):
         _write(tmp_path / rel, "void LegacyShell() {}\n")
 
     violations = module.check_root(tmp_path)
 
-    assert sum("legacy UI Lab product shell" in violation.description for violation in violations) == 5
+    assert sum("legacy DGUI Lab product shell" in violation.description for violation in violations) == 5
+
+
+def test_top_level_legacy_ui_lab_directory_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(tmp_path / "labs/ui_lab/main.cpp", "int main() { return 0; }\n")
+
+    violations = module.check_root(tmp_path)
+
+    assert any("legacy DGUI Lab product shell" in violation.description for violation in violations)
 
 
 def test_duplicate_project_manager_surface_file_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "labs/ui_lab/windows/project_manager_surface.cpp",
+        tmp_path / "labs/ui/dgui_lab/windows/project_manager_surface.cpp",
         "void DrawProjectManagerSurfaceCopy() {}\n",
     )
 
@@ -123,7 +132,7 @@ def test_product_and_lab_include_of_project_manager_surface_internal_actions_is_
     module = _load_module()
     for rel in (
         "editor-app/app/manager/project_manager_render_path.cpp",
-        "labs/ui_lab/windows/project_manager_internal_actions_window.cpp",
+        "labs/ui/dgui_lab/windows/project_manager_internal_actions_window.cpp",
     ):
         _write(
             tmp_path / rel,
@@ -175,7 +184,7 @@ def test_project_manager_empty_state_logo_placeholder_is_rejected(tmp_path: Path
 def test_toolbar_gallery_logo_placeholder_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "labs/ui_lab/windows/toolbar_gallery_window.cpp",
+        tmp_path / "labs/ui/dgui_lab/windows/toolbar_gallery_window.cpp",
         "void Draw() { auto role = imgui_theme::EditorIconRole::DuctLogo; }\n",
     )
 
@@ -187,7 +196,7 @@ def test_toolbar_gallery_logo_placeholder_is_rejected(tmp_path: Path) -> None:
 def test_button_gallery_logo_placeholder_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "labs/ui_lab/windows/button_gallery_window.cpp",
+        tmp_path / "labs/ui/dgui_lab/windows/button_gallery_window.cpp",
         "void Draw() { auto role = imgui_theme::EditorIconRole::DuctLogo; }\n",
     )
 
@@ -199,7 +208,7 @@ def test_button_gallery_logo_placeholder_is_rejected(tmp_path: Path) -> None:
 def test_icon_gallery_brand_logo_preview_is_allowed(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "labs/ui_lab/windows/icon_gallery_window.cpp",
+        tmp_path / "labs/ui/dgui_lab/windows/icon_gallery_window.cpp",
         "void Draw() { auto role = imgui_theme::EditorIconRole::DuctLogo; }\n",
     )
 

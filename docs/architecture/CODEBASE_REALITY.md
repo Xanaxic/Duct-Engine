@@ -16,7 +16,7 @@ RF-05~RF-11 新增/硬化的 `duct_render_core`、`duct_render_runtime`、`duct_
 `duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、
 `duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已被 `duct_gpu_runtime` +
 `duct_render_residency` 替代移除）。再加上
-`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `ui_lab` / `rendering_lab` / `native_chrome_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
+`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `dgui_lab` / `rendering_lab` / `native_chrome_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
 JobSystem、编辑器 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、
 Project manifest seam、networking N0+N1 地基以及 N2 replication pilot，
 **加上 E6 新增并在 E8 收口命名的 Editor Platform Foundation（主题系统、EditorWorkbench composition
@@ -24,7 +24,7 @@ root + Document/Command/Viewport/Chrome/Settings sub-owners、panel/menu/command
 Layout Manager、ProjectSession + SceneDocument、InputSystem、ViewportNavigationTool、
 analytic grid overlay、gizmo matrix helpers + transform tools + SetTransformCommand）**，
 **DGUI Foundation（真实字体、raster icon runtime、Duct-owned style/layout/draw/effects/widgets、
-visual budget、texture policy、opt-in `ui_lab` DGUI QA gallery）**，以及
+visual budget、texture policy、opt-in `dgui_lab` DGUI QA gallery）**，以及
 **RF-05~RF-11 渲染基础闭环（Forward pipeline / render_runtime / render_core / render_transient_runtime / render_residency / render_assets / gpu_runtime / shader_system / frame-graph industrialized planning/physicalization / VMA+D3D12MA allocator foundation / D3D12 resource-copy-draw-Forward product path）**，都是真实代码。
 
 仍然要警惕的认知陷阱：大量高层 feature 文档仍是 planned 设计稿。physics、runtime UI、
@@ -155,7 +155,7 @@ L0 平台
 | **editor-tools** | 🔵 | 480 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
 | **editor-widgets** | 🔵 | 2383 | `unit/editor_widgets` + `unit/editor_tools`（compile-boundary + matrix adapter） | `DuctTextButton` / `DuctIconButton` / `DuctStatusPill` 内部组合 DGUI primitives，同时保持兼容 public API；`DuctToolButton` / `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem` 提供 engine 侧 editor chrome primitive；Batch 3 新增 certified product widget API：`DuctPanelHeader`（width 包含 icon/status/action rail，无 trailing SameLine 泄漏）、`DuctEmptyState`、`DuctFeedbackBanner`（width 包含 severity/action rail，message 与 severity badge label 分离，无 trailing SameLine 泄漏）、`DuctToastStack`、`DuctModalSurface`（最多三个 caller-owned action slot）、`DuctProjectRow`、`DuctViewportOverlay`（无 trailing SameLine 泄漏）；Batch 4 新增 `DuctShellBar` / metrics 和 `DuctWindowChromeButtonStrip` button/caption rect snapshot，供真实 EditorShell caption/menu、toolbar、status container 与 EditorChromeController hit-test provider 消费 certified DGUI chrome；public header 只消费 `UiDrawContext` 与 product-facing desc/result，不暴露 DGUI/ImGui internals；EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角；button/status/product widgets 已迁到 DGUI composition；toolbar/gizmo 仍是 editor-specific widgets；这些 product widgets 只做呈现与本帧 click/hover result，Project Manager/Shell workflow state 与 command execution 仍归产品层；资产浏览器等更完整产品面仍待后续批次 |
 | **editor-surfaces** | 🔵 | 941 | `unit/editor_surfaces` | Shared stateless editor surface drawing for product paths; callers build view models and handle returned action intents; header + banners + list + action column + modals live here | Zero persistent business state; business logic stays in the caller, not the shared surface layer |
-| **dgui** | 🔵 | 2154 | `unit/dgui` + `ui_lab` | Duct-owned editor UI visual foundation：`DguiContext`、theme-derived `DguiStyle`/metrics、Duct-owned geometry/layout helpers、frame stats、visual budget/quality resolver、cheap/texture effects、Cinematic blur request gate、draw primitives、Button/IconButton/StatusBadge/DenseRow/Card/SidebarItem/SearchBox、virtual list；public headers 不暴露 ImGui internal types | 无真实 offscreen blur pass、无 thumbnail cache/LRU；DGUI 不拥有 Project Manager/Content Browser/Console 产品流程，Project Manager v0 归 `editor-app` 上层入口所有并消费 DGUI/certified widgets |
+| **dgui** | 🔵 | 2154 | `unit/dgui` + `dgui_lab` | Duct-owned editor UI visual foundation：`DguiContext`、theme-derived `DguiStyle`/metrics、Duct-owned geometry/layout helpers、frame stats、visual budget/quality resolver、cheap/texture effects、Cinematic blur request gate、draw primitives、Button/IconButton/StatusBadge/DenseRow/Card/SidebarItem/SearchBox、virtual list；public headers 不暴露 ImGui internal types | 无真实 offscreen blur pass、无 thumbnail cache/LRU；DGUI 不拥有 Project Manager/Content Browser/Console 产品流程，Project Manager v0 归 `editor-app` 上层入口所有并消费 DGUI/certified widgets |
 | **editor-project** | 🔵 | 840 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/set-state，缺失 index 返回空、损坏格式返回 Err，remove/set-state 对不存在 ProjectId 返回 `FileNotFound`，save 拒绝无效 entry state | 模板服务 + Project Manager 数据/IO 基础，非 runtime document；Create/Open/Import/Scan/Favorite/Remove/Refresh/Reveal/recent rows 已接产品入口；损坏 recent index 需要显式 repair/reset，不由 Open/Create/Import/Scan 静默覆盖；Scan 对坏 `.ductproj` 只给 diagnostics，不伪造 ProjectId；运行时 workspace 内项目热切换仍未实现 |
 
 **工具与入口（非 engine/LOC 表）**：
@@ -195,12 +195,12 @@ L0 平台
   document source/binding 并支持 project-relative 与 external absolute source。若后续新增第三个 standalone editor 产品入口，需要先抽 app-side
   UI render path lifecycle helper，避免继续复制 frame delta / DPI / BeginFrame / swapchain pass glue。
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
-- `ui_lab`（`labs/ui_lab/`，需 `DUCT_BUILD_LABS=ON`）：opt-in DGUI QA lab，独立
-  `ApplicationDesc::renderPathFactory` 注入 slim `UiLabRenderPath`，通过 `UiLabRuntimeHost`
-  拥有 ImGui/UI runtime，通过 `UiLabRouter` 分发 lab windows，只依赖 engine 侧
-  UI/backend/runtime targets。当前提供 UI Lab Control、Diagnostics、DGUI Foundation、Theme
+- `dgui_lab`（`labs/ui/dgui_lab/`，需 `DUCT_BUILD_LABS=ON`）：opt-in DGUI QA lab，独立
+  `ApplicationDesc::renderPathFactory` 注入 slim `DguiLabRenderPath`，通过 `DguiLabRuntimeHost`
+  拥有 ImGui/UI runtime，通过 `DguiLabRouter` 分发 lab windows，只依赖 engine 侧
+  UI/backend/runtime targets。当前提供 DGUI Lab Control、Diagnostics、DGUI Foundation、Theme
   Gallery，以及 Icon / Button / Toolbar / Panel Shell / Viewport Chrome / Dialog and Feedback /
-  DGUI Quality Matrix 独立 ImGui 窗口；`UiLabAppState` 只持有 runtime-only QA record
+  DGUI Quality Matrix 独立 ImGui 窗口；`DguiLabAppState` 只持有 runtime-only QA record
   （matrix name、pass/warn/error、first diagnostic、manual notes），不写持久 report。Diagnostics
   汇总 runtime/widget/DGUI errors，并支持只显示 failing/warn matrix。DGUI Foundation Gallery 展示
   typography、surfaces、controls、badges、rows、Basic/Refined/Product/Cinematic quality preview、
@@ -210,7 +210,9 @@ L0 平台
   missing icon 和 disabled command diagnostics；Panel Shell、Viewport Chrome、Dialog and Feedback
   Matrix 仍用 lab-local QA 数据覆盖视觉状态。旧 Project Manager / Editor Workspace /
   Window Chrome 产品 fixture、Project Manager showcase 和 widget inspector 已从 lab path 删除。
-  未来 UI Authoring Workbench 必须走新的 asset-centric 工具路线，不复用旧 `labs/ui_lab` 产品壳。
+  未来 UI Authoring Workbench 必须走新的 asset-centric 工具路线，当前只在
+  `labs/ui/workbench_lab` 留 README-only 占位；不得复用旧 `labs/ui_lab` 产品壳或当前
+  `dgui_lab` QA router/app state。
 - `native_chrome_lab`（`labs/native_chrome_lab/`，需 `DUCT_BUILD_LABS=ON`）：真实 OS/native window
   chrome validation lab，独立 `ApplicationDesc::renderPathFactory` 注入 `NativeChromeLabRenderPath`。
   支持 `--mode native`、`--mode custom`、`--dirty`、`--dpi-warning`，使用 engine-side
@@ -296,7 +298,7 @@ L0 平台
      - 口径拆分：`engine/` 92,765 + `editor-app/` 7,385 + `runtime-app/` 60 + `tests/` 72,596 + `labs/` 5,016 + `tools/` 4,315 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
 - `engine/` 静态库 target：**41** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`，E7 新增 `duct_ui_runtime`、`duct_dgui`、`duct_editor_surfaces`，RF-05~RF-11/E8 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
-- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **3** 个 opt-in lab（`ui_lab`、`rendering_lab`、`native_chrome_lab`，需 `DUCT_BUILD_LABS=ON`）。
+- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **3** 个 opt-in lab（`dgui_lab`、`rendering_lab`、`native_chrome_lab`，需 `DUCT_BUILD_LABS=ON`）。
 - 测试源码文件：**312** 个。
 - 快照日期：2026-07-08（per-module LOC 经磁盘重新枚举校准为 `Measure-Object -Line` 口径；总量较旧口径偏小纯属计数方法变化，代码并未删除）。
 

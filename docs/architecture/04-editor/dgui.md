@@ -112,7 +112,7 @@ style/widgets/primitives。editor-specific gizmo / viewport adapter 仍由 `duct
    effect texture catalog。
 5. `dgui::BeginDguiFrame()` 校验 draw context、theme store、icon registry 和 texture policy，
    解析 `DguiStyle`，返回 per-frame borrowed `DguiContext`。
-6. `ui_lab` DGUI QA surface、editor shell、Project Manager 或 certified widgets 通过 DGUI /
+6. `dgui_lab` DGUI QA surface、editor shell、Project Manager 或 certified widgets 通过 DGUI /
    certified widget API 绘制。Batch 5 的
    `ResolveDguiQuality()` 根据 declared budget 与上一帧 stats 生成 deterministic quality policy；
    Batch 6 的 cheap shadow / gradient draw API 显式接收 resolved quality，quality disabled 时
@@ -124,7 +124,7 @@ style/widgets/primitives。editor-specific gizmo / viewport adapter 仍由 `duct
 7. `duct_imgui_backend` 结束帧并渲染 draw data；`CollectDguiFrameStats()` 在 `ImGui::Render()`
    后读取 current draw data，统计 cmd lists、draw commands、vertices、indices 和 texture
    switches。当前没有真实 offscreen pass owner，因此 `CollectDguiFrameStats()` 的
-   `offscreenPasses` 仍来自外部/未来 integration；`ui_lab` QA surface 只展示 Batch 10 blur request gate 的
+   `offscreenPasses` 仍来自外部/未来 integration；`dgui_lab` QA surface 只展示 Batch 10 blur request gate 的
    accepted request count，不把 request 伪装成已执行 render pass。
 
 所有 DGUI context 都是 per-frame borrowed facade，不延长 backend、runtime、theme、icon registry
@@ -206,14 +206,14 @@ budget / effects request 类型。公共头文件不得暴露 Dear ImGui interna
 
 backend 默认预算仍保持 3 个 UI texture，覆盖 font atlas、viewport texture、icon atlas 的轻量路径。
 Product-tier DGUI effect path 必须由调用方在 `ImGuiBackendDesc::textureBudget.maxTextures` 中显式请求
-更大预算；`ui_lab` QA path 当前使用 `kDguiFoundationGalleryBudget.maxUiTextures`，并在 Initialize 阶段加载/register
+更大预算；`dgui_lab` QA path 当前使用 `kDguiFoundationGalleryBudget.maxUiTextures`，并在 Initialize 阶段加载/register
 noise atlas 与 shadow atlas。
 
 DGUI Product / Cinematic 路径需要更多 UI texture（noise atlas、shadow atlas、thumbnail cache、
 future offscreen/effect textures）时，必须通过 backend descriptor 显式请求更大预算。目标行为是：
 
 - 默认路径保持 3，不破坏现有 editor/backend-only tests。
-- `ui_lab` QA path / editor DGUI 产品路径显式传入更大的 budget。
+- `dgui_lab` QA path / editor DGUI 产品路径显式传入更大的 budget。
 - budget 超限继续返回 `DescriptorPoolExhausted` 或通过 DGUI resolved quality 暴露降级原因。
 - 禁止 hidden dynamic growth、普通帧 `WaitIdle()` fallback、per-frame descriptor reset 或假成功。
 
@@ -231,4 +231,4 @@ future offscreen/effect textures）时，必须通过 backend descriptor 显式�
 | blur request 先做 gate，不执行 pass | 当前还没有 offscreen render pass owner；因此 Batch 10 只落地 request 数据、输入验证、resolved-quality/budget gate 和 one-request-per-frame contract，避免让调用方误以为 blur 已可见执行。 |
 | 第一批 widgets 组合 DGUI primitive 而非产品 workflow | Batch 7 的 Button、StatusBadge、DenseRow、Card、SidebarItem、SearchBox 只闭合视觉/交互 foundation；产品流程仍必须由上层 editor surfaces 拥有。 |
 | virtual list public API 隐藏 ImGui clipper | 产品层只看到 Duct-owned range contract；`ImGuiListClipper` 生命周期和调用顺序封装在 DGUI 实现中。 |
-| DGUI QA 与产品 authoring 分离 | DGUI 是 foundation，不拥有 Project Manager / Content Browser 等产品 flow；`ui_lab` 只保留 DGUI QA surface。未来 UI Authoring Workbench 必须走 asset-centric 新工具路线，不复用旧 `labs/ui_lab` 产品壳。 |
+| DGUI QA 与产品 authoring 分离 | DGUI 是 foundation，不拥有 Project Manager / Content Browser 等产品 flow；`dgui_lab` 只保留 DGUI QA surface。未来 UI Authoring Workbench 必须走 asset-centric 新工具路线，不复用旧 `labs/ui_lab` 产品壳，也不把 `dgui_lab` QA router/app state 当作 Workbench 壳。 |

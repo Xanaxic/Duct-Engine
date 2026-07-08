@@ -4,7 +4,7 @@
 This checker protects the editor UI ownership contract:
   - product code must not depend on labs
   - Project Manager visual drawing lives in editor_surfaces
-  - UI Lab remains DGUI QA only; legacy product shell paths must not reappear
+  - DGUI Lab remains DGUI QA only; legacy product shell paths must not reappear
   - shared surfaces must not own product controller or platform workflow logic
 
 Usage:
@@ -87,16 +87,17 @@ DIRECTORY_PATTERN_RULES = (
 )
 
 LEGACY_UI_LAB_PRODUCT_SHELL_PREFIXES = (
-    "labs/ui_lab/workspace/",
-    "labs/ui_lab/surfaces/project_manager_",
-    "labs/ui_lab/surfaces/editor_shell_lab_host",
-    "labs/ui_lab/surfaces/chrome_visual_matrix",
-    "labs/ui_lab/windows/widget_inspector",
+    "labs/ui_lab/",
+    "labs/ui/dgui_lab/workspace/",
+    "labs/ui/dgui_lab/surfaces/project_manager_",
+    "labs/ui/dgui_lab/surfaces/editor_shell_lab_host",
+    "labs/ui/dgui_lab/surfaces/chrome_visual_matrix",
+    "labs/ui/dgui_lab/windows/widget_inspector",
 )
 
 FILE_PATTERN_RULES = (
     FilePatternRule(
-        "labs/ui_lab/windows/toolbar_gallery_window.cpp",
+        "labs/ui/dgui_lab/windows/toolbar_gallery_window.cpp",
         (
             (
                 "EditorIconRole::DuctLogo",
@@ -105,7 +106,7 @@ FILE_PATTERN_RULES = (
         ),
     ),
     FilePatternRule(
-        "labs/ui_lab/windows/button_gallery_window.cpp",
+        "labs/ui/dgui_lab/windows/button_gallery_window.cpp",
         (
             (
                 "EditorIconRole::DuctLogo",
@@ -114,7 +115,7 @@ FILE_PATTERN_RULES = (
         ),
     ),
     FilePatternRule(
-        "labs/ui_lab/windows/dgui_foundation_window.cpp",
+        "labs/ui/dgui_lab/windows/dgui_foundation_window.cpp",
         (
             (
                 "EditorIconRole::DuctLogo",
@@ -271,7 +272,7 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
     ]
 
 
-def _check_legacy_ui_lab_product_shell_path(path: Path, root: Path) -> list[Violation]:
+def _check_legacy_dgui_lab_product_shell_path(path: Path, root: Path) -> list[Violation]:
     rel = path.relative_to(root).as_posix()
     if not any(rel.startswith(prefix) for prefix in LEGACY_UI_LAB_PRODUCT_SHELL_PREFIXES):
         return []
@@ -280,7 +281,7 @@ def _check_legacy_ui_lab_product_shell_path(path: Path, root: Path) -> list[Viol
             rel,
             1,
             path.name,
-            "legacy UI Lab product shell paths must not be reintroduced",
+            "legacy DGUI Lab product shell paths must not be reintroduced",
         )
     ]
 
@@ -329,7 +330,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_product_lab_includes(path, root))
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
-        violations.extend(_check_legacy_ui_lab_product_shell_path(path, root))
+        violations.extend(_check_legacy_dgui_lab_product_shell_path(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_empty_state_icon_placeholder(root))
     return violations
