@@ -6,6 +6,7 @@
 | Lab | 状态 | 目的 |
 | --- | --- | --- |
 | `dgui_lab` | opt-in executable | DGUI / theme / icon / widget / visual budget QA。它继承旧 `ui_lab` 的 QA 职责，但不承载产品 Workbench 或 authoring workflow。 |
-| `workbench_lab` | opt-in executable | UI Authoring Workbench 第一批入口。当前支持 Button Component `.ductwidget` v1 的 New / Open / Save / Validate / DGUI Canvas preview。 |
+| `authoring_tool_reference_shell` | opt-in executable | UI Authoring Tool Reference Shell。只冻结 DGUI/UI authoring 工具外壳的布局、颜色、面板组织和交互节奏，不是正式 Workbench。 |
 
-`dgui_lab` 是显式 QA harness；`workbench_lab` 是 asset-centric authoring 工具路线的隔离入口。两者不能共享产品 workflow state，也不能把 lab 内实现直接当作 editor-app 交付物。
+`dgui_lab` 是显式 QA harness；`authoring_tool_reference_shell` 是工具外壳样板间。
+两者都不是 editor-app 或 runtime-app 交付物，也不能把 lab 内实现直接接入产品面。

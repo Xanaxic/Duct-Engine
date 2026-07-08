@@ -5,18 +5,19 @@
 #include <memory>
 #include <string>
 
-namespace duct::ui_workbench_lab {
+namespace duct::ui_authoring_reference_shell {
 
-class UiWorkbenchRenderPath final : public app::IRenderPath {
+class UiAuthoringReferenceRenderPath final : public app::IRenderPath {
   public:
-    UiWorkbenchRenderPath() noexcept;
-    ~UiWorkbenchRenderPath() override;
+    UiAuthoringReferenceRenderPath() noexcept;
+    ~UiAuthoringReferenceRenderPath() override;
 
-    UiWorkbenchRenderPath(const UiWorkbenchRenderPath&) = delete;
-    auto operator=(const UiWorkbenchRenderPath&) -> UiWorkbenchRenderPath& = delete;
+    UiAuthoringReferenceRenderPath(const UiAuthoringReferenceRenderPath&) = delete;
+    auto operator=(const UiAuthoringReferenceRenderPath&)
+        -> UiAuthoringReferenceRenderPath& = delete;
 
     [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir)
-        -> Result<std::unique_ptr<UiWorkbenchRenderPath>>;
+        -> Result<std::unique_ptr<UiAuthoringReferenceRenderPath>>;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     [[nodiscard]] auto Tick(app::EngineContext& engine) -> Result<void> override;
@@ -33,4 +34,4 @@ class UiWorkbenchRenderPath final : public app::IRenderPath {
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace duct::ui_workbench_lab
+} // namespace duct::ui_authoring_reference_shell

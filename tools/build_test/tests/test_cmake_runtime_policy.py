@@ -143,6 +143,7 @@ def test_vcpkg_applocal_is_disabled_and_product_exes_copy_runtime_dlls() -> None
         REPO_ROOT / "editor-app" / "CMakeLists.txt",
         REPO_ROOT / "tools" / "asset_importer" / "CMakeLists.txt",
         REPO_ROOT / "labs" / "ui" / "dgui_lab" / "CMakeLists.txt",
+        REPO_ROOT / "labs" / "ui" / "authoring_tool_reference_shell" / "CMakeLists.txt",
         REPO_ROOT / "labs" / "rendering_lab" / "CMakeLists.txt",
     ]
     for cmake_file in executable_cmake_files:

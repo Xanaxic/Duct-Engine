@@ -1,4 +1,4 @@
-#include "labs/ui/workbench_lab/runtime/ui_workbench_runtime_host.h"
+#include "labs/ui/authoring_tool_reference_shell/runtime/ui_authoring_reference_runtime_host.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/vfs.h"
@@ -19,12 +19,12 @@
 #include <utility>
 #include <vector>
 
-namespace duct::ui_workbench_lab {
+namespace duct::ui_authoring_reference_shell {
 
 namespace {
 
-constexpr log::Category kLogCategory{"UiWorkbenchLab"};
-constexpr std::uint32_t kWorkbenchMaxUiTextures =
+constexpr log::Category kLogCategory{"UiAuthoringReferenceShell"};
+constexpr std::uint32_t kReferenceShellMaxUiTextures =
     static_cast<std::uint32_t>(dgui::kDguiFoundationGalleryBudget.maxUiTextures);
 
 [[nodiscard]] auto ResolveOptionalUiAsset(io::VFS& vfs, std::string_view virtualPath,
@@ -35,7 +35,7 @@ constexpr std::uint32_t kWorkbenchMaxUiTextures =
         return resolved.Unwrap();
     }
     const std::string message =
-        "Workbench optional UI asset: " + std::string(resolved.GetMessage());
+        "Reference shell optional UI asset: " + std::string(resolved.GetMessage());
     if (diagnostics.empty()) {
         diagnostics = message;
     }
@@ -45,39 +45,42 @@ constexpr std::uint32_t kWorkbenchMaxUiTextures =
 
 } // namespace
 
-UiWorkbenchRuntimeHost::~UiWorkbenchRuntimeHost() {
+UiAuthoringReferenceRuntimeHost::~UiAuthoringReferenceRuntimeHost() {
     Shutdown();
 }
 
-void UiWorkbenchRuntimeHost::SetShaderDir(std::string shaderDir) {
+void UiAuthoringReferenceRuntimeHost::SetShaderDir(std::string shaderDir) {
     shaderDir_ = std::move(shaderDir);
 }
 
-auto UiWorkbenchRuntimeHost::EnsureInitialized(app::EngineContext& engine, std::string& diagnostics)
-    -> Result<void> {
+auto UiAuthoringReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engine,
+                                                        std::string& diagnostics) -> Result<void> {
     if (imguiInitialized_) {
         return Result<void>::Ok();
     }
     if (engine.window == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "UI Workbench requires a Window");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UI Authoring Reference Shell requires a Window");
     }
     if (engine.rhiDevice == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "UI Workbench requires an RHI device");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UI Authoring Reference Shell requires an RHI device");
     }
     if (engine.vfs == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "UI Workbench requires VFS");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UI Authoring Reference Shell requires VFS");
     }
 
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
         return Result<void>::Err(swapchainResult.GetError(),
-                                 "UI Workbench swapchain: " +
+                                 "UI Authoring Reference Shell swapchain: " +
                                      std::string(swapchainResult.GetMessage()));
     }
     auto dpiScale = engine.window->GetDisplayScale();
     if (dpiScale.IsErr()) {
-        return Result<void>::Err(dpiScale.GetError(),
-                                 "UI Workbench dpi scale: " + std::string(dpiScale.GetMessage()));
+        return Result<void>::Err(dpiScale.GetError(), "UI Authoring Reference Shell dpi scale: " +
+                                                          std::string(dpiScale.GetMessage()));
     }
     auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
     if (fontAssets.IsErr()) {
@@ -85,14 +88,14 @@ auto UiWorkbenchRuntimeHost::EnsureInitialized(app::EngineContext& engine, std::
     }
     auto iconPath = engine.vfs->Resolve(ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
     if (iconPath.IsErr()) {
-        return Result<void>::Err(iconPath.GetError(),
-                                 "UI Workbench icon atlas: " + std::string(iconPath.GetMessage()));
+        return Result<void>::Err(iconPath.GetError(), "UI Authoring Reference Shell icon atlas: " +
+                                                          std::string(iconPath.GetMessage()));
     }
 
     imgui_backend::ImGuiBackendDesc desc;
     desc.device = engine.rhiDevice;
     desc.shaderDir = shaderDir_;
-    desc.textureBudget.maxTextures = kWorkbenchMaxUiTextures;
+    desc.textureBudget.maxTextures = kReferenceShellMaxUiTextures;
     desc.iconAtlasPath = iconPath.Unwrap().string();
     auto noisePath =
         ResolveOptionalUiAsset(*engine.vfs, "/engine/ui/effects/duct_noise_atlas.png", diagnostics);
@@ -116,8 +119,9 @@ auto UiWorkbenchRuntimeHost::EnsureInitialized(app::EngineContext& engine, std::
     auto iconAtlas = imgui_.GetIconAtlasInfo();
     if (iconAtlas.IsErr()) {
         imgui_.Shutdown();
-        return Result<void>::Err(iconAtlas.GetError(), "UI Workbench icon atlas info: " +
-                                                           std::string(iconAtlas.GetMessage()));
+        return Result<void>::Err(iconAtlas.GetError(),
+                                 "UI Authoring Reference Shell icon atlas info: " +
+                                     std::string(iconAtlas.GetMessage()));
     }
 
     std::vector<ui_runtime::UiEffectTextureDesc> effectTextures;
@@ -156,25 +160,25 @@ auto UiWorkbenchRuntimeHost::EnsureInitialized(app::EngineContext& engine, std::
         .effectTextureCount = effectTextures.size(),
         .dpiScale = dpiScale.Unwrap(),
     };
-    runtimeDesc.texturePolicy.maxTextures = kWorkbenchMaxUiTextures;
+    runtimeDesc.texturePolicy.maxTextures = kReferenceShellMaxUiTextures;
     auto runtimeResult = uiRuntime_.Initialize(runtimeDesc);
     if (runtimeResult.IsErr()) {
         imgui_.Shutdown();
         return Result<void>::Err(runtimeResult.GetError(),
-                                 "UI Workbench runtime: " +
+                                 "UI Authoring Reference Shell runtime: " +
                                      std::string(runtimeResult.GetMessage()));
     }
 
     imguiInitialized_ = true;
-    DUCT_LOG_INFO(kLogCategory, "UI Workbench runtime host initialized");
+    DUCT_LOG_INFO(kLogCategory, "UI Authoring Reference Shell runtime host initialized");
     return Result<void>::Ok();
 }
 
-bool UiWorkbenchRuntimeHost::IsInitialized() const noexcept {
+bool UiAuthoringReferenceRuntimeHost::IsInitialized() const noexcept {
     return imguiInitialized_;
 }
 
-auto UiWorkbenchRuntimeHost::BeginFrame(app::EngineContext& engine) -> Result<void> {
+auto UiAuthoringReferenceRuntimeHost::BeginFrame(app::EngineContext& engine) -> Result<void> {
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
     if (haveLastTime_) {
@@ -188,32 +192,33 @@ auto UiWorkbenchRuntimeHost::BeginFrame(app::EngineContext& engine) -> Result<vo
     return imgui_.BeginFrame(*engine.window, dt);
 }
 
-auto UiWorkbenchRuntimeHost::EndFrame(app::EngineContext& engine) -> Result<void> {
+auto UiAuthoringReferenceRuntimeHost::EndFrame(app::EngineContext& engine) -> Result<void> {
     return imgui_.EndFrame(*engine.window);
 }
 
-auto UiWorkbenchRuntimeHost::CreateDrawContext() const -> Result<ui_runtime::UiDrawContext> {
+auto UiAuthoringReferenceRuntimeHost::CreateDrawContext() const
+    -> Result<ui_runtime::UiDrawContext> {
     return uiRuntime_.CreateDrawContext();
 }
 
-auto UiWorkbenchRuntimeHost::Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot)
-    -> Result<void> {
+auto UiAuthoringReferenceRuntimeHost::Render(rhi::RHICommandList& commandList,
+                                             std::uint32_t frameSlot) -> Result<void> {
     return imgui_.Render(commandList, frameSlot);
 }
 
-auto UiWorkbenchRuntimeHost::ProcessEvent(const platform::Event& event) -> Result<void> {
+auto UiAuthoringReferenceRuntimeHost::ProcessEvent(const platform::Event& event) -> Result<void> {
     return imgui_.ProcessEvent(event);
 }
 
-bool UiWorkbenchRuntimeHost::WantCaptureMouse() const noexcept {
+bool UiAuthoringReferenceRuntimeHost::WantCaptureMouse() const noexcept {
     return imgui_.WantCaptureMouse();
 }
 
-bool UiWorkbenchRuntimeHost::WantCaptureKeyboard() const noexcept {
+bool UiAuthoringReferenceRuntimeHost::WantCaptureKeyboard() const noexcept {
     return imgui_.WantCaptureKeyboard();
 }
 
-void UiWorkbenchRuntimeHost::Shutdown() noexcept {
+void UiAuthoringReferenceRuntimeHost::Shutdown() noexcept {
     if (imguiInitialized_) {
         imgui_.Shutdown();
         uiRuntime_.Reset();
@@ -222,4 +227,4 @@ void UiWorkbenchRuntimeHost::Shutdown() noexcept {
     }
 }
 
-} // namespace duct::ui_workbench_lab
+} // namespace duct::ui_authoring_reference_shell

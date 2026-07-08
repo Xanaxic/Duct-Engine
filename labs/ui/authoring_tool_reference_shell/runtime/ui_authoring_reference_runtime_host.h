@@ -14,17 +14,18 @@ namespace duct::rhi {
 class RHICommandList;
 } // namespace duct::rhi
 
-namespace duct::ui_workbench_lab {
+namespace duct::ui_authoring_reference_shell {
 
-class UiWorkbenchRuntimeHost {
+class UiAuthoringReferenceRuntimeHost {
   public:
     static constexpr std::uint32_t kFramesInFlight = 2;
 
-    UiWorkbenchRuntimeHost() = default;
-    ~UiWorkbenchRuntimeHost();
+    UiAuthoringReferenceRuntimeHost() = default;
+    ~UiAuthoringReferenceRuntimeHost();
 
-    UiWorkbenchRuntimeHost(const UiWorkbenchRuntimeHost&) = delete;
-    auto operator=(const UiWorkbenchRuntimeHost&) -> UiWorkbenchRuntimeHost& = delete;
+    UiAuthoringReferenceRuntimeHost(const UiAuthoringReferenceRuntimeHost&) = delete;
+    auto operator=(const UiAuthoringReferenceRuntimeHost&)
+        -> UiAuthoringReferenceRuntimeHost& = delete;
 
     void SetShaderDir(std::string shaderDir);
     [[nodiscard]] auto EnsureInitialized(app::EngineContext& engine, std::string& diagnostics)
@@ -49,4 +50,4 @@ class UiWorkbenchRuntimeHost {
     bool haveLastTime_ = false;
 };
 
-} // namespace duct::ui_workbench_lab
+} // namespace duct::ui_authoring_reference_shell

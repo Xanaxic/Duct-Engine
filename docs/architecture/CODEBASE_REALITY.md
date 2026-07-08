@@ -16,7 +16,7 @@ RF-05~RF-11 新增/硬化的 `duct_render_core`、`duct_render_runtime`、`duct_
 `duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、
 `duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已被 `duct_gpu_runtime` +
 `duct_render_residency` 替代移除）。再加上
-`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `dgui_lab` / `ui_workbench_lab` / `rendering_lab` / `native_chrome_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
+`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `dgui_lab` / `ui_authoring_tool_reference_shell` / `rendering_lab` / `native_chrome_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
 JobSystem、编辑器 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、
 Project manifest seam、networking N0+N1 地基以及 N2 replication pilot，
 **加上 E6 新增并在 E8 收口命名的 Editor Platform Foundation（主题系统、EditorWorkbench composition
@@ -213,11 +213,12 @@ L0 平台
   Window Chrome 产品 fixture、Project Manager showcase 和 widget inspector 已从 lab path 删除。
   UI Authoring Workbench 走新的 asset-centric 工具路线，不得复用旧 `labs/ui_lab` 产品壳或当前
   `dgui_lab` QA router/app state。
-- `ui_workbench_lab`（`labs/ui/workbench_lab/`，需 `DUCT_BUILD_LABS=ON`）：UI Authoring Workbench 第一批入口，独立
-  `ApplicationDesc::renderPathFactory` 注入 `UiWorkbenchRenderPath`，拥有自己的 runtime host 与 app state。
-  当前提供 Library / Canvas / Inspector / Diagnostics 四区，支持 Button Component `.ductwidget` v1
-  的 New / Open / Save / Validate，Canvas 通过 DGUI preview 当前 Button。它不实现 Surface Composer、
-  Mock Data、Binding 或 Handoff Contract，也不让 editor-app 消费 `.ductwidget`。
+- `ui_authoring_tool_reference_shell`（`labs/ui/authoring_tool_reference_shell/`，需
+  `DUCT_BUILD_LABS=ON`）：UI Authoring Tool Reference Shell，独立
+  `ApplicationDesc::renderPathFactory` 注入 `UiAuthoringReferenceRenderPath`，拥有自己的
+  runtime host 与 app state。它只冻结 DGUI/UI authoring 工具外壳的布局、颜色、面板组织和
+  交互节奏；不是 DGUI runtime UI reference、Duct Engine 产品 UI reference、editor-app UI
+  reference 或正式 Workbench 架构基础。
 - `native_chrome_lab`（`labs/native_chrome_lab/`，需 `DUCT_BUILD_LABS=ON`）：真实 OS/native window
   chrome validation lab，独立 `ApplicationDesc::renderPathFactory` 注入 `NativeChromeLabRenderPath`。
   支持 `--mode native`、`--mode custom`、`--dirty`、`--dpi-warning`，使用 engine-side
@@ -303,7 +304,7 @@ L0 平台
      - 口径拆分：`engine/` 94,523 + `editor-app/` 7,385 + `runtime-app/` 60 + `tests/` 73,100 + `labs/` 4,587 + `tools/` 4,315 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
 - `engine/` 静态库 target：**42** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`，E7 新增 `duct_ui_runtime`、`duct_dgui`、`duct_editor_surfaces`，UI-W1 新增 `duct_ui_authoring`，RF-05~RF-11/E8 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
-- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **4** 个 opt-in lab（`dgui_lab`、`ui_workbench_lab`、`rendering_lab`、`native_chrome_lab`，需 `DUCT_BUILD_LABS=ON`）。
+- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **4** 个 opt-in lab（`dgui_lab`、`ui_authoring_tool_reference_shell`、`rendering_lab`、`native_chrome_lab`，需 `DUCT_BUILD_LABS=ON`）。
 - 测试源码文件：**312** 个。
 - 快照日期：2026-07-08（per-module LOC 经磁盘重新枚举校准为 `Measure-Object -Line` 口径；总量较旧口径偏小纯属计数方法变化，代码并未删除）。
 

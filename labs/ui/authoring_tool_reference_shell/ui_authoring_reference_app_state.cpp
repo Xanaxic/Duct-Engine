@@ -1,4 +1,4 @@
-#include "labs/ui/workbench_lab/ui_workbench_app_state.h"
+#include "labs/ui/authoring_tool_reference_shell/ui_authoring_reference_app_state.h"
 
 #include "engine/core/error/error_code.h"
 
@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace duct::ui_workbench_lab {
+namespace duct::ui_authoring_reference_shell {
 
 namespace {
 
@@ -76,7 +76,7 @@ void CopyToBuffer(std::string_view value, std::span<char> buffer) {
 
 } // namespace
 
-void CreateNewButtonDocument(UiWorkbenchAppState& state) {
+void CreateNewButtonDocument(UiAuthoringReferenceAppState& state) {
     auto created = ui_authoring::CreateDefaultButtonComponentDocument("Button Component");
     if (created.IsErr()) {
         state.diagnostics.document = std::string(created.GetMessage());
@@ -85,11 +85,13 @@ void CreateNewButtonDocument(UiWorkbenchAppState& state) {
     state.document = std::move(created).Unwrap();
     state.hasDocument = true;
     state.currentPath = "button.ductwidget";
+    state.hasUnsavedChanges = true;
+    state.selection = UiAuthoringReferenceSelectionKind::DocumentRoot;
     state.diagnostics = {};
     SyncEditorFieldsFromDocument(state);
 }
 
-auto OpenCurrentDuctWidget(UiWorkbenchAppState& state) -> Result<void> {
+auto OpenCurrentDuctWidget(UiAuthoringReferenceAppState& state) -> Result<void> {
     const std::filesystem::path path = BufferString(state.pathBuffer);
     auto bytes = ReadFileBytes(path);
     if (bytes.IsErr()) {
@@ -104,14 +106,16 @@ auto OpenCurrentDuctWidget(UiWorkbenchAppState& state) -> Result<void> {
 
     state.document = std::move(parsed).Unwrap();
     state.hasDocument = true;
+    state.hasUnsavedChanges = false;
     state.currentPath = path;
+    state.selection = UiAuthoringReferenceSelectionKind::DocumentRoot;
     state.diagnostics = {};
     SyncEditorFieldsFromDocument(state);
     ValidateCurrentDocument(state);
     return Result<void>::Ok();
 }
 
-auto SaveCurrentDuctWidget(UiWorkbenchAppState& state) -> Result<void> {
+auto SaveCurrentDuctWidget(UiAuthoringReferenceAppState& state) -> Result<void> {
     if (!state.hasDocument) {
         return Result<void>::Err(ErrorCode::InvalidData, "No active .ductwidget document");
     }
@@ -129,12 +133,13 @@ auto SaveCurrentDuctWidget(UiWorkbenchAppState& state) -> Result<void> {
         return written;
     }
     state.currentPath = path;
+    state.hasUnsavedChanges = false;
     state.diagnostics.io = "Saved " + path.string();
     ValidateCurrentDocument(state);
     return Result<void>::Ok();
 }
 
-void ApplyEditorFieldsToDocument(UiWorkbenchAppState& state) {
+void ApplyEditorFieldsToDocument(UiAuthoringReferenceAppState& state) {
     if (!state.hasDocument) {
         return;
     }
@@ -151,7 +156,7 @@ void ApplyEditorFieldsToDocument(UiWorkbenchAppState& state) {
     }
 }
 
-void SyncEditorFieldsFromDocument(UiWorkbenchAppState& state) {
+void SyncEditorFieldsFromDocument(UiAuthoringReferenceAppState& state) {
     if (!state.hasDocument) {
         return;
     }
@@ -169,7 +174,7 @@ void SyncEditorFieldsFromDocument(UiWorkbenchAppState& state) {
     }
 }
 
-void ValidateCurrentDocument(UiWorkbenchAppState& state) {
+void ValidateCurrentDocument(UiAuthoringReferenceAppState& state) {
     if (!state.hasDocument) {
         state.diagnostics.validation = {};
         state.diagnostics.document = "No active .ductwidget document";
@@ -180,4 +185,4 @@ void ValidateCurrentDocument(UiWorkbenchAppState& state) {
     state.diagnostics.document.clear();
 }
 
-} // namespace duct::ui_workbench_lab
+} // namespace duct::ui_authoring_reference_shell
