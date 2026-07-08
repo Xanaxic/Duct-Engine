@@ -11,12 +11,15 @@ namespace duct::editor_widgets {
 
 } // namespace duct::editor_widgets
 
+#include "engine/ui/editor_widgets/duct_badge.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_feedback.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_project_card.h"
 #include "engine/ui/editor_widgets/duct_project_widgets.h"
 #include "engine/ui/editor_widgets/duct_shell_chrome.h"
 #include "engine/ui/editor_widgets/duct_status_pill.h"
+#include "engine/ui/editor_widgets/duct_tab_bar.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
 #include "engine/ui/editor_widgets/duct_viewport_chrome.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"

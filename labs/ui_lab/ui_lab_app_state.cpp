@@ -35,6 +35,8 @@ auto UiLabModeLabel(UiLabMode mode) noexcept -> const char* {
         return "Component Gallery";
     case UiLabMode::ProductSurfaces:
         return "Product Surfaces";
+    case UiLabMode::ProjectShowcase:
+        return "Project Showcase";
     case UiLabMode::EditorShellHarness:
         return "Editor Shell";
     case UiLabMode::ChromeVisualMatrix:

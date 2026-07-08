@@ -129,7 +129,7 @@ TEST(EditorThemeSourceTokens, DefaultConstructsToZero) {
 
 TEST(EditorThemeRoleCounts, SentinelCountsMatchEnumSize) {
     EXPECT_EQ(duct::imgui_theme::kEditorColorRoleCount,
-              static_cast<std::size_t>(EditorColorRole::SelectionOutline) + 1);
+              static_cast<std::size_t>(EditorColorRole::InfoActive) + 1);
     EXPECT_EQ(duct::imgui_theme::kEditorSpacingRoleCount,
               static_cast<std::size_t>(EditorSpacingRole::DockTabPadding) + 1);
     EXPECT_EQ(duct::imgui_theme::kEditorFontRoleCount,

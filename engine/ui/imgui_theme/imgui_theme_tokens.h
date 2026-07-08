@@ -68,9 +68,12 @@ enum class EditorColorRole {
     GizmoY,
     GizmoZ,
     SelectionOutline,
+    Info,
+    InfoHovered,
+    InfoActive,
 };
 constexpr std::size_t kEditorColorRoleCount =
-    static_cast<std::size_t>(EditorColorRole::SelectionOutline) + 1;
+    static_cast<std::size_t>(EditorColorRole::InfoActive) + 1;
 
 enum class EditorSpacingRole {
     PanelPadding,

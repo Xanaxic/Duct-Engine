@@ -108,6 +108,7 @@ auto ResolveDguiStyle(const imgui_theme::EditorThemeRuntimeStore& theme) -> Resu
         setStroke(DguiStrokeRole::Success, EditorColorRole::Success),
         setStroke(DguiStrokeRole::Warning, EditorColorRole::Warning),
         setStroke(DguiStrokeRole::Error, EditorColorRole::Error),
+        setStroke(DguiStrokeRole::Info, EditorColorRole::Info),
         setText(DguiTextRole::Primary, EditorColorRole::TextPrimary),
         setText(DguiTextRole::Secondary, EditorColorRole::TextSecondary),
         setText(DguiTextRole::Muted, EditorColorRole::TextSecondary),
@@ -116,6 +117,7 @@ auto ResolveDguiStyle(const imgui_theme::EditorThemeRuntimeStore& theme) -> Resu
         setText(DguiTextRole::Success, EditorColorRole::Success),
         setText(DguiTextRole::Warning, EditorColorRole::Warning),
         setText(DguiTextRole::Error, EditorColorRole::Error),
+        setText(DguiTextRole::Info, EditorColorRole::Info),
     };
     for (const auto& mapping : mappings) {
         if (mapping.IsErr()) {

@@ -3,6 +3,7 @@
 #include "engine/ui/dgui/dgui_frame_stats.h"
 #include "engine/ui/dgui/dgui_visual_budget.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
+#include "labs/ui_lab/surfaces/project_manager_showcase_fixture.h"
 #include "labs/ui_lab/workspace/ui_lab_workspace_state.h"
 
 #include <array>
@@ -17,6 +18,7 @@ class EditorShellLabHost;
 enum class UiLabMode : std::uint8_t {
     ComponentGallery,
     ProductSurfaces,
+    ProjectShowcase,
     EditorShellHarness,
     ChromeVisualMatrix,
     AllDiagnostics,
@@ -100,6 +102,7 @@ struct UiLabAppState {
     dgui::DguiFrameStats previousDguiFrameStats;
     std::array<char, 64> dguiSearch{};
     editor_widgets::DuctToolbarState toolbar;
+    ProjectManagerShowcaseState showcase;
     bool resetWindowLayout = true;
     std::unique_ptr<EditorShellLabHost> editorShellHost;
 };

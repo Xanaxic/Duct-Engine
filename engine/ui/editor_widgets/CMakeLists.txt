@@ -4,6 +4,8 @@ add_library(duct_editor_widgets STATIC
     ${PROJECT_SOURCE_DIR}/extern/imguizmo/ImGuizmo.cpp
     editor_widgets.h
     editor_widgets.cpp
+    duct_badge.h
+    duct_badge.cpp
     duct_button.h
     duct_button.cpp
     duct_widget_action.h
@@ -15,12 +17,16 @@ add_library(duct_editor_widgets STATIC
     duct_shell_chrome.cpp
     duct_window_chrome.h
     duct_window_chrome.cpp
+    duct_tab_bar.h
+    duct_tab_bar.cpp
     duct_toolbar.h
     duct_toolbar.cpp
     duct_panel_shell.h
     duct_panel_shell.cpp
     duct_feedback.h
     duct_feedback.cpp
+    duct_project_card.h
+    duct_project_card.cpp
     duct_project_widgets.h
     duct_project_widgets.cpp
     duct_viewport_chrome.h
@@ -67,6 +73,8 @@ duct_target_precompiled_headers(duct_editor_widgets)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_widgets.h
     editor_widgets.cpp
+    duct_badge.h
+    duct_badge.cpp
     duct_button.h
     duct_button.cpp
     duct_widget_action.h
@@ -78,12 +86,16 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_shell_chrome.cpp
     duct_window_chrome.h
     duct_window_chrome.cpp
+    duct_tab_bar.h
+    duct_tab_bar.cpp
     duct_toolbar.h
     duct_toolbar.cpp
     duct_panel_shell.h
     duct_panel_shell.cpp
     duct_feedback.h
     duct_feedback.cpp
+    duct_project_card.h
+    duct_project_card.cpp
     duct_project_widgets.h
     duct_project_widgets.cpp
     duct_viewport_chrome.h

@@ -11,6 +11,7 @@
 #include "labs/ui_lab/windows/toolbar_gallery_window.h"
 #include "labs/ui_lab/windows/ui_lab_control_window.h"
 #include "labs/ui_lab/windows/viewport_chrome_matrix_window.h"
+#include "labs/ui_lab/surfaces/project_manager_showcase_fixture.h"
 #include "labs/ui_lab/workspace/ui_lab_workspace.h"
 
 #include <string>
@@ -45,6 +46,12 @@ void DrawProductSurfaces(UiLabAppState& state, const ui_runtime::UiDrawContext& 
     RecordWorkspaceError(state, "Project Manager page", manager);
 }
 
+void DrawProjectShowcase(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
+                         const dgui::DguiContext* dgui) {
+    auto showcase = DrawUiLabProjectManagerShowcasePage(state, ui, dgui);
+    RecordWorkspaceError(state, "Project Manager showcase", showcase);
+}
+
 void DrawEditorShellHarness(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
                             const dgui::DguiContext* dgui) {
     auto editor = DrawUiLabEditorWorkspacePage(state, ui, dgui);
@@ -74,6 +81,9 @@ auto UiLabRouter::Draw(UiLabAppState& state, const ui_runtime::UiDrawContext& ui
         break;
     case UiLabMode::ProductSurfaces:
         DrawProductSurfaces(state, ui, dgui);
+        break;
+    case UiLabMode::ProjectShowcase:
+        DrawProjectShowcase(state, ui, dgui);
         break;
     case UiLabMode::EditorShellHarness:
         DrawEditorShellHarness(state, ui, dgui);

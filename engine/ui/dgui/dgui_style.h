@@ -31,10 +31,11 @@ enum class DguiStrokeRole : std::uint8_t {
     Success,
     Warning,
     Error,
+    Info,
 };
 
 inline constexpr std::size_t kDguiStrokeRoleCount =
-    static_cast<std::size_t>(DguiStrokeRole::Error) + 1;
+    static_cast<std::size_t>(DguiStrokeRole::Info) + 1;
 
 enum class DguiTextRole : std::uint8_t {
     Primary,
@@ -45,9 +46,10 @@ enum class DguiTextRole : std::uint8_t {
     Success,
     Warning,
     Error,
+    Info,
 };
 
-inline constexpr std::size_t kDguiTextRoleCount = static_cast<std::size_t>(DguiTextRole::Error) + 1;
+inline constexpr std::size_t kDguiTextRoleCount = static_cast<std::size_t>(DguiTextRole::Info) + 1;
 
 struct DguiMetrics {
     float grid = 0.0F;

@@ -18,6 +18,8 @@ add_executable(ui_lab
     workspace/ui_lab_workspace.cpp
     surfaces/project_manager_fixture.h
     surfaces/project_manager_fixture.cpp
+    surfaces/project_manager_showcase_fixture.h
+    surfaces/project_manager_showcase_fixture.cpp
     surfaces/editor_shell_lab_host.h
     surfaces/editor_shell_lab_host.cpp
     surfaces/chrome_visual_matrix.h
@@ -89,6 +91,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     workspace/ui_lab_workspace.cpp
     surfaces/project_manager_fixture.h
     surfaces/project_manager_fixture.cpp
+    surfaces/project_manager_showcase_fixture.h
+    surfaces/project_manager_showcase_fixture.cpp
     surfaces/editor_shell_lab_host.h
     surfaces/editor_shell_lab_host.cpp
     surfaces/chrome_visual_matrix.h

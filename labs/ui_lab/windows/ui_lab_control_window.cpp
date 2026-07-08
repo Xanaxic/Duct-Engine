@@ -29,6 +29,7 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
     const char* modes[] = {
         UiLabModeLabel(UiLabMode::ComponentGallery),
         UiLabModeLabel(UiLabMode::ProductSurfaces),
+        UiLabModeLabel(UiLabMode::ProjectShowcase),
         UiLabModeLabel(UiLabMode::EditorShellHarness),
         UiLabModeLabel(UiLabMode::ChromeVisualMatrix),
         UiLabModeLabel(UiLabMode::AllDiagnostics),

@@ -78,6 +78,23 @@ borrowed draw context 与 theme color role。`duct_dgui` 被 PRIVATE 链接，�
   surface/text/stroke roles，再组合 DGUI draw primitives。缺 theme、空 store、缺 label 或无 live
   ImGui context 均返回 `Result Err`。产品 shell 用它绘制状态栏，不在 `editor-app` 直接硬编码颜色或
   placeholder 文本。
+- Showcase widgets（Batch 4，Project Manager 视觉还原）：`DuctBadge`、`DuctTabBar`、
+  `DuctProjectCard` 已毕业为 engine 侧 public API，公共 header 只消费 `ui_runtime::UiDrawContext`、
+  theme/icon role 与 product-facing desc/result；不暴露 DGUI/ImGui 类型。`DuctBadge` 绘制胶囊
+  (Inset surface + 居中文字)，`DuctBadgeKind` 的 Tech/Info 复用中性蓝 `Info` role，Warning/Error
+  复用现有 role，Neutral fallback 到 Subtle/Secondary；颜色只从已解析的 DGUI role 取，不写局部
+  RGB。`DuctTabBar` 是 generic selectable tab primitive，active item 底缘绘制 2px `Accent`
+  下划线，`ActivateTabBarItem` 是纯状态 helper，disabled item 激活返回 `Err` 且不改 active id，
+  缺 item id / label / 空 item span 均返回 `Err`；item 间只在内部调用 `SameLine()`，不泄漏 trailing
+  same-line。`DuctProjectCard` 是高卡片行（缩略图占位 + 名称/路径/meta 双三行文字 + tag 组 +
+  可选 status badge + favorite 标记），全行是单一 `InvisibleButton` 交互单元，其余为 pure
+  drawlist（不使用 cursor-flow badge，避免与 `SetCursorScreenPos` 冲突触发 ImGui 边界断言）；
+  selected 时绘制左缘 `Accent` 竖条，tag/status 用与 `DuctBadge` 同构的 role 映射直接画进 draw
+  list；desc validation（缺 name/path stable label、非法 tag/status kind、缺 icon registry）先于
+  runtime draw，disabled 卡片绘制但不报告 click，不泄漏 trailing same-line。这三个 widget 只依赖
+  theme/DGUI，不依赖 Scene、ECS、editor-framework、editor-app 或 labs；整页组装（tab 栏 + 工具行 +
+  卡片列表 + 详情面板 + 状态栏）目前只存在于 `labs/ui_lab` 的 showcase surface，未回迁到正式
+  `project_manager_surface.cpp`。
 - DGUI migration contract（current）：button / status 已迁移到 DGUI composition，且保持 disabled
   item 不可激活、缺 raster icon 显式 Err、theme-only styling 等现有 public 行为。toolbar 继续通过
   existing button API 间接使用 DGUI；gizmo / viewport adapter 这类 editor-specific helper 仍由

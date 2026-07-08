@@ -115,6 +115,11 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
 
     colorSrgb8(R::SelectionOutline, 0xF5, 0x80, 0x20, 1.0F);
 
+    // Info (neutral tech-stack blue, e.g. C++/Vulkan/WPF badges).
+    colorSrgb8(R::Info, 0x3B, 0x82, 0xC4, 1.0F);
+    colorSrgb8(R::InfoHovered, 0x55, 0x9B, 0xDA, 1.0F);
+    colorSrgb8(R::InfoActive, 0x2E, 0x69, 0xA1, 1.0F);
+
     // Spacing (px at 1x dpi).
     t.spacing[static_cast<std::size_t>(S::PanelPadding)] = 10.0F;
     t.spacing[static_cast<std::size_t>(S::ItemSpacing)] = 8.0F;
