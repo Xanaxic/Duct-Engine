@@ -591,7 +591,7 @@ def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedI
         except ValueError:
             source = icon.source.source.as_posix()
         rect = icon.rect
-        source_hash = hashlib.sha256(icon.source.source.read_bytes()).hexdigest()
+        source_hash = hash_svg_source_for_provenance(icon.source.source)
         lines.append(
             f"| `{icon.source.role}` | {icon.source.display_name} | `{icon.source.icon_class}` | "
             f"`{source}` | `{source_hash}` | "
@@ -599,6 +599,11 @@ def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedI
         )
     lines.append("")
     return "\n".join(lines)
+
+
+def hash_svg_source_for_provenance(path: Path) -> str:
+    data = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 def _png_bytes(image: RgbaImage) -> bytes:

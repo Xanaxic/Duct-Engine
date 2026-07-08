@@ -13,4 +13,4 @@
 
 | Role | Display Name | Class | Source | Source Hash | Atlas Rect |
 | --- | --- | --- | --- | --- | --- |
-| `DuctLogo` | Duct Logo | `brand` | `resources/source/ui/icons/brand/duct_logo_128.svg` | `8f65013af38016fd86ea6892d0346340aeaae80886395ddf88d7b2c653c010bd` | `0,0,128,128` |
+| `DuctLogo` | Duct Logo | `brand` | `resources/source/ui/icons/brand/duct_logo_128.svg` | `b82e22c84e2bc9aa97b1b5f6bf4973a3b13e7e740f440c252089b0e7e216d350` | `0,0,128,128` |

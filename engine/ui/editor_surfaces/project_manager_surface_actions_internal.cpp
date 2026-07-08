@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
 #include <string>
+#include <string_view>
 
 namespace duct::editor::ui::detail {
 
@@ -28,25 +29,58 @@ namespace {
     return input.rowClicked || input.favoriteClicked || input.rowDoubleClicked;
 }
 
-[[nodiscard]] auto SelectedRow(const ProjectManagerSurfaceViewModel& model)
-    -> Result<const ProjectManagerRowView*> {
-    const ProjectManagerRowView* selectedRow = nullptr;
+[[nodiscard]] auto SelectedRow(const ProjectManagerSurfaceViewModel& model) noexcept
+    -> const ProjectManagerRowView* {
     for (const auto& row : model.rows) {
-        if (!row.selected) {
-            continue;
+        if (row.selected) {
+            return &row;
         }
-        if (selectedRow != nullptr) {
-            return Result<const ProjectManagerRowView*>::Err(
-                ErrorCode::InvalidData,
-                "ProjectManagerSurface model must not contain multiple selected rows");
-        }
-        if (auto identity = ValidateProjectRowIdentity(row); identity.IsErr()) {
-            return Result<const ProjectManagerRowView*>::Err(identity.GetError(),
-                                                             std::string(identity.GetMessage()));
-        }
-        selectedRow = &row;
     }
-    return Result<const ProjectManagerRowView*>::Ok(selectedRow);
+    return nullptr;
+}
+
+[[nodiscard]] auto IsWritableBuffer(char* buffer, std::size_t bufferSize) noexcept -> bool {
+    return buffer != nullptr && bufferSize > 0;
+}
+
+[[nodiscard]] auto RequireWritableBuffer(const char* kindName, const char* fieldName, char* buffer,
+                                         std::size_t bufferSize) -> Result<void> {
+    if (IsWritableBuffer(buffer, bufferSize)) {
+        return Result<void>::Ok();
+    }
+
+    return Result<void>::Err(ErrorCode::InvalidData, "ProjectManagerSurface " +
+                                                         std::string(kindName) +
+                                                         " dialog requires writable " + fieldName);
+}
+
+[[nodiscard]] auto ValidateDialogBuffers(const ProjectManagerDialogView& dialog) -> Result<void> {
+    switch (dialog.kind) {
+    case ProjectManagerDialogKind::None:
+        return Result<void>::Ok();
+    case ProjectManagerDialogKind::NewProject:
+        if (auto r = RequireWritableBuffer("NewProject", "projectNameBuffer",
+                                           dialog.projectNameBuffer, dialog.projectNameBufferSize);
+            r.IsErr()) {
+            return r;
+        }
+        return RequireWritableBuffer("NewProject", "parentFolderBuffer", dialog.parentFolderBuffer,
+                                     dialog.parentFolderBufferSize);
+    case ProjectManagerDialogKind::ImportProject:
+        return RequireWritableBuffer("ImportProject", "importProjectPathBuffer",
+                                     dialog.importProjectPathBuffer,
+                                     dialog.importProjectPathBufferSize);
+    case ProjectManagerDialogKind::ScanFolder:
+        return RequireWritableBuffer("ScanFolder", "scanFolderPathBuffer",
+                                     dialog.scanFolderPathBuffer, dialog.scanFolderPathBufferSize);
+    case ProjectManagerDialogKind::OpenProjectPath:
+        return RequireWritableBuffer("OpenProjectPath", "openProjectPathBuffer",
+                                     dialog.openProjectPathBuffer,
+                                     dialog.openProjectPathBufferSize);
+    }
+
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "ProjectManagerSurface dialog kind is invalid");
 }
 
 [[nodiscard]] auto ConfirmActionFor(ProjectManagerDialogKind kind) noexcept
@@ -115,6 +149,37 @@ auto ValidateProjectRowIdentity(const ProjectManagerRowView& row) -> Result<void
     return Result<void>::Ok();
 }
 
+auto ValidateProjectManagerSurfaceModel(const ProjectManagerSurfaceViewModel& model)
+    -> Result<void> {
+    std::size_t selectedCount = 0;
+    for (std::size_t rowIndex = 0; rowIndex < model.rows.size(); ++rowIndex) {
+        const ProjectManagerRowView& row = model.rows[rowIndex];
+        if (auto identity = ValidateProjectRowIdentity(row); identity.IsErr()) {
+            return identity;
+        }
+        if (row.selected) {
+            ++selectedCount;
+            if (selectedCount > 1) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ProjectManagerSurface model must not contain multiple selected rows");
+            }
+        }
+
+        const std::string_view stableId = row.stableId;
+        for (std::size_t previousIndex = 0; previousIndex < rowIndex; ++previousIndex) {
+            const ProjectManagerRowView& previousRow = model.rows[previousIndex];
+            if (stableId == std::string_view{previousRow.stableId}) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ProjectManagerSurface model must not contain duplicate row stableId values");
+            }
+        }
+    }
+
+    return ValidateDialogBuffers(model.dialog);
+}
+
 auto AppendProjectRowActions(const ProjectManagerRowView& row, const ProjectManagerRowInput& input,
                              ProjectManagerSurfaceResult& result) -> Result<void> {
     if (!HasRowInput(input)) {
@@ -149,12 +214,10 @@ auto AppendProjectRowActions(const ProjectManagerRowView& row, const ProjectMana
 auto AppendActionColumnActions(const ProjectManagerSurfaceViewModel& model,
                                const ProjectManagerActionColumnInput& input,
                                ProjectManagerSurfaceResult& result) -> Result<void> {
-    auto selectedRowResult = SelectedRow(model);
-    if (selectedRowResult.IsErr()) {
-        return Result<void>::Err(selectedRowResult.GetError(),
-                                 std::string(selectedRowResult.GetMessage()));
+    if (auto validation = ValidateProjectManagerSurfaceModel(model); validation.IsErr()) {
+        return validation;
     }
-    const ProjectManagerRowView* selectedRow = selectedRowResult.Unwrap();
+    const ProjectManagerRowView* selectedRow = SelectedRow(model);
 
     if (input.newProjectClicked) {
         AppendProjectManagerAction(result, ProjectManagerActionKind::NewProjectRequested);

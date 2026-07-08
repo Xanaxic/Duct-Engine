@@ -45,6 +45,9 @@ void AppendSearchChangedAction(bool edited, const char* buffer, std::size_t buff
 
 [[nodiscard]] auto ValidateProjectRowIdentity(const ProjectManagerRowView& row) -> Result<void>;
 
+[[nodiscard]] auto ValidateProjectManagerSurfaceModel(const ProjectManagerSurfaceViewModel& model)
+    -> Result<void>;
+
 [[nodiscard]] auto AppendProjectRowActions(const ProjectManagerRowView& row,
                                            const ProjectManagerRowInput& input,
                                            ProjectManagerSurfaceResult& result) -> Result<void>;

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import sys
@@ -112,6 +113,38 @@ def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> 
     assert "Source Hash" in provenance_text
     assert "Generated Atlas SHA-256" in provenance_text
     assert "Source format: SVG" in provenance_text
+
+
+def test_provenance_source_hash_is_stable_across_svg_line_endings(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source" / "brand"
+    source_dir.mkdir(parents=True)
+    svg_path = source_dir / "duct_logo_128.svg"
+    svg_bytes = b'<svg xmlns="http://www.w3.org/2000/svg">\r\n  <path d="M0 0h1v1z"/>\r\n</svg>\r\n'
+    svg_path.write_bytes(svg_bytes)
+
+    icon = atlas.IconSource(
+        role="DuctLogo",
+        display_name="Duct Logo",
+        icon_class="brand",
+        source=svg_path,
+        source_text="brand/duct_logo_128.svg",
+    )
+    packed = [atlas.PackedIcon(icon, atlas.PixelRect(x=0, y=0, width=128, height=128))]
+    manifest = atlas.Manifest(
+        name="test_icons",
+        atlas_width=128,
+        padding=0,
+        virtual_path="/engine/ui/icons/test_icons.png",
+        icons=[icon],
+    )
+    image = atlas.RgbaImage(width=128, height=128, pixels=bytes(128 * 128 * 4))
+
+    provenance = atlas.render_provenance(manifest, image, packed)
+
+    normalized_hash = hashlib.sha256(svg_bytes.replace(b"\r\n", b"\n")).hexdigest()
+    raw_hash = hashlib.sha256(svg_bytes).hexdigest()
+    assert normalized_hash in provenance
+    assert raw_hash not in provenance
 
 
 def test_generator_rejects_embedded_png_image_svg(tmp_path: Path) -> None:
