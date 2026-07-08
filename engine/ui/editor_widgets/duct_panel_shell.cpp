@@ -63,8 +63,8 @@ class ImGuiGroupScope {
     return Result<void>::Err(ErrorCode::InvalidData, "DuctPanelHeader state is invalid");
 }
 
-[[nodiscard]] auto RightRailWidth(const dgui::DguiContext& context,
-                                  const DuctPanelHeaderDesc& desc) noexcept -> float {
+[[nodiscard]] auto RightRailWidth(const dgui::DguiContext& context, const DuctPanelHeaderDesc& desc)
+    -> Result<float> {
     const float sameLineSpacing = ImGui::GetStyle().ItemSpacing.x;
     float width = 0.0F;
     std::size_t itemCount = 0;
@@ -78,13 +78,22 @@ class ImGuiGroupScope {
     };
 
     if (desc.state != DuctPanelHeaderState::Normal) {
-        addItem(detail::MeasureStatusBadgeWidth(context, StatusText(desc.state)));
+        auto badgeWidth = detail::MeasureStatusBadgeWidth(context, StatusText(desc.state));
+        if (badgeWidth.IsErr()) {
+            return Result<float>::Err(badgeWidth.GetError(), std::string(badgeWidth.GetMessage()));
+        }
+        addItem(badgeWidth.Unwrap());
     }
     for (const DuctWidgetActionDesc& action : desc.actions) {
-        addItem(detail::MeasureActionButtonWidth(context, action));
+        auto actionWidth = detail::MeasureActionButtonWidth(context, action);
+        if (actionWidth.IsErr()) {
+            return Result<float>::Err(actionWidth.GetError(),
+                                      std::string(actionWidth.GetMessage()));
+        }
+        addItem(actionWidth.Unwrap());
     }
 
-    return itemCount > 0 ? width + sameLineSpacing : 0.0F;
+    return Result<float>::Ok(itemCount > 0 ? width + sameLineSpacing : 0.0F);
 }
 
 [[nodiscard]] auto DrawActions(const ui_runtime::UiDrawContext& ui,
@@ -172,8 +181,12 @@ auto DuctPanelHeader(const ui_runtime::UiDrawContext& ui, const DuctPanelHeaderD
     const float leadingWidth =
         desc.hasLeadingIcon ? dguiContext.style.metrics.rowHeight + ImGui::GetStyle().ItemSpacing.x
                             : 0.0F;
-    const float rowWidth =
-        std::max(1.0F, baseWidth - leadingWidth - RightRailWidth(dguiContext, desc));
+    auto railWidth = RightRailWidth(dguiContext, desc);
+    if (railWidth.IsErr()) {
+        return Result<DuctPanelHeaderResult>::Err(railWidth.GetError(),
+                                                  std::string(railWidth.GetMessage()));
+    }
+    const float rowWidth = std::max(1.0F, baseWidth - leadingWidth - railWidth.Unwrap());
 
     const ImGuiGroupScope group;
     if (desc.hasLeadingIcon) {

@@ -39,6 +39,10 @@ namespace {
     return static_cast<std::size_t>(role) < kDguiTextRoleCount;
 }
 
+[[nodiscard]] auto IsFontRoleValid(imgui_theme::EditorFontRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < imgui_theme::kEditorFontRoleCount;
+}
+
 [[nodiscard]] auto IsTextAlignValid(DguiTextAlign align) noexcept -> bool {
     switch (align) {
     case DguiTextAlign::Left:
@@ -63,6 +67,38 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ResolveFontBinding(const DguiContext& ctx, imgui_theme::EditorFontRole role,
+                                      const char* owner) -> Result<imgui_theme::EditorFontBinding> {
+    if (ctx.ui == nullptr) {
+        return Result<imgui_theme::EditorFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + ": DguiContext is unavailable");
+    }
+    if (ctx.ui->theme == nullptr) {
+        return Result<imgui_theme::EditorFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + ": theme store is unavailable");
+    }
+    const imgui_theme::EditorThemeRuntimeTokens* theme = ctx.ui->theme->Current();
+    if (theme == nullptr) {
+        return Result<imgui_theme::EditorFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + ": theme store is empty");
+    }
+    if (!IsFontRoleValid(role)) {
+        return Result<imgui_theme::EditorFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + ": font role out of range");
+    }
+
+    const imgui_theme::EditorFontBinding binding = theme->fonts[static_cast<std::size_t>(role)];
+    if (binding.font == nullptr) {
+        return Result<imgui_theme::EditorFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + ": font binding is null");
+    }
+    if (!IsFinite(binding.sizePx) || binding.sizePx <= 0.0F) {
+        return Result<imgui_theme::EditorFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + ": font size must be positive");
+    }
+    return Result<imgui_theme::EditorFontBinding>::Ok(binding);
+}
+
 [[nodiscard]] auto ValidateRect(DguiRect rect, const char* owner) -> Result<void> {
     if (!IsFiniteRect(rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -85,6 +121,10 @@ namespace {
 
 [[nodiscard]] auto ToImVec2(DguiVec2 value) noexcept -> ImVec2 {
     return ImVec2{value.x, value.y};
+}
+
+[[nodiscard]] auto ToDguiVec2(ImVec2 value) noexcept -> DguiVec2 {
+    return DguiVec2{.x = value.x, .y = value.y};
 }
 
 [[nodiscard]] auto ToImColor(const math::float4& color) noexcept -> ImU32 {
@@ -127,6 +167,19 @@ namespace {
     }
     return rect.min.x;
 }
+
+class ScopedFontBinding {
+  public:
+    explicit ScopedFontBinding(const imgui_theme::EditorFontBinding& binding) {
+        ImGui::PushFont(binding.font, binding.sizePx);
+    }
+    ~ScopedFontBinding() { ImGui::PopFont(); }
+
+    ScopedFontBinding(const ScopedFontBinding&) = delete;
+    auto operator=(const ScopedFontBinding&) -> ScopedFontBinding& = delete;
+    ScopedFontBinding(ScopedFontBinding&&) = delete;
+    auto operator=(ScopedFontBinding&&) -> ScopedFontBinding& = delete;
+};
 
 } // namespace
 
@@ -220,8 +273,28 @@ auto DrawVerticalAccent(const DguiContext& ctx, const DguiRect& rect, DguiStroke
     return Result<void>::Ok();
 }
 
+auto MeasureText(const DguiContext& ctx, const char* text, imgui_theme::EditorFontRole fontRole)
+    -> Result<DguiVec2> {
+    auto validContext = ValidateContext(ctx);
+    if (validContext.IsErr()) {
+        return Result<DguiVec2>::Err(validContext.GetError(),
+                                     std::string(validContext.GetMessage()));
+    }
+    if (text == nullptr) {
+        return Result<DguiVec2>::Err(ErrorCode::InvalidData, "MeasureText: text is null");
+    }
+    auto binding = ResolveFontBinding(ctx, fontRole, "MeasureText");
+    if (binding.IsErr()) {
+        return Result<DguiVec2>::Err(binding.GetError(), std::string(binding.GetMessage()));
+    }
+
+    const ScopedFontBinding scopedFont{binding.Unwrap()};
+    return Result<DguiVec2>::Ok(ToDguiVec2(ImGui::CalcTextSize(text)));
+}
+
 auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole role,
-                     const char* text, DguiTextAlign align) -> Result<void> {
+                     const char* text, DguiTextAlign align, imgui_theme::EditorFontRole fontRole)
+    -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
         return validContext;
@@ -239,8 +312,13 @@ auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole 
     if (!IsTextAlignValid(align)) {
         return Result<void>::Err(ErrorCode::InvalidData, "DrawTextClipped: align out of range");
     }
+    auto binding = ResolveFontBinding(ctx, fontRole, "DrawTextClipped");
+    if (binding.IsErr()) {
+        return Result<void>::Err(binding.GetError(), std::string(binding.GetMessage()));
+    }
 
     const DguiRect snapped = SnapRectToPixelGrid(rect);
+    const ScopedFontBinding scopedFont{binding.Unwrap()};
     const ImVec2 textSize = ImGui::CalcTextSize(text);
     const float x = TextXForAlign(snapped, textSize, align);
     const float y = snapped.min.y + (snapped.Height() - textSize.y) * 0.5F;

@@ -20,7 +20,7 @@ standards:
 ## 职责
 
 Editor 视觉系统的 data-driven design token 模块。将 Editor 主题正式模块化为可序列化的源
-token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提供三段式 theme API：
+token 表 + 含 `ImFont*` 绑定和缩放后字号的运行时 token 表两层分离结构。提供三段式 theme API：
 取源 token → 解析运行时 token（绑定字体）→ 写 `ImGuiStyle`。
 
 本模块是纯数据 + token 映射层，不依赖 `duct_imgui_backend`（RHI / font atlas 实现），
@@ -38,7 +38,8 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
 ## 当前 v0
 
 - `EditorThemeSourceTokens` / `EditorThemeRuntimeTokens` 两层数据模型：源 token 可序列化
-  （纯数据，无 `ImFont*`），运行时 token 含 `ImFont*` 绑定 ImGui context 生命周期。
+  （纯数据，无 `ImFont*`），运行时 token 含 `ImFont*` 与缩放后的 `sizePx`，绑定 ImGui
+  context / font atlas 生命周期。
 - `EditorColorRole` / `EditorSpacingRole` / `EditorFontRole` / `EditorIconRole` 枚举 +
   对应 `kEditor<Role>Count` 哨兵，保证 `std::array` 表长与枚举同步。
 - `EditorFontRole` 按语义顺序定义五个文本角色：`Title`、`Heading`、`Ui`、`Small`、
@@ -52,9 +53,9 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
   工厂，纯数据填表（非 hardcode switch）。
 - `IEditorFontResolver` 接口：由 font atlas owner 实现，`ResolveFont` 失败返回 `Err`。
 - `ResolveThemeTokens(src, fonts, dpiScale)`：解析运行时 token，dpi 缩放 spacing/font，
-  font 解析失败传播 `Err`（不静默 fallback）。Graphite 的 Inter / JetBrains Mono 请求必须由
-  font atlas owner 的真实 asset-backed resolver 满足；`imgui-theme` 本身不加载字体、不依赖
-  `duct_imgui_backend`。
+  将每个 font binding 的 `sizePx` 写为缩放后的请求字号；font 解析失败传播 `Err`（不静默
+  fallback）。Graphite 的 Inter / JetBrains Mono 请求必须由 font atlas owner 的真实
+  asset-backed resolver 满足；`imgui-theme` 本身不加载字体、不依赖 `duct_imgui_backend`。
 - `ApplyThemeToImGuiStyle(tokens)`：写当前线程 `ImGuiStyle` colors/spacing/rounding，
   无 live context 返回 `Err`。只写 `ImGuiStyle`，不碰 store。
 - `EditorThemeRuntimeStore`：运行时 token 的 owner store，`Apply` / `Current` 显式管理。
@@ -70,7 +71,7 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
   逼出隐藏全局 font resolver 或静默 fallback（违反 no-silent-fallback）。三段式每段职责单一、
   可独立测试。
 - **源 token 与运行时 token 两层分离**：源 token 是纯数据（可序列化、未来支持用户主题
-  反序列化），运行时 token 含 `ImFont*`（绑定 context 生命周期，不可持久化）。混并后声称
+  反序列化），运行时 token 含 `ImFont*` / `sizePx`（绑定 context 生命周期，不可持久化）。混并后声称
   "POD 可序列化"会自相矛盾。
 - **data-driven token 表，非 hardcode switch**：主题是一张填好的 token 表（`std::array`），
   工厂函数只填表，不是散落的 `case Role: return color`。grid/gizmo/panel 统一走查表访问器，

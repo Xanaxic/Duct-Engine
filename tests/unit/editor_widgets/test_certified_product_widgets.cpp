@@ -27,9 +27,19 @@ class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
             return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
                 duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
         }
+        if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().Fonts != nullptr &&
+            !ImGui::GetIO().Fonts->Fonts.empty() && ImGui::GetIO().Fonts->Fonts[0] != nullptr) {
+            return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
+                duct::imgui_theme::EditorFontBinding{
+                    .font = ImGui::GetIO().Fonts->Fonts[0],
+                    .sizePx = spec.sizePx,
+                });
+        }
         return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
             duct::imgui_theme::EditorFontBinding{
-                .font = static_cast<ImFont*>(static_cast<void*>(&sentinel_))});
+                .font = static_cast<ImFont*>(static_cast<void*>(&sentinel_)),
+                .sizePx = spec.sizePx,
+            });
     }
 
   private:
@@ -549,11 +559,11 @@ TEST(CertifiedProductWidgets, ShellBarRejectsMissingThemeBeforeLiveContext) {
 TEST(CertifiedProductWidgets, BadgeRejectsMissingLabelBeforeThemeCheck) {
     duct::ui_runtime::UiDrawContext ui{};
 
-    auto result = duct::editor_widgets::DuctBadge(
-        ui, duct::editor_widgets::DuctBadgeDesc{
-                .label = nullptr,
-                .kind = duct::editor_widgets::DuctBadgeKind::Tech,
-            });
+    auto result =
+        duct::editor_widgets::DuctBadge(ui, duct::editor_widgets::DuctBadgeDesc{
+                                                .label = nullptr,
+                                                .kind = duct::editor_widgets::DuctBadgeKind::Tech,
+                                            });
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -563,11 +573,11 @@ TEST(CertifiedProductWidgets, BadgeRejectsMissingLabelBeforeThemeCheck) {
 TEST(CertifiedProductWidgets, BadgeRejectsMissingThemeForValidDesc) {
     duct::ui_runtime::UiDrawContext ui{};
 
-    auto result = duct::editor_widgets::DuctBadge(
-        ui, duct::editor_widgets::DuctBadgeDesc{
-                .label = "C++",
-                .kind = duct::editor_widgets::DuctBadgeKind::Tech,
-            });
+    auto result =
+        duct::editor_widgets::DuctBadge(ui, duct::editor_widgets::DuctBadgeDesc{
+                                                .label = "C++",
+                                                .kind = duct::editor_widgets::DuctBadgeKind::Tech,
+                                            });
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -580,10 +590,8 @@ TEST(CertifiedProductWidgets, BadgeDrawsEveryKindInLiveContext) {
     BeginWindow();
 
     const duct::editor_widgets::DuctBadgeKind kinds[]{
-        duct::editor_widgets::DuctBadgeKind::Tech,
-        duct::editor_widgets::DuctBadgeKind::Info,
-        duct::editor_widgets::DuctBadgeKind::Warning,
-        duct::editor_widgets::DuctBadgeKind::Error,
+        duct::editor_widgets::DuctBadgeKind::Tech,    duct::editor_widgets::DuctBadgeKind::Info,
+        duct::editor_widgets::DuctBadgeKind::Warning, duct::editor_widgets::DuctBadgeKind::Error,
         duct::editor_widgets::DuctBadgeKind::Neutral,
     };
     for (const auto kind : kinds) {
@@ -619,8 +627,8 @@ TEST(CertifiedProductWidgets, TabBarRejectsEmptyItems) {
     BeginWindow();
 
     duct::editor_widgets::DuctTabBarState state{};
-    auto result = duct::editor_widgets::DuctTabBar(fixture.ui, state,
-                                                    duct::editor_widgets::DuctTabBarDesc{});
+    auto result =
+        duct::editor_widgets::DuctTabBar(fixture.ui, state, duct::editor_widgets::DuctTabBarDesc{});
 
     EndWindow();
     ASSERT_TRUE(result.IsErr());
@@ -699,8 +707,7 @@ TEST(CertifiedProductWidgets, ProjectCardRejectsMissingPathBeforeThemeCheck) {
     duct::ui_runtime::UiDrawContext ui{};
 
     auto result = duct::editor_widgets::DuctProjectCard(
-        ui, duct::editor_widgets::DuctProjectCardDesc{.displayName = "FFT Ocean",
-                                                      .path = nullptr});
+        ui, duct::editor_widgets::DuctProjectCardDesc{.displayName = "FFT Ocean", .path = nullptr});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -729,9 +736,8 @@ TEST(CertifiedProductWidgets, ProjectCardRejectsTagWithMissingLabel) {
                                                  .kind = duct::editor_widgets::DuctBadgeKind::Tech},
     };
     auto result = duct::editor_widgets::DuctProjectCard(
-        fixture.ui, duct::editor_widgets::DuctProjectCardDesc{.displayName = "FFT Ocean",
-                                                              .path = "D:/projects/fft",
-                                                              .tags = tags});
+        fixture.ui, duct::editor_widgets::DuctProjectCardDesc{
+                        .displayName = "FFT Ocean", .path = "D:/projects/fft", .tags = tags});
 
     EndWindow();
     ASSERT_TRUE(result.IsErr());
@@ -747,8 +753,8 @@ TEST(CertifiedProductWidgets, ProjectCardDrawsFullDescInLiveContext) {
     const duct::editor_widgets::DuctProjectCardTag tags[]{
         duct::editor_widgets::DuctProjectCardTag{.label = "C++",
                                                  .kind = duct::editor_widgets::DuctBadgeKind::Tech},
-        duct::editor_widgets::DuctProjectCardTag{
-            .label = "Vulkan", .kind = duct::editor_widgets::DuctBadgeKind::Info},
+        duct::editor_widgets::DuctProjectCardTag{.label = "Vulkan",
+                                                 .kind = duct::editor_widgets::DuctBadgeKind::Info},
     };
     auto result = duct::editor_widgets::DuctProjectCard(
         fixture.ui, duct::editor_widgets::DuctProjectCardDesc{
@@ -777,13 +783,13 @@ TEST(CertifiedProductWidgets, ProjectCardDoesNotLeakTrailingSameLine) {
                                                  .kind = duct::editor_widgets::DuctBadgeKind::Tech},
     };
     auto result = duct::editor_widgets::DuctProjectCard(
-        fixture.ui, duct::editor_widgets::DuctProjectCardDesc{.displayName = "Material Lab",
-                                                              .path = "D:/projects/material",
-                                                              .tags = tags,
-                                                              .statusLabel = "Missing files",
-                                                              .statusKind =
-                                                                  duct::editor_widgets::DuctBadgeKind::Error,
-                                                              .width = 360.0F});
+        fixture.ui, duct::editor_widgets::DuctProjectCardDesc{
+                        .displayName = "Material Lab",
+                        .path = "D:/projects/material",
+                        .tags = tags,
+                        .statusLabel = "Missing files",
+                        .statusKind = duct::editor_widgets::DuctBadgeKind::Error,
+                        .width = 360.0F});
     ImGui::Button("Sentinel", ImVec2{60.0F, 20.0F});
     const float sentinelLocalX = ImGui::GetItemRectMin().x - ImGui::GetWindowPos().x;
 

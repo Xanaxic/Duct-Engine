@@ -16,38 +16,6 @@ namespace duct::editor_widgets {
 
 namespace {
 
-// Font-size hierarchy. ImGui 1.92+ lets PushFont(nullptr, size) change only the
-// active size while keeping the current font binding — it never dereferences an
-// ImFont*, so it is safe both at runtime (real font bound) and in the offscreen
-// test harness (sentinel font pointer). Sizes are expressed as multiples of the
-// current base size so the card scales with the theme / DPI rather than pinning
-// literal pixels.
-class ScopedFontScale {
-  public:
-    explicit ScopedFontScale(float scale) {
-        const float base = ImGui::GetStyle().FontSizeBase;
-        if (base > 0.0F && scale != 1.0F) {
-            ImGui::PushFont(nullptr, base * scale);
-            pushed_ = true;
-        }
-    }
-    ~ScopedFontScale() {
-        if (pushed_) {
-            ImGui::PopFont();
-        }
-    }
-    ScopedFontScale(const ScopedFontScale&) = delete;
-    auto operator=(const ScopedFontScale&) -> ScopedFontScale& = delete;
-    ScopedFontScale(ScopedFontScale&&) = delete;
-    auto operator=(ScopedFontScale&&) -> ScopedFontScale& = delete;
-
-  private:
-    bool pushed_ = false;
-};
-
-constexpr float kNameScale = 1.15F;  // Project name: larger, the eye's landing point.
-constexpr float kBodyScale = 0.92F;  // Path / meta / tags: smaller, secondary.
-
 [[nodiscard]] auto ValidateBadgeKind(DuctBadgeKind kind) -> Result<void> {
     switch (kind) {
     case DuctBadgeKind::Tech:
@@ -116,13 +84,13 @@ constexpr float kBodyScale = 0.92F;  // Path / meta / tags: smaller, secondary.
     if (surface.IsErr()) {
         return surface;
     }
-    return dgui::DrawTextClipped(
-        ctx,
-        dgui::DguiRect{
-            .min = dgui::DguiVec2{.x = rect.min.x + pad, .y = rect.min.y},
-            .max = dgui::DguiVec2{.x = rect.max.x - pad, .y = rect.max.y},
-        },
-        TextForKind(kind), label, dgui::DguiTextAlign::Center);
+    return dgui::DrawTextClipped(ctx,
+                                 dgui::DguiRect{
+                                     .min = dgui::DguiVec2{.x = rect.min.x + pad, .y = rect.min.y},
+                                     .max = dgui::DguiVec2{.x = rect.max.x - pad, .y = rect.max.y},
+                                 },
+                                 TextForKind(kind), label, dgui::DguiTextAlign::Center,
+                                 imgui_theme::EditorFontRole::Small);
 }
 
 [[nodiscard]] auto StrokeColorFor(const dgui::DguiContext& ctx, dgui::DguiStrokeRole role) noexcept
@@ -205,25 +173,36 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
                                                   "DuctProjectCard requires a live ImGui context");
     }
     if (ImGui::GetWindowDrawList() == nullptr) {
-        return Result<DuctProjectCardResult>::Err(ErrorCode::InvalidData,
-                                                  "DuctProjectCard requires an active ImGui window");
+        return Result<DuctProjectCardResult>::Err(
+            ErrorCode::InvalidData, "DuctProjectCard requires an active ImGui window");
     }
 
     const dgui::DguiContext ctx = context.Unwrap();
     const float pad = ctx.style.metrics.padMd;
     const float gap = ctx.style.metrics.gapSm;
     const float badgePad = ctx.style.metrics.padSm;
-    const float lineHeight = ImGui::GetTextLineHeight();
+    auto nameTextSize =
+        dgui::MeasureText(ctx, desc.displayName, imgui_theme::EditorFontRole::Heading);
+    if (nameTextSize.IsErr()) {
+        return Result<DuctProjectCardResult>::Err(nameTextSize.GetError(),
+                                                  std::string(nameTextSize.GetMessage()));
+    }
+    auto bodyTextSize = dgui::MeasureText(ctx, desc.path, imgui_theme::EditorFontRole::Small);
+    if (bodyTextSize.IsErr()) {
+        return Result<DuctProjectCardResult>::Err(bodyTextSize.GetError(),
+                                                  std::string(bodyTextSize.GetMessage()));
+    }
 
     // Three stacked text rows (name / path / tag-or-meta) at their scaled
     // heights, plus inter-row gaps, plus top+bottom padding. Deriving the height
     // from the content it must hold is what prevents the rows from overlapping.
-    const float nameLine = lineHeight * kNameScale;
-    const float bodyLine = lineHeight * kBodyScale;
+    const float nameLine = nameTextSize.Unwrap().y;
+    const float bodyLine = bodyTextSize.Unwrap().y;
     const float rowGap = gap * 0.6F;
     const float badgeH = BadgeHeight(bodyLine, ctx.style.metrics.padXs);
     const float contentHeight = nameLine + rowGap + bodyLine + rowGap + badgeH;
-    const float cardHeight = std::max(contentHeight + pad * 2.0F, ctx.style.metrics.rowHeight * 2.6F);
+    const float cardHeight =
+        std::max(contentHeight + pad * 2.0F, ctx.style.metrics.rowHeight * 2.6F);
 
     const float baseWidth =
         desc.width > 0.0F ? desc.width : std::max(1.0F, ImGui::GetContentRegionAvail().x);
@@ -250,11 +229,11 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
     // (Strong when selected/hovered, else Subtle) lifts the card off the page
     // background instead of blending into it.
     const dgui::DguiSurfaceRole surfaceRole = desc.selected ? dgui::DguiSurfaceRole::CardSelected
-                                              : hovered      ? dgui::DguiSurfaceRole::CardHover
-                                                             : dgui::DguiSurfaceRole::Card;
+                                              : hovered     ? dgui::DguiSurfaceRole::CardHover
+                                                            : dgui::DguiSurfaceRole::Card;
     const dgui::DguiStrokeRole strokeRole = desc.selected ? dgui::DguiStrokeRole::Accent
-                                            : hovered      ? dgui::DguiStrokeRole::Strong
-                                                           : dgui::DguiStrokeRole::Subtle;
+                                            : hovered     ? dgui::DguiStrokeRole::Strong
+                                                          : dgui::DguiStrokeRole::Subtle;
     auto surface = dgui::DrawSurface(ctx, dgui::DguiSurfaceDesc{
                                               .rect = rect,
                                               .surface = surfaceRole,
@@ -269,7 +248,8 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
 
     if (desc.selected) {
         const float accentWidth = std::max(2.0F, ctx.style.metrics.border * 2.0F);
-        auto accent = dgui::DrawVerticalAccent(ctx, rect, dgui::DguiStrokeRole::Accent, accentWidth);
+        auto accent =
+            dgui::DrawVerticalAccent(ctx, rect, dgui::DguiStrokeRole::Accent, accentWidth);
         if (accent.IsErr()) {
             return Result<DuctProjectCardResult>::Err(accent.GetError(),
                                                       std::string(accent.GetMessage()));
@@ -285,8 +265,8 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
         .max = dgui::DguiVec2{.x = rect.min.x + pad + thumbSize, .y = rect.min.y + pad + thumbSize},
     };
     if (desc.hasThumbnail) {
-        auto icon = dgui::DrawIcon(ctx, desc.thumbnailIconRole, thumbRect,
-                                   dgui::DguiTextRole::Secondary);
+        auto icon =
+            dgui::DrawIcon(ctx, desc.thumbnailIconRole, thumbRect, dgui::DguiTextRole::Secondary);
         if (icon.IsErr()) {
             return Result<DuctProjectCardResult>::Err(icon.GetError(),
                                                       std::string(icon.GetMessage()));
@@ -305,10 +285,18 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
     }
 
     // Right rail reserved for the status badge; favorite star sits top-right.
-    const float favSize = lineHeight;
+    const float favSize = nameLine;
     const float favReserve = desc.favorite ? favSize + gap : 0.0F;
-    const float statusWidth =
-        hasStatus ? BadgeWidth(ImGui::CalcTextSize(desc.statusLabel).x, badgePad) : 0.0F;
+    float statusWidth = 0.0F;
+    if (hasStatus) {
+        auto statusTextSize =
+            dgui::MeasureText(ctx, desc.statusLabel, imgui_theme::EditorFontRole::Small);
+        if (statusTextSize.IsErr()) {
+            return Result<DuctProjectCardResult>::Err(statusTextSize.GetError(),
+                                                      std::string(statusTextSize.GetMessage()));
+        }
+        statusWidth = BadgeWidth(statusTextSize.Unwrap().x, badgePad);
+    }
     const float railWidth = statusWidth + (hasStatus ? gap : 0.0F);
 
     const float textLeft = rect.min.x + pad + thumbSize + gap;
@@ -325,11 +313,10 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
             .max = dgui::DguiVec2{.x = textRight, .y = rowY + nameLine},
         };
         if (IsDrawableRect(nameRect)) {
-            ScopedFontScale nameFont(kNameScale);
             auto text = dgui::DrawTextClipped(
                 ctx, nameRect,
                 desc.selected ? dgui::DguiTextRole::Accent : dgui::DguiTextRole::Primary,
-                desc.displayName, dgui::DguiTextAlign::Left);
+                desc.displayName, dgui::DguiTextAlign::Left, imgui_theme::EditorFontRole::Heading);
             if (text.IsErr()) {
                 return Result<DuctProjectCardResult>::Err(text.GetError(),
                                                           std::string(text.GetMessage()));
@@ -345,9 +332,9 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
             .max = dgui::DguiVec2{.x = textRight, .y = rowY + bodyLine},
         };
         if (IsDrawableRect(pathRect)) {
-            ScopedFontScale bodyFont(kBodyScale);
             auto text = dgui::DrawTextClipped(ctx, pathRect, dgui::DguiTextRole::Muted, desc.path,
-                                              dgui::DguiTextAlign::Left);
+                                              dgui::DguiTextAlign::Left,
+                                              imgui_theme::EditorFontRole::Small);
             if (text.IsErr()) {
                 return Result<DuctProjectCardResult>::Err(text.GetError(),
                                                           std::string(text.GetMessage()));
@@ -360,8 +347,13 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
     if (!desc.tags.empty()) {
         float tagX = textLeft;
         for (const DuctProjectCardTag& tag : desc.tags) {
-            ScopedFontScale bodyFont(kBodyScale);
-            const float tagWidth = BadgeWidth(ImGui::CalcTextSize(tag.label).x, badgePad);
+            auto tagTextSize =
+                dgui::MeasureText(ctx, tag.label, imgui_theme::EditorFontRole::Small);
+            if (tagTextSize.IsErr()) {
+                return Result<DuctProjectCardResult>::Err(tagTextSize.GetError(),
+                                                          std::string(tagTextSize.GetMessage()));
+            }
+            const float tagWidth = BadgeWidth(tagTextSize.Unwrap().x, badgePad);
             if (tagX + tagWidth > textRight) {
                 break; // No room left; drop remaining tags rather than overflow the card.
             }
@@ -382,9 +374,9 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
             .max = dgui::DguiVec2{.x = textRight, .y = rowY + badgeH},
         };
         if (IsDrawableRect(metaRect)) {
-            ScopedFontScale bodyFont(kBodyScale);
             auto text = dgui::DrawTextClipped(ctx, metaRect, dgui::DguiTextRole::Muted,
-                                              desc.metaText, dgui::DguiTextAlign::Left);
+                                              desc.metaText, dgui::DguiTextAlign::Left,
+                                              imgui_theme::EditorFontRole::Small);
             if (text.IsErr()) {
                 return Result<DuctProjectCardResult>::Err(text.GetError(),
                                                           std::string(text.GetMessage()));
@@ -400,7 +392,6 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
             .min = dgui::DguiVec2{.x = statusX, .y = statusY},
             .max = dgui::DguiVec2{.x = statusX + statusWidth, .y = statusY + badgeH},
         };
-        ScopedFontScale bodyFont(kBodyScale);
         auto badge = DrawBadgeRect(ctx, statusRect, desc.statusLabel, desc.statusKind, badgePad);
         if (badge.IsErr()) {
             return Result<DuctProjectCardResult>::Err(badge.GetError(),

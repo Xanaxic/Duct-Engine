@@ -82,12 +82,15 @@ auto DuctBadge(const ui_runtime::UiDrawContext& ui, const DuctBadgeDesc& desc) -
     const dgui::DguiContext ctx = context.Unwrap();
     const float padX = ctx.style.metrics.padSm;
     const float padY = ctx.style.metrics.padXs;
-    const ImVec2 textSize = ImGui::CalcTextSize(desc.label);
+    auto textSize = dgui::MeasureText(ctx, desc.label, imgui_theme::EditorFontRole::Small);
+    if (textSize.IsErr()) {
+        return Result<void>::Err(textSize.GetError(), std::string(textSize.GetMessage()));
+    }
     const ImVec2 cursor = ImGui::GetCursorScreenPos();
     const dgui::DguiRect rect{
         .min = dgui::DguiVec2{.x = cursor.x, .y = cursor.y},
-        .max = dgui::DguiVec2{.x = cursor.x + textSize.x + padX * 2.0F,
-                              .y = cursor.y + textSize.y + padY * 2.0F},
+        .max = dgui::DguiVec2{.x = cursor.x + textSize.Unwrap().x + padX * 2.0F,
+                              .y = cursor.y + textSize.Unwrap().y + padY * 2.0F},
     };
     ImGui::Dummy(ImVec2{rect.Width(), rect.Height()});
 
@@ -100,13 +103,13 @@ auto DuctBadge(const ui_runtime::UiDrawContext& ui, const DuctBadgeDesc& desc) -
     if (surface.IsErr()) {
         return surface;
     }
-    return dgui::DrawTextClipped(
-        ctx,
-        dgui::DguiRect{
-            .min = dgui::DguiVec2{.x = rect.min.x + padX, .y = rect.min.y},
-            .max = dgui::DguiVec2{.x = rect.max.x - padX, .y = rect.max.y},
-        },
-        TextForKind(desc.kind), desc.label, dgui::DguiTextAlign::Center);
+    return dgui::DrawTextClipped(ctx,
+                                 dgui::DguiRect{
+                                     .min = dgui::DguiVec2{.x = rect.min.x + padX, .y = rect.min.y},
+                                     .max = dgui::DguiVec2{.x = rect.max.x - padX, .y = rect.max.y},
+                                 },
+                                 TextForKind(desc.kind), desc.label, dgui::DguiTextAlign::Center,
+                                 imgui_theme::EditorFontRole::Small);
 }
 
 } // namespace duct::editor_widgets

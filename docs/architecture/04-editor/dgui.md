@@ -173,11 +173,15 @@ budget / effects request 类型。公共头文件不得暴露 Dear ImGui interna
   Refined / Product quality 返回可诊断 disabled result；Cinematic quality 且 offscreen budget 可用时接受
   1 个 request；budget 不可用时返回可诊断 unavailable result；未 Begin、重复 request、invalid request
   返回 `Err`。
-- `DrawSurface`、`DrawBorder`、`DrawVerticalAccent`、`DrawTextClipped`、`DrawIcon`、
+- `DrawSurface`、`DrawBorder`、`DrawVerticalAccent`、`MeasureText`、`DrawTextClipped`、`DrawIcon`、
   `DrawCheapShadow`、`DrawGradientSurface`、`DrawTextureShadow` 和 `DrawNoiseOverlay` 已落地。所有
   draw API 返回 `Result<void>`，验证
   `DguiContext`、当前 ImGui context/window、Duct-owned rect finite/non-empty、role range 和
   thickness/width/radius/layers/opacity 等输入。
+- `MeasureText` 与 `DrawTextClipped` 接受独立的 `imgui_theme::EditorFontRole`，默认 `Ui`。
+  `DguiTextRole` 仍只表达文本颜色/状态，不承担 typography 语义。文本测量和绘制都会从
+  `UiDrawContext.theme->Current()->fonts[fontRole]` 取真实 `ImFont*` 与 `sizePx`，校验缺 theme、
+  越界 role、null font 或非正字号并返回 `Err`，不会静默退回当前 ImGui font stack。
 - `DrawIcon` 只通过 `ui_runtime::UiIconRegistry::Icon(role)` 查找 raster icon；缺 icon registry、
   缺 role 或 out-of-range role 返回 `Err`，不会假成功或退回文本/占位图标。
 - `DrawCheapShadow` 和 `DrawGradientSurface` 显式消费 `DguiResolvedQuality`。`cheapShadow=false`

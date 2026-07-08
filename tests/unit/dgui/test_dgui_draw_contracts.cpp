@@ -29,6 +29,28 @@ class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
     int sentinel_ = 0;
 };
 
+class DefaultImGuiFontResolver final : public duct::imgui_theme::IEditorFontResolver {
+  public:
+    auto ResolveFont(const duct::imgui_theme::EditorFontSpec& spec)
+        -> duct::Result<duct::imgui_theme::EditorFontBinding> override {
+        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
+            return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
+                duct::ErrorCode::InvalidData, "DefaultImGuiFontResolver: invalid font spec");
+        }
+        ImGuiContext* context = ImGui::GetCurrentContext();
+        if (context == nullptr || ImGui::GetIO().Fonts == nullptr ||
+            ImGui::GetIO().Fonts->Fonts.empty()) {
+            return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
+                duct::ErrorCode::InvalidData, "DefaultImGuiFontResolver: missing default font");
+        }
+        return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
+            duct::imgui_theme::EditorFontBinding{
+                .font = ImGui::GetIO().Fonts->Fonts[0],
+                .sizePx = spec.sizePx,
+            });
+    }
+};
+
 class ImGuiContextGuard {
   public:
     ImGuiContextGuard() {
@@ -59,7 +81,7 @@ class ImGuiContextGuard {
 
 [[nodiscard]] auto ApplyThemeStore(duct::imgui_theme::EditorThemeRuntimeStore& store)
     -> duct::Result<void> {
-    StubFontResolver fonts;
+    DefaultImGuiFontResolver fonts;
     auto source = duct::imgui_theme::MakeThemeSource(
         duct::imgui_theme::EditorThemeId::DuctIndustrialGraphite);
     if (source.IsErr()) {
@@ -70,6 +92,24 @@ class ImGuiContextGuard {
         return duct::Result<void>::Err(tokens.GetError(), "ApplyThemeStore: token resolve failed");
     }
     return store.Apply(tokens.Unwrap());
+}
+
+[[nodiscard]] auto ApplyThemeStoreWithNullFont(duct::imgui_theme::EditorThemeRuntimeStore& store,
+                                               duct::imgui_theme::EditorFontRole nullRole)
+    -> duct::Result<void> {
+    DefaultImGuiFontResolver fonts;
+    auto source = duct::imgui_theme::MakeThemeSource(
+        duct::imgui_theme::EditorThemeId::DuctIndustrialGraphite);
+    if (source.IsErr()) {
+        return duct::Result<void>::Err(source.GetError(), "ApplyThemeStore: source failed");
+    }
+    auto tokens = duct::imgui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    if (tokens.IsErr()) {
+        return duct::Result<void>::Err(tokens.GetError(), "ApplyThemeStore: token resolve failed");
+    }
+    auto runtime = tokens.Unwrap();
+    runtime.fonts[static_cast<std::size_t>(nullRole)].font = nullptr;
+    return store.Apply(runtime);
 }
 
 [[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::UiIconRegistry {
@@ -409,4 +449,58 @@ TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
             .IsOk());
 
     EndTestWindow();
+}
+
+TEST(DguiDrawContracts, MeasureTextUsesRequestedFontRoleSize) {
+    ImGuiContextGuard guard;
+    DrawFixture fixture;
+    BeginTestWindow();
+    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
+    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
+
+    auto heading = duct::dgui::MeasureText(context.Unwrap(), "Project",
+                                           duct::imgui_theme::EditorFontRole::Heading);
+    auto small = duct::dgui::MeasureText(context.Unwrap(), "Project",
+                                         duct::imgui_theme::EditorFontRole::Small);
+
+    EndTestWindow();
+    ASSERT_TRUE(heading.IsOk()) << heading.GetMessage();
+    ASSERT_TRUE(small.IsOk()) << small.GetMessage();
+    EXPECT_GT(heading.Unwrap().y, small.Unwrap().y);
+}
+
+TEST(DguiDrawContracts, DrawTextClippedAcceptsExplicitFontRole) {
+    ImGuiContextGuard guard;
+    DrawFixture fixture;
+    BeginTestWindow();
+    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
+    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
+
+    auto result = duct::dgui::DrawTextClipped(
+        context.Unwrap(), TestRect(), duct::dgui::DguiTextRole::Primary, "Heading",
+        duct::dgui::DguiTextAlign::Center, duct::imgui_theme::EditorFontRole::Heading);
+
+    EndTestWindow();
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
+TEST(DguiDrawContracts, DrawTextClippedRejectsNullFontBinding) {
+    ImGuiContextGuard guard;
+    DrawFixture fixture;
+    duct::imgui_theme::EditorThemeRuntimeStore theme;
+    auto applied = ApplyThemeStoreWithNullFont(theme, duct::imgui_theme::EditorFontRole::Heading);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+    fixture.ui.theme = &theme;
+    BeginTestWindow();
+    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
+    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
+
+    auto result = duct::dgui::DrawTextClipped(
+        context.Unwrap(), TestRect(), duct::dgui::DguiTextRole::Primary, "Heading",
+        duct::dgui::DguiTextAlign::Center, duct::imgui_theme::EditorFontRole::Heading);
+
+    EndTestWindow();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("font"), std::string_view::npos);
 }

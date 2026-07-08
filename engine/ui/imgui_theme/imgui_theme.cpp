@@ -209,7 +209,9 @@ auto ResolveThemeTokens(const EditorThemeSourceTokens& src, IEditorFontResolver&
                 std::string("ResolveThemeTokens: failed to resolve font role ") +
                     std::to_string(i) + ": " + std::string(resolved.GetMessage()));
         }
-        rt.fonts[i] = resolved.Unwrap();
+        EditorFontBinding binding = resolved.Unwrap();
+        binding.sizePx = scaledSpec.sizePx;
+        rt.fonts[i] = binding;
     }
 
     return Result<EditorThemeRuntimeTokens>::Ok(rt);

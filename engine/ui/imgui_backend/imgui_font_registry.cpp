@@ -134,7 +134,7 @@ auto ImGuiFontRegistry::ResolveFont(const imgui_theme::EditorFontSpec& spec)
                     ErrorCode::InvalidData, "ImGuiFontRegistry: matched font has null ImFont");
             }
             return Result<imgui_theme::EditorFontBinding>::Ok(
-                imgui_theme::EditorFontBinding{.font = entry.font});
+                imgui_theme::EditorFontBinding{.font = entry.font, .sizePx = spec.sizePx});
         }
     }
     return Result<imgui_theme::EditorFontBinding>::Err(

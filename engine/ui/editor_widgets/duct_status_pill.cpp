@@ -89,12 +89,16 @@ auto DuctStatusPill(const ui_runtime::UiDrawContext& ui, const DuctStatusPillDes
 
     const dgui::DguiContext ctx = context.Unwrap();
     const float padding = ctx.style.metrics.padSm;
-    const ImVec2 textSize = ImGui::CalcTextSize(desc.label);
+    auto textSize = dgui::MeasureText(ctx, desc.label, imgui_theme::EditorFontRole::Small);
+    if (textSize.IsErr()) {
+        return Result<void>::Err(textSize.GetError(), std::string(textSize.GetMessage()));
+    }
     const dgui::DguiRect rect{
         .min =
             dgui::DguiVec2{.x = ImGui::GetCursorScreenPos().x, .y = ImGui::GetCursorScreenPos().y},
-        .max = dgui::DguiVec2{.x = ImGui::GetCursorScreenPos().x + textSize.x + padding * 2.0F,
-                              .y = ImGui::GetCursorScreenPos().y + textSize.y + padding},
+        .max = dgui::DguiVec2{.x = ImGui::GetCursorScreenPos().x + textSize.Unwrap().x +
+                                   padding * 2.0F,
+                              .y = ImGui::GetCursorScreenPos().y + textSize.Unwrap().y + padding},
     };
     ImGui::Dummy(ImVec2{rect.Width(), rect.Height()});
 
@@ -113,7 +117,8 @@ auto DuctStatusPill(const ui_runtime::UiDrawContext& ui, const DuctStatusPillDes
             .min = dgui::DguiVec2{.x = rect.min.x + padding, .y = rect.min.y},
             .max = dgui::DguiVec2{.x = rect.max.x - padding, .y = rect.max.y},
         },
-        dgui::DguiTextRole::Secondary, desc.label, dgui::DguiTextAlign::Center);
+        dgui::DguiTextRole::Secondary, desc.label, dgui::DguiTextAlign::Center,
+        imgui_theme::EditorFontRole::Small);
 }
 
 } // namespace duct::editor_widgets

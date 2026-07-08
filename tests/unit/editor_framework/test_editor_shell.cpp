@@ -45,9 +45,19 @@ class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
             return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
                 ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
         }
+        if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().Fonts != nullptr &&
+            !ImGui::GetIO().Fonts->Fonts.empty() && ImGui::GetIO().Fonts->Fonts[0] != nullptr) {
+            return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
+                duct::imgui_theme::EditorFontBinding{
+                    .font = ImGui::GetIO().Fonts->Fonts[0],
+                    .sizePx = spec.sizePx,
+                });
+        }
         return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
             duct::imgui_theme::EditorFontBinding{
-                .font = static_cast<ImFont*>(static_cast<void*>(&sentinel_))});
+                .font = static_cast<ImFont*>(static_cast<void*>(&sentinel_)),
+                .sizePx = spec.sizePx,
+            });
     }
 
   private:

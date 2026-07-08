@@ -63,7 +63,7 @@ class ImGuiGroupScope {
 }
 
 [[nodiscard]] auto FeedbackRailWidth(const dgui::DguiContext& context, const char* severityLabel,
-                                     const DuctWidgetActionDesc* action) noexcept -> float {
+                                     const DuctWidgetActionDesc* action) -> Result<float> {
     const float sameLineSpacing = ImGui::GetStyle().ItemSpacing.x;
     float width = 0.0F;
     std::size_t itemCount = 0;
@@ -76,12 +76,21 @@ class ImGuiGroupScope {
         ++itemCount;
     };
 
-    addItem(detail::MeasureStatusBadgeWidth(context, severityLabel));
+    auto badgeWidth = detail::MeasureStatusBadgeWidth(context, severityLabel);
+    if (badgeWidth.IsErr()) {
+        return Result<float>::Err(badgeWidth.GetError(), std::string(badgeWidth.GetMessage()));
+    }
+    addItem(badgeWidth.Unwrap());
     if (action != nullptr) {
-        addItem(detail::MeasureActionButtonWidth(context, *action));
+        auto actionWidth = detail::MeasureActionButtonWidth(context, *action);
+        if (actionWidth.IsErr()) {
+            return Result<float>::Err(actionWidth.GetError(),
+                                      std::string(actionWidth.GetMessage()));
+        }
+        addItem(actionWidth.Unwrap());
     }
 
-    return itemCount > 0 ? width + sameLineSpacing : 0.0F;
+    return Result<float>::Ok(itemCount > 0 ? width + sameLineSpacing : 0.0F);
 }
 
 [[nodiscard]] auto
@@ -196,8 +205,12 @@ auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackB
     const dgui::DguiContext& dguiContext = context.Unwrap();
     const float baseWidth =
         desc.width > 0.0F ? desc.width : std::max(1.0F, ImGui::GetContentRegionAvail().x);
-    const float rowWidth =
-        std::max(1.0F, baseWidth - FeedbackRailWidth(dguiContext, severityLabel, desc.action));
+    auto railWidth = FeedbackRailWidth(dguiContext, severityLabel, desc.action);
+    if (railWidth.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(railWidth.GetError(),
+                                                     std::string(railWidth.GetMessage()));
+    }
+    const float rowWidth = std::max(1.0F, baseWidth - railWidth.Unwrap());
 
     const ImGuiGroupScope group;
     auto row = dgui::DenseRow(dguiContext, dgui::DguiDenseRowDesc{

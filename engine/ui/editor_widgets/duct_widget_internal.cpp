@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
@@ -83,24 +84,37 @@ auto ValidateAction(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionD
     return Result<void>::Ok();
 }
 
-auto MeasureActionButtonWidth(const dgui::DguiContext& context,
-                              const DuctWidgetActionDesc& action) noexcept -> float {
+auto MeasureActionButtonWidth(const dgui::DguiContext& context, const DuctWidgetActionDesc& action)
+    -> Result<float> {
     const float pad = context.style.metrics.padSm;
     const float controlHeight = context.style.metrics.controlHeight;
     if (action.iconOnly) {
-        return controlHeight;
+        return Result<float>::Ok(controlHeight);
     }
 
-    const float textWidth = action.label != nullptr ? ImGui::CalcTextSize(action.label).x : 0.0F;
+    float textWidth = 0.0F;
+    if (action.label != nullptr) {
+        auto textSize = dgui::MeasureText(context, action.label);
+        if (textSize.IsErr()) {
+            return Result<float>::Err(textSize.GetError(), std::string(textSize.GetMessage()));
+        }
+        textWidth = textSize.Unwrap().x;
+    }
     const float iconWidth = action.hasIcon ? controlHeight - pad * 2.0F : 0.0F;
     const float contentGap = textWidth > 0.0F && iconWidth > 0.0F ? pad : 0.0F;
-    return textWidth + iconWidth + contentGap + pad * 2.0F;
+    return Result<float>::Ok(textWidth + iconWidth + contentGap + pad * 2.0F);
 }
 
-auto MeasureStatusBadgeWidth(const dgui::DguiContext& context, const char* label) noexcept
-    -> float {
-    const float textWidth = label != nullptr ? ImGui::CalcTextSize(label).x : 0.0F;
-    return textWidth + context.style.metrics.padSm * 2.0F;
+auto MeasureStatusBadgeWidth(const dgui::DguiContext& context, const char* label) -> Result<float> {
+    float textWidth = 0.0F;
+    if (label != nullptr) {
+        auto textSize = dgui::MeasureText(context, label, imgui_theme::EditorFontRole::Small);
+        if (textSize.IsErr()) {
+            return Result<float>::Err(textSize.GetError(), std::string(textSize.GetMessage()));
+        }
+        textWidth = textSize.Unwrap().x;
+    }
+    return Result<float>::Ok(textWidth + context.style.metrics.padSm * 2.0F);
 }
 
 auto DrawActionButton(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionDesc& action,

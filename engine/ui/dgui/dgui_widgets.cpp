@@ -266,7 +266,15 @@ struct ButtonRoles {
 
     const float pad = ctx.style.metrics.padSm;
     const float defaultHeight = ctx.style.metrics.controlHeight;
-    const float textWidth = includeText ? ImGui::CalcTextSize(desc.label).x : 0.0F;
+    float textWidth = 0.0F;
+    if (includeText) {
+        auto textSize = MeasureText(ctx, desc.label);
+        if (textSize.IsErr()) {
+            return Result<DguiButtonResult>::Err(textSize.GetError(),
+                                                 std::string(textSize.GetMessage()));
+        }
+        textWidth = textSize.Unwrap().x;
+    }
     const float iconSize = requireIcon || desc.hasIcon ? defaultHeight - pad * 2.0F : 0.0F;
     const float contentWidth =
         textWidth + iconSize + ((textWidth > 0.0F && iconSize > 0.0F) ? pad : 0.0F);
@@ -427,8 +435,11 @@ auto StatusBadge(const DguiContext& ctx, const DguiStatusBadgeDesc& desc) -> Res
     }
 
     const float pad = ctx.style.metrics.padSm;
-    const ImVec2 textSize = ImGui::CalcTextSize(desc.label);
-    const DguiRect rect = CursorRect(textSize.x + pad * 2.0F, textSize.y + pad);
+    auto textSize = MeasureText(ctx, desc.label, imgui_theme::EditorFontRole::Small);
+    if (textSize.IsErr()) {
+        return Result<void>::Err(textSize.GetError(), std::string(textSize.GetMessage()));
+    }
+    const DguiRect rect = CursorRect(textSize.Unwrap().x + pad * 2.0F, textSize.Unwrap().y + pad);
     ImGui::Dummy(ImVec2{rect.Width(), rect.Height()});
 
     auto surface = DrawSurface(ctx, DguiSurfaceDesc{
@@ -441,7 +452,7 @@ auto StatusBadge(const DguiContext& ctx, const DguiStatusBadgeDesc& desc) -> Res
         return surface;
     }
     return DrawTextClipped(ctx, RectInset(rect, pad, 0.0F), TextForStatus(desc.kind), desc.label,
-                           DguiTextAlign::Center);
+                           DguiTextAlign::Center, imgui_theme::EditorFontRole::Small);
 }
 
 auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<DguiShellResult> {
@@ -455,7 +466,12 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
     const float pad = ctx.style.metrics.padSm;
     DguiRect textRect = RectInset(rect, pad, 0.0F);
     if (desc.status != nullptr && desc.status[0] != '\0') {
-        const float statusWidth = ImGui::CalcTextSize(desc.status).x + pad * 2.0F;
+        auto statusSize = MeasureText(ctx, desc.status, imgui_theme::EditorFontRole::Small);
+        if (statusSize.IsErr()) {
+            return Result<DguiShellResult>::Err(statusSize.GetError(),
+                                                std::string(statusSize.GetMessage()));
+        }
+        const float statusWidth = statusSize.Unwrap().x + pad * 2.0F;
         auto status =
             DrawTextClipped(ctx,
                             DguiRect{
@@ -463,7 +479,7 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
                                 .max = DguiVec2{.x = rect.max.x - pad, .y = rect.max.y},
                             },
                             desc.disabled ? DguiTextRole::Disabled : DguiTextRole::Secondary,
-                            desc.status, DguiTextAlign::Right);
+                            desc.status, DguiTextAlign::Right, imgui_theme::EditorFontRole::Small);
         if (status.IsErr()) {
             return Result<DguiShellResult>::Err(status.GetError(),
                                                 std::string(status.GetMessage()));
@@ -478,13 +494,18 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
     }
     if (desc.detail != nullptr && desc.detail[0] != '\0') {
         DguiRect detailRect = textRect;
-        detailRect.min.x += ImGui::CalcTextSize(desc.label).x + pad;
+        auto labelSize = MeasureText(ctx, desc.label);
+        if (labelSize.IsErr()) {
+            return Result<DguiShellResult>::Err(labelSize.GetError(),
+                                                std::string(labelSize.GetMessage()));
+        }
+        detailRect.min.x += labelSize.Unwrap().x + pad;
         if (detailRect.min.x >= detailRect.max.x - 1.0F) {
             return frame;
         }
-        auto detail = DrawTextClipped(ctx, detailRect,
-                                      desc.disabled ? DguiTextRole::Disabled : DguiTextRole::Muted,
-                                      desc.detail, DguiTextAlign::Left);
+        auto detail = DrawTextClipped(
+            ctx, detailRect, desc.disabled ? DguiTextRole::Disabled : DguiTextRole::Muted,
+            desc.detail, DguiTextAlign::Left, imgui_theme::EditorFontRole::Small);
         if (detail.IsErr()) {
             return Result<DguiShellResult>::Err(detail.GetError(),
                                                 std::string(detail.GetMessage()));
@@ -504,7 +525,7 @@ auto Card(const DguiContext& ctx, const DguiCardDesc& desc) -> Result<DguiShellR
     const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     const float pad = ctx.style.metrics.padMd;
     auto label = DrawTextClipped(ctx, RectInset(rect, pad, pad), DguiTextRole::Primary, desc.label,
-                                 DguiTextAlign::Left);
+                                 DguiTextAlign::Left, imgui_theme::EditorFontRole::Heading);
     if (label.IsErr()) {
         return Result<DguiShellResult>::Err(label.GetError(), std::string(label.GetMessage()));
     }
@@ -512,7 +533,7 @@ auto Card(const DguiContext& ctx, const DguiCardDesc& desc) -> Result<DguiShellR
         DguiRect detailRect = RectInset(rect, pad, pad);
         detailRect.min.y += ctx.style.metrics.controlHeight * 0.5F;
         auto detail = DrawTextClipped(ctx, detailRect, DguiTextRole::Secondary, desc.detail,
-                                      DguiTextAlign::Left);
+                                      DguiTextAlign::Left, imgui_theme::EditorFontRole::Small);
         if (detail.IsErr()) {
             return Result<DguiShellResult>::Err(detail.GetError(),
                                                 std::string(detail.GetMessage()));

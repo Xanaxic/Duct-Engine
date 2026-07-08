@@ -36,6 +36,7 @@ namespace duct::imgui_theme {
 /// live ImGui context / font atlas lifetime. Must not be persisted.
 struct EditorFontBinding {
     ImFont* font = nullptr; // Filled by the font atlas owner.
+    float sizePx = 0.0F;    // Scaled runtime size used when pushing this font.
 };
 
 // ---- Runtime tokens (resolved, hold ImFont*, NOT serializable) ----

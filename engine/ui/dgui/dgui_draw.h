@@ -33,8 +33,16 @@ struct DguiSurfaceDesc {
 [[nodiscard]] auto DrawVerticalAccent(const DguiContext& ctx, const DguiRect& rect,
                                       DguiStrokeRole stroke, float width) -> Result<void>;
 
-[[nodiscard]] auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole role,
-                                   const char* text, DguiTextAlign align) -> Result<void>;
+[[nodiscard]] auto
+MeasureText(const DguiContext& ctx, const char* text,
+            imgui_theme::EditorFontRole fontRole = imgui_theme::EditorFontRole::Ui)
+    -> Result<DguiVec2>;
+
+[[nodiscard]] auto
+DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole role, const char* text,
+                DguiTextAlign align,
+                imgui_theme::EditorFontRole fontRole = imgui_theme::EditorFontRole::Ui)
+    -> Result<void>;
 
 [[nodiscard]] auto DrawIcon(const DguiContext& ctx, imgui_theme::EditorIconRole role,
                             const DguiRect& rect, DguiTextRole tint) -> Result<void>;

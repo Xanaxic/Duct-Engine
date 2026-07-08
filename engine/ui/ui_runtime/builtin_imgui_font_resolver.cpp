@@ -43,7 +43,7 @@ auto BuiltInImGuiFontResolver::ResolveFont(const imgui_theme::EditorFontSpec& sp
     }
 
     return Result<imgui_theme::EditorFontBinding>::Ok(
-        imgui_theme::EditorFontBinding{.font = io.Fonts->Fonts[0]});
+        imgui_theme::EditorFontBinding{.font = io.Fonts->Fonts[0], .sizePx = spec.sizePx});
 }
 
 } // namespace duct::ui_runtime
