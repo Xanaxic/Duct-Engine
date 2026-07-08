@@ -11,6 +11,7 @@
 #include "labs/ui_lab/windows/toolbar_gallery_window.h"
 #include "labs/ui_lab/windows/ui_lab_control_window.h"
 #include "labs/ui_lab/windows/viewport_chrome_matrix_window.h"
+#include "labs/ui_lab/windows/widget_inspector_window.h"
 #include "labs/ui_lab/surfaces/project_manager_showcase_fixture.h"
 #include "labs/ui_lab/workspace/ui_lab_workspace.h"
 
@@ -50,6 +51,8 @@ void DrawProjectShowcase(UiLabAppState& state, const ui_runtime::UiDrawContext& 
                          const dgui::DguiContext* dgui) {
     auto showcase = DrawUiLabProjectManagerShowcasePage(state, ui, dgui);
     RecordWorkspaceError(state, "Project Manager showcase", showcase);
+    // The inspector drives this showcase's widgets; co-draw it with the page.
+    DrawWidgetInspectorWindow(state);
 }
 
 void DrawEditorShellHarness(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,

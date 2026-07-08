@@ -39,6 +39,14 @@ class EditorUiRuntime {
     [[nodiscard]] auto TexturePolicy() const noexcept -> const UiTexturePolicy&;
     [[nodiscard]] auto EffectTextures() const noexcept -> const UiEffectTextureCatalog&;
     [[nodiscard]] auto CreateDrawContext() const -> Result<UiDrawContext>;
+    // Re-resolves and re-applies a theme source (colors/spacing/rounding/border
+    // only — fonts are not re-resolved) against the font resolver and DPI scale
+    // captured at Initialize time. Additive to Initialize: does not change its
+    // behavior. Intended for tooling (e.g. labs/ui_lab widget inspector) that
+    // holds a mutable EditorThemeSourceTokens draft and wants same-frame
+    // preview updates without rebaking fonts.
+    [[nodiscard]] auto ReapplyTheme(const imgui_theme::EditorThemeSourceTokens& src)
+        -> Result<void>;
 
   private:
     bool initialized_ = false;
@@ -46,6 +54,8 @@ class EditorUiRuntime {
     UiIconRegistry iconRegistry_{};
     UiTexturePolicy texturePolicy_{};
     UiEffectTextureCatalog effectTextures_{};
+    imgui_theme::IEditorFontResolver* fontResolver_ = nullptr;
+    float dpiScale_ = 1.0F;
 };
 
 } // namespace duct::ui_runtime

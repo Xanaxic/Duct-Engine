@@ -36,6 +36,11 @@ add_executable(ui_lab
     windows/dialog_feedback_matrix_window.cpp
     windows/theme_gallery_window.h
     windows/theme_gallery_window.cpp
+    windows/widget_inspector_state.h
+    windows/widget_inspector_persist.h
+    windows/widget_inspector_persist.cpp
+    windows/widget_inspector_window.h
+    windows/widget_inspector_window.cpp
     windows/button_gallery_window.h
     windows/button_gallery_window.cpp
     windows/icon_gallery_window.h
@@ -109,6 +114,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     windows/dialog_feedback_matrix_window.cpp
     windows/theme_gallery_window.h
     windows/theme_gallery_window.cpp
+    windows/widget_inspector_state.h
+    windows/widget_inspector_persist.h
+    windows/widget_inspector_persist.cpp
+    windows/widget_inspector_window.h
+    windows/widget_inspector_window.cpp
     windows/button_gallery_window.h
     windows/button_gallery_window.cpp
     windows/icon_gallery_window.h

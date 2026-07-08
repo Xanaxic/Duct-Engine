@@ -41,6 +41,8 @@ class UiLabRuntimeHost {
     [[nodiscard]] bool WantCaptureMouse() const noexcept;
     [[nodiscard]] bool WantCaptureKeyboard() const noexcept;
     [[nodiscard]] auto ThemeStore() noexcept -> imgui_theme::EditorThemeRuntimeStore&;
+    [[nodiscard]] auto ReapplyTheme(const imgui_theme::EditorThemeSourceTokens& src)
+        -> Result<void>;
     void Shutdown() noexcept;
 
   private:

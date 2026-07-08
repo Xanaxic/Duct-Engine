@@ -38,6 +38,9 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
                                  "EditorUiRuntime dpiScale out of range (0,8]");
     }
 
+    fontResolver_ = desc.fontResolver;
+    dpiScale_ = desc.dpiScale;
+
     auto source = imgui_theme::MakeThemeSource(desc.themeId);
     if (source.IsErr()) {
         return Result<void>::Err(source.GetError(), "EditorUiRuntime theme source: " +
@@ -115,6 +118,8 @@ void EditorUiRuntime::Reset() noexcept {
     iconRegistry_ = UiIconRegistry{};
     texturePolicy_ = UiTexturePolicy{};
     effectTextures_ = UiEffectTextureCatalog{};
+    fontResolver_ = nullptr;
+    dpiScale_ = 1.0F;
 }
 
 auto EditorUiRuntime::IsInitialized() const noexcept -> bool {
@@ -152,6 +157,39 @@ auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
         .texturePolicy = &texturePolicy_,
         .effectTextures = &effectTextures_,
     });
+}
+
+auto EditorUiRuntime::ReapplyTheme(const imgui_theme::EditorThemeSourceTokens& src)
+    -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorUiRuntime::ReapplyTheme requires prior Initialize");
+    }
+    if (fontResolver_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorUiRuntime::ReapplyTheme requires a font resolver");
+    }
+
+    auto runtime = imgui_theme::ResolveThemeTokens(src, *fontResolver_, dpiScale_);
+    if (runtime.IsErr()) {
+        return Result<void>::Err(runtime.GetError(), "EditorUiRuntime::ReapplyTheme resolve: " +
+                                                         std::string(runtime.GetMessage()));
+    }
+
+    const auto& tokens = runtime.Unwrap();
+    auto styleResult = imgui_theme::ApplyThemeToImGuiStyle(tokens);
+    if (styleResult.IsErr()) {
+        return Result<void>::Err(styleResult.GetError(), "EditorUiRuntime::ReapplyTheme style: " +
+                                                             std::string(styleResult.GetMessage()));
+    }
+
+    auto storeResult = themeStore_.Apply(tokens);
+    if (storeResult.IsErr()) {
+        return Result<void>::Err(storeResult.GetError(), "EditorUiRuntime::ReapplyTheme store: " +
+                                                             std::string(storeResult.GetMessage()));
+    }
+
+    return Result<void>::Ok();
 }
 
 } // namespace duct::ui_runtime

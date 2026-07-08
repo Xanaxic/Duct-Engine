@@ -2,6 +2,9 @@
 .env
 .claude/settings.local.json
 
+# UI Lab widget-inspector draft scratch (design-time, not a product artifact)
+ui_lab_widget_draft.toml
+
 # Build outputs
 build/
 out/

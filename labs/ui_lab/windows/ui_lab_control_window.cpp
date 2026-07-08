@@ -56,6 +56,7 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
     ImGui::Checkbox("Dialog and Feedback Matrix", &state.windows.dialogFeedbackMatrix);
     ImGui::Checkbox("DGUI Quality Matrix", &state.windows.dguiQualityMatrix);
     ImGui::Checkbox("Theme Gallery", &state.windows.themeGallery);
+    ImGui::Checkbox("Widget Inspector (Project Showcase)", &state.windows.widgetInspector);
     ImGui::Checkbox("Diagnostics", &state.windows.diagnostics);
     ImGui::Checkbox("Show only failing diagnostics", &state.diagnostics.showOnlyFailing);
 

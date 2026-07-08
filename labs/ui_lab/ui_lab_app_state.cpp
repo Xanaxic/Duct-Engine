@@ -1,6 +1,7 @@
 #include "labs/ui_lab/ui_lab_app_state.h"
 
 #include "labs/ui_lab/surfaces/editor_shell_lab_host.h"
+#include "labs/ui_lab/windows/widget_inspector_persist.h"
 
 #include <array>
 #include <cstddef>
@@ -110,6 +111,7 @@ void SetAllUiLabGalleryWindowsVisible(UiLabAppState& state, bool visible) noexce
     state.windows.dialogFeedbackMatrix = visible;
     state.windows.dguiQualityMatrix = visible;
     state.windows.themeGallery = visible;
+    state.windows.widgetInspector = visible;
     state.windows.diagnostics = true;
 }
 
@@ -131,6 +133,13 @@ void ResetUiLabControls(UiLabAppState& state) {
     state.dguiSearch = {};
     state.toolbar = editor_widgets::DuctToolbarState{};
     ResetUiLabWorkspaceState(state.workspace);
+    // Reseed the widget-inspector draft back to the compiled theme/geometry
+    // defaults. Keep `initialized` so the render path does not reload from disk.
+    const bool wasInitialized = state.inspector.initialized;
+    (void)SeedWidgetInspectorDraft(state.inspector);
+    state.inspector.livePreview = true;
+    state.inspector.exportValid = false;
+    state.inspector.initialized = wasInitialized;
     state.resetWindowLayout = true;
 }
 

@@ -4,6 +4,7 @@
 #include "engine/ui/dgui/dgui_visual_budget.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
 #include "labs/ui_lab/surfaces/project_manager_showcase_fixture.h"
+#include "labs/ui_lab/windows/widget_inspector_state.h"
 #include "labs/ui_lab/workspace/ui_lab_workspace_state.h"
 
 #include <array>
@@ -61,6 +62,7 @@ struct UiLabWindowVisibility {
     bool dialogFeedbackMatrix = true;
     bool dguiQualityMatrix = true;
     bool themeGallery = true;
+    bool widgetInspector = true;
     bool diagnostics = true;
 };
 
@@ -103,6 +105,7 @@ struct UiLabAppState {
     std::array<char, 64> dguiSearch{};
     editor_widgets::DuctToolbarState toolbar;
     ProjectManagerShowcaseState showcase;
+    UiLabWidgetInspectorState inspector;
     bool resetWindowLayout = true;
     std::unique_ptr<EditorShellLabHost> editorShellHost;
 };

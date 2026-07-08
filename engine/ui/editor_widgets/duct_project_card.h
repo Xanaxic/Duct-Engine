@@ -24,6 +24,31 @@ struct DuctProjectCardTag {
     DuctBadgeKind kind = DuctBadgeKind::Tech;
 };
 
+// Optional geometry overrides for DuctProjectCard. All fields default to the
+// widget's built-in hardcoded values, so a nullptr DuctProjectCardDesc::style
+// (the default) reproduces the exact pixel layout of the original widget.
+// This exists so tooling (see labs/ui_lab widget inspector) can tune card
+// geometry live without recompiling; production callers should leave style
+// unset and rely on the defaults below.
+struct DuctProjectCardStyle {
+    // Thumbnail square size relative to the card content height. thumbSize =
+    // thumbnailInset * (cardHeight - pad * 2). 1.0 reproduces the current
+    // "fill the available square" behavior.
+    float thumbnailInset = 1.0F;
+    // Inter-row gap as a fraction of the DGUI small gap metric. Current
+    // hardcoded value is gap * 0.6F.
+    float rowGapRatio = 0.6F;
+    // Minimum card height as a multiple of the DGUI row-height metric.
+    // Current hardcoded value is rowHeight * 2.6F.
+    float minHeightRows = 2.6F;
+    // Selected-state accent bar width as a multiple of the DGUI border metric,
+    // floored at 2px. Current hardcoded value is max(2, border * 2.0F).
+    float accentWidthScale = 2.0F;
+    // Favorite star inner-vertex radius as a fraction of the outer radius.
+    // Current hardcoded value is radius * 0.5F.
+    float starInnerRatio = 0.5F;
+};
+
 struct DuctProjectCardDesc {
     const char* displayName = nullptr;
     const char* path = nullptr;
@@ -39,6 +64,9 @@ struct DuctProjectCardDesc {
     bool selected = false;
     bool disabled = false;
     float width = 0.0F;
+    // Optional geometry override; nullptr uses DuctProjectCardStyle{} defaults,
+    // which are pixel-identical to the widget's prior hardcoded behavior.
+    const DuctProjectCardStyle* style = nullptr;
 };
 
 struct DuctProjectCardResult {

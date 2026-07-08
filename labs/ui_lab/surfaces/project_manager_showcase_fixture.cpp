@@ -209,7 +209,8 @@ void RecordShowcaseError(UiLabAppState& state, const char* what, const Result<vo
 
 // --- Region: project card list (left column) --------------------------------
 [[nodiscard]] auto DrawProjectList(ProjectManagerShowcaseState& showcase,
-                                   const ui_runtime::UiDrawContext& ui) -> Result<void> {
+                                   const ui_runtime::UiDrawContext& ui,
+                                   const ew::DuctProjectCardStyle* cardStyle) -> Result<void> {
     for (std::size_t i = 0; i < kShowcaseRows.size(); ++i) {
         const ShowcaseRow& row = kShowcaseRows[i];
         std::array<ew::DuctProjectCardTag, 3> tags{};
@@ -229,6 +230,7 @@ void RecordShowcaseError(UiLabAppState& state, const char* what, const Result<vo
                     .favorite = row.favorite,
                     .selected = showcase.selectedRow == static_cast<std::int32_t>(i),
                     .width = ImGui::GetContentRegionAvail().x,
+                    .style = cardStyle,
                 });
         ImGui::PopID();
         if (card.IsErr()) {
@@ -357,7 +359,7 @@ auto DrawUiLabProjectManagerShowcasePage(UiLabAppState& state, const ui_runtime:
     const float listWidth = ImGui::GetContentRegionAvail().x * 0.62F;
 
     if (ImGui::BeginChild("showcase_list", ImVec2{listWidth, splitHeight})) {
-        auto list = DrawProjectList(showcase, ui);
+        auto list = DrawProjectList(showcase, ui, &state.inspector.cardStyle);
         RecordShowcaseError(state, "Showcase project list", list);
     }
     ImGui::EndChild();

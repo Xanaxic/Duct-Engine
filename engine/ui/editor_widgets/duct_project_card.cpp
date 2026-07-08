@@ -105,10 +105,10 @@ namespace {
 
 // A five-point star, filled. Reads unambiguously as "favorite/pinned" — unlike a
 // bare dot, which looks like an unread/alert indicator.
-void DrawStar(ImDrawList* drawList, ImVec2 center, float radius, ImU32 color) {
+void DrawStar(ImDrawList* drawList, ImVec2 center, float radius, ImU32 color, float innerRatio) {
     constexpr int kPoints = 5;
     constexpr float kPi = 3.14159265358979323846F;
-    const float inner = radius * 0.5F;
+    const float inner = radius * innerRatio;
     ImVec2 verts[kPoints * 2];
     for (int i = 0; i < kPoints * 2; ++i) {
         const float r = (i % 2 == 0) ? radius : inner;
@@ -134,6 +134,37 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctProjectCard");
     if (size.IsErr()) {
         return Result<DuctProjectCardResult>::Err(size.GetError(), std::string(size.GetMessage()));
+    }
+    const DuctProjectCardStyle s = desc.style != nullptr ? *desc.style : DuctProjectCardStyle{};
+    auto thumbnailInset =
+        detail::ValidateNonNegativeSize(s.thumbnailInset, "DuctProjectCard style.thumbnailInset");
+    if (thumbnailInset.IsErr()) {
+        return Result<DuctProjectCardResult>::Err(thumbnailInset.GetError(),
+                                                  std::string(thumbnailInset.GetMessage()));
+    }
+    auto rowGapRatio =
+        detail::ValidateNonNegativeSize(s.rowGapRatio, "DuctProjectCard style.rowGapRatio");
+    if (rowGapRatio.IsErr()) {
+        return Result<DuctProjectCardResult>::Err(rowGapRatio.GetError(),
+                                                  std::string(rowGapRatio.GetMessage()));
+    }
+    auto minHeightRows =
+        detail::ValidateNonNegativeSize(s.minHeightRows, "DuctProjectCard style.minHeightRows");
+    if (minHeightRows.IsErr()) {
+        return Result<DuctProjectCardResult>::Err(minHeightRows.GetError(),
+                                                  std::string(minHeightRows.GetMessage()));
+    }
+    auto accentWidthScale = detail::ValidateNonNegativeSize(
+        s.accentWidthScale, "DuctProjectCard style.accentWidthScale");
+    if (accentWidthScale.IsErr()) {
+        return Result<DuctProjectCardResult>::Err(accentWidthScale.GetError(),
+                                                  std::string(accentWidthScale.GetMessage()));
+    }
+    auto starInnerRatio =
+        detail::ValidateNonNegativeSize(s.starInnerRatio, "DuctProjectCard style.starInnerRatio");
+    if (starInnerRatio.IsErr()) {
+        return Result<DuctProjectCardResult>::Err(starInnerRatio.GetError(),
+                                                  std::string(starInnerRatio.GetMessage()));
     }
     for (const DuctProjectCardTag& tag : desc.tags) {
         auto tagLabel = detail::ValidateStableLabel(tag.label, "DuctProjectCard tag");
@@ -198,11 +229,11 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
     // from the content it must hold is what prevents the rows from overlapping.
     const float nameLine = nameTextSize.Unwrap().y;
     const float bodyLine = bodyTextSize.Unwrap().y;
-    const float rowGap = gap * 0.6F;
+    const float rowGap = gap * s.rowGapRatio;
     const float badgeH = BadgeHeight(bodyLine, ctx.style.metrics.padXs);
     const float contentHeight = nameLine + rowGap + bodyLine + rowGap + badgeH;
     const float cardHeight =
-        std::max(contentHeight + pad * 2.0F, ctx.style.metrics.rowHeight * 2.6F);
+        std::max(contentHeight + pad * 2.0F, ctx.style.metrics.rowHeight * s.minHeightRows);
 
     const float baseWidth =
         desc.width > 0.0F ? desc.width : std::max(1.0F, ImGui::GetContentRegionAvail().x);
@@ -247,7 +278,7 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
     }
 
     if (desc.selected) {
-        const float accentWidth = std::max(2.0F, ctx.style.metrics.border * 2.0F);
+        const float accentWidth = std::max(2.0F, ctx.style.metrics.border * s.accentWidthScale);
         auto accent =
             dgui::DrawVerticalAccent(ctx, rect, dgui::DguiStrokeRole::Accent, accentWidth);
         if (accent.IsErr()) {
@@ -259,7 +290,7 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
     // Thumbnail placeholder: a square on the left. Uses the PanelRaised surface
     // (lighter than the card) plus a strong border so it reads as an intentional
     // placeholder tile, not a dark hole.
-    const float thumbSize = std::max(1.0F, cardHeight - pad * 2.0F);
+    const float thumbSize = std::max(1.0F, (cardHeight - pad * 2.0F) * s.thumbnailInset);
     const dgui::DguiRect thumbRect{
         .min = dgui::DguiVec2{.x = rect.min.x + pad, .y = rect.min.y + pad},
         .max = dgui::DguiVec2{.x = rect.min.x + pad + thumbSize, .y = rect.min.y + pad + thumbSize},
@@ -404,7 +435,7 @@ auto DuctProjectCard(const ui_runtime::UiDrawContext& ui, const DuctProjectCardD
         const float radius = favSize * 0.5F;
         const ImVec2 center{rect.max.x - pad - radius, rect.min.y + pad + radius};
         DrawStar(ImGui::GetWindowDrawList(), center, radius,
-                 StrokeColorFor(ctx, dgui::DguiStrokeRole::Accent));
+                 StrokeColorFor(ctx, dgui::DguiStrokeRole::Accent), s.starInnerRatio);
     }
 
     return Result<DuctProjectCardResult>::Ok(DuctProjectCardResult{

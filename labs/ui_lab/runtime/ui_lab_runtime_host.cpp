@@ -220,6 +220,11 @@ auto UiLabRuntimeHost::ThemeStore() noexcept -> imgui_theme::EditorThemeRuntimeS
     return uiRuntime_.ThemeStore();
 }
 
+auto UiLabRuntimeHost::ReapplyTheme(const imgui_theme::EditorThemeSourceTokens& src)
+    -> Result<void> {
+    return uiRuntime_.ReapplyTheme(src);
+}
+
 void UiLabRuntimeHost::Shutdown() noexcept {
     if (imguiInitialized_) {
         imgui_.Shutdown();
