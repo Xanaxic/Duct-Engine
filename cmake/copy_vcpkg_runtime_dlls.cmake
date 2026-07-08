@@ -22,13 +22,16 @@ cmake_path(SET _duct_search_dir NORMALIZE "${DUCT_SEARCH_DIR}")
 cmake_path(SET _duct_dest_dir NORMALIZE "${DUCT_DEST_DIR}")
 
 file(GLOB _duct_dest_runtime_dlls "${DUCT_DEST_DIR}/*.dll")
+set(_duct_runtime_scan_libraries)
 set(_duct_post_exclude_file_args)
 if(_duct_dest_runtime_dlls)
+    list(APPEND _duct_runtime_scan_libraries LIBRARIES ${_duct_dest_runtime_dlls})
     list(APPEND _duct_post_exclude_file_args POST_EXCLUDE_FILES ${_duct_dest_runtime_dlls})
 endif()
 
 file(GET_RUNTIME_DEPENDENCIES
     EXECUTABLES "${DUCT_EXECUTABLE}"
+    ${_duct_runtime_scan_libraries}
     DIRECTORIES "${DUCT_SEARCH_DIR}"
     CONFLICTING_DEPENDENCIES_PREFIX _duct_conflicting_deps
     RESOLVED_DEPENDENCIES_VAR _duct_resolved_deps
