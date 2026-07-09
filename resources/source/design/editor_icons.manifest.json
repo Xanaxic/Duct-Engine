@@ -48,6 +48,90 @@
       "displayName": "Project Manager Settings",
       "class": "icon",
       "source": "icons/20/icon-settings-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerNewProject",
+      "displayName": "Project Manager New Project",
+      "class": "icon",
+      "source": "icons/20/icon-plus-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerImport",
+      "displayName": "Project Manager Import",
+      "class": "icon",
+      "source": "icons/20/icon-import-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerScanFolder",
+      "displayName": "Project Manager Scan Folder",
+      "class": "icon",
+      "source": "icons/20/icon-folder-search-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerSearch",
+      "displayName": "Project Manager Search",
+      "class": "icon",
+      "source": "icons/20/icon-search-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerSortChevron",
+      "displayName": "Project Manager Sort Chevron",
+      "class": "icon",
+      "source": "icons/20/icon-chevron-down-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerFavoriteOutline",
+      "displayName": "Project Manager Favorite Outline",
+      "class": "icon",
+      "source": "icons/20/icon-star-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerFavoriteFilled",
+      "displayName": "Project Manager Favorite Filled",
+      "class": "icon",
+      "source": "icons/20/icon-star-20-filled.svg"
+    },
+    {
+      "role": "ProjectManagerPlay",
+      "displayName": "Project Manager Play",
+      "class": "icon",
+      "source": "icons/20/icon-play-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerOpenFolder",
+      "displayName": "Project Manager Open Folder",
+      "class": "icon",
+      "source": "icons/20/icon-folder-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerDuplicate",
+      "displayName": "Project Manager Duplicate",
+      "class": "icon",
+      "source": "icons/20/icon-copy-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerRename",
+      "displayName": "Project Manager Rename",
+      "class": "icon",
+      "source": "icons/20/icon-pencil-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerRemove",
+      "displayName": "Project Manager Remove",
+      "class": "icon",
+      "source": "icons/20/icon-trash-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerMissingPath",
+      "displayName": "Project Manager Missing Path",
+      "class": "icon",
+      "source": "icons/20/icon-error-circle-20-filled.svg"
+    },
+    {
+      "role": "ProjectManagerUpdate",
+      "displayName": "Project Manager Update",
+      "class": "icon",
+      "source": "icons/20/icon-cloud-download-20-regular.svg"
     }
   ]
 }

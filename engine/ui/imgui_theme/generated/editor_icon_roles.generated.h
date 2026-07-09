@@ -17,10 +17,24 @@ enum class EditorIconRole {
     ChromeUnmaximize,
     ChromeClose,
     ProjectManagerSettings,
+    ProjectManagerNewProject,
+    ProjectManagerImport,
+    ProjectManagerScanFolder,
+    ProjectManagerSearch,
+    ProjectManagerSortChevron,
+    ProjectManagerFavoriteOutline,
+    ProjectManagerFavoriteFilled,
+    ProjectManagerPlay,
+    ProjectManagerOpenFolder,
+    ProjectManagerDuplicate,
+    ProjectManagerRename,
+    ProjectManagerRemove,
+    ProjectManagerMissingPath,
+    ProjectManagerUpdate,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::ProjectManagerSettings) + 1;
+    static_cast<std::size_t>(EditorIconRole::ProjectManagerUpdate) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
@@ -37,6 +51,20 @@ inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIco
     {EditorIconRole::ChromeUnmaximize, "ChromeUnmaximize", "Chrome Unmaximize", "icon"},
     {EditorIconRole::ChromeClose, "ChromeClose", "Chrome Close", "icon"},
     {EditorIconRole::ProjectManagerSettings, "ProjectManagerSettings", "Project Manager Settings", "icon"},
+    {EditorIconRole::ProjectManagerNewProject, "ProjectManagerNewProject", "Project Manager New Project", "icon"},
+    {EditorIconRole::ProjectManagerImport, "ProjectManagerImport", "Project Manager Import", "icon"},
+    {EditorIconRole::ProjectManagerScanFolder, "ProjectManagerScanFolder", "Project Manager Scan Folder", "icon"},
+    {EditorIconRole::ProjectManagerSearch, "ProjectManagerSearch", "Project Manager Search", "icon"},
+    {EditorIconRole::ProjectManagerSortChevron, "ProjectManagerSortChevron", "Project Manager Sort Chevron", "icon"},
+    {EditorIconRole::ProjectManagerFavoriteOutline, "ProjectManagerFavoriteOutline", "Project Manager Favorite Outline", "icon"},
+    {EditorIconRole::ProjectManagerFavoriteFilled, "ProjectManagerFavoriteFilled", "Project Manager Favorite Filled", "icon"},
+    {EditorIconRole::ProjectManagerPlay, "ProjectManagerPlay", "Project Manager Play", "icon"},
+    {EditorIconRole::ProjectManagerOpenFolder, "ProjectManagerOpenFolder", "Project Manager Open Folder", "icon"},
+    {EditorIconRole::ProjectManagerDuplicate, "ProjectManagerDuplicate", "Project Manager Duplicate", "icon"},
+    {EditorIconRole::ProjectManagerRename, "ProjectManagerRename", "Project Manager Rename", "icon"},
+    {EditorIconRole::ProjectManagerRemove, "ProjectManagerRemove", "Project Manager Remove", "icon"},
+    {EditorIconRole::ProjectManagerMissingPath, "ProjectManagerMissingPath", "Project Manager Missing Path", "icon"},
+    {EditorIconRole::ProjectManagerUpdate, "ProjectManagerUpdate", "Project Manager Update", "icon"},
 }};
 
 } // namespace duct::imgui_theme

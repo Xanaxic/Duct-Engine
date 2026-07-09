@@ -1,0 +1,60 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+
+#include <string_view>
+
+namespace duct::editor {
+
+struct ProjectManagerVisualRect {
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+};
+
+struct ProjectManagerVisualPreviewLayout {
+    ProjectManagerVisualRect navigation{};
+    ProjectManagerVisualRect toolbar{};
+    ProjectManagerVisualRect projectList{};
+    ProjectManagerVisualRect detailPanel{};
+    ProjectManagerVisualRect statusBar{};
+    float outerMargin = 0.0F;
+    float panelGap = 0.0F;
+    float projectRowHeight = 0.0F;
+    float projectRowGap = 0.0F;
+};
+
+struct ProjectManagerVisualActionContentLayout {
+    float iconX = 0.0F;
+    float textX = 0.0F;
+};
+
+struct ProjectManagerVisualButtonVerticalLayout {
+    float iconY = 0.0F;
+    float textY = 0.0F;
+};
+
+inline constexpr float kProjectManagerVisualPreviewChromeHeight = 64.0F;
+inline constexpr std::string_view kProjectManagerVisualStatusEngine = "Duct Engine 0.1.0-dev";
+inline constexpr std::string_view kProjectManagerVisualStatusCount = "4 projects indexed";
+inline constexpr std::string_view kProjectManagerVisualStatusScan = "Last scan: 14:32";
+inline constexpr std::string_view kProjectManagerVisualStatusUpdate = "Check for Updates";
+
+[[nodiscard]] auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
+    -> Result<ProjectManagerVisualPreviewLayout>;
+
+[[nodiscard]] auto ResolveProjectManagerVisualActionContentLayout(float buttonWidth)
+    -> Result<ProjectManagerVisualActionContentLayout>;
+
+[[nodiscard]] auto ResolveProjectManagerVisualCenteredContentLayout(float containerWidth,
+                                                                    float iconWidth, float gap,
+                                                                    float textWidth)
+    -> Result<ProjectManagerVisualActionContentLayout>;
+
+[[nodiscard]] auto ResolveProjectManagerVisualButtonVerticalLayout(float buttonHeight,
+                                                                   float iconHeight,
+                                                                   float textHeight)
+    -> Result<ProjectManagerVisualButtonVerticalLayout>;
+
+} // namespace duct::editor

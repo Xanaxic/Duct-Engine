@@ -1,6 +1,7 @@
 #include "project_manager_render_path.h"
 
 #include "editor-app/app/manager/project_manager_visual_preview.h"
+#include "editor-app/app/manager/project_manager_visual_preview_layout.h"
 #include "editor-app/app/render/editor_imgui_frame_scope.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_ui_runtime_assets.h"
@@ -733,10 +734,9 @@ struct ProjectManagerRenderPath::Impl {
             ImVec2{viewport->WorkSize.x, std::max(0.0F, viewport->WorkSize.y - chromeInset)});
         ImGui::Begin("Duct Project Manager", nullptr,
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
-                          ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                          ImGuiWindowFlags_NoSavedSettings |
-                          ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
-                          ImGuiWindowFlags_NoScrollWithMouse);
+                         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
         const ui_runtime::UiDrawContext drawUi = ui.Unwrap();
         if (visualPreview) {
@@ -802,7 +802,9 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_ = std::make_unique<Impl>();
 
     auto chromeTokens = path->impl_->chromeController.LayoutTokens();
-    chromeTokens.titleBarHeight = 52;
+    chromeTokens.titleBarHeight =
+        desc.visualPreview ? static_cast<std::int32_t>(kProjectManagerVisualPreviewChromeHeight)
+                           : 52;
     chromeTokens.buttonWidth = 46;
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);

@@ -23,6 +23,20 @@ inline constexpr std::array<UiIconManifestEntry, imgui_theme::kEditorIconRoleCou
         {imgui_theme::EditorIconRole::ChromeUnmaximize, 0, UiIconPixelRect{462, 514, 20, 20}},
         {imgui_theme::EditorIconRole::ChromeClose, 0, UiIconPixelRect{484, 514, 20, 20}},
         {imgui_theme::EditorIconRole::ProjectManagerSettings, 0, UiIconPixelRect{0, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerNewProject, 0, UiIconPixelRect{22, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerImport, 0, UiIconPixelRect{44, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerScanFolder, 0, UiIconPixelRect{66, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerSearch, 0, UiIconPixelRect{88, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerSortChevron, 0, UiIconPixelRect{110, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerFavoriteOutline, 0, UiIconPixelRect{132, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerFavoriteFilled, 0, UiIconPixelRect{154, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerPlay, 0, UiIconPixelRect{176, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerOpenFolder, 0, UiIconPixelRect{198, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerDuplicate, 0, UiIconPixelRect{220, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerRename, 0, UiIconPixelRect{242, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerRemove, 0, UiIconPixelRect{264, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerMissingPath, 0, UiIconPixelRect{286, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerUpdate, 0, UiIconPixelRect{308, 590, 20, 20}},
     }};
 
 [[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> UiIconManifestDesc {

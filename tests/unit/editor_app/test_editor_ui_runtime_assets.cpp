@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 #include <imgui.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <string_view>
 
@@ -57,11 +58,18 @@ class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
     int sentinel_ = 0;
 };
 
-constexpr duct::ui_runtime::UiIconAtlasDesc kTestIconAtlas{
-    .textureId = 0x0000000200000001ULL,
-    .width = 512,
-    .height = 128,
-};
+constexpr auto RequiredGeneratedIconAtlasExtent() noexcept -> duct::ui_runtime::UiIconAtlasDesc {
+    duct::ui_runtime::UiIconAtlasDesc atlas{
+        .textureId = 0x0000000200000001ULL,
+    };
+    for (const auto& entry : duct::ui_runtime::kGeneratedEditorIconManifestEntries) {
+        atlas.width = std::max(atlas.width, entry.rect.x + entry.rect.width);
+        atlas.height = std::max(atlas.height, entry.rect.y + entry.rect.height);
+    }
+    return atlas;
+}
+
+constexpr duct::ui_runtime::UiIconAtlasDesc kTestIconAtlas = RequiredGeneratedIconAtlasExtent();
 
 constexpr duct::imgui_backend::ImGuiEffectTextureInfo kNoiseAtlas{
     .textureId = duct::imgui_backend::UiTextureId{.index = 4, .generation = 3},
@@ -210,8 +218,16 @@ TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
 
     auto iconInfo = backend.GetIconAtlasInfo();
     ASSERT_TRUE(iconInfo.IsOk()) << iconInfo.GetMessage();
-    EXPECT_EQ(iconInfo.Unwrap().width, 512u);
-    EXPECT_EQ(iconInfo.Unwrap().height, 128u);
+    const auto iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
+    std::uint32_t requiredIconWidth = 0;
+    std::uint32_t requiredIconHeight = 0;
+    for (std::size_t i = 0; i < iconManifest.entryCount; ++i) {
+        const auto& rect = iconManifest.entries[i].rect;
+        requiredIconWidth = std::max(requiredIconWidth, rect.x + rect.width);
+        requiredIconHeight = std::max(requiredIconHeight, rect.y + rect.height);
+    }
+    EXPECT_GE(iconInfo.Unwrap().width, requiredIconWidth);
+    EXPECT_GE(iconInfo.Unwrap().height, requiredIconHeight);
 
     auto noiseInfo = backend.GetNoiseAtlasInfo();
     ASSERT_TRUE(noiseInfo.IsOk()) << noiseInfo.GetMessage();

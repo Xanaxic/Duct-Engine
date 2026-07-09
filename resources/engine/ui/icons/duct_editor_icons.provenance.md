@@ -5,8 +5,8 @@
 
 - Atlas: `duct_editor_icons`
 - Size: `512x610`
-- Icons: `7`
-- Generated Atlas SHA-256: `3fc1284706778b631700285d3c1404b86ae3fa07a6343e9c62cbc0f7100c120b`
+- Icons: `21`
+- Generated Atlas SHA-256: `d13b0355326c8cd92b881e870239ea9f2176473ad9a500796cd24c87ceede48a`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Role Mapping
@@ -20,3 +20,17 @@
 | `ChromeUnmaximize` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `45be2276f2101277074e9c7d24c0d3c021f0a2f7dd1855c7f044d237d203f108` | `462,514,20,20` |
 | `ChromeClose` | Chrome Close | `icon` | `resources/source/design/icons/20/icon-window-close-20-regular.svg` | `fe2cc1feb47795d6999d04cba8428161c8e91a9f5529cb0d5f42b7832a73c3dc` | `484,514,20,20` |
 | `ProjectManagerSettings` | Project Manager Settings | `icon` | `resources/source/design/icons/20/icon-settings-20-regular.svg` | `d83db3e33fb6ce773825a8927d91b1cb369928836ff28c05c3270eb33b3df6c3` | `0,590,20,20` |
+| `ProjectManagerNewProject` | Project Manager New Project | `icon` | `resources/source/design/icons/20/icon-plus-20-regular.svg` | `15a826651495053e7588d4acfb0698587b93dd2c1260b422a9930e11b7367e1c` | `22,590,20,20` |
+| `ProjectManagerImport` | Project Manager Import | `icon` | `resources/source/design/icons/20/icon-import-20-regular.svg` | `b42f4395f08a859dc33f3de9b237ed7e0f2c6008ecac3e77ab3e218e697ed585` | `44,590,20,20` |
+| `ProjectManagerScanFolder` | Project Manager Scan Folder | `icon` | `resources/source/design/icons/20/icon-folder-search-20-regular.svg` | `8c1283dac3f9b1db329bf8f97542cfc1c5b84936a093e563c1044fa12237332d` | `66,590,20,20` |
+| `ProjectManagerSearch` | Project Manager Search | `icon` | `resources/source/design/icons/20/icon-search-20-regular.svg` | `60138e38c548b5f4b9aee727233067d0aeab9537a0adef0162f14bc6e752b1d7` | `88,590,20,20` |
+| `ProjectManagerSortChevron` | Project Manager Sort Chevron | `icon` | `resources/source/design/icons/20/icon-chevron-down-20-regular.svg` | `a32e2be39311d34229c63b3f1b64d0e0cb96e388a2322fb29f2666ab58621c53` | `110,590,20,20` |
+| `ProjectManagerFavoriteOutline` | Project Manager Favorite Outline | `icon` | `resources/source/design/icons/20/icon-star-20-regular.svg` | `27678ac4c879ba74fccc51d891cc60e99caf500c15f7f59ae88db4db9ffda159` | `132,590,20,20` |
+| `ProjectManagerFavoriteFilled` | Project Manager Favorite Filled | `icon` | `resources/source/design/icons/20/icon-star-20-filled.svg` | `15bd9c39aee70656ff468da8e68de3f53dcf1ec4326b86c11e445e8afc625852` | `154,590,20,20` |
+| `ProjectManagerPlay` | Project Manager Play | `icon` | `resources/source/design/icons/20/icon-play-20-regular.svg` | `78378bc92253bf5b427a5af93deb28f31deddfc01344ea886c12d36d5a7fb6ff` | `176,590,20,20` |
+| `ProjectManagerOpenFolder` | Project Manager Open Folder | `icon` | `resources/source/design/icons/20/icon-folder-20-regular.svg` | `fa8f4620e4355f147ec0983c209e846f8aad07d0abe5d3983e63af763bfb45fd` | `198,590,20,20` |
+| `ProjectManagerDuplicate` | Project Manager Duplicate | `icon` | `resources/source/design/icons/20/icon-copy-20-regular.svg` | `3e4d5be0aa8397214f6809d25d9b8f1f86ffc19c132717db792bd97070b95352` | `220,590,20,20` |
+| `ProjectManagerRename` | Project Manager Rename | `icon` | `resources/source/design/icons/20/icon-pencil-20-regular.svg` | `80a6257952b15611ebd91a0a3eef629c5a122c87f7d4a5b78feddaf1c47d0558` | `242,590,20,20` |
+| `ProjectManagerRemove` | Project Manager Remove | `icon` | `resources/source/design/icons/20/icon-trash-20-regular.svg` | `155f03daeb598074a59a67ee7e8c5a8aebbd9abc0a05961039b923a429e48bdd` | `264,590,20,20` |
+| `ProjectManagerMissingPath` | Project Manager Missing Path | `icon` | `resources/source/design/icons/20/icon-error-circle-20-filled.svg` | `cbb66cf412608df85e5032d6901569b16e46cdada433a97cb22828ffcc776811` | `286,590,20,20` |
+| `ProjectManagerUpdate` | Project Manager Update | `icon` | `resources/source/design/icons/20/icon-cloud-download-20-regular.svg` | `b99fdc9de730c71d59c1872a3e534abdb632a0efc5b72bc359afad6357a529c1` | `308,590,20,20` |
