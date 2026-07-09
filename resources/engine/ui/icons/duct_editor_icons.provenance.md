@@ -4,18 +4,18 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlas: `duct_editor_icons`
-- Size: `512x288`
+- Size: `512x588`
 - Icons: `6`
-- Generated Atlas SHA-256: `4c84ce3f19b9df536fe402eca2b0c9ea622aa624b8401352e81a498d219d6abc`
+- Generated Atlas SHA-256: `06522c3594f0a2074497af88c5457d4eab354651af3283dce3d3f5dcace11283`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Role Mapping
 
 | Role | Display Name | Class | Source | Source Hash | Atlas Rect |
 | --- | --- | --- | --- | --- | --- |
-| `DuctLogo` | Duct Logo | `brand` | `resources/source/design/brand/brand-duct-mark-256.svg` | `b82e22c84e2bc9aa97b1b5f6bf4973a3b13e7e740f440c252089b0e7e216d350` | `0,0,256,256` |
-| `DuctWordmark` | Duct Wordmark | `brand` | `resources/source/design/brand/brand-duct-wordmark-256.svg` | `c9c8c628028e2fee4ccae1be8d43ae90a45299c8c4bd8797cee2e230400aa431` | `256,0,256,256` |
-| `ChromeMinimize` | Chrome Minimize | `icon` | `resources/source/design/icons/32/icon-chrome-minimize-32-regular.svg` | `f869a02bbdccd379d2bcdb2498e76ee75f0bb31516c798c8c284d06c3f6db1a8` | `0,256,32,32` |
-| `ChromeMaximize` | Chrome Maximize | `icon` | `resources/source/design/icons/32/icon-chrome-maximize-32-regular.svg` | `e754bf35508043dbb8eab7228ce91406f47e8196e82049d48a96a4ca0f708d3c` | `32,256,32,32` |
-| `ChromeUnmaximize` | Chrome Unmaximize | `icon` | `resources/source/design/icons/32/icon-chrome-unmaximize-32-regular.svg` | `5b4647207e1b862de3f30f6df9a095137dfd874a200d6b412903aef34493c515` | `64,256,32,32` |
-| `ChromeClose` | Chrome Close | `icon` | `resources/source/design/icons/32/icon-chrome-close-32-regular.svg` | `4a7646f1b9212fc52a2fdc5765ff46de2e70ef65aada949ea9fbffba9d6b39a1` | `96,256,32,32` |
+| `DuctLogo` | Duct Logo | `brand` | `resources/source/design/brand/brand-duct-mark-metal-512.svg` | `51e67cbf4798c0bc8d176368339fc23afd2242ccbc7ab7a9c499532463a38f75` | `0,0,512,512` |
+| `DuctWordmark` | Duct Wordmark | `brand` | `resources/source/design/brand/brand-duct-wordmark-metal-512.svg` | `2d033c4881197a1b5a8520f4489cbc945896c441e1cba33c3d41fc327947b383` | `0,514,416,74` |
+| `ChromeMinimize` | Chrome Minimize | `icon` | `resources/source/design/icons/20/icon-window-minimize-20-regular.svg` | `be1bed5ea460e5554b91a823724e3cf94fe09c6dfbd8ab85ea5073b0cd5ea72a` | `418,514,20,20` |
+| `ChromeMaximize` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `440,514,20,20` |
+| `ChromeUnmaximize` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `45be2276f2101277074e9c7d24c0d3c021f0a2f7dd1855c7f044d237d203f108` | `462,514,20,20` |
+| `ChromeClose` | Chrome Close | `icon` | `resources/source/design/icons/20/icon-window-close-20-regular.svg` | `fe2cc1feb47795d6999d04cba8428161c8e91a9f5529cb0d5f42b7832a73c3dc` | `484,514,20,20` |

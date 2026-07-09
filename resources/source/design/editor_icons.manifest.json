@@ -3,7 +3,7 @@
   "atlas": {
     "name": "duct_editor_icons",
     "width": 512,
-    "padding": 0,
+    "padding": 2,
     "virtualPath": "/engine/ui/icons/duct_editor_icons.png"
   },
   "icons": [
@@ -11,37 +11,37 @@
       "role": "DuctLogo",
       "displayName": "Duct Logo",
       "class": "brand",
-      "source": "brand/brand-duct-mark-256.svg"
+      "source": "brand/brand-duct-mark-metal-512.svg"
     },
     {
       "role": "DuctWordmark",
       "displayName": "Duct Wordmark",
       "class": "brand",
-      "source": "brand/brand-duct-wordmark-256.svg"
+      "source": "brand/brand-duct-wordmark-metal-512.svg"
     },
     {
       "role": "ChromeMinimize",
       "displayName": "Chrome Minimize",
       "class": "icon",
-      "source": "icons/32/icon-chrome-minimize-32-regular.svg"
+      "source": "icons/20/icon-window-minimize-20-regular.svg"
     },
     {
       "role": "ChromeMaximize",
       "displayName": "Chrome Maximize",
       "class": "icon",
-      "source": "icons/32/icon-chrome-maximize-32-regular.svg"
+      "source": "icons/20/icon-window-maximize-20-regular.svg"
     },
     {
       "role": "ChromeUnmaximize",
       "displayName": "Chrome Unmaximize",
       "class": "icon",
-      "source": "icons/32/icon-chrome-unmaximize-32-regular.svg"
+      "source": "icons/20/icon-window-restore-20-regular.svg"
     },
     {
       "role": "ChromeClose",
       "displayName": "Chrome Close",
       "class": "icon",
-      "source": "icons/32/icon-chrome-close-32-regular.svg"
+      "source": "icons/20/icon-window-close-20-regular.svg"
     }
   ]
 }

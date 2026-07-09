@@ -90,17 +90,28 @@ class ScopedFontBinding {
     return Result<ImVec2>::Ok(ImGui::CalcTextSize(text));
 }
 
-[[nodiscard]] auto DrawIcon(ImDrawList& drawList, const ui_runtime::UiDrawContext& ui,
-                            imgui_theme::EditorIconRole role, const ImVec2& min, const ImVec2& max,
-                            ImU32 tint, const char* owner) -> Result<void> {
+[[nodiscard]] auto ResolveIconDesc(const ui_runtime::UiDrawContext& ui,
+                                   imgui_theme::EditorIconRole role, const char* owner)
+    -> Result<ui_runtime::UiIconDesc> {
     if (ui.icons == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires icon registry");
+        return Result<ui_runtime::UiIconDesc>::Err(ErrorCode::InvalidData,
+                                                   std::string(owner) + " requires icon registry");
     }
     auto icon = ui.icons->Icon(role);
     if (icon.IsErr()) {
-        return Result<void>::Err(icon.GetError(), std::string(owner) + " icon unavailable: " +
-                                                      std::string(icon.GetMessage()));
+        return Result<ui_runtime::UiIconDesc>::Err(icon.GetError(),
+                                                   std::string(owner) + " icon unavailable: " +
+                                                       std::string(icon.GetMessage()));
+    }
+    return icon;
+}
+
+[[nodiscard]] auto DrawIcon(ImDrawList& drawList, const ui_runtime::UiDrawContext& ui,
+                            imgui_theme::EditorIconRole role, const ImVec2& min, const ImVec2& max,
+                            ImU32 tint, const char* owner) -> Result<void> {
+    auto icon = ResolveIconDesc(ui, role, owner);
+    if (icon.IsErr()) {
+        return Result<void>::Err(icon.GetError(), std::string(icon.GetMessage()));
     }
     const ui_runtime::UiIconDesc desc = icon.Unwrap();
     drawList.AddImage(static_cast<ImTextureID>(desc.textureId), min, max,
@@ -110,9 +121,10 @@ class ScopedFontBinding {
 
 [[nodiscard]] auto DrawBrand(ImDrawList& drawList, const ui_runtime::UiDrawContext& ui,
                              const ImVec2& origin, float height) -> Result<void> {
-    constexpr float kLogoSize = 34.0F;
-    constexpr float kLogoX = 24.0F;
-    constexpr float kWordmarkGap = 10.0F;
+    constexpr float kLogoSize = 44.0F;
+    constexpr float kLogoX = 8.0F;
+    constexpr float kWordmarkGap = 8.0F;
+    constexpr float kWordmarkHeight = 20.0F;
     constexpr float kTitleGap = 20.0F;
     const float logoY = (height - kLogoSize) * 0.5F;
     const ImVec2 logoMin{origin.x + kLogoX, origin.y + logoY};
@@ -123,21 +135,21 @@ class ScopedFontBinding {
         return logo;
     }
 
-    const char* wordmarkText = "DUCT";
-    auto wordmarkBinding =
-        ResolveFontBinding(ui, imgui_theme::EditorFontRole::Title, "DuctWindowChrome brand");
-    if (wordmarkBinding.IsErr()) {
-        return Result<void>::Err(wordmarkBinding.GetError(),
-                                 std::string(wordmarkBinding.GetMessage()));
+    auto wordmarkIcon =
+        ResolveIconDesc(ui, imgui_theme::EditorIconRole::DuctWordmark, "DuctWindowChrome brand");
+    if (wordmarkIcon.IsErr()) {
+        return Result<void>::Err(wordmarkIcon.GetError(), std::string(wordmarkIcon.GetMessage()));
     }
-    const float wordmarkSize = wordmarkBinding.Unwrap().sizePx * 1.22F;
-    const ImVec2 wordmarkPos{logoMax.x + kWordmarkGap, origin.y + ((height - wordmarkSize) * 0.5F)};
-    auto wordmark =
-        DrawTextWithFont(drawList, ui, imgui_theme::EditorFontRole::Title, wordmarkText,
-                         wordmarkPos, wordmarkSize, IM_COL32_WHITE, "DuctWindowChrome brand");
-    if (wordmark.IsErr()) {
-        return Result<void>::Err(wordmark.GetError(), std::string(wordmark.GetMessage()));
-    }
+    const ui_runtime::UiIconDesc wordmark = wordmarkIcon.Unwrap();
+    const float wordmarkAspect =
+        static_cast<float>(wordmark.pixelWidth) / static_cast<float>(wordmark.pixelHeight);
+    const float wordmarkWidth = kWordmarkHeight * wordmarkAspect;
+    const ImVec2 wordmarkMin{logoMax.x + kWordmarkGap,
+                             origin.y + ((height - kWordmarkHeight) * 0.5F)};
+    const ImVec2 wordmarkMax{wordmarkMin.x + wordmarkWidth, wordmarkMin.y + kWordmarkHeight};
+    drawList.AddImage(static_cast<ImTextureID>(wordmark.textureId), wordmarkMin, wordmarkMax,
+                      ImVec2{wordmark.uv.u0, wordmark.uv.v0},
+                      ImVec2{wordmark.uv.u1, wordmark.uv.v1}, IM_COL32_WHITE);
 
     const char* title = "Project Manager";
     auto titleBinding =
@@ -146,7 +158,7 @@ class ScopedFontBinding {
         return Result<void>::Err(titleBinding.GetError(), std::string(titleBinding.GetMessage()));
     }
     const float titleSize = titleBinding.Unwrap().sizePx;
-    const ImVec2 titlePos{wordmarkPos.x + wordmark.Unwrap().x + kTitleGap,
+    const ImVec2 titlePos{wordmarkMax.x + kTitleGap,
                           origin.y + ((height - titleSize) * 0.5F)};
     auto titleResult =
         DrawTextWithFont(drawList, ui, imgui_theme::EditorFontRole::Ui, title, titlePos, titleSize,
@@ -162,8 +174,10 @@ class ScopedFontBinding {
                                         float width, float height, ImU32 background,
                                         ImU32 foreground) -> Result<void> {
     const ImVec2 bottomRight{topLeft.x + width, topLeft.y + height};
-    drawList.AddRectFilled(topLeft, bottomRight, background);
-    constexpr float kIconSize = 12.0F;
+    if (background != 0) {
+        drawList.AddRectFilled(topLeft, bottomRight, background);
+    }
+    constexpr float kIconSize = 24.0F;
     const ImVec2 iconMin{topLeft.x + ((width - kIconSize) * 0.5F),
                          topLeft.y + ((height - kIconSize) * 0.5F)};
     const ImVec2 iconMax{iconMin.x + kIconSize, iconMin.y + kIconSize};
@@ -205,17 +219,13 @@ auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
     const float buttonWidth = stripWidth / 3.0F;
     const float stripX = width - stripWidth;
     const ImVec2 origin = viewport->Pos;
-    const ImU32 titleBarTop = ToImU32Srgb(18, 19, 19);
-    const ImU32 titleBarBottom = ToImU32Srgb(12, 12, 12);
-    const ImU32 topHighlight = ToImU32Srgb(44, 44, 44, 0.42F);
-    const ImU32 sideBorder = ToImU32Srgb(32, 32, 32, 0.72F);
-    const ImU32 bottomShadow = ToImU32Srgb(5, 5, 5, 0.92F);
-    const ImU32 bottomRim = ToImU32Srgb(34, 34, 34, 0.72F);
-    const ImU32 titleBarColor = titleBarBottom;
-    const ImU32 button = titleBarColor;
-    const ImU32 buttonHovered = titleBarColor;
-    const ImU32 closeHovered = ToImU32Srgb(196, 43, 28);
-    const ImU32 text = ToImU32Srgb(214, 214, 219);
+    const ImU32 titleBarColor = ToImU32Srgb(13, 13, 13);
+    const ImU32 topHighlight = ToImU32Srgb(38, 38, 38, 0.32F);
+    const ImU32 bottomRim = ToImU32Srgb(30, 31, 32, 0.78F);
+    const ImU32 button = 0;
+    const ImU32 buttonHovered = ToImU32Srgb(255, 255, 255, 0.08F);
+    const ImU32 closeHovered = ToImU32Srgb(208, 48, 38, 0.92F);
+    const ImU32 text = ToImU32Srgb(232, 232, 236);
 
     const DuctWindowChromeRect titleBar{.x = 0.0F, .y = 0.0F, .width = width, .height = height};
     const DuctWindowChromeRect strip{.x = stripX, .y = 0.0F, .width = stripWidth, .height = height};
@@ -228,15 +238,9 @@ auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
 
     const ImVec2 titleMin = origin;
     const ImVec2 titleMax{origin.x + width, origin.y + height};
-    drawList->AddRectFilledMultiColor(titleMin, titleMax, titleBarTop, titleBarTop, titleBarBottom,
-                                      titleBarBottom);
+    drawList->AddRectFilled(titleMin, titleMax, titleBarColor);
     drawList->AddLine(ImVec2{origin.x + 1.0F, origin.y + 1.0F},
                       ImVec2{origin.x + width - 1.0F, origin.y + 1.0F}, topHighlight);
-    drawList->AddLine(ImVec2{origin.x, origin.y}, ImVec2{origin.x, origin.y + height}, sideBorder);
-    drawList->AddLine(ImVec2{origin.x + width - 1.0F, origin.y},
-                      ImVec2{origin.x + width - 1.0F, origin.y + height}, sideBorder);
-    drawList->AddLine(ImVec2{origin.x, origin.y + height - 2.0F},
-                      ImVec2{origin.x + width, origin.y + height - 2.0F}, bottomShadow);
     drawList->AddLine(ImVec2{origin.x, origin.y + height - 1.0F},
                       ImVec2{origin.x + width, origin.y + height - 1.0F}, bottomRim);
 

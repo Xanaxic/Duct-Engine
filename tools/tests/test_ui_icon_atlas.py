@@ -31,6 +31,17 @@ def _write_vector_svg(path: Path, size: int, *, opaque: bool = False) -> None:
     )
 
 
+def _write_wordmark_svg(path: Path, width: int, height: int) -> None:
+    path.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<svg xmlns="http://www.w3.org/2000/svg" '
+        f'width="{width}" height="{height}" viewBox="0 0 {width} {height}">\n'
+        f'  <rect x="0" y="0" width="{width}" height="{height}" fill="#ffffff"/>\n'
+        f"</svg>\n",
+        encoding="utf-8",
+    )
+
+
 def _write_manifest(path: Path, icons: list[dict[str, object]], atlas_width: int = 64) -> None:
     path.write_text(
         json.dumps(
@@ -180,6 +191,132 @@ def test_generator_rejects_embedded_png_image_svg(tmp_path: Path) -> None:
         raise AssertionError("embedded PNG image href should fail manifest validation")
 
 
+def test_generator_allows_embedded_png_for_explicit_duct_logo_brand_exception(
+    tmp_path: Path,
+) -> None:
+    source_dir = tmp_path / "source"
+    brand_dir = source_dir / "brand"
+    brand_dir.mkdir(parents=True)
+    (brand_dir / "brand-duct-mark-metal-512.svg").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'width="512" height="512" viewBox="0 0 512 512">\n'
+        '  <image width="512" height="512" href="data:image/png;base64,AAAA"/>\n'
+        "</svg>\n",
+        encoding="utf-8",
+    )
+    manifest_path = source_dir / "icons.json"
+    _write_manifest(
+        manifest_path,
+        [
+            {
+                "role": "DuctLogo",
+                "displayName": "Duct Logo",
+                "class": "brand",
+                "source": "brand/brand-duct-mark-metal-512.svg",
+            },
+        ],
+        atlas_width=512,
+    )
+
+    manifest = atlas.load_manifest(manifest_path)
+
+    assert manifest.icons[0].allow_embedded_image_href is True
+
+
+def test_generator_crops_explicit_brand_transparent_bounds() -> None:
+    image = atlas.RgbaImage(
+        width=3,
+        height=3,
+        pixels=bytes(
+            (
+                0, 0, 0, 0,
+                0, 0, 0, 0,
+                0, 0, 0, 0,
+                0, 0, 0, 0,
+                255, 255, 255, 255,
+                128, 128, 128, 128,
+                0, 0, 0, 0,
+                64, 64, 64, 255,
+                0, 0, 0, 0,
+            )
+        ),
+    )
+
+    cropped = atlas.crop_transparent_bounds(image, "DuctWordmark")
+
+    assert cropped.width == 2
+    assert cropped.height == 2
+    assert cropped.pixels == bytes(
+        (
+            255, 255, 255, 255,
+            128, 128, 128, 128,
+            64, 64, 64, 255,
+            0, 0, 0, 0,
+        )
+    )
+
+
+def test_generator_preserves_brand_wordmark_aspect_ratio(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    brand_dir = source_dir / "brand"
+    brand_dir.mkdir(parents=True)
+    _write_wordmark_svg(brand_dir / "brand-duct-wordmark-metal-512.svg", 700, 180)
+    manifest_path = source_dir / "icons.json"
+    _write_manifest(
+        manifest_path,
+        [
+            {
+                "role": "DuctWordmark",
+                "displayName": "Duct Wordmark",
+                "class": "brand",
+                "source": "brand/brand-duct-wordmark-metal-512.svg",
+            },
+        ],
+        atlas_width=512,
+    )
+
+    manifest = atlas.load_manifest(manifest_path)
+    render_size = atlas._render_source_size(manifest.icons[0])
+
+    assert render_size == atlas.SvgDimensions(width=512, height=132)
+    assert manifest.icons[0].crop_transparent_bounds is True
+
+
+def test_generator_rejects_embedded_png_for_non_exception_brand(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    brand_dir = source_dir / "brand"
+    brand_dir.mkdir(parents=True)
+    (brand_dir / "brand-other-mark-512.svg").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'width="512" height="512" viewBox="0 0 512 512">\n'
+        '  <image width="512" height="512" href="data:image/png;base64,AAAA"/>\n'
+        "</svg>\n",
+        encoding="utf-8",
+    )
+    manifest_path = source_dir / "icons.json"
+    _write_manifest(
+        manifest_path,
+        [
+            {
+                "role": "OtherLogo",
+                "displayName": "Other Logo",
+                "class": "brand",
+                "source": "brand/brand-other-mark-512.svg",
+            },
+        ],
+        atlas_width=512,
+    )
+
+    try:
+        atlas.load_manifest(manifest_path)
+    except ValueError as exc:
+        assert "forbidden href reference" in str(exc)
+    else:
+        raise AssertionError("non-exception brand embedded PNG href should fail")
+
+
 def test_generator_rejects_svg_href_external_or_local_references() -> None:
     forbidden_hrefs = [
         "https://example.test/icon.png",
@@ -213,6 +350,11 @@ def test_generator_allows_fragment_hrefs_and_rejects_embedded_png_hrefs() -> Non
         assert "forbidden href reference" in str(exc)
     else:
         raise AssertionError("embedded PNG href should fail SVG validation")
+    atlas.validate_svg_content(
+        _svg_with_href("data:image/png;base64,AAAA"),
+        "duct-logo.svg",
+        allow_embedded_image_href=True,
+    )
 
 
 def test_generator_rejects_resvg_binary_hash_mismatch(tmp_path: Path, monkeypatch) -> None:

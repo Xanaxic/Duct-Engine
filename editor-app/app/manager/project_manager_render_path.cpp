@@ -733,8 +733,10 @@ struct ProjectManagerRenderPath::Impl {
             ImVec2{viewport->WorkSize.x, std::max(0.0F, viewport->WorkSize.y - chromeInset)});
         ImGui::Begin("Duct Project Manager", nullptr,
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
-                         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+                          ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                          ImGuiWindowFlags_NoSavedSettings |
+                          ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
+                          ImGuiWindowFlags_NoScrollWithMouse);
 
         const ui_runtime::UiDrawContext drawUi = ui.Unwrap();
         if (visualPreview) {

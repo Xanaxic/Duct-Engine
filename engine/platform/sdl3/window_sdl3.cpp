@@ -207,6 +207,11 @@ auto Window::MaximizeOrRestore() -> Result<void> {
     if (!impl_ || !impl_->window_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
     }
+#if defined(_WIN32)
+    if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+        return impl_->MaximizeOrRestoreWin32CustomChrome();
+    }
+#endif
     const bool maximized = (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0;
     const bool result =
         maximized ? SDL_RestoreWindow(impl_->window_) : SDL_MaximizeWindow(impl_->window_);
@@ -260,6 +265,11 @@ auto Window::IsMaximized() const -> Result<bool> {
     if (!impl_ || !impl_->window_) {
         return Result<bool>::Err(ErrorCode::InvalidData, "Window is not initialized");
     }
+#if defined(_WIN32)
+    if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+        return Result<bool>::Ok(impl_->IsWin32CustomChromeMaximized());
+    }
+#endif
     return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0);
 }
 
@@ -279,12 +289,18 @@ auto Window::GetPlacement() const -> Result<WindowPlacement> {
         return Result<WindowPlacement>::Err(
             ErrorCode::Unknown, std::string("SDL_GetWindowSize failed: ") + SDL_GetError());
     }
+    bool maximized = (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0;
+#if defined(_WIN32)
+    if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+        maximized = impl_->IsWin32CustomChromeMaximized();
+    }
+#endif
     return Result<WindowPlacement>::Ok(WindowPlacement{
         .x = x,
         .y = y,
         .width = static_cast<std::uint32_t>(width),
         .height = static_cast<std::uint32_t>(height),
-        .maximized = (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0,
+        .maximized = maximized,
     });
 }
 
@@ -312,6 +328,11 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
         return Result<void>::Err(ErrorCode::Unknown,
                                  std::string("SDL_SetWindowSize failed: ") + SDL_GetError());
     }
+#if defined(_WIN32)
+    if (placement.maximized && impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+        return impl_->MaximizeOrRestoreWin32CustomChrome();
+    }
+#endif
     if (placement.maximized && !SDL_MaximizeWindow(impl_->window_)) {
         return Result<void>::Err(ErrorCode::Unknown,
                                  std::string("SDL_MaximizeWindow failed: ") + SDL_GetError());

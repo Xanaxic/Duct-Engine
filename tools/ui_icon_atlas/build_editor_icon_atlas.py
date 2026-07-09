@@ -39,6 +39,12 @@ ALLOWED_SIZES_BY_CLASS = {
 ALPHA_REQUIRED_CLASSES = {
     "icon",
 }
+EMBEDDED_IMAGE_BRAND_EXCEPTIONS = {
+    ("DuctLogo", "brand/brand-duct-mark-metal-512.svg"),
+}
+CROP_TRANSPARENT_BRAND_EXCEPTIONS = {
+    ("DuctWordmark", "brand/brand-duct-wordmark-metal-512.svg"),
+}
 
 RESVG_VENDOR_DIR = Path(__file__).resolve().parent / "vendor" / "resvg"
 EXPECTED_RESVG_SHA256 = {
@@ -62,6 +68,8 @@ class IconSource:
     icon_class: str
     source: Path
     source_text: str
+    allow_embedded_image_href: bool = False
+    crop_transparent_bounds: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +93,12 @@ class RgbaImage:
     height: int
     pixels: bytes
     has_alpha_channel: bool = True
+
+
+@dataclass(frozen=True)
+class SvgDimensions:
+    width: int
+    height: int
 
 
 def _read_u32(data: bytes, offset: int) -> int:
@@ -226,14 +240,18 @@ def validate_resvg_binary(binary: Path) -> None:
         )
 
 
-def validate_svg_href(href: str, source_name: str) -> None:
+def validate_svg_href(href: str, source_name: str, allow_embedded_image_href: bool = False) -> None:
     value = href.strip()
     if value == "" or value.startswith("#"):
+        return
+    if allow_embedded_image_href and value.startswith("data:image/png;base64,"):
         return
     raise ValueError(f"{source_name} contains forbidden href reference (non-local href): {href}")
 
 
-def validate_svg_content(svg_text: str, source_name: str) -> None:
+def validate_svg_content(
+    svg_text: str, source_name: str, allow_embedded_image_href: bool = False
+) -> None:
     if "<script" in svg_text.lower():
         raise ValueError(f"{source_name} contains a <script> element, which is forbidden")
     try:
@@ -243,12 +261,14 @@ def validate_svg_content(svg_text: str, source_name: str) -> None:
     for elem in root.iter():
         href = elem.get("href") or elem.get("{http://www.w3.org/1999/xlink}href")
         if href is not None:
-            validate_svg_href(href, source_name)
+            validate_svg_href(href, source_name, allow_embedded_image_href)
 
 
-def read_svg_rgba(path: Path, nominal_size: int) -> RgbaImage:
+def read_svg_rgba(
+    path: Path, nominal_width: int, nominal_height: int, allow_embedded_image_href: bool = False
+) -> RgbaImage:
     svg_text = path.read_text(encoding="utf-8")
-    validate_svg_content(svg_text, path.as_posix())
+    validate_svg_content(svg_text, path.as_posix(), allow_embedded_image_href)
     binary = resvg_binary_path()
     validate_resvg_binary(binary)
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
@@ -258,9 +278,9 @@ def read_svg_rgba(path: Path, nominal_size: int) -> RgbaImage:
             [
                 str(binary),
                 "-w",
-                str(nominal_size),
+                str(nominal_width),
                 "-h",
-                str(nominal_size),
+                str(nominal_height),
                 str(path),
                 str(tmp_png),
             ],
@@ -364,8 +384,14 @@ def load_manifest(path: Path) -> Manifest:
                 raise ValueError(
                     f"{role}.source size folder must match the size in its filename"
                 )
+        allow_embedded_image_href = (role, source_text) in EMBEDDED_IMAGE_BRAND_EXCEPTIONS
+        if allow_embedded_image_href and icon_class != "brand":
+            raise ValueError(f"{role}.source embedded image exception must be a brand asset")
+        crop_transparent_bounds = (role, source_text) in CROP_TRANSPARENT_BRAND_EXCEPTIONS
+        if crop_transparent_bounds and icon_class != "brand":
+            raise ValueError(f"{role}.source crop exception must be a brand asset")
         svg_text = source.read_text(encoding="utf-8")
-        validate_svg_content(svg_text, f"{role}.source")
+        validate_svg_content(svg_text, f"{role}.source", allow_embedded_image_href)
 
         if "sourceRect" in raw:
             raise ValueError(f"{role}.sourceRect is not supported for SVG icon sources")
@@ -378,6 +404,8 @@ def load_manifest(path: Path) -> Manifest:
                 icon_class=icon_class,
                 source=source,
                 source_text=source_text,
+                allow_embedded_image_href=allow_embedded_image_href,
+                crop_transparent_bounds=crop_transparent_bounds,
             )
         )
 
@@ -407,8 +435,15 @@ def _required_int(data: dict[str, Any], key: str) -> int:
 def pack_icons(manifest: Manifest) -> tuple[RgbaImage, list[PackedIcon]]:
     loaded: list[tuple[IconSource, RgbaImage]] = []
     for icon in manifest.icons:
-        declared_size = _declared_source_size(icon)
-        image = read_svg_rgba(icon.source, declared_size)
+        render_size = _render_source_size(icon)
+        image = read_svg_rgba(
+            icon.source,
+            render_size.width,
+            render_size.height,
+            icon.allow_embedded_image_href,
+        )
+        if icon.crop_transparent_bounds:
+            image = crop_transparent_bounds(image, icon.role)
         validate_icon_image(icon, image)
         if image.width > manifest.atlas_width:
             raise ValueError(f"{icon.role} is wider than atlas.width")
@@ -446,10 +481,14 @@ def pack_icons(manifest: Manifest) -> tuple[RgbaImage, list[PackedIcon]]:
 
 def validate_icon_image(icon: IconSource, image: RgbaImage) -> None:
     declared_size = _declared_source_size(icon)
-    if image.width != declared_size or image.height != declared_size:
-        raise ValueError(
-            f"{icon.role} source size must match filename size {declared_size}x{declared_size}"
-        )
+    expected_size = _render_source_size(icon)
+    if icon.crop_transparent_bounds:
+        if image.width <= 0 or image.height <= 0:
+            raise ValueError(f"{icon.role} cropped source size must be positive")
+        if image.width > expected_size.width or image.height > expected_size.height:
+            raise ValueError(f"{icon.role} cropped source size exceeds rendered source size")
+    elif image.width != expected_size.width or image.height != expected_size.height:
+        raise ValueError(f"{icon.role} source size must match rendered source size")
     allowed_sizes = ALLOWED_SIZES_BY_CLASS[icon.icon_class]
     if declared_size not in allowed_sizes:
         sizes = ", ".join(str(size) for size in sorted(allowed_sizes))
@@ -463,6 +502,84 @@ def validate_icon_image(icon: IconSource, image: RgbaImage) -> None:
         alpha_values = image.pixels[3::4]
         if all(alpha == 255 for alpha in alpha_values):
             raise ValueError(f"{icon.role} {icon.icon_class} icon must include transparent pixels")
+
+
+def crop_transparent_bounds(image: RgbaImage, role: str) -> RgbaImage:
+    min_x = image.width
+    min_y = image.height
+    max_x = -1
+    max_y = -1
+    for y in range(image.height):
+        for x in range(image.width):
+            alpha = image.pixels[(y * image.width + x) * 4 + 3]
+            if alpha == 0:
+                continue
+            min_x = min(min_x, x)
+            min_y = min(min_y, y)
+            max_x = max(max_x, x)
+            max_y = max(max_y, y)
+    if max_x < min_x or max_y < min_y:
+        raise ValueError(f"{role} has no visible pixels after rasterization")
+
+    width = max_x - min_x + 1
+    height = max_y - min_y + 1
+    pixels = bytearray(width * height * 4)
+    for row in range(height):
+        src = ((min_y + row) * image.width + min_x) * 4
+        dst = row * width * 4
+        pixels[dst : dst + width * 4] = image.pixels[src : src + width * 4]
+    return RgbaImage(
+        width=width,
+        height=height,
+        pixels=bytes(pixels),
+        has_alpha_channel=image.has_alpha_channel,
+    )
+
+
+def _render_source_size(icon: IconSource) -> SvgDimensions:
+    declared_size = _declared_source_size(icon)
+    if icon.icon_class != "brand":
+        return SvgDimensions(width=declared_size, height=declared_size)
+
+    source_size = _svg_source_dimensions(icon.source)
+    longest_edge = max(source_size.width, source_size.height)
+    if longest_edge <= 0:
+        raise ValueError(f"{icon.role}.source has invalid SVG dimensions")
+    width = max(1, round(source_size.width * declared_size / longest_edge))
+    height = max(1, round(source_size.height * declared_size / longest_edge))
+    return SvgDimensions(width=width, height=height)
+
+
+def _svg_source_dimensions(path: Path) -> SvgDimensions:
+    try:
+        root = ET.fromstring(path.read_text(encoding="utf-8"))
+    except ET.ParseError as exc:
+        raise ValueError(f"{path.as_posix()} is not well-formed XML: {exc}") from exc
+
+    width = _parse_svg_length(root.get("width"))
+    height = _parse_svg_length(root.get("height"))
+    if width is not None and height is not None:
+        return SvgDimensions(width=width, height=height)
+
+    view_box = root.get("viewBox")
+    if view_box is None:
+        raise ValueError(f"{path.as_posix()} must provide width/height or viewBox")
+    parts = view_box.replace(",", " ").split()
+    if len(parts) != 4:
+        raise ValueError(f"{path.as_posix()} has invalid viewBox")
+    try:
+        return SvgDimensions(width=round(float(parts[2])), height=round(float(parts[3])))
+    except ValueError as exc:
+        raise ValueError(f"{path.as_posix()} has non-numeric viewBox dimensions") from exc
+
+
+def _parse_svg_length(value: str | None) -> int | None:
+    if value is None:
+        return None
+    match = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]+)?)\s*(?:px)?\s*", value)
+    if match is None:
+        return None
+    return round(float(match.group(1)))
 
 
 def _declared_source_size(icon: IconSource) -> int:

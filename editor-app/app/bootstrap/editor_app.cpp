@@ -58,6 +58,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     ProjectManagerResult managerResult;
 
     app::ApplicationDesc desc;
+    desc.configPath = "config/project_manager.toml";
     desc.projectPath = nullptr;
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;

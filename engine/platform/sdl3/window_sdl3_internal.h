@@ -52,10 +52,12 @@ struct Window::Impl {
     HWND hwnd_ = nullptr;
     WNDPROC originalWndProc_ = nullptr;
     LONG_PTR originalWindowStyle_ = 0;
+    RECT customChromeRestoreRect_{};
     bool customChromeSubclassed_ = false;
     bool originalWindowStyleCaptured_ = false;
     bool originalWindowBordered_ = true;
     bool originalWindowBorderedCaptured_ = false;
+    bool customChromePseudoMaximized_ = false;
 #endif
 
     explicit Impl(SDL_Window* w);
@@ -69,6 +71,8 @@ struct Window::Impl {
     void DisableWin32CustomChrome() noexcept;
     void RefreshChromeMetrics() noexcept;
     [[nodiscard]] auto ApplyDwmCustomFrame() -> Result<void>;
+    [[nodiscard]] auto MaximizeOrRestoreWin32CustomChrome() -> Result<void>;
+    [[nodiscard]] auto IsWin32CustomChromeMaximized() const noexcept -> bool;
     [[nodiscard]] auto FallbackHitTest(int xLogical, int yLogical) const noexcept -> LRESULT;
     [[nodiscard]] auto HitTestFromProvider(int xLogical, int yLogical) const noexcept -> LRESULT;
     static LRESULT CALLBACK ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);

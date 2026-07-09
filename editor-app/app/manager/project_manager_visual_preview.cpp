@@ -411,7 +411,9 @@ auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
         ImGui::EndChild();
 
         ImGui::SameLine();
-        if (ImGui::BeginChild("pm_visual_detail", ImVec2{kDetailWidth, bodyHeight}, true)) {
+        if (ImGui::BeginChild("pm_visual_detail", ImVec2{kDetailWidth, bodyHeight}, true,
+                              ImGuiWindowFlags_NoScrollbar |
+                                  ImGuiWindowFlags_NoScrollWithMouse)) {
             auto detail = DrawDetailPanel(ui, state);
             if (detail.IsErr()) {
                 ImGui::EndChild();
