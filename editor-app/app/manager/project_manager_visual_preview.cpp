@@ -52,10 +52,26 @@ struct FakeProject {
                                                  imgui_theme::Srgb8ChannelToLinear(b), alpha});
 }
 
+[[nodiscard]] auto U8ColorVec(std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                              float alpha = 1.0F) noexcept -> ImVec4 {
+    return ImVec4{imgui_theme::Srgb8ChannelToLinear(r), imgui_theme::Srgb8ChannelToLinear(g),
+                  imgui_theme::Srgb8ChannelToLinear(b), alpha};
+}
+
 [[nodiscard]] auto StyleColorWithAlpha(ImGuiCol role, float alpha) noexcept -> ImU32 {
     ImVec4 color = ImGui::GetStyleColorVec4(role);
     color.w *= alpha;
     return ImGui::ColorConvertFloat4ToU32(color);
+}
+
+constexpr float kNavigationBandHeight = 46.0F;
+
+[[nodiscard]] auto NavigationBandColor() noexcept -> ImU32 {
+    return U8Color(27, 27, 27, 1.0F);
+}
+
+[[nodiscard]] auto NavigationBandColorVec() noexcept -> ImVec4 {
+    return U8ColorVec(27, 27, 27, 1.0F);
 }
 
 auto DrawNavigationTab(ImDrawList& drawList, const ImVec2& min, const ImVec2& max,
@@ -90,7 +106,6 @@ auto DrawNavigationTab(ImDrawList& drawList, const ImVec2& min, const ImVec2& ma
         return Result<void>::Err(dgui.GetError(), std::string(dgui.GetMessage()));
     }
 
-    constexpr float kBandHeight = 46.0F;
     constexpr float kProjectsWidth = 146.0F;
     constexpr float kTemplatesWidth = 144.0F;
     constexpr float kSettingsRightPadding = 28.0F;
@@ -100,9 +115,10 @@ auto DrawNavigationTab(ImDrawList& drawList, const ImVec2& min, const ImVec2& ma
 
     const ImVec2 cursorMin = ImGui::GetCursorScreenPos();
     const ImVec2 windowMin = ImGui::GetWindowPos();
+    const ImVec2 windowSize = ImGui::GetWindowSize();
     const float bandWidth = ImGui::GetWindowSize().x;
     const ImVec2 bandMin{windowMin.x, windowMin.y};
-    const ImVec2 bandMax{bandMin.x + bandWidth, bandMin.y + kBandHeight};
+    const ImVec2 bandMax{bandMin.x + bandWidth, bandMin.y + kNavigationBandHeight};
     ImDrawList* drawList = ImGui::GetWindowDrawList();
 
     const ImVec2 projectsMin{cursorMin.x, bandMin.y};
@@ -116,7 +132,7 @@ auto DrawNavigationTab(ImDrawList& drawList, const ImVec2& min, const ImVec2& ma
         kSettingsIconSize + kSettingsGap + settingsTextSize.x + kSettingsHorizontalPadding * 2.0F;
     const float settingsHeight = 32.0F;
     const ImVec2 settingsMin{bandMax.x - kSettingsRightPadding - settingsWidth,
-                             bandMin.y + (kBandHeight - settingsHeight) * 0.5F};
+                             bandMin.y + (kNavigationBandHeight - settingsHeight) * 0.5F};
     const ImVec2 settingsMax{settingsMin.x + settingsWidth, settingsMin.y + settingsHeight};
 
     bool projectsHovered = false;
@@ -124,13 +140,15 @@ auto DrawNavigationTab(ImDrawList& drawList, const ImVec2& min, const ImVec2& ma
     bool settingsHovered = false;
 
     ImGui::SetCursorScreenPos(projectsMin);
-    if (ImGui::InvisibleButton("##pm_visual_nav_projects", ImVec2{kProjectsWidth, kBandHeight})) {
+    if (ImGui::InvisibleButton("##pm_visual_nav_projects",
+                               ImVec2{kProjectsWidth, kNavigationBandHeight})) {
         state.activeTab = 0;
     }
     projectsHovered = ImGui::IsItemHovered();
 
     ImGui::SetCursorScreenPos(templatesMin);
-    if (ImGui::InvisibleButton("##pm_visual_nav_templates", ImVec2{kTemplatesWidth, kBandHeight})) {
+    if (ImGui::InvisibleButton("##pm_visual_nav_templates",
+                               ImVec2{kTemplatesWidth, kNavigationBandHeight})) {
         state.activeTab = 1;
     }
     templatesHovered = ImGui::IsItemHovered();
@@ -139,7 +157,10 @@ auto DrawNavigationTab(ImDrawList& drawList, const ImVec2& min, const ImVec2& ma
     ImGui::InvisibleButton("##pm_visual_nav_settings", ImVec2{settingsWidth, settingsHeight});
     settingsHovered = ImGui::IsItemHovered();
 
-    drawList->AddRectFilled(bandMin, bandMax, U8Color(27, 27, 27, 1.0F));
+    drawList->AddRectFilled(bandMin, bandMax, NavigationBandColor());
+    drawList->AddRectFilled(ImVec2{windowMin.x, bandMax.y},
+                            ImVec2{windowMin.x + windowSize.x, windowMin.y + windowSize.y},
+                            NavigationBandColor());
     drawList->AddLine(ImVec2{bandMin.x, bandMin.y + 1.0F}, ImVec2{bandMax.x, bandMin.y + 1.0F},
                       U8Color(255, 255, 255, 0.055F));
     drawList->AddLine(ImVec2{bandMin.x, bandMax.y - 1.0F}, ImVec2{bandMax.x, bandMax.y - 1.0F},
@@ -507,6 +528,7 @@ auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
     const float listWidth =
         std::max(240.0F, ImGui::GetContentRegionAvail().x - kDetailWidth - 12.0F);
 
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, NavigationBandColorVec());
     if (state.activeTab == 1) {
         if (ImGui::BeginChild("pm_visual_templates", ImVec2{0.0F, bodyHeight}, true)) {
             auto empty = editor_widgets::DuctEmptyState(
@@ -517,6 +539,7 @@ auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
                     });
             if (empty.IsErr()) {
                 ImGui::EndChild();
+                ImGui::PopStyleColor();
                 return Result<void>::Err(empty.GetError(), std::string(empty.GetMessage()));
             }
         }
@@ -526,6 +549,7 @@ auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
             auto cards = DrawProjectCards(ui, state);
             if (cards.IsErr()) {
                 ImGui::EndChild();
+                ImGui::PopStyleColor();
                 return cards;
             }
         }
@@ -537,11 +561,13 @@ auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
             auto detail = DrawDetailPanel(ui, state);
             if (detail.IsErr()) {
                 ImGui::EndChild();
+                ImGui::PopStyleColor();
                 return detail;
             }
         }
         ImGui::EndChild();
     }
+    ImGui::PopStyleColor();
 
     ImGui::Spacing();
     return DrawStatusBar(ui);
