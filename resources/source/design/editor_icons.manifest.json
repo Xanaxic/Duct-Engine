@@ -11,37 +11,37 @@
       "role": "DuctLogo",
       "displayName": "Duct Logo",
       "class": "brand",
-      "source": "brand/duct_logo_256.svg"
+      "source": "brand/brand-duct-mark-256.svg"
     },
     {
       "role": "DuctWordmark",
       "displayName": "Duct Wordmark",
       "class": "brand",
-      "source": "brand/duct_wordmark_256.svg"
+      "source": "brand/brand-duct-wordmark-256.svg"
     },
     {
       "role": "ChromeMinimize",
       "displayName": "Chrome Minimize",
-      "class": "toolbar",
-      "source": "toolbar/chrome_minimize_32.svg"
+      "class": "icon",
+      "source": "icons/32/icon-chrome-minimize-32-regular.svg"
     },
     {
       "role": "ChromeMaximize",
       "displayName": "Chrome Maximize",
-      "class": "toolbar",
-      "source": "toolbar/chrome_maximize_32.svg"
+      "class": "icon",
+      "source": "icons/32/icon-chrome-maximize-32-regular.svg"
     },
     {
       "role": "ChromeUnmaximize",
       "displayName": "Chrome Unmaximize",
-      "class": "toolbar",
-      "source": "toolbar/chrome_unmaximize_32.svg"
+      "class": "icon",
+      "source": "icons/32/icon-chrome-unmaximize-32-regular.svg"
     },
     {
       "role": "ChromeClose",
       "displayName": "Chrome Close",
-      "class": "toolbar",
-      "source": "toolbar/chrome_close_32.svg"
+      "class": "icon",
+      "source": "icons/32/icon-chrome-close-32-regular.svg"
     }
   ]
 }

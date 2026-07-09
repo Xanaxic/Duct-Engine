@@ -18,7 +18,7 @@ namespace {
 constexpr duct::ui_runtime::UiIconAtlasDesc kTestAtlas{
     .textureId = 0x0000000200000001ULL,
     .width = 512,
-    .height = 128,
+    .height = 288,
 };
 
 class ImGuiContextGuard {
@@ -164,8 +164,8 @@ TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     const auto icon = result.Unwrap();
     EXPECT_EQ(icon.textureId, kTestAtlas.textureId);
-    EXPECT_EQ(icon.pixelWidth, 128u);
-    EXPECT_EQ(icon.pixelHeight, 128u);
+    EXPECT_EQ(icon.pixelWidth, 256u);
+    EXPECT_EQ(icon.pixelHeight, 256u);
     EXPECT_FLOAT_EQ(icon.uv.u0, 0.0F);
     EXPECT_FLOAT_EQ(icon.uv.v0, 0.0F);
 }

@@ -35,7 +35,7 @@ else()
     message(STATUS
         "Python3 not found; editor icon atlas verification is disabled. "
         "Run tools/ui_icon_atlas/build_editor_icon_atlas.py manually after "
-        "changing resources/source/ui/icons/editor_icons.manifest.json.")
+        "changing resources/source/design/editor_icons.manifest.json.")
 endif()
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES

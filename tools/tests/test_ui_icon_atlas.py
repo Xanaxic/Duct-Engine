@@ -62,10 +62,10 @@ def _svg_with_href(href: str) -> str:
 
 def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    toolbar_dir = source_dir / "toolbar"
-    toolbar_dir.mkdir(parents=True)
-    _write_vector_svg(toolbar_dir / "save_32.svg", 32, opaque=False)
-    _write_vector_svg(toolbar_dir / "open_32.svg", 32, opaque=False)
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    _write_vector_svg(icon_dir / "icon-save-24-regular.svg", 24, opaque=False)
+    _write_vector_svg(icon_dir / "icon-open-24-regular.svg", 24, opaque=False)
 
     manifest_path = source_dir / "icons.json"
     _write_manifest(
@@ -74,14 +74,14 @@ def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> 
             {
                 "role": "Save",
                 "displayName": "Save",
-                "class": "toolbar",
-                "source": "toolbar/save_32.svg",
+                "class": "icon",
+                "source": "icons/24/icon-save-24-regular.svg",
             },
             {
                 "role": "Open",
                 "displayName": "Open",
-                "class": "toolbar",
-                "source": "toolbar/open_32.svg",
+                "class": "icon",
+                "source": "icons/24/icon-open-24-regular.svg",
             },
         ],
     )
@@ -107,8 +107,8 @@ def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> 
     assert atlas.main([*args, "--check"]) == 0
     assert "EditorIconRole::Save" in role_header.read_text(encoding="utf-8")
     generated_manifest = manifest_header.read_text(encoding="utf-8")
-    assert "UiIconPixelRect{0, 0, 32, 32}" in generated_manifest
-    assert "UiIconPixelRect{32, 0, 32, 32}" in generated_manifest
+    assert "UiIconPixelRect{0, 0, 24, 24}" in generated_manifest
+    assert "UiIconPixelRect{24, 0, 24, 24}" in generated_manifest
     provenance_text = provenance.read_text(encoding="utf-8")
     assert "Source Hash" in provenance_text
     assert "Generated Atlas SHA-256" in provenance_text
@@ -118,7 +118,7 @@ def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> 
 def test_provenance_source_hash_is_stable_across_svg_line_endings(tmp_path: Path) -> None:
     source_dir = tmp_path / "source" / "brand"
     source_dir.mkdir(parents=True)
-    svg_path = source_dir / "duct_logo_128.svg"
+    svg_path = source_dir / "brand-duct-mark-128.svg"
     svg_bytes = b'<svg xmlns="http://www.w3.org/2000/svg">\r\n  <path d="M0 0h1v1z"/>\r\n</svg>\r\n'
     svg_path.write_bytes(svg_bytes)
 
@@ -127,7 +127,7 @@ def test_provenance_source_hash_is_stable_across_svg_line_endings(tmp_path: Path
         display_name="Duct Logo",
         icon_class="brand",
         source=svg_path,
-        source_text="brand/duct_logo_128.svg",
+        source_text="brand/brand-duct-mark-128.svg",
     )
     packed = [atlas.PackedIcon(icon, atlas.PixelRect(x=0, y=0, width=128, height=128))]
     manifest = atlas.Manifest(
@@ -149,14 +149,14 @@ def test_provenance_source_hash_is_stable_across_svg_line_endings(tmp_path: Path
 
 def test_generator_rejects_embedded_png_image_svg(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    toolbar_dir = source_dir / "toolbar"
-    toolbar_dir.mkdir(parents=True)
-    (toolbar_dir / "save_32.svg").write_text(
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    (icon_dir / "icon-save-24-regular.svg").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<svg xmlns="http://www.w3.org/2000/svg" '
         'xmlns:xlink="http://www.w3.org/1999/xlink" '
-        'width="32" height="32" viewBox="0 0 32 32">\n'
-        '  <image width="32" height="32" xlink:href="data:image/png;base64,AAAA"/>\n'
+        'width="24" height="24" viewBox="0 0 24 24">\n'
+        '  <image width="24" height="24" xlink:href="data:image/png;base64,AAAA"/>\n'
         "</svg>\n",
         encoding="utf-8",
     )
@@ -167,8 +167,8 @@ def test_generator_rejects_embedded_png_image_svg(tmp_path: Path) -> None:
             {
                 "role": "Save",
                 "displayName": "Save",
-                "class": "toolbar",
-                "source": "toolbar/save_32.svg",
+                "class": "icon",
+                "source": "icons/24/icon-save-24-regular.svg",
             }
         ],
     )
@@ -230,9 +230,9 @@ def test_generator_rejects_resvg_binary_hash_mismatch(tmp_path: Path, monkeypatc
 
 def test_generator_rejects_source_rect(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    toolbar_dir = source_dir / "toolbar"
-    toolbar_dir.mkdir(parents=True)
-    _write_vector_svg(toolbar_dir / "save_32.svg", 32, opaque=False)
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    _write_vector_svg(icon_dir / "icon-save-24-regular.svg", 24, opaque=False)
     manifest_path = source_dir / "icons.json"
     _write_manifest(
         manifest_path,
@@ -240,9 +240,9 @@ def test_generator_rejects_source_rect(tmp_path: Path) -> None:
             {
                 "role": "Save",
                 "displayName": "Save",
-                "class": "toolbar",
-                "source": "toolbar/save_32.svg",
-                "sourceRect": {"x": 0, "y": 0, "width": 32, "height": 32},
+                "class": "icon",
+                "source": "icons/24/icon-save-24-regular.svg",
+                "sourceRect": {"x": 0, "y": 0, "width": 24, "height": 24},
             }
         ],
     )
@@ -255,11 +255,11 @@ def test_generator_rejects_source_rect(tmp_path: Path) -> None:
         raise AssertionError("sourceRect should fail manifest validation")
 
 
-def test_generator_rejects_toolbar_without_transparency(tmp_path: Path) -> None:
+def test_generator_rejects_icon_without_transparency(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    toolbar_dir = source_dir / "toolbar"
-    toolbar_dir.mkdir(parents=True)
-    _write_vector_svg(toolbar_dir / "save_32.svg", 32, opaque=True)
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    _write_vector_svg(icon_dir / "icon-save-24-regular.svg", 24, opaque=True)
     manifest_path = source_dir / "icons.json"
     _write_manifest(
         manifest_path,
@@ -267,8 +267,8 @@ def test_generator_rejects_toolbar_without_transparency(tmp_path: Path) -> None:
             {
                 "role": "Save",
                 "displayName": "Save",
-                "class": "toolbar",
-                "source": "toolbar/save_32.svg",
+                "class": "icon",
+                "source": "icons/24/icon-save-24-regular.svg",
             }
         ],
     )
@@ -279,70 +279,14 @@ def test_generator_rejects_toolbar_without_transparency(tmp_path: Path) -> None:
     except ValueError as exc:
         assert "transparent" in str(exc)
     else:
-        raise AssertionError("opaque toolbar icon should fail validation")
-
-
-def test_generator_rejects_asset_without_transparency(tmp_path: Path) -> None:
-    source_dir = tmp_path / "source"
-    asset_dir = source_dir / "asset"
-    asset_dir.mkdir(parents=True)
-    _write_vector_svg(asset_dir / "folder_128.svg", 128, opaque=True)
-    manifest_path = source_dir / "icons.json"
-    _write_manifest(
-        manifest_path,
-        [
-            {
-                "role": "AssetFolder",
-                "displayName": "Asset Folder",
-                "class": "asset",
-                "source": "asset/folder_128.svg",
-            }
-        ],
-        atlas_width=128,
-    )
-    manifest = atlas.load_manifest(manifest_path)
-
-    try:
-        atlas.pack_icons(manifest)
-    except ValueError as exc:
-        assert "transparent" in str(exc)
-    else:
-        raise AssertionError("opaque asset icon should fail validation")
-
-
-def test_generator_rejects_filetype_without_transparency(tmp_path: Path) -> None:
-    source_dir = tmp_path / "source"
-    filetypes_dir = source_dir / "filetypes"
-    filetypes_dir.mkdir(parents=True)
-    _write_vector_svg(filetypes_dir / "material_128.svg", 128, opaque=True)
-    manifest_path = source_dir / "icons.json"
-    _write_manifest(
-        manifest_path,
-        [
-            {
-                "role": "FiletypeMaterial",
-                "displayName": "Material",
-                "class": "filetypes",
-                "source": "filetypes/material_128.svg",
-            }
-        ],
-        atlas_width=128,
-    )
-    manifest = atlas.load_manifest(manifest_path)
-
-    try:
-        atlas.pack_icons(manifest)
-    except ValueError as exc:
-        assert "transparent" in str(exc)
-    else:
-        raise AssertionError("opaque filetype icon should fail validation")
+        raise AssertionError("opaque icon should fail validation")
 
 
 def test_generator_rejects_class_source_directory_mismatch(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    asset_dir = source_dir / "asset"
-    asset_dir.mkdir(parents=True)
-    _write_vector_svg(asset_dir / "save_128.svg", 128, opaque=False)
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    _write_vector_svg(icon_dir / "icon-save-24-regular.svg", 24, opaque=False)
     manifest_path = source_dir / "icons.json"
     _write_manifest(
         manifest_path,
@@ -350,8 +294,8 @@ def test_generator_rejects_class_source_directory_mismatch(tmp_path: Path) -> No
             {
                 "role": "Save",
                 "displayName": "Save",
-                "class": "toolbar",
-                "source": "asset/save_128.svg",
+                "class": "brand",
+                "source": "icons/24/icon-save-24-regular.svg",
             }
         ],
     )
@@ -366,9 +310,9 @@ def test_generator_rejects_class_source_directory_mismatch(tmp_path: Path) -> No
 
 def test_generator_rejects_invalid_class_size(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    asset_dir = source_dir / "asset"
-    asset_dir.mkdir(parents=True)
-    _write_vector_svg(asset_dir / "save_64.svg", 64, opaque=False)
+    icon_dir = source_dir / "icons" / "64"
+    icon_dir.mkdir(parents=True)
+    _write_vector_svg(icon_dir / "icon-save-64-regular.svg", 64, opaque=False)
     manifest_path = source_dir / "icons.json"
     _write_manifest(
         manifest_path,
@@ -376,10 +320,11 @@ def test_generator_rejects_invalid_class_size(tmp_path: Path) -> None:
             {
                 "role": "Save",
                 "displayName": "Save",
-                "class": "asset",
-                "source": "asset/save_64.svg",
+                "class": "icon",
+                "source": "icons/64/icon-save-64-regular.svg",
             }
         ],
+        atlas_width=128,
     )
 
     try:
@@ -387,14 +332,15 @@ def test_generator_rejects_invalid_class_size(tmp_path: Path) -> None:
     except ValueError as exc:
         assert "size" in str(exc)
     else:
-        raise AssertionError("asset icon with non-asset size should fail")
+        raise AssertionError("icon with disallowed size should fail")
 
 
 def test_generator_rejects_source_path_escape(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
     brand_dir = source_dir / "brand"
     brand_dir.mkdir(parents=True)
-    _write_vector_svg(brand_dir / "duct_logo_128.svg", 128, opaque=False)
+    (source_dir / "icons" / "24").mkdir(parents=True)
+    _write_vector_svg(brand_dir / "brand-duct-mark-128.svg", 128, opaque=False)
     manifest_path = source_dir / "icons.json"
     _write_manifest(
         manifest_path,
@@ -402,8 +348,8 @@ def test_generator_rejects_source_path_escape(tmp_path: Path) -> None:
             {
                 "role": "Logo",
                 "displayName": "Logo",
-                "class": "asset",
-                "source": "asset/../brand/duct_logo_128.svg",
+                "class": "icon",
+                "source": "icons/../brand/brand-duct-mark-128.svg",
             }
         ],
     )
@@ -416,11 +362,65 @@ def test_generator_rejects_source_path_escape(tmp_path: Path) -> None:
         raise AssertionError("source path escape should fail")
 
 
-def test_generator_rejects_non_snake_source_filename(tmp_path: Path) -> None:
+def test_generator_rejects_non_kebab_brand_filename(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    toolbar_dir = source_dir / "toolbar"
-    toolbar_dir.mkdir(parents=True)
-    _write_vector_svg(toolbar_dir / "SaveIcon_32.svg", 32, opaque=False)
+    brand_dir = source_dir / "brand"
+    brand_dir.mkdir(parents=True)
+    _write_vector_svg(brand_dir / "DuctLogo_128.svg", 128, opaque=False)
+    manifest_path = source_dir / "icons.json"
+    _write_manifest(
+        manifest_path,
+        [
+            {
+                "role": "DuctLogo",
+                "displayName": "Duct Logo",
+                "class": "brand",
+                "source": "brand/DuctLogo_128.svg",
+            }
+        ],
+        atlas_width=128,
+    )
+
+    try:
+        atlas.pack_icons(atlas.load_manifest(manifest_path))
+    except ValueError as exc:
+        assert "lower kebab case" in str(exc)
+    else:
+        raise AssertionError("non-kebab brand filename should fail")
+
+
+def test_generator_rejects_nested_brand_source_path(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    brand_dir = source_dir / "brand" / "nested"
+    brand_dir.mkdir(parents=True)
+    _write_vector_svg(brand_dir / "brand-duct-mark-128.svg", 128, opaque=False)
+    manifest_path = source_dir / "icons.json"
+    _write_manifest(
+        manifest_path,
+        [
+            {
+                "role": "DuctLogo",
+                "displayName": "Duct Logo",
+                "class": "brand",
+                "source": "brand/nested/brand-duct-mark-128.svg",
+            }
+        ],
+        atlas_width=128,
+    )
+
+    try:
+        atlas.load_manifest(manifest_path)
+    except ValueError as exc:
+        assert "brand/<file>.svg" in str(exc)
+    else:
+        raise AssertionError("nested brand source path should fail")
+
+
+def test_generator_rejects_non_kebab_icon_filename(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    _write_vector_svg(icon_dir / "SaveIcon_24.svg", 24, opaque=False)
     manifest_path = source_dir / "icons.json"
     _write_manifest(
         manifest_path,
@@ -428,25 +428,51 @@ def test_generator_rejects_non_snake_source_filename(tmp_path: Path) -> None:
             {
                 "role": "SaveIcon",
                 "displayName": "Save Icon",
-                "class": "toolbar",
-                "source": "toolbar/SaveIcon_32.svg",
+                "class": "icon",
+                "source": "icons/24/SaveIcon_24.svg",
             }
         ],
     )
 
     try:
-        atlas.pack_icons(atlas.load_manifest(manifest_path))
+        atlas.load_manifest(manifest_path)
     except ValueError as exc:
-        assert "lower snake case" in str(exc)
+        assert "lower kebab case" in str(exc)
     else:
-        raise AssertionError("non-snake source filename should fail")
+        raise AssertionError("non-kebab icon filename should fail")
+
+
+def test_generator_rejects_icon_size_folder_filename_mismatch(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    _write_vector_svg(icon_dir / "icon-save-20-regular.svg", 20, opaque=False)
+    manifest_path = source_dir / "icons.json"
+    _write_manifest(
+        manifest_path,
+        [
+            {
+                "role": "Save",
+                "displayName": "Save",
+                "class": "icon",
+                "source": "icons/24/icon-save-20-regular.svg",
+            }
+        ],
+    )
+
+    try:
+        atlas.load_manifest(manifest_path)
+    except ValueError as exc:
+        assert "size folder" in str(exc)
+    else:
+        raise AssertionError("size folder / filename mismatch should fail")
 
 
 def test_generator_requires_explicit_atlas_padding(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    toolbar_dir = source_dir / "toolbar"
-    toolbar_dir.mkdir(parents=True)
-    _write_vector_svg(toolbar_dir / "save_32.svg", 32, opaque=False)
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    _write_vector_svg(icon_dir / "icon-save-24-regular.svg", 24, opaque=False)
     manifest_path = source_dir / "icons.json"
     manifest_path.write_text(
         json.dumps(
@@ -461,8 +487,8 @@ def test_generator_requires_explicit_atlas_padding(tmp_path: Path) -> None:
                     {
                         "role": "Save",
                         "displayName": "Save",
-                        "class": "toolbar",
-                        "source": "toolbar/save_32.svg",
+                        "class": "icon",
+                        "source": "icons/24/icon-save-24-regular.svg",
                     }
                 ],
             }
@@ -480,9 +506,9 @@ def test_generator_requires_explicit_atlas_padding(tmp_path: Path) -> None:
 
 def test_generator_rejects_png_source_extension(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    toolbar_dir = source_dir / "toolbar"
-    toolbar_dir.mkdir(parents=True)
-    (toolbar_dir / "save_32.png").write_bytes(b"")
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    (icon_dir / "icon-save-24-regular.png").write_bytes(b"")
     manifest_path = source_dir / "icons.json"
     _write_manifest(
         manifest_path,
@@ -490,8 +516,8 @@ def test_generator_rejects_png_source_extension(tmp_path: Path) -> None:
             {
                 "role": "Save",
                 "displayName": "Save",
-                "class": "toolbar",
-                "source": "toolbar/save_32.png",
+                "class": "icon",
+                "source": "icons/24/icon-save-24-regular.png",
             }
         ],
     )
@@ -506,14 +532,14 @@ def test_generator_rejects_png_source_extension(tmp_path: Path) -> None:
 
 def test_generator_rejects_script_in_svg(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    toolbar_dir = source_dir / "toolbar"
-    toolbar_dir.mkdir(parents=True)
-    (toolbar_dir / "save_32.svg").write_text(
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    (icon_dir / "icon-save-24-regular.svg").write_text(
         '<?xml version="1.0"?>\n'
-        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" '
-        'viewBox="0 0 32 32">\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+        'viewBox="0 0 24 24">\n'
         "  <script>alert(1)</script>\n"
-        '  <circle cx="16" cy="16" r="8" fill="#ff8000"/>\n'
+        '  <circle cx="12" cy="12" r="6" fill="#ff8000"/>\n'
         "</svg>\n",
         encoding="utf-8",
     )
@@ -524,8 +550,8 @@ def test_generator_rejects_script_in_svg(tmp_path: Path) -> None:
             {
                 "role": "Save",
                 "displayName": "Save",
-                "class": "toolbar",
-                "source": "toolbar/save_32.svg",
+                "class": "icon",
+                "source": "icons/24/icon-save-24-regular.svg",
             }
         ],
     )
@@ -540,13 +566,13 @@ def test_generator_rejects_script_in_svg(tmp_path: Path) -> None:
 
 def test_generator_rejects_remote_href_in_svg(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    toolbar_dir = source_dir / "toolbar"
-    toolbar_dir.mkdir(parents=True)
-    (toolbar_dir / "save_32.svg").write_text(
+    icon_dir = source_dir / "icons" / "24"
+    icon_dir.mkdir(parents=True)
+    (icon_dir / "icon-save-24-regular.svg").write_text(
         '<?xml version="1.0"?>\n'
-        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" '
-        'viewBox="0 0 32 32">\n'
-        '  <image width="32" height="32" '
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+        'viewBox="0 0 24 24">\n'
+        '  <image width="24" height="24" '
         'href="https://example.com/icon.png"/>\n'
         "</svg>\n",
         encoding="utf-8",
@@ -558,8 +584,8 @@ def test_generator_rejects_remote_href_in_svg(tmp_path: Path) -> None:
             {
                 "role": "Save",
                 "displayName": "Save",
-                "class": "toolbar",
-                "source": "toolbar/save_32.svg",
+                "class": "icon",
+                "source": "icons/24/icon-save-24-regular.svg",
             }
         ],
     )
@@ -572,52 +598,28 @@ def test_generator_rejects_remote_href_in_svg(tmp_path: Path) -> None:
         raise AssertionError("SVG with remote href should fail")
 
 
-def test_generator_accepts_new_icon_class_sizes(tmp_path: Path) -> None:
+def test_generator_accepts_all_icon_sizes_and_styles(tmp_path: Path) -> None:
     source_dir = tmp_path / "source"
-    pm_dir = source_dir / "project_manager"
-    panels_dir = source_dir / "panels"
-    filetypes_dir = source_dir / "filetypes"
-    pm_dir.mkdir(parents=True)
-    panels_dir.mkdir(parents=True)
-    filetypes_dir.mkdir(parents=True)
-    _write_vector_svg(pm_dir / "new_project_32.svg", 32, opaque=False)
-    _write_vector_svg(panels_dir / "inspector_64.svg", 64, opaque=False)
-    _write_vector_svg(filetypes_dir / "material_128.svg", 128, opaque=False)
+    sizes = (16, 20, 24, 32, 48)
+    icons: list[dict[str, object]] = []
+    for size in sizes:
+        size_dir = source_dir / "icons" / str(size)
+        size_dir.mkdir(parents=True)
+        for style in ("regular", "filled"):
+            filename = f"icon-star-{size}-{style}.svg"
+            _write_vector_svg(size_dir / filename, size, opaque=False)
+            icons.append(
+                {
+                    "role": f"Star{size}{style.capitalize()}",
+                    "displayName": f"Star {size} {style}",
+                    "class": "icon",
+                    "source": f"icons/{size}/{filename}",
+                }
+            )
+
     manifest_path = source_dir / "icons.json"
-    manifest_path.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "atlas": {
-                    "name": "test_icons",
-                    "width": 256,
-                    "padding": 0,
-                    "virtualPath": "/engine/ui/icons/test_icons.png",
-                },
-                "icons": [
-                    {
-                        "role": "ProjectManagerNewProject",
-                        "displayName": "New Project",
-                        "class": "project_manager",
-                        "source": "project_manager/new_project_32.svg",
-                    },
-                    {
-                        "role": "PanelInspector",
-                        "displayName": "Inspector",
-                        "class": "panels",
-                        "source": "panels/inspector_64.svg",
-                    },
-                    {
-                        "role": "FiletypeMaterial",
-                        "displayName": "Material",
-                        "class": "filetypes",
-                        "source": "filetypes/material_128.svg",
-                    },
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
+    _write_manifest(manifest_path, icons, atlas_width=512)
+
     output_atlas = tmp_path / "out" / "icons.png"
     role_header = tmp_path / "out" / "roles.h"
     manifest_header = tmp_path / "out" / "manifest.h"
@@ -636,6 +638,6 @@ def test_generator_accepts_new_icon_class_sizes(tmp_path: Path) -> None:
     ]
     assert atlas.main(args) == 0
     roles_text = role_header.read_text(encoding="utf-8")
-    assert "EditorIconRole::ProjectManagerNewProject" in roles_text
-    assert "EditorIconRole::PanelInspector" in roles_text
-    assert "EditorIconRole::FiletypeMaterial" in roles_text
+    for size in sizes:
+        assert f"EditorIconRole::Star{size}Regular" in roles_text
+        assert f"EditorIconRole::Star{size}Filled" in roles_text

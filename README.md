@@ -50,9 +50,10 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - DockSpace、Viewport panel、ViewportColor texture、Hierarchy + 可写 Inspector、EditorReflectionContext。
   - 输入路由已收口到 ImGui → Viewport → global 的优先级。
   - `duct_ui_runtime` 是 UI runtime owner；theme/icon/draw context 由 engine UI 层统一提供。
-  - Editor raster icon atlas 由 `resources/source/ui/icons/<class>/<role>_<size>.svg` +
-    `editor_icons.manifest.json` 通过 `tools/ui_icon_atlas/build_editor_icon_atlas.py` 确定性生成，
-    provenance 记录 source hash 与 generated atlas hash。
+  - Editor raster icon atlas 由 `resources/source/design/{brand,icons/<size>}/*.svg`（`class` 只有
+    `brand`/`icon` 两种）+ `editor_icons.manifest.json` 通过
+    `tools/ui_icon_atlas/build_editor_icon_atlas.py` 确定性生成，provenance 记录 source hash 与
+    generated atlas hash。
   - `duct_dgui` 已落地为 Duct-owned UI visual foundation：从 theme runtime 派生 style/metrics，
     提供 Duct-owned geometry/layout、draw primitives、visual budget/quality resolver、
     frame stats、cheap/product-tier effects、Cinematic blur request gate、base widgets 和
@@ -308,7 +309,7 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 当前顶层依赖包括：SDL3、Vulkan Headers、Vulkan Memory Allocator、fmt、GoogleTest、Tracy、zstd、EnTT、Assimp、stb、nlohmann-json。
 
 Windows 可执行文件图标来自仓库根目录的 [Duct_Engine_logo.svg](Duct_Engine_logo.svg)，生成脚本位于 [tools/generate_windows_icon.ps1](tools/generate_windows_icon.ps1)。
-Editor / UI icon 资产交付标准见 [docs/engineering/ui-icon-asset-standards.md](docs/engineering/ui-icon-asset-standards.md)；source SVG 放在 `resources/source/ui/icons/<class>/`，运行 `python tools\ui_icon_atlas\build_editor_icon_atlas.py --check` 校验 runtime atlas/generated headers/provenance 是否同步。toolbar glyph、Asset Browser 图标和 brand/app 图标不要混用。
+Editor / UI icon 资产交付标准见 [docs/engineering/ui-icon-asset-standards.md](docs/engineering/ui-icon-asset-standards.md)；brand source SVG 放在 `resources/source/design/brand/`，功能 UI icon 放在 `resources/source/design/icons/<size>/`，运行 `python tools\ui_icon_atlas\build_editor_icon_atlas.py --check` 校验 runtime atlas/generated headers/provenance 是否同步。brand 资产和功能 UI icon 不要混用。
 
 ## 仓库结构
 

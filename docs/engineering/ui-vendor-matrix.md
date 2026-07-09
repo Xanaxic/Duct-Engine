@@ -154,7 +154,7 @@
 | ImSequencer | Timeline / sequencer 编辑 | `duct_editor_timeline` | E13（Timeline / Sequencer Foundation） |
 | GraphEditor | Graph editor 参考实现或替代画布 | `duct_editor_graph` | E11（Graph Editor Foundation） |
 | ImThemes | Theme authoring / reference（主题可视化编辑/生成） | `duct_imgui_theme` | **非运行时依赖**。离线参考/生成来源：用 ImThemes 生成 DuctIndustrialGraphite 初始 token 值后即脱离。不进入 Duct CMake / vcpkg |
-| Raster icon atlas source updates | Replacement of generated `/engine/ui/icons/duct_editor_icons.png` from checked-in source SVGs when product art changes | `duct_imgui_backend` + `duct_ui_runtime` | 随产品视觉更新；必须更新 `resources/source/ui/icons/<class>/` source SVG 与 `editor_icons.manifest.json`，并重新生成 atlas、role header、manifest header 与 provenance |
+| Raster icon atlas source updates | Replacement of generated `/engine/ui/icons/duct_editor_icons.png` from checked-in source SVGs when product art changes | `duct_imgui_backend` + `duct_ui_runtime` | 随产品视觉更新；必须更新 `resources/source/design/{brand,icons/<size>}/` source SVG 与 `editor_icons.manifest.json`，并重新生成 atlas、role header、manifest header 与 provenance |
 | File dialog 候选 | Asset Browser / Open / SaveAs 原生文件对话框 | 待定 | E8（Asset Browser + Thumbnail Cache） |
 | Custom Duct Widgets | Duct 自定义 editor widget（search bar / asset field / property widgets 等） | `duct_editor_widgets` | 随用随加 |
 
@@ -180,9 +180,9 @@
 ## 后续提示
 
 - **Raster icon atlas**：runtime raster atlas 已接入，role mapping/source pipeline 由
-  `resources/source/ui/icons/<class>/<role>_<size>.svg`、manifest、generated headers 和 provenance
+  `resources/source/design/{brand,icons/<size>}/`、manifest、generated headers 和 provenance
   管理。后续更换图标集时更新 source SVG 与
-  `resources/source/ui/icons/editor_icons.manifest.json`，运行
+  `resources/source/design/editor_icons.manifest.json`，运行
   `python tools/ui_icon_atlas/build_editor_icon_atlas.py` 重新生成 atlas、role header、manifest header、
   provenance 与相关测试，不回退到字形编号路径或手写 UV 表。图标资产交付规格见
   [ui-icon-asset-standards.md](ui-icon-asset-standards.md)。

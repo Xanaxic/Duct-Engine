@@ -61,7 +61,7 @@ owner：它持有 theme store、icon registry、texture policy view 和 effect t
   轻量测试路径，不声明支持 Inter、JetBrains Mono 或产品 Graphite 字体。
 - `EditorIconRole` 与 runtime atlas mapping 由
   `tools/ui_icon_atlas/build_editor_icon_atlas.py` 从
-  `resources/source/ui/icons/editor_icons.manifest.json` 生成：
+  `resources/source/design/editor_icons.manifest.json` 生成：
   `engine/ui/imgui_theme/generated/editor_icon_roles.generated.h` 定义语义角色，
   `engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h` 定义 atlas virtual path 与
   role→atlas rect manifest。
@@ -97,7 +97,8 @@ owner：它持有 theme store、icon registry、texture policy view 和 effect t
   BuiltIn resolver。
 - **icon 语义 API 稳定，资源布局可变**：调用方只依赖 `EditorIconRole`；atlas 尺寸、packing
   方式、role→rect 映射由 generated manifest 隔离。当前 checked-in atlas 由
-  `resources/source/ui/icons/<class>/<role>_<size>.svg` 与 manifest 生成，runtime 不再把 4x3 grid、
+  `resources/source/design/{brand,icons/<size>}/*.svg`（`class` 只有 `brand`/`icon` 两种）与 manifest
+  生成，runtime 不再把 4x3 grid、
   whole-atlas `sourceRect` 或 enum ordinal 顺序当作 ABI。
 - **不提供 icon fallback**：缺 atlas、缺 manifest、缺 role、越界 role、零 texture id 都显式 `Err`。
   产品面不能用文字、空白、默认图标或 fake success 代替 raster atlas。
