@@ -64,6 +64,14 @@ token 表 + 含 `ImFont*` 绑定和缩放后字号的运行时 token 表两层�
 - Public runtime 访问只暴露 `TryColor` / `TrySpacing` store accessor；空 store 或越界 role 返回
   `Err`，调用方不得静默 fallback。内部样式应用路径只在已验证的 role 上读取 token 表，不向
   public API 暴露会返回零值的 fallback accessor。
+- 色彩空间合同：
+  - **作者面**：Figma / 截图 / 设计 token 一律按 **sRGB 8-bit / hex** 采色与填写。
+  - **运行时面**：`EditorThemeSourceTokens` / `EditorThemeRuntimeTokens` / `TryColor` 返回的
+    `float4` RGB 通道是 **linear [0,1]**；alpha 保持线性不透明度。
+  - `MakeDuctIndustrialGraphiteSource()` 在源表构造时通过 `MakeLinearColorFromSrgb8()` 只转换一次。
+  - DGUI / editor widgets **不得**再次 sRGB→linear 或做“提亮补偿”。
+  - 调试/回采时用 `LinearColorToSrgb8()` / `LinearChannelToSrgb8()` 把 runtime linear 转回 sRGB8
+    再和 hex 对比；不要直接拿 debugger 里的 linear float 当 sRGB 看。
 
 ## 设计决策
 
@@ -76,6 +84,8 @@ token 表 + 含 `ImFont*` 绑定和缩放后字号的运行时 token 表两层�
 - **data-driven token 表，非 hardcode switch**：主题是一张填好的 token 表（`std::array`），
   工厂函数只填表，不是散落的 `case Role: return color`。grid/gizmo/panel 统一走查表访问器，
   禁止自己写颜色常量。
+- **作者 sRGB / 运行时 linear，只转一次**：editor UI 需要和渲染侧 linear 混合习惯对齐，但作者
+  采色永远是 sRGB。转换边界固定在 theme source factory；`dgui_style` 只做 role 映射，不改亮度。
 - **raster icon role seam**：`EditorIconRole` 只定义产品语义角色（DuctLogo/NewFile/OpenFolder
   等），只保存语义角色，不保存字形编号，也不要求字体图标资产。实际 texture id / UV 由 `duct_ui_runtime`
   根据 backend 提供的 raster atlas descriptor 生成。

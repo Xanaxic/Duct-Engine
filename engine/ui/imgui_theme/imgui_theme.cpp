@@ -39,7 +39,21 @@ namespace {
     return tokens.spacing[static_cast<std::size_t>(role)];
 }
 
-[[nodiscard]] auto Srgb8ToLinear(std::uint8_t channel) -> float {
+[[nodiscard]] auto Clamp01(float value) noexcept -> float {
+    if (value < 0.0F) {
+        return 0.0F;
+    }
+    if (value > 1.0F) {
+        return 1.0F;
+    }
+    return value;
+}
+
+} // namespace
+
+// ---- Color space helpers ----
+
+auto Srgb8ChannelToLinear(std::uint8_t channel) noexcept -> float {
     const float c = static_cast<float>(channel) / 255.0F;
     if (c <= 0.04045F) {
         return c / 12.92F;
@@ -47,7 +61,38 @@ namespace {
     return std::pow((c + 0.055F) / 1.055F, 2.4F);
 }
 
-} // namespace
+auto LinearChannelToSrgb8(float linear) noexcept -> std::uint8_t {
+    const float c = Clamp01(linear);
+    float srgb = 0.0F;
+    if (c <= 0.0031308F) {
+        srgb = c * 12.92F;
+    } else {
+        srgb = 1.055F * std::pow(c, 1.0F / 2.4F) - 0.055F;
+    }
+    const float scaled = srgb * 255.0F + 0.5F;
+    if (scaled <= 0.0F) {
+        return 0;
+    }
+    if (scaled >= 255.0F) {
+        return 255;
+    }
+    return static_cast<std::uint8_t>(scaled);
+}
+
+auto MakeLinearColorFromSrgb8(std::uint8_t r, std::uint8_t g, std::uint8_t b, float a) noexcept
+    -> duct::math::float4 {
+    return duct::math::float4{Srgb8ChannelToLinear(r), Srgb8ChannelToLinear(g),
+                              Srgb8ChannelToLinear(b), a};
+}
+
+auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> EditorSrgb8Color {
+    return EditorSrgb8Color{
+        .r = LinearChannelToSrgb8(linear.x),
+        .g = LinearChannelToSrgb8(linear.y),
+        .b = LinearChannelToSrgb8(linear.z),
+        .a = linear.w,
+    };
+}
 
 // ---- Stage 1: source token factories ----
 
@@ -59,9 +104,9 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
 
     // Duct Industrial Graphite: near-black graphite base, layered charcoal panels,
     // strong duct-orange accent, low-glare surfaces.
+    // Authoring values are sRGB8/hex; runtime storage is linear float4.
     const auto colorSrgb8 = [&](R role, std::uint8_t r, std::uint8_t g, std::uint8_t b, float a) {
-        t.colors[static_cast<std::size_t>(role)] =
-            duct::math::float4{Srgb8ToLinear(r), Srgb8ToLinear(g), Srgb8ToLinear(b), a};
+        t.colors[static_cast<std::size_t>(role)] = MakeLinearColorFromSrgb8(r, g, b, a);
     };
 
     // Surfaces (near-black graphite ramp, target sRGB).

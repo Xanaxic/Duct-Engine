@@ -25,6 +25,8 @@
 #include "engine/core/math/vec4.h"
 #include "engine/ui/imgui_theme/imgui_theme_tokens.h"
 
+#include <cstdint>
+
 struct ImFont;
 struct ImGuiContext;
 
@@ -68,6 +70,30 @@ class IEditorFontResolver {
     [[nodiscard]] virtual auto ResolveFont(const EditorFontSpec& spec)
         -> Result<EditorFontBinding> = 0;
 };
+
+// ---- Color space contract ----
+//
+// Authoring face: sRGB 8-bit / hex (Figma, screenshots, design tokens).
+// Runtime face: linear float4 in [0,1] (TryColor / DguiStyle / ImGuiStyle colors).
+//
+// MakeDuctIndustrialGraphiteSource() converts sRGB8 -> linear once at source
+// construction. Callers must not convert again in DGUI or widgets. When sampling
+// a live color for authoring, convert linear runtime values back with
+// LinearColorToSrgb8() / LinearChannelToSrgb8() before comparing to hex.
+
+struct EditorSrgb8Color {
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+    float a = 1.0F;
+};
+
+[[nodiscard]] auto Srgb8ChannelToLinear(std::uint8_t channel) noexcept -> float;
+[[nodiscard]] auto LinearChannelToSrgb8(float linear) noexcept -> std::uint8_t;
+[[nodiscard]] auto MakeLinearColorFromSrgb8(std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                                           float a = 1.0F) noexcept -> duct::math::float4;
+[[nodiscard]] auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept
+    -> EditorSrgb8Color;
 
 // ---- Stage 1: source token factory (pure data) ----
 
@@ -129,7 +155,7 @@ class EditorThemeRuntimeStore {
 
 /// Returns Err when the store is empty or the requested role is outside the
 /// declared role range. Callers must not silently turn missing theme data into
-/// zero colors.
+/// zero colors. On success the float4 RGB channels are linear [0,1], not sRGB.
 [[nodiscard]] auto TryColor(const EditorThemeRuntimeStore& store, EditorColorRole role)
     -> Result<duct::math::float4>;
 /// Returns Err when the store is empty or the requested role is outside the

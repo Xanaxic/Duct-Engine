@@ -232,3 +232,4 @@ future offscreen/effect textures）时，必须通过 backend descriptor 显式�
 | 第一批 widgets 组合 DGUI primitive 而非产品 workflow | Batch 7 的 Button、StatusBadge、DenseRow、Card、SidebarItem、SearchBox 只闭合视觉/交互 foundation；产品流程仍必须由上层 editor surfaces 拥有。 |
 | virtual list public API 隐藏 ImGui clipper | 产品层只看到 Duct-owned range contract；`ImGuiListClipper` 生命周期和调用顺序封装在 DGUI 实现中。 |
 | DGUI QA、工具参考壳与产品面分离 | DGUI 是 foundation，不拥有 Project Manager / Content Browser 等产品 flow；`dgui_lab` 只保留 DGUI QA surface。`labs/ui/tool_shell_reference` 只服务未来 workbench 工具壳视觉 brief，不是 Duct Engine 产品 UI、editor-app UI 或 DGUI runtime 风格规范。当前产品主线是 DGUI → certified widgets → `editor-app` 手搓产品面；不得把 `dgui_lab` QA router/app state 当作产品壳。 |
+| `ResolveDguiStyle` 只映射 role，不改色彩空间 | DGUI surfaces/strokes/texts 直接借用 theme runtime 的 linear `float4`。作者采 sRGB hex，转换只发生在 `imgui_theme` source factory；DGUI 不做 sRGB↔linear，也不做提亮补偿。调试回采用 `LinearColorToSrgb8()`。 |

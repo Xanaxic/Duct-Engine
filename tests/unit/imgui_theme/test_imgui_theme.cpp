@@ -24,9 +24,13 @@ using duct::imgui_theme::EditorThemeRuntimeStore;
 using duct::imgui_theme::EditorThemeRuntimeTokens;
 using duct::imgui_theme::EditorThemeSourceTokens;
 using duct::imgui_theme::IEditorFontResolver;
+using duct::imgui_theme::LinearChannelToSrgb8;
+using duct::imgui_theme::LinearColorToSrgb8;
 using duct::imgui_theme::MakeDuctIndustrialGraphiteSource;
+using duct::imgui_theme::MakeLinearColorFromSrgb8;
 using duct::imgui_theme::MakeThemeSource;
 using duct::imgui_theme::ResolveThemeTokens;
+using duct::imgui_theme::Srgb8ChannelToLinear;
 using duct::imgui_theme::TryColor;
 using duct::imgui_theme::TrySpacing;
 
@@ -136,6 +140,44 @@ TEST(EditorThemeRoleCounts, SentinelCountsMatchEnumSize) {
               static_cast<std::size_t>(EditorFontRole::Mono) + 1);
     EXPECT_EQ(duct::imgui_theme::kEditorIconRoleCount,
               static_cast<std::size_t>(EditorIconRole::DuctLogo) + 1);
+}
+
+// ---- Color space ----
+
+TEST(ThemeColorSpace, Srgb8RoundTripPreservesAuthoringHex) {
+    constexpr std::uint8_t kSamples[] = {0x00, 0x0A, 0x20, 0x80, 0xF5, 0xFF};
+    for (const std::uint8_t sample : kSamples) {
+        const float linear = Srgb8ChannelToLinear(sample);
+        EXPECT_EQ(LinearChannelToSrgb8(linear), sample) << "channel 0x" << std::hex
+                                                        << static_cast<int>(sample);
+    }
+
+    const auto linear = MakeLinearColorFromSrgb8(0xF5, 0x80, 0x20, 1.0F);
+    const auto srgb = LinearColorToSrgb8(linear);
+    EXPECT_EQ(srgb.r, 0xF5);
+    EXPECT_EQ(srgb.g, 0x80);
+    EXPECT_EQ(srgb.b, 0x20);
+    EXPECT_FLOAT_EQ(srgb.a, 1.0F);
+
+    // Mid-gray sRGB is darker in linear storage; do not treat runtime floats as sRGB.
+    const float midLinear = Srgb8ChannelToLinear(0x80);
+    EXPECT_LT(midLinear, 0.5F);
+    EXPECT_NEAR(midLinear, 0.2158605F, 1.0e-5F);
+}
+
+TEST(MakeDuctIndustrialGraphiteSource, AccentStoresLinearNotSrgbFloat) {
+    const auto t = MakeDuctIndustrialGraphiteSource();
+    const auto& accent = t.colors[static_cast<std::size_t>(EditorColorRole::Accent)];
+    const auto expected = MakeLinearColorFromSrgb8(0xF5, 0x80, 0x20, 1.0F);
+    EXPECT_NEAR(accent.x, expected.x, 1.0e-6F);
+    EXPECT_NEAR(accent.y, expected.y, 1.0e-6F);
+    EXPECT_NEAR(accent.z, expected.z, 1.0e-6F);
+    EXPECT_FLOAT_EQ(accent.w, 1.0F);
+
+    const auto srgb = LinearColorToSrgb8(accent);
+    EXPECT_EQ(srgb.r, 0xF5);
+    EXPECT_EQ(srgb.g, 0x80);
+    EXPECT_EQ(srgb.b, 0x20);
 }
 
 // ---- Factory ----
