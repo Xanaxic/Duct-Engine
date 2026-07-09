@@ -42,6 +42,12 @@
       "displayName": "Chrome Close",
       "class": "icon",
       "source": "icons/20/icon-window-close-20-regular.svg"
+    },
+    {
+      "role": "ProjectManagerSettings",
+      "displayName": "Project Manager Settings",
+      "class": "icon",
+      "source": "icons/20/icon-settings-20-regular.svg"
     }
   ]
 }

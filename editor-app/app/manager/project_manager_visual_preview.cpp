@@ -2,19 +2,22 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_badge.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_project_card.h"
 #include "engine/ui/editor_widgets/duct_shell_chrome.h"
-#include "engine/ui/editor_widgets/duct_tab_bar.h"
+#include "engine/ui/imgui_theme/generated/editor_icon_roles.generated.h"
+#include "engine/ui/imgui_theme/imgui_theme.h"
 
 #include <imgui.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <string>
 
@@ -41,6 +44,149 @@ struct FakeProject {
     const char* lastEdited = nullptr;
     const char* projectType = nullptr;
 };
+
+[[nodiscard]] auto U8Color(std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                           float alpha = 1.0F) noexcept -> ImU32 {
+    return ImGui::ColorConvertFloat4ToU32(ImVec4{imgui_theme::Srgb8ChannelToLinear(r),
+                                                 imgui_theme::Srgb8ChannelToLinear(g),
+                                                 imgui_theme::Srgb8ChannelToLinear(b), alpha});
+}
+
+[[nodiscard]] auto StyleColorWithAlpha(ImGuiCol role, float alpha) noexcept -> ImU32 {
+    ImVec4 color = ImGui::GetStyleColorVec4(role);
+    color.w *= alpha;
+    return ImGui::ColorConvertFloat4ToU32(color);
+}
+
+auto DrawNavigationTab(ImDrawList& drawList, const ImVec2& min, const ImVec2& max,
+                       const char* label, bool active, bool hovered) noexcept -> void {
+    const ImU32 activeFill = U8Color(36, 36, 36, 0.94F);
+    const ImU32 hoverFill = U8Color(40, 40, 40, 0.50F);
+    const ImU32 activeBorder = U8Color(235, 238, 240, 0.13F);
+    const ImU32 inactiveText = U8Color(194, 194, 194, hovered ? 0.98F : 0.86F);
+    const ImU32 accent = ImGui::GetColorU32(ImGuiCol_CheckMark);
+    const float lineHeight = 2.0F;
+
+    if (active) {
+        drawList.AddRectFilled(min, max, activeFill);
+        drawList.AddRect(min, ImVec2{max.x, max.y - lineHeight}, activeBorder);
+        drawList.AddLine(ImVec2{min.x + 1.0F, min.y + 1.0F}, ImVec2{max.x - 1.0F, min.y + 1.0F},
+                         U8Color(255, 255, 255, 0.07F));
+        drawList.AddRectFilled(ImVec2{min.x, max.y - lineHeight}, max, accent);
+    } else if (hovered) {
+        drawList.AddRectFilled(min, max, hoverFill);
+    }
+
+    const ImVec2 textSize = ImGui::CalcTextSize(label);
+    const ImVec2 textPos{min.x + (max.x - min.x - textSize.x) * 0.5F,
+                         min.y + (max.y - min.y - textSize.y) * 0.5F - 1.0F};
+    drawList.AddText(textPos, active ? accent : inactiveText, label);
+}
+
+[[nodiscard]] auto DrawNavigationBand(const ui_runtime::UiDrawContext& ui,
+                                      ProjectManagerVisualPreviewState& state) -> Result<void> {
+    auto dgui = dgui::BeginDguiFrame(ui);
+    if (dgui.IsErr()) {
+        return Result<void>::Err(dgui.GetError(), std::string(dgui.GetMessage()));
+    }
+
+    constexpr float kBandHeight = 46.0F;
+    constexpr float kProjectsWidth = 146.0F;
+    constexpr float kTemplatesWidth = 144.0F;
+    constexpr float kSettingsRightPadding = 28.0F;
+    constexpr float kSettingsIconSize = 20.0F;
+    constexpr float kSettingsGap = 10.0F;
+    constexpr float kSettingsHorizontalPadding = 13.0F;
+
+    const ImVec2 cursorMin = ImGui::GetCursorScreenPos();
+    const ImVec2 windowMin = ImGui::GetWindowPos();
+    const float bandWidth = ImGui::GetWindowSize().x;
+    const ImVec2 bandMin{windowMin.x, windowMin.y};
+    const ImVec2 bandMax{bandMin.x + bandWidth, bandMin.y + kBandHeight};
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+    const ImVec2 projectsMin{cursorMin.x, bandMin.y};
+    const ImVec2 projectsMax{projectsMin.x + kProjectsWidth, bandMax.y};
+    const ImVec2 templatesMin{projectsMax.x, bandMin.y};
+    const ImVec2 templatesMax{templatesMin.x + kTemplatesWidth, bandMax.y};
+
+    const char* settingsLabel = "Settings";
+    const ImVec2 settingsTextSize = ImGui::CalcTextSize(settingsLabel);
+    const float settingsWidth =
+        kSettingsIconSize + kSettingsGap + settingsTextSize.x + kSettingsHorizontalPadding * 2.0F;
+    const float settingsHeight = 32.0F;
+    const ImVec2 settingsMin{bandMax.x - kSettingsRightPadding - settingsWidth,
+                             bandMin.y + (kBandHeight - settingsHeight) * 0.5F};
+    const ImVec2 settingsMax{settingsMin.x + settingsWidth, settingsMin.y + settingsHeight};
+
+    bool projectsHovered = false;
+    bool templatesHovered = false;
+    bool settingsHovered = false;
+
+    ImGui::SetCursorScreenPos(projectsMin);
+    if (ImGui::InvisibleButton("##pm_visual_nav_projects", ImVec2{kProjectsWidth, kBandHeight})) {
+        state.activeTab = 0;
+    }
+    projectsHovered = ImGui::IsItemHovered();
+
+    ImGui::SetCursorScreenPos(templatesMin);
+    if (ImGui::InvisibleButton("##pm_visual_nav_templates", ImVec2{kTemplatesWidth, kBandHeight})) {
+        state.activeTab = 1;
+    }
+    templatesHovered = ImGui::IsItemHovered();
+
+    ImGui::SetCursorScreenPos(settingsMin);
+    ImGui::InvisibleButton("##pm_visual_nav_settings", ImVec2{settingsWidth, settingsHeight});
+    settingsHovered = ImGui::IsItemHovered();
+
+    drawList->AddRectFilled(bandMin, bandMax, U8Color(27, 27, 27, 1.0F));
+    drawList->AddLine(ImVec2{bandMin.x, bandMin.y + 1.0F}, ImVec2{bandMax.x, bandMin.y + 1.0F},
+                      U8Color(255, 255, 255, 0.055F));
+    drawList->AddLine(ImVec2{bandMin.x, bandMax.y - 1.0F}, ImVec2{bandMax.x, bandMax.y - 1.0F},
+                      U8Color(0, 0, 0, 0.58F));
+    drawList->AddLine(ImVec2{bandMin.x, bandMin.y}, ImVec2{bandMin.x, bandMax.y},
+                      U8Color(255, 255, 255, 0.035F));
+    drawList->AddLine(ImVec2{bandMin.x, bandMax.y - 2.0F}, ImVec2{bandMax.x, bandMax.y - 2.0F},
+                      U8Color(255, 255, 255, 0.035F));
+    drawList->AddLine(ImVec2{bandMin.x, bandMax.y}, ImVec2{bandMax.x, bandMax.y},
+                      U8Color(0, 0, 0, 0.68F));
+
+    DrawNavigationTab(*drawList, projectsMin, projectsMax, "Projects", state.activeTab == 0,
+                      projectsHovered);
+    DrawNavigationTab(*drawList, templatesMin, templatesMax, "Templates", state.activeTab == 1,
+                      templatesHovered);
+
+    if (settingsHovered) {
+        drawList->AddRectFilled(settingsMin, settingsMax, U8Color(255, 255, 255, 0.085F), 6.0F);
+    }
+
+    const ImVec2 iconMin{settingsMin.x + kSettingsHorizontalPadding,
+                         settingsMin.y + (settingsHeight - kSettingsIconSize) * 0.5F};
+    const dgui::DguiRect iconRect{
+        .min = dgui::DguiVec2{.x = iconMin.x, .y = iconMin.y},
+        .max =
+            dgui::DguiVec2{.x = iconMin.x + kSettingsIconSize, .y = iconMin.y + kSettingsIconSize},
+    };
+    auto icon = dgui::DrawIcon(
+        dgui.Unwrap(), imgui_theme::EditorIconRole::ProjectManagerSettings, iconRect,
+        settingsHovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary);
+    if (icon.IsErr()) {
+        return Result<void>::Err(icon.GetError(),
+                                 std::string("ProjectManager navigation settings icon failed: ") +
+                                     std::string(icon.GetMessage()));
+    }
+
+    const ImU32 settingsText =
+        settingsHovered ? StyleColorWithAlpha(ImGuiCol_Text, 0.92F) : U8Color(192, 192, 192, 0.84F);
+    const ImVec2 settingsTextPos{
+        iconMin.x + kSettingsIconSize + kSettingsGap,
+        settingsMin.y + (settingsHeight - settingsTextSize.y) * 0.5F - 1.0F,
+    };
+    drawList->AddText(settingsTextPos, settingsText, settingsLabel);
+
+    ImGui::SetCursorScreenPos(ImVec2{cursorMin.x, bandMax.y});
+    return Result<void>::Ok();
+}
 
 [[nodiscard]] auto FakeProjects() noexcept -> std::span<const FakeProject> {
     static constexpr FakeProject kProjects[] = {
@@ -126,37 +272,12 @@ struct FakeProject {
 
 [[nodiscard]] auto DrawTopChrome(const ui_runtime::UiDrawContext& ui,
                                  ProjectManagerVisualPreviewState& state) -> Result<void> {
-    editor_widgets::DuctTabBarState tabState{
-        .activeItemId =
-            editor_widgets::DuctTabBarItemId{
-                .value = static_cast<std::uint32_t>(state.activeTab + 1),
-            },
-    };
-    const editor_widgets::DuctTabBarItemDesc tabs[] = {
-        {.itemId = {.value = 1}, .label = "Projects", .width = 96.0F},
-        {.itemId = {.value = 2}, .label = "Templates", .width = 104.0F},
-    };
-    auto tabBar =
-        editor_widgets::DuctTabBar(ui, tabState, editor_widgets::DuctTabBarDesc{.items = tabs});
-    if (tabBar.IsErr()) {
-        return Result<void>::Err(tabBar.GetError(), std::string(tabBar.GetMessage()));
-    }
-    if (tabBar.Unwrap().activated) {
-        state.activeTab = static_cast<int>(tabBar.Unwrap().activeItemId.value) - 1;
+    auto navigation = DrawNavigationBand(ui, state);
+    if (navigation.IsErr()) {
+        return navigation;
     }
 
-    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 96.0F);
-    auto settings = editor_widgets::DuctTextButton(
-        ui, editor_widgets::DuctButtonDesc{
-                .label = "Settings",
-                .variant = editor_widgets::DuctButtonVariant::Secondary,
-                .width = 88.0F,
-            });
-    if (settings.IsErr()) {
-        return Result<void>::Err(settings.GetError(), std::string(settings.GetMessage()));
-    }
-
-    ImGui::Spacing();
+    ImGui::Dummy(ImVec2{0.0F, 14.0F});
 
     auto newProject = editor_widgets::DuctTextButton(
         ui, editor_widgets::DuctButtonDesc{
@@ -412,8 +533,7 @@ auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
 
         ImGui::SameLine();
         if (ImGui::BeginChild("pm_visual_detail", ImVec2{kDetailWidth, bodyHeight}, true,
-                              ImGuiWindowFlags_NoScrollbar |
-                                  ImGuiWindowFlags_NoScrollWithMouse)) {
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
             auto detail = DrawDetailPanel(ui, state);
             if (detail.IsErr()) {
                 ImGui::EndChild();

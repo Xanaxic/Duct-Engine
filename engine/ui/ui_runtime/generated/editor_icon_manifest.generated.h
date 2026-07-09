@@ -22,6 +22,7 @@ inline constexpr std::array<UiIconManifestEntry, imgui_theme::kEditorIconRoleCou
         {imgui_theme::EditorIconRole::ChromeMaximize, 0, UiIconPixelRect{440, 514, 20, 20}},
         {imgui_theme::EditorIconRole::ChromeUnmaximize, 0, UiIconPixelRect{462, 514, 20, 20}},
         {imgui_theme::EditorIconRole::ChromeClose, 0, UiIconPixelRect{484, 514, 20, 20}},
+        {imgui_theme::EditorIconRole::ProjectManagerSettings, 0, UiIconPixelRect{0, 590, 20, 20}},
     }};
 
 [[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> UiIconManifestDesc {

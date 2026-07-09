@@ -16,10 +16,11 @@ enum class EditorIconRole {
     ChromeMaximize,
     ChromeUnmaximize,
     ChromeClose,
+    ProjectManagerSettings,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::ChromeClose) + 1;
+    static_cast<std::size_t>(EditorIconRole::ProjectManagerSettings) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
@@ -35,6 +36,7 @@ inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIco
     {EditorIconRole::ChromeMaximize, "ChromeMaximize", "Chrome Maximize", "icon"},
     {EditorIconRole::ChromeUnmaximize, "ChromeUnmaximize", "Chrome Unmaximize", "icon"},
     {EditorIconRole::ChromeClose, "ChromeClose", "Chrome Close", "icon"},
+    {EditorIconRole::ProjectManagerSettings, "ProjectManagerSettings", "Project Manager Settings", "icon"},
 }};
 
 } // namespace duct::imgui_theme

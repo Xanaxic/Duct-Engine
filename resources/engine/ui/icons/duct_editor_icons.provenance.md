@@ -4,9 +4,9 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlas: `duct_editor_icons`
-- Size: `512x588`
-- Icons: `6`
-- Generated Atlas SHA-256: `06522c3594f0a2074497af88c5457d4eab354651af3283dce3d3f5dcace11283`
+- Size: `512x610`
+- Icons: `7`
+- Generated Atlas SHA-256: `3fc1284706778b631700285d3c1404b86ae3fa07a6343e9c62cbc0f7100c120b`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Role Mapping
@@ -19,3 +19,4 @@
 | `ChromeMaximize` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `440,514,20,20` |
 | `ChromeUnmaximize` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `45be2276f2101277074e9c7d24c0d3c021f0a2f7dd1855c7f044d237d203f108` | `462,514,20,20` |
 | `ChromeClose` | Chrome Close | `icon` | `resources/source/design/icons/20/icon-window-close-20-regular.svg` | `fe2cc1feb47795d6999d04cba8428161c8e91a9f5529cb0d5f42b7832a73c3dc` | `484,514,20,20` |
+| `ProjectManagerSettings` | Project Manager Settings | `icon` | `resources/source/design/icons/20/icon-settings-20-regular.svg` | `d83db3e33fb6ce773825a8927d91b1cb369928836ff28c05c3270eb33b3df6c3` | `0,590,20,20` |
