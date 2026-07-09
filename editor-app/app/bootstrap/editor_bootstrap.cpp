@@ -23,6 +23,15 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
         return Result<EditorBootstrapPlan>::Err(
             ErrorCode::InvalidData, "--project and --dev-empty-workspace cannot be used together");
     }
+    if (desc.pmVisualPreview && HasProjectPath(desc)) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData, "--project and --pm-visual-preview cannot be used together");
+    }
+    if (desc.pmVisualPreview && desc.devEmptyWorkspace) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "--dev-empty-workspace and --pm-visual-preview cannot be used together");
+    }
 
     if (desc.devEmptyWorkspace) {
         EditorBootstrapPlan plan;
@@ -32,6 +41,16 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
                 "--dev-empty-workspace is unavailable in release editor builds";
         } else {
             plan.mode = EditorBootstrapMode::DevEmptyWorkspace;
+        }
+        return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+    }
+
+    if (desc.pmVisualPreview) {
+        EditorBootstrapPlan plan;
+        plan.mode = EditorBootstrapMode::ProjectManager;
+        if (desc.buildKind == EditorBuildKind::Release) {
+            plan.managerInitialError =
+                "--pm-visual-preview is unavailable in release editor builds";
         }
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
@@ -77,10 +96,13 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
             }
             indexPath = std::move(resolved).Unwrap();
         }
+        const bool visualPreview =
+            desc.pmVisualPreview && desc.buildKind != EditorBuildKind::Release;
         auto manager = RunProjectManager(EditorProjectManagerLaunchDesc{
             .indexPath = std::move(indexPath),
             .initialError = std::move(plan.managerInitialError),
             .engineResourceRoot = desc.engineResourceRoot,
+            .visualPreview = visualPreview,
         });
         if (manager.IsErr()) {
             return Result<void>::Err(manager.GetError(), std::string(manager.GetMessage()));

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_types.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -24,7 +25,9 @@ class ImGuiTextureAsset {
     auto operator=(ImGuiTextureAsset&&) -> ImGuiTextureAsset& = delete;
 
     [[nodiscard]] auto LoadPngRgba8(rhi::RHIDevice& device, const std::filesystem::path& path,
-                                    std::string debugName) -> Result<void>;
+                                    std::string debugName,
+                                    rhi::Format format = rhi::Format::R8G8B8A8_UNorm)
+        -> Result<void>;
 
     [[nodiscard]] auto GetTexture() const noexcept -> rhi::TextureHandle { return texture_; }
     [[nodiscard]] auto GetSampler() const noexcept -> rhi::SamplerHandle { return sampler_; }

@@ -11,10 +11,15 @@ namespace duct::imgui_theme {
 
 enum class EditorIconRole {
     DuctLogo,
+    DuctWordmark,
+    ChromeMinimize,
+    ChromeMaximize,
+    ChromeUnmaximize,
+    ChromeClose,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::DuctLogo) + 1;
+    static_cast<std::size_t>(EditorIconRole::ChromeClose) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
@@ -25,6 +30,11 @@ struct EditorIconRoleInfo {
 
 inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIconRoles{{
     {EditorIconRole::DuctLogo, "DuctLogo", "Duct Logo", "brand"},
+    {EditorIconRole::DuctWordmark, "DuctWordmark", "Duct Wordmark", "brand"},
+    {EditorIconRole::ChromeMinimize, "ChromeMinimize", "Chrome Minimize", "toolbar"},
+    {EditorIconRole::ChromeMaximize, "ChromeMaximize", "Chrome Maximize", "toolbar"},
+    {EditorIconRole::ChromeUnmaximize, "ChromeUnmaximize", "Chrome Unmaximize", "toolbar"},
+    {EditorIconRole::ChromeClose, "ChromeClose", "Chrome Close", "toolbar"},
 }};
 
 } // namespace duct::imgui_theme

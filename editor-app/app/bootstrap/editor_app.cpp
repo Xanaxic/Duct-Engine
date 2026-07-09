@@ -73,6 +73,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
                     .initialError = launchDesc.initialError,
                 },
             .result = &managerResult,
+            .visualPreview = launchDesc.visualPreview,
         };
         auto pathResult =
             ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));

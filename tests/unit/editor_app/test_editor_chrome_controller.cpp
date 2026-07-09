@@ -26,6 +26,19 @@ namespace {
     return it == provider.regions.end() ? nullptr : &*it;
 }
 
+[[nodiscard]] auto FindRegionRect(const duct::platform::WindowHitTestProvider& provider,
+                                  duct::platform::WindowHitTestRegion region, std::int32_t x,
+                                  std::int32_t y, std::int32_t width, std::int32_t height)
+    -> const duct::platform::WindowHitTestRect* {
+    const auto it = std::find_if(provider.regions.begin(), provider.regions.end(),
+                                 [=](const duct::platform::WindowHitTestRect& rect) {
+                                     return rect.region == region && rect.rect.x == x &&
+                                            rect.rect.y == y && rect.rect.width == width &&
+                                            rect.rect.height == height;
+                                 });
+    return it == provider.regions.end() ? nullptr : &*it;
+}
+
 TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
     duct::editor::EditorChromeController controller;
     duct::editor_widgets::DuctWindowChromeButtonStripResult strip{
@@ -53,10 +66,11 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
     EXPECT_EQ(provider.fallbackTitleBarHeight, 32);
     EXPECT_EQ(provider.fallbackResizeBorder, 6);
     EXPECT_TRUE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::Caption));
-    EXPECT_TRUE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::MinimizeButton));
-    EXPECT_TRUE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::MaximizeButton));
-    EXPECT_TRUE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::CloseButton));
-    const auto* close = FindRegion(provider, duct::platform::WindowHitTestRegion::CloseButton);
+    EXPECT_FALSE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::MinimizeButton));
+    EXPECT_FALSE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::MaximizeButton));
+    EXPECT_FALSE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::CloseButton));
+    const auto* close =
+        FindRegionRect(provider, duct::platform::WindowHitTestRegion::Client, 1234, 6, 46, 26);
     ASSERT_NE(close, nullptr);
     EXPECT_EQ(close->rect.x, 1234);
     EXPECT_EQ(close->rect.y, 6);
@@ -104,7 +118,8 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshotFromLayoutTokens) 
     EXPECT_EQ(caption->rect.y, 8);
     EXPECT_EQ(caption->rect.width, 180);
     EXPECT_EQ(caption->rect.height, 32);
-    const auto* close = FindRegion(provider, duct::platform::WindowHitTestRegion::CloseButton);
+    const auto* close =
+        FindRegionRect(provider, duct::platform::WindowHitTestRegion::Client, 974, 8, 50, 32);
     ASSERT_NE(close, nullptr);
     EXPECT_EQ(close->rect.x, 974);
     EXPECT_EQ(close->rect.y, 8);
@@ -150,8 +165,9 @@ TEST(EditorChromeController, ClampsCaptionHitTestToButtonStrip) {
     EXPECT_EQ(caption->rect.y, 6);
     EXPECT_EQ(caption->rect.width, 1142);
     EXPECT_EQ(caption->rect.height, 26);
-    const auto* client = FindRegion(provider, duct::platform::WindowHitTestRegion::Client);
-    EXPECT_EQ(client, nullptr);
+    const auto* client =
+        FindRegionRect(provider, duct::platform::WindowHitTestRegion::Client, 1142, 6, 46, 26);
+    EXPECT_NE(client, nullptr);
 }
 
 TEST(EditorChromeController, RejectsInvalidLayoutTokens) {

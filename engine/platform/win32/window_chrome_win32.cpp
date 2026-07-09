@@ -69,7 +69,7 @@ namespace {
 auto RequiredOverlappedStylePresent(HWND hwnd) noexcept -> bool {
     const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     constexpr LONG_PTR kRequiredStyle =
-        WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+        WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
     return (style & kRequiredStyle) == kRequiredStyle;
 }
 
@@ -107,7 +107,7 @@ void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noe
     }
 }
 
-auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& provider,
+auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& /*provider*/,
                          WindowChromeCapabilities& capabilities) -> Result<void> {
     if (hwnd == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND");
@@ -119,6 +119,19 @@ auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& 
     (void)DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, &nonClientRendering,
                                 sizeof(nonClientRendering));
 
+#if defined(DWMWA_BORDER_COLOR)
+    const COLORREF borderColor = RGB(0x24, 0x24, 0x24);
+    (void)DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor));
+#endif
+#if defined(DWMWA_CAPTION_COLOR)
+    const COLORREF captionColor = RGB(0x11, 0x11, 0x11);
+    (void)DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &captionColor, sizeof(captionColor));
+#endif
+#if defined(DWMWA_TEXT_COLOR)
+    const COLORREF textColor = RGB(0xD6, 0xD6, 0xDB);
+    (void)DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &textColor, sizeof(textColor));
+#endif
+
     bool cornerPreferenceApplied = false;
 #if defined(DWMWA_WINDOW_CORNER_PREFERENCE) && defined(DWMWCP_ROUND)
     const DWM_WINDOW_CORNER_PREFERENCE cornerPreference = DWMWCP_ROUND;
@@ -126,16 +139,12 @@ auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& 
         hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPreference, sizeof(cornerPreference)));
 #endif
 
-    const int titlebarHeight = provider.has_value() ? provider->fallbackTitleBarHeight
-                                                    : kDefaultCustomChromeTitleBarHeight;
-    const int topMargin = ScaleLogicalToPhysical(titlebarHeight, capabilities.dpi) +
-                          static_cast<int>(capabilities.visibleFrameBorderThicknessPx);
     const int sideMargin = static_cast<int>(capabilities.visibleFrameBorderThicknessPx);
 
     MARGINS margins{
         .cxLeftWidth = sideMargin,
         .cxRightWidth = sideMargin,
-        .cyTopHeight = topMargin,
+        .cyTopHeight = sideMargin,
         .cyBottomHeight = sideMargin,
     };
     const HRESULT extendResult = DwmExtendFrameIntoClientArea(hwnd, &margins);

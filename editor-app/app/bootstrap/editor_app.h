@@ -33,6 +33,7 @@ struct EditorProjectManagerLaunchDesc {
     std::filesystem::path indexPath;
     std::string initialError;
     const char* engineResourceRoot = nullptr;
+    bool visualPreview = false;
 };
 
 struct EditorProjectManagerLaunchResult {

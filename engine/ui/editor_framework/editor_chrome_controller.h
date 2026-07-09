@@ -4,6 +4,7 @@
 #include "engine/platform/window_chrome.h"
 #include "engine/ui/editor_framework/editor_settings.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
+#include "engine/ui/ui_runtime/ui_draw_context.h"
 
 #include <cstdint>
 
@@ -41,7 +42,11 @@ class EditorChromeController {
                          const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
         -> Result<platform::WindowHitTestProvider>;
 
-    [[nodiscard]] auto SubmitCustomChromeFrame(platform::Window& window) -> Result<void>;
+    // When ui is provided, draws product chrome (logo/wordmark/SVG buttons + bar).
+    // Geometry/hit-test still work when ui is null (tests / early frames).
+    [[nodiscard]] auto SubmitCustomChromeFrame(platform::Window& window,
+                                               const ui_runtime::UiDrawContext* ui = nullptr)
+        -> Result<void>;
 
     [[nodiscard]] auto Minimize(platform::Window& window) -> Result<void>;
     [[nodiscard]] auto MaximizeOrRestore(platform::Window& window) -> Result<void>;

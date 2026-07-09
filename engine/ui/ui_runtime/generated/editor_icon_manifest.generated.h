@@ -16,7 +16,12 @@ inline constexpr std::string_view kGeneratedEditorIconAtlasVirtualPath{
 
 inline constexpr std::array<UiIconManifestEntry, imgui_theme::kEditorIconRoleCount>
     kGeneratedEditorIconManifestEntries{{
-        {imgui_theme::EditorIconRole::DuctLogo, 0, UiIconPixelRect{0, 0, 128, 128}},
+        {imgui_theme::EditorIconRole::DuctLogo, 0, UiIconPixelRect{0, 0, 256, 256}},
+        {imgui_theme::EditorIconRole::DuctWordmark, 0, UiIconPixelRect{256, 0, 256, 256}},
+        {imgui_theme::EditorIconRole::ChromeMinimize, 0, UiIconPixelRect{0, 256, 32, 32}},
+        {imgui_theme::EditorIconRole::ChromeMaximize, 0, UiIconPixelRect{32, 256, 32, 32}},
+        {imgui_theme::EditorIconRole::ChromeUnmaximize, 0, UiIconPixelRect{64, 256, 32, 32}},
+        {imgui_theme::EditorIconRole::ChromeClose, 0, UiIconPixelRect{96, 256, 32, 32}},
     }};
 
 [[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> UiIconManifestDesc {

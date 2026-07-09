@@ -3,6 +3,8 @@
 #include "engine/platform/window.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
+#include <imgui.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -53,6 +55,40 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
 [[nodiscard]] auto IsFiniteRect(const editor_widgets::DuctWindowChromeRect& rect) noexcept -> bool {
     return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
            std::isfinite(rect.height);
+}
+
+[[nodiscard]] auto IsMouseClickedInRect(const editor_widgets::DuctWindowChromeRect& rect,
+                                        std::int32_t topInset) noexcept -> bool {
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
+    if (viewport == nullptr) {
+        return false;
+    }
+    const float inset = static_cast<float>(topInset);
+    if (rect.height <= inset) {
+        return false;
+    }
+
+    const ImVec2 origin = viewport->Pos;
+    const ImVec2 min{origin.x + rect.x, origin.y + rect.y + inset};
+    const ImVec2 max{origin.x + rect.x + rect.width, origin.y + rect.y + rect.height};
+    return ImGui::IsMouseHoveringRect(min, max, false) &&
+           ImGui::IsMouseClicked(ImGuiMouseButton_Left, false);
+}
+
+[[nodiscard]] auto
+ProcessButtonClicks(platform::Window& window, const EditorChromeLayoutTokens& tokens,
+                    const editor_widgets::DuctWindowChromeButtonStripResult& strip)
+    -> Result<void> {
+    if (IsMouseClickedInRect(strip.minimizeButtonRect, tokens.resizeBorder)) {
+        return window.Minimize();
+    }
+    if (IsMouseClickedInRect(strip.maximizeButtonRect, tokens.resizeBorder)) {
+        return window.MaximizeOrRestore();
+    }
+    if (IsMouseClickedInRect(strip.closeButtonRect, tokens.resizeBorder)) {
+        return window.RequestClose();
+    }
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto ValidateRectBounds(std::string_view name,
@@ -258,7 +294,9 @@ auto EditorChromeController::Initialize(platform::Window& window,
     return Result<void>::Ok();
 }
 
-auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window) -> Result<void> {
+auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window,
+                                                     const ui_runtime::UiDrawContext* ui)
+    -> Result<void> {
     if (!initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController is not initialized");
@@ -278,18 +316,37 @@ auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window) -
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController requires a non-zero window size");
     }
+    auto maximized = window.IsMaximized();
+    if (maximized.IsErr()) {
+        return Result<void>::Err(maximized.GetError(), "EditorChromeController maximized state: " +
+                                                           std::string(maximized.GetMessage()));
+    }
 
     auto stripResult =
         editor_widgets::DuctWindowChromeButtonStrip(editor_widgets::DuctWindowChromeButtonStripDesc{
             .logicalWidth = width,
             .titleBarHeight = layoutTokens_.titleBarHeight,
             .buttonWidth = layoutTokens_.buttonWidth,
+            .ui = ui,
+            .drawBrand = ui != nullptr,
+            .drawButtons = ui != nullptr,
+            .isMaximized = maximized.Unwrap(),
         });
     if (stripResult.IsErr()) {
         return Result<void>::Err(stripResult.GetError(), "EditorChromeController button strip: " +
                                                              std::string(stripResult.GetMessage()));
     }
-    auto provider = BuildHitTestProvider(width, stripResult.Unwrap());
+    const auto strip = stripResult.Unwrap();
+    if (ui != nullptr) {
+        auto clickResult = ProcessButtonClicks(window, layoutTokens_, strip);
+        if (clickResult.IsErr()) {
+            return Result<void>::Err(clickResult.GetError(),
+                                     "EditorChromeController button click: " +
+                                         std::string(clickResult.GetMessage()));
+        }
+    }
+
+    auto provider = BuildHitTestProvider(width, strip);
     if (provider.IsErr()) {
         return Result<void>::Err(provider.GetError(), "EditorChromeController hit-test provider: " +
                                                           std::string(provider.GetMessage()));
@@ -325,11 +382,11 @@ auto EditorChromeController::BuildHitTestProvider(
     AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTop, tokens.resizeBorder, 0,
                    width - (tokens.resizeBorder * 2), tokens.resizeBorder);
 
-    AddHitTestRect(provider, platform::WindowHitTestRegion::MinimizeButton,
+    AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
                    WithoutTopResizeBorder(strip.minimizeButtonRect, tokens.resizeBorder));
-    AddHitTestRect(provider, platform::WindowHitTestRegion::MaximizeButton,
+    AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
                    WithoutTopResizeBorder(strip.maximizeButtonRect, tokens.resizeBorder));
-    AddHitTestRect(provider, platform::WindowHitTestRegion::CloseButton,
+    AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
                    WithoutTopResizeBorder(strip.closeButtonRect, tokens.resizeBorder));
 
     const std::int32_t buttonY = tokens.resizeBorder;

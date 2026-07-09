@@ -116,7 +116,7 @@ ImGuiTextureAsset::~ImGuiTextureAsset() {
 }
 
 auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesystem::path& path,
-                                     std::string debugName) -> Result<void> {
+                                     std::string debugName, rhi::Format format) -> Result<void> {
     if (device_ != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiTextureAsset already loaded");
     }
@@ -136,7 +136,7 @@ auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesyst
     rhi::TextureDesc texDesc{};
     texDesc.width = decoded.width;
     texDesc.height = decoded.height;
-    texDesc.format = rhi::Format::R8G8B8A8_UNorm;
+    texDesc.format = format;
     texDesc.dimension = rhi::TextureDimension::Texture2D;
     texDesc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
     texDesc.debugName = debugName.c_str();

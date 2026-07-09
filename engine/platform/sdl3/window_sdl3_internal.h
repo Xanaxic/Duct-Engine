@@ -51,7 +51,11 @@ struct Window::Impl {
 #if defined(_WIN32)
     HWND hwnd_ = nullptr;
     WNDPROC originalWndProc_ = nullptr;
+    LONG_PTR originalWindowStyle_ = 0;
     bool customChromeSubclassed_ = false;
+    bool originalWindowStyleCaptured_ = false;
+    bool originalWindowBordered_ = true;
+    bool originalWindowBorderedCaptured_ = false;
 #endif
 
     explicit Impl(SDL_Window* w);

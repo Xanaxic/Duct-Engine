@@ -1,5 +1,6 @@
 #include "project_manager_render_path.h"
 
+#include "editor-app/app/manager/project_manager_visual_preview.h"
 #include "editor-app/app/render/editor_imgui_frame_scope.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_ui_runtime_assets.h"
@@ -203,6 +204,8 @@ struct ProjectManagerRenderPath::Impl {
 
     ProjectManagerController controller;
     ProjectManagerResult* result = nullptr;
+    bool visualPreview = false;
+    ProjectManagerVisualPreviewState visualPreviewState{};
     EditorChromeController chromeController;
     std::string openProjectPathText;
     std::string importProjectPathText;
@@ -421,11 +424,13 @@ struct ProjectManagerRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine) -> Result<void> {
+    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine,
+                                        const ui_runtime::UiDrawContext* ui = nullptr)
+        -> Result<void> {
         if (!chromeController.IsInitialized() || engine.window == nullptr) {
             return Result<void>::Ok();
         }
-        return chromeController.SubmitCustomChromeFrame(*engine.window);
+        return chromeController.SubmitCustomChromeFrame(*engine.window, ui);
     }
 
     // Open a recent project and launch the editor. On failure the error is recorded against the
@@ -731,8 +736,19 @@ struct ProjectManagerRenderPath::Impl {
                          ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
+        const ui_runtime::UiDrawContext drawUi = ui.Unwrap();
+        if (visualPreview) {
+            auto preview = DrawProjectManagerVisualPreview(drawUi, visualPreviewState);
+            if (preview.IsErr()) {
+                ImGui::End();
+                return Result<void>::Err(preview.GetError(), std::string(preview.GetMessage()));
+            }
+            ImGui::End();
+            return DrawCustomChrome(engine, &drawUi);
+        }
+
         auto model = BuildSurfaceViewModel();
-        auto surfaceResult = editor::ui::DrawProjectManagerSurface(ui.Unwrap(), model);
+        auto surfaceResult = editor::ui::DrawProjectManagerSurface(drawUi, model);
         if (surfaceResult.IsErr()) {
             ImGui::End();
             return Result<void>::Err(surfaceResult.GetError(),
@@ -748,7 +764,7 @@ struct ProjectManagerRenderPath::Impl {
         }
 
         ImGui::End();
-        return DrawCustomChrome(engine);
+        return DrawCustomChrome(engine, &drawUi);
     }
 };
 
@@ -784,6 +800,8 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_ = std::make_unique<Impl>();
 
     auto chromeTokens = path->impl_->chromeController.LayoutTokens();
+    chromeTokens.titleBarHeight = 52;
+    chromeTokens.buttonWidth = 46;
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
     if (chromeTokensResult.IsErr()) {
@@ -816,15 +834,20 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->shaderDir = shaderDir;
     path->impl_->imgui = std::make_unique<imgui_backend::ImGuiBackend>();
     path->impl_->result = desc.result;
+    path->impl_->visualPreview = desc.visualPreview;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
-    auto init = path->impl_->controller.Initialize(std::move(desc.manager));
-    if (init.IsErr()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            init.GetError(), std::string(init.GetMessage()));
+    if (!desc.visualPreview) {
+        auto init = path->impl_->controller.Initialize(std::move(desc.manager));
+        if (init.IsErr()) {
+            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+                init.GetError(), std::string(init.GetMessage()));
+        }
     }
 
-    DUCT_LOG_INFO(kLogCategory, "Project Manager render path created");
+    DUCT_LOG_INFO(kLogCategory, desc.visualPreview
+                                    ? "Project Manager visual preview render path created"
+                                    : "Project Manager render path created");
     return Result<std::unique_ptr<ProjectManagerRenderPath>>::Ok(std::move(path));
 }
 

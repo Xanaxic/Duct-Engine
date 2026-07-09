@@ -12,6 +12,7 @@ namespace duct::editor {
 struct ProjectManagerRenderPathDesc {
     ProjectManagerDesc manager;
     ProjectManagerResult* result = nullptr;
+    bool visualPreview = false;
 };
 
 class ProjectManagerRenderPath final : public app::IRenderPath,

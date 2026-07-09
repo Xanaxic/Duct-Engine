@@ -29,6 +29,10 @@ auto ParseLaunchArgs(int argc, char** argv, duct::editor::EditorBootstrapDesc& o
             outArgs.devEmptyWorkspace = true;
             continue;
         }
+        if (arg == "--pm-visual-preview") {
+            outArgs.pmVisualPreview = true;
+            continue;
+        }
         std::cerr << "Unknown argument: " << arg << '\n';
         return false;
     }

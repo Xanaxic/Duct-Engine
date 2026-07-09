@@ -16,8 +16,9 @@ constexpr log::Category kLogCategory{"ImGuiBackend"};
 
 [[nodiscard]] auto LoadAndRegisterTexture(rhi::RHIDevice& device, ImGuiTextureRegistry& registry,
                                           ImGuiTextureAsset& asset, const std::string& path,
-                                          const std::string& debugName) -> Result<UiTextureId> {
-    auto loadResult = asset.LoadPngRgba8(device, path, debugName);
+                                          const std::string& debugName, rhi::Format format)
+    -> Result<UiTextureId> {
+    auto loadResult = asset.LoadPngRgba8(device, path, debugName, format);
     if (loadResult.IsErr()) {
         return Result<UiTextureId>::Err(loadResult.GetError(),
                                         std::string(loadResult.GetMessage()));
@@ -118,8 +119,9 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     // 7. Optional editor icon atlas upload/register. Product/editor runtime
     // requires this descriptor; backend-only tests may omit it.
     if (!desc.iconAtlasPath.empty()) {
-        auto iconIdResult = LoadAndRegisterTexture(*desc.device, registry_, iconAtlas_,
-                                                   desc.iconAtlasPath, "DuctEditorIconAtlas");
+        auto iconIdResult =
+            LoadAndRegisterTexture(*desc.device, registry_, iconAtlas_, desc.iconAtlasPath,
+                                   "DuctEditorIconAtlas", rhi::Format::R8G8B8A8_SRGB);
         if (iconIdResult.IsErr()) {
             fontAtlas_.Shutdown();
             registry_.Shutdown();
@@ -135,8 +137,9 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     // 8. Optional DGUI Product-tier effect atlases. They are permanent UI
     // textures registered at backend initialization, never uploaded per frame.
     if (!desc.noiseAtlasPath.empty()) {
-        auto noiseIdResult = LoadAndRegisterTexture(*desc.device, registry_, noiseAtlas_,
-                                                    desc.noiseAtlasPath, "DuctDguiNoiseAtlas");
+        auto noiseIdResult =
+            LoadAndRegisterTexture(*desc.device, registry_, noiseAtlas_, desc.noiseAtlasPath,
+                                   "DuctDguiNoiseAtlas", rhi::Format::R8G8B8A8_UNorm);
         if (noiseIdResult.IsErr()) {
             iconAtlas_.Shutdown();
             fontAtlas_.Shutdown();
@@ -150,8 +153,9 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
         noiseAtlasTextureId_ = noiseIdResult.Unwrap();
     }
     if (!desc.shadowAtlasPath.empty()) {
-        auto shadowIdResult = LoadAndRegisterTexture(*desc.device, registry_, shadowAtlas_,
-                                                     desc.shadowAtlasPath, "DuctDguiShadowAtlas");
+        auto shadowIdResult =
+            LoadAndRegisterTexture(*desc.device, registry_, shadowAtlas_, desc.shadowAtlasPath,
+                                   "DuctDguiShadowAtlas", rhi::Format::R8G8B8A8_UNorm);
         if (shadowIdResult.IsErr()) {
             noiseAtlas_.Shutdown();
             iconAtlas_.Shutdown();

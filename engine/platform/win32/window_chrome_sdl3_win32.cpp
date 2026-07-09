@@ -11,6 +11,43 @@
 
 namespace duct::platform {
 
+namespace {
+
+constexpr int kRoundedChromeCornerRadius = 10;
+
+void ApplyRoundedWindowRegion(HWND hwnd) noexcept {
+    if (hwnd == nullptr) {
+        return;
+    }
+
+    if (IsZoomed(hwnd)) {
+        SetWindowRgn(hwnd, nullptr, TRUE);
+        return;
+    }
+
+    RECT client{};
+    if (!GetClientRect(hwnd, &client)) {
+        return;
+    }
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+
+    const UINT dpi = win32::DpiForWindowOrDefault(hwnd);
+    const int radius = win32::ScaleLogicalToPhysical(kRoundedChromeCornerRadius, dpi);
+    HRGN region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
+    if (region == nullptr) {
+        return;
+    }
+    if (SetWindowRgn(hwnd, region, TRUE) == 0) {
+        DeleteObject(region);
+    }
+}
+
+} // namespace
+
 void Window::Impl::RefreshChromeMetrics() noexcept {
     win32::RefreshChromeMetrics(hwnd_, chromeCapabilities_);
 }
@@ -36,11 +73,6 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
     }
 
     if (message == WM_NCHITTEST) {
-        LRESULT dwmHitTest = 0;
-        if (DwmDefWindowProc(hwnd, message, wParam, lParam, &dwmHitTest)) {
-            return dwmHitTest;
-        }
-
         POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         if (!ScreenToClient(hwnd, &point)) {
             return HTCLIENT;
@@ -64,6 +96,14 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
             }
             return 0;
         }
+        break;
+    case WM_NCACTIVATE:
+        return TRUE;
+    case WM_NCPAINT:
+        return 0;
+    case WM_SIZE:
+    case WM_WINDOWPOSCHANGED:
+        ApplyRoundedWindowRegion(hwnd);
         break;
     case WM_GETMINMAXINFO: {
         auto* minMax = reinterpret_cast<MINMAXINFO*>(lParam);
@@ -109,6 +149,7 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
                          SWP_NOZORDER | SWP_NOACTIVATE);
         }
         (void)impl->ApplyDwmCustomFrame();
+        ApplyRoundedWindowRegion(hwnd);
         break;
     default:
         break;
@@ -148,6 +189,49 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
         customChromeSubclassed_ = true;
     }
 
+    if (!originalWindowBorderedCaptured_) {
+        originalWindowBordered_ = (SDL_GetWindowFlags(window_) & SDL_WINDOW_BORDERLESS) == 0;
+        originalWindowBorderedCaptured_ = true;
+    }
+    SetLastError(ERROR_SUCCESS);
+    const LONG_PTR currentStyle = GetWindowLongPtrW(hwnd_, GWL_STYLE);
+    if (currentStyle == 0 && GetLastError() != ERROR_SUCCESS) {
+        DisableWin32CustomChrome();
+        return Result<void>::Err(ErrorCode::Unknown, win32::Win32ErrorMessage("GetWindowLongPtrW"));
+    }
+    if (!originalWindowStyleCaptured_) {
+        originalWindowStyle_ = currentStyle;
+        originalWindowStyleCaptured_ = true;
+    }
+
+    if (!SDL_SetWindowBordered(window_, false)) {
+        DisableWin32CustomChrome();
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_SetWindowBordered(false) failed: ") +
+                                     SDL_GetError());
+    }
+
+    SetLastError(ERROR_SUCCESS);
+    const LONG_PTR borderlessStyle = GetWindowLongPtrW(hwnd_, GWL_STYLE);
+    if (borderlessStyle == 0 && GetLastError() != ERROR_SUCCESS) {
+        DisableWin32CustomChrome();
+        return Result<void>::Err(ErrorCode::Unknown, win32::Win32ErrorMessage("GetWindowLongPtrW"));
+    }
+
+    constexpr LONG_PTR kCustomWindowStyle =
+        WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+    const LONG_PTR customStyle =
+        (borderlessStyle | kCustomWindowStyle) & ~static_cast<LONG_PTR>(WS_CAPTION);
+    if (customStyle != borderlessStyle) {
+        SetLastError(ERROR_SUCCESS);
+        const LONG_PTR previousStyle = SetWindowLongPtrW(hwnd_, GWL_STYLE, customStyle);
+        if (previousStyle == 0 && GetLastError() != ERROR_SUCCESS) {
+            DisableWin32CustomChrome();
+            return Result<void>::Err(ErrorCode::Unknown,
+                                     win32::Win32ErrorMessage("SetWindowLongPtrW(GWL_STYLE)"));
+        }
+    }
+
     auto frame = ApplyDwmCustomFrame();
     if (frame.IsErr()) {
         const ErrorCode error = frame.GetError();
@@ -157,23 +241,34 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
     }
 
     chromeMode_ = WindowChromeMode::CustomEditorChrome;
-    chromeCapabilities_.nativeDecorated = true;
+    chromeCapabilities_.nativeDecorated = false;
     chromeCapabilities_.customEditorChrome = true;
-    chromeCapabilities_.stylePreserved = true;
+    chromeCapabilities_.stylePreserved = false;
     chromeCapabilities_.snapLayoutHitTest = true;
     chromeCapabilities_.systemMenu = true;
     chromeCapabilities_.diagnostic = "Win32/DWM custom editor chrome active";
 
     SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    ApplyRoundedWindowRegion(hwnd_);
     return Result<void>::Ok();
 }
 
 void Window::Impl::DisableWin32CustomChrome() noexcept {
-    if (hwnd_ != nullptr && customChromeSubclassed_) {
-        RemovePropW(hwnd_, win32::kDuctWindowImplProp);
-        if (originalWndProc_ != nullptr) {
-            SetWindowLongPtrW(hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(originalWndProc_));
+    if (hwnd_ != nullptr) {
+        SetWindowRgn(hwnd_, nullptr, TRUE);
+        if (customChromeSubclassed_) {
+            RemovePropW(hwnd_, win32::kDuctWindowImplProp);
+            if (originalWndProc_ != nullptr) {
+                SetWindowLongPtrW(hwnd_, GWLP_WNDPROC,
+                                  reinterpret_cast<LONG_PTR>(originalWndProc_));
+            }
+        }
+        if (originalWindowBorderedCaptured_) {
+            SDL_SetWindowBordered(window_, originalWindowBordered_);
+        }
+        if (originalWindowStyleCaptured_) {
+            SetWindowLongPtrW(hwnd_, GWL_STYLE, originalWindowStyle_);
         }
         MARGINS margins{0, 0, 0, 0};
         (void)DwmExtendFrameIntoClientArea(hwnd_, &margins);
@@ -182,6 +277,10 @@ void Window::Impl::DisableWin32CustomChrome() noexcept {
     }
     customChromeSubclassed_ = false;
     originalWndProc_ = nullptr;
+    originalWindowStyle_ = 0;
+    originalWindowStyleCaptured_ = false;
+    originalWindowBordered_ = true;
+    originalWindowBorderedCaptured_ = false;
     hwnd_ = nullptr;
 }
 

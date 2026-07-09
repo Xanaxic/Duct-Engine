@@ -11,7 +11,37 @@
       "role": "DuctLogo",
       "displayName": "Duct Logo",
       "class": "brand",
-      "source": "brand/duct_logo_128.svg"
+      "source": "brand/duct_logo_256.svg"
+    },
+    {
+      "role": "DuctWordmark",
+      "displayName": "Duct Wordmark",
+      "class": "brand",
+      "source": "brand/duct_wordmark_256.svg"
+    },
+    {
+      "role": "ChromeMinimize",
+      "displayName": "Chrome Minimize",
+      "class": "toolbar",
+      "source": "toolbar/chrome_minimize_32.svg"
+    },
+    {
+      "role": "ChromeMaximize",
+      "displayName": "Chrome Maximize",
+      "class": "toolbar",
+      "source": "toolbar/chrome_maximize_32.svg"
+    },
+    {
+      "role": "ChromeUnmaximize",
+      "displayName": "Chrome Unmaximize",
+      "class": "toolbar",
+      "source": "toolbar/chrome_unmaximize_32.svg"
+    },
+    {
+      "role": "ChromeClose",
+      "displayName": "Chrome Close",
+      "class": "toolbar",
+      "source": "toolbar/chrome_close_32.svg"
     }
   ]
 }

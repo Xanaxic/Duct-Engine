@@ -4,13 +4,18 @@
 > Source of truth: `resources/source/ui/icons/editor_icons.manifest.json`.
 
 - Atlas: `duct_editor_icons`
-- Size: `512x128`
-- Icons: `1`
-- Generated Atlas SHA-256: `ff35bbd6547439fa890e41e1f9d1d2e57ca36b2ebd6e4c9b0bcc34b7020699ce`
+- Size: `512x288`
+- Icons: `6`
+- Generated Atlas SHA-256: `4c84ce3f19b9df536fe402eca2b0c9ea622aa624b8401352e81a498d219d6abc`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Role Mapping
 
 | Role | Display Name | Class | Source | Source Hash | Atlas Rect |
 | --- | --- | --- | --- | --- | --- |
-| `DuctLogo` | Duct Logo | `brand` | `resources/source/ui/icons/brand/duct_logo_128.svg` | `b82e22c84e2bc9aa97b1b5f6bf4973a3b13e7e740f440c252089b0e7e216d350` | `0,0,128,128` |
+| `DuctLogo` | Duct Logo | `brand` | `resources/source/ui/icons/brand/duct_logo_256.svg` | `b82e22c84e2bc9aa97b1b5f6bf4973a3b13e7e740f440c252089b0e7e216d350` | `0,0,256,256` |
+| `DuctWordmark` | Duct Wordmark | `brand` | `resources/source/ui/icons/brand/duct_wordmark_256.svg` | `c9c8c628028e2fee4ccae1be8d43ae90a45299c8c4bd8797cee2e230400aa431` | `256,0,256,256` |
+| `ChromeMinimize` | Chrome Minimize | `toolbar` | `resources/source/ui/icons/toolbar/chrome_minimize_32.svg` | `f869a02bbdccd379d2bcdb2498e76ee75f0bb31516c798c8c284d06c3f6db1a8` | `0,256,32,32` |
+| `ChromeMaximize` | Chrome Maximize | `toolbar` | `resources/source/ui/icons/toolbar/chrome_maximize_32.svg` | `e754bf35508043dbb8eab7228ce91406f47e8196e82049d48a96a4ca0f708d3c` | `32,256,32,32` |
+| `ChromeUnmaximize` | Chrome Unmaximize | `toolbar` | `resources/source/ui/icons/toolbar/chrome_unmaximize_32.svg` | `5b4647207e1b862de3f30f6df9a095137dfd874a200d6b412903aef34493c515` | `64,256,32,32` |
+| `ChromeClose` | Chrome Close | `toolbar` | `resources/source/ui/icons/toolbar/chrome_close_32.svg` | `4a7646f1b9212fc52a2fdc5765ff46de2e70ef65aada949ea9fbffba9d6b39a1` | `96,256,32,32` |

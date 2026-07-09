@@ -36,6 +36,8 @@ struct EditorBootstrapDesc {
     const char* engineResourceRoot = nullptr;
     const char* projectIndexPath = nullptr;
     bool devEmptyWorkspace = false;
+    // Dev-only Project Manager visual skeleton (fake data layout). Not a product path.
+    bool pmVisualPreview = false;
     EditorBuildKind buildKind = DefaultEditorBuildKind();
 };
 
