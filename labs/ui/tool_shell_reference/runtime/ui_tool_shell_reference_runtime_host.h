@@ -14,18 +14,18 @@ namespace duct::rhi {
 class RHICommandList;
 } // namespace duct::rhi
 
-namespace duct::ui_authoring_reference_shell {
+namespace duct::ui_tool_shell_reference {
 
-class UiAuthoringReferenceRuntimeHost {
+class UiToolShellReferenceRuntimeHost {
   public:
     static constexpr std::uint32_t kFramesInFlight = 2;
 
-    UiAuthoringReferenceRuntimeHost() = default;
-    ~UiAuthoringReferenceRuntimeHost();
+    UiToolShellReferenceRuntimeHost() = default;
+    ~UiToolShellReferenceRuntimeHost();
 
-    UiAuthoringReferenceRuntimeHost(const UiAuthoringReferenceRuntimeHost&) = delete;
-    auto operator=(const UiAuthoringReferenceRuntimeHost&)
-        -> UiAuthoringReferenceRuntimeHost& = delete;
+    UiToolShellReferenceRuntimeHost(const UiToolShellReferenceRuntimeHost&) = delete;
+    auto operator=(const UiToolShellReferenceRuntimeHost&)
+        -> UiToolShellReferenceRuntimeHost& = delete;
 
     void SetShaderDir(std::string shaderDir);
     [[nodiscard]] auto EnsureInitialized(app::EngineContext& engine, std::string& diagnostics)
@@ -50,4 +50,4 @@ class UiAuthoringReferenceRuntimeHost {
     bool haveLastTime_ = false;
 };
 
-} // namespace duct::ui_authoring_reference_shell
+} // namespace duct::ui_tool_shell_reference

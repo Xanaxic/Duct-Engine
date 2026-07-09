@@ -2,8 +2,8 @@
 #
 # Layer ~L8 (sibling of duct_editor_widgets). Provides stateless, reusable
 # editor screen drawing (header + banners + list + action column + modals)
-# consumed by both the product path (editor-app) and the lab path (labs/ui_lab
-# fixture harness). Holds zero persistent business state; callers build a view
+# consumed by the product path (editor-app). Holds zero persistent business
+# state; callers build a view
 # model and handle returned action intents.
 #
 # Depends downward on: duct_editor_widgets, duct_ui_runtime, duct_dgui,

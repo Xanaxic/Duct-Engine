@@ -10,8 +10,8 @@
 
 | Lab | 目的 | 依赖 |
 | --- | --- | --- |
-| `ui/dgui_lab` | opt-in DGUI QA lab，验证 DGUI/theme/icon/widget matrix、visual budget、effect diagnostics 和 frame stats；不承载产品 Workbench、Project Manager mock 或 authoring 路线 | `engine/ui/*` + platform/rhi/application 装配所需 |
-| `ui/authoring_tool_reference_shell` | opt-in UI Authoring Tool Reference Shell；冻结 DGUI/UI authoring 工具外壳的布局、颜色、面板组织和交互节奏，不是正式 Workbench | `engine/tools/ui_authoring` + `engine/ui/*` + platform/rhi/application 装配所需 |
+| `ui/dgui_lab` | opt-in DGUI QA lab，验证 DGUI/theme/icon/widget matrix、visual budget、effect diagnostics 和 frame stats；不承载产品 Workbench、Project Manager mock 或独立 UI 设计器 | `engine/ui/*` + platform/rhi/application 装配所需 |
+| `ui/tool_shell_reference` | opt-in future workbench tool shell 视觉 brief；不是 Duct Engine 产品 UI 参考 | `engine/ui/*` + platform/rhi/application 装配所需 |
 | `native_chrome_lab` | 真实 OS/native window chrome 验证：NativeDecorated / CustomEditorChrome、hit-test、窗口命令、dirty close guard 和 DPI diagnostics | `engine/application` + `engine/platform` + `engine/ui/editor_framework` / `editor_widgets` |
 | `rendering_lab` | 隔离验证渲染管线地基；当前有 app shell + Clear/PBR/Grid screen registry，PBR/Grid 尚未毕业为真实 GPU 管线 | `engine/application` + `engine/rendering/rhi/frame_graph` 装配所需 |
 
@@ -30,23 +30,22 @@ labs 在概念上是 `editor-app` / `runtime-app` 的兄弟，但目的是实验
 - Diagnostics
 
 它不再包含 Project Manager / Editor Workspace / Window Chrome 产品 fixture，不再包含
-Project Manager showcase 或 widget inspector。未来 UI Authoring Workbench 必须走新的
-asset-centric 工具路线，不能复用旧 `labs/ui_lab` 产品壳，也不能把 `dgui_lab`
-QA router/app state 当作 Workbench 壳。
+Project Manager showcase 或 widget inspector。当前产品主线是 DGUI foundation →
+certified widgets → `editor-app` 手搓产品面；不得把 `dgui_lab` QA router/app state
+当作产品壳。
 
-## authoring_tool_reference_shell 当前边界
+## tool_shell_reference 当前边界
 
-`authoring_tool_reference_shell` 是 UI Authoring Tool Reference Shell。它只保留当前样板间的
-工具外壳视觉参考：
+`tool_shell_reference` 是 **未来 UI Workbench / 设计工具外壳** 的视觉 brief。
+它只保留工具壳布局参考：
 
 - Menu Bar / Tool Bar / Library / Canvas / Inspector / Hierarchy / State Matrix /
   Diagnostics / Status Bar 的区域组织。
 - Cursor-black 背景、灰黑面板和 Half-Life orange accent 的工具壳方向。
 - Canvas artboard、受限 splitters、左右/底部工具面板的交互节奏。
 
-它不是 DGUI runtime UI reference，不是 Duct Engine 产品 UI reference，不是 editor-app UI
-reference，也不是正式 Workbench 的架构基础。后续正式 UI Authoring Workbench 另起入口；
-本 lab 只作为可打开的 visual reference executable。
+它不是 Duct Engine 产品 UI reference，不是 editor-app UI reference，不是 DGUI runtime UI
+reference，也不是正式 UI 设计器架构基础。本 lab 只服务未来 workbench 视觉参考。
 
 ## 三条硬规则
 
@@ -70,7 +69,7 @@ reference，也不是正式 Workbench 的架构基础。后续正式 UI Authorin
 ```powershell
 .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja -DDUCT_BUILD_LABS=ON
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target dgui_lab
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target ui_authoring_tool_reference_shell
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target ui_tool_shell_reference
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target native_chrome_lab
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target rendering_lab
 ```

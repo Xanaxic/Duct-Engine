@@ -76,7 +76,6 @@
 | 68 | testing | L12 | v0 |  | build-system |
 | 69 | testing-gates | L12 | v0 |  | build-system, testing |
 | 70 | tools-cli | L12 | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | core, resource |
-| 71 | ui-authoring | L12 | v0 | duct_ui_authoring | core |
 
 ## Initialization Order
 
@@ -150,81 +149,79 @@
 68. testing
 69. testing-gates
 70. tools-cli
-71. ui-authoring
 
 ## Shutdown Order
 
-1. ui-authoring
-2. tools-cli
-3. testing-gates
-4. testing
-5. replication
-6. networking
-7. localization
-8. editor-app
-9. editor-project
-10. debugging
-11. build-system
-12. application
-13. sequencer
-14. editor-tools
-15. editor
-16. material-editor
-17. editor-documents
-18. editor-framework
-19. blueprint
-20. runtime-ui
-21. editor-ui
-22. scripting
-23. editor-widgets
-24. dgui
-25. weather
-26. ui-runtime
-27. pcg
-28. ocean
-29. terrain
-30. imgui-backend
-31. imgui-theme
-32. audio
-33. ai-navigation
-34. save
-35. render-pipeline-forward
-36. render-transient-runtime
-37. render-runtime
-38. physics
-39. camera
-40. animation
-41. vfx
-42. scene-renderer
-43. scene-identity-prefab
-44. scene
-45. render-assets
-46. runtime-resource-resolution
-47. post-processing
-48. gpu-upload
-49. cook-pack-pipeline
-50. import-graph
-51. asset-identity-database
-52. resource
-53. serialization
-54. ecs-scheduler
-55. ecs-command-buffer
-56. ecs
-57. render-core
-58. pipeline-cache
-59. gpu-runtime
-60. gpu-memory
-61. frame-resources-sync
-62. descriptor-bindless
-63. gpu-feature-profile
-64. rendering-rhi
-65. threading-model
-66. platform
-67. job-system
-68. identity-handles
-69. foundation-lifetime
-70. error-policy
-71. core
+1. tools-cli
+2. testing-gates
+3. testing
+4. replication
+5. networking
+6. localization
+7. editor-app
+8. editor-project
+9. debugging
+10. build-system
+11. application
+12. sequencer
+13. editor-tools
+14. editor
+15. material-editor
+16. editor-documents
+17. editor-framework
+18. blueprint
+19. runtime-ui
+20. editor-ui
+21. scripting
+22. editor-widgets
+23. dgui
+24. weather
+25. ui-runtime
+26. pcg
+27. ocean
+28. terrain
+29. imgui-backend
+30. imgui-theme
+31. audio
+32. ai-navigation
+33. save
+34. render-pipeline-forward
+35. render-transient-runtime
+36. render-runtime
+37. physics
+38. camera
+39. animation
+40. vfx
+41. scene-renderer
+42. scene-identity-prefab
+43. scene
+44. render-assets
+45. runtime-resource-resolution
+46. post-processing
+47. gpu-upload
+48. cook-pack-pipeline
+49. import-graph
+50. asset-identity-database
+51. resource
+52. serialization
+53. ecs-scheduler
+54. ecs-command-buffer
+55. ecs
+56. render-core
+57. pipeline-cache
+58. gpu-runtime
+59. gpu-memory
+60. frame-resources-sync
+61. descriptor-bindless
+62. gpu-feature-profile
+63. rendering-rhi
+64. threading-model
+65. platform
+66. job-system
+67. identity-handles
+68. foundation-lifetime
+69. error-policy
+70. core
 
 ## Target Link Tree
 
@@ -272,4 +269,3 @@
 - `duct_asset_manifest_io` -> `duct_core`, `duct_resource`
 - `duct_asset_importer_core` -> `duct_core`, `duct_resource`
 - `duct_asset_importer` -> `duct_core`, `duct_resource`
-- `duct_ui_authoring` -> `duct_core`

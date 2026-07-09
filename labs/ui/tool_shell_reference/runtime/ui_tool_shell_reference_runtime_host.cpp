@@ -1,4 +1,4 @@
-#include "labs/ui/authoring_tool_reference_shell/runtime/ui_authoring_reference_runtime_host.h"
+#include "labs/ui/tool_shell_reference/runtime/ui_tool_shell_reference_runtime_host.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/vfs.h"
@@ -19,11 +19,11 @@
 #include <utility>
 #include <vector>
 
-namespace duct::ui_authoring_reference_shell {
+namespace duct::ui_tool_shell_reference {
 
 namespace {
 
-constexpr log::Category kLogCategory{"UiAuthoringReferenceShell"};
+constexpr log::Category kLogCategory{"UiToolShellReference"};
 constexpr std::uint32_t kReferenceShellMaxUiTextures =
     static_cast<std::uint32_t>(dgui::kDguiFoundationGalleryBudget.maxUiTextures);
 
@@ -45,41 +45,41 @@ constexpr std::uint32_t kReferenceShellMaxUiTextures =
 
 } // namespace
 
-UiAuthoringReferenceRuntimeHost::~UiAuthoringReferenceRuntimeHost() {
+UiToolShellReferenceRuntimeHost::~UiToolShellReferenceRuntimeHost() {
     Shutdown();
 }
 
-void UiAuthoringReferenceRuntimeHost::SetShaderDir(std::string shaderDir) {
+void UiToolShellReferenceRuntimeHost::SetShaderDir(std::string shaderDir) {
     shaderDir_ = std::move(shaderDir);
 }
 
-auto UiAuthoringReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engine,
+auto UiToolShellReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engine,
                                                         std::string& diagnostics) -> Result<void> {
     if (imguiInitialized_) {
         return Result<void>::Ok();
     }
     if (engine.window == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UI Authoring Reference Shell requires a Window");
+                                 "UI Tool Shell Reference requires a Window");
     }
     if (engine.rhiDevice == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UI Authoring Reference Shell requires an RHI device");
+                                 "UI Tool Shell Reference requires an RHI device");
     }
     if (engine.vfs == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UI Authoring Reference Shell requires VFS");
+                                 "UI Tool Shell Reference requires VFS");
     }
 
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
         return Result<void>::Err(swapchainResult.GetError(),
-                                 "UI Authoring Reference Shell swapchain: " +
+                                 "UI Tool Shell Reference swapchain: " +
                                      std::string(swapchainResult.GetMessage()));
     }
     auto dpiScale = engine.window->GetDisplayScale();
     if (dpiScale.IsErr()) {
-        return Result<void>::Err(dpiScale.GetError(), "UI Authoring Reference Shell dpi scale: " +
+        return Result<void>::Err(dpiScale.GetError(), "UI Tool Shell Reference dpi scale: " +
                                                           std::string(dpiScale.GetMessage()));
     }
     auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
@@ -88,7 +88,7 @@ auto UiAuthoringReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engi
     }
     auto iconPath = engine.vfs->Resolve(ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
     if (iconPath.IsErr()) {
-        return Result<void>::Err(iconPath.GetError(), "UI Authoring Reference Shell icon atlas: " +
+        return Result<void>::Err(iconPath.GetError(), "UI Tool Shell Reference icon atlas: " +
                                                           std::string(iconPath.GetMessage()));
     }
 
@@ -120,7 +120,7 @@ auto UiAuthoringReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engi
     if (iconAtlas.IsErr()) {
         imgui_.Shutdown();
         return Result<void>::Err(iconAtlas.GetError(),
-                                 "UI Authoring Reference Shell icon atlas info: " +
+                                 "UI Tool Shell Reference icon atlas info: " +
                                      std::string(iconAtlas.GetMessage()));
     }
 
@@ -165,20 +165,20 @@ auto UiAuthoringReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engi
     if (runtimeResult.IsErr()) {
         imgui_.Shutdown();
         return Result<void>::Err(runtimeResult.GetError(),
-                                 "UI Authoring Reference Shell runtime: " +
+                                 "UI Tool Shell Reference runtime: " +
                                      std::string(runtimeResult.GetMessage()));
     }
 
     imguiInitialized_ = true;
-    DUCT_LOG_INFO(kLogCategory, "UI Authoring Reference Shell runtime host initialized");
+    DUCT_LOG_INFO(kLogCategory, "UI Tool Shell Reference runtime host initialized");
     return Result<void>::Ok();
 }
 
-bool UiAuthoringReferenceRuntimeHost::IsInitialized() const noexcept {
+bool UiToolShellReferenceRuntimeHost::IsInitialized() const noexcept {
     return imguiInitialized_;
 }
 
-auto UiAuthoringReferenceRuntimeHost::BeginFrame(app::EngineContext& engine) -> Result<void> {
+auto UiToolShellReferenceRuntimeHost::BeginFrame(app::EngineContext& engine) -> Result<void> {
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
     if (haveLastTime_) {
@@ -192,33 +192,33 @@ auto UiAuthoringReferenceRuntimeHost::BeginFrame(app::EngineContext& engine) -> 
     return imgui_.BeginFrame(*engine.window, dt);
 }
 
-auto UiAuthoringReferenceRuntimeHost::EndFrame(app::EngineContext& engine) -> Result<void> {
+auto UiToolShellReferenceRuntimeHost::EndFrame(app::EngineContext& engine) -> Result<void> {
     return imgui_.EndFrame(*engine.window);
 }
 
-auto UiAuthoringReferenceRuntimeHost::CreateDrawContext() const
+auto UiToolShellReferenceRuntimeHost::CreateDrawContext() const
     -> Result<ui_runtime::UiDrawContext> {
     return uiRuntime_.CreateDrawContext();
 }
 
-auto UiAuthoringReferenceRuntimeHost::Render(rhi::RHICommandList& commandList,
+auto UiToolShellReferenceRuntimeHost::Render(rhi::RHICommandList& commandList,
                                              std::uint32_t frameSlot) -> Result<void> {
     return imgui_.Render(commandList, frameSlot);
 }
 
-auto UiAuthoringReferenceRuntimeHost::ProcessEvent(const platform::Event& event) -> Result<void> {
+auto UiToolShellReferenceRuntimeHost::ProcessEvent(const platform::Event& event) -> Result<void> {
     return imgui_.ProcessEvent(event);
 }
 
-bool UiAuthoringReferenceRuntimeHost::WantCaptureMouse() const noexcept {
+bool UiToolShellReferenceRuntimeHost::WantCaptureMouse() const noexcept {
     return imgui_.WantCaptureMouse();
 }
 
-bool UiAuthoringReferenceRuntimeHost::WantCaptureKeyboard() const noexcept {
+bool UiToolShellReferenceRuntimeHost::WantCaptureKeyboard() const noexcept {
     return imgui_.WantCaptureKeyboard();
 }
 
-void UiAuthoringReferenceRuntimeHost::Shutdown() noexcept {
+void UiToolShellReferenceRuntimeHost::Shutdown() noexcept {
     if (imguiInitialized_) {
         imgui_.Shutdown();
         uiRuntime_.Reset();
@@ -227,4 +227,4 @@ void UiAuthoringReferenceRuntimeHost::Shutdown() noexcept {
     }
 }
 
-} // namespace duct::ui_authoring_reference_shell
+} // namespace duct::ui_tool_shell_reference

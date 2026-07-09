@@ -42,9 +42,9 @@ class EditorUiRuntime {
     // Re-resolves and re-applies a theme source (colors/spacing/rounding/border
     // only — fonts are not re-resolved) against the font resolver and DPI scale
     // captured at Initialize time. Additive to Initialize: does not change its
-    // behavior. Intended for tooling (e.g. labs/ui_lab widget inspector) that
-    // holds a mutable EditorThemeSourceTokens draft and wants same-frame
-    // preview updates without rebaking fonts.
+    // behavior. Intended for live theme tuning / experiments that hold a
+    // mutable EditorThemeSourceTokens draft and want same-frame preview
+    // updates without rebaking fonts.
     [[nodiscard]] auto ReapplyTheme(const imgui_theme::EditorThemeSourceTokens& src)
         -> Result<void>;
 

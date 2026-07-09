@@ -27,9 +27,8 @@ struct DuctProjectCardTag {
 // Optional geometry overrides for DuctProjectCard. All fields default to the
 // widget's built-in hardcoded values, so a nullptr DuctProjectCardDesc::style
 // (the default) reproduces the exact pixel layout of the original widget.
-// This exists so tooling (see labs/ui_lab widget inspector) can tune card
-// geometry live without recompiling; production callers should leave style
-// unset and rely on the defaults below.
+// Optional style overrides for live tuning / experiments. Production callers
+// should leave style unset and rely on the defaults below.
 struct DuctProjectCardStyle {
     // Thumbnail square size relative to the card content height. thumbSize =
     // thumbnailInset * (cardHeight - pad * 2). 1.0 reproduces the current

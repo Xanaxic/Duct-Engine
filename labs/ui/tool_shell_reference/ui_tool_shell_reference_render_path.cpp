@@ -1,4 +1,4 @@
-#include "labs/ui/authoring_tool_reference_shell/ui_authoring_reference_render_path.h"
+#include "labs/ui/tool_shell_reference/ui_tool_shell_reference_render_path.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
@@ -10,9 +10,8 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
-#include "engine/tools/ui_authoring/ui_authoring_document.h"
-#include "labs/ui/authoring_tool_reference_shell/runtime/ui_authoring_reference_runtime_host.h"
-#include "labs/ui/authoring_tool_reference_shell/ui_authoring_reference_app_state.h"
+#include "labs/ui/tool_shell_reference/runtime/ui_tool_shell_reference_runtime_host.h"
+#include "labs/ui/tool_shell_reference/ui_tool_shell_reference_app_state.h"
 
 #include <imgui.h>
 
@@ -24,11 +23,11 @@
 #include <string_view>
 #include <utility>
 
-namespace duct::ui_authoring_reference_shell {
+namespace duct::ui_tool_shell_reference {
 
 namespace {
 
-constexpr log::Category kLogCategory{"UiAuthoringReferenceShell"};
+constexpr log::Category kLogCategory{"UiToolShellReference"};
 
 struct ShellColor {
     static constexpr ImU32 AppBg = IM_COL32(3, 3, 3, 255);
@@ -58,28 +57,9 @@ struct ShellColor {
 [[nodiscard]] auto ValidateContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UI Authoring Reference Shell requires a Window");
+                                 "UI Tool Shell Reference requires a Window");
     }
     return app::ValidateRenderDeviceContext(context);
-}
-
-[[nodiscard]] auto CountIssues(const UiAuthoringReferenceAppState& state,
-                               ui_authoring::UiValidationSeverity severity) noexcept -> int {
-    int count = 0;
-    for (const auto& issue : state.diagnostics.validation.issues) {
-        if (issue.severity == severity) {
-            ++count;
-        }
-    }
-    return count;
-}
-
-[[nodiscard]] auto IsValid(const UiAuthoringReferenceAppState& state) noexcept -> bool {
-    return CountIssues(state, ui_authoring::UiValidationSeverity::Error) == 0;
-}
-
-[[nodiscard]] auto PublishLabel(ui_authoring::UiPublishState state) noexcept -> std::string_view {
-    return ui_authoring::ToString(state);
 }
 
 [[nodiscard]] auto ForcedStateLabel(int index) noexcept -> const char* {
@@ -272,7 +252,7 @@ void DrawMenuBar() {
     ImGui::EndChild();
 }
 
-void DrawToolBar(UiAuthoringReferenceAppState& state) {
+void DrawToolBar(UiToolShellReferenceAppState& state) {
     ImGui::BeginChild("TOOL BAR", ImVec2(0.0F, 44.0F), false,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     const ImVec2 min = ImGui::GetCursorScreenPos();
@@ -281,18 +261,13 @@ void DrawToolBar(UiAuthoringReferenceAppState& state) {
         ShellColor::PanelRaised);
     ImGui::SetCursorScreenPos(ImVec2(min.x + 12.0F, min.y + 8.0F));
 
-    if (ImGui::Button("New", ImVec2(56.0F, 28.0F))) {
-        CreateNewButtonDocument(state);
-        ValidateCurrentDocument(state);
-    }
+    ImGui::BeginDisabled();
+    ImGui::Button("New", ImVec2(56.0F, 28.0F));
     ImGui::SameLine();
-    if (ImGui::Button("Open", ImVec2(56.0F, 28.0F))) {
-        (void)OpenCurrentDuctWidget(state);
-    }
+    ImGui::Button("Open", ImVec2(56.0F, 28.0F));
     ImGui::SameLine();
-    if (ImGui::Button("Save", ImVec2(56.0F, 28.0F))) {
-        (void)SaveCurrentDuctWidget(state);
-    }
+    ImGui::Button("Save", ImVec2(56.0F, 28.0F));
+    ImGui::EndDisabled();
 
     SameLineSeparator();
     ImGui::BeginDisabled();
@@ -302,29 +277,23 @@ void DrawToolBar(UiAuthoringReferenceAppState& state) {
     ImGui::EndDisabled();
 
     SameLineSeparator();
-    if (ImGui::Button("Validate", ImVec2(76.0F, 28.0F))) {
-        ValidateCurrentDocument(state);
-    }
+    ImGui::BeginDisabled();
+    ImGui::Button("Validate", ImVec2(76.0F, 28.0F));
     ImGui::SameLine();
     ImGui::Button("Preview", ImVec2(72.0F, 28.0F));
-
-    SameLineSeparator();
-    ImGui::BeginDisabled();
+    ImGui::SameLine();
     ImGui::Button("Export", ImVec2(64.0F, 28.0F));
     ImGui::EndDisabled();
 
-    const char* dirty = state.hasUnsavedChanges ? "Unsaved" : "Saved";
-    const char* valid = IsValid(state) ? "Valid" : "Invalid";
-    const std::string status =
-        (state.hasDocument ? state.document.name : std::string{"No Document"}) + "  -  " + dirty +
-        "  -  " + valid + "  -  " + std::string(PublishLabel(state.publishState));
-    const float statusWidth = ImGui::CalcTextSize(status.c_str()).x;
+    const char* status = "Workbench Shell Reference  -  Visual Only";
+    const float statusWidth = ImGui::CalcTextSize(status).x;
     ImGui::SameLine(ImGui::GetWindowWidth() - statusWidth - 24.0F);
-    TextColoredU32(ShellColor::TextSecondary, status.c_str());
+    TextColoredU32(ShellColor::TextSecondary, status);
+    (void)state;
     ImGui::EndChild();
 }
 
-void DrawLibrary(UiAuthoringReferenceAppState& state, ImVec2 size) {
+void DrawLibrary(UiToolShellReferenceAppState& state, ImVec2 size) {
     PanelBegin("LIBRARY", size);
     static std::array<char, 64> search{};
     DrawFieldLabel("Search");
@@ -349,8 +318,8 @@ void DrawLibrary(UiAuthoringReferenceAppState& state, ImVec2 size) {
 
     SectionLabel("Components");
     if (SelectableRow("Button",
-                      state.selection == UiAuthoringReferenceSelectionKind::DocumentRoot)) {
-        state.selection = UiAuthoringReferenceSelectionKind::DocumentRoot;
+                      state.selection == UiToolShellReferenceSelectionKind::DocumentRoot)) {
+        state.selection = UiToolShellReferenceSelectionKind::DocumentRoot;
     }
     DisabledRow("Card");
     DisabledRow("SearchBox");
@@ -379,7 +348,7 @@ void DrawLibrary(UiAuthoringReferenceAppState& state, ImVec2 size) {
     ImGui::EndChild();
 
     SectionLabel("Recent");
-    DisabledRow("button.ductwidget");
+    DisabledRow("Sample Component");
     SectionLabel("Favorites");
     DisabledRow("Empty");
     (void)state;
@@ -396,7 +365,7 @@ void DrawArtboardGrid(ImDrawList& drawList, ImVec2 min, ImVec2 max, float step, 
 }
 
 void DrawTargetPreview(ImDrawList& drawList, ImVec2 artboardMin, ImVec2 artboardSize,
-                       UiAuthoringReferenceAppState& state) {
+                       UiToolShellReferenceAppState& state) {
     const ImVec2 buttonSize(160.0F, 40.0F);
     const ImVec2 buttonMin(artboardMin.x + artboardSize.x * 0.5F - buttonSize.x * 0.5F,
                            artboardMin.y + artboardSize.y * 0.5F - buttonSize.y * 0.5F);
@@ -409,9 +378,9 @@ void DrawTargetPreview(ImDrawList& drawList, ImVec2 artboardMin, ImVec2 artboard
                             buttonMin.y + (buttonSize.y - textSize.y) * 0.5F),
                      IM_COL32(230, 232, 235, 255), label);
 
-    if (state.selection == UiAuthoringReferenceSelectionKind::ContainerNode ||
-        state.selection == UiAuthoringReferenceSelectionKind::LabelNode ||
-        state.selection == UiAuthoringReferenceSelectionKind::IconNode) {
+    if (state.selection == UiToolShellReferenceSelectionKind::ContainerNode ||
+        state.selection == UiToolShellReferenceSelectionKind::LabelNode ||
+        state.selection == UiToolShellReferenceSelectionKind::IconNode) {
         drawList.AddRect(ImVec2(buttonMin.x - 6.0F, buttonMin.y - 6.0F),
                          ImVec2(buttonMax.x + 6.0F, buttonMax.y + 6.0F), ShellColor::Accent, 0.0F,
                          0, 2.0F);
@@ -426,7 +395,7 @@ void DrawTargetPreview(ImDrawList& drawList, ImVec2 artboardMin, ImVec2 artboard
     }
 }
 
-void DrawCanvas(UiAuthoringReferenceAppState& state, ImVec2 size) {
+void DrawCanvas(UiToolShellReferenceAppState& state, ImVec2 size) {
     PanelBegin("CANVAS", size);
     constexpr float kCanvasToolbarHeight = 88.0F;
     ImGui::BeginChild("CANVAS TOOLBAR", ImVec2(0.0F, kCanvasToolbarHeight), true,
@@ -511,38 +480,28 @@ void DrawCanvas(UiAuthoringReferenceAppState& state, ImVec2 size) {
     const char* artboardLabel = "artboard 1440 x 900";
     drawList->AddText(ImVec2(artboardMin.x + 12.0F, artboardMin.y - 22.0F),
                       ShellColor::TextSecondary, artboardLabel);
-    if (state.hasDocument) {
-        DrawTargetPreview(*drawList, artboardMin, artboardSize, state);
-    } else {
-        const char* empty = "Create or open an asset";
-        const ImVec2 textSize = ImGui::CalcTextSize(empty);
-        drawList->AddText(ImVec2(artboardMin.x + (artboardSize.x - textSize.x) * 0.5F,
-                                 artboardMin.y + (artboardSize.y - textSize.y) * 0.5F),
-                          ShellColor::TextMuted, empty);
-    }
+    DrawTargetPreview(*drawList, artboardMin, artboardSize, state);
     drawList->PopClipRect();
 
     ImGui::Dummy(canvasSize);
     PanelEnd();
 }
 
-void DrawInspectorRoot(UiAuthoringReferenceAppState& state) {
+void DrawInspectorRoot(UiToolShellReferenceAppState& state) {
+    static std::array<char, 128> name{"Button Component"};
     static std::array<char, 128> description{};
-    static std::array<char, 64> category{};
-    static std::array<char, 96> tags{};
-    static std::array<char, 64> owner{};
-    static std::array<char, 256> reviewNotes{};
+    static std::array<char, 64> category{"Component"};
+    static std::array<char, 96> tags{"button, chrome"};
+    static std::array<char, 64> owner{"ui-tooling"};
+    static std::array<char, 256> reviewNotes{"Visual reference only"};
+    static int publishIndex = 0;
 
     if (ImGui::CollapsingHeader("Identity", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (DrawFullWidthInput("Name", state.nameBuffer.data(), state.nameBuffer.size())) {
-            state.hasUnsavedChanges = true;
-        }
+        DrawFullWidthInput("Name", name.data(), name.size());
         DrawFullWidthInput("Description", description.data(), description.size());
         DrawFullWidthInput("Category", category.data(), category.size());
         DrawFullWidthInput("Tags", tags.data(), tags.size());
-        const std::string assetId =
-            state.hasDocument ? core::FormatGuid(state.document.assetId) : std::string{"none"};
-        DrawWrappedReadOnly("AssetId", assetId.c_str());
+        DrawWrappedReadOnly("AssetId", "reference-only");
     }
     if (ImGui::CollapsingHeader("Variants", ImGuiTreeNodeFlags_DefaultOpen)) {
         SelectableRow("Primary", true);
@@ -556,16 +515,13 @@ void DrawInspectorRoot(UiAuthoringReferenceAppState& state) {
         DrawWrappedReadOnly("variant", "enum");
     }
     if (ImGui::CollapsingHeader("Publish", ImGuiTreeNodeFlags_DefaultOpen)) {
-        int publishIndex = static_cast<int>(state.publishState);
         constexpr const char* kPublishStates[] = {"Draft", "Approved", "Deprecated"};
-        if (DrawFullWidthCombo("Publish State", &publishIndex, kPublishStates,
-                               IM_ARRAYSIZE(kPublishStates))) {
-            state.publishState = static_cast<ui_authoring::UiPublishState>(publishIndex);
-            state.hasUnsavedChanges = true;
-        }
+        DrawFullWidthCombo("Publish State", &publishIndex, kPublishStates,
+                           IM_ARRAYSIZE(kPublishStates));
         DrawFullWidthInput("Owner", owner.data(), owner.size());
         DrawFullWidthMultilineInput("Review Notes", reviewNotes.data(), reviewNotes.size(), 72.0F);
     }
+    (void)state;
 }
 
 void DrawInspectorContainer() {
@@ -608,53 +564,53 @@ void DrawInspectorIcon() {
     }
 }
 
-void DrawInspector(UiAuthoringReferenceAppState& state, ImVec2 size) {
+void DrawInspector(UiToolShellReferenceAppState& state, ImVec2 size) {
     PanelBegin("INSPECTOR", size);
     switch (state.selection) {
-    case UiAuthoringReferenceSelectionKind::DocumentRoot:
+    case UiToolShellReferenceSelectionKind::DocumentRoot:
         DrawInspectorRoot(state);
         break;
-    case UiAuthoringReferenceSelectionKind::ContainerNode:
+    case UiToolShellReferenceSelectionKind::ContainerNode:
         DrawInspectorContainer();
         break;
-    case UiAuthoringReferenceSelectionKind::LabelNode:
+    case UiToolShellReferenceSelectionKind::LabelNode:
         DrawInspectorLabel();
         break;
-    case UiAuthoringReferenceSelectionKind::IconNode:
+    case UiToolShellReferenceSelectionKind::IconNode:
         DrawInspectorIcon();
         break;
-    case UiAuthoringReferenceSelectionKind::None:
+    case UiToolShellReferenceSelectionKind::None:
         TextColoredU32(ShellColor::TextMuted, "No selection");
         break;
     }
     PanelEnd();
 }
 
-void DrawHierarchy(UiAuthoringReferenceAppState& state, ImVec2 size) {
+void DrawHierarchy(UiToolShellReferenceAppState& state, ImVec2 size) {
     PanelBegin("HIERARCHY", size);
     if (SelectableRow("Component Root      eye lock",
-                      state.selection == UiAuthoringReferenceSelectionKind::DocumentRoot)) {
-        state.selection = UiAuthoringReferenceSelectionKind::DocumentRoot;
+                      state.selection == UiToolShellReferenceSelectionKind::DocumentRoot)) {
+        state.selection = UiToolShellReferenceSelectionKind::DocumentRoot;
     }
     ImGui::Indent(16.0F);
     if (SelectableRow("Container           eye lock",
-                      state.selection == UiAuthoringReferenceSelectionKind::ContainerNode)) {
-        state.selection = UiAuthoringReferenceSelectionKind::ContainerNode;
+                      state.selection == UiToolShellReferenceSelectionKind::ContainerNode)) {
+        state.selection = UiToolShellReferenceSelectionKind::ContainerNode;
     }
     ImGui::Indent(16.0F);
     if (SelectableRow("T Label             eye lock",
-                      state.selection == UiAuthoringReferenceSelectionKind::LabelNode)) {
-        state.selection = UiAuthoringReferenceSelectionKind::LabelNode;
+                      state.selection == UiToolShellReferenceSelectionKind::LabelNode)) {
+        state.selection = UiToolShellReferenceSelectionKind::LabelNode;
     }
     if (SelectableRow("Icon                eye lock",
-                      state.selection == UiAuthoringReferenceSelectionKind::IconNode)) {
-        state.selection = UiAuthoringReferenceSelectionKind::IconNode;
+                      state.selection == UiToolShellReferenceSelectionKind::IconNode)) {
+        state.selection = UiToolShellReferenceSelectionKind::IconNode;
     }
     ImGui::Unindent(32.0F);
     PanelEnd();
 }
 
-void DrawStateMatrix(UiAuthoringReferenceAppState& state, ImVec2 size) {
+void DrawStateMatrix(UiToolShellReferenceAppState& state, ImVec2 size) {
     PanelBegin("STATE MATRIX", size);
     constexpr const char* kVariants[] = {"Primary", "Secondary", "Danger", "Ghost"};
     constexpr const char* kStates[] = {"Idle",     "Hover",    "Pressed",
@@ -726,7 +682,7 @@ void DrawStateMatrix(UiAuthoringReferenceAppState& state, ImVec2 size) {
     PanelEnd();
 }
 
-void DrawDiagnostics(UiAuthoringReferenceAppState& state, ImVec2 size) {
+void DrawDiagnostics(UiToolShellReferenceAppState& state, ImVec2 size) {
     PanelBegin("DIAGNOSTICS", size);
     ImGui::Button("All", ImVec2(52.0F, 28.0F));
     ImGui::SameLine();
@@ -737,39 +693,24 @@ void DrawDiagnostics(UiAuthoringReferenceAppState& state, ImVec2 size) {
     ImGui::Button("Info", ImVec2(56.0F, 28.0F));
     ImGui::Separator();
 
-    if (state.diagnostics.validation.issues.empty()) {
-        TextColoredU32(ShellColor::Success, "No asset issues.");
-    } else {
-        for (const auto& issue : state.diagnostics.validation.issues) {
-            ImU32 color = ShellColor::Info;
-            if (issue.severity == ui_authoring::UiValidationSeverity::Error) {
-                color = ShellColor::Error;
-            } else if (issue.severity == ui_authoring::UiValidationSeverity::Warning) {
-                color = ShellColor::Warning;
-            }
-            ImGui::PushStyleColor(ImGuiCol_Text, ColorU32ToVec4(color));
-            ImGui::BulletText("%s -> %s", issue.message.c_str(), issue.path.c_str());
-            ImGui::PopStyleColor();
-        }
+    TextColoredU32(ShellColor::Success, "No asset issues.");
+    if (!state.runtimeDiagnostic.empty()) {
+        TextColoredU32(ShellColor::Warning, state.runtimeDiagnostic.c_str());
     }
+    if (!state.dguiDiagnostic.empty()) {
+        TextColoredU32(ShellColor::Warning, state.dguiDiagnostic.c_str());
+    }
+    TextColoredU32(ShellColor::TextMuted, "Visual reference only. No document validation.");
     PanelEnd();
 }
 
-void DrawStatusBar(UiAuthoringReferenceAppState& state) {
+void DrawStatusBar(UiToolShellReferenceAppState& state) {
     ImGui::BeginChild("STATUS BAR", ImVec2(0.0F, 24.0F), false,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const int errors = CountIssues(state, ui_authoring::UiValidationSeverity::Error);
-    const int warnings = CountIssues(state, ui_authoring::UiValidationSeverity::Warning);
     ImGui::SetCursorPos(ImVec2(12.0F, 4.0F));
-    TextColoredU32(state.hasUnsavedChanges ? ShellColor::Warning : ShellColor::Success,
-                   state.hasUnsavedChanges ? "Unsaved" : "Saved");
+    TextColoredU32(ShellColor::Success, "Visual Only");
     ImGui::SameLine();
-    TextColoredU32(IsValid(state) ? ShellColor::Success : ShellColor::Error,
-                   IsValid(state) ? "Valid" : "Invalid");
-    ImGui::SameLine();
-    ImGui::Text("(%d errors %d warnings)", errors, warnings);
-    ImGui::SameLine();
-    ImGui::TextUnformatted(PublishLabel(state.publishState).data());
+    TextColoredU32(ShellColor::TextSecondary, "Workbench Shell Reference");
     SameLineSeparator();
     ImGui::TextUnformatted("Tool: Select");
     SameLineSeparator();
@@ -778,6 +719,7 @@ void DrawStatusBar(UiAuthoringReferenceAppState& state) {
                            : state.canvas.dpiPreset == 2 ? 1.5F
                                                          : 2.0F;
     ImGui::Text("DPI %.2f", dpiScale);
+    (void)state;
     ImGui::EndChild();
 }
 
@@ -820,7 +762,7 @@ void DrawHorizontalSplitter(const char* id, float width, float* targetHeight, fl
     ImGui::PopID();
 }
 
-void DrawReferenceShell(UiAuthoringReferenceAppState& state) {
+void DrawReferenceShell(UiToolShellReferenceAppState& state) {
     ApplyShellStyle();
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos, ImGuiCond_Always);
@@ -832,7 +774,7 @@ void DrawReferenceShell(UiAuthoringReferenceAppState& state) {
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse |
         ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-    ImGui::Begin("UI Authoring Tool Reference Shell", nullptr, kRootFlags);
+    ImGui::Begin("UI Tool Shell Reference", nullptr, kRootFlags);
     ImGui::GetWindowDrawList()->AddRectFilled(viewport->WorkPos,
                                               ImVec2(viewport->WorkPos.x + viewport->WorkSize.x,
                                                      viewport->WorkPos.y + viewport->WorkSize.y),
@@ -921,7 +863,7 @@ void DrawReferenceShell(UiAuthoringReferenceAppState& state) {
 
 class FrameScope {
   public:
-    FrameScope(UiAuthoringReferenceRuntimeHost& runtime, app::EngineContext& engine) noexcept
+    FrameScope(UiToolShellReferenceRuntimeHost& runtime, app::EngineContext& engine) noexcept
         : runtime_(runtime), engine_(engine) {}
 
     FrameScope(const FrameScope&) = delete;
@@ -933,7 +875,7 @@ class FrameScope {
         }
         if (auto result = runtime_.EndFrame(engine_); result.IsErr()) {
             DUCT_LOG_WARN(kLogCategory,
-                          "UI Authoring Reference Shell ImGui frame auto-close failed: %s",
+                          "UI Tool Shell Reference ImGui frame auto-close failed: %s",
                           std::string(result.GetMessage()).c_str());
         }
     }
@@ -944,16 +886,16 @@ class FrameScope {
     }
 
   private:
-    UiAuthoringReferenceRuntimeHost& runtime_;
+    UiToolShellReferenceRuntimeHost& runtime_;
     app::EngineContext& engine_;
     bool active_ = true;
 };
 
 } // namespace
 
-struct UiAuthoringReferenceRenderPath::Impl {
-    UiAuthoringReferenceRuntimeHost runtime;
-    UiAuthoringReferenceAppState state;
+struct UiToolShellReferenceRenderPath::Impl {
+    UiToolShellReferenceRuntimeHost runtime;
+    UiToolShellReferenceAppState state;
     bool requestedDefaultMaximize = false;
 
     [[nodiscard]] auto EnsureDefaultMaximized(app::EngineContext& engine) -> Result<void> {
@@ -964,12 +906,12 @@ struct UiAuthoringReferenceRenderPath::Impl {
         if (engine.window == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "UI Authoring Reference Shell requires a Window for default maximize");
+                "UI Tool Shell Reference requires a Window for default maximize");
         }
         auto placement = engine.window->GetPlacement();
         if (placement.IsErr()) {
             return Result<void>::Err(placement.GetError(),
-                                     "UI Authoring Reference Shell default maximize: " +
+                                     "UI Tool Shell Reference default maximize: " +
                                          std::string(placement.GetMessage()));
         }
         auto target = placement.Unwrap();
@@ -980,7 +922,7 @@ struct UiAuthoringReferenceRenderPath::Impl {
         auto applied = engine.window->SetPlacement(target);
         if (applied.IsErr()) {
             return Result<void>::Err(applied.GetError(),
-                                     "UI Authoring Reference Shell default maximize: " +
+                                     "UI Tool Shell Reference default maximize: " +
                                          std::string(applied.GetMessage()));
         }
         return Result<void>::Ok();
@@ -989,43 +931,39 @@ struct UiAuthoringReferenceRenderPath::Impl {
     [[nodiscard]] auto EnsureInitialized(app::EngineContext& engine) -> Result<void> {
         auto maximize = EnsureDefaultMaximized(engine);
         if (maximize.IsErr()) {
-            state.diagnostics.runtime = std::string(maximize.GetMessage());
+            state.runtimeDiagnostic = std::string(maximize.GetMessage());
             return maximize;
         }
-        auto init = runtime.EnsureInitialized(engine, state.diagnostics.runtime);
+        auto init = runtime.EnsureInitialized(engine, state.runtimeDiagnostic);
         if (init.IsErr()) {
             return init;
-        }
-        if (!state.hasDocument) {
-            CreateNewButtonDocument(state);
-            ValidateCurrentDocument(state);
         }
         return Result<void>::Ok();
     }
 };
 
-UiAuthoringReferenceRenderPath::UiAuthoringReferenceRenderPath() noexcept = default;
-UiAuthoringReferenceRenderPath::~UiAuthoringReferenceRenderPath() = default;
+UiToolShellReferenceRenderPath::UiToolShellReferenceRenderPath() noexcept = default;
+UiToolShellReferenceRenderPath::~UiToolShellReferenceRenderPath() = default;
 
-auto UiAuthoringReferenceRenderPath::Create(app::EngineContext& context,
+auto UiToolShellReferenceRenderPath::Create(app::EngineContext& context,
                                             const std::string& shaderDir)
-    -> Result<std::unique_ptr<UiAuthoringReferenceRenderPath>> {
+    -> Result<std::unique_ptr<UiToolShellReferenceRenderPath>> {
     auto validate = ValidateContext(context);
     if (validate.IsErr()) {
-        return Result<std::unique_ptr<UiAuthoringReferenceRenderPath>>::Err(
+        return Result<std::unique_ptr<UiToolShellReferenceRenderPath>>::Err(
             validate.GetError(), std::string(validate.GetMessage()));
     }
-    auto path = std::make_unique<UiAuthoringReferenceRenderPath>();
+    auto path = std::make_unique<UiToolShellReferenceRenderPath>();
     path->impl_ = std::make_unique<Impl>();
     path->impl_->runtime.SetShaderDir(shaderDir);
-    return Result<std::unique_ptr<UiAuthoringReferenceRenderPath>>::Ok(std::move(path));
+    return Result<std::unique_ptr<UiToolShellReferenceRenderPath>>::Ok(std::move(path));
 }
 
-auto UiAuthoringReferenceRenderPath::Name() const noexcept -> std::string_view {
-    return "ui_authoring_tool_reference_shell";
+auto UiToolShellReferenceRenderPath::Name() const noexcept -> std::string_view {
+    return "ui_tool_shell_reference";
 }
 
-auto UiAuthoringReferenceRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
+auto UiToolShellReferenceRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto init = impl_->EnsureInitialized(engine);
     if (init.IsErr()) {
         return init;
@@ -1039,7 +977,7 @@ auto UiAuthoringReferenceRenderPath::Tick(app::EngineContext& engine) -> Result<
     auto drawContext = impl_->runtime.CreateDrawContext();
     if (drawContext.IsErr()) {
         return Result<void>::Err(drawContext.GetError(),
-                                 "UI Authoring Reference Shell draw context: " +
+                                 "UI Tool Shell Reference draw context: " +
                                      std::string(drawContext.GetMessage()));
     }
     DrawReferenceShell(impl_->state);
@@ -1051,28 +989,28 @@ auto UiAuthoringReferenceRenderPath::Tick(app::EngineContext& engine) -> Result<
     return Result<void>::Ok();
 }
 
-auto UiAuthoringReferenceRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
+auto UiToolShellReferenceRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
     -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
     if (context.engine.rhiDevice == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UI Authoring Reference Shell requires an RHI device");
+                                 "UI Tool Shell Reference requires an RHI device");
     }
     if (!context.renderFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "UI Authoring Reference Shell requires a render frame resource context");
+            "UI Tool Shell Reference requires a render frame resource context");
     }
     if (context.renderFrameResource->framesInFlight !=
-        UiAuthoringReferenceRuntimeHost::kFramesInFlight) {
+        UiToolShellReferenceRuntimeHost::kFramesInFlight) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UI Authoring Reference Shell render frame resource "
+                                 "UI Tool Shell Reference render frame resource "
                                  "framesInFlight does not match ImGui setup");
     }
     auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
         return Result<void>::Err(swapchainResult.GetError(),
-                                 "UI Authoring Reference Shell swapchain declaration failed: " +
+                                 "UI Tool Shell Reference swapchain declaration failed: " +
                                      std::string(swapchainResult.GetMessage()));
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
@@ -1093,12 +1031,12 @@ auto UiAuthoringReferenceRenderPath::BuildFrameGraph(app::RenderPathFrameContext
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
 
     auto passResult = builder.BeginPass(
-        "ui_authoring_tool_reference_shell_swapchain", frame_graph::PassType::Graphics,
+        "ui_tool_shell_reference_swapchain", frame_graph::PassType::Graphics,
         [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
                 return Result<void>::Err(swapchainResult.GetError(),
-                                         "UI Authoring Reference Shell swapchain pass: " +
+                                         "UI Tool Shell Reference swapchain pass: " +
                                              std::string(swapchainResult.GetMessage()));
             }
             const auto& swapchain = swapchainResult.Unwrap().get();
@@ -1132,15 +1070,15 @@ auto UiAuthoringReferenceRenderPath::BuildFrameGraph(app::RenderPathFrameContext
     return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
-void UiAuthoringReferenceRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
+void UiToolShellReferenceRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
                                                           std::uint32_t) {}
 
-void UiAuthoringReferenceRenderPath::Shutdown(app::EngineContext&) {
+void UiToolShellReferenceRenderPath::Shutdown(app::EngineContext&) {
     impl_->runtime.Shutdown();
-    DUCT_LOG_INFO(kLogCategory, "UI Authoring Reference Shell render path shut down");
+    DUCT_LOG_INFO(kLogCategory, "UI Tool Shell Reference render path shut down");
 }
 
-auto UiAuthoringReferenceRenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
+auto UiToolShellReferenceRenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
     -> Result<app::EventRouteResult> {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
@@ -1169,4 +1107,4 @@ auto UiAuthoringReferenceRenderPath::HandleEvent(app::EngineContext&, const plat
     return Result<ER>::Ok(ER::PassThrough);
 }
 
-} // namespace duct::ui_authoring_reference_shell
+} // namespace duct::ui_tool_shell_reference

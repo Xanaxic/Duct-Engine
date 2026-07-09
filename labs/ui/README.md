@@ -5,8 +5,10 @@
 
 | Lab | 状态 | 目的 |
 | --- | --- | --- |
-| `dgui_lab` | opt-in executable | DGUI / theme / icon / widget / visual budget QA。它继承旧 `ui_lab` 的 QA 职责，但不承载产品 Workbench 或 authoring workflow。 |
-| `authoring_tool_reference_shell` | opt-in executable | UI Authoring Tool Reference Shell。只冻结 DGUI/UI authoring 工具外壳的布局、颜色、面板组织和交互节奏，不是正式 Workbench。 |
+| `dgui_lab` | opt-in executable | DGUI / theme / icon / widget / visual budget QA。它继承旧 `ui_lab` 的 QA 职责，但不承载产品 Workbench 或独立 UI 设计器。 |
+| `tool_shell_reference` | opt-in executable | 未来 workbench 工具壳视觉 brief。不是 Duct Engine 产品 UI 参考，也不是正式产品入口。 |
 
-`dgui_lab` 是显式 QA harness；`authoring_tool_reference_shell` 是工具外壳样板间。
+`dgui_lab` 是显式 QA harness；`tool_shell_reference` 只服务未来 workbench 视觉 brief。
 两者都不是 editor-app 或 runtime-app 交付物，也不能把 lab 内实现直接接入产品面。
+
+当前产品主线是：DGUI foundation → certified widgets → `editor-app` 手搓产品面。

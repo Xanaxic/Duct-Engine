@@ -5,19 +5,19 @@
 #include <memory>
 #include <string>
 
-namespace duct::ui_authoring_reference_shell {
+namespace duct::ui_tool_shell_reference {
 
-class UiAuthoringReferenceRenderPath final : public app::IRenderPath {
+class UiToolShellReferenceRenderPath final : public app::IRenderPath {
   public:
-    UiAuthoringReferenceRenderPath() noexcept;
-    ~UiAuthoringReferenceRenderPath() override;
+    UiToolShellReferenceRenderPath() noexcept;
+    ~UiToolShellReferenceRenderPath() override;
 
-    UiAuthoringReferenceRenderPath(const UiAuthoringReferenceRenderPath&) = delete;
-    auto operator=(const UiAuthoringReferenceRenderPath&)
-        -> UiAuthoringReferenceRenderPath& = delete;
+    UiToolShellReferenceRenderPath(const UiToolShellReferenceRenderPath&) = delete;
+    auto operator=(const UiToolShellReferenceRenderPath&)
+        -> UiToolShellReferenceRenderPath& = delete;
 
     [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir)
-        -> Result<std::unique_ptr<UiAuthoringReferenceRenderPath>>;
+        -> Result<std::unique_ptr<UiToolShellReferenceRenderPath>>;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     [[nodiscard]] auto Tick(app::EngineContext& engine) -> Result<void> override;
@@ -34,4 +34,4 @@ class UiAuthoringReferenceRenderPath final : public app::IRenderPath {
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace duct::ui_authoring_reference_shell
+} // namespace duct::ui_tool_shell_reference

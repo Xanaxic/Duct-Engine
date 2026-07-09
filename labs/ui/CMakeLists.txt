@@ -1,4 +1,4 @@
-# UI-domain labs are grouped here so DGUI QA and authoring-tool shell references
+# UI-domain labs are grouped here so DGUI QA and tool-shell visual references
 # cannot be confused with top-level product surfaces.
 add_subdirectory(dgui_lab)
-add_subdirectory(authoring_tool_reference_shell)
+add_subdirectory(tool_shell_reference)

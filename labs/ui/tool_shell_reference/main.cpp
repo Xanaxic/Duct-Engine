@@ -1,7 +1,7 @@
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"
 #include "engine/application/render_path.h"
-#include "labs/ui/authoring_tool_reference_shell/ui_authoring_reference_render_path.h"
+#include "labs/ui/tool_shell_reference/ui_tool_shell_reference_render_path.h"
 
 #include <cstdio>
 #include <memory>
@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     desc.renderPathFactory =
         [](duct::app::EngineContext& context,
            const std::string& shaderDir) -> duct::Result<std::unique_ptr<duct::app::IRenderPath>> {
-        auto path = duct::ui_authoring_reference_shell::UiAuthoringReferenceRenderPath::Create(
+        auto path = duct::ui_tool_shell_reference::UiToolShellReferenceRenderPath::Create(
             context, shaderDir);
         if (path.IsErr()) {
             return duct::Result<std::unique_ptr<duct::app::IRenderPath>>::Err(
@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
 
     auto app = duct::app::Application::Create(desc);
     if (app.IsErr()) {
-        std::fprintf(stderr, "ui_authoring_tool_reference_shell create failed: %s\n",
+        std::fprintf(stderr, "ui_tool_shell_reference create failed: %s\n",
                      std::string(app.GetMessage()).c_str());
         return 1;
     }
@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     auto application = std::move(app).Unwrap();
     auto run = application.Run();
     if (run.IsErr()) {
-        std::fprintf(stderr, "ui_authoring_tool_reference_shell run failed: %s\n",
+        std::fprintf(stderr, "ui_tool_shell_reference run failed: %s\n",
                      std::string(run.GetMessage()).c_str());
         return 1;
     }
