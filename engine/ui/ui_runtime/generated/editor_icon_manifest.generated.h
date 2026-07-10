@@ -7,43 +7,57 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include <array>
+#include <cstdint>
 #include <string_view>
 
 namespace duct::ui_runtime {
 
-inline constexpr std::string_view kGeneratedEditorIconAtlasVirtualPath{
-    "/engine/ui/icons/duct_editor_icons.png"};
+struct GeneratedEditorIconAtlasLayout {
+    std::string_view name;
+    std::string_view virtualPath;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
 
-inline constexpr std::array<UiIconManifestEntry, imgui_theme::kEditorIconRoleCount>
+inline constexpr std::array<GeneratedEditorIconAtlasLayout, 3>
+    kGeneratedEditorIconAtlasLayouts{{
+        GeneratedEditorIconAtlasLayout{"duct_editor_brand_1x", "/engine/ui/brand/duct_editor_brand_1x.png", 256, 48},
+        GeneratedEditorIconAtlasLayout{"duct_editor_brand_2x", "/engine/ui/brand/duct_editor_brand_2x.png", 512, 96},
+        GeneratedEditorIconAtlasLayout{"duct_editor_icons", "/engine/ui/icons/duct_editor_icons.png", 512, 20},
+    }};
+
+inline constexpr std::array<UiIconManifestEntry, 23>
     kGeneratedEditorIconManifestEntries{{
-        {imgui_theme::EditorIconRole::DuctLogo, 0, UiIconPixelRect{0, 0, 512, 512}},
-        {imgui_theme::EditorIconRole::DuctWordmark, 0, UiIconPixelRect{0, 514, 416, 74}},
-        {imgui_theme::EditorIconRole::ChromeMinimize, 0, UiIconPixelRect{418, 514, 20, 20}},
-        {imgui_theme::EditorIconRole::ChromeMaximize, 0, UiIconPixelRect{440, 514, 20, 20}},
-        {imgui_theme::EditorIconRole::ChromeUnmaximize, 0, UiIconPixelRect{462, 514, 20, 20}},
-        {imgui_theme::EditorIconRole::ChromeClose, 0, UiIconPixelRect{484, 514, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerSettings, 0, UiIconPixelRect{0, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerNewProject, 0, UiIconPixelRect{22, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerImport, 0, UiIconPixelRect{44, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerScanFolder, 0, UiIconPixelRect{66, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerSearch, 0, UiIconPixelRect{88, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerSortChevron, 0, UiIconPixelRect{110, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerFavoriteOutline, 0, UiIconPixelRect{132, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerFavoriteFilled, 0, UiIconPixelRect{154, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerPlay, 0, UiIconPixelRect{176, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerOpenFolder, 0, UiIconPixelRect{198, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerDuplicate, 0, UiIconPixelRect{220, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerRename, 0, UiIconPixelRect{242, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerRemove, 0, UiIconPixelRect{264, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerMissingPath, 0, UiIconPixelRect{286, 590, 20, 20}},
-        {imgui_theme::EditorIconRole::ProjectManagerUpdate, 0, UiIconPixelRect{308, 590, 20, 20}},
+        {imgui_theme::EditorIconRole::DuctLogo, 0, UiIconPixelRect{0, 0, 48, 48}, 1.0F},
+        {imgui_theme::EditorIconRole::DuctWordmark, 0, UiIconPixelRect{52, 0, 112, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::DuctLogo, 1, UiIconPixelRect{0, 0, 96, 96}, 2.0F},
+        {imgui_theme::EditorIconRole::DuctWordmark, 1, UiIconPixelRect{104, 0, 224, 40}, 2.0F},
+        {imgui_theme::EditorIconRole::ChromeMinimize, 2, UiIconPixelRect{0, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ChromeMaximize, 2, UiIconPixelRect{22, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ChromeUnmaximize, 2, UiIconPixelRect{44, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ChromeClose, 2, UiIconPixelRect{66, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerSettings, 2, UiIconPixelRect{88, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerNewProject, 2, UiIconPixelRect{110, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerImport, 2, UiIconPixelRect{132, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerScanFolder, 2, UiIconPixelRect{154, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerSearch, 2, UiIconPixelRect{176, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerSortChevron, 2, UiIconPixelRect{198, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerFavoriteOutline, 2, UiIconPixelRect{220, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerFavoriteFilled, 2, UiIconPixelRect{242, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerPlay, 2, UiIconPixelRect{264, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerOpenFolder, 2, UiIconPixelRect{286, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerDuplicate, 2, UiIconPixelRect{308, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerRename, 2, UiIconPixelRect{330, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerRemove, 2, UiIconPixelRect{352, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerMissingPath, 2, UiIconPixelRect{374, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::ProjectManagerUpdate, 2, UiIconPixelRect{396, 0, 20, 20}, 1.0F},
     }};
 
 [[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> UiIconManifestDesc {
     return UiIconManifestDesc{
         .entries = kGeneratedEditorIconManifestEntries.data(),
         .entryCount = kGeneratedEditorIconManifestEntries.size(),
-        .atlasCount = 1,
+        .atlasCount = kGeneratedEditorIconAtlasLayouts.size(),
     };
 }
 

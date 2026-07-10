@@ -70,6 +70,7 @@ struct ProjectManagerSurfaceViewModel {
     std::span<const ProjectManagerBannerView> banners;
     ProjectManagerDialogView dialog;
     bool indexRepairAvailable = false;
+    bool* detailDrawerOpen = nullptr;
 };
 
 enum class ProjectManagerActionKind : std::uint8_t {

@@ -390,7 +390,7 @@ struct EditorWorkbench::Impl {
         ui_runtime::EditorUiRuntimeDesc runtimeDesc{
             .themeId = desc.themeId,
             .fontResolver = frame.fontResolver,
-            .iconAtlas = frame.iconAtlas,
+            .iconAtlases = frame.iconAtlases,
             .iconManifest = frame.iconManifest,
             .texturePolicy = frame.texturePolicy,
             .effectTextures = frame.effectTextures,

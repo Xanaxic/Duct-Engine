@@ -54,12 +54,12 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
     }
 
     std::vector<ImGuiFontAssetDesc> fonts;
-    fonts.reserve(5);
+    fonts.reserve(7);
     fonts.push_back(ImGuiFontAssetDesc{
         .family = "Inter",
         .style = "SemiBold",
         .path = interSemiBold.Unwrap(),
-        .sizePx = 18.0F * dpiScale,
+        .sizePx = 22.0F * dpiScale,
     });
     fonts.push_back(ImGuiFontAssetDesc{
         .family = "Inter",
@@ -78,6 +78,20 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
         .style = "Regular",
         .path = interRegular.Unwrap(),
         .sizePx = 12.0F * dpiScale,
+    });
+    // Product surfaces may use these larger typography steps directly. Keep them as
+    // independently baked fonts: scaling a smaller static-atlas glyph makes the whole UI soft.
+    fonts.push_back(ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Medium",
+        .path = interMedium.Unwrap(),
+        .sizePx = 24.0F * dpiScale,
+    });
+    fonts.push_back(ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Regular",
+        .path = interRegular.Unwrap(),
+        .sizePx = 19.0F * dpiScale,
     });
     fonts.push_back(ImGuiFontAssetDesc{
         .family = "JetBrains Mono",

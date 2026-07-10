@@ -2,6 +2,7 @@
 
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_widgets.h"
+#include "engine/ui/editor_surfaces/project_manager_responsive.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_feedback.h"
@@ -22,7 +23,6 @@ namespace duct::editor::ui {
 
 namespace {
 
-constexpr float kActionColumnWidth = 168.0F;
 constexpr float kModalContentWidth = 420.0F;
 constexpr const char* kNewProjectModalId = "New Project##manager_new";
 constexpr const char* kImportModalId = "Import Project##manager_import";
@@ -506,6 +506,12 @@ auto DrawProjectManagerSurface(const ui_runtime::UiDrawContext& ui,
     ProjectManagerSurfaceResult result;
 
     const float contentWidth = ImGui::GetContentRegionAvail().x;
+    auto responsive = ResolveProjectManagerResponsiveLayout(contentWidth);
+    if (responsive.IsErr()) {
+        return Result<ProjectManagerSurfaceResult>::Err(responsive.GetError(),
+                                                        std::string(responsive.GetMessage()));
+    }
+    const auto responsiveLayout = responsive.Unwrap();
     auto header = editor_widgets::DuctPanelHeader(
         ui, editor_widgets::DuctPanelHeaderDesc{
                 .title = SafeText(model.title),
@@ -555,11 +561,14 @@ auto DrawProjectManagerSurface(const ui_runtime::UiDrawContext& ui,
 
     const std::string searchNeedle = ToLowerAscii(TextView(model.searchText));
     const float bodyHeight = ImGui::GetContentRegionAvail().y;
+    const ImVec2 bodyMin = ImGui::GetCursorScreenPos();
     Result<void> listResult = Result<void>::Ok();
-    if (ImGui::BeginChild(
-            "manager_project_list",
-            ImVec2{std::max(0.0F, contentWidth - kActionColumnWidth - 8.0F), bodyHeight},
-            ImGuiChildFlags_Borders)) {
+    const float actionColumnWidth = responsiveLayout.detailWidth;
+    const float listWidth = responsiveLayout.detailIsDrawer
+                                ? contentWidth
+                                : std::max(0.0F, contentWidth - actionColumnWidth - 8.0F);
+    if (ImGui::BeginChild("manager_project_list", ImVec2{listWidth, bodyHeight},
+                          ImGuiChildFlags_Borders)) {
         listResult = DrawProjectList(ui, model, searchNeedle, result);
     }
     ImGui::EndChild();
@@ -568,13 +577,43 @@ auto DrawProjectManagerSurface(const ui_runtime::UiDrawContext& ui,
                                                         std::string(listResult.GetMessage()));
     }
 
-    ImGui::SameLine();
+    if (responsiveLayout.detailIsDrawer && model.detailDrawerOpen != nullptr) {
+        for (const auto& action : result.actions) {
+            if (action.kind == ProjectManagerActionKind::SelectRecent) {
+                *model.detailDrawerOpen = true;
+                break;
+            }
+        }
+    }
 
     Result<void> columnResult = Result<void>::Ok();
-    if (ImGui::BeginChild("manager_action_column", ImVec2{kActionColumnWidth, bodyHeight})) {
-        columnResult = DrawActionColumn(ui, model, result);
+    if (!responsiveLayout.detailIsDrawer) {
+        ImGui::SameLine();
+        if (ImGui::BeginChild("manager_action_column", ImVec2{actionColumnWidth, bodyHeight})) {
+            columnResult = DrawActionColumn(ui, model, result);
+        }
+        ImGui::EndChild();
+    } else if (model.detailDrawerOpen != nullptr && *model.detailDrawerOpen) {
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImVec2 bodyMax{bodyMin.x + contentWidth, bodyMin.y + bodyHeight};
+        const ImVec2 drawerMin{bodyMax.x - actionColumnWidth, bodyMin.y};
+        drawList->AddRectFilled(bodyMin, drawerMin, IM_COL32(0, 0, 0, 150));
+        ImGui::SetCursorScreenPos(bodyMin);
+        if (ImGui::InvisibleButton("manager_detail_drawer_mask",
+                                   ImVec2{drawerMin.x - bodyMin.x, bodyHeight})) {
+            *model.detailDrawerOpen = false;
+        }
+        ImGui::SetCursorScreenPos(drawerMin);
+        if (ImGui::BeginChild("manager_detail_drawer", ImVec2{actionColumnWidth, bodyHeight},
+                              ImGuiChildFlags_Borders)) {
+            if (ImGui::Button("Close##manager_detail_drawer")) {
+                *model.detailDrawerOpen = false;
+            }
+            ImGui::Separator();
+            columnResult = DrawActionColumn(ui, model, result);
+        }
+        ImGui::EndChild();
     }
-    ImGui::EndChild();
     if (columnResult.IsErr()) {
         return Result<ProjectManagerSurfaceResult>::Err(columnResult.GetError(),
                                                         std::string(columnResult.GetMessage()));

@@ -51,6 +51,7 @@ struct ProjectManagerSurfaceAdapterDesc {
     std::size_t scanFolderPathBufferSize = 0;
     char* openProjectPathBuffer = nullptr;
     std::size_t openProjectPathBufferSize = 0;
+    bool* detailDrawerOpen = nullptr;
 };
 
 [[nodiscard]] auto BuildProjectManagerSurfaceViewModel(const ProjectManagerSurfaceAdapterDesc& desc,

@@ -14,8 +14,10 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -58,18 +60,22 @@ class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
     int sentinel_ = 0;
 };
 
-constexpr auto RequiredGeneratedIconAtlasExtent() noexcept -> duct::ui_runtime::UiIconAtlasDesc {
-    duct::ui_runtime::UiIconAtlasDesc atlas{
-        .textureId = 0x0000000200000001ULL,
-    };
-    for (const auto& entry : duct::ui_runtime::kGeneratedEditorIconManifestEntries) {
-        atlas.width = std::max(atlas.width, entry.rect.x + entry.rect.width);
-        atlas.height = std::max(atlas.height, entry.rect.y + entry.rect.height);
+constexpr auto MakeGeneratedTestAtlases() {
+    std::array<duct::ui_runtime::UiIconAtlasDesc,
+               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+        atlases{};
+    for (std::size_t i = 0; i < atlases.size(); ++i) {
+        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
+        atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+            .textureId = 0x0000000200000001ULL + i,
+            .width = layout.width,
+            .height = layout.height,
+        };
     }
-    return atlas;
+    return atlases;
 }
 
-constexpr duct::ui_runtime::UiIconAtlasDesc kTestIconAtlas = RequiredGeneratedIconAtlasExtent();
+inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
 constexpr duct::imgui_backend::ImGuiEffectTextureInfo kNoiseAtlas{
     .textureId = duct::imgui_backend::UiTextureId{.index = 4, .generation = 3},
@@ -153,7 +159,7 @@ TEST(EditorUiRuntimeAssets, ProductDescMakesNoiseAndShadowAvailableInDrawContext
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
-    desc.iconAtlas = kTestIconAtlas;
+    desc.iconAtlases = kGeneratedTestAtlases;
     desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     desc.effectTextures = effectTextureArray.data();
     desc.effectTextureCount = effectTextureArray.size();
@@ -192,8 +198,6 @@ TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
 
     auto fontAssets = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 1.0F);
     ASSERT_TRUE(fontAssets.IsOk()) << fontAssets.GetMessage();
-    auto iconPath = vfs.Resolve(duct::ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
-    ASSERT_TRUE(iconPath.IsOk()) << iconPath.GetMessage();
     auto noisePath = vfs.Resolve(duct::editor::kEditorDguiNoiseAtlasVirtualPath);
     ASSERT_TRUE(noisePath.IsOk()) << noisePath.GetMessage();
     auto shadowPath = vfs.Resolve(duct::editor::kEditorDguiShadowAtlasVirtualPath);
@@ -205,7 +209,11 @@ TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
     duct::imgui_backend::ImGuiBackendDesc backendDesc{};
     backendDesc.device = &device;
     backendDesc.shaderDir = (RepoRoot() / "shaders").string();
-    backendDesc.iconAtlasPath = iconPath.Unwrap().string();
+    for (const auto& layout : duct::ui_runtime::kGeneratedEditorIconAtlasLayouts) {
+        auto iconPath = vfs.Resolve(layout.virtualPath);
+        ASSERT_TRUE(iconPath.IsOk()) << iconPath.GetMessage();
+        backendDesc.iconAtlasPaths.push_back(iconPath.Unwrap().string());
+    }
     backendDesc.noiseAtlasPath = noisePath.Unwrap().string();
     backendDesc.shadowAtlasPath = shadowPath.Unwrap().string();
     backendDesc.fontAssets = fontAssets.Unwrap();
@@ -216,18 +224,15 @@ TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
     auto initialized = backend.Initialize(backendDesc);
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
 
-    auto iconInfo = backend.GetIconAtlasInfo();
-    ASSERT_TRUE(iconInfo.IsOk()) << iconInfo.GetMessage();
-    const auto iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
-    std::uint32_t requiredIconWidth = 0;
-    std::uint32_t requiredIconHeight = 0;
-    for (std::size_t i = 0; i < iconManifest.entryCount; ++i) {
-        const auto& rect = iconManifest.entries[i].rect;
-        requiredIconWidth = std::max(requiredIconWidth, rect.x + rect.width);
-        requiredIconHeight = std::max(requiredIconHeight, rect.y + rect.height);
+    auto iconInfos = backend.GetIconAtlasInfos();
+    ASSERT_TRUE(iconInfos.IsOk()) << iconInfos.GetMessage();
+    ASSERT_EQ(iconInfos.Unwrap().size(), duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size());
+    for (std::size_t i = 0; i < iconInfos.Unwrap().size(); ++i) {
+        EXPECT_EQ(iconInfos.Unwrap()[i].width,
+                  duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i].width);
+        EXPECT_EQ(iconInfos.Unwrap()[i].height,
+                  duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i].height);
     }
-    EXPECT_GE(iconInfo.Unwrap().width, requiredIconWidth);
-    EXPECT_GE(iconInfo.Unwrap().height, requiredIconHeight);
 
     auto noiseInfo = backend.GetNoiseAtlasInfo();
     ASSERT_TRUE(noiseInfo.IsOk()) << noiseInfo.GetMessage();
@@ -237,8 +242,8 @@ TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
     ASSERT_TRUE(shadowInfo.IsOk()) << shadowInfo.GetMessage();
     EXPECT_EQ(shadowInfo.Unwrap().width, 32u);
     EXPECT_EQ(shadowInfo.Unwrap().height, 32u);
-    EXPECT_GE(device.GetTextureCreateCount(), 4u);
-    EXPECT_GE(device.GetCopyToTexCount(), 4u);
+    EXPECT_GE(device.GetTextureCreateCount(), 6u);
+    EXPECT_GE(device.GetCopyToTexCount(), 6u);
 
     auto viewportTexture = MakeSampledTexture(device);
     ASSERT_TRUE(viewportTexture.IsOk()) << viewportTexture.GetMessage();
@@ -256,11 +261,16 @@ TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc runtimeDesc{};
     runtimeDesc.fontResolver = &backend.GetFontResolver();
-    runtimeDesc.iconAtlas = duct::ui_runtime::UiIconAtlasDesc{
-        .textureId = iconInfo.Unwrap().textureId.Pack(),
-        .width = iconInfo.Unwrap().width,
-        .height = iconInfo.Unwrap().height,
-    };
+    std::vector<duct::ui_runtime::UiIconAtlasDesc> runtimeIconAtlases;
+    runtimeIconAtlases.reserve(iconInfos.Unwrap().size());
+    for (const auto& info : iconInfos.Unwrap()) {
+        runtimeIconAtlases.push_back(duct::ui_runtime::UiIconAtlasDesc{
+            .textureId = info.textureId.Pack(),
+            .width = info.width,
+            .height = info.height,
+        });
+    }
+    runtimeDesc.iconAtlases = runtimeIconAtlases;
     runtimeDesc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     runtimeDesc.effectTextures = effectTextureArray.data();
     runtimeDesc.effectTextureCount = effectTextureArray.size();

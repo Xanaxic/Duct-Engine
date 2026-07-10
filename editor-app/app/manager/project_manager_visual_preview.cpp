@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cfloat>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -67,17 +68,11 @@ struct Palette {
     ImU32 error = 0;
 };
 
-struct Fonts {
-    imgui_theme::EditorFontBinding heading{};
-    imgui_theme::EditorFontBinding ui{};
-    imgui_theme::EditorFontBinding small{};
-};
-
 struct DrawContext {
     const ui_runtime::UiDrawContext* ui = nullptr;
     ImDrawList* drawList = nullptr;
     Palette colors{};
-    Fonts fonts{};
+    ProjectManagerVisualPreviewFonts fonts{};
 };
 
 [[nodiscard]] auto U8Color(std::uint8_t r, std::uint8_t g, std::uint8_t b,
@@ -108,21 +103,9 @@ struct DrawContext {
         ImGui::ColorConvertFloat4ToU32(ImVec4{value.x, value.y, value.z, value.w}));
 }
 
-[[nodiscard]] auto Font(const ui_runtime::UiDrawContext& ui, imgui_theme::EditorFontRole role)
-    -> Result<imgui_theme::EditorFontBinding> {
-    if (ui.theme == nullptr || ui.theme->Current() == nullptr) {
-        return Result<imgui_theme::EditorFontBinding>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual preview requires theme tokens");
-    }
-    const auto binding = ui.theme->Current()->fonts[static_cast<std::size_t>(role)];
-    if (binding.font == nullptr || binding.sizePx <= 0.0F) {
-        return Result<imgui_theme::EditorFontBinding>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual preview font binding is invalid");
-    }
-    return Result<imgui_theme::EditorFontBinding>::Ok(binding);
-}
-
-[[nodiscard]] auto MakeDrawContext(const ui_runtime::UiDrawContext& ui) -> Result<DrawContext> {
+[[nodiscard]] auto MakeDrawContext(const ui_runtime::UiDrawContext& ui,
+                                   const ProjectManagerVisualPreviewFonts& fonts)
+    -> Result<DrawContext> {
     if (ImGui::GetCurrentContext() == nullptr || ImGui::GetWindowDrawList() == nullptr) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,
                                         "ProjectManager visual preview requires an ImGui window");
@@ -138,22 +121,13 @@ struct DrawContext {
     auto accent = ThemeColor(ui, imgui_theme::EditorColorRole::Accent);
     auto accentHover = ThemeColor(ui, imgui_theme::EditorColorRole::AccentHovered);
     auto error = ThemeColor(ui, imgui_theme::EditorColorRole::Error);
-    auto heading = Font(ui, imgui_theme::EditorFontRole::Heading);
-    auto uiFont = Font(ui, imgui_theme::EditorFontRole::Ui);
-    auto small = Font(ui, imgui_theme::EditorFontRole::Small);
     if (text.IsErr() || secondary.IsErr() || muted.IsErr() || accent.IsErr() ||
-        accentHover.IsErr() || error.IsErr() || heading.IsErr() || uiFont.IsErr() ||
-        small.IsErr()) {
+        accentHover.IsErr() || error.IsErr() || fonts.heading.font == nullptr ||
+        fonts.ui.font == nullptr || fonts.small.font == nullptr || fonts.heading.sizePx <= 0.0F ||
+        fonts.ui.sizePx <= 0.0F || fonts.small.sizePx <= 0.0F) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,
                                         "ProjectManager visual preview runtime is incomplete");
     }
-
-    auto headingBinding = heading.Unwrap();
-    auto uiBinding = uiFont.Unwrap();
-    auto smallBinding = small.Unwrap();
-    headingBinding.sizePx *= 1.45F;
-    uiBinding.sizePx *= 1.18F;
-    smallBinding.sizePx *= 1.08F;
 
     return Result<DrawContext>::Ok(DrawContext{
         .ui = &ui,
@@ -177,7 +151,7 @@ struct DrawContext {
                 .accentHover = accentHover.Unwrap(),
                 .error = error.Unwrap(),
             },
-        .fonts = Fonts{.heading = headingBinding, .ui = uiBinding, .small = smallBinding},
+        .fonts = fonts,
     });
 }
 
@@ -197,17 +171,25 @@ struct DrawContext {
                                     text.data() + text.size());
 }
 
+[[nodiscard]] auto SnapTextPosition(const ImVec2& pos) noexcept -> ImVec2 {
+    const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
+    const float scaleX = scale.x > 0.0F ? scale.x : 1.0F;
+    const float scaleY = scale.y > 0.0F ? scale.y : 1.0F;
+    return ImVec2{std::round(pos.x * scaleX) / scaleX, std::round(pos.y * scaleY) / scaleY};
+}
+
 auto Text(ImDrawList& drawList, const imgui_theme::EditorFontBinding& font, const ImVec2& pos,
           ImU32 color, std::string_view text) noexcept -> void {
-    drawList.AddText(font.font, font.sizePx, pos, color, text.data(), text.data() + text.size());
+    drawList.AddText(font.font, font.sizePx, SnapTextPosition(pos), color, text.data(),
+                     text.data() + text.size());
 }
 
 auto ClippedText(ImDrawList& drawList, const imgui_theme::EditorFontBinding& font,
                  const ImVec2& pos, ImU32 color, std::string_view text, const ImVec2& clipMin,
                  const ImVec2& clipMax) noexcept -> void {
     const ImVec4 clip{clipMin.x, clipMin.y, clipMax.x, clipMax.y};
-    drawList.AddText(font.font, font.sizePx, pos, color, text.data(), text.data() + text.size(),
-                     0.0F, &clip);
+    drawList.AddText(font.font, font.sizePx, SnapTextPosition(pos), color, text.data(),
+                     text.data() + text.size(), 0.0F, &clip);
 }
 
 [[nodiscard]] auto Icon(const DrawContext& context, imgui_theme::EditorIconRole role,
@@ -253,7 +235,7 @@ auto ClippedText(ImDrawList& drawList, const imgui_theme::EditorFontBinding& fon
     context.drawList->AddRectFilled(min, max, fill, 4.0F);
     context.drawList->AddRect(min, max, border, 4.0F);
 
-    constexpr float kIconSize = 20.0F;
+    constexpr float kIconSize = 24.0F;
     const ImVec2 labelSize = TextSize(context.fonts.ui, label);
     float iconX = 0.0F;
     float textX = 0.0F;
@@ -432,7 +414,7 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     if (settingsHovered) {
         context.drawList->AddRectFilled(settingsMin, settingsMax, U8Color(42, 42, 42, 0.7F));
     }
-    constexpr float kSettingsIconSize = 20.0F;
+    constexpr float kSettingsIconSize = 24.0F;
     constexpr float kSettingsIconTextGap = 10.0F;
     const ImVec2 settingsLabelSize = TextSize(context.fonts.ui, "Settings");
     auto horizontal = ResolveProjectManagerVisualCenteredContentLayout(
@@ -496,17 +478,19 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     constexpr float kSearchWidth = 334.0F;
     constexpr float kSortLabelWidth = 68.0F;
     const float right = max.x - layout.outerMargin;
-    const ImVec2 sortMin{right - kSortWidth, min.y + kTop};
+    const float filterTop =
+        layout.responsiveClass == ui::ProjectManagerResponsiveClass::Wide ? kTop : 70.0F;
+    const ImVec2 sortMin{right - kSortWidth, min.y + filterTop};
     const ImVec2 sortMax{right, sortMin.y + kHeight};
     const ImVec2 searchMax{sortMin.x - kSortLabelWidth - 12.0F, sortMax.y};
     const ImVec2 searchMin{searchMax.x - kSearchWidth, sortMin.y};
 
     context.drawList->AddRectFilled(searchMin, searchMax, U8Color(20, 20, 20), 4.0F);
     context.drawList->AddRect(searchMin, searchMax, context.colors.border, 4.0F);
-    const ImVec2 searchIconMin{searchMin.x + 14.0F, searchMin.y + 14.0F};
+    const ImVec2 searchIconMin{searchMin.x + 12.0F, searchMin.y + 12.0F};
     auto searchIcon =
         Icon(context, imgui_theme::EditorIconRole::ProjectManagerSearch, searchIconMin,
-             ImVec2{searchIconMin.x + 20.0F, searchIconMin.y + 20.0F}, context.colors.muted);
+             ImVec2{searchIconMin.x + 24.0F, searchIconMin.y + 24.0F}, context.colors.muted);
     if (searchIcon.IsErr()) {
         return searchIcon;
     }
@@ -544,8 +528,8 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     Text(*context.drawList, context.fonts.ui, ImVec2{sortMin.x + 16.0F, sortMin.y + 14.0F},
          context.colors.text, kSortItems[static_cast<std::size_t>(sortIndex)]);
     auto chevron = Icon(context, imgui_theme::EditorIconRole::ProjectManagerSortChevron,
-                        ImVec2{sortMax.x - 30.0F, sortMin.y + 14.0F},
-                        ImVec2{sortMax.x - 10.0F, sortMin.y + 34.0F}, context.colors.secondary);
+                        ImVec2{sortMax.x - 32.0F, sortMin.y + 13.0F},
+                        ImVec2{sortMax.x - 10.0F, sortMin.y + 35.0F}, context.colors.secondary);
     if (chevron.IsErr()) {
         return chevron;
     }
@@ -566,9 +550,10 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawProjectRow(const DrawContext& context, const ImVec2& min, const ImVec2& max,
-                                  std::size_t index, ProjectManagerVisualPreviewState& state)
-    -> Result<void> {
+[[nodiscard]] auto DrawProjectRow(const DrawContext& context,
+                                  const ProjectManagerVisualPreviewLayout& layout,
+                                  const ImVec2& min, const ImVec2& max, std::size_t index,
+                                  ProjectManagerVisualPreviewState& state) -> Result<void> {
     const FakeProject& project = Projects()[index];
     ImGui::SetCursorScreenPos(min);
     ImGui::PushID(static_cast<int>(index));
@@ -578,6 +563,9 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     ImGui::PopID();
     if (clicked) {
         state.selectedIndex = static_cast<int>(index);
+        if (layout.detailIsDrawer) {
+            state.detailDrawerOpen = true;
+        }
     }
     const bool selected = state.selectedIndex == static_cast<int>(index);
     context.drawList->AddRectFilled(min, max,
@@ -585,7 +573,7 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     context.drawList->AddRect(min, max, selected ? context.colors.accent : context.colors.border,
                               5.0F, 0, selected ? 1.5F : 1.0F);
 
-    constexpr float kStarSize = 22.0F;
+    constexpr float kStarSize = 26.0F;
     const ImVec2 starMin{min.x + 16.0F, min.y + (max.y - min.y - kStarSize) * 0.5F};
     auto star = Icon(context,
                      project.favorite ? imgui_theme::EditorIconRole::ProjectManagerFavoriteFilled
@@ -596,8 +584,8 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
         return star;
     }
 
-    constexpr float kThumbSize = 112.0F;
-    const ImVec2 thumbMin{min.x + 64.0F, min.y + 12.0F};
+    const float kThumbSize = layout.thumbnailSize;
+    const ImVec2 thumbMin{min.x + 64.0F, min.y + (max.y - min.y - kThumbSize) * 0.5F};
     const ImVec2 thumbMax{thumbMin.x + kThumbSize, thumbMin.y + kThumbSize};
     context.drawList->AddRectFilled(thumbMin, thumbMax, U8Color(39, 39, 39), 4.0F);
     context.drawList->AddRect(thumbMin, thumbMax, context.colors.border, 4.0F);
@@ -619,15 +607,18 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
 
     const float textLeft = thumbMax.x + 24.0F;
     const float textRight = max.x - 18.0F;
-    ClippedText(*context.drawList, context.fonts.heading, ImVec2{textLeft, min.y + 27.0F},
-                context.colors.text, project.name, ImVec2{textLeft, min.y},
-                ImVec2{textRight, max.y});
-    ClippedText(*context.drawList, context.fonts.ui, ImVec2{textLeft, min.y + 61.0F},
-                context.colors.secondary, project.path, ImVec2{textLeft, min.y},
-                ImVec2{textRight, max.y});
-    ClippedText(*context.drawList, context.fonts.small, ImVec2{textLeft, min.y + 104.0F},
-                context.colors.muted, project.meta, ImVec2{textLeft, min.y},
-                ImVec2{textRight, max.y});
+    const bool wide = layout.responsiveClass == ui::ProjectManagerResponsiveClass::Wide;
+    ClippedText(*context.drawList, context.fonts.heading,
+                ImVec2{textLeft, min.y + (wide ? 27.0F : 20.0F)}, context.colors.text, project.name,
+                ImVec2{textLeft, min.y}, ImVec2{textRight, max.y});
+    ClippedText(*context.drawList, context.fonts.ui,
+                ImVec2{textLeft, min.y + (wide ? 61.0F : 52.0F)}, context.colors.secondary,
+                project.path, ImVec2{textLeft, min.y}, ImVec2{textRight, max.y});
+    if (layout.showLowPriorityMeta) {
+        ClippedText(*context.drawList, context.fonts.small, ImVec2{textLeft, min.y + 104.0F},
+                    context.colors.muted, project.meta, ImVec2{textLeft, min.y},
+                    ImVec2{textRight, max.y});
+    }
 
     if (project.tagCount > 0) {
         float totalWidth = 0.0F;
@@ -640,13 +631,13 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
         float tagX = max.x - 18.0F - totalWidth;
         for (std::size_t i = 0; i < project.tagCount; ++i) {
             Badge(context, project.tags[i].label, project.tags[i].tone,
-                  ImVec2{tagX, min.y + 76.0F});
+                  ImVec2{tagX, min.y + (wide ? 76.0F : 68.0F)});
             tagX += BadgeWidth(context, project.tags[i].label) + 8.0F;
         }
     } else if (project.status != nullptr) {
         const float width = BadgeWidth(context, project.status);
         Badge(context, project.status, project.statusTone,
-              ImVec2{max.x - 18.0F - width, min.y + 76.0F});
+              ImVec2{max.x - 18.0F - width, min.y + (wide ? 76.0F : 68.0F)});
     }
     return Result<void>::Ok();
 }
@@ -675,7 +666,7 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
             const ImVec2 rowMin = ImGui::GetCursorScreenPos();
             const float width = ImGui::GetContentRegionAvail().x;
             const ImVec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
-            auto row = DrawProjectRow(child, rowMin, rowMax, i, state);
+            auto row = DrawProjectRow(child, layout, rowMin, rowMax, i, state);
             if (row.IsErr()) {
                 result = Result<void>::Err(row.GetError(), std::string(row.GetMessage()));
                 break;
@@ -691,14 +682,35 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
 
 [[nodiscard]] auto DrawDetailPanel(const DrawContext& context, const ImVec2& origin,
                                    const ProjectManagerVisualPreviewLayout& layout,
-                                   const ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                   ProjectManagerVisualPreviewState& state) -> Result<void> {
+    if (layout.detailIsDrawer && !state.detailDrawerOpen) {
+        return Result<void>::Ok();
+    }
     const int selected =
         std::clamp(state.selectedIndex, 0, static_cast<int>(Projects().size()) - 1);
     const FakeProject& project = Projects()[static_cast<std::size_t>(selected)];
     const ImVec2 min = Min(origin, layout.detailPanel);
     const ImVec2 max = Max(origin, layout.detailPanel);
+    if (layout.detailIsDrawer) {
+        const ImVec2 maskMin{origin.x, min.y};
+        const ImVec2 maskMax{min.x, max.y};
+        context.drawList->AddRectFilled(maskMin, maskMax, IM_COL32(0, 0, 0, 150));
+        ImGui::SetCursorScreenPos(maskMin);
+        if (ImGui::InvisibleButton("pm_visual_drawer_mask",
+                                   ImVec2{maskMax.x - maskMin.x, maskMax.y - maskMin.y})) {
+            state.detailDrawerOpen = false;
+            return Result<void>::Ok();
+        }
+    }
     context.drawList->AddRectFilled(min, max, context.colors.panel, 5.0F);
     context.drawList->AddRect(min, max, context.colors.border, 5.0F);
+    if (layout.detailIsDrawer) {
+        ImGui::SetCursorScreenPos(ImVec2{max.x - 44.0F, min.y + 12.0F});
+        if (ImGui::Button("X##pm_visual_close_drawer", ImVec2{28.0F, 28.0F})) {
+            state.detailDrawerOpen = false;
+            return Result<void>::Ok();
+        }
+    }
 
     ClippedText(*context.drawList, context.fonts.heading, ImVec2{min.x + 20.0F, min.y + 20.0F},
                 context.colors.text, project.name, ImVec2{min.x + 20.0F, min.y},
@@ -729,7 +741,9 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
         {"pm_visual_remove", "Remove from List", imgui_theme::EditorIconRole::ProjectManagerRemove,
          ButtonTone::Danger},
     };
-    const float height = std::clamp((max.y - min.y - 270.0F) / 6.0F, 36.0F, 50.0F);
+    const float buttonGap = (max.y - min.y) < 520.0F ? 4.0F : 10.0F;
+    const float height =
+        std::clamp((max.y - min.y - 110.0F - buttonGap * 5.0F - 12.0F) / 6.0F, 28.0F, 50.0F);
     float y = min.y + 110.0F;
     for (const Action& action : kActions) {
         auto button = Button(context, action.id, action.label, action.icon,
@@ -738,10 +752,10 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
         if (button.IsErr()) {
             return Result<void>::Err(button.GetError(), std::string(button.GetMessage()));
         }
-        y += height + 10.0F;
+        y += height + buttonGap;
     }
 
-    const ImVec2 metadataMin{min.x + 20.0F, y + 27.0F};
+    const ImVec2 metadataMin{min.x + 20.0F, y + 12.0F};
     const ImVec2 metadataMax{max.x - 20.0F, std::min(max.y - 20.0F, y + 195.0F)};
     if (metadataMax.y > metadataMin.y + 40.0F) {
         context.drawList->AddRectFilled(metadataMin, metadataMax, U8Color(25, 25, 25), 2.0F);
@@ -790,13 +804,17 @@ auto DrawTemplates(const DrawContext& context, const ImVec2& origin,
         kProjectManagerVisualStatusScan,
     };
     float x = min.x + 24.0F;
-    for (std::size_t i = 0; i < kStatuses.size(); ++i) {
+    const std::size_t statusCount =
+        layout.responsiveClass == ui::ProjectManagerResponsiveClass::Wide
+            ? kStatuses.size()
+            : (layout.responsiveClass == ui::ProjectManagerResponsiveClass::Compact ? 2U : 1U);
+    for (std::size_t i = 0; i < statusCount; ++i) {
         const ImVec2 size = TextSize(context.fonts.small, kStatuses[i]);
         Text(*context.drawList, context.fonts.small,
              ImVec2{x, min.y + (max.y - min.y - size.y) * 0.5F - 1.0F}, context.colors.secondary,
              kStatuses[i]);
         x += size.x + 18.0F;
-        if (i + 1 < kStatuses.size()) {
+        if (i + 1 < statusCount) {
             context.drawList->AddLine(ImVec2{x, min.y + 14.0F}, ImVec2{x, max.y - 14.0F},
                                       context.colors.border);
             x += 18.0F;
@@ -804,7 +822,7 @@ auto DrawTemplates(const DrawContext& context, const ImVec2& origin,
     }
 
     const ImVec2 updateSize = TextSize(context.fonts.ui, kProjectManagerVisualStatusUpdate);
-    constexpr float kIconSize = 20.0F;
+    constexpr float kIconSize = 24.0F;
     const float groupWidth = kIconSize + 10.0F + updateSize.x;
     const ImVec2 hitMin{max.x - layout.outerMargin - groupWidth, min.y};
     ImGui::SetCursorScreenPos(hitMin);
@@ -826,9 +844,43 @@ auto DrawTemplates(const DrawContext& context, const ImVec2& origin,
 
 } // namespace
 
+auto ResolveProjectManagerVisualPreviewFonts(imgui_theme::IEditorFontResolver& resolver,
+                                             float dpiScale)
+    -> Result<ProjectManagerVisualPreviewFonts> {
+    if (dpiScale <= 0.0F) {
+        return Result<ProjectManagerVisualPreviewFonts>::Err(
+            ErrorCode::InvalidData, "ProjectManager visual preview dpi scale must be positive");
+    }
+
+    auto heading = resolver.ResolveFont(imgui_theme::EditorFontSpec{
+        .family = "Inter", .style = "Medium", .sizePx = 24.0F * dpiScale});
+    auto ui = resolver.ResolveFont(imgui_theme::EditorFontSpec{
+        .family = "Inter", .style = "Regular", .sizePx = 19.0F * dpiScale});
+    auto small = resolver.ResolveFont(imgui_theme::EditorFontSpec{
+        .family = "Inter", .style = "Regular", .sizePx = 14.0F * dpiScale});
+    if (heading.IsErr()) {
+        return Result<ProjectManagerVisualPreviewFonts>::Err(
+            heading.GetError(),
+            "ProjectManager visual preview heading font: " + std::string(heading.GetMessage()));
+    }
+    if (ui.IsErr()) {
+        return Result<ProjectManagerVisualPreviewFonts>::Err(
+            ui.GetError(),
+            "ProjectManager visual preview UI font: " + std::string(ui.GetMessage()));
+    }
+    if (small.IsErr()) {
+        return Result<ProjectManagerVisualPreviewFonts>::Err(
+            small.GetError(),
+            "ProjectManager visual preview small font: " + std::string(small.GetMessage()));
+    }
+    return Result<ProjectManagerVisualPreviewFonts>::Ok(ProjectManagerVisualPreviewFonts{
+        .heading = heading.Unwrap(), .ui = ui.Unwrap(), .small = small.Unwrap()});
+}
+
 auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
+                                     const ProjectManagerVisualPreviewFonts& fonts,
                                      ProjectManagerVisualPreviewState& state) -> Result<void> {
-    auto contextResult = MakeDrawContext(ui);
+    auto contextResult = MakeDrawContext(ui, fonts);
     if (contextResult.IsErr()) {
         return Result<void>::Err(contextResult.GetError(), std::string(contextResult.GetMessage()));
     }

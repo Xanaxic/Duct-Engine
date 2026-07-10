@@ -32,6 +32,13 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
     desc.windowChromeMode = DefaultEditorWindowChromeMode();
+    desc.windowSizeConstraints = platform::WindowSizeConstraints{
+        .minimumWidth = 960,
+        .minimumHeight = 640,
+        .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
+        .accessibleTitleBarHeight = 64,
+        .accessibleHorizontalSpan = 64,
+    };
     desc.renderPathFactory =
         [](app::EngineContext& context,
            const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
@@ -63,6 +70,13 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
     desc.windowChromeMode = DefaultEditorWindowChromeMode();
+    desc.windowSizeConstraints = platform::WindowSizeConstraints{
+        .minimumWidth = 760,
+        .minimumHeight = 624,
+        .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
+        .accessibleTitleBarHeight = 64,
+        .accessibleHorizontalSpan = 64,
+    };
     desc.renderPathFactory =
         [launchDesc, &managerResult](
             app::EngineContext& context,
@@ -76,8 +90,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
             .result = &managerResult,
             .visualPreview = launchDesc.visualPreview,
         };
-        auto pathResult =
-            ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));
+        auto pathResult = ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));
         if (pathResult.IsErr()) {
             return Result<std::unique_ptr<app::IRenderPath>>::Err(
                 pathResult.GetError(), std::string(pathResult.GetMessage()));
@@ -90,13 +103,13 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
         return Result<EditorProjectManagerLaunchResult>::Err(appResult.GetError(),
-                                                              std::string(appResult.GetMessage()));
+                                                             std::string(appResult.GetMessage()));
     }
     auto application = std::move(appResult).Unwrap();
     auto run = application.Run();
     if (run.IsErr()) {
         return Result<EditorProjectManagerLaunchResult>::Err(run.GetError(),
-                                                              std::string(run.GetMessage()));
+                                                             std::string(run.GetMessage()));
     }
 
     EditorProjectManagerLaunchResult result;

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace duct::app {
@@ -49,7 +50,7 @@ struct EditorWorkbenchDesc {
 struct EditorFrameDesc {
     render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
-    ui_runtime::UiIconAtlasDesc iconAtlas{};
+    std::span<const ui_runtime::UiIconAtlasDesc> iconAtlases{};
     ui_runtime::UiIconManifestDesc iconManifest{};
     const ui_runtime::UiEffectTextureDesc* effectTextures = nullptr;
     std::size_t effectTextureCount = 0;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/editor_surfaces/project_manager_responsive.h"
 
 #include <string_view>
 
@@ -14,6 +15,7 @@ struct ProjectManagerVisualRect {
 };
 
 struct ProjectManagerVisualPreviewLayout {
+    ui::ProjectManagerResponsiveClass responsiveClass = ui::ProjectManagerResponsiveClass::Wide;
     ProjectManagerVisualRect navigation{};
     ProjectManagerVisualRect toolbar{};
     ProjectManagerVisualRect projectList{};
@@ -23,6 +25,9 @@ struct ProjectManagerVisualPreviewLayout {
     float panelGap = 0.0F;
     float projectRowHeight = 0.0F;
     float projectRowGap = 0.0F;
+    float thumbnailSize = 0.0F;
+    bool detailIsDrawer = false;
+    bool showLowPriorityMeta = true;
 };
 
 struct ProjectManagerVisualActionContentLayout {

@@ -35,6 +35,7 @@ struct UiIconManifestEntry {
     imgui_theme::EditorIconRole role = imgui_theme::EditorIconRole::DuctLogo;
     std::uint32_t atlasIndex = 0;
     UiIconPixelRect rect{};
+    float scale = 1.0F;
 };
 
 struct UiIconManifestDesc {
@@ -64,11 +65,18 @@ class UiIconRegistry {
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto AtlasInfo(std::size_t atlasIndex = 0) const -> Result<UiIconAtlasDesc>;
     [[nodiscard]] auto Icon(imgui_theme::EditorIconRole role) const -> Result<UiIconDesc>;
+    [[nodiscard]] auto Icon(imgui_theme::EditorIconRole role, float framebufferScale) const
+        -> Result<UiIconDesc>;
 
   private:
+    struct UiIconVariantDesc {
+        float scale = 1.0F;
+        UiIconDesc icon{};
+    };
+
     bool hasValue_ = false;
     std::vector<UiIconAtlasDesc> atlases_{};
-    std::array<UiIconDesc, imgui_theme::kEditorIconRoleCount> icons_{};
+    std::array<std::vector<UiIconVariantDesc>, imgui_theme::kEditorIconRoleCount> iconVariants_{};
 };
 
 } // namespace duct::ui_runtime

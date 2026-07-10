@@ -3,6 +3,7 @@
 #include "editor-app/app/workbench/editor_workbench.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "editor_imgui_frame_scope.h"
+#include "editor_interactive_resize_controller.h"
 #include "editor_product_ui_backend.h"
 #include "editor_ui_runtime_assets.h"
 
@@ -103,14 +104,14 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
 [[nodiscard]] auto ResolveEditorViewportFallbackExtent(app::EngineContext& engine)
     -> Result<render::RenderExtent2D> {
     if (engine.rhiDevice == nullptr) {
-        return Result<render::RenderExtent2D>::Err(
-            ErrorCode::InvalidData, "Editor composite setup requires an RHI device");
+        return Result<render::RenderExtent2D>::Err(ErrorCode::InvalidData,
+                                                   "Editor composite setup requires an RHI device");
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return Result<render::RenderExtent2D>::Err(
-            swapchainResult.GetError(), "Editor composite swapchain query failed: " +
-                                            std::string(swapchainResult.GetMessage()));
+        return Result<render::RenderExtent2D>::Err(swapchainResult.GetError(),
+                                                   "Editor composite swapchain query failed: " +
+                                                       std::string(swapchainResult.GetMessage()));
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
     return Result<render::RenderExtent2D>::Ok(
@@ -273,7 +274,8 @@ struct EditorRenderPath::Impl {
     rhi::SamplerHandle viewportSampler{};
     imgui_backend::UiTextureId viewportTextureId{};
     bool viewportTextureRegistered = false;
-    imgui_backend::ImGuiIconAtlasInfo iconAtlasInfo{};
+    EditorInteractiveResizeController resizeController;
+    std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
     EditorUiEffectTextureArray effectTextures{};
     std::size_t effectTextureCount = 0;
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
@@ -299,7 +301,7 @@ struct EditorRenderPath::Impl {
             return Result<void>::Err(uiBackend.GetError(), std::string(uiBackend.GetMessage()));
         }
         auto uiBackendInfo = uiBackend.Unwrap();
-        iconAtlasInfo = uiBackendInfo.iconAtlasInfo;
+        iconAtlases = std::move(uiBackendInfo.iconAtlases);
         effectTextures = uiBackendInfo.effectTextures;
         effectTextureCount = uiBackendInfo.effectTextureCount;
         texturePolicy = uiBackendInfo.texturePolicy;
@@ -323,6 +325,22 @@ struct EditorRenderPath::Impl {
                                          std::string(samplerResult.GetMessage()));
         }
         viewportSampler = samplerResult.Unwrap();
+        auto swapchain = engine.rhiDevice->GetSwapchain();
+        if (swapchain.IsErr()) {
+            engine.rhiDevice->DestroySampler(viewportSampler);
+            viewportSampler.Reset();
+            imgui->Shutdown();
+            return Result<void>::Err(swapchain.GetError(), std::string(swapchain.GetMessage()));
+        }
+        auto resize = resizeController.Initialize(*engine.rhiDevice, *imgui, *engine.window,
+                                                  swapchain.Unwrap().get().GetFormat());
+        if (resize.IsErr()) {
+            engine.rhiDevice->DestroySampler(viewportSampler);
+            viewportSampler.Reset();
+            imgui->Shutdown();
+            return Result<void>::Err(resize.GetError(),
+                                     "Editor resize snapshot: " + std::string(resize.GetMessage()));
+        }
         imguiInitialized = true;
         fontDpiScale = uiBackendInfo.dpiScale;
 
@@ -526,6 +544,34 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return initResult;
     }
 
+    auto dpiScale = engine.window->GetDisplayScale();
+    if (dpiScale.IsErr()) {
+        return Result<void>::Err(dpiScale.GetError(), "EditorRenderPath dpi scale: " +
+                                                          std::string(dpiScale.GetMessage()));
+    }
+    if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
+        std::size_t iniSize = 0;
+        const char* iniData = ImGui::SaveIniSettingsToMemory(&iniSize);
+        const std::string layoutBlob = iniData != nullptr ? std::string{iniData, iniSize} : "";
+        impl_->resizeController.Shutdown(*engine.rhiDevice);
+        impl_->imgui->Shutdown();
+        if (impl_->viewportSampler.IsValid()) {
+            engine.rhiDevice->DestroySampler(impl_->viewportSampler);
+            impl_->viewportSampler.Reset();
+        }
+        impl_->viewportTextureRegistered = false;
+        impl_->viewportTextureId = {};
+        impl_->imguiInitialized = false;
+        auto rebuild = impl_->EnsureImGuiInitialized(engine);
+        if (rebuild.IsErr()) {
+            return Result<void>::Err(rebuild.GetError(), "EditorRenderPath DPI rebuild: " +
+                                                             std::string(rebuild.GetMessage()));
+        }
+        if (!layoutBlob.empty()) {
+            ImGui::LoadIniSettingsFromMemory(layoutBlob.data(), layoutBlob.size());
+        }
+    }
+
     // Load editor-owned dock layout after the ImGui backend has created the
     // context and before the first frame creates shell/panel windows.
     auto layoutResult = impl_->workbench->LoadLayoutIfNeeded();
@@ -560,31 +606,18 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         .wantCaptureKeyboard = impl_->imgui->WantCaptureKeyboard(),
     });
 
-    auto dpiScale = engine.window->GetDisplayScale();
-    if (dpiScale.IsErr()) {
-        return Result<void>::Err(dpiScale.GetError(), "EditorRenderPath dpi scale: " +
-                                                          std::string(dpiScale.GetMessage()));
-    }
-    if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorRenderPath dpi scale changed after ImGui font atlas initialization");
-    }
-
     EditorFrameDesc frameDesc;
     frameDesc.scenePreview = impl_->scene.get();
     frameDesc.fontResolver = &impl_->imgui->GetFontResolver();
-    frameDesc.iconAtlas = ui_runtime::UiIconAtlasDesc{
-        .textureId = impl_->iconAtlasInfo.textureId.Pack(),
-        .width = impl_->iconAtlasInfo.width,
-        .height = impl_->iconAtlasInfo.height,
-    };
+    frameDesc.iconAtlases = impl_->iconAtlases;
     frameDesc.iconManifest = ui_runtime::GeneratedEditorIconManifest();
     frameDesc.effectTextures = impl_->effectTextures.data();
     frameDesc.effectTextureCount = impl_->effectTextureCount;
     frameDesc.texturePolicy = impl_->texturePolicy;
-    frameDesc.input = engine.input; // game-loop owned per-frame snapshot
-    frameDesc.deltaSeconds = dt;
+    frameDesc.input = impl_->resizeController.FreezesInteraction()
+                          ? nullptr
+                          : engine.input; // game-loop owned per-frame snapshot
+    frameDesc.deltaSeconds = impl_->resizeController.FreezesInteraction() ? 0.0F : dt;
     frameDesc.dpiScale = impl_->fontDpiScale;
     auto workbenchBegin = impl_->workbench->BeginEditorFrame(engine, frameDesc);
     if (workbenchBegin.IsErr()) {
@@ -637,6 +670,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     if (drawResult.IsErr()) {
         return drawResult;
     }
+    impl_->resizeController.DrawOverlay(*engine.window);
 
     auto workbenchEnd = workbenchFrame.End();
     if (workbenchEnd.IsErr()) {
@@ -703,6 +737,12 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                          .frameSerial = context.renderFrameResource->frameSerial,
                          .frameSlot = context.renderFrameResource->frameSlot,
                      });
+    auto resizeResources =
+        impl_->resizeController.PrepareFrameGraph(builder, *impl_->imgui, renderFrameSlot);
+    if (resizeResources.IsErr()) {
+        return Result<void>::Err(resizeResources.GetError(),
+                                 std::string(resizeResources.GetMessage()));
+    }
 
     // Add pass 3 — clear the swapchain and record ImGui draw data into it.
     // frameSlot is queried inside the execute callback because that is the
@@ -774,13 +814,39 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     if (viewportRead.IsErr()) {
         return viewportRead;
     }
-    return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
+    if (resizeResources.Unwrap().sampledSnapshot.has_value()) {
+        auto snapshotRead = builder.Read(
+            *resizeResources.Unwrap().sampledSnapshot, rhi::ResourceState::ShaderRead,
+            frame_graph::FrameAccessStage::FragmentShader, frame_graph::FrameQueueIntent::Graphics);
+        if (snapshotRead.IsErr()) {
+            return snapshotRead;
+        }
+    }
+    auto attachment =
+        builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
+    if (attachment.IsErr()) {
+        return attachment;
+    }
+    return impl_->resizeController.AppendCapturePass(
+        builder, backbuffer, impl_->setupDesc.outputSet.outputs[1].extent.width,
+        impl_->setupDesc.outputSet.outputs[1].extent.height);
 }
 
 void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uint32_t width,
                                             std::uint32_t height) {
-    (void)engine;
     impl_->scene->OnFramebufferResized(width, height);
+    if (engine.rhiDevice != nullptr && engine.window != nullptr) {
+        auto swapchain = engine.rhiDevice->GetSwapchain();
+        if (swapchain.IsOk()) {
+            auto resize = impl_->resizeController.OnFramebufferResized(
+                *engine.rhiDevice, *engine.window, width, height,
+                swapchain.Unwrap().get().GetFormat());
+            if (resize.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory, "Editor resize snapshot failed: %s",
+                               std::string(resize.GetMessage()).c_str());
+            }
+        }
+    }
     // ImGui display size is updated automatically inside BeginFrame() via window
     // metrics queried from the platform::Window, so nothing else is needed here.
 }
@@ -789,6 +855,9 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     // Tear down in reverse construction order.
     if (impl_->workbench) {
         impl_->workbench->Shutdown(engine);
+    }
+    if (engine.rhiDevice != nullptr) {
+        impl_->resizeController.Shutdown(*engine.rhiDevice);
     }
     if (impl_->imgui && impl_->imguiInitialized) {
         impl_->imgui->Shutdown();
@@ -861,10 +930,10 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
     }
     const auto appliedViewportSize = previewPrepare.Unwrap();
 
-    auto outputSet = BuildEditorCompositeOutputSet(
-        engine, impl_->scene.get(),
-        render::RenderExtent2D{.width = appliedViewportSize.width,
-                               .height = appliedViewportSize.height});
+    auto outputSet =
+        BuildEditorCompositeOutputSet(engine, impl_->scene.get(),
+                                      render::RenderExtent2D{.width = appliedViewportSize.width,
+                                                             .height = appliedViewportSize.height});
     if (outputSet.IsErr()) {
         return Result<void>::Err(outputSet.GetError(), std::string(outputSet.GetMessage()));
     }
@@ -1012,7 +1081,11 @@ auto EditorRenderPath::SubmitRenderFrame() -> Result<void> {
 }
 
 auto EditorRenderPath::PresentRenderFrame() -> Result<void> {
-    return impl_->lifecycle->Present();
+    auto present = impl_->lifecycle->Present();
+    if (present.IsOk()) {
+        impl_->resizeController.NotifyPresentSucceeded();
+    }
+    return present;
 }
 
 auto EditorRenderPath::RetireRenderFrame() -> Result<void> {
@@ -1051,9 +1124,15 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
 
+    impl_->resizeController.HandleEvent(event);
     // Cannot process events before ImGui is initialised.
     if (!impl_->imguiInitialized) {
         return Result<ER>::Ok(ER::PassThrough);
+    }
+    if (impl_->resizeController.FreezesInteraction() &&
+        event.type != ET::WindowInteractiveResizeBegin &&
+        event.type != ET::WindowInteractiveResizeEnd) {
+        return Result<ER>::Ok(ER::Consumed);
     }
 
     auto peResult = impl_->imgui->ProcessEvent(event);

@@ -4,11 +4,13 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 namespace duct::app {
 struct EngineContext;
@@ -17,7 +19,7 @@ struct EngineContext;
 namespace duct::editor {
 
 struct EditorProductUiBackendInitResult {
-    imgui_backend::ImGuiIconAtlasInfo iconAtlasInfo{};
+    std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
     EditorUiEffectTextureArray effectTextures{};
     std::size_t effectTextureCount = 0;
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
@@ -27,8 +29,8 @@ struct EditorProductUiBackendInitResult {
 
 [[nodiscard]] auto
 InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine,
-                                 std::uint32_t framesInFlight,
-                                 std::string_view shaderDir, std::string_view ownerName)
+                                 std::uint32_t framesInFlight, std::string_view shaderDir,
+                                 std::string_view ownerName)
     -> Result<EditorProductUiBackendInitResult>;
 
 } // namespace duct::editor

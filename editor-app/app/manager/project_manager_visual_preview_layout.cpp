@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace duct::editor {
 
@@ -12,12 +13,9 @@ namespace {
 constexpr float kMinimumWidth = 760.0F;
 constexpr float kMinimumHeight = 560.0F;
 constexpr float kNavigationHeight = 52.0F;
-constexpr float kToolbarHeight = 76.0F;
 constexpr float kStatusHeight = 52.0F;
 constexpr float kBodyBottomGap = 20.0F;
-constexpr float kOuterMargin = 24.0F;
 constexpr float kPanelGap = 12.0F;
-constexpr float kProjectRowHeight = 136.0F;
 constexpr float kProjectRowGap = 8.0F;
 constexpr float kMinimumActionButtonWidth = 160.0F;
 constexpr float kActionIconColumnRatio = 0.28F;
@@ -34,10 +32,27 @@ auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
             "ProjectManager visual preview canvas cannot preserve the reference layout");
     }
 
-    const float bodyY = kNavigationHeight + kToolbarHeight;
+    auto responsive = ui::ResolveProjectManagerResponsiveLayout(width);
+    if (responsive.IsErr()) {
+        return Result<ProjectManagerVisualPreviewLayout>::Err(responsive.GetError(),
+                                                              std::string(responsive.GetMessage()));
+    }
+    const auto responsiveMetrics = responsive.Unwrap();
+    const auto responsiveClass = responsiveMetrics.layoutClass;
+    const bool wide = responsiveClass == ui::ProjectManagerResponsiveClass::Wide;
+    const bool narrow = responsiveClass == ui::ProjectManagerResponsiveClass::Narrow;
+    const float toolbarHeight = wide ? 76.0F : 124.0F;
+    const float outerMargin = wide ? 24.0F : 16.0F;
+    const float projectRowHeight = responsiveMetrics.projectRowHeight;
+    const float thumbnailSize = responsiveMetrics.thumbnailSize;
+
+    const float bodyY = kNavigationHeight + toolbarHeight;
     const float bodyHeight = height - bodyY - kStatusHeight - kBodyBottomGap;
-    const float detailWidth = std::clamp((width - kOuterMargin * 2.0F) * 0.25F, 300.0F, 360.0F);
-    const float listWidth = width - (kOuterMargin * 2.0F) - kPanelGap - detailWidth;
+    const float detailWidth =
+        narrow ? responsiveMetrics.detailWidth
+               : (wide ? std::clamp((width - outerMargin * 2.0F) * 0.25F, 300.0F, 360.0F) : 300.0F);
+    const float listWidth =
+        narrow ? width - outerMargin * 2.0F : width - outerMargin * 2.0F - kPanelGap - detailWidth;
     if (bodyHeight <= 0.0F || listWidth <= 0.0F) {
         return Result<ProjectManagerVisualPreviewLayout>::Err(
             ErrorCode::InvalidData,
@@ -45,6 +60,7 @@ auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
     }
 
     return Result<ProjectManagerVisualPreviewLayout>::Ok(ProjectManagerVisualPreviewLayout{
+        .responsiveClass = responsiveClass,
         .navigation =
             ProjectManagerVisualRect{
                 .x = 0.0F,
@@ -57,18 +73,18 @@ auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
                 .x = 0.0F,
                 .y = kNavigationHeight,
                 .width = width,
-                .height = kToolbarHeight,
+                .height = toolbarHeight,
             },
         .projectList =
             ProjectManagerVisualRect{
-                .x = kOuterMargin,
+                .x = outerMargin,
                 .y = bodyY,
                 .width = listWidth,
                 .height = bodyHeight,
             },
         .detailPanel =
             ProjectManagerVisualRect{
-                .x = kOuterMargin + listWidth + kPanelGap,
+                .x = narrow ? width - detailWidth : outerMargin + listWidth + kPanelGap,
                 .y = bodyY,
                 .width = detailWidth,
                 .height = bodyHeight,
@@ -80,10 +96,13 @@ auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
                 .width = width,
                 .height = kStatusHeight,
             },
-        .outerMargin = kOuterMargin,
+        .outerMargin = outerMargin,
         .panelGap = kPanelGap,
-        .projectRowHeight = kProjectRowHeight,
+        .projectRowHeight = projectRowHeight,
         .projectRowGap = kProjectRowGap,
+        .thumbnailSize = thumbnailSize,
+        .detailIsDrawer = narrow,
+        .showLowPriorityMeta = responsiveMetrics.showLowPriorityMeta,
     });
 }
 

@@ -107,7 +107,11 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const ImGuiFo
     newEntries.reserve(fonts.size());
     for (const auto& desc : fonts) {
         const std::string path = desc.path.string();
-        ImFont* font = io.Fonts->AddFontFromFileTTF(path.c_str(), desc.sizePx);
+        ImFontConfig config{};
+        // FreeType hinting remains enabled. A small coverage lift keeps Inter's 12-17 px
+        // strokes crisp on dark editor surfaces without changing metrics or layout.
+        config.RasterizerMultiply = 1.10F;
+        ImFont* font = io.Fonts->AddFontFromFileTTF(path.c_str(), desc.sizePx, &config);
         if (font == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ImGuiFontRegistry: AddFontFromFileTTF failed for " + path);

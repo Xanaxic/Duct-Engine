@@ -7,6 +7,7 @@
 
 #include <imgui.h>
 
+#include <memory>
 #include <string>
 
 namespace duct::imgui_backend {
@@ -30,6 +31,13 @@ constexpr log::Category kLogCategory{"ImGuiBackend"};
         return Result<UiTextureId>::Err(idResult.GetError(), std::string(idResult.GetMessage()));
     }
     return idResult;
+}
+
+void ShutdownTextureAssets(std::vector<std::unique_ptr<ImGuiTextureAsset>>& assets) noexcept {
+    for (auto it = assets.rbegin(); it != assets.rend(); ++it) {
+        (*it)->Shutdown();
+    }
+    assets.clear();
 }
 } // namespace
 
@@ -116,13 +124,19 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     ImGui::SetCurrentContext(context_.Get());
     ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(fontTextureId_.Pack()));
 
-    // 7. Optional editor icon atlas upload/register. Product/editor runtime
-    // requires this descriptor; backend-only tests may omit it.
-    if (!desc.iconAtlasPath.empty()) {
+    // 7. Optional ordered editor icon atlases upload/register. Product/editor
+    // runtime requires these descriptors; backend-only tests may omit them.
+    iconAtlases_.reserve(desc.iconAtlasPaths.size());
+    iconAtlasTextureIds_.reserve(desc.iconAtlasPaths.size());
+    for (std::size_t i = 0; i < desc.iconAtlasPaths.size(); ++i) {
+        auto atlas = std::make_unique<ImGuiTextureAsset>();
+        const std::string debugName = "DuctEditorIconAtlas" + std::to_string(i);
         auto iconIdResult =
-            LoadAndRegisterTexture(*desc.device, registry_, iconAtlas_, desc.iconAtlasPath,
-                                   "DuctEditorIconAtlas", rhi::Format::R8G8B8A8_SRGB);
+            LoadAndRegisterTexture(*desc.device, registry_, *atlas, desc.iconAtlasPaths[i],
+                                   debugName, rhi::Format::R8G8B8A8_SRGB);
         if (iconIdResult.IsErr()) {
+            ShutdownTextureAssets(iconAtlases_);
+            iconAtlasTextureIds_.clear();
             fontAtlas_.Shutdown();
             registry_.Shutdown();
             fontRegistry_.Clear();
@@ -131,7 +145,8 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
             return Result<void>::Err(iconIdResult.GetError(),
                                      std::string(iconIdResult.GetMessage()));
         }
-        iconAtlasTextureId_ = iconIdResult.Unwrap();
+        iconAtlasTextureIds_.push_back(iconIdResult.Unwrap());
+        iconAtlases_.push_back(std::move(atlas));
     }
 
     // 8. Optional DGUI Product-tier effect atlases. They are permanent UI
@@ -141,7 +156,8 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
             LoadAndRegisterTexture(*desc.device, registry_, noiseAtlas_, desc.noiseAtlasPath,
                                    "DuctDguiNoiseAtlas", rhi::Format::R8G8B8A8_UNorm);
         if (noiseIdResult.IsErr()) {
-            iconAtlas_.Shutdown();
+            ShutdownTextureAssets(iconAtlases_);
+            iconAtlasTextureIds_.clear();
             fontAtlas_.Shutdown();
             registry_.Shutdown();
             fontRegistry_.Clear();
@@ -158,7 +174,8 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
                                    "DuctDguiShadowAtlas", rhi::Format::R8G8B8A8_UNorm);
         if (shadowIdResult.IsErr()) {
             noiseAtlas_.Shutdown();
-            iconAtlas_.Shutdown();
+            ShutdownTextureAssets(iconAtlases_);
+            iconAtlasTextureIds_.clear();
             fontAtlas_.Shutdown();
             registry_.Shutdown();
             fontRegistry_.Clear();
@@ -176,7 +193,8 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     if (rendererResult.IsErr()) {
         shadowAtlas_.Shutdown();
         noiseAtlas_.Shutdown();
-        iconAtlas_.Shutdown();
+        ShutdownTextureAssets(iconAtlases_);
+        iconAtlasTextureIds_.clear();
         fontAtlas_.Shutdown();
         registry_.Shutdown();
         fontRegistry_.Clear();
@@ -203,13 +221,13 @@ void ImGuiBackend::Shutdown() noexcept {
     renderer_.Shutdown();
     shadowAtlas_.Shutdown();
     noiseAtlas_.Shutdown();
-    iconAtlas_.Shutdown();
+    ShutdownTextureAssets(iconAtlases_);
     fontAtlas_.Shutdown();
     registry_.Shutdown();
     fontRegistry_.Clear();
     input_.Shutdown();
     context_.Destroy();
-    iconAtlasTextureId_ = UiTextureId{};
+    iconAtlasTextureIds_.clear();
     noiseAtlasTextureId_ = UiTextureId{};
     shadowAtlasTextureId_ = UiTextureId{};
     fontTextureId_ = UiTextureId{};
@@ -300,20 +318,26 @@ auto ImGuiBackend::UpdateTexture(UiTextureId id, rhi::TextureHandle texture,
     return registry_.Update(id, texture, sampler, currentFrameSlot);
 }
 
-auto ImGuiBackend::GetIconAtlasInfo() const -> Result<ImGuiIconAtlasInfo> {
+auto ImGuiBackend::GetIconAtlasInfos() const -> Result<std::vector<ImGuiIconAtlasInfo>> {
     if (!initialized_) {
-        return Result<ImGuiIconAtlasInfo>::Err(ErrorCode::InvalidData,
-                                               "ImGuiBackend not initialized");
+        return Result<std::vector<ImGuiIconAtlasInfo>>::Err(ErrorCode::InvalidData,
+                                                            "ImGuiBackend not initialized");
     }
-    if (!iconAtlasTextureId_.IsValid()) {
-        return Result<ImGuiIconAtlasInfo>::Err(ErrorCode::InvalidData,
-                                               "ImGuiBackend icon atlas is not loaded");
+    if (iconAtlases_.empty() || iconAtlases_.size() != iconAtlasTextureIds_.size()) {
+        return Result<std::vector<ImGuiIconAtlasInfo>>::Err(
+            ErrorCode::InvalidData, "ImGuiBackend icon atlases are not loaded");
     }
-    return Result<ImGuiIconAtlasInfo>::Ok(ImGuiIconAtlasInfo{
-        .textureId = iconAtlasTextureId_,
-        .width = iconAtlas_.GetWidth(),
-        .height = iconAtlas_.GetHeight(),
-    });
+
+    std::vector<ImGuiIconAtlasInfo> infos;
+    infos.reserve(iconAtlases_.size());
+    for (std::size_t i = 0; i < iconAtlases_.size(); ++i) {
+        infos.push_back(ImGuiIconAtlasInfo{
+            .textureId = iconAtlasTextureIds_[i],
+            .width = iconAtlases_[i]->GetWidth(),
+            .height = iconAtlases_[i]->GetHeight(),
+        });
+    }
+    return Result<std::vector<ImGuiIconAtlasInfo>>::Ok(std::move(infos));
 }
 
 auto ImGuiBackend::GetNoiseAtlasInfo() const -> Result<ImGuiEffectTextureInfo> {

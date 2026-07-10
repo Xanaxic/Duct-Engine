@@ -7,13 +7,14 @@
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <cstddef>
+#include <span>
 
 namespace duct::ui_runtime {
 
 struct EditorUiRuntimeDesc {
     imgui_theme::EditorThemeId themeId = imgui_theme::EditorThemeId::DuctIndustrialGraphite;
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
-    UiIconAtlasDesc iconAtlas{};
+    std::span<const UiIconAtlasDesc> iconAtlases{};
     UiIconManifestDesc iconManifest{};
     UiTexturePolicyDesc texturePolicy{};
     const UiEffectTextureDesc* effectTextures = nullptr;

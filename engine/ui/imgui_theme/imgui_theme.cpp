@@ -175,7 +175,7 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     t.fonts[static_cast<std::size_t>(F::Title)] = EditorFontSpec{
         .family = "Inter",
         .style = "SemiBold",
-        .sizePx = 18.0F,
+        .sizePx = 22.0F,
     };
     t.fonts[static_cast<std::size_t>(F::Heading)] = EditorFontSpec{
         .family = "Inter",

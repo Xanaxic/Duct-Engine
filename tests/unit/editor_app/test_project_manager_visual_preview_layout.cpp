@@ -27,6 +27,36 @@ TEST(ProjectManagerVisualPreviewLayout, RejectsCanvasThatCannotPreserveInspector
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
+TEST(ProjectManagerVisualPreviewLayout, ClassifiesResponsiveBreakpointsWithoutGaps) {
+    using duct::editor::ui::ProjectManagerResponsiveClass;
+    const auto narrow = duct::editor::ResolveProjectManagerVisualPreviewLayout(899.0F, 916.0F);
+    const auto compact = duct::editor::ResolveProjectManagerVisualPreviewLayout(900.0F, 916.0F);
+    const auto compactMax = duct::editor::ResolveProjectManagerVisualPreviewLayout(1159.0F, 916.0F);
+    const auto wide = duct::editor::ResolveProjectManagerVisualPreviewLayout(1160.0F, 916.0F);
+
+    ASSERT_TRUE(narrow.IsOk());
+    ASSERT_TRUE(compact.IsOk());
+    ASSERT_TRUE(compactMax.IsOk());
+    ASSERT_TRUE(wide.IsOk());
+    EXPECT_EQ(narrow.Unwrap().responsiveClass, ProjectManagerResponsiveClass::Narrow);
+    EXPECT_TRUE(narrow.Unwrap().detailIsDrawer);
+    EXPECT_FLOAT_EQ(narrow.Unwrap().detailPanel.width, 320.0F);
+    EXPECT_EQ(compact.Unwrap().responsiveClass, ProjectManagerResponsiveClass::Compact);
+    EXPECT_EQ(compactMax.Unwrap().responsiveClass, ProjectManagerResponsiveClass::Compact);
+    EXPECT_EQ(wide.Unwrap().responsiveClass, ProjectManagerResponsiveClass::Wide);
+    EXPECT_FALSE(wide.Unwrap().detailIsDrawer);
+}
+
+TEST(ProjectManagerVisualPreviewLayout, CompactUsesTwoRowToolbarAndReducedCards) {
+    auto result = duct::editor::ResolveProjectManagerVisualPreviewLayout(1000.0F, 916.0F);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FLOAT_EQ(result.Unwrap().toolbar.height, 124.0F);
+    EXPECT_FLOAT_EQ(result.Unwrap().detailPanel.width, 300.0F);
+    EXPECT_FLOAT_EQ(result.Unwrap().thumbnailSize, 80.0F);
+    EXPECT_FLOAT_EQ(result.Unwrap().projectRowHeight, 112.0F);
+    EXPECT_FALSE(result.Unwrap().showLowPriorityMeta);
+}
+
 TEST(ProjectManagerVisualPreviewLayout, KeepsStatusAnchoredWhenHeightGrows) {
     auto result = duct::editor::ResolveProjectManagerVisualPreviewLayout(1360.0F, 1000.0F);
 

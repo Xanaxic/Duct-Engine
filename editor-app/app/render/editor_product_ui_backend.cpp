@@ -37,8 +37,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
 
     if (framesInFlight == 0) {
         return Result<EditorProductUiBackendInitResult>::Err(
-            ErrorCode::InvalidData,
-            Prefix(ownerName, "has zero framesInFlight"));
+            ErrorCode::InvalidData, Prefix(ownerName, "has zero framesInFlight"));
     }
 
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
@@ -66,13 +65,16 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     desc.device = engine.rhiDevice;
     desc.shaderDir = std::string{shaderDir};
 
-    auto iconPath = engine.vfs->Resolve(ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
-    if (iconPath.IsErr()) {
-        return Result<EditorProductUiBackendInitResult>::Err(
-            iconPath.GetError(),
-            Prefix(ownerName, "icon atlas: ") + std::string(iconPath.GetMessage()));
+    desc.iconAtlasPaths.reserve(ui_runtime::kGeneratedEditorIconAtlasLayouts.size());
+    for (const auto& layout : ui_runtime::kGeneratedEditorIconAtlasLayouts) {
+        auto iconPath = engine.vfs->Resolve(layout.virtualPath);
+        if (iconPath.IsErr()) {
+            return Result<EditorProductUiBackendInitResult>::Err(
+                iconPath.GetError(),
+                Prefix(ownerName, "icon atlas: ") + std::string(iconPath.GetMessage()));
+        }
+        desc.iconAtlasPaths.push_back(iconPath.Unwrap().string());
     }
-    desc.iconAtlasPath = iconPath.Unwrap().string();
 
     auto noisePath = engine.vfs->Resolve(kEditorDguiNoiseAtlasVirtualPath);
     if (noisePath.IsErr()) {
@@ -101,7 +103,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
                                                              std::string(initResult.GetMessage()));
     }
 
-    auto iconInfoResult = imgui.GetIconAtlasInfo();
+    auto iconInfoResult = imgui.GetIconAtlasInfos();
     if (iconInfoResult.IsErr()) {
         imgui.Shutdown();
         return Result<EditorProductUiBackendInitResult>::Err(
@@ -135,8 +137,18 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     }
 
     auto effectTextures = effectResult.Unwrap();
+    auto iconInfos = std::move(iconInfoResult).Unwrap();
+    std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases;
+    iconAtlases.reserve(iconInfos.size());
+    for (const auto& info : iconInfos) {
+        iconAtlases.push_back(ui_runtime::UiIconAtlasDesc{
+            .textureId = info.textureId.Pack(),
+            .width = info.width,
+            .height = info.height,
+        });
+    }
     return Result<EditorProductUiBackendInitResult>::Ok(EditorProductUiBackendInitResult{
-        .iconAtlasInfo = iconInfoResult.Unwrap(),
+        .iconAtlases = std::move(iconAtlases),
         .effectTextures = effectTextures,
         .effectTextureCount = effectTextures.size(),
         .texturePolicy = BuildEditorUiTexturePolicyDesc(),

@@ -142,15 +142,19 @@ def test_provenance_source_hash_is_stable_across_svg_line_endings(tmp_path: Path
     )
     packed = [atlas.PackedIcon(icon, atlas.PixelRect(x=0, y=0, width=128, height=128))]
     manifest = atlas.Manifest(
-        name="test_icons",
-        atlas_width=128,
-        padding=0,
-        virtual_path="/engine/ui/icons/test_icons.png",
+        atlases=[
+            atlas.AtlasSource(
+                name="test_icons",
+                width=128,
+                padding=0,
+                virtual_path="/engine/ui/icons/test_icons.png",
+            )
+        ],
         icons=[icon],
     )
     image = atlas.RgbaImage(width=128, height=128, pixels=bytes(128 * 128 * 4))
 
-    provenance = atlas.render_provenance(manifest, image, packed)
+    provenance = atlas.render_provenance(manifest, [image], packed)
 
     normalized_hash = hashlib.sha256(svg_bytes.replace(b"\r\n", b"\n")).hexdigest()
     raw_hash = hashlib.sha256(svg_bytes).hexdigest()
@@ -281,6 +285,170 @@ def test_generator_preserves_brand_wordmark_aspect_ratio(tmp_path: Path) -> None
 
     assert render_size == atlas.SvgDimensions(width=512, height=132)
     assert manifest.icons[0].crop_transparent_bounds is True
+
+
+def test_generator_packs_dpi_brand_variants_into_named_atlases(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    brand_dir = source_dir / "brand"
+    icon_dir = source_dir / "icons" / "20"
+    brand_dir.mkdir(parents=True)
+    icon_dir.mkdir(parents=True)
+    _write_vector_svg(brand_dir / "brand-duct-mark-metal-512.svg", 512, opaque=False)
+    _write_wordmark_svg(brand_dir / "brand-duct-wordmark-metal-512.svg", 700, 180)
+    _write_vector_svg(icon_dir / "icon-close-20-regular.svg", 20, opaque=False)
+
+    brand_1x = tmp_path / "out" / "duct_editor_brand_1x.png"
+    brand_2x = tmp_path / "out" / "duct_editor_brand_2x.png"
+    icons = tmp_path / "out" / "duct_editor_icons.png"
+    manifest_path = source_dir / "icons.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "atlases": [
+                    {
+                        "name": "duct_editor_brand_1x",
+                        "width": 256,
+                        "padding": 4,
+                        "virtualPath": "/engine/ui/brand/duct_editor_brand_1x.png",
+                        "output": str(brand_1x),
+                    },
+                    {
+                        "name": "duct_editor_brand_2x",
+                        "width": 512,
+                        "padding": 8,
+                        "virtualPath": "/engine/ui/brand/duct_editor_brand_2x.png",
+                        "output": str(brand_2x),
+                    },
+                    {
+                        "name": "duct_editor_icons",
+                        "width": 64,
+                        "padding": 2,
+                        "virtualPath": "/engine/ui/icons/duct_editor_icons.png",
+                        "output": str(icons),
+                    },
+                ],
+                "icons": [
+                    {
+                        "role": "DuctLogo",
+                        "displayName": "Duct Logo",
+                        "class": "brand",
+                        "source": "brand/brand-duct-mark-metal-512.svg",
+                        "variants": [
+                            {
+                                "atlas": "duct_editor_brand_1x",
+                                "scale": 1,
+                                "rasterLongestEdge": 48,
+                            },
+                            {
+                                "atlas": "duct_editor_brand_2x",
+                                "scale": 2,
+                                "rasterLongestEdge": 96,
+                            },
+                        ],
+                    },
+                    {
+                        "role": "DuctWordmark",
+                        "displayName": "Duct Wordmark",
+                        "class": "brand",
+                        "source": "brand/brand-duct-wordmark-metal-512.svg",
+                        "variants": [
+                            {
+                                "atlas": "duct_editor_brand_1x",
+                                "scale": 1,
+                                "rasterLongestEdge": 138,
+                            },
+                            {
+                                "atlas": "duct_editor_brand_2x",
+                                "scale": 2,
+                                "rasterLongestEdge": 275,
+                            },
+                        ],
+                    },
+                    {
+                        "role": "ChromeClose",
+                        "displayName": "Chrome Close",
+                        "class": "icon",
+                        "source": "icons/20/icon-close-20-regular.svg",
+                        "variants": [
+                            {"atlas": "duct_editor_icons", "scale": 1},
+                        ],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    role_header = tmp_path / "out" / "roles.h"
+    generated_manifest = tmp_path / "out" / "manifest.h"
+    provenance = tmp_path / "out" / "icons.provenance.md"
+    args = [
+        "--manifest",
+        str(manifest_path),
+        "--output-role-header",
+        str(role_header),
+        "--output-manifest-header",
+        str(generated_manifest),
+        "--output-provenance",
+        str(provenance),
+    ]
+
+    assert atlas.main(args) == 0
+    assert atlas.main([*args, "--check"]) == 0
+    assert brand_1x.exists()
+    assert brand_2x.exists()
+    assert icons.exists()
+    header = generated_manifest.read_text(encoding="utf-8")
+    assert "kGeneratedEditorIconAtlasLayouts" in header
+    assert "1.0F" in header
+    assert "2.0F" in header
+    assert header.count("EditorIconRole::DuctLogo") == 2
+    assert header.count("EditorIconRole::DuctWordmark") == 2
+
+
+def test_generator_rejects_duplicate_role_scale_variant(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    brand_dir = source_dir / "brand"
+    brand_dir.mkdir(parents=True)
+    _write_vector_svg(brand_dir / "brand-duct-mark-128.svg", 128, opaque=False)
+    manifest_path = source_dir / "icons.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "atlases": [
+                    {
+                        "name": "brand",
+                        "width": 128,
+                        "padding": 2,
+                        "virtualPath": "/engine/ui/brand.png",
+                        "output": str(tmp_path / "out" / "brand.png"),
+                    }
+                ],
+                "icons": [
+                    {
+                        "role": "DuctLogo",
+                        "displayName": "Duct Logo",
+                        "class": "brand",
+                        "source": "brand/brand-duct-mark-128.svg",
+                        "variants": [
+                            {"atlas": "brand", "scale": 1, "rasterLongestEdge": 48},
+                            {"atlas": "brand", "scale": 1, "rasterLongestEdge": 96},
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    try:
+        atlas.load_manifest(manifest_path)
+    except ValueError as exc:
+        assert "duplicate role+scale" in str(exc)
+    else:
+        raise AssertionError("duplicate role+scale variant should fail")
 
 
 def test_generator_rejects_embedded_png_for_non_exception_brand(tmp_path: Path) -> None:

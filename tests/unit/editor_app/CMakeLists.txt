@@ -154,6 +154,14 @@ duct_add_gtest(duct_test_editor_ui_runtime_assets
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_interactive_resize_controller
+    SOURCES test_editor_interactive_resize_controller.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_project_session
     SOURCES test_editor_project_session.cpp
     LIBS

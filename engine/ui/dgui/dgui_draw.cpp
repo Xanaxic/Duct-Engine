@@ -320,8 +320,8 @@ auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole 
     const DguiRect snapped = SnapRectToPixelGrid(rect);
     const ScopedFontBinding scopedFont{binding.Unwrap()};
     const ImVec2 textSize = ImGui::CalcTextSize(text);
-    const float x = TextXForAlign(snapped, textSize, align);
-    const float y = snapped.min.y + (snapped.Height() - textSize.y) * 0.5F;
+    const float x = SnapToPixel(TextXForAlign(snapped, textSize, align));
+    const float y = SnapToPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(ToImVec2(snapped.min), ToImVec2(snapped.max), true);
     drawList->AddText(ImVec2{x, y}, ToImColor(TextColor(ctx.style, role)), text);

@@ -91,12 +91,18 @@ class ImGuiContextGuard {
 
 [[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::UiIconRegistry {
     duct::ui_runtime::UiIconRegistry icons;
-    constexpr duct::ui_runtime::UiIconAtlasDesc kAtlas{
-        .textureId = 0x0000000200000001ULL,
-        .width = 512,
-        .height = 128,
-    };
-    auto applied = icons.ApplyAtlas(kAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
+    std::array<duct::ui_runtime::UiIconAtlasDesc,
+               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+        atlases{};
+    for (std::size_t i = 0; i < atlases.size(); ++i) {
+        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
+        atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+            .textureId = 0x0000000200000001ULL + i,
+            .width = layout.width,
+            .height = layout.height,
+        };
+    }
+    auto applied = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
     EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
     return icons;
 }
@@ -106,7 +112,8 @@ class ImGuiContextGuard {
     const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability[]{
         duct::ui_runtime::UiTextureRoleAvailabilityDesc{
             .role = duct::ui_runtime::UiTextureRole::IconAtlas,
-            .availableSlots = 1,
+            .availableSlots = static_cast<std::uint32_t>(
+                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()),
         },
     };
     duct::ui_runtime::UiTexturePolicyDesc desc{};

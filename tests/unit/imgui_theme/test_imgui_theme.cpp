@@ -139,7 +139,7 @@ TEST(EditorThemeRoleCounts, SentinelCountsMatchEnumSize) {
     EXPECT_EQ(duct::imgui_theme::kEditorFontRoleCount,
               static_cast<std::size_t>(EditorFontRole::Mono) + 1);
     EXPECT_EQ(duct::imgui_theme::kEditorIconRoleCount,
-              static_cast<std::size_t>(EditorIconRole::ChromeClose) + 1);
+              static_cast<std::size_t>(EditorIconRole::ProjectManagerUpdate) + 1);
 }
 
 // ---- Color space ----
@@ -148,8 +148,8 @@ TEST(ThemeColorSpace, Srgb8RoundTripPreservesAuthoringHex) {
     constexpr std::uint8_t kSamples[] = {0x00, 0x0A, 0x20, 0x80, 0xF5, 0xFF};
     for (const std::uint8_t sample : kSamples) {
         const float linear = Srgb8ChannelToLinear(sample);
-        EXPECT_EQ(LinearChannelToSrgb8(linear), sample) << "channel 0x" << std::hex
-                                                        << static_cast<int>(sample);
+        EXPECT_EQ(LinearChannelToSrgb8(linear), sample)
+            << "channel 0x" << std::hex << static_cast<int>(sample);
     }
 
     const auto linear = MakeLinearColorFromSrgb8(0xF5, 0x80, 0x20, 1.0F);
@@ -221,7 +221,7 @@ TEST(MakeDuctIndustrialGraphiteSource, FontSpecsUseAssetBackedFamilies) {
     const auto& title = t.fonts[static_cast<std::size_t>(EditorFontRole::Title)];
     EXPECT_EQ(title.family, "Inter");
     EXPECT_EQ(title.style, "SemiBold");
-    EXPECT_FLOAT_EQ(title.sizePx, 18.0F);
+    EXPECT_FLOAT_EQ(title.sizePx, 22.0F);
 
     const auto& heading = t.fonts[static_cast<std::size_t>(EditorFontRole::Heading)];
     EXPECT_EQ(heading.family, "Inter");

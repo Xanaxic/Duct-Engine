@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 #include <imgui.h>
 
+#include <array>
 #include <filesystem>
 #include <iterator>
 #include <span>
@@ -20,6 +21,23 @@ constexpr duct::ui_runtime::UiIconAtlasDesc kTestAtlas{
     .width = 512,
     .height = 288,
 };
+
+constexpr auto MakeGeneratedTestAtlases() {
+    std::array<duct::ui_runtime::UiIconAtlasDesc,
+               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+        atlases{};
+    for (std::size_t i = 0; i < atlases.size(); ++i) {
+        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
+        atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+            .textureId = 0x0000000200000001ULL + i,
+            .width = layout.width,
+            .height = layout.height,
+        };
+    }
+    return atlases;
+}
+
+inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
 class ImGuiContextGuard {
   public:
@@ -88,7 +106,7 @@ TEST(EditorUiRuntime, InvalidDpiReturnsErr) {
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
-    desc.iconAtlas = kTestAtlas;
+    desc.iconAtlases = kGeneratedTestAtlases;
     desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     desc.dpiScale = 0.0F;
 
@@ -140,7 +158,7 @@ TEST(EditorUiRuntime, GraphiteThemeResolvesAllRepoFontRoles) {
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
-    desc.iconAtlas = kTestAtlas;
+    desc.iconAtlases = kGeneratedTestAtlases;
     desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     desc.dpiScale = 1.0F;
 
@@ -156,18 +174,71 @@ TEST(EditorUiRuntime, GraphiteThemeResolvesAllRepoFontRoles) {
 
 TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
     duct::ui_runtime::UiIconRegistry icons;
-    auto applied = icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
+    auto applied =
+        icons.ApplyAtlases(kGeneratedTestAtlases, duct::ui_runtime::GeneratedEditorIconManifest());
     ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
 
     auto result = icons.Icon(duct::imgui_theme::EditorIconRole::DuctLogo);
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     const auto icon = result.Unwrap();
-    EXPECT_EQ(icon.textureId, kTestAtlas.textureId);
-    EXPECT_EQ(icon.pixelWidth, 256u);
-    EXPECT_EQ(icon.pixelHeight, 256u);
+    EXPECT_EQ(icon.textureId, kGeneratedTestAtlases[0].textureId);
+    EXPECT_EQ(icon.pixelWidth, 48u);
+    EXPECT_EQ(icon.pixelHeight, 48u);
     EXPECT_FLOAT_EQ(icon.uv.u0, 0.0F);
     EXPECT_FLOAT_EQ(icon.uv.v0, 0.0F);
+}
+
+TEST(UiIconRegistry, SelectsFirstVariantNotSmallerThanFramebufferScale) {
+    duct::ui_runtime::UiIconRegistry icons;
+    auto applied =
+        icons.ApplyAtlases(kGeneratedTestAtlases, duct::ui_runtime::GeneratedEditorIconManifest());
+    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+
+    auto exact = icons.Icon(duct::imgui_theme::EditorIconRole::DuctLogo, 1.0F);
+    auto intermediate = icons.Icon(duct::imgui_theme::EditorIconRole::DuctLogo, 1.25F);
+    auto aboveAuthoredRange = icons.Icon(duct::imgui_theme::EditorIconRole::DuctLogo, 3.0F);
+
+    ASSERT_TRUE(exact.IsOk()) << exact.GetMessage();
+    ASSERT_TRUE(intermediate.IsOk()) << intermediate.GetMessage();
+    ASSERT_TRUE(aboveAuthoredRange.IsOk()) << aboveAuthoredRange.GetMessage();
+    EXPECT_EQ(exact.Unwrap().textureId, kGeneratedTestAtlases[0].textureId);
+    EXPECT_EQ(exact.Unwrap().pixelWidth, 48u);
+    EXPECT_EQ(intermediate.Unwrap().textureId, kGeneratedTestAtlases[1].textureId);
+    EXPECT_EQ(intermediate.Unwrap().pixelWidth, 96u);
+    EXPECT_EQ(aboveAuthoredRange.Unwrap().textureId, kGeneratedTestAtlases[1].textureId);
+}
+
+TEST(UiIconRegistry, RejectsDuplicateRoleScaleVariant) {
+    auto entries = duct::ui_runtime::kGeneratedEditorIconManifestEntries;
+    entries[1].role = entries[0].role;
+    entries[1].scale = entries[0].scale;
+    const duct::ui_runtime::UiIconManifestDesc manifest{
+        .entries = entries.data(),
+        .entryCount = entries.size(),
+        .atlasCount = kGeneratedTestAtlases.size(),
+    };
+    duct::ui_runtime::UiIconRegistry icons;
+
+    auto result = icons.ApplyAtlases(kGeneratedTestAtlases, manifest);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(result.GetMessage().find("duplicate"), std::string_view::npos);
+}
+
+TEST(UiIconRegistry, RejectsManifestMissingSemanticRole) {
+    auto entries = duct::ui_runtime::kGeneratedEditorIconManifestEntries;
+    const duct::ui_runtime::UiIconManifestDesc manifest{
+        .entries = entries.data(),
+        .entryCount = entries.size() - 1,
+        .atlasCount = kGeneratedTestAtlases.size(),
+    };
+    duct::ui_runtime::UiIconRegistry icons;
+
+    auto result = icons.ApplyAtlases(kGeneratedTestAtlases, manifest);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(result.GetMessage().find("every icon role"), std::string_view::npos);
 }
 
 TEST(UiIconRegistry, InitializationStateAndAtlasInfoAreRoleIndependent) {
@@ -175,21 +246,23 @@ TEST(UiIconRegistry, InitializationStateAndAtlasInfoAreRoleIndependent) {
     EXPECT_FALSE(icons.IsInitialized());
     EXPECT_TRUE(icons.AtlasInfo().IsErr());
 
-    auto applied = icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
+    auto applied =
+        icons.ApplyAtlases(kGeneratedTestAtlases, duct::ui_runtime::GeneratedEditorIconManifest());
     ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
 
     EXPECT_TRUE(icons.IsInitialized());
     auto atlas = icons.AtlasInfo();
     ASSERT_TRUE(atlas.IsOk()) << atlas.GetMessage();
-    EXPECT_EQ(atlas.Unwrap().textureId, kTestAtlas.textureId);
-    EXPECT_EQ(atlas.Unwrap().width, kTestAtlas.width);
-    EXPECT_EQ(atlas.Unwrap().height, kTestAtlas.height);
+    EXPECT_EQ(atlas.Unwrap().textureId, kGeneratedTestAtlases[0].textureId);
+    EXPECT_EQ(atlas.Unwrap().width, kGeneratedTestAtlases[0].width);
+    EXPECT_EQ(atlas.Unwrap().height, kGeneratedTestAtlases[0].height);
 }
 
 TEST(UiIconRegistry, OutOfRangeRoleReturnsErr) {
     duct::ui_runtime::UiIconRegistry icons;
     ASSERT_TRUE(
-        icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
+        icons.ApplyAtlases(kGeneratedTestAtlases, duct::ui_runtime::GeneratedEditorIconManifest())
+            .IsOk());
 
     auto result = icons.Icon(static_cast<duct::imgui_theme::EditorIconRole>(999));
 
@@ -200,7 +273,8 @@ TEST(UiIconRegistry, OutOfRangeRoleReturnsErr) {
 TEST(UiIconRegistry, NegativeSentinelRoleReturnsErr) {
     duct::ui_runtime::UiIconRegistry icons;
     ASSERT_TRUE(
-        icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
+        icons.ApplyAtlases(kGeneratedTestAtlases, duct::ui_runtime::GeneratedEditorIconManifest())
+            .IsOk());
 
     auto result = icons.Icon(static_cast<duct::imgui_theme::EditorIconRole>(-1));
 
@@ -224,7 +298,7 @@ TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
-    desc.iconAtlas = kTestAtlas;
+    desc.iconAtlases = kGeneratedTestAtlases;
     desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     desc.dpiScale = 1.0F;
 
@@ -239,7 +313,7 @@ TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     auto iconPolicy = runtime.TexturePolicy().Role(duct::ui_runtime::UiTextureRole::IconAtlas);
     ASSERT_TRUE(iconPolicy.IsOk()) << iconPolicy.GetMessage();
     EXPECT_TRUE(iconPolicy.Unwrap().required);
-    EXPECT_EQ(iconPolicy.Unwrap().availableSlots, 1u);
+    EXPECT_EQ(iconPolicy.Unwrap().availableSlots, kGeneratedTestAtlases.size());
 
     auto draw = runtime.CreateDrawContext();
     ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
@@ -256,7 +330,7 @@ TEST(EditorUiRuntime, ResetAllowsExplicitReinitialization) {
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
-    desc.iconAtlas = kTestAtlas;
+    desc.iconAtlases = kGeneratedTestAtlases;
     desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     desc.dpiScale = 1.0F;
 
@@ -292,7 +366,7 @@ TEST(EditorUiRuntime, EffectTextureDescriptorsPopulateCatalogAndPolicyAvailabili
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
-    desc.iconAtlas = kTestAtlas;
+    desc.iconAtlases = kGeneratedTestAtlases;
     desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     desc.effectTextures = textures;
     desc.effectTextureCount = std::size(textures);
@@ -337,7 +411,7 @@ TEST(EditorUiRuntime, EffectAvailabilityIsDerivedFromDescriptors) {
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
-    desc.iconAtlas = kTestAtlas;
+    desc.iconAtlases = kGeneratedTestAtlases;
     desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     desc.texturePolicy.availability = claimedAvailability;
     desc.texturePolicy.availabilityCount = std::size(claimedAvailability);

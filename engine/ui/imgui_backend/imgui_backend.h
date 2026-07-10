@@ -35,6 +35,7 @@
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -56,10 +57,10 @@ struct ImGuiTextureBudgetDesc {
 
 struct ImGuiBackendDesc {
     rhi::RHIDevice* device = nullptr;
-    std::string shaderDir;       // directory containing "imgui/*.spv"
-    std::string iconAtlasPath;   // optional PNG atlas for editor icons
-    std::string noiseAtlasPath;  // optional PNG atlas for Product-tier DGUI noise
-    std::string shadowAtlasPath; // optional PNG atlas for Product-tier DGUI shadow
+    std::string shaderDir;                     // directory containing "imgui/*.spv"
+    std::vector<std::string> iconAtlasPaths{}; // optional ordered PNG atlases for editor icons
+    std::string noiseAtlasPath;                // optional PNG atlas for Product-tier DGUI noise
+    std::string shadowAtlasPath;               // optional PNG atlas for Product-tier DGUI shadow
     std::vector<ImGuiFontAssetDesc> fontAssets{};
     rhi::Format colorFormat = rhi::Format::Undefined; // target attachment format
     std::uint32_t framesInFlight = 0;                 // from FrameResourceContext.framesInFlight
@@ -131,7 +132,7 @@ class ImGuiBackend {
     [[nodiscard]] auto GetFontResolver() noexcept -> imgui_theme::IEditorFontResolver& {
         return fontRegistry_;
     }
-    [[nodiscard]] auto GetIconAtlasInfo() const -> Result<ImGuiIconAtlasInfo>;
+    [[nodiscard]] auto GetIconAtlasInfos() const -> Result<std::vector<ImGuiIconAtlasInfo>>;
     [[nodiscard]] auto GetNoiseAtlasInfo() const -> Result<ImGuiEffectTextureInfo>;
     [[nodiscard]] auto GetShadowAtlasInfo() const -> Result<ImGuiEffectTextureInfo>;
     [[nodiscard]] auto GetTextureRegistry() noexcept -> ImGuiTextureRegistry& { return registry_; }
@@ -143,13 +144,13 @@ class ImGuiBackend {
     ImGuiPlatformInput input_{};
     ImGuiFontRegistry fontRegistry_{};
     ImGuiFontAtlas fontAtlas_{};
-    ImGuiTextureAsset iconAtlas_{};
+    std::vector<std::unique_ptr<ImGuiTextureAsset>> iconAtlases_{};
     ImGuiTextureAsset noiseAtlas_{};
     ImGuiTextureAsset shadowAtlas_{};
     ImGuiTextureRegistry registry_{};
     ImGuiRhiRenderer renderer_{};
     UiTextureId fontTextureId_{};
-    UiTextureId iconAtlasTextureId_{};
+    std::vector<UiTextureId> iconAtlasTextureIds_{};
     UiTextureId noiseAtlasTextureId_{};
     UiTextureId shadowAtlasTextureId_{};
 };

@@ -1,137 +1,197 @@
 {
-  "version": 1,
-  "atlas": {
-    "name": "duct_editor_icons",
-    "width": 512,
-    "padding": 2,
-    "virtualPath": "/engine/ui/icons/duct_editor_icons.png"
-  },
+  "version": 2,
+  "atlases": [
+    {
+      "name": "duct_editor_brand_1x",
+      "width": 256,
+      "padding": 4,
+      "virtualPath": "/engine/ui/brand/duct_editor_brand_1x.png",
+      "output": "resources/engine/ui/brand/duct_editor_brand_1x.png"
+    },
+    {
+      "name": "duct_editor_brand_2x",
+      "width": 512,
+      "padding": 8,
+      "virtualPath": "/engine/ui/brand/duct_editor_brand_2x.png",
+      "output": "resources/engine/ui/brand/duct_editor_brand_2x.png"
+    },
+    {
+      "name": "duct_editor_icons",
+      "width": 512,
+      "padding": 2,
+      "virtualPath": "/engine/ui/icons/duct_editor_icons.png",
+      "output": "resources/engine/ui/icons/duct_editor_icons.png"
+    }
+  ],
   "icons": [
     {
       "role": "DuctLogo",
       "displayName": "Duct Logo",
       "class": "brand",
-      "source": "brand/brand-duct-mark-metal-512.svg"
+      "source": "brand/brand-duct-mark-metal-512.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_brand_1x",
+          "scale": 1,
+          "rasterLongestEdge": 48
+        },
+        {
+          "atlas": "duct_editor_brand_2x",
+          "scale": 2,
+          "rasterLongestEdge": 96
+        }
+      ]
     },
     {
       "role": "DuctWordmark",
       "displayName": "Duct Wordmark",
       "class": "brand",
-      "source": "brand/brand-duct-wordmark-metal-512.svg"
+      "source": "brand/brand-duct-wordmark-metal-512.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_brand_1x",
+          "scale": 1,
+          "rasterLongestEdge": 138
+        },
+        {
+          "atlas": "duct_editor_brand_2x",
+          "scale": 2,
+          "rasterLongestEdge": 275
+        }
+      ]
     },
     {
       "role": "ChromeMinimize",
       "displayName": "Chrome Minimize",
       "class": "icon",
-      "source": "icons/20/icon-window-minimize-20-regular.svg"
+      "source": "icons/20/icon-window-minimize-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ChromeMaximize",
       "displayName": "Chrome Maximize",
       "class": "icon",
-      "source": "icons/20/icon-window-maximize-20-regular.svg"
+      "source": "icons/20/icon-window-maximize-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ChromeUnmaximize",
       "displayName": "Chrome Unmaximize",
       "class": "icon",
-      "source": "icons/20/icon-window-restore-20-regular.svg"
+      "source": "icons/20/icon-window-restore-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ChromeClose",
       "displayName": "Chrome Close",
       "class": "icon",
-      "source": "icons/20/icon-window-close-20-regular.svg"
+      "source": "icons/20/icon-window-close-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerSettings",
       "displayName": "Project Manager Settings",
       "class": "icon",
-      "source": "icons/20/icon-settings-20-regular.svg"
+      "source": "icons/20/icon-settings-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerNewProject",
       "displayName": "Project Manager New Project",
       "class": "icon",
-      "source": "icons/20/icon-plus-20-regular.svg"
+      "source": "icons/20/icon-plus-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerImport",
       "displayName": "Project Manager Import",
       "class": "icon",
-      "source": "icons/20/icon-import-20-regular.svg"
+      "source": "icons/20/icon-import-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerScanFolder",
       "displayName": "Project Manager Scan Folder",
       "class": "icon",
-      "source": "icons/20/icon-folder-search-20-regular.svg"
+      "source": "icons/20/icon-folder-search-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerSearch",
       "displayName": "Project Manager Search",
       "class": "icon",
-      "source": "icons/20/icon-search-20-regular.svg"
+      "source": "icons/20/icon-search-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerSortChevron",
       "displayName": "Project Manager Sort Chevron",
       "class": "icon",
-      "source": "icons/20/icon-chevron-down-20-regular.svg"
+      "source": "icons/20/icon-chevron-down-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerFavoriteOutline",
       "displayName": "Project Manager Favorite Outline",
       "class": "icon",
-      "source": "icons/20/icon-star-20-regular.svg"
+      "source": "icons/20/icon-star-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerFavoriteFilled",
       "displayName": "Project Manager Favorite Filled",
       "class": "icon",
-      "source": "icons/20/icon-star-20-filled.svg"
+      "source": "icons/20/icon-star-20-filled.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerPlay",
       "displayName": "Project Manager Play",
       "class": "icon",
-      "source": "icons/20/icon-play-20-regular.svg"
+      "source": "icons/20/icon-play-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerOpenFolder",
       "displayName": "Project Manager Open Folder",
       "class": "icon",
-      "source": "icons/20/icon-folder-20-regular.svg"
+      "source": "icons/20/icon-folder-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerDuplicate",
       "displayName": "Project Manager Duplicate",
       "class": "icon",
-      "source": "icons/20/icon-copy-20-regular.svg"
+      "source": "icons/20/icon-copy-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerRename",
       "displayName": "Project Manager Rename",
       "class": "icon",
-      "source": "icons/20/icon-pencil-20-regular.svg"
+      "source": "icons/20/icon-pencil-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerRemove",
       "displayName": "Project Manager Remove",
       "class": "icon",
-      "source": "icons/20/icon-trash-20-regular.svg"
+      "source": "icons/20/icon-trash-20-regular.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerMissingPath",
       "displayName": "Project Manager Missing Path",
       "class": "icon",
-      "source": "icons/20/icon-error-circle-20-filled.svg"
+      "source": "icons/20/icon-error-circle-20-filled.svg",
+      "atlas": "duct_editor_icons"
     },
     {
       "role": "ProjectManagerUpdate",
       "displayName": "Project Manager Update",
       "class": "icon",
-      "source": "icons/20/icon-cloud-download-20-regular.svg"
+      "source": "icons/20/icon-cloud-download-20-regular.svg",
+      "atlas": "duct_editor_icons"
     }
   ]
 }

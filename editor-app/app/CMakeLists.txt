@@ -21,6 +21,8 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_product_ui_backend.cpp
     render/editor_imgui_frame_scope.h
     render/editor_imgui_frame_scope.cpp
+    render/editor_interactive_resize_controller.h
+    render/editor_interactive_resize_controller.cpp
     render/editor_ui_runtime_assets.h
     render/editor_ui_runtime_assets.cpp
     render/editor_render_path.h

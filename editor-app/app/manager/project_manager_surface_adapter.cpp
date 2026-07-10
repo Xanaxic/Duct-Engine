@@ -111,6 +111,7 @@ auto BuildProjectManagerSurfaceViewModel(const ProjectManagerSurfaceAdapterDesc&
                 .openProjectPathBufferSize = desc.openProjectPathBufferSize,
             },
         .indexRepairAvailable = indexError,
+        .detailDrawerOpen = desc.detailDrawerOpen,
     };
 }
 

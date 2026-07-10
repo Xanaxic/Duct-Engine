@@ -7,15 +7,27 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <string_view>
 
 namespace {
 
-constexpr duct::ui_runtime::UiIconAtlasDesc kTestAtlas{
-    .textureId = 0x0000000200000001ULL,
-    .width = 512,
-    .height = 128,
-};
+constexpr auto MakeGeneratedTestAtlases() {
+    std::array<duct::ui_runtime::UiIconAtlasDesc,
+               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+        atlases{};
+    for (std::size_t i = 0; i < atlases.size(); ++i) {
+        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
+        atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+            .textureId = 0x0000000200000001ULL + i,
+            .width = layout.width,
+            .height = layout.height,
+        };
+    }
+    return atlases;
+}
+
+inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
 void ApplyStore(duct::imgui_theme::EditorThemeRuntimeStore& store) {
     duct::imgui_theme::EditorThemeRuntimeTokens tokens{};
@@ -84,8 +96,9 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconRequiresLiveContextAfterValidati
     duct::imgui_theme::EditorThemeRuntimeStore store;
     ApplyStore(store);
     duct::ui_runtime::UiIconRegistry icons;
-    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest())
-                    .IsOk());
+    ASSERT_TRUE(
+        icons.ApplyAtlases(kGeneratedTestAtlases, duct::ui_runtime::GeneratedEditorIconManifest())
+            .IsOk());
 
     duct::ui_runtime::UiDrawContext ui{};
     ui.theme = &store;
@@ -109,8 +122,9 @@ TEST(DuctButtonCompile, ToolButtonInvalidIconRoleIsReportedBeforeLiveContext) {
     duct::imgui_theme::EditorThemeRuntimeStore store;
     ApplyStore(store);
     duct::ui_runtime::UiIconRegistry icons;
-    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest())
-                    .IsOk());
+    ASSERT_TRUE(
+        icons.ApplyAtlases(kGeneratedTestAtlases, duct::ui_runtime::GeneratedEditorIconManifest())
+            .IsOk());
 
     duct::ui_runtime::UiDrawContext ui{};
     ui.theme = &store;

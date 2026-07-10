@@ -67,8 +67,7 @@ auto UiToolShellReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engi
                                  "UI Tool Shell Reference requires an RHI device");
     }
     if (engine.vfs == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UI Tool Shell Reference requires VFS");
+        return Result<void>::Err(ErrorCode::InvalidData, "UI Tool Shell Reference requires VFS");
     }
 
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
@@ -86,17 +85,18 @@ auto UiToolShellReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engi
     if (fontAssets.IsErr()) {
         return Result<void>::Err(fontAssets.GetError(), std::string(fontAssets.GetMessage()));
     }
-    auto iconPath = engine.vfs->Resolve(ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
-    if (iconPath.IsErr()) {
-        return Result<void>::Err(iconPath.GetError(), "UI Tool Shell Reference icon atlas: " +
-                                                          std::string(iconPath.GetMessage()));
-    }
-
     imgui_backend::ImGuiBackendDesc desc;
     desc.device = engine.rhiDevice;
     desc.shaderDir = shaderDir_;
     desc.textureBudget.maxTextures = kReferenceShellMaxUiTextures;
-    desc.iconAtlasPath = iconPath.Unwrap().string();
+    for (const auto& layout : ui_runtime::kGeneratedEditorIconAtlasLayouts) {
+        auto iconPath = engine.vfs->Resolve(layout.virtualPath);
+        if (iconPath.IsErr()) {
+            return Result<void>::Err(iconPath.GetError(), "UI Tool Shell Reference icon atlas: " +
+                                                              std::string(iconPath.GetMessage()));
+        }
+        desc.iconAtlasPaths.push_back(iconPath.Unwrap().string());
+    }
     auto noisePath =
         ResolveOptionalUiAsset(*engine.vfs, "/engine/ui/effects/duct_noise_atlas.png", diagnostics);
     if (noisePath.has_value()) {
@@ -116,12 +116,12 @@ auto UiToolShellReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engi
         return initResult;
     }
 
-    auto iconAtlas = imgui_.GetIconAtlasInfo();
-    if (iconAtlas.IsErr()) {
+    auto iconAtlases = imgui_.GetIconAtlasInfos();
+    if (iconAtlases.IsErr()) {
         imgui_.Shutdown();
-        return Result<void>::Err(iconAtlas.GetError(),
+        return Result<void>::Err(iconAtlases.GetError(),
                                  "UI Tool Shell Reference icon atlas info: " +
-                                     std::string(iconAtlas.GetMessage()));
+                                     std::string(iconAtlases.GetMessage()));
     }
 
     std::vector<ui_runtime::UiEffectTextureDesc> effectTextures;
@@ -146,15 +146,18 @@ auto UiToolShellReferenceRuntimeHost::EnsureInitialized(app::EngineContext& engi
         });
     }
 
-    const auto iconInfo = iconAtlas.Unwrap();
+    std::vector<ui_runtime::UiIconAtlasDesc> runtimeIconAtlases;
+    runtimeIconAtlases.reserve(iconAtlases.Unwrap().size());
+    for (const auto& info : iconAtlases.Unwrap()) {
+        runtimeIconAtlases.push_back(ui_runtime::UiIconAtlasDesc{
+            .textureId = info.textureId.Pack(),
+            .width = info.width,
+            .height = info.height,
+        });
+    }
     ui_runtime::EditorUiRuntimeDesc runtimeDesc{
         .fontResolver = &imgui_.GetFontResolver(),
-        .iconAtlas =
-            ui_runtime::UiIconAtlasDesc{
-                .textureId = iconInfo.textureId.Pack(),
-                .width = iconInfo.width,
-                .height = iconInfo.height,
-            },
+        .iconAtlases = runtimeIconAtlases,
         .iconManifest = ui_runtime::GeneratedEditorIconManifest(),
         .effectTextures = effectTextures.data(),
         .effectTextureCount = effectTextures.size(),

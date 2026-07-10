@@ -67,7 +67,7 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
                                                              std::string(storeResult.GetMessage()));
     }
 
-    auto iconResult = iconRegistry_.ApplyAtlas(desc.iconAtlas, desc.iconManifest);
+    auto iconResult = iconRegistry_.ApplyAtlases(desc.iconAtlases, desc.iconManifest);
     if (iconResult.IsErr()) {
         return Result<void>::Err(iconResult.GetError(), "EditorUiRuntime icon registry: " +
                                                             std::string(iconResult.GetMessage()));
@@ -92,7 +92,8 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
             availability.push_back(desc.texturePolicy.availability[i]);
         }
     }
-    UpsertAvailability(availability, UiTextureRole::IconAtlas, 1);
+    UpsertAvailability(availability, UiTextureRole::IconAtlas,
+                       static_cast<std::uint32_t>(desc.iconAtlases.size()));
     UpsertAvailability(availability, UiTextureRole::NoiseAtlas,
                        effectTextures_.HasTexture(UiTextureRole::NoiseAtlas) ? 1U : 0U);
     UpsertAvailability(availability, UiTextureRole::ShadowAtlas,

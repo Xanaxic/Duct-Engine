@@ -3,6 +3,7 @@
 #include "editor-app/app/manager/project_manager_visual_preview.h"
 #include "editor-app/app/manager/project_manager_visual_preview_layout.h"
 #include "editor-app/app/render/editor_imgui_frame_scope.h"
+#include "editor-app/app/render/editor_interactive_resize_controller.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_ui_runtime_assets.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
@@ -197,7 +198,7 @@ struct ProjectManagerRenderPath::Impl {
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
 
-    imgui_backend::ImGuiIconAtlasInfo iconAtlasInfo{};
+    std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
     EditorUiEffectTextureArray effectTextures{};
     std::size_t effectTextureCount = 0;
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
@@ -207,7 +208,9 @@ struct ProjectManagerRenderPath::Impl {
     ProjectManagerResult* result = nullptr;
     bool visualPreview = false;
     ProjectManagerVisualPreviewState visualPreviewState{};
+    ProjectManagerVisualPreviewFonts visualPreviewFonts{};
     EditorChromeController chromeController;
+    EditorInteractiveResizeController resizeController;
     std::string openProjectPathText;
     std::string importProjectPathText;
     std::string scanFolderPathText;
@@ -215,6 +218,7 @@ struct ProjectManagerRenderPath::Impl {
     std::string createProjectNameText;
     std::string searchText;
     std::string selectedProjectGuid;
+    bool detailDrawerOpen = false;
     std::array<char, kPathBufferSize> openProjectPath{};
     std::array<char, kPathBufferSize> importProjectPath{};
     std::array<char, kPathBufferSize> scanFolderPath{};
@@ -233,11 +237,12 @@ struct ProjectManagerRenderPath::Impl {
         imguiInitialized = false;
         fontDpiScale = 1.0F;
         haveLastTime = false;
-        iconAtlasInfo = imgui_backend::ImGuiIconAtlasInfo{};
+        iconAtlases.clear();
         effectTextures = EditorUiEffectTextureArray{};
         effectTextureCount = 0;
         texturePolicy = ui_runtime::UiTexturePolicyDesc{};
         uiRuntime.Reset();
+        visualPreviewFonts = ProjectManagerVisualPreviewFonts{};
     }
 
     [[nodiscard]] auto EnsureImGuiInitialized(app::EngineContext& engine) -> Result<void> {
@@ -257,19 +262,14 @@ struct ProjectManagerRenderPath::Impl {
             return Result<void>::Err(uiBackend.GetError(), std::string(uiBackend.GetMessage()));
         }
         auto uiBackendInfo = uiBackend.Unwrap();
-        iconAtlasInfo = uiBackendInfo.iconAtlasInfo;
+        iconAtlases = std::move(uiBackendInfo.iconAtlases);
         effectTextures = uiBackendInfo.effectTextures;
         effectTextureCount = uiBackendInfo.effectTextureCount;
         texturePolicy = uiBackendInfo.texturePolicy;
 
         ui_runtime::EditorUiRuntimeDesc runtimeDesc{
             .fontResolver = &imgui->GetFontResolver(),
-            .iconAtlas =
-                ui_runtime::UiIconAtlasDesc{
-                    .textureId = iconAtlasInfo.textureId.Pack(),
-                    .width = iconAtlasInfo.width,
-                    .height = iconAtlasInfo.height,
-                },
+            .iconAtlases = iconAtlases,
             .iconManifest = ui_runtime::GeneratedEditorIconManifest(),
             .texturePolicy = texturePolicy,
             .effectTextures = effectTextures.data(),
@@ -282,6 +282,32 @@ struct ProjectManagerRenderPath::Impl {
             ResetUiRuntimeState();
             return Result<void>::Err(runtime.GetError(), "ProjectManager UI runtime: " +
                                                              std::string(runtime.GetMessage()));
+        }
+
+        if (visualPreview) {
+            auto fonts = ResolveProjectManagerVisualPreviewFonts(imgui->GetFontResolver(),
+                                                                 uiBackendInfo.dpiScale);
+            if (fonts.IsErr()) {
+                imgui->Shutdown();
+                ResetUiRuntimeState();
+                return Result<void>::Err(fonts.GetError(), std::string(fonts.GetMessage()));
+            }
+            visualPreviewFonts = fonts.Unwrap();
+        }
+
+        auto swapchain = engine.rhiDevice->GetSwapchain();
+        if (swapchain.IsErr()) {
+            imgui->Shutdown();
+            ResetUiRuntimeState();
+            return Result<void>::Err(swapchain.GetError(), std::string(swapchain.GetMessage()));
+        }
+        auto resize = resizeController.Initialize(*engine.rhiDevice, *imgui, *engine.window,
+                                                  swapchain.Unwrap().get().GetFormat());
+        if (resize.IsErr()) {
+            imgui->Shutdown();
+            ResetUiRuntimeState();
+            return Result<void>::Err(resize.GetError(), "ProjectManager resize snapshot: " +
+                                                            std::string(resize.GetMessage()));
         }
 
         fontDpiScale = uiBackendInfo.dpiScale;
@@ -508,6 +534,7 @@ struct ProjectManagerRenderPath::Impl {
                 .scanFolderPathBufferSize = scanFolderPath.size(),
                 .openProjectPathBuffer = openProjectPath.data(),
                 .openProjectPathBufferSize = openProjectPath.size(),
+                .detailDrawerOpen = &detailDrawerOpen,
             },
             surfaceAdapterStorage);
     }
@@ -740,7 +767,8 @@ struct ProjectManagerRenderPath::Impl {
 
         const ui_runtime::UiDrawContext drawUi = ui.Unwrap();
         if (visualPreview) {
-            auto preview = DrawProjectManagerVisualPreview(drawUi, visualPreviewState);
+            auto preview =
+                DrawProjectManagerVisualPreview(drawUi, visualPreviewFonts, visualPreviewState);
             if (preview.IsErr()) {
                 ImGui::End();
                 return Result<void>::Err(preview.GetError(), std::string(preview.GetMessage()));
@@ -865,6 +893,28 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
         return init;
     }
 
+    auto dpiScale = engine.window->GetDisplayScale();
+    if (dpiScale.IsErr()) {
+        return Result<void>::Err(dpiScale.GetError(),
+                                 "ProjectManager dpi scale: " + std::string(dpiScale.GetMessage()));
+    }
+    if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
+        std::size_t iniSize = 0;
+        const char* iniData = ImGui::SaveIniSettingsToMemory(&iniSize);
+        const std::string layoutBlob = iniData != nullptr ? std::string{iniData, iniSize} : "";
+        impl_->resizeController.Shutdown(*engine.rhiDevice);
+        impl_->imgui->Shutdown();
+        impl_->ResetUiRuntimeState();
+        auto rebuild = impl_->EnsureImGuiInitialized(engine);
+        if (rebuild.IsErr()) {
+            return Result<void>::Err(rebuild.GetError(), "ProjectManager DPI rebuild: " +
+                                                             std::string(rebuild.GetMessage()));
+        }
+        if (!layoutBlob.empty()) {
+            ImGui::LoadIniSettingsFromMemory(layoutBlob.data(), layoutBlob.size());
+        }
+    }
+
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
     if (impl_->haveLastTime) {
@@ -882,21 +932,11 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     }
     EditorImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window, kLogCategory, "ProjectManager"};
 
-    auto dpiScale = engine.window->GetDisplayScale();
-    if (dpiScale.IsErr()) {
-        return Result<void>::Err(dpiScale.GetError(),
-                                 "ProjectManager dpi scale: " + std::string(dpiScale.GetMessage()));
-    }
-    if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager dpi scale changed after ImGui font atlas initialization");
-    }
-
     auto draw = impl_->DrawManager(engine);
     if (draw.IsErr()) {
         return draw;
     }
+    impl_->resizeController.DrawOverlay(*engine.window);
 
     return imguiFrame.End();
 }
@@ -929,6 +969,13 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
                          .frameSerial = context.renderFrameResource->frameSerial,
                          .frameSlot = context.renderFrameResource->frameSlot,
                      });
+
+    auto resizeResources =
+        impl_->resizeController.PrepareFrameGraph(builder, *impl_->imgui, renderFrameSlot);
+    if (resizeResources.IsErr()) {
+        return Result<void>::Err(resizeResources.GetError(),
+                                 std::string(resizeResources.GetMessage()));
+    }
 
     auto pass = builder.BeginPass(
         "project_manager_swapchain", frame_graph::PassType::Graphics,
@@ -967,14 +1014,45 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
     if (pass.IsErr()) {
         return pass;
     }
-    return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
+    if (resizeResources.Unwrap().sampledSnapshot.has_value()) {
+        auto snapshotRead = builder.Read(
+            *resizeResources.Unwrap().sampledSnapshot, rhi::ResourceState::ShaderRead,
+            frame_graph::FrameAccessStage::FragmentShader, frame_graph::FrameQueueIntent::Graphics);
+        if (snapshotRead.IsErr()) {
+            return snapshotRead;
+        }
+    }
+    auto attachment =
+        builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
+    if (attachment.IsErr()) {
+        return attachment;
+    }
+    return impl_->resizeController.AppendCapturePass(
+        builder, backbuffer, impl_->setupDesc.outputSet.outputs[0].extent.width,
+        impl_->setupDesc.outputSet.outputs[0].extent.height);
 }
 
-void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& /*engine*/,
-                                                    std::uint32_t /*width*/,
-                                                    std::uint32_t /*height*/) {}
+void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uint32_t width,
+                                                    std::uint32_t height) {
+    if (engine.rhiDevice == nullptr || engine.window == nullptr) {
+        return;
+    }
+    auto swapchain = engine.rhiDevice->GetSwapchain();
+    if (swapchain.IsErr()) {
+        return;
+    }
+    auto resize = impl_->resizeController.OnFramebufferResized(
+        *engine.rhiDevice, *engine.window, width, height, swapchain.Unwrap().get().GetFormat());
+    if (resize.IsErr()) {
+        DUCT_LOG_ERROR(kLogCategory, "ProjectManager resize snapshot failed: %s",
+                       std::string(resize.GetMessage()).c_str());
+    }
+}
 
-void ProjectManagerRenderPath::Shutdown(app::EngineContext& /*engine*/) {
+void ProjectManagerRenderPath::Shutdown(app::EngineContext& engine) {
+    if (engine.rhiDevice != nullptr) {
+        impl_->resizeController.Shutdown(*engine.rhiDevice);
+    }
     if (impl_->imgui && impl_->imguiInitialized) {
         impl_->imgui->Shutdown();
     }
@@ -1115,7 +1193,11 @@ auto ProjectManagerRenderPath::SubmitRenderFrame() -> Result<void> {
 }
 
 auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
-    return impl_->lifecycle->Present();
+    auto present = impl_->lifecycle->Present();
+    if (present.IsOk()) {
+        impl_->resizeController.NotifyPresentSucceeded();
+    }
+    return present;
 }
 
 auto ProjectManagerRenderPath::RetireRenderFrame() -> Result<void> {
@@ -1154,8 +1236,14 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
 
+    impl_->resizeController.HandleEvent(event);
     if (!impl_->imguiInitialized) {
         return Result<ER>::Ok(ER::PassThrough);
+    }
+    if (impl_->resizeController.FreezesInteraction() &&
+        event.type != ET::WindowInteractiveResizeBegin &&
+        event.type != ET::WindowInteractiveResizeEnd) {
+        return Result<ER>::Ok(ER::Consumed);
     }
     auto processed = impl_->imgui->ProcessEvent(event);
     if (processed.IsErr()) {

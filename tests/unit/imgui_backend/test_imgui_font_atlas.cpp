@@ -192,13 +192,16 @@ TEST(BuildDuctGraphiteFontAssets, ResolvesRepoFontsThroughVfs) {
     auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 2.0F);
 
     ASSERT_TRUE(fonts.IsOk()) << fonts.GetMessage();
-    ASSERT_EQ(fonts.Unwrap().size(), 5u);
+    ASSERT_EQ(fonts.Unwrap().size(), 7u);
     EXPECT_EQ(fonts.Unwrap()[0].family, "Inter");
     EXPECT_EQ(fonts.Unwrap()[0].style, "SemiBold");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[0].sizePx, 36.0F);
-    EXPECT_EQ(fonts.Unwrap()[4].family, "JetBrains Mono");
-    EXPECT_EQ(fonts.Unwrap()[4].style, "Regular");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[4].sizePx, 26.0F);
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[0].sizePx, 44.0F);
+    EXPECT_EQ(fonts.Unwrap()[4].family, "Inter");
+    EXPECT_EQ(fonts.Unwrap()[4].style, "Medium");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[4].sizePx, 48.0F);
+    EXPECT_EQ(fonts.Unwrap()[6].family, "JetBrains Mono");
+    EXPECT_EQ(fonts.Unwrap()[6].style, "Regular");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[6].sizePx, 26.0F);
 }
 
 TEST(BuildDuctGraphiteFontAssets, InvalidDpiReturnsErr) {
@@ -220,12 +223,12 @@ TEST(ImGuiIconAtlas, LoadUploadsPngTextureAndSampler) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_EQ(atlas.GetWidth(), 512u);
-    EXPECT_EQ(atlas.GetHeight(), 128u);
+    EXPECT_EQ(atlas.GetHeight(), 20u);
     EXPECT_TRUE(atlas.GetTexture().IsValid());
     EXPECT_TRUE(atlas.GetSampler().IsValid());
 
     const auto& storage = device.GetTextureStorage(atlas.GetTexture());
-    EXPECT_EQ(storage.size(), 512u * 128u * 4u);
+    EXPECT_EQ(storage.size(), 512u * 20u * 4u);
 
     atlas.Shutdown();
 }

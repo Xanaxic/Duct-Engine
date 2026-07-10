@@ -7,6 +7,7 @@ import argparse
 import binascii
 import hashlib
 import json
+import math
 import platform
 import re
 import struct
@@ -62,12 +63,29 @@ class PixelRect:
 
 
 @dataclass(frozen=True)
+class AtlasSource:
+    name: str
+    width: int
+    padding: int
+    virtual_path: str
+    output_path: Path | None = None
+
+
+@dataclass(frozen=True)
+class IconVariant:
+    atlas_index: int
+    scale: float = 1.0
+    raster_longest_edge: int | None = None
+
+
+@dataclass(frozen=True)
 class IconSource:
     role: str
     display_name: str
     icon_class: str
     source: Path
     source_text: str
+    variants: tuple[IconVariant, ...] = (IconVariant(atlas_index=0),)
     allow_embedded_image_href: bool = False
     crop_transparent_bounds: bool = False
 
@@ -76,15 +94,29 @@ class IconSource:
 class PackedIcon:
     source: IconSource
     rect: PixelRect
+    variant: IconVariant = IconVariant(atlas_index=0)
 
 
 @dataclass(frozen=True)
 class Manifest:
-    name: str
-    atlas_width: int
-    padding: int
-    virtual_path: str
+    atlases: list[AtlasSource]
     icons: list[IconSource]
+
+    @property
+    def name(self) -> str:
+        return self.atlases[0].name
+
+    @property
+    def atlas_width(self) -> int:
+        return self.atlases[0].width
+
+    @property
+    def padding(self) -> int:
+        return self.atlases[0].padding
+
+    @property
+    def virtual_path(self) -> str:
+        return self.atlases[0].virtual_path
 
 
 @dataclass(frozen=True)
@@ -313,22 +345,52 @@ def write_png_rgba(path: Path, image: RgbaImage) -> None:
 
 def load_manifest(path: Path) -> Manifest:
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("version") != 1:
-        raise ValueError("icon manifest version must be 1")
+    version = data.get("version")
+    if version not in (1, 2):
+        raise ValueError("icon manifest version must be 1 or 2")
 
-    atlas = data.get("atlas")
-    if not isinstance(atlas, dict):
-        raise ValueError("icon manifest requires atlas object")
-    name = _required_string(atlas, "name")
-    width = _required_int(atlas, "width")
-    padding = _required_int(atlas, "padding")
-    virtual_path = _required_string(atlas, "virtualPath")
-    if width <= 0:
-        raise ValueError("atlas.width must be positive")
-    if padding < 0:
-        raise ValueError("atlas.padding must be non-negative")
-    if not virtual_path.startswith("/"):
-        raise ValueError("atlas.virtualPath must be absolute within VFS")
+    raw_atlases: list[dict[str, Any]]
+    if version == 1:
+        atlas = data.get("atlas")
+        if not isinstance(atlas, dict):
+            raise ValueError("icon manifest requires atlas object")
+        raw_atlases = [atlas]
+    else:
+        value = data.get("atlases")
+        if not isinstance(value, list) or not value:
+            raise ValueError("icon manifest v2 requires non-empty atlases array")
+        if not all(isinstance(item, dict) for item in value):
+            raise ValueError("atlas entries must be objects")
+        raw_atlases = value
+
+    atlases: list[AtlasSource] = []
+    atlas_indices: dict[str, int] = {}
+    for raw_atlas in raw_atlases:
+        name = _required_string(raw_atlas, "name")
+        if name in atlas_indices:
+            raise ValueError(f"duplicate atlas name: {name}")
+        width = _required_int(raw_atlas, "width")
+        padding = _required_int(raw_atlas, "padding")
+        virtual_path = _required_string(raw_atlas, "virtualPath")
+        if width <= 0:
+            raise ValueError(f"{name}.width must be positive")
+        if padding < 0:
+            raise ValueError(f"{name}.padding must be non-negative")
+        if not virtual_path.startswith("/"):
+            raise ValueError(f"{name}.virtualPath must be absolute within VFS")
+        output_path: Path | None = None
+        if version == 2:
+            output_path = Path(_required_string(raw_atlas, "output"))
+        atlas_indices[name] = len(atlases)
+        atlases.append(
+            AtlasSource(
+                name=name,
+                width=width,
+                padding=padding,
+                virtual_path=virtual_path,
+                output_path=output_path,
+            )
+        )
 
     raw_icons = data.get("icons")
     if not isinstance(raw_icons, list) or not raw_icons:
@@ -397,6 +459,51 @@ def load_manifest(path: Path) -> Manifest:
             raise ValueError(f"{role}.sourceRect is not supported for SVG icon sources")
         if "bootstrapSourceRect" in raw:
             raise ValueError(f"{role}.bootstrapSourceRect is not supported for SVG icon sources")
+
+        variants: list[IconVariant] = []
+        if version == 1:
+            variants.append(IconVariant(atlas_index=0))
+        else:
+            raw_variants = raw.get("variants")
+            if raw_variants is None and "atlas" in raw:
+                raw_variants = [{"atlas": raw.get("atlas"), "scale": 1}]
+            if not isinstance(raw_variants, list) or not raw_variants:
+                raise ValueError(f"{role} requires atlas or non-empty variants")
+            seen_scales: set[float] = set()
+            for raw_variant in raw_variants:
+                if not isinstance(raw_variant, dict):
+                    raise ValueError(f"{role}.variants entries must be objects")
+                atlas_name = _required_string(raw_variant, "atlas")
+                if atlas_name not in atlas_indices:
+                    raise ValueError(f"{role}.variant references unknown atlas: {atlas_name}")
+                scale_value = raw_variant.get("scale")
+                if isinstance(scale_value, bool) or not isinstance(scale_value, (int, float)):
+                    raise ValueError(f"{role}.variant scale must be numeric")
+                scale = float(scale_value)
+                if not math.isfinite(scale) or scale <= 0.0 or scale > 8.0:
+                    raise ValueError(f"{role}.variant scale must be finite and in (0,8]")
+                if scale in seen_scales:
+                    raise ValueError(f"duplicate role+scale variant: {role}@{scale:g}x")
+                seen_scales.add(scale)
+
+                raster_longest_edge: int | None = None
+                if "rasterLongestEdge" in raw_variant:
+                    raster_longest_edge = _required_int(raw_variant, "rasterLongestEdge")
+                    if raster_longest_edge <= 0:
+                        raise ValueError(f"{role}.variant rasterLongestEdge must be positive")
+                    if icon_class != "brand":
+                        raise ValueError(
+                            f"{role}.variant rasterLongestEdge is only valid for brand assets"
+                        )
+                variants.append(
+                    IconVariant(
+                        atlas_index=atlas_indices[atlas_name],
+                        scale=scale,
+                        raster_longest_edge=raster_longest_edge,
+                    )
+                )
+            variants.sort(key=lambda item: item.scale)
+
         icons.append(
             IconSource(
                 role=role,
@@ -404,18 +511,13 @@ def load_manifest(path: Path) -> Manifest:
                 icon_class=icon_class,
                 source=source,
                 source_text=source_text,
+                variants=tuple(variants),
                 allow_embedded_image_href=allow_embedded_image_href,
                 crop_transparent_bounds=crop_transparent_bounds,
             )
         )
 
-    return Manifest(
-        name=name,
-        atlas_width=width,
-        padding=padding,
-        virtual_path=virtual_path,
-        icons=icons,
-    )
+    return Manifest(atlases=atlases, icons=icons)
 
 
 def _required_string(data: dict[str, Any], key: str) -> str:
@@ -432,60 +534,93 @@ def _required_int(data: dict[str, Any], key: str) -> int:
     return value
 
 
-def pack_icons(manifest: Manifest) -> tuple[RgbaImage, list[PackedIcon]]:
-    loaded: list[tuple[IconSource, RgbaImage]] = []
-    for icon in manifest.icons:
-        render_size = _render_source_size(icon)
-        image = read_svg_rgba(
-            icon.source,
-            render_size.width,
-            render_size.height,
-            icon.allow_embedded_image_href,
+def pack_atlases(manifest: Manifest) -> tuple[list[RgbaImage], list[PackedIcon]]:
+    atlas_images: list[RgbaImage] = []
+    all_packed: list[PackedIcon] = []
+    for atlas_index, atlas in enumerate(manifest.atlases):
+        loaded: list[tuple[IconSource, IconVariant, RgbaImage]] = []
+        for icon in manifest.icons:
+            for variant in icon.variants:
+                if variant.atlas_index != atlas_index:
+                    continue
+                render_size = _render_source_size(icon, variant)
+                image = read_svg_rgba(
+                    icon.source,
+                    render_size.width,
+                    render_size.height,
+                    icon.allow_embedded_image_href,
+                )
+                if icon.crop_transparent_bounds:
+                    image = crop_transparent_bounds(image, icon.role)
+                validate_icon_image(icon, image, variant)
+                if image.width > atlas.width:
+                    raise ValueError(f"{icon.role} is wider than {atlas.name}.width")
+                loaded.append((icon, variant, image))
+
+        if not loaded:
+            raise ValueError(f"atlas has no assigned variants: {atlas.name}")
+
+        x = 0
+        y = 0
+        row_height = 0
+        packed_for_atlas: list[PackedIcon] = []
+        for icon, variant, image in loaded:
+            if x != 0 and x + image.width > atlas.width:
+                x = 0
+                y += row_height + atlas.padding
+                row_height = 0
+            if x + image.width > atlas.width:
+                raise ValueError(f"{icon.role} cannot fit within {atlas.name}.width")
+            packed_for_atlas.append(
+                PackedIcon(
+                    source=icon,
+                    variant=variant,
+                    rect=PixelRect(x=x, y=y, width=image.width, height=image.height),
+                )
+            )
+            x += image.width + atlas.padding
+            row_height = max(row_height, image.height)
+
+        atlas_height = y + row_height
+        if atlas_height <= 0:
+            raise ValueError(f"packed atlas is empty: {atlas.name}")
+
+        pixels = bytearray(atlas.width * atlas_height * 4)
+        for packed_icon, (_icon, _variant, image) in zip(
+            packed_for_atlas, loaded, strict=True
+        ):
+            rect = packed_icon.rect
+            for row in range(image.height):
+                dst = ((rect.y + row) * atlas.width + rect.x) * 4
+                src = row * image.width * 4
+                pixels[dst : dst + image.width * 4] = image.pixels[
+                    src : src + image.width * 4
+                ]
+
+        atlas_images.append(
+            RgbaImage(width=atlas.width, height=atlas_height, pixels=bytes(pixels))
         )
-        if icon.crop_transparent_bounds:
-            image = crop_transparent_bounds(image, icon.role)
-        validate_icon_image(icon, image)
-        if image.width > manifest.atlas_width:
-            raise ValueError(f"{icon.role} is wider than atlas.width")
-        loaded.append((icon, image))
+        all_packed.extend(packed_for_atlas)
 
-    x = 0
-    y = 0
-    row_height = 0
-    packed: list[PackedIcon] = []
-    for icon, image in loaded:
-        if x != 0 and x + image.width > manifest.atlas_width:
-            x = 0
-            y += row_height + manifest.padding
-            row_height = 0
-        if x + image.width > manifest.atlas_width:
-            raise ValueError(f"{icon.role} cannot fit within atlas.width")
-        packed.append(PackedIcon(icon, PixelRect(x=x, y=y, width=image.width, height=image.height)))
-        x += image.width + manifest.padding
-        row_height = max(row_height, image.height)
-
-    atlas_height = y + row_height
-    if atlas_height <= 0:
-        raise ValueError("packed atlas is empty")
-
-    pixels = bytearray(manifest.atlas_width * atlas_height * 4)
-    for packed_icon, (_icon, image) in zip(packed, loaded, strict=True):
-        rect = packed_icon.rect
-        for row in range(image.height):
-            dst = ((rect.y + row) * manifest.atlas_width + rect.x) * 4
-            src = row * image.width * 4
-            pixels[dst : dst + image.width * 4] = image.pixels[src : src + image.width * 4]
-
-    return RgbaImage(width=manifest.atlas_width, height=atlas_height, pixels=bytes(pixels)), packed
+    return atlas_images, all_packed
 
 
-def validate_icon_image(icon: IconSource, image: RgbaImage) -> None:
+def pack_icons(manifest: Manifest) -> tuple[RgbaImage, list[PackedIcon]]:
+    atlases, packed = pack_atlases(manifest)
+    if len(atlases) != 1:
+        raise ValueError("pack_icons requires a single-atlas manifest")
+    return atlases[0], packed
+
+
+def validate_icon_image(
+    icon: IconSource, image: RgbaImage, variant: IconVariant | None = None
+) -> None:
     declared_size = _declared_source_size(icon)
-    expected_size = _render_source_size(icon)
+    expected_size = _render_source_size(icon, variant)
     if icon.crop_transparent_bounds:
         if image.width <= 0 or image.height <= 0:
             raise ValueError(f"{icon.role} cropped source size must be positive")
-        if image.width > expected_size.width or image.height > expected_size.height:
+        if image.width > expected_size.width + 1 or image.height > expected_size.height + 1:
             raise ValueError(f"{icon.role} cropped source size exceeds rendered source size")
     elif image.width != expected_size.width or image.height != expected_size.height:
         raise ValueError(f"{icon.role} source size must match rendered source size")
@@ -536,8 +671,15 @@ def crop_transparent_bounds(image: RgbaImage, role: str) -> RgbaImage:
     )
 
 
-def _render_source_size(icon: IconSource) -> SvgDimensions:
+def _render_source_size(
+    icon: IconSource, variant: IconVariant | None = None
+) -> SvgDimensions:
     declared_size = _declared_source_size(icon)
+    render_longest_edge = (
+        variant.raster_longest_edge
+        if variant is not None and variant.raster_longest_edge is not None
+        else declared_size
+    )
     if icon.icon_class != "brand":
         return SvgDimensions(width=declared_size, height=declared_size)
 
@@ -545,8 +687,8 @@ def _render_source_size(icon: IconSource) -> SvgDimensions:
     longest_edge = max(source_size.width, source_size.height)
     if longest_edge <= 0:
         raise ValueError(f"{icon.role}.source has invalid SVG dimensions")
-    width = max(1, round(source_size.width * declared_size / longest_edge))
-    height = max(1, round(source_size.height * declared_size / longest_edge))
+    width = max(1, round(source_size.width * render_longest_edge / longest_edge))
+    height = max(1, round(source_size.height * render_longest_edge / longest_edge))
     return SvgDimensions(width=width, height=height)
 
 
@@ -645,7 +787,9 @@ def render_role_header(manifest: Manifest) -> str:
     return "\n".join(lines)
 
 
-def render_manifest_header(manifest: Manifest, packed: list[PackedIcon]) -> str:
+def render_manifest_header(
+    manifest: Manifest, atlases: list[RgbaImage], packed: list[PackedIcon]
+) -> str:
     lines = [
         "#pragma once",
         "",
@@ -656,22 +800,42 @@ def render_manifest_header(manifest: Manifest, packed: list[PackedIcon]) -> str:
         '#include "engine/ui/ui_runtime/ui_icon_registry.h"',
         "",
         "#include <array>",
+        "#include <cstdint>",
         "#include <string_view>",
         "",
         "namespace duct::ui_runtime {",
         "",
-        "inline constexpr std::string_view kGeneratedEditorIconAtlasVirtualPath{",
-        f'    "{_cpp_string(manifest.virtual_path)}"}};',
+        "struct GeneratedEditorIconAtlasLayout {",
+        "    std::string_view name;",
+        "    std::string_view virtualPath;",
+        "    std::uint32_t width = 0;",
+        "    std::uint32_t height = 0;",
+        "};",
         "",
-        "inline constexpr std::array<UiIconManifestEntry, imgui_theme::kEditorIconRoleCount>",
-        "    kGeneratedEditorIconManifestEntries{{",
+        f"inline constexpr std::array<GeneratedEditorIconAtlasLayout, {len(atlases)}>",
+        "    kGeneratedEditorIconAtlasLayouts{{",
     ]
+    for source, image in zip(manifest.atlases, atlases, strict=True):
+        lines.append(
+            "        GeneratedEditorIconAtlasLayout{"
+            f'"{_cpp_string(source.name)}", "{_cpp_string(source.virtual_path)}", '
+            f"{image.width}, {image.height}}},"
+        )
+    lines.extend(
+        [
+        "    }};",
+        "",
+        f"inline constexpr std::array<UiIconManifestEntry, {len(packed)}>",
+        "    kGeneratedEditorIconManifestEntries{{",
+        ]
+    )
     for icon in packed:
         rect = icon.rect
         lines.append(
             "        "
-            f"{{imgui_theme::EditorIconRole::{icon.source.role}, 0, "
-            f"UiIconPixelRect{{{rect.x}, {rect.y}, {rect.width}, {rect.height}}}}},"
+            f"{{imgui_theme::EditorIconRole::{icon.source.role}, {icon.variant.atlas_index}, "
+            f"UiIconPixelRect{{{rect.x}, {rect.y}, {rect.width}, {rect.height}}}, "
+            f"{icon.variant.scale:.1f}F}},"
         )
     lines.extend(
         [
@@ -682,7 +846,7 @@ def render_manifest_header(manifest: Manifest, packed: list[PackedIcon]) -> str:
             "    return UiIconManifestDesc{",
             "        .entries = kGeneratedEditorIconManifestEntries.data(),",
             "        .entryCount = kGeneratedEditorIconManifestEntries.size(),",
-            "        .atlasCount = 1,",
+            "        .atlasCount = kGeneratedEditorIconAtlasLayouts.size(),",
             "    };",
             "}",
             "",
@@ -693,26 +857,40 @@ def render_manifest_header(manifest: Manifest, packed: list[PackedIcon]) -> str:
     return "\n".join(lines)
 
 
-def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedIcon]) -> str:
-    atlas_hash = hashlib.sha256(_png_bytes(atlas)).hexdigest()
+def render_provenance(
+    manifest: Manifest, atlases: list[RgbaImage], packed: list[PackedIcon]
+) -> str:
     lines = [
         "# Duct Editor Icons Provenance",
         "",
         "> Generated by `tools/ui_icon_atlas/build_editor_icon_atlas.py`.",
         "> Source of truth: `resources/source/design/editor_icons.manifest.json`.",
         "",
-        f"- Atlas: `{manifest.name}`",
-        f"- Size: `{atlas.width}x{atlas.height}`",
-        f"- Icons: `{len(packed)}`",
-        f"- Generated Atlas SHA-256: `{atlas_hash}`",
+        f"- Atlases: `{len(atlases)}`",
+        f"- Semantic roles: `{len(manifest.icons)}`",
+        f"- Packed variants: `{len(packed)}`",
         "- Source format: SVG (rasterized by vendored resvg, see "
         "`tools/ui_icon_atlas/vendor/resvg/README.md`)",
         "",
+        "## Atlas Outputs",
+        "",
+        "| Atlas | Scale-independent Size | Generated Atlas SHA-256 |",
+        "| --- | --- | --- |",
+    ]
+    for source, image in zip(manifest.atlases, atlases, strict=True):
+        atlas_hash = hashlib.sha256(_png_bytes(image)).hexdigest()
+        lines.append(
+            f"| `{source.name}` | `{image.width}x{image.height}` | `{atlas_hash}` |"
+        )
+    lines.extend(
+        [
+        "",
         "## Role Mapping",
         "",
-        "| Role | Display Name | Class | Source | Source Hash | Atlas Rect |",
-        "| --- | --- | --- | --- | --- | --- |",
-    ]
+        "| Role | Scale | Atlas | Display Name | Class | Source | Source Hash | Atlas Rect |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+    )
     root = Path.cwd()
     for icon in packed:
         try:
@@ -721,8 +899,10 @@ def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedI
             source = icon.source.source.as_posix()
         rect = icon.rect
         source_hash = hash_svg_source_for_provenance(icon.source.source)
+        atlas_name = manifest.atlases[icon.variant.atlas_index].name
         lines.append(
-            f"| `{icon.source.role}` | {icon.source.display_name} | `{icon.source.icon_class}` | "
+            f"| `{icon.source.role}` | `{icon.variant.scale:g}x` | `{atlas_name}` | "
+            f"{icon.source.display_name} | `{icon.source.icon_class}` | "
             f"`{source}` | `{source_hash}` | "
             f"`{rect.x},{rect.y},{rect.width},{rect.height}` |"
         )
@@ -796,11 +976,12 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     manifest = load_manifest(args.manifest)
-    atlas, packed = pack_icons(manifest)
+    atlases, packed = pack_atlases(manifest)
+    output_paths = [source.output_path or args.output_atlas for source in manifest.atlases]
 
     role_header = render_role_header(manifest)
-    manifest_header = render_manifest_header(manifest, packed)
-    provenance = render_provenance(manifest, atlas, packed)
+    manifest_header = render_manifest_header(manifest, atlases, packed)
+    provenance = render_provenance(manifest, atlases, packed)
 
     if args.check:
         stale: list[str] = []
@@ -811,12 +992,9 @@ def main(argv: list[str]) -> int:
         if not assert_current(args.output_provenance, provenance.encode("utf-8")):
             stale.append(args.output_provenance.as_posix())
 
-        tmp_png = args.output_atlas.with_suffix(args.output_atlas.suffix + ".tmp-check")
-        write_png_rgba(tmp_png, atlas)
-        atlas_current = assert_current(args.output_atlas, tmp_png.read_bytes())
-        tmp_png.unlink(missing_ok=True)
-        if not atlas_current:
-            stale.append(args.output_atlas.as_posix())
+        for output_path, atlas in zip(output_paths, atlases, strict=True):
+            if not assert_current(output_path, _png_bytes(atlas)):
+                stale.append(output_path.as_posix())
 
         if stale:
             print("stale generated icon atlas outputs:", file=sys.stderr)
@@ -825,7 +1003,8 @@ def main(argv: list[str]) -> int:
             return 1
         return 0
 
-    write_png_rgba(args.output_atlas, atlas)
+    for output_path, atlas in zip(output_paths, atlases, strict=True):
+        write_png_rgba(output_path, atlas)
     write_text(args.output_role_header, role_header)
     write_text(args.output_manifest_header, manifest_header)
     write_text(args.output_provenance, provenance)

@@ -91,25 +91,27 @@ class ScopedFontBinding {
 }
 
 [[nodiscard]] auto ResolveIconDesc(const ui_runtime::UiDrawContext& ui,
-                                   imgui_theme::EditorIconRole role, const char* owner)
+                                   imgui_theme::EditorIconRole role, const char* owner,
+                                   float framebufferScale = 1.0F)
     -> Result<ui_runtime::UiIconDesc> {
     if (ui.icons == nullptr) {
         return Result<ui_runtime::UiIconDesc>::Err(ErrorCode::InvalidData,
                                                    std::string(owner) + " requires icon registry");
     }
-    auto icon = ui.icons->Icon(role);
+    auto icon = ui.icons->Icon(role, framebufferScale);
     if (icon.IsErr()) {
-        return Result<ui_runtime::UiIconDesc>::Err(icon.GetError(),
-                                                   std::string(owner) + " icon unavailable: " +
-                                                       std::string(icon.GetMessage()));
+        return Result<ui_runtime::UiIconDesc>::Err(
+            icon.GetError(),
+            std::string(owner) + " icon unavailable: " + std::string(icon.GetMessage()));
     }
     return icon;
 }
 
 [[nodiscard]] auto DrawIcon(ImDrawList& drawList, const ui_runtime::UiDrawContext& ui,
                             imgui_theme::EditorIconRole role, const ImVec2& min, const ImVec2& max,
-                            ImU32 tint, const char* owner) -> Result<void> {
-    auto icon = ResolveIconDesc(ui, role, owner);
+                            ImU32 tint, const char* owner, float framebufferScale = 1.0F)
+    -> Result<void> {
+    auto icon = ResolveIconDesc(ui, role, owner, framebufferScale);
     if (icon.IsErr()) {
         return Result<void>::Err(icon.GetError(), std::string(icon.GetMessage()));
     }
@@ -126,17 +128,18 @@ class ScopedFontBinding {
     constexpr float kWordmarkGap = 8.0F;
     constexpr float kWordmarkHeight = 20.0F;
     constexpr float kTitleGap = 20.0F;
+    const float framebufferScale = ImGui::GetIO().DisplayFramebufferScale.x;
     const float logoY = (height - kLogoSize) * 0.5F;
     const ImVec2 logoMin{origin.x + kLogoX, origin.y + logoY};
     const ImVec2 logoMax{logoMin.x + kLogoSize, logoMin.y + kLogoSize};
     auto logo = DrawIcon(drawList, ui, imgui_theme::EditorIconRole::DuctLogo, logoMin, logoMax,
-                         IM_COL32_WHITE, "DuctWindowChrome brand");
+                         IM_COL32_WHITE, "DuctWindowChrome brand", framebufferScale);
     if (logo.IsErr()) {
         return logo;
     }
 
-    auto wordmarkIcon =
-        ResolveIconDesc(ui, imgui_theme::EditorIconRole::DuctWordmark, "DuctWindowChrome brand");
+    auto wordmarkIcon = ResolveIconDesc(ui, imgui_theme::EditorIconRole::DuctWordmark,
+                                        "DuctWindowChrome brand", framebufferScale);
     if (wordmarkIcon.IsErr()) {
         return Result<void>::Err(wordmarkIcon.GetError(), std::string(wordmarkIcon.GetMessage()));
     }
@@ -153,16 +156,15 @@ class ScopedFontBinding {
 
     const char* title = "Project Manager";
     auto titleBinding =
-        ResolveFontBinding(ui, imgui_theme::EditorFontRole::Ui, "DuctWindowChrome title");
+        ResolveFontBinding(ui, imgui_theme::EditorFontRole::Title, "DuctWindowChrome title");
     if (titleBinding.IsErr()) {
         return Result<void>::Err(titleBinding.GetError(), std::string(titleBinding.GetMessage()));
     }
     const float titleSize = titleBinding.Unwrap().sizePx;
-    const ImVec2 titlePos{wordmarkMax.x + kTitleGap,
-                          origin.y + ((height - titleSize) * 0.5F)};
+    const ImVec2 titlePos{wordmarkMax.x + kTitleGap, origin.y + ((height - titleSize) * 0.5F)};
     auto titleResult =
-        DrawTextWithFont(drawList, ui, imgui_theme::EditorFontRole::Ui, title, titlePos, titleSize,
-                         ToImU32Srgb(188, 188, 194), "DuctWindowChrome title");
+        DrawTextWithFont(drawList, ui, imgui_theme::EditorFontRole::Title, title, titlePos,
+                         titleSize, ToImU32Srgb(188, 188, 194), "DuctWindowChrome title");
     if (titleResult.IsErr()) {
         return Result<void>::Err(titleResult.GetError(), std::string(titleResult.GetMessage()));
     }
@@ -177,7 +179,7 @@ class ScopedFontBinding {
     if (background != 0) {
         drawList.AddRectFilled(topLeft, bottomRight, background);
     }
-    constexpr float kIconSize = 24.0F;
+    constexpr float kIconSize = 28.0F;
     const ImVec2 iconMin{topLeft.x + ((width - kIconSize) * 0.5F),
                          topLeft.y + ((height - kIconSize) * 0.5F)};
     const ImVec2 iconMax{iconMin.x + kIconSize, iconMin.y + kIconSize};
@@ -219,7 +221,7 @@ auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
     const float buttonWidth = stripWidth / 3.0F;
     const float stripX = width - stripWidth;
     const ImVec2 origin = viewport->Pos;
-    const ImU32 titleBarColor = ToImU32Srgb(13, 13, 13);
+    const ImU32 titleBarColor = ToImU32Srgb(19, 19, 18);
     const ImU32 topHighlight = ToImU32Srgb(38, 38, 38, 0.32F);
     const ImU32 bottomRim = ToImU32Srgb(30, 31, 32, 0.78F);
     const ImU32 button = 0;
