@@ -86,6 +86,12 @@ DIRECTORY_PATTERN_RULES = (
     ),
 )
 
+PROJECT_MANAGER_VISUAL_PATTERN_EXCEPTIONS = {
+    "editor-app/app/manager/project_manager_visual_preview.cpp": {
+        "BeginPopupModal",
+    },
+}
+
 LEGACY_UI_LAB_PRODUCT_SHELL_PREFIXES = (
     "labs/ui_lab/",
     "labs/ui/dgui_lab/workspace/",
@@ -236,6 +242,8 @@ def _check_literal_patterns(root: Path) -> list[Violation]:
                 continue
             for line_no, line in enumerate(_read_lines(path), start=1):
                 for pattern, description in rule.patterns:
+                    if pattern in PROJECT_MANAGER_VISUAL_PATTERN_EXCEPTIONS.get(rel, set()):
+                        continue
                     if pattern in line:
                         violations.append(Violation(rel, line_no, pattern, description))
     for rule in FILE_PATTERN_RULES:

@@ -4,8 +4,8 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `3`
-- Semantic roles: `26`
-- Packed variants: `28`
+- Semantic roles: `27`
+- Packed variants: `29`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x48` | `a438c3827d5e17e372a9bace8fdc42185b729869bace9cbbb0de07ce5c237a9f` |
 | `duct_editor_brand_2x` | `512x96` | `46c393b09dc77316daee61921872638330916d46db5662bdb0c63971fcf049ab` |
-| `duct_editor_icons` | `512x98` | `fb281f423d7e89ba04e8f4266812c407ce3f042e4dc0f3b5d8461d9ea6c91ef4` |
+| `duct_editor_icons` | `512x98` | `076e14af0520bd70b2b04954bd09ee261b929b0d7369d7504d209c50edd9d61c` |
 
 ## Role Mapping
 
@@ -39,11 +39,12 @@
 | `ProjectManagerPlay` | `1x` | `duct_editor_icons` | Project Manager Play | `icon` | `resources/source/design/icons/20/icon-play-20-regular.svg` | `78378bc92253bf5b427a5af93deb28f31deddfc01344ea886c12d36d5a7fb6ff` | `264,0,20,20` |
 | `ProjectManagerOpenFolder` | `1x` | `duct_editor_icons` | Project Manager Open Folder | `icon` | `resources/source/design/icons/20/icon-folder-20-regular.svg` | `fa8f4620e4355f147ec0983c209e846f8aad07d0abe5d3983e63af763bfb45fd` | `286,0,20,20` |
 | `ProjectManagerDuplicate` | `1x` | `duct_editor_icons` | Project Manager Duplicate | `icon` | `resources/source/design/icons/20/icon-copy-20-regular.svg` | `3e4d5be0aa8397214f6809d25d9b8f1f86ffc19c132717db792bd97070b95352` | `308,0,20,20` |
-| `ProjectManagerRename` | `1x` | `duct_editor_icons` | Project Manager Rename | `icon` | `resources/source/design/icons/20/icon-pencil-20-regular.svg` | `80a6257952b15611ebd91a0a3eef629c5a122c87f7d4a5b78feddaf1c47d0558` | `330,0,20,20` |
-| `ProjectManagerRemove` | `1x` | `duct_editor_icons` | Project Manager Remove | `icon` | `resources/source/design/icons/20/icon-trash-20-regular.svg` | `155f03daeb598074a59a67ee7e8c5a8aebbd9abc0a05961039b923a429e48bdd` | `352,0,20,20` |
-| `ProjectManagerMissingPath` | `1x` | `duct_editor_icons` | Project Manager Missing Path | `icon` | `resources/source/design/icons/20/icon-error-circle-20-filled.svg` | `cbb66cf412608df85e5032d6901569b16e46cdada433a97cb22828ffcc776811` | `374,0,20,20` |
-| `ProjectManagerUpdate` | `1x` | `duct_editor_icons` | Project Manager Update | `icon` | `resources/source/design/icons/20/icon-cloud-download-20-regular.svg` | `b99fdc9de730c71d59c1872a3e534abdb632a0efc5b72bc359afad6357a529c1` | `396,0,20,20` |
-| `TemplateEmptyProject` | `1x` | `duct_editor_icons` | Template Empty Project | `icon` | `resources/source/design/icons/48/icon-template-empty-project-48-regular.svg` | `26178f080859dc5c1b6c5d38d5bedb6846bea3238359870cbb87546d44cb7536` | `418,0,48,48` |
+| `ProjectManagerSaveAsTemplate` | `1x` | `duct_editor_icons` | Project Manager Save As Template | `icon` | `resources/source/design/icons/20/icon-copy-20-regular.svg` | `3e4d5be0aa8397214f6809d25d9b8f1f86ffc19c132717db792bd97070b95352` | `330,0,20,20` |
+| `ProjectManagerRename` | `1x` | `duct_editor_icons` | Project Manager Rename | `icon` | `resources/source/design/icons/20/icon-pencil-20-regular.svg` | `80a6257952b15611ebd91a0a3eef629c5a122c87f7d4a5b78feddaf1c47d0558` | `352,0,20,20` |
+| `ProjectManagerRemove` | `1x` | `duct_editor_icons` | Project Manager Remove | `icon` | `resources/source/design/icons/20/icon-trash-20-regular.svg` | `155f03daeb598074a59a67ee7e8c5a8aebbd9abc0a05961039b923a429e48bdd` | `374,0,20,20` |
+| `ProjectManagerMissingPath` | `1x` | `duct_editor_icons` | Project Manager Missing Path | `icon` | `resources/source/design/icons/20/icon-error-circle-20-filled.svg` | `cbb66cf412608df85e5032d6901569b16e46cdada433a97cb22828ffcc776811` | `396,0,20,20` |
+| `ProjectManagerUpdate` | `1x` | `duct_editor_icons` | Project Manager Update | `icon` | `resources/source/design/icons/20/icon-cloud-download-20-regular.svg` | `b99fdc9de730c71d59c1872a3e534abdb632a0efc5b72bc359afad6357a529c1` | `418,0,20,20` |
+| `TemplateEmptyProject` | `1x` | `duct_editor_icons` | Template Empty Project | `icon` | `resources/source/design/icons/48/icon-template-empty-project-48-regular.svg` | `26178f080859dc5c1b6c5d38d5bedb6846bea3238359870cbb87546d44cb7536` | `440,0,48,48` |
 | `TemplateBasic3D` | `1x` | `duct_editor_icons` | Template Basic 3D | `icon` | `resources/source/design/icons/48/icon-template-basic-3d-48-regular.svg` | `03ed507ae1825e2bc844675b772909518686df4af762758aa67f26562cffb345` | `0,50,48,48` |
 | `TemplateMaterialLab` | `1x` | `duct_editor_icons` | Template Material Lab | `icon` | `resources/source/design/icons/48/icon-template-material-lab-48-regular.svg` | `a08016441acb49177d08ab3b771d9ac1deb8c94dcd0f5dae336e38f8c5b01aa7` | `50,50,48,48` |
 | `TemplateFirstPerson` | `1x` | `duct_editor_icons` | Template First Person | `icon` | `resources/source/design/icons/48/icon-template-first-person-48-regular.svg` | `62e155f4b96451decef685f51fbadcc849ac6316fa7d677d6c135c8d1e374c0c` | `100,50,48,48` |

@@ -104,7 +104,9 @@ void ApplyRoundedWindowRegion(HWND hwnd) noexcept {
     }
 }
 
-[[nodiscard]] auto RegisterInteractiveResizeOverlayClass() noexcept -> bool {
+} // namespace
+
+auto Window::Impl::RegisterInteractiveResizeOverlayClass() noexcept -> bool {
     static std::once_flag registrationFlag;
     static bool registered = false;
     std::call_once(registrationFlag, [] {
@@ -119,8 +121,6 @@ void ApplyRoundedWindowRegion(HWND hwnd) noexcept {
     });
     return registered;
 }
-
-} // namespace
 
 void Window::Impl::RefreshChromeMetrics() noexcept {
     win32::RefreshChromeMetrics(hwnd_, chromeCapabilities_);

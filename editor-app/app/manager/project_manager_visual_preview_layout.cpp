@@ -29,6 +29,35 @@ constexpr float kTemplateBuiltInFilterWidth = 112.0F;
 constexpr float kTemplateCustomFilterWidth = 104.0F;
 constexpr float kTemplateWideSearchWidth = 334.0F;
 constexpr float kTemplateCompactSearchWidth = 320.0F;
+constexpr float kSettingsModalWidth = 640.0F;
+constexpr float kSettingsModalPreferredHeight = 600.0F;
+constexpr float kSettingsModalEdgeMargin = 16.0F;
+constexpr float kSettingsHeaderHeight = 58.0F;
+constexpr float kSettingsFooterHeight = 64.0F;
+constexpr float kSettingsContentPadding = 20.0F;
+constexpr float kSettingsControlWidth = 300.0F;
+constexpr float kSettingsRowHeight = 48.0F;
+constexpr float kNewProjectModalWidth = 720.0F;
+constexpr float kNewProjectModalPreferredHeight = 540.0F;
+constexpr float kNewProjectModalEdgeMargin = 16.0F;
+constexpr float kNewProjectHeaderHeight = 58.0F;
+constexpr float kNewProjectFooterHeight = 64.0F;
+constexpr float kNewProjectContentPadding = 20.0F;
+constexpr float kNewProjectColumnGap = 28.0F;
+constexpr float kNewProjectRightColumnWidth = 244.0F;
+constexpr float kSaveTemplateModalWidth = 720.0F;
+constexpr float kSaveTemplateModalPreferredHeight = 560.0F;
+constexpr float kSaveTemplateModalEdgeMargin = 16.0F;
+constexpr float kSaveTemplateHeaderHeight = 58.0F;
+constexpr float kSaveTemplateFooterHeight = 64.0F;
+constexpr float kSaveTemplateContentPadding = 20.0F;
+constexpr float kSaveTemplateColumnGap = 28.0F;
+constexpr float kSaveTemplateRightColumnWidth = 244.0F;
+constexpr float kConfirmationModalWidth = 480.0F;
+constexpr float kConfirmationModalHeight = 230.0F;
+constexpr float kConfirmationModalEdgeMargin = 16.0F;
+constexpr float kConfirmationHeaderHeight = 58.0F;
+constexpr float kConfirmationFooterHeight = 64.0F;
 
 } // namespace
 
@@ -166,6 +195,147 @@ auto ResolveProjectManagerTemplateToolbarLayout(float width,
     });
 }
 
+auto ResolveProjectManagerSettingsModalLayout(float canvasWidth, float canvasHeight)
+    -> Result<ProjectManagerSettingsModalLayout> {
+    if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
+        canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
+        return Result<ProjectManagerSettingsModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager settings modal requires a valid preview canvas");
+    }
+
+    const float modalWidth =
+        std::min(kSettingsModalWidth, canvasWidth - kSettingsModalEdgeMargin * 2.0F);
+    const float modalHeight =
+        std::min(kSettingsModalPreferredHeight, canvasHeight - kSettingsModalEdgeMargin * 2.0F);
+    const float modalX = (canvasWidth - modalWidth) * 0.5F;
+    const float modalY = (canvasHeight - modalHeight) * 0.5F;
+    const float contentHeight = modalHeight - kSettingsHeaderHeight - kSettingsFooterHeight;
+    if (modalWidth <= 0.0F || contentHeight <= 0.0F ||
+        kSettingsControlWidth + kSettingsContentPadding * 2.0F >= modalWidth) {
+        return Result<ProjectManagerSettingsModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager settings modal cannot preserve its content columns");
+    }
+
+    return Result<ProjectManagerSettingsModalLayout>::Ok(ProjectManagerSettingsModalLayout{
+        .modal =
+            ProjectManagerVisualRect{
+                .x = modalX,
+                .y = modalY,
+                .width = modalWidth,
+                .height = modalHeight,
+            },
+        .header =
+            ProjectManagerVisualRect{
+                .x = modalX,
+                .y = modalY,
+                .width = modalWidth,
+                .height = kSettingsHeaderHeight,
+            },
+        .content =
+            ProjectManagerVisualRect{
+                .x = modalX,
+                .y = modalY + kSettingsHeaderHeight,
+                .width = modalWidth,
+                .height = contentHeight,
+            },
+        .footer =
+            ProjectManagerVisualRect{
+                .x = modalX,
+                .y = modalY + modalHeight - kSettingsFooterHeight,
+                .width = modalWidth,
+                .height = kSettingsFooterHeight,
+            },
+        .contentPadding = kSettingsContentPadding,
+        .controlWidth = kSettingsControlWidth,
+        .rowHeight = kSettingsRowHeight,
+    });
+}
+
+auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasHeight)
+    -> Result<ProjectManagerNewProjectModalLayout> {
+    if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
+        canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
+        return Result<ProjectManagerNewProjectModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager new project modal requires a valid preview canvas");
+    }
+
+    const float modalWidth =
+        std::min(kNewProjectModalWidth, canvasWidth - kNewProjectModalEdgeMargin * 2.0F);
+    const float modalHeight =
+        std::min(kNewProjectModalPreferredHeight, canvasHeight - kNewProjectModalEdgeMargin * 2.0F);
+    const float modalX = (canvasWidth - modalWidth) * 0.5F;
+    const float modalY = (canvasHeight - modalHeight) * 0.5F;
+    const float contentY = modalY + kNewProjectHeaderHeight;
+    const float contentHeight = modalHeight - kNewProjectHeaderHeight - kNewProjectFooterHeight;
+    const float innerWidth = modalWidth - kNewProjectContentPadding * 2.0F;
+    const float leftColumnWidth = innerWidth - kNewProjectColumnGap - kNewProjectRightColumnWidth;
+    if (modalWidth <= 0.0F || contentHeight <= 0.0F || leftColumnWidth <= 0.0F) {
+        return Result<ProjectManagerNewProjectModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager new project modal cannot preserve its content columns");
+    }
+
+    const float leftX = modalX + kNewProjectContentPadding;
+    const float rightX = leftX + leftColumnWidth + kNewProjectColumnGap;
+    return Result<ProjectManagerNewProjectModalLayout>::Ok(ProjectManagerNewProjectModalLayout{
+        .modal =
+            ProjectManagerVisualRect{
+                .x = modalX,
+                .y = modalY,
+                .width = modalWidth,
+                .height = modalHeight,
+            },
+        .header =
+            ProjectManagerVisualRect{
+                .x = modalX,
+                .y = modalY,
+                .width = modalWidth,
+                .height = kNewProjectHeaderHeight,
+            },
+        .content =
+            ProjectManagerVisualRect{
+                .x = modalX,
+                .y = contentY,
+                .width = modalWidth,
+                .height = contentHeight,
+            },
+        .footer =
+            ProjectManagerVisualRect{
+                .x = modalX,
+                .y = modalY + modalHeight - kNewProjectFooterHeight,
+                .width = modalWidth,
+                .height = kNewProjectFooterHeight,
+            },
+        .leftColumn =
+            ProjectManagerVisualRect{
+                .x = leftX,
+                .y = contentY + kNewProjectContentPadding,
+                .width = leftColumnWidth,
+                .height = contentHeight - kNewProjectContentPadding * 2.0F,
+            },
+        .rightColumn =
+            ProjectManagerVisualRect{
+                .x = rightX,
+                .y = contentY + kNewProjectContentPadding,
+                .width = kNewProjectRightColumnWidth,
+                .height = contentHeight - kNewProjectContentPadding * 2.0F,
+            },
+        .dividerX = leftX + leftColumnWidth + kNewProjectColumnGap * 0.5F,
+        .contentPadding = kNewProjectContentPadding,
+    });
+}
+
+auto ResolveProjectManagerTemplatePreviewHeight(float width) -> Result<float> {
+    if (!std::isfinite(width) || width <= 0.0F) {
+        return Result<float>::Err(ErrorCode::InvalidData,
+                                  "ProjectManager template preview width must be positive");
+    }
+    return Result<float>::Ok(width / kProjectManagerTemplatePreviewAspectRatio);
+}
+
 auto ResolveProjectManagerVisualActionContentLayout(float buttonWidth)
     -> Result<ProjectManagerVisualActionContentLayout> {
     if (!std::isfinite(buttonWidth) || buttonWidth < kMinimumActionButtonWidth) {
@@ -179,6 +349,116 @@ auto ResolveProjectManagerVisualActionContentLayout(float buttonWidth)
         ProjectManagerVisualActionContentLayout{
             .iconX = iconX,
             .textX = iconX + kActionTextColumnOffset,
+        });
+}
+
+auto ResolveProjectManagerSaveTemplateModalLayout(float canvasWidth, float canvasHeight)
+    -> Result<ProjectManagerSaveTemplateModalLayout> {
+    if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
+        canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
+        return Result<ProjectManagerSaveTemplateModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager save template modal requires a valid preview canvas");
+    }
+
+    const float modalWidth =
+        std::min(kSaveTemplateModalWidth, canvasWidth - kSaveTemplateModalEdgeMargin * 2.0F);
+    const float modalHeight = std::min(kSaveTemplateModalPreferredHeight,
+                                       canvasHeight - kSaveTemplateModalEdgeMargin * 2.0F);
+    const float modalX = (canvasWidth - modalWidth) * 0.5F;
+    const float modalY = (canvasHeight - modalHeight) * 0.5F;
+    const float contentY = modalY + kSaveTemplateHeaderHeight;
+    const float contentHeight = modalHeight - kSaveTemplateHeaderHeight - kSaveTemplateFooterHeight;
+    const float innerWidth = modalWidth - kSaveTemplateContentPadding * 2.0F;
+    const float leftColumnWidth =
+        innerWidth - kSaveTemplateColumnGap - kSaveTemplateRightColumnWidth;
+    if (modalWidth <= 0.0F || contentHeight <= 0.0F || leftColumnWidth <= 0.0F) {
+        return Result<ProjectManagerSaveTemplateModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager save template modal cannot preserve its content columns");
+    }
+
+    const float leftX = modalX + kSaveTemplateContentPadding;
+    const float rightX = leftX + leftColumnWidth + kSaveTemplateColumnGap;
+    return Result<ProjectManagerSaveTemplateModalLayout>::Ok(ProjectManagerSaveTemplateModalLayout{
+        .modal = {modalX, modalY, modalWidth, modalHeight},
+        .header = {modalX, modalY, modalWidth, kSaveTemplateHeaderHeight},
+        .content = {modalX, contentY, modalWidth, contentHeight},
+        .footer = {modalX, modalY + modalHeight - kSaveTemplateFooterHeight, modalWidth,
+                   kSaveTemplateFooterHeight},
+        .leftColumn = {leftX, contentY + kSaveTemplateContentPadding, leftColumnWidth,
+                       contentHeight - kSaveTemplateContentPadding * 2.0F},
+        .rightColumn = {rightX, contentY + kSaveTemplateContentPadding,
+                        kSaveTemplateRightColumnWidth,
+                        contentHeight - kSaveTemplateContentPadding * 2.0F},
+        .dividerX = leftX + leftColumnWidth + kSaveTemplateColumnGap * 0.5F,
+        .contentPadding = kSaveTemplateContentPadding,
+    });
+}
+
+auto ResolveProjectManagerConfirmationModalLayout(float canvasWidth, float canvasHeight)
+    -> Result<ProjectManagerConfirmationModalLayout> {
+    if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
+        canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
+        return Result<ProjectManagerConfirmationModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager confirmation modal requires a valid preview canvas");
+    }
+
+    const float width =
+        std::min(kConfirmationModalWidth, canvasWidth - kConfirmationModalEdgeMargin * 2.0F);
+    const float height =
+        std::min(kConfirmationModalHeight, canvasHeight - kConfirmationModalEdgeMargin * 2.0F);
+    const float x = (canvasWidth - width) * 0.5F;
+    const float y = (canvasHeight - height) * 0.5F;
+    const float contentHeight = height - kConfirmationHeaderHeight - kConfirmationFooterHeight;
+    if (width <= 0.0F || contentHeight <= 0.0F) {
+        return Result<ProjectManagerConfirmationModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager confirmation modal cannot preserve its content regions");
+    }
+
+    return Result<ProjectManagerConfirmationModalLayout>::Ok(ProjectManagerConfirmationModalLayout{
+        .modal = {x, y, width, height},
+        .header = {x, y, width, kConfirmationHeaderHeight},
+        .content = {x, y + kConfirmationHeaderHeight, width, contentHeight},
+        .footer = {x, y + height - kConfirmationFooterHeight, width, kConfirmationFooterHeight},
+    });
+}
+
+auto ResolveProjectManagerTemplateDetailActionsLayout(float panelWidth, float panelHeight,
+                                                      bool customTemplate)
+    -> Result<ProjectManagerTemplateDetailActionsLayout> {
+    if (!std::isfinite(panelWidth) || !std::isfinite(panelHeight) || panelWidth <= 40.0F ||
+        panelHeight < 260.0F) {
+        return Result<ProjectManagerTemplateDetailActionsLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager template detail panel cannot preserve its action layout");
+    }
+
+    const bool compact = panelHeight < 520.0F;
+    const float height = compact ? 36.0F : 48.0F;
+    const float gap = compact ? 6.0F : 10.0F;
+    const float actionCount = customTemplate ? 3.0F : 2.0F;
+    const float totalHeight = height * actionCount + gap * (actionCount - 1.0F);
+    const float startY = panelHeight - 10.0F - totalHeight;
+    const float width = panelWidth - 40.0F;
+    if (startY <= 0.0F || width <= 0.0F) {
+        return Result<ProjectManagerTemplateDetailActionsLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager template detail actions resolved outside the panel");
+    }
+
+    return Result<ProjectManagerTemplateDetailActionsLayout>::Ok(
+        ProjectManagerTemplateDetailActionsLayout{
+            .create = {20.0F, startY, width, height},
+            .openFolder = {20.0F, startY + height + gap, width, height},
+            .deleteTemplate =
+                customTemplate
+                    ? ProjectManagerVisualRect{20.0F, startY + (height + gap) * 2.0F, width, height}
+                    : ProjectManagerVisualRect{},
+            .compatibleEngineY = startY - 30.0F,
+            .showDelete = customTemplate,
         });
 }
 

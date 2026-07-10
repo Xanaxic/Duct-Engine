@@ -67,6 +67,16 @@ def test_project_manager_render_path_widget_family_duplication_is_rejected(
     assert any("modal UI" in violation.description for violation in violations)
 
 
+def test_visual_preview_settings_modal_is_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/manager/project_manager_visual_preview.cpp",
+        'void DrawSettingsPreview() { BeginPopupModal("Settings##preview"); }\n',
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
 def test_legacy_dgui_lab_workspace_path_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(

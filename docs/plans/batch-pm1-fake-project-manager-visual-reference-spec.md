@@ -14,8 +14,8 @@ approved screenshot, not for extracting reusable UI abstractions.
 
 The preview must reproduce the screenshot's composition, density, hierarchy, dark graphite
 material, restrained orange accent, icon treatment, selected state, right-side inspector, and
-bottom status bar. Project thumbnail artwork is explicitly excluded; the thumbnail region remains
-as a layout placeholder so card proportions still match the reference.
+bottom status bar. Project thumbnail artwork is explicitly excluded; template cards and the detail
+panel keep uniform 16:9 neutral preview placeholders so their proportions remain stable.
 
 ## 2. Product Boundary
 
@@ -52,7 +52,8 @@ role header mechanically affects compilation.
 - Preserve thumbnail geometry with neutral placeholders only; no project thumbnail artwork.
 - Reproduce the selected-project detail panel, action stack, metadata block, and destructive action.
 - Reproduce the fake Templates page with All/Built-in/Custom filters, a right-aligned search field,
-  five icon-led cards, and a selected-template detail panel. Template thumbnails remain out of scope.
+  five uniform preview cards, and a selected-template detail panel. Template thumbnail artwork
+  remains out of scope; SVG icons must not substitute for previews.
 - Reproduce the bottom status bar and update affordance.
 - Add missing monochrome SVG sources and runtime icon roles required by the reference.
 - Add preview-local layout contracts and tests where geometry or state can be tested without a GPU.
@@ -126,8 +127,9 @@ list scrolls; the detail panel and outer window do not expose accidental scrollb
 - Templates is an interactive fake reference surface with All/Built-in/Custom filters. Its search
   control is anchored to the toolbar's right margin in Wide/Compact and owns a full second row in
   Narrow.
-- Template cards use authored semantic SVG icons instead of thumbnails. They expose source/category
-  and feature tags, but never show a `Planned` badge.
+- Template cards and the selected-template detail panel use neutral 16:9 preview placeholders until
+  real thumbnail artwork exists. They expose source/category and feature tags, but never use
+  semantic SVG icons as thumbnail substitutes or show a `Planned` badge.
 - Settings is right-aligned and uses a real settings icon.
 - New Project, Import, and Scan Folder use leading icons, equal control height, and compact gaps.
 - Search and sorting are right-aligned as a single control group.
@@ -150,12 +152,68 @@ list scrolls; the detail panel and outer window do not expose accidental scrollb
 
 - The selected project name and path are followed by a one-pixel divider.
 - Open Project is the single orange primary action.
-- Run Project, Open Folder, Duplicate, and Rename are neutral full-width actions.
-- Remove from List is a red destructive action.
+- Open Folder, Duplicate, and Rename are neutral full-width actions.
+- Remove from List is a red destructive action separated from the neutral action group.
 - Every action uses a real SVG icon with consistent size and baseline.
 - Metadata is a two-column layout with labels on the left and right-aligned values.
 
-### 5.6 Status bar
+### 5.6 Settings modal
+
+- Settings opens as a same-window `BeginPopupModal()` surface; it does not create a second native
+  window or enable ImGui multi-viewports.
+- The modal uses a header, scrollable content region, and fixed footer. Its preferred logical size
+  is `640 x 600`; it remains at least 16 px inside the preview canvas and reduces height on the
+  minimum supported window.
+- General exposes Language and Display Scale; Projects exposes Default Project Location and On
+  Launch; Updates exposes Check Automatically and Update Channel.
+- Settings values are interactive in-memory preview state only. Close, the header close control,
+  and Escape dismiss the modal without persistence, native dialogs, update requests, or product
+  actions.
+- The dimmed Project Manager remains visible but cannot be interacted with while the modal is open.
+
+### 5.7 New Project modal
+
+- Projects `New Project` and Templates `Create Project` open one shared same-window
+  `BeginPopupModal()` surface. The Projects entry selects Empty Project; the Templates entry carries
+  the current fake template into the modal.
+- The preferred logical size is `720 x 540`. Header and footer remain fixed while the content region
+  owns any overflow. The content keeps a two-column composition at the minimum supported canvas.
+- The left column contains Project Name, Location, and a clipped read-only Project Path summary. The
+  right column uses a divider instead of a nested card and shows Template selection, description,
+  compatible engine, and a compact Includes list.
+- Cancel and Create are text-only footer actions. Create is disabled for blank names, blank
+  locations, or invalid project-name path characters.
+- Name, location, and selected template persist only for the lifetime of the preview state. Create
+  closes the modal without creating directories, writing files, changing the fake project list, or
+  handing off to the editor workspace.
+
+### 5.8 Custom Template creation
+
+- Project details expose `Save as Template` between Duplicate and Rename. This is the sole Custom
+  Template creation entry; the Templates filter toolbar contains only All, Built-in, and Custom.
+- Save as Template opens a same-window modal and preselects the current fake project.
+- The modal uses a `720 x 560` preferred size with fixed header/footer and a two-column content
+  region. The left column contains Source Project, Template Name, and Description; the right column
+  contains compact Content, Config, Default Scene, and required Project Manifest rows.
+- Every open starts a fresh preview draft. The name defaults to `<Project Name> Template`, optional
+  content rows default on, and Project Manifest remains visibly required and cannot be disabled.
+- Cancel, the header close control, and Escape discard the draft. Save Template closes the modal
+  without copying files, writing a template manifest, changing the fake template list, or invoking
+  production actions.
+
+### 5.9 Remove and delete confirmations
+
+- Remove from List opens a `480 x 230` confirmation that states project files remain on disk and
+  the project can be added again later. Its danger action is named Remove, never Delete.
+- Custom Template details expose Delete Template below Open Template Folder. Built-in templates do
+  not expose deletion. Its confirmation states that template files are removed while the source
+  project and projects previously created from the template remain unaffected.
+- Both confirmations share one same-window modal layout with fixed header/footer, text-only Cancel
+  and red danger actions, header close, Escape handling, and blocked background input.
+- Confirming either preview action closes the modal and clears pending confirmation state without
+  mutating fake collections or touching the filesystem.
+
+### 5.10 Status bar
 
 - Left group: engine version, indexed project count, and last scan time, separated visually.
 - Right group: cloud/update icon plus `Check for Updates`.
@@ -172,6 +230,14 @@ The preview state machine contains only:
 - `templateFilter`: All, Built-in, or Custom.
 - `searchBuffer` and `templateSearchBuffer`: independent visual-only editable text.
 - `sortPreset`: visual-only combo choice.
+- Settings language, display scale, project location, startup behavior, automatic update check, and
+  update channel values persist only for the lifetime of the preview state.
+- New Project name, location, initialization state, and selected template persist only for the
+  lifetime of the preview state.
+- Save as Template source project, name, description, and optional content toggles are preview-only
+  draft state and reset each time the project-detail creation entry opens.
+- Pending Remove Project or Delete Custom Template confirmation type and target index exist only in
+  preview state.
 - Per-frame hover/pressed state owned by ImGui.
 
 Hard invariants:
@@ -184,6 +250,14 @@ Hard invariants:
 - Switching tabs does not destroy the selected fake project.
 - Filtering or searching templates selects the first remaining visible template without creating
   production actions; an empty result renders an explicit empty state.
+- Settings browse, scale, language, startup, and update controls never call platform dialogs,
+  settings IO, localization, DPI rebuild, application launch, or network services.
+- New Project browse and Create controls never call platform dialogs, filesystem IO, project
+  generation, project-index mutation, or workspace handoff.
+- Save as Template never calls filesystem IO, mutates the fake template list, or creates production
+  template actions.
+- Remove Project and Delete Custom Template confirmations never mutate fake collections or call
+  filesystem IO.
 
 ## 7. Asset Contract
 
@@ -205,15 +279,15 @@ The required role/source set is:
 | `ProjectManagerPlay` | `icons/20/icon-play-20-regular.svg` |
 | `ProjectManagerOpenFolder` | `icons/20/icon-folder-20-regular.svg` |
 | `ProjectManagerDuplicate` | `icons/20/icon-copy-20-regular.svg` |
+| `ProjectManagerSaveAsTemplate` | `icons/20/icon-copy-20-regular.svg` |
 | `ProjectManagerRename` | `icons/20/icon-pencil-20-regular.svg` |
 | `ProjectManagerRemove` | `icons/20/icon-trash-20-regular.svg` |
 | `ProjectManagerMissingPath` | `icons/20/icon-error-circle-20-filled.svg` |
 | `ProjectManagerUpdate` | `icons/20/icon-cloud-download-20-regular.svg` |
-| `TemplateEmptyProject` | `icons/48/icon-template-empty-project-48-regular.svg` |
-| `TemplateBasic3D` | `icons/48/icon-template-basic-3d-48-regular.svg` |
-| `TemplateMaterialLab` | `icons/48/icon-template-material-lab-48-regular.svg` |
-| `TemplateFirstPerson` | `icons/48/icon-template-first-person-48-regular.svg` |
-| `TemplatePhysicsSandbox` | `icons/48/icon-template-physics-sandbox-48-regular.svg` |
+
+Existing template icon roles may remain available for semantic inline controls, but the template
+card and detail preview regions do not consume them. Removing those already-generated assets is a
+separate asset-cleanup concern and is outside this UI-only correction.
 
 If an identical suitable SVG is already registered when implementation begins, reuse its existing
 role and remove the duplicate row from this list. This is the only allowed variation; missing
