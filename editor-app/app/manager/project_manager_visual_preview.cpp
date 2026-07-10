@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -23,10 +24,11 @@ namespace duct::editor {
 
 namespace {
 
-enum class TagTone : std::uint8_t { Neutral, Info, Warning, Error };
+enum class TagTone : std::uint8_t { Neutral, Info, Success, Warning, Error };
 enum class ButtonTone : std::uint8_t { Primary, Secondary, Danger };
 enum class ButtonContentLayout : std::uint8_t { Centered, ActionColumns };
 enum class ButtonIconTone : std::uint8_t { Inherit, Accent };
+enum class TemplateSource : std::uint8_t { BuiltIn, Custom };
 
 struct FakeTag {
     const char* label = nullptr;
@@ -47,6 +49,20 @@ struct FakeProject {
     const char* created = nullptr;
     const char* lastEdited = nullptr;
     const char* projectType = nullptr;
+};
+
+struct FakeTemplate {
+    const char* name = nullptr;
+    const char* category = nullptr;
+    const char* descriptionLine1 = nullptr;
+    const char* descriptionLine2 = nullptr;
+    const char* engineVersion = nullptr;
+    TemplateSource source = TemplateSource::BuiltIn;
+    imgui_theme::EditorIconRole icon = imgui_theme::EditorIconRole::TemplateEmptyProject;
+    std::array<FakeTag, 2> tags{};
+    std::size_t tagCount = 0;
+    std::array<const char*, 4> includes{};
+    std::size_t includeCount = 0;
 };
 
 struct Palette {
@@ -328,11 +344,100 @@ auto ClippedText(ImDrawList& drawList, const imgui_theme::EditorFontBinding& fon
     return kProjects;
 }
 
+[[nodiscard]] auto Templates() noexcept -> std::span<const FakeTemplate> {
+    static constexpr FakeTemplate kTemplates[] = {
+        {.name = "Empty Project",
+         .category = "Built-in Template",
+         .descriptionLine1 = "Clean project with an empty",
+         .descriptionLine2 = "default scene.",
+         .engineVersion = "Duct 0.1+",
+         .source = TemplateSource::BuiltIn,
+         .icon = imgui_theme::EditorIconRole::TemplateEmptyProject,
+         .tags = {FakeTag{"Built-in", TagTone::Warning}, FakeTag{"Duct 0.1+"}},
+         .tagCount = 2,
+         .includes = {"Empty default scene", "Content and Config directories",
+                      "Default engine configuration", "Project manifest"},
+         .includeCount = 4},
+        {.name = "Basic 3D",
+         .category = "Built-in Template",
+         .descriptionLine1 = "Starter scene with camera, light,",
+         .descriptionLine2 = "and test geometry.",
+         .engineVersion = "Duct 0.1+",
+         .source = TemplateSource::BuiltIn,
+         .icon = imgui_theme::EditorIconRole::TemplateBasic3D,
+         .tags = {FakeTag{"Built-in", TagTone::Warning}, FakeTag{"Duct 0.1+"}},
+         .tagCount = 2,
+         .includes = {"Camera and directional light", "Primitive test scene",
+                      "Default input profile", "Project manifest"},
+         .includeCount = 4},
+        {.name = "Material Lab",
+         .category = "Built-in Template",
+         .descriptionLine1 = "Focused workspace for shader and",
+         .descriptionLine2 = "material iteration.",
+         .engineVersion = "Duct 0.1+",
+         .source = TemplateSource::BuiltIn,
+         .icon = imgui_theme::EditorIconRole::TemplateMaterialLab,
+         .tags = {FakeTag{"Built-in", TagTone::Warning}, FakeTag{"Rendering", TagTone::Info}},
+         .tagCount = 2,
+         .includes = {"Material preview scene", "Lighting presets", "Shader sample assets",
+                      "Project manifest"},
+         .includeCount = 4},
+        {.name = "First Person",
+         .category = "Custom Template",
+         .descriptionLine1 = "Movement, camera, and basic",
+         .descriptionLine2 = "interaction setup.",
+         .engineVersion = "Duct 0.1+",
+         .source = TemplateSource::Custom,
+         .icon = imgui_theme::EditorIconRole::TemplateFirstPerson,
+         .tags = {FakeTag{"Custom"}, FakeTag{"Gameplay", TagTone::Success}},
+         .tagCount = 2,
+         .includes = {"First-person controller", "Input action map", "Interaction sample",
+                      "Project manifest"},
+         .includeCount = 4},
+        {.name = "Physics Sandbox",
+         .category = "Custom Template",
+         .descriptionLine1 = "Simple testbed for rigid bodies",
+         .descriptionLine2 = "and scene experiments.",
+         .engineVersion = "Duct 0.1+",
+         .source = TemplateSource::Custom,
+         .icon = imgui_theme::EditorIconRole::TemplatePhysicsSandbox,
+         .tags = {FakeTag{"Custom"}, FakeTag{"Jolt", TagTone::Success}},
+         .tagCount = 2,
+         .includes = {"Rigid-body test scene", "Collision layers", "Physics debug setup",
+                      "Project manifest"},
+         .includeCount = 4},
+    };
+    return kTemplates;
+}
+
+[[nodiscard]] auto ContainsAsciiCaseInsensitive(std::string_view text,
+                                                std::string_view query) noexcept -> bool {
+    if (query.empty()) {
+        return true;
+    }
+    return std::search(text.begin(), text.end(), query.begin(), query.end(),
+                       [](char left, char right) {
+                           return std::tolower(static_cast<unsigned char>(left)) ==
+                                  std::tolower(static_cast<unsigned char>(right));
+                       }) != text.end();
+}
+
+[[nodiscard]] auto TemplateMatches(const FakeTemplate& item, int filter,
+                                   std::string_view query) noexcept -> bool {
+    const bool sourceMatches = filter == 0 ||
+                               (filter == 1 && item.source == TemplateSource::BuiltIn) ||
+                               (filter == 2 && item.source == TemplateSource::Custom);
+    return sourceMatches && (ContainsAsciiCaseInsensitive(item.name, query) ||
+                             ContainsAsciiCaseInsensitive(item.category, query));
+}
+
 [[nodiscard]] auto BadgeColors(const DrawContext& context, TagTone tone) noexcept
     -> std::array<ImU32, 3> {
     switch (tone) {
     case TagTone::Info:
         return {U8Color(30, 46, 56), U8Color(65, 99, 120), U8Color(104, 184, 230)};
+    case TagTone::Success:
+        return {U8Color(28, 48, 38), U8Color(52, 89, 67), U8Color(126, 201, 146)};
     case TagTone::Warning:
         return {U8Color(54, 40, 23), U8Color(105, 68, 26), context.colors.accent};
     case TagTone::Error:
@@ -359,6 +464,60 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     Text(*context.drawList, context.fonts.small,
          ImVec2{min.x + (width - size.x) * 0.5F, min.y + (28.0F - size.y) * 0.5F - 1.0F}, colors[2],
          label);
+}
+
+[[nodiscard]] auto TemplateFilterButton(const DrawContext& context, const char* id,
+                                        std::string_view label, bool selected, const ImVec2& min,
+                                        const ImVec2& max) noexcept -> bool {
+    ImGui::SetCursorScreenPos(min);
+    ImGui::PushID(id);
+    const bool clicked =
+        ImGui::InvisibleButton("##template_filter", ImVec2{max.x - min.x, max.y - min.y});
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::PopID();
+
+    const ImU32 fill = selected ? U8Color(45, 34, 24)
+                                : (hovered ? context.colors.controlHover : context.colors.control);
+    const ImU32 border = selected ? context.colors.accent : context.colors.border;
+    context.drawList->AddRectFilled(min, max, fill, 4.0F);
+    context.drawList->AddRect(min, max, border, 4.0F);
+    const ImVec2 labelSize = TextSize(context.fonts.ui, label);
+    Text(*context.drawList, context.fonts.ui,
+         ImVec2{min.x + (max.x - min.x - labelSize.x) * 0.5F,
+                min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
+         selected ? context.colors.accent : context.colors.secondary, label);
+    return clicked;
+}
+
+[[nodiscard]] auto DrawSearchField(const DrawContext& context, const char* id, const char* hint,
+                                   char* buffer, std::size_t bufferSize, const ImVec2& min,
+                                   const ImVec2& max) -> Result<void> {
+    context.drawList->AddRectFilled(min, max, U8Color(20, 20, 20), 4.0F);
+    context.drawList->AddRect(min, max, context.colors.border, 4.0F);
+    const float height = max.y - min.y;
+    constexpr float kIconSize = 24.0F;
+    const ImVec2 searchIconMin{min.x + 12.0F, min.y + (height - kIconSize) * 0.5F};
+    auto searchIcon = Icon(
+        context, imgui_theme::EditorIconRole::ProjectManagerSearch, searchIconMin,
+        ImVec2{searchIconMin.x + kIconSize, searchIconMin.y + kIconSize}, context.colors.muted);
+    if (searchIcon.IsErr()) {
+        return searchIcon;
+    }
+
+    ImGui::SetCursorScreenPos(ImVec2{min.x + 42.0F, min.y});
+    ImGui::SetNextItemWidth(max.x - min.x - 50.0F);
+    ImGui::PushFont(context.fonts.ui.font, context.fonts.ui.sizePx);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2{0.0F, std::max(0.0F, (height - context.fonts.ui.sizePx) * 0.5F)});
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0F);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, U8ColorVec(0, 0, 0, 0.0F));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, U8ColorVec(0, 0, 0, 0.0F));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, U8ColorVec(0, 0, 0, 0.0F));
+    ImGui::InputTextWithHint(id, hint, buffer, bufferSize);
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(2);
+    ImGui::PopFont();
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawNavigation(const DrawContext& context, const ImVec2& origin,
@@ -439,9 +598,9 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawToolbar(const DrawContext& context, const ImVec2& origin,
-                               const ProjectManagerVisualPreviewLayout& layout,
-                               ProjectManagerVisualPreviewState& state) -> Result<void> {
+[[nodiscard]] auto DrawProjectToolbar(const DrawContext& context, const ImVec2& origin,
+                                      const ProjectManagerVisualPreviewLayout& layout,
+                                      ProjectManagerVisualPreviewState& state) -> Result<void> {
     const ImVec2 min = Min(origin, layout.toolbar);
     const ImVec2 max = Max(origin, layout.toolbar);
     context.drawList->AddRectFilled(min, max, context.colors.toolbar);
@@ -548,6 +707,46 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     }
     ImGui::PopStyleColor(2);
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawTemplateToolbar(const DrawContext& context, const ImVec2& origin,
+                                       const ProjectManagerVisualPreviewLayout& layout,
+                                       ProjectManagerVisualPreviewState& state) -> Result<void> {
+    const ImVec2 min = Min(origin, layout.toolbar);
+    const ImVec2 max = Max(origin, layout.toolbar);
+    context.drawList->AddRectFilled(min, max, context.colors.toolbar);
+
+    auto toolbar =
+        ResolveProjectManagerTemplateToolbarLayout(layout.toolbar.width, layout.responsiveClass);
+    if (toolbar.IsErr()) {
+        return Result<void>::Err(toolbar.GetError(), std::string(toolbar.GetMessage()));
+    }
+    const auto controls = toolbar.Unwrap();
+    const auto controlMin = [min](const ProjectManagerVisualRect& rect) {
+        return ImVec2{min.x + rect.x, min.y + rect.y};
+    };
+    const auto controlMax = [min](const ProjectManagerVisualRect& rect) {
+        return ImVec2{min.x + rect.x + rect.width, min.y + rect.y + rect.height};
+    };
+
+    state.templateFilter = std::clamp(state.templateFilter, 0, 2);
+    if (TemplateFilterButton(context, "pm_template_filter_all", "All", state.templateFilter == 0,
+                             controlMin(controls.allFilter), controlMax(controls.allFilter))) {
+        state.templateFilter = 0;
+    }
+    if (TemplateFilterButton(context, "pm_template_filter_builtin", "Built-in",
+                             state.templateFilter == 1, controlMin(controls.builtInFilter),
+                             controlMax(controls.builtInFilter))) {
+        state.templateFilter = 1;
+    }
+    if (TemplateFilterButton(context, "pm_template_filter_custom", "Custom",
+                             state.templateFilter == 2, controlMin(controls.customFilter),
+                             controlMax(controls.customFilter))) {
+        state.templateFilter = 2;
+    }
+    return DrawSearchField(context, "##pm_template_search", "Search templates...",
+                           state.templateSearchBuffer, sizeof(state.templateSearchBuffer),
+                           controlMin(controls.search), controlMax(controls.search));
 }
 
 [[nodiscard]] auto DrawProjectRow(const DrawContext& context,
@@ -778,26 +977,338 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     return Result<void>::Ok();
 }
 
-auto DrawTemplates(const DrawContext& context, const ImVec2& origin,
-                   const ProjectManagerVisualPreviewLayout& layout) noexcept -> void {
-    const ImVec2 min{origin.x + layout.outerMargin, origin.y + layout.projectList.y};
-    const ImVec2 max{origin.x + layout.statusBar.width - layout.outerMargin,
-                     origin.y + layout.projectList.y + layout.projectList.height};
+[[nodiscard]] auto DrawTemplateCard(const DrawContext& context,
+                                    const ProjectManagerVisualPreviewLayout& layout,
+                                    const ImVec2& min, const ImVec2& max, std::size_t index,
+                                    ProjectManagerVisualPreviewState& state) -> Result<void> {
+    const FakeTemplate& item = Templates()[index];
+    ImGui::SetCursorScreenPos(min);
+    ImGui::PushID(static_cast<int>(index));
+    const bool clicked =
+        ImGui::InvisibleButton("##template_card", ImVec2{max.x - min.x, max.y - min.y});
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::PopID();
+    if (clicked) {
+        state.selectedTemplateIndex = static_cast<int>(index);
+        if (layout.detailIsDrawer) {
+            state.detailDrawerOpen = true;
+        }
+    }
+
+    const bool selected = state.selectedTemplateIndex == static_cast<int>(index);
+    context.drawList->AddRectFilled(min, max,
+                                    hovered ? context.colors.cardHover : context.colors.card, 5.0F);
+    context.drawList->AddRect(min, max, selected ? context.colors.accent : context.colors.border,
+                              5.0F, 0, selected ? 1.5F : 1.0F);
+
+    const ImVec2 iconAreaMin{min.x + 10.0F, min.y + 10.0F};
+    const ImVec2 iconAreaMax{max.x - 10.0F, min.y + 98.0F};
+    context.drawList->AddRectFilled(iconAreaMin, iconAreaMax, U8Color(25, 25, 25), 4.0F);
+    context.drawList->AddRect(iconAreaMin, iconAreaMax, context.colors.border, 4.0F);
+    constexpr float kTemplateIconSize = 48.0F;
+    const ImVec2 iconMin{iconAreaMin.x + (iconAreaMax.x - iconAreaMin.x - kTemplateIconSize) * 0.5F,
+                         iconAreaMin.y +
+                             (iconAreaMax.y - iconAreaMin.y - kTemplateIconSize) * 0.5F};
+    auto icon = Icon(context, item.icon, iconMin,
+                     ImVec2{iconMin.x + kTemplateIconSize, iconMin.y + kTemplateIconSize},
+                     selected ? context.colors.accent : context.colors.secondary);
+    if (icon.IsErr()) {
+        return icon;
+    }
+
+    const float textLeft = min.x + 14.0F;
+    const float textRight = max.x - 14.0F;
+    ClippedText(*context.drawList, context.fonts.ui, ImVec2{textLeft, min.y + 112.0F},
+                context.colors.text, item.name, ImVec2{textLeft, min.y}, ImVec2{textRight, max.y});
+    ClippedText(*context.drawList, context.fonts.small, ImVec2{textLeft, min.y + 143.0F},
+                context.colors.secondary, item.descriptionLine1, ImVec2{textLeft, min.y},
+                ImVec2{textRight, max.y});
+    ClippedText(*context.drawList, context.fonts.small, ImVec2{textLeft, min.y + 163.0F},
+                context.colors.secondary, item.descriptionLine2, ImVec2{textLeft, min.y},
+                ImVec2{textRight, max.y});
+
+    float tagX = textLeft;
+    for (std::size_t tagIndex = 0; tagIndex < item.tagCount; ++tagIndex) {
+        Badge(context, item.tags[tagIndex].label, item.tags[tagIndex].tone,
+              ImVec2{tagX, max.y - 38.0F});
+        tagX += BadgeWidth(context, item.tags[tagIndex].label) + 8.0F;
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawTemplateList(const DrawContext& context, const ImVec2& origin,
+                                    const ProjectManagerVisualPreviewLayout& layout,
+                                    ProjectManagerVisualPreviewState& state,
+                                    std::span<const std::size_t> visible) -> Result<void> {
+    const ImVec2 min = Min(origin, layout.projectList);
+    const ImVec2 max = Max(origin, layout.projectList);
     context.drawList->AddRectFilled(min, max, context.colors.panel, 5.0F);
     context.drawList->AddRect(min, max, context.colors.border, 5.0F);
-    Text(*context.drawList, context.fonts.heading, ImVec2{min.x + 24.0F, min.y + 24.0F},
-         context.colors.text, "Templates");
-    Text(*context.drawList, context.fonts.ui, ImVec2{min.x + 24.0F, min.y + 60.0F},
-         context.colors.secondary,
-         "Template browsing will use this visual language in a later product batch.");
+
+    ImGui::SetCursorScreenPos(min);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{12.0F, 12.0F});
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10.0F);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 6.0F);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, U8ColorVec(27, 27, 27));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, U8ColorVec(11, 11, 11));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, U8ColorVec(61, 46, 30));
+    auto result = Result<void>::Ok();
+    if (ImGui::BeginChild("pm_visual_template_list", ImVec2{max.x - min.x, max.y - min.y}, false,
+                          ImGuiWindowFlags_AlwaysVerticalScrollbar)) {
+        DrawContext child = context;
+        child.drawList = ImGui::GetWindowDrawList();
+        const ImVec2 gridOrigin = ImGui::GetCursorScreenPos();
+        constexpr float kCardGap = 10.0F;
+        constexpr float kCardHeight = 228.0F;
+        const int columns =
+            layout.responsiveClass == ui::ProjectManagerResponsiveClass::Wide ? 3 : 2;
+        const float availableWidth = ImGui::GetContentRegionAvail().x;
+        const float cardWidth = (availableWidth - kCardGap * static_cast<float>(columns - 1)) /
+                                static_cast<float>(columns);
+        for (std::size_t visibleIndex = 0; visibleIndex < visible.size(); ++visibleIndex) {
+            const int column = static_cast<int>(visibleIndex % static_cast<std::size_t>(columns));
+            const int row = static_cast<int>(visibleIndex / static_cast<std::size_t>(columns));
+            const ImVec2 cardMin{gridOrigin.x + static_cast<float>(column) * (cardWidth + kCardGap),
+                                 gridOrigin.y + static_cast<float>(row) * (kCardHeight + kCardGap)};
+            const ImVec2 cardMax{cardMin.x + cardWidth, cardMin.y + kCardHeight};
+            auto card =
+                DrawTemplateCard(child, layout, cardMin, cardMax, visible[visibleIndex], state);
+            if (card.IsErr()) {
+                result = Result<void>::Err(card.GetError(), std::string(card.GetMessage()));
+                break;
+            }
+        }
+        if (visible.empty()) {
+            const ImVec2 messageSize = TextSize(context.fonts.ui, "No matching templates");
+            Text(*child.drawList, context.fonts.ui,
+                 ImVec2{gridOrigin.x + (availableWidth - messageSize.x) * 0.5F,
+                        gridOrigin.y + 48.0F},
+                 context.colors.secondary, "No matching templates");
+        }
+        const std::size_t rowCount = (visible.size() + static_cast<std::size_t>(columns) - 1U) /
+                                     static_cast<std::size_t>(columns);
+        ImGui::SetCursorScreenPos(gridOrigin);
+        ImGui::Dummy(
+            ImVec2{availableWidth, static_cast<float>(rowCount) * (kCardHeight + kCardGap)});
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(3);
+    return result;
+}
+
+[[nodiscard]] auto DrawTemplateDetailPanel(const DrawContext& context, const ImVec2& origin,
+                                           const ProjectManagerVisualPreviewLayout& layout,
+                                           ProjectManagerVisualPreviewState& state,
+                                           const FakeTemplate* item) -> Result<void> {
+    if (layout.detailIsDrawer && !state.detailDrawerOpen) {
+        return Result<void>::Ok();
+    }
+    const ImVec2 min = Min(origin, layout.detailPanel);
+    const ImVec2 max = Max(origin, layout.detailPanel);
+    if (layout.detailIsDrawer) {
+        const ImVec2 maskMin{origin.x, min.y};
+        const ImVec2 maskMax{min.x, max.y};
+        context.drawList->AddRectFilled(maskMin, maskMax, IM_COL32(0, 0, 0, 150));
+        ImGui::SetCursorScreenPos(maskMin);
+        if (ImGui::InvisibleButton("pm_template_drawer_mask",
+                                   ImVec2{maskMax.x - maskMin.x, maskMax.y - maskMin.y})) {
+            state.detailDrawerOpen = false;
+            return Result<void>::Ok();
+        }
+    }
+    context.drawList->AddRectFilled(min, max, context.colors.panel, 5.0F);
+    context.drawList->AddRect(min, max, context.colors.border, 5.0F);
+    if (layout.detailIsDrawer) {
+        ImGui::SetCursorScreenPos(ImVec2{max.x - 44.0F, min.y + 12.0F});
+        if (ImGui::Button("X##pm_template_close_drawer", ImVec2{28.0F, 28.0F})) {
+            state.detailDrawerOpen = false;
+            return Result<void>::Ok();
+        }
+    }
+    if (item == nullptr) {
+        Text(*context.drawList, context.fonts.ui, ImVec2{min.x + 20.0F, min.y + 24.0F},
+             context.colors.secondary, "No template selected");
+        return Result<void>::Ok();
+    }
+
+    if (max.y - min.y < 520.0F) {
+        constexpr float kCompactIconSize = 44.0F;
+        const ImVec2 compactIconMin{min.x + 20.0F, min.y + 18.0F};
+        auto compactIcon =
+            Icon(context, item->icon, compactIconMin,
+                 ImVec2{compactIconMin.x + kCompactIconSize, compactIconMin.y + kCompactIconSize},
+                 context.colors.accent);
+        if (compactIcon.IsErr()) {
+            return compactIcon;
+        }
+        const float compactTextLeft = min.x + 80.0F;
+        ClippedText(*context.drawList, context.fonts.ui, ImVec2{compactTextLeft, min.y + 17.0F},
+                    context.colors.text, item->name, ImVec2{compactTextLeft, min.y},
+                    ImVec2{max.x - 48.0F, max.y});
+        ClippedText(*context.drawList, context.fonts.small, ImVec2{compactTextLeft, min.y + 48.0F},
+                    context.colors.secondary, item->category, ImVec2{compactTextLeft, min.y},
+                    ImVec2{max.x - 20.0F, max.y});
+        Text(*context.drawList, context.fonts.small, ImVec2{min.x + 20.0F, min.y + 82.0F},
+             context.colors.secondary, item->descriptionLine1);
+        Text(*context.drawList, context.fonts.small, ImVec2{min.x + 20.0F, min.y + 102.0F},
+             context.colors.secondary, item->descriptionLine2);
+        Text(*context.drawList, context.fonts.small, ImVec2{min.x + 20.0F, min.y + 132.0F},
+             context.colors.secondary, "Includes 4 configured items");
+        Text(*context.drawList, context.fonts.small, ImVec2{min.x + 20.0F, min.y + 158.0F},
+             context.colors.secondary, "Compatible Engine");
+        const ImVec2 versionSize = TextSize(context.fonts.small, item->engineVersion);
+        Text(*context.drawList, context.fonts.small,
+             ImVec2{max.x - 20.0F - versionSize.x, min.y + 158.0F}, context.colors.secondary,
+             item->engineVersion);
+        const float compactPrimaryY = max.y - 106.0F;
+        auto create = Button(context, "pm_template_create_compact", "Create Project",
+                             imgui_theme::EditorIconRole::ProjectManagerNewProject,
+                             ImVec2{min.x + 20.0F, compactPrimaryY},
+                             ImVec2{max.x - 20.0F, compactPrimaryY + 46.0F}, ButtonTone::Primary);
+        if (create.IsErr()) {
+            return Result<void>::Err(create.GetError(), std::string(create.GetMessage()));
+        }
+        auto openFolder =
+            Button(context, "pm_template_open_folder_compact", "Open Template Folder",
+                   imgui_theme::EditorIconRole::ProjectManagerOpenFolder,
+                   ImVec2{min.x + 20.0F, compactPrimaryY + 56.0F},
+                   ImVec2{max.x - 20.0F, compactPrimaryY + 102.0F}, ButtonTone::Secondary);
+        if (openFolder.IsErr()) {
+            return Result<void>::Err(openFolder.GetError(), std::string(openFolder.GetMessage()));
+        }
+        return Result<void>::Ok();
+    }
+
+    ClippedText(*context.drawList, context.fonts.heading, ImVec2{min.x + 20.0F, min.y + 20.0F},
+                context.colors.text, item->name, ImVec2{min.x + 20.0F, min.y},
+                ImVec2{max.x - 20.0F, max.y});
+    ClippedText(*context.drawList, context.fonts.small, ImVec2{min.x + 20.0F, min.y + 54.0F},
+                context.colors.secondary, item->category, ImVec2{min.x + 20.0F, min.y},
+                ImVec2{max.x - 20.0F, max.y});
+
+    const ImVec2 iconPanelMin{min.x + 20.0F, min.y + 88.0F};
+    const ImVec2 iconPanelMax{max.x - 20.0F, min.y + 184.0F};
+    context.drawList->AddRectFilled(iconPanelMin, iconPanelMax, U8Color(25, 25, 25), 4.0F);
+    context.drawList->AddRect(iconPanelMin, iconPanelMax, context.colors.border, 4.0F);
+    constexpr float kDetailIconSize = 48.0F;
+    const ImVec2 detailIconMin{
+        iconPanelMin.x + (iconPanelMax.x - iconPanelMin.x - kDetailIconSize) * 0.5F,
+        iconPanelMin.y + (iconPanelMax.y - iconPanelMin.y - kDetailIconSize) * 0.5F};
+    auto detailIcon =
+        Icon(context, item->icon, detailIconMin,
+             ImVec2{detailIconMin.x + kDetailIconSize, detailIconMin.y + kDetailIconSize},
+             context.colors.accent);
+    if (detailIcon.IsErr()) {
+        return detailIcon;
+    }
+
+    Text(*context.drawList, context.fonts.small, ImVec2{min.x + 20.0F, min.y + 202.0F},
+         context.colors.secondary, item->descriptionLine1);
+    Text(*context.drawList, context.fonts.small, ImVec2{min.x + 20.0F, min.y + 222.0F},
+         context.colors.secondary, item->descriptionLine2);
+    Text(*context.drawList, context.fonts.ui, ImVec2{min.x + 20.0F, min.y + 258.0F},
+         context.colors.text, "Includes");
+
+    constexpr std::array<imgui_theme::EditorIconRole, 4> kIncludeIcons{
+        imgui_theme::EditorIconRole::TemplateEmptyProject,
+        imgui_theme::EditorIconRole::ProjectManagerOpenFolder,
+        imgui_theme::EditorIconRole::ProjectManagerSettings,
+        imgui_theme::EditorIconRole::ProjectManagerNewProject,
+    };
+    float includeY = min.y + 292.0F;
+    for (std::size_t includeIndex = 0; includeIndex < item->includeCount; ++includeIndex) {
+        const ImVec2 rowMin{min.x + 20.0F, includeY};
+        const ImVec2 rowMax{max.x - 20.0F, includeY + 36.0F};
+        context.drawList->AddRectFilled(rowMin, rowMax, U8Color(25, 25, 25), 2.0F);
+        context.drawList->AddRect(rowMin, rowMax, context.colors.border, 2.0F);
+        auto includeIcon =
+            Icon(context, kIncludeIcons[includeIndex], ImVec2{rowMin.x + 10.0F, rowMin.y + 9.0F},
+                 ImVec2{rowMin.x + 28.0F, rowMin.y + 27.0F}, context.colors.secondary);
+        if (includeIcon.IsErr()) {
+            return includeIcon;
+        }
+        ClippedText(*context.drawList, context.fonts.small,
+                    ImVec2{rowMin.x + 38.0F, rowMin.y + 9.0F}, context.colors.secondary,
+                    item->includes[includeIndex], ImVec2{rowMin.x + 38.0F, rowMin.y}, rowMax);
+        includeY += 36.0F;
+    }
+
+    const float primaryButtonY = max.y - 116.0F;
+    Text(*context.drawList, context.fonts.small, ImVec2{min.x + 20.0F, primaryButtonY - 48.0F},
+         context.colors.secondary, "Compatible Engine");
+    const ImVec2 versionSize = TextSize(context.fonts.small, item->engineVersion);
+    Text(*context.drawList, context.fonts.small,
+         ImVec2{max.x - 20.0F - versionSize.x, primaryButtonY - 48.0F}, context.colors.secondary,
+         item->engineVersion);
+    auto create = Button(context, "pm_template_create", "Create Project",
+                         imgui_theme::EditorIconRole::ProjectManagerNewProject,
+                         ImVec2{min.x + 20.0F, primaryButtonY},
+                         ImVec2{max.x - 20.0F, primaryButtonY + 48.0F}, ButtonTone::Primary);
+    if (create.IsErr()) {
+        return Result<void>::Err(create.GetError(), std::string(create.GetMessage()));
+    }
+    auto openFolder = Button(context, "pm_template_open_folder", "Open Template Folder",
+                             imgui_theme::EditorIconRole::ProjectManagerOpenFolder,
+                             ImVec2{min.x + 20.0F, primaryButtonY + 58.0F},
+                             ImVec2{max.x - 20.0F, primaryButtonY + 106.0F}, ButtonTone::Secondary);
+    if (openFolder.IsErr()) {
+        return Result<void>::Err(openFolder.GetError(), std::string(openFolder.GetMessage()));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawTemplates(const DrawContext& context, const ImVec2& origin,
+                                 const ProjectManagerVisualPreviewLayout& layout,
+                                 ProjectManagerVisualPreviewState& state) -> Result<void> {
+    state.selectedTemplateIndex =
+        std::clamp(state.selectedTemplateIndex, 0, static_cast<int>(Templates().size()) - 1);
+    std::array<std::size_t, 5> visible{};
+    std::size_t visibleCount = 0;
+    for (std::size_t index = 0; index < Templates().size(); ++index) {
+        if (TemplateMatches(Templates()[index], state.templateFilter, state.templateSearchBuffer)) {
+            visible[visibleCount++] = index;
+        }
+    }
+
+    const auto selected = static_cast<std::size_t>(state.selectedTemplateIndex);
+    const bool selectedVisible = std::find(visible.begin(), visible.begin() + visibleCount,
+                                           selected) != visible.begin() + visibleCount;
+    if (!selectedVisible && visibleCount > 0) {
+        state.selectedTemplateIndex = static_cast<int>(visible[0]);
+    }
+    const FakeTemplate* detail =
+        visibleCount == 0 ? nullptr
+                          : &Templates()[static_cast<std::size_t>(state.selectedTemplateIndex)];
+
+    auto list = DrawTemplateList(context, origin, layout, state,
+                                 std::span<const std::size_t>{visible.data(), visibleCount});
+    if (list.IsErr()) {
+        return list;
+    }
+    return DrawTemplateDetailPanel(context, origin, layout, state, detail);
 }
 
 [[nodiscard]] auto DrawStatusBar(const DrawContext& context, const ImVec2& origin,
-                                 const ProjectManagerVisualPreviewLayout& layout) -> Result<void> {
+                                 const ProjectManagerVisualPreviewLayout& layout,
+                                 const ProjectManagerVisualPreviewState& state) -> Result<void> {
     const ImVec2 min = Min(origin, layout.statusBar);
     const ImVec2 max = Max(origin, layout.statusBar);
     context.drawList->AddRectFilled(min, max, U8Color(20, 20, 20));
     context.drawList->AddLine(min, ImVec2{max.x, min.y}, context.colors.border);
+    if (state.activeTab == 1) {
+        const ImVec2 engineSize = TextSize(context.fonts.small, kProjectManagerVisualStatusEngine);
+        Text(*context.drawList, context.fonts.small,
+             ImVec2{min.x + layout.outerMargin,
+                    min.y + (max.y - min.y - engineSize.y) * 0.5F - 1.0F},
+             context.colors.secondary, kProjectManagerVisualStatusEngine);
+        const ImVec2 countSize = TextSize(context.fonts.small, kProjectManagerVisualTemplateCount);
+        Text(*context.drawList, context.fonts.small,
+             ImVec2{max.x - layout.outerMargin - countSize.x,
+                    min.y + (max.y - min.y - countSize.y) * 0.5F - 1.0F},
+             context.colors.secondary, kProjectManagerVisualTemplateCount);
+        return Result<void>::Ok();
+    }
     constexpr std::array<std::string_view, 3> kStatuses{
         kProjectManagerVisualStatusEngine,
         kProjectManagerVisualStatusCount,
@@ -902,7 +1413,8 @@ auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
     if (navigation.IsErr()) {
         return navigation;
     }
-    auto toolbar = DrawToolbar(context, origin, layout, state);
+    auto toolbar = state.activeTab == 0 ? DrawProjectToolbar(context, origin, layout, state)
+                                        : DrawTemplateToolbar(context, origin, layout, state);
     if (toolbar.IsErr()) {
         return toolbar;
     }
@@ -916,9 +1428,12 @@ auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
             return detail;
         }
     } else {
-        DrawTemplates(context, origin, layout);
+        auto templates = DrawTemplates(context, origin, layout, state);
+        if (templates.IsErr()) {
+            return templates;
+        }
     }
-    return DrawStatusBar(context, origin, layout);
+    return DrawStatusBar(context, origin, layout, state);
 }
 
 } // namespace duct::editor

@@ -51,6 +51,8 @@ role header mechanically affects compilation.
   separators, clipping, and the internal list scrollbar.
 - Preserve thumbnail geometry with neutral placeholders only; no project thumbnail artwork.
 - Reproduce the selected-project detail panel, action stack, metadata block, and destructive action.
+- Reproduce the fake Templates page with All/Built-in/Custom filters, a right-aligned search field,
+  five icon-led cards, and a selected-template detail panel. Template thumbnails remain out of scope.
 - Reproduce the bottom status bar and update affordance.
 - Add missing monochrome SVG sources and runtime icon roles required by the reference.
 - Add preview-local layout contracts and tests where geometry or state can be tested without a GPU.
@@ -121,7 +123,11 @@ list scrolls; the detail panel and outer window do not expose accidental scrollb
 ### 5.3 Navigation and toolbar
 
 - Projects is active by default and uses an orange underline plus a subtly raised surface.
-- Templates is interactive but remains a fake empty reference state.
+- Templates is an interactive fake reference surface with All/Built-in/Custom filters. Its search
+  control is anchored to the toolbar's right margin in Wide/Compact and owns a full second row in
+  Narrow.
+- Template cards use authored semantic SVG icons instead of thumbnails. They expose source/category
+  and feature tags, but never show a `Planned` badge.
 - Settings is right-aligned and uses a real settings icon.
 - New Project, Import, and Scan Folder use leading icons, equal control height, and compact gaps.
 - Search and sorting are right-aligned as a single control group.
@@ -162,7 +168,9 @@ The preview state machine contains only:
 
 - `activeTab`: Projects or Templates.
 - `selectedIndex`: one valid fake project index while Projects is active.
-- `searchBuffer`: visual-only editable text.
+- `selectedTemplateIndex`: one valid visible fake template index while Templates is active.
+- `templateFilter`: All, Built-in, or Custom.
+- `searchBuffer` and `templateSearchBuffer`: independent visual-only editable text.
 - `sortPreset`: visual-only combo choice.
 - Per-frame hover/pressed state owned by ImGui.
 
@@ -174,6 +182,8 @@ Hard invariants:
   quit/workspace handoff.
 - Missing UI runtime, theme, font, or icon assets return explicit `Result` errors.
 - Switching tabs does not destroy the selected fake project.
+- Filtering or searching templates selects the first remaining visible template without creating
+  production actions; an empty result renders an explicit empty state.
 
 ## 7. Asset Contract
 
@@ -199,6 +209,11 @@ The required role/source set is:
 | `ProjectManagerRemove` | `icons/20/icon-trash-20-regular.svg` |
 | `ProjectManagerMissingPath` | `icons/20/icon-error-circle-20-filled.svg` |
 | `ProjectManagerUpdate` | `icons/20/icon-cloud-download-20-regular.svg` |
+| `TemplateEmptyProject` | `icons/48/icon-template-empty-project-48-regular.svg` |
+| `TemplateBasic3D` | `icons/48/icon-template-basic-3d-48-regular.svg` |
+| `TemplateMaterialLab` | `icons/48/icon-template-material-lab-48-regular.svg` |
+| `TemplateFirstPerson` | `icons/48/icon-template-first-person-48-regular.svg` |
+| `TemplatePhysicsSandbox` | `icons/48/icon-template-physics-sandbox-48-regular.svg` |
 
 If an identical suitable SVG is already registered when implementation begins, reuse its existing
 role and remove the duplicate row from this list. This is the only allowed variation; missing
@@ -226,7 +241,7 @@ Primary implementation:
 
 Icon sources and generated outputs:
 
-- the 20 px SVG files listed in Section 7
+- the 20 px and 48 px SVG files listed in Section 7
 - `resources/source/design/editor_icons.manifest.json`
 - `resources/engine/ui/icons/duct_editor_icons.png`
 - `resources/engine/ui/icons/duct_editor_icons.provenance.md`

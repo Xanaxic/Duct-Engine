@@ -79,10 +79,35 @@ TEST(ProjectManagerVisualPreviewLayout, UsesProductFacingStatusCopy) {
     EXPECT_EQ(kProjectManagerVisualStatusCount, "4 projects indexed");
     EXPECT_EQ(kProjectManagerVisualStatusScan, "Last scan: 14:32");
     EXPECT_EQ(kProjectManagerVisualStatusUpdate, "Check for Updates");
+    EXPECT_EQ(kProjectManagerVisualTemplateCount, "5 templates available");
     for (const std::string_view status : statuses) {
         EXPECT_EQ(status.find("fake"), std::string_view::npos);
         EXPECT_EQ(status.find("preview"), std::string_view::npos);
     }
+}
+
+TEST(ProjectManagerVisualPreviewLayout, PlacesWideTemplateSearchAgainstRightMargin) {
+    using duct::editor::ui::ProjectManagerResponsiveClass;
+    auto result = duct::editor::ResolveProjectManagerTemplateToolbarLayout(
+        1360.0F, ProjectManagerResponsiveClass::Wide);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FLOAT_EQ(result.Unwrap().search.x, 1002.0F);
+    EXPECT_FLOAT_EQ(result.Unwrap().search.width, 334.0F);
+    EXPECT_FLOAT_EQ(result.Unwrap().search.x + result.Unwrap().search.width, 1336.0F);
+    EXPECT_LT(result.Unwrap().customFilter.x + result.Unwrap().customFilter.width,
+              result.Unwrap().search.x);
+}
+
+TEST(ProjectManagerVisualPreviewLayout, MovesTemplateSearchToFullSecondRowWhenNarrow) {
+    using duct::editor::ui::ProjectManagerResponsiveClass;
+    auto result = duct::editor::ResolveProjectManagerTemplateToolbarLayout(
+        760.0F, ProjectManagerResponsiveClass::Narrow);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FLOAT_EQ(result.Unwrap().search.x, 16.0F);
+    EXPECT_FLOAT_EQ(result.Unwrap().search.y, 70.0F);
+    EXPECT_FLOAT_EQ(result.Unwrap().search.width, 728.0F);
 }
 
 TEST(ProjectManagerVisualPreviewLayout, AlignsDetailActionsToOneIconAndTextColumn) {

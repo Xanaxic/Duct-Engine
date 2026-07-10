@@ -23,10 +23,10 @@ inline constexpr std::array<GeneratedEditorIconAtlasLayout, 3>
     kGeneratedEditorIconAtlasLayouts{{
         GeneratedEditorIconAtlasLayout{"duct_editor_brand_1x", "/engine/ui/brand/duct_editor_brand_1x.png", 256, 48},
         GeneratedEditorIconAtlasLayout{"duct_editor_brand_2x", "/engine/ui/brand/duct_editor_brand_2x.png", 512, 96},
-        GeneratedEditorIconAtlasLayout{"duct_editor_icons", "/engine/ui/icons/duct_editor_icons.png", 512, 20},
+        GeneratedEditorIconAtlasLayout{"duct_editor_icons", "/engine/ui/icons/duct_editor_icons.png", 512, 98},
     }};
 
-inline constexpr std::array<UiIconManifestEntry, 23>
+inline constexpr std::array<UiIconManifestEntry, 28>
     kGeneratedEditorIconManifestEntries{{
         {imgui_theme::EditorIconRole::DuctLogo, 0, UiIconPixelRect{0, 0, 48, 48}, 1.0F},
         {imgui_theme::EditorIconRole::DuctWordmark, 0, UiIconPixelRect{52, 0, 112, 20}, 1.0F},
@@ -51,6 +51,11 @@ inline constexpr std::array<UiIconManifestEntry, 23>
         {imgui_theme::EditorIconRole::ProjectManagerRemove, 2, UiIconPixelRect{352, 0, 20, 20}, 1.0F},
         {imgui_theme::EditorIconRole::ProjectManagerMissingPath, 2, UiIconPixelRect{374, 0, 20, 20}, 1.0F},
         {imgui_theme::EditorIconRole::ProjectManagerUpdate, 2, UiIconPixelRect{396, 0, 20, 20}, 1.0F},
+        {imgui_theme::EditorIconRole::TemplateEmptyProject, 2, UiIconPixelRect{418, 0, 48, 48}, 1.0F},
+        {imgui_theme::EditorIconRole::TemplateBasic3D, 2, UiIconPixelRect{0, 50, 48, 48}, 1.0F},
+        {imgui_theme::EditorIconRole::TemplateMaterialLab, 2, UiIconPixelRect{50, 50, 48, 48}, 1.0F},
+        {imgui_theme::EditorIconRole::TemplateFirstPerson, 2, UiIconPixelRect{100, 50, 48, 48}, 1.0F},
+        {imgui_theme::EditorIconRole::TemplatePhysicsSandbox, 2, UiIconPixelRect{150, 50, 48, 48}, 1.0F},
     }};
 
 [[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> UiIconManifestDesc {

@@ -30,6 +30,13 @@ struct ProjectManagerVisualPreviewLayout {
     bool showLowPriorityMeta = true;
 };
 
+struct ProjectManagerTemplateToolbarLayout {
+    ProjectManagerVisualRect allFilter{};
+    ProjectManagerVisualRect builtInFilter{};
+    ProjectManagerVisualRect customFilter{};
+    ProjectManagerVisualRect search{};
+};
+
 struct ProjectManagerVisualActionContentLayout {
     float iconX = 0.0F;
     float textX = 0.0F;
@@ -45,9 +52,15 @@ inline constexpr std::string_view kProjectManagerVisualStatusEngine = "Duct Engi
 inline constexpr std::string_view kProjectManagerVisualStatusCount = "4 projects indexed";
 inline constexpr std::string_view kProjectManagerVisualStatusScan = "Last scan: 14:32";
 inline constexpr std::string_view kProjectManagerVisualStatusUpdate = "Check for Updates";
+inline constexpr std::string_view kProjectManagerVisualTemplateCount = "5 templates available";
 
 [[nodiscard]] auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
     -> Result<ProjectManagerVisualPreviewLayout>;
+
+[[nodiscard]] auto
+ResolveProjectManagerTemplateToolbarLayout(float width,
+                                           ui::ProjectManagerResponsiveClass responsiveClass)
+    -> Result<ProjectManagerTemplateToolbarLayout>;
 
 [[nodiscard]] auto ResolveProjectManagerVisualActionContentLayout(float buttonWidth)
     -> Result<ProjectManagerVisualActionContentLayout>;

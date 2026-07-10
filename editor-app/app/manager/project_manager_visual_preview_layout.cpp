@@ -20,6 +20,15 @@ constexpr float kProjectRowGap = 8.0F;
 constexpr float kMinimumActionButtonWidth = 160.0F;
 constexpr float kActionIconColumnRatio = 0.28F;
 constexpr float kActionTextColumnOffset = 30.0F;
+constexpr float kTemplateToolbarTop = 14.0F;
+constexpr float kTemplateToolbarSecondRowTop = 70.0F;
+constexpr float kTemplateToolbarControlHeight = 48.0F;
+constexpr float kTemplateToolbarControlGap = 8.0F;
+constexpr float kTemplateAllFilterWidth = 72.0F;
+constexpr float kTemplateBuiltInFilterWidth = 112.0F;
+constexpr float kTemplateCustomFilterWidth = 104.0F;
+constexpr float kTemplateWideSearchWidth = 334.0F;
+constexpr float kTemplateCompactSearchWidth = 320.0F;
 
 } // namespace
 
@@ -103,6 +112,57 @@ auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
         .thumbnailSize = thumbnailSize,
         .detailIsDrawer = narrow,
         .showLowPriorityMeta = responsiveMetrics.showLowPriorityMeta,
+    });
+}
+
+auto ResolveProjectManagerTemplateToolbarLayout(float width,
+                                                ui::ProjectManagerResponsiveClass responsiveClass)
+    -> Result<ProjectManagerTemplateToolbarLayout> {
+    if (!std::isfinite(width) || width < kMinimumWidth) {
+        return Result<ProjectManagerTemplateToolbarLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager template toolbar cannot preserve the minimum canvas width");
+    }
+
+    const bool wide = responsiveClass == ui::ProjectManagerResponsiveClass::Wide;
+    const bool narrow = responsiveClass == ui::ProjectManagerResponsiveClass::Narrow;
+    const float outerMargin = wide ? 24.0F : 16.0F;
+    const float searchWidth = narrow
+                                  ? width - outerMargin * 2.0F
+                                  : (wide ? kTemplateWideSearchWidth : kTemplateCompactSearchWidth);
+    const float searchTop = wide ? kTemplateToolbarTop : kTemplateToolbarSecondRowTop;
+    const float builtInX = outerMargin + kTemplateAllFilterWidth + kTemplateToolbarControlGap;
+    const float customX = builtInX + kTemplateBuiltInFilterWidth + kTemplateToolbarControlGap;
+
+    return Result<ProjectManagerTemplateToolbarLayout>::Ok(ProjectManagerTemplateToolbarLayout{
+        .allFilter =
+            ProjectManagerVisualRect{
+                .x = outerMargin,
+                .y = kTemplateToolbarTop,
+                .width = kTemplateAllFilterWidth,
+                .height = kTemplateToolbarControlHeight,
+            },
+        .builtInFilter =
+            ProjectManagerVisualRect{
+                .x = builtInX,
+                .y = kTemplateToolbarTop,
+                .width = kTemplateBuiltInFilterWidth,
+                .height = kTemplateToolbarControlHeight,
+            },
+        .customFilter =
+            ProjectManagerVisualRect{
+                .x = customX,
+                .y = kTemplateToolbarTop,
+                .width = kTemplateCustomFilterWidth,
+                .height = kTemplateToolbarControlHeight,
+            },
+        .search =
+            ProjectManagerVisualRect{
+                .x = width - outerMargin - searchWidth,
+                .y = searchTop,
+                .width = searchWidth,
+                .height = kTemplateToolbarControlHeight,
+            },
     });
 }
 

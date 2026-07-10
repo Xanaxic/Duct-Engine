@@ -31,10 +31,15 @@ enum class EditorIconRole {
     ProjectManagerRemove,
     ProjectManagerMissingPath,
     ProjectManagerUpdate,
+    TemplateEmptyProject,
+    TemplateBasic3D,
+    TemplateMaterialLab,
+    TemplateFirstPerson,
+    TemplatePhysicsSandbox,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::ProjectManagerUpdate) + 1;
+    static_cast<std::size_t>(EditorIconRole::TemplatePhysicsSandbox) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
@@ -65,6 +70,11 @@ inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIco
     {EditorIconRole::ProjectManagerRemove, "ProjectManagerRemove", "Project Manager Remove", "icon"},
     {EditorIconRole::ProjectManagerMissingPath, "ProjectManagerMissingPath", "Project Manager Missing Path", "icon"},
     {EditorIconRole::ProjectManagerUpdate, "ProjectManagerUpdate", "Project Manager Update", "icon"},
+    {EditorIconRole::TemplateEmptyProject, "TemplateEmptyProject", "Template Empty Project", "icon"},
+    {EditorIconRole::TemplateBasic3D, "TemplateBasic3D", "Template Basic 3D", "icon"},
+    {EditorIconRole::TemplateMaterialLab, "TemplateMaterialLab", "Template Material Lab", "icon"},
+    {EditorIconRole::TemplateFirstPerson, "TemplateFirstPerson", "Template First Person", "icon"},
+    {EditorIconRole::TemplatePhysicsSandbox, "TemplatePhysicsSandbox", "Template Physics Sandbox", "icon"},
 }};
 
 } // namespace duct::imgui_theme

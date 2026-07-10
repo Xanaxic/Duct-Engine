@@ -11,9 +11,12 @@ namespace duct::editor {
 struct ProjectManagerVisualPreviewState {
     int activeTab = 0;     // 0 = Projects, 1 = Templates
     int selectedIndex = 0; // selected fake project card
+    int selectedTemplateIndex = 0;
+    int templateFilter = 0; // 0 = All, 1 = Built-in, 2 = Custom
     bool detailDrawerOpen = false;
     int sortPreset = 0; // display-only
     char searchBuffer[128]{};
+    char templateSearchBuffer[128]{};
 };
 
 struct ProjectManagerVisualPreviewFonts {

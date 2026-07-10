@@ -192,6 +192,41 @@
       "class": "icon",
       "source": "icons/20/icon-cloud-download-20-regular.svg",
       "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "TemplateEmptyProject",
+      "displayName": "Template Empty Project",
+      "class": "icon",
+      "source": "icons/48/icon-template-empty-project-48-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "TemplateBasic3D",
+      "displayName": "Template Basic 3D",
+      "class": "icon",
+      "source": "icons/48/icon-template-basic-3d-48-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "TemplateMaterialLab",
+      "displayName": "Template Material Lab",
+      "class": "icon",
+      "source": "icons/48/icon-template-material-lab-48-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "TemplateFirstPerson",
+      "displayName": "Template First Person",
+      "class": "icon",
+      "source": "icons/48/icon-template-first-person-48-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "TemplatePhysicsSandbox",
+      "displayName": "Template Physics Sandbox",
+      "class": "icon",
+      "source": "icons/48/icon-template-physics-sandbox-48-regular.svg",
+      "atlas": "duct_editor_icons"
     }
   ]
 }

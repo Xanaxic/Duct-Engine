@@ -4,8 +4,8 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `3`
-- Semantic roles: `21`
-- Packed variants: `23`
+- Semantic roles: `26`
+- Packed variants: `28`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x48` | `a438c3827d5e17e372a9bace8fdc42185b729869bace9cbbb0de07ce5c237a9f` |
 | `duct_editor_brand_2x` | `512x96` | `46c393b09dc77316daee61921872638330916d46db5662bdb0c63971fcf049ab` |
-| `duct_editor_icons` | `512x20` | `6ea4c205f3adc3204d64c0cb5d42faa8100b63f41f4f33a022b331ea8a1238b4` |
+| `duct_editor_icons` | `512x98` | `fb281f423d7e89ba04e8f4266812c407ce3f042e4dc0f3b5d8461d9ea6c91ef4` |
 
 ## Role Mapping
 
@@ -43,3 +43,8 @@
 | `ProjectManagerRemove` | `1x` | `duct_editor_icons` | Project Manager Remove | `icon` | `resources/source/design/icons/20/icon-trash-20-regular.svg` | `155f03daeb598074a59a67ee7e8c5a8aebbd9abc0a05961039b923a429e48bdd` | `352,0,20,20` |
 | `ProjectManagerMissingPath` | `1x` | `duct_editor_icons` | Project Manager Missing Path | `icon` | `resources/source/design/icons/20/icon-error-circle-20-filled.svg` | `cbb66cf412608df85e5032d6901569b16e46cdada433a97cb22828ffcc776811` | `374,0,20,20` |
 | `ProjectManagerUpdate` | `1x` | `duct_editor_icons` | Project Manager Update | `icon` | `resources/source/design/icons/20/icon-cloud-download-20-regular.svg` | `b99fdc9de730c71d59c1872a3e534abdb632a0efc5b72bc359afad6357a529c1` | `396,0,20,20` |
+| `TemplateEmptyProject` | `1x` | `duct_editor_icons` | Template Empty Project | `icon` | `resources/source/design/icons/48/icon-template-empty-project-48-regular.svg` | `26178f080859dc5c1b6c5d38d5bedb6846bea3238359870cbb87546d44cb7536` | `418,0,48,48` |
+| `TemplateBasic3D` | `1x` | `duct_editor_icons` | Template Basic 3D | `icon` | `resources/source/design/icons/48/icon-template-basic-3d-48-regular.svg` | `03ed507ae1825e2bc844675b772909518686df4af762758aa67f26562cffb345` | `0,50,48,48` |
+| `TemplateMaterialLab` | `1x` | `duct_editor_icons` | Template Material Lab | `icon` | `resources/source/design/icons/48/icon-template-material-lab-48-regular.svg` | `a08016441acb49177d08ab3b771d9ac1deb8c94dcd0f5dae336e38f8c5b01aa7` | `50,50,48,48` |
+| `TemplateFirstPerson` | `1x` | `duct_editor_icons` | Template First Person | `icon` | `resources/source/design/icons/48/icon-template-first-person-48-regular.svg` | `62e155f4b96451decef685f51fbadcc849ac6316fa7d677d6c135c8d1e374c0c` | `100,50,48,48` |
+| `TemplatePhysicsSandbox` | `1x` | `duct_editor_icons` | Template Physics Sandbox | `icon` | `resources/source/design/icons/48/icon-template-physics-sandbox-48-regular.svg` | `b12d3f02bdeb24131ef5432a9d1e36c97a33e2ead8055691b3224ea2a886de09` | `150,50,48,48` |
