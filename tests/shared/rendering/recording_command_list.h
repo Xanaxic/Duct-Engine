@@ -38,6 +38,17 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
         transitions.insert(transitions.end(), barriers.begin(), barriers.end());
         return duct::Result<void>::Ok();
     }
+    auto CopyTextureRegion(const duct::rhi::RenderingAttachmentTarget& source,
+                           duct::rhi::TextureHandle destination,
+                           const duct::rhi::TextureCopyRegion& region)
+        -> duct::Result<void> override {
+        auto validation = duct::rhi::ValidateTextureCopyRegion(source, destination, region);
+        if (validation.IsErr()) {
+            return validation;
+        }
+        textureCopies.push_back({source, destination, region});
+        return duct::Result<void>::Ok();
+    }
 
     auto SetPipeline(duct::rhi::PipelineHandle pipeline) -> duct::Result<void> override {
         pipelines.push_back(pipeline);
@@ -91,6 +102,12 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
     std::vector<DrawIndexedCall> draws;
     std::vector<std::byte> pushConstants;
     std::vector<duct::rhi::ResourceBarrierDesc> transitions;
+    struct TextureCopyCall {
+        duct::rhi::RenderingAttachmentTarget source{};
+        duct::rhi::TextureHandle destination{};
+        duct::rhi::TextureCopyRegion region{};
+    };
+    std::vector<TextureCopyCall> textureCopies;
 };
 
 } // namespace duct::tests::rendering

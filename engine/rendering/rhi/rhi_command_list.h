@@ -255,8 +255,9 @@ namespace duct::rhi {
         }
         const auto& a = desc.aliasing;
         if (!a.backingBlock.IsValid()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ResourceAliasingBarrierDesc: backing block handle is invalid");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ResourceAliasingBarrierDesc: backing block handle is invalid");
         }
         if (a.size == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -270,9 +271,8 @@ namespace duct::rhi {
                 "ResourceAliasingBarrierDesc: after resource kind must not be None");
         }
         if (a.after.kind == RhiAliasedResourceKind::Buffer && !a.after.buffer.IsValid()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "ResourceAliasingBarrierDesc: after buffer handle is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResourceAliasingBarrierDesc: after buffer handle is invalid");
         }
         if (a.after.kind == RhiAliasedResourceKind::Texture && !a.after.texture.IsValid()) {
             return Result<void>::Err(
@@ -332,6 +332,41 @@ ValidateResourceBarrierBatch(std::span<const ResourceBarrierDesc> barriers) -> R
     return Result<void>::Ok();
 }
 
+[[nodiscard]] inline auto ValidateTextureCopyRegion(const RenderingAttachmentTarget& source,
+                                                    TextureHandle destination,
+                                                    const TextureCopyRegion& region)
+    -> Result<void> {
+    if (source.kind == RenderingAttachmentTargetKind::Texture && !source.texture.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: source texture handle is invalid");
+    }
+    if (source.kind == RenderingAttachmentTargetKind::Swapchain && source.texture.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: swapchain source must not carry a texture handle");
+    }
+    if (!destination.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: destination texture handle is invalid");
+    }
+    if (source.kind == RenderingAttachmentTargetKind::Texture && source.texture == destination) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: source and destination must differ");
+    }
+    if (region.width == 0 || region.height == 0 || region.depth == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: copy extent must be non-zero");
+    }
+    if (source.kind == RenderingAttachmentTargetKind::Swapchain &&
+        (region.sourceSubresource.mipLevel != 0 || region.sourceSubresource.arrayLayer != 0 ||
+         region.sourceOffsetZ != 0 || region.depth != 1)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: swapchain source supports only its single 2D subresource");
+    }
+    return Result<void>::Ok();
+}
+
 // Abstract command list interface.
 // Commands are recorded in-order. Lifecycle: Initial -> Recording -> Executable -> Submitted.
 // v0: single-threaded recording, primary command buffer only.
@@ -362,6 +397,13 @@ class RHICommandList {
     // Automatic policy and let BeginRendering/EndRendering perform their legacy attachment
     // transitions.
     virtual auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
+        -> Result<void> = 0;
+
+    // Record a texture-to-texture copy. Source may be the current swapchain image or a texture;
+    // destination is always a persistent/transient texture handle. FrameGraph callers must
+    // declare CopySrc/CopyDst states before recording this command.
+    virtual auto CopyTextureRegion(const RenderingAttachmentTarget& source,
+                                   TextureHandle destination, const TextureCopyRegion& region)
         -> Result<void> = 0;
 
     // Bind a graphics pipeline.

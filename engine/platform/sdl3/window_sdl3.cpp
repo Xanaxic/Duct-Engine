@@ -51,9 +51,25 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateSizeConstraints(const WindowSizeConstraints& constraints)
+    -> Result<void> {
+    if (constraints.minimumWidth == 0 || constraints.minimumHeight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Window minimum dimensions must be greater than zero");
+    }
+    if (constraints.workAreaPolicy == WindowWorkAreaPolicy::KeepAccessible &&
+        (constraints.accessibleTitleBarHeight == 0 || constraints.accessibleHorizontalSpan == 0)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Accessible window constraints require non-zero title-bar and horizontal spans");
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
 
-Window::Impl::Impl(SDL_Window* w) : window_(w) {}
+Window::Impl::Impl(SDL_Window* w, Uint32 interactiveResizeEventType)
+    : window_(w), interactiveResizeEventType_(interactiveResizeEventType) {}
 
 Window::Impl::~Impl() {
 #if defined(_WIN32)
@@ -337,6 +353,34 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
         return Result<void>::Err(ErrorCode::Unknown,
                                  std::string("SDL_MaximizeWindow failed: ") + SDL_GetError());
     }
+#if defined(_WIN32)
+    if (!placement.maximized && impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+        impl_->NormalizeWin32CustomChromePlacement();
+    }
+#endif
+    return Result<void>::Ok();
+}
+
+auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+    auto validation = ValidateSizeConstraints(constraints);
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (!SDL_SetWindowMinimumSize(impl_->window_, static_cast<int>(constraints.minimumWidth),
+                                  static_cast<int>(constraints.minimumHeight))) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_SetWindowMinimumSize failed: ") + SDL_GetError());
+    }
+    impl_->sizeConstraints_ = constraints;
+#if defined(_WIN32)
+    if (impl_->hwnd_ != nullptr) {
+        SetWindowPos(impl_->hwnd_, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+#endif
     return Result<void>::Ok();
 }
 

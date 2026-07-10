@@ -8,13 +8,19 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <mutex>
 #include <string>
 
 namespace duct::platform {
 
 namespace {
 
-constexpr int kRoundedChromeCornerRadius = 10;
+constexpr int kRoundedChromeCornerRadius = 16;
+constexpr wchar_t kInteractiveResizeOverlayClass[] = L"Duct.InteractiveResizeOverlay";
+constexpr UINT_PTR kInteractiveResizeOverlayRetireTimer = 0x44554354;
+constexpr UINT kInteractiveResizeOverlayRetireDelayMs = 80;
+constexpr COLORREF kInteractiveResizeBackground = RGB(19, 19, 18);
+constexpr COLORREF kInteractiveResizeLabelColor = RGB(214, 214, 210);
 
 [[nodiscard]] auto RectWidth(const RECT& rect) noexcept -> int {
     return rect.right - rect.left;
@@ -54,10 +60,10 @@ void ApplyMaximizedWorkArea(HWND hwnd, MINMAXINFO& minMax) noexcept {
     const RECT& monitorRect = monitorInfo.rcMonitor;
     const RECT& workRect = monitorInfo.rcWork;
     const UINT dpi = win32::DpiForWindowOrDefault(hwnd);
-    const int frameX = GetSystemMetricsForDpi(SM_CXFRAME, dpi) +
-                       GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-    const int frameY = GetSystemMetricsForDpi(SM_CYFRAME, dpi) +
-                       GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    const int frameX =
+        GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    const int frameY =
+        GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
     const int workWidth = workRect.right - workRect.left;
     const int workHeight = workRect.bottom - workRect.top;
 
@@ -98,6 +104,22 @@ void ApplyRoundedWindowRegion(HWND hwnd) noexcept {
     }
 }
 
+[[nodiscard]] auto RegisterInteractiveResizeOverlayClass() noexcept -> bool {
+    static std::once_flag registrationFlag;
+    static bool registered = false;
+    std::call_once(registrationFlag, [] {
+        WNDCLASSEXW windowClass{};
+        windowClass.cbSize = sizeof(windowClass);
+        windowClass.lpfnWndProc = &Window::Impl::InteractiveResizeOverlayWndProc;
+        windowClass.hInstance = GetModuleHandleW(nullptr);
+        windowClass.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+        windowClass.lpszClassName = kInteractiveResizeOverlayClass;
+        registered =
+            RegisterClassExW(&windowClass) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
+    });
+    return registered;
+}
+
 } // namespace
 
 void Window::Impl::RefreshChromeMetrics() noexcept {
@@ -122,8 +144,8 @@ auto Window::Impl::MaximizeOrRestoreWin32CustomChrome() -> Result<void> {
     if (customChromePseudoMaximized_) {
         const RECT restoreRect = customChromeRestoreRect_;
         customChromePseudoMaximized_ = false;
-        if (!SetWindowPos(hwnd_, nullptr, restoreRect.left, restoreRect.top,
-                          RectWidth(restoreRect), RectHeight(restoreRect),
+        if (!SetWindowPos(hwnd_, nullptr, restoreRect.left, restoreRect.top, RectWidth(restoreRect),
+                          RectHeight(restoreRect),
                           SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
             return Result<void>::Err(ErrorCode::Unknown,
                                      win32::Win32ErrorMessage("SetWindowPos restore"));
@@ -144,8 +166,7 @@ auto Window::Impl::MaximizeOrRestoreWin32CustomChrome() -> Result<void> {
     customChromeRestoreRect_ = currentRect;
     customChromePseudoMaximized_ = true;
     if (!SetWindowPos(hwnd_, nullptr, workArea.left, workArea.top, RectWidth(workArea),
-                      RectHeight(workArea),
-                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
+                      RectHeight(workArea), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
         customChromePseudoMaximized_ = false;
         return Result<void>::Err(ErrorCode::Unknown,
                                  win32::Win32ErrorMessage("SetWindowPos maximize"));
@@ -156,6 +177,199 @@ auto Window::Impl::MaximizeOrRestoreWin32CustomChrome() -> Result<void> {
 
 auto Window::Impl::IsWin32CustomChromeMaximized() const noexcept -> bool {
     return customChromePseudoMaximized_ || (hwnd_ != nullptr && IsZoomed(hwnd_));
+}
+
+void Window::Impl::NormalizeWin32CustomChromePlacement() noexcept {
+    if (hwnd_ == nullptr ||
+        sizeConstraints_.workAreaPolicy != WindowWorkAreaPolicy::KeepAccessible ||
+        IsWin32CustomChromeMaximized()) {
+        return;
+    }
+
+    RECT windowRect{};
+    MONITORINFO monitorInfo{};
+    if (!GetWindowRect(hwnd_, &windowRect) || !GetMonitorInfoForWindow(hwnd_, monitorInfo)) {
+        return;
+    }
+
+    const RECT& work = monitorInfo.rcWork;
+    const int width = RectWidth(windowRect);
+    const int height = RectHeight(windowRect);
+    const int workWidth = RectWidth(work);
+    const int workHeight = RectHeight(work);
+    const UINT dpi = win32::DpiForWindowOrDefault(hwnd_);
+    const int accessibleTitle =
+        std::min(win32::ScaleLogicalToPhysical(
+                     static_cast<int>(sizeConstraints_.accessibleTitleBarHeight), dpi),
+                 std::max(height, 1));
+    const int accessibleHorizontal =
+        std::min(win32::ScaleLogicalToPhysical(
+                     static_cast<int>(sizeConstraints_.accessibleHorizontalSpan), dpi),
+                 std::max(width, 1));
+
+    int x = windowRect.left;
+    int y = windowRect.top;
+    const int workLeft = static_cast<int>(work.left);
+    const int workTop = static_cast<int>(work.top);
+    const int workRight = static_cast<int>(work.right);
+    const int workBottom = static_cast<int>(work.bottom);
+    x = width <= workWidth ? std::clamp(x, workLeft, workRight - width)
+                           : std::clamp(x, workLeft - width + accessibleHorizontal,
+                                        workRight - accessibleHorizontal);
+    y = height <= workHeight ? std::clamp(y, workTop, workBottom - height)
+                             : std::clamp(y, workTop, workBottom - accessibleTitle);
+
+    if (x != windowRect.left || y != windowRect.top) {
+        (void)SetWindowPos(hwnd_, nullptr, x, y, width, height,
+                           SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+}
+
+void Window::Impl::PushInteractiveResizeEvent(bool begin) noexcept {
+    if (interactiveResizeEventType_ < SDL_EVENT_USER || window_ == nullptr) {
+        return;
+    }
+    if (begin == interactiveResizeActive_) {
+        return;
+    }
+    interactiveResizeActive_ = begin;
+    const SDL_WindowID windowId = SDL_GetWindowID(window_);
+    if (windowId == 0) {
+        return;
+    }
+    SDL_Event event{};
+    event.user.type = interactiveResizeEventType_;
+    event.user.windowID = windowId;
+    event.user.code = begin ? 1 : 2;
+    if (!SDL_PushEvent(&event)) {
+        interactiveResizeActive_ = !begin;
+    }
+}
+
+auto Window::Impl::BeginWin32InteractiveResizeOverlay() noexcept -> bool {
+    if (hwnd_ == nullptr || !RegisterInteractiveResizeOverlayClass()) {
+        return false;
+    }
+
+    KillTimer(hwnd_, kInteractiveResizeOverlayRetireTimer);
+    DestroyWin32InteractiveResizeOverlay();
+
+    RECT client{};
+    if (!GetClientRect(hwnd_, &client)) {
+        return false;
+    }
+    const int width = RectWidth(client);
+    const int height = RectHeight(client);
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+
+    interactiveResizeOverlayHwnd_ =
+        CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, kInteractiveResizeOverlayClass, L"",
+                        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, width, height, hwnd_,
+                        nullptr, GetModuleHandleW(nullptr), this);
+    if (interactiveResizeOverlayHwnd_ == nullptr) {
+        DestroyWin32InteractiveResizeOverlay();
+        return false;
+    }
+
+    SetWindowPos(interactiveResizeOverlayHwnd_, HWND_TOP, 0, 0, width, height,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    RedrawWindow(interactiveResizeOverlayHwnd_, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    return true;
+}
+
+void Window::Impl::ResizeWin32InteractiveResizeOverlay() noexcept {
+    if (interactiveResizeOverlayHwnd_ == nullptr || hwnd_ == nullptr) {
+        return;
+    }
+    RECT client{};
+    if (!GetClientRect(hwnd_, &client)) {
+        return;
+    }
+    const int width = RectWidth(client);
+    const int height = RectHeight(client);
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    SetWindowPos(interactiveResizeOverlayHwnd_, HWND_TOP, 0, 0, width, height,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    RedrawWindow(interactiveResizeOverlayHwnd_, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+}
+
+void Window::Impl::RetireWin32InteractiveResizeOverlay() noexcept {
+    if (hwnd_ == nullptr || interactiveResizeOverlayHwnd_ == nullptr) {
+        DestroyWin32InteractiveResizeOverlay();
+        return;
+    }
+    if (SetTimer(hwnd_, kInteractiveResizeOverlayRetireTimer,
+                 kInteractiveResizeOverlayRetireDelayMs, nullptr) == 0) {
+        DestroyWin32InteractiveResizeOverlay();
+    }
+}
+
+void Window::Impl::DestroyWin32InteractiveResizeOverlay() noexcept {
+    if (interactiveResizeOverlayHwnd_ != nullptr) {
+        DestroyWindow(interactiveResizeOverlayHwnd_);
+        interactiveResizeOverlayHwnd_ = nullptr;
+    }
+}
+
+void Window::Impl::PaintWin32InteractiveResizeOverlay(HWND overlayHwnd) noexcept {
+    PAINTSTRUCT paint{};
+    HDC targetDc = BeginPaint(overlayHwnd, &paint);
+    if (targetDc == nullptr) {
+        return;
+    }
+
+    RECT client{};
+    GetClientRect(overlayHwnd, &client);
+    HBRUSH background = CreateSolidBrush(kInteractiveResizeBackground);
+    if (background != nullptr) {
+        FillRect(targetDc, &client, background);
+        DeleteObject(background);
+    }
+
+    const UINT dpi = win32::DpiForWindowOrDefault(hwnd_);
+    const int fontHeight = -win32::ScaleLogicalToPhysical(16, dpi);
+    HFONT labelFont = CreateFontW(fontHeight, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    HGDIOBJ previousFont = labelFont == nullptr ? nullptr : SelectObject(targetDc, labelFont);
+    SetBkMode(targetDc, TRANSPARENT);
+    SetTextColor(targetDc, kInteractiveResizeLabelColor);
+    DrawTextW(targetDc, L"Resizing...", -1, &client,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (previousFont != nullptr) {
+        SelectObject(targetDc, previousFont);
+    }
+    if (labelFont != nullptr) {
+        DeleteObject(labelFont);
+    }
+    EndPaint(overlayHwnd, &paint);
+}
+
+LRESULT CALLBACK Window::Impl::InteractiveResizeOverlayWndProc(HWND hwnd, UINT message,
+                                                               WPARAM wParam, LPARAM lParam) {
+    auto* impl = reinterpret_cast<Window::Impl*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+        impl = static_cast<Window::Impl*>(create->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(impl));
+    }
+    if (message == WM_NCHITTEST) {
+        return HTTRANSPARENT;
+    }
+    if (message == WM_ERASEBKGND) {
+        return 1;
+    }
+    if (message == WM_PAINT && impl != nullptr) {
+        impl->PaintWin32InteractiveResizeOverlay(hwnd);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
 auto Window::Impl::FallbackHitTest(int xLogical, int yLogical) const noexcept -> LRESULT {
@@ -191,6 +405,15 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
     }
 
     switch (message) {
+    case WM_ENTERSIZEMOVE:
+        (void)impl->BeginWin32InteractiveResizeOverlay();
+        impl->PushInteractiveResizeEvent(true);
+        break;
+    case WM_EXITSIZEMOVE:
+        impl->NormalizeWin32CustomChromePlacement();
+        impl->PushInteractiveResizeEvent(false);
+        impl->RetireWin32InteractiveResizeOverlay();
+        break;
     case WM_NCCALCSIZE:
         if (wParam != FALSE) {
             if (IsZoomed(hwnd)) {
@@ -228,12 +451,22 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
             }
         }
         ApplyRoundedWindowRegion(hwnd);
+        impl->ResizeWin32InteractiveResizeOverlay();
+        break;
+    case WM_TIMER:
+        if (wParam == kInteractiveResizeOverlayRetireTimer) {
+            KillTimer(hwnd, kInteractiveResizeOverlayRetireTimer);
+            impl->DestroyWin32InteractiveResizeOverlay();
+            return 0;
+        }
         break;
     case WM_GETMINMAXINFO: {
         auto* minMax = reinterpret_cast<MINMAXINFO*>(lParam);
         const UINT dpi = win32::DpiForWindowOrDefault(hwnd);
-        minMax->ptMinTrackSize.x = win32::ScaleLogicalToPhysical(win32::kMinTrackWidth, dpi);
-        minMax->ptMinTrackSize.y = win32::ScaleLogicalToPhysical(win32::kMinTrackHeight, dpi);
+        minMax->ptMinTrackSize.x = win32::ScaleLogicalToPhysical(
+            static_cast<int>(impl->sizeConstraints_.minimumWidth), dpi);
+        minMax->ptMinTrackSize.y = win32::ScaleLogicalToPhysical(
+            static_cast<int>(impl->sizeConstraints_.minimumHeight), dpi);
         ApplyMaximizedWorkArea(hwnd, *minMax);
         break;
     }
@@ -386,7 +619,10 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
 }
 
 void Window::Impl::DisableWin32CustomChrome() noexcept {
+    interactiveResizeActive_ = false;
     if (hwnd_ != nullptr) {
+        KillTimer(hwnd_, kInteractiveResizeOverlayRetireTimer);
+        DestroyWin32InteractiveResizeOverlay();
         SetWindowRgn(hwnd_, nullptr, TRUE);
         if (customChromeSubclassed_) {
             RemovePropW(hwnd_, win32::kDuctWindowImplProp);

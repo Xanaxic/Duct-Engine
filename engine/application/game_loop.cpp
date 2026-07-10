@@ -3,6 +3,7 @@
 #include "engine/application/internal/application_internal.h"
 #include "event_routing.h"
 #include "product_render_frame_driver.h"
+#include "window_resize_coordinator.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
@@ -35,6 +36,7 @@ auto Run(Application& app) -> Result<void> {
     time::FixedStepAccumulator simAccumulator{static_cast<float>(impl->config_.simulation.tickRate),
                                               kMaxStepsPerFrame};
     std::uint64_t simTick = 0;
+    WindowResizeCoordinator resizeCoordinator;
     DUCT_LOG_INFO(kLogCategory, "Fixed simulation tick rate: %d Hz",
                   impl->config_.simulation.tickRate);
 
@@ -51,6 +53,7 @@ auto Run(Application& app) -> Result<void> {
         impl->input_.BeginFrame();
 
         for (const platform::Event& event : impl->platform_.GetEvents()) {
+            resizeCoordinator.Observe(event);
             auto context = impl->BuildEngineContext();
             auto decision = RouteEventDecision(event, impl->renderPath_.get(), context);
 
@@ -70,17 +73,14 @@ auto Run(Application& app) -> Result<void> {
             if (decision.requestQuit) {
                 impl->shouldQuit_ = true;
             }
+        }
 
-            // Notify RHI about framebuffer resize — always, regardless of consumed flag.
-            if (event.type == platform::EventType::WindowFramebufferResize && impl->rhiDevice_) {
-                auto w = event.data.windowFramebufferResize.width;
-                auto h = event.data.windowFramebufferResize.height;
-                if (w > 0 && h > 0) {
-                    impl->rhiDevice_->OnFramebufferResize(w, h);
-                    if (impl->renderPath_) {
-                        impl->renderPath_->OnFramebufferResized(context, w, h);
-                    }
-                }
+        if (auto extent = resizeCoordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::now());
+            extent.has_value() && impl->rhiDevice_) {
+            auto context = impl->BuildEngineContext();
+            impl->rhiDevice_->OnFramebufferResize(extent->width, extent->height);
+            if (impl->renderPath_) {
+                impl->renderPath_->OnFramebufferResized(context, extent->width, extent->height);
             }
         }
 
@@ -96,7 +96,9 @@ auto Run(Application& app) -> Result<void> {
         // Run fixed-timestep simulation systems at a fixed rate, decoupled from
         // the variable render rate. SimulationDomain owns fixed-step
         // SimulationStep publication and system error aggregation.
-        const std::uint32_t simSteps = simAccumulator.Advance(frameDelta.scaledSeconds);
+        const std::uint32_t simSteps = resizeCoordinator.IsInteractiveResize()
+                                           ? 0
+                                           : simAccumulator.Advance(frameDelta.scaledSeconds);
         // Hoisted: also used by the per-frame alpha publish below.
         ecs::World& world = impl->runtimeState_->world;
         if (simSteps > 0) {

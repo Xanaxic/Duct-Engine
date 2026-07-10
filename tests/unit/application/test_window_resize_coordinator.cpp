@@ -1,0 +1,78 @@
+#include "engine/application/window_resize_coordinator.h"
+
+#include <chrono>
+#include <gtest/gtest.h>
+
+namespace {
+
+using duct::app::WindowResizeCoordinator;
+using duct::platform::Event;
+using duct::platform::EventType;
+
+[[nodiscard]] auto Resize(std::uint32_t width, std::uint32_t height) -> Event {
+    Event event{};
+    event.type = EventType::WindowFramebufferResize;
+    event.data.windowFramebufferResize = {.width = width, .height = height};
+    return event;
+}
+
+[[nodiscard]] auto SystemEvent(EventType type) -> Event {
+    Event event{};
+    event.type = type;
+    return event;
+}
+
+TEST(WindowResizeCoordinator, CoalescesToLatestFramebufferExtent) {
+    WindowResizeCoordinator coordinator;
+    const auto now = WindowResizeCoordinator::Clock::time_point{};
+    coordinator.Observe(Resize(800, 600));
+    coordinator.Observe(Resize(900, 700));
+
+    const auto extent = coordinator.TakeReadyExtent(now);
+    ASSERT_TRUE(extent.has_value());
+    EXPECT_EQ(extent->width, 900u);
+    EXPECT_EQ(extent->height, 700u);
+}
+
+TEST(WindowResizeCoordinator, InteractiveResizeIsIdempotentAndThrottlesRebuild) {
+    WindowResizeCoordinator coordinator;
+    const auto begin = SystemEvent(EventType::WindowInteractiveResizeBegin);
+    coordinator.Observe(begin);
+    coordinator.Observe(begin);
+    EXPECT_TRUE(coordinator.IsInteractiveResize());
+
+    const auto start = WindowResizeCoordinator::Clock::time_point{};
+    coordinator.Observe(Resize(800, 600));
+    EXPECT_TRUE(coordinator.TakeReadyExtent(start).has_value());
+    coordinator.Observe(Resize(810, 610));
+    EXPECT_FALSE(coordinator.TakeReadyExtent(start + std::chrono::milliseconds(10)).has_value());
+    const auto throttled = coordinator.TakeReadyExtent(start + std::chrono::milliseconds(34));
+    ASSERT_TRUE(throttled.has_value());
+    EXPECT_EQ(throttled->width, 810u);
+}
+
+TEST(WindowResizeCoordinator, EndCommitsFinalExtentImmediately) {
+    WindowResizeCoordinator coordinator;
+    const auto start = WindowResizeCoordinator::Clock::time_point{};
+    coordinator.Observe(SystemEvent(EventType::WindowInteractiveResizeBegin));
+    coordinator.Observe(Resize(800, 600));
+    ASSERT_TRUE(coordinator.TakeReadyExtent(start).has_value());
+    coordinator.Observe(Resize(760, 624));
+    coordinator.Observe(SystemEvent(EventType::WindowInteractiveResizeEnd));
+    coordinator.Observe(SystemEvent(EventType::WindowInteractiveResizeEnd));
+
+    EXPECT_FALSE(coordinator.IsInteractiveResize());
+    const auto extent = coordinator.TakeReadyExtent(start + std::chrono::milliseconds(1));
+    ASSERT_TRUE(extent.has_value());
+    EXPECT_EQ(extent->width, 760u);
+    EXPECT_EQ(extent->height, 624u);
+}
+
+TEST(WindowResizeCoordinator, IgnoresZeroExtent) {
+    WindowResizeCoordinator coordinator;
+    coordinator.Observe(Resize(0, 600));
+    EXPECT_FALSE(
+        coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{}).has_value());
+}
+
+} // namespace

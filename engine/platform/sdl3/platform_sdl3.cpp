@@ -7,7 +7,9 @@
 
 #include <SDL3/SDL.h>
 
+#include <chrono>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace duct::platform {
@@ -17,6 +19,14 @@ struct Platform::Impl {
     bool sdlInitialized_ = false;
     EventQueue eventQueue_{EventQueue::kDefaultCapacity};
     std::vector<Event> frameEvents_;
+    Uint32 interactiveResizeEventType_ = 0;
+#if !defined(_WIN32)
+    struct ResizeQuietState {
+        std::chrono::steady_clock::time_point lastResize{};
+        bool active = false;
+    };
+    std::unordered_map<std::uint32_t, ResizeQuietState> resizeQuietStates_;
+#endif
 };
 
 auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
@@ -34,6 +44,12 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
 
     auto impl = std::make_unique<Impl>();
     impl->sdlInitialized_ = true;
+    impl->interactiveResizeEventType_ = SDL_RegisterEvents(1);
+    if (impl->interactiveResizeEventType_ < SDL_EVENT_USER) {
+        SDL_Quit();
+        return Result<Platform>::Err(ErrorCode::Unknown,
+                                     std::string("SDL_RegisterEvents failed: ") + SDL_GetError());
+    }
     return Result<Platform>::Ok(Platform(std::move(impl)));
 }
 
@@ -90,7 +106,17 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                        SDL_GetError());
     }
 
-    Window window{std::make_unique<Window::Impl>(sdlWindow)};
+    Window window{std::make_unique<Window::Impl>(sdlWindow, impl_->interactiveResizeEventType_)};
+    auto constraints = window.SetSizeConstraints(desc.sizeConstraints);
+    if (constraints.IsErr()) {
+        return Result<Window>::Err(constraints.GetError(),
+                                   "CreateWindow size constraints failed: " +
+                                       std::string(constraints.GetMessage()));
+    }
+    if (desc.sizeConstraints.minimumWidth == 0 || desc.sizeConstraints.minimumHeight == 0) {
+        return Result<Window>::Err(ErrorCode::InvalidData,
+                                   "Window minimum dimensions must be greater than zero");
+    }
     if (desc.chromeMode != WindowChromeMode::NativeDecorated) {
         auto chromeMode = window.SetChromeMode(desc.chromeMode);
         if (chromeMode.IsErr()) {
@@ -119,7 +145,31 @@ auto Platform::PollEvents() -> Result<void> {
     SDL_Event sdlEvent;
     while (!queueFull && SDL_PollEvent(&sdlEvent)) {
         converted.clear();
-        auto convertResult = sdl3::ConvertEvent(sdlEvent, converted);
+        Result<void> convertResult = Result<void>::Ok();
+        if (sdlEvent.type == impl_->interactiveResizeEventType_) {
+            Event event{};
+            event.type = sdlEvent.user.code == 1 ? EventType::WindowInteractiveResizeBegin
+                                                 : EventType::WindowInteractiveResizeEnd;
+            event.windowId = sdlEvent.user.windowID;
+            converted.push_back(event);
+        } else {
+#if !defined(_WIN32)
+            const bool resizeEvent = sdlEvent.type == SDL_EVENT_WINDOW_RESIZED ||
+                                     sdlEvent.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
+            if (resizeEvent) {
+                auto& quiet = impl_->resizeQuietStates_[sdlEvent.window.windowID];
+                if (!quiet.active) {
+                    quiet.active = true;
+                    converted.push_back(Event{
+                        .type = EventType::WindowInteractiveResizeBegin,
+                        .windowId = sdlEvent.window.windowID,
+                    });
+                }
+                quiet.lastResize = std::chrono::steady_clock::now();
+            }
+#endif
+            convertResult = sdl3::ConvertEvent(sdlEvent, converted);
+        }
 
         if (convertResult.IsErr()) {
             if (!hadError) {
@@ -149,6 +199,25 @@ auto Platform::PollEvents() -> Result<void> {
             }
         }
     }
+
+#if !defined(_WIN32)
+    constexpr auto kResizeQuietPeriod = std::chrono::milliseconds(120);
+    const auto now = std::chrono::steady_clock::now();
+    for (auto& [windowId, quiet] : impl_->resizeQuietStates_) {
+        if (!quiet.active || now - quiet.lastResize < kResizeQuietPeriod) {
+            continue;
+        }
+        quiet.active = false;
+        auto pushResult = impl_->eventQueue_.Push(Event{
+            .type = EventType::WindowInteractiveResizeEnd,
+            .windowId = windowId,
+        });
+        if (pushResult.IsErr() && !hadError) {
+            hadError = true;
+            firstError = std::string(pushResult.GetMessage());
+        }
+    }
+#endif
 
     impl_->frameEvents_ = impl_->eventQueue_.Drain();
 

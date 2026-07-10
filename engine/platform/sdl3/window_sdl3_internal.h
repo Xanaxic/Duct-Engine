@@ -45,6 +45,9 @@ struct Window::Impl {
     std::optional<CursorShape> currentCursorShape_;
     std::optional<bool> cursorVisible_;
     WindowChromeMode chromeMode_ = WindowChromeMode::NativeDecorated;
+    WindowSizeConstraints sizeConstraints_{};
+    Uint32 interactiveResizeEventType_ = 0;
+    bool interactiveResizeActive_ = false;
     std::optional<WindowHitTestProvider> hitTestProvider_;
     WindowChromeCapabilities chromeCapabilities_{};
 
@@ -58,9 +61,10 @@ struct Window::Impl {
     bool originalWindowBordered_ = true;
     bool originalWindowBorderedCaptured_ = false;
     bool customChromePseudoMaximized_ = false;
+    HWND interactiveResizeOverlayHwnd_ = nullptr;
 #endif
 
-    explicit Impl(SDL_Window* w);
+    explicit Impl(SDL_Window* w, Uint32 interactiveResizeEventType);
     ~Impl();
 
     Impl(const Impl&) = delete;
@@ -73,8 +77,17 @@ struct Window::Impl {
     [[nodiscard]] auto ApplyDwmCustomFrame() -> Result<void>;
     [[nodiscard]] auto MaximizeOrRestoreWin32CustomChrome() -> Result<void>;
     [[nodiscard]] auto IsWin32CustomChromeMaximized() const noexcept -> bool;
+    void NormalizeWin32CustomChromePlacement() noexcept;
+    void PushInteractiveResizeEvent(bool begin) noexcept;
+    [[nodiscard]] auto BeginWin32InteractiveResizeOverlay() noexcept -> bool;
+    void ResizeWin32InteractiveResizeOverlay() noexcept;
+    void RetireWin32InteractiveResizeOverlay() noexcept;
+    void DestroyWin32InteractiveResizeOverlay() noexcept;
+    void PaintWin32InteractiveResizeOverlay(HWND overlayHwnd) noexcept;
     [[nodiscard]] auto FallbackHitTest(int xLogical, int yLogical) const noexcept -> LRESULT;
     [[nodiscard]] auto HitTestFromProvider(int xLogical, int yLogical) const noexcept -> LRESULT;
+    static LRESULT CALLBACK InteractiveResizeOverlayWndProc(HWND hwnd, UINT message, WPARAM wParam,
+                                                            LPARAM lParam);
     static LRESULT CALLBACK ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 #endif
 };

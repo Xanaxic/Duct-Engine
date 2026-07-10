@@ -25,8 +25,6 @@ namespace duct::platform::win32 {
 inline constexpr wchar_t kDuctWindowImplProp[] = L"Duct.WindowImpl";
 inline constexpr int kDefaultCustomChromeTitleBarHeight = 32;
 inline constexpr int kDefaultCustomChromeResizeBorder = 6;
-inline constexpr int kMinTrackWidth = 320;
-inline constexpr int kMinTrackHeight = 200;
 
 [[nodiscard]] auto Win32ErrorMessage(std::string_view operation) -> std::string;
 [[nodiscard]] auto DpiForWindowOrDefault(HWND hwnd) noexcept -> UINT;

@@ -84,7 +84,8 @@ VulkanSwapchain::VulkanSwapchain(
     VkFormat format, VkPresentModeKHR presentMode, VkExtent2D extent, std::vector<VkImage> images,
     std::vector<VkImageView> imageViews, std::vector<VkSemaphore> renderFinishedSemaphores,
     std::vector<VulkanFrameData> frames, std::uint32_t maxFramesInFlight,
-    std::uint32_t requestedMaxFramesInFlight, PresentMode preferredPresentMode)
+    std::uint32_t requestedMaxFramesInFlight, PresentMode preferredPresentMode,
+    bool requireTransferSrc)
     : physicalDevice_(physicalDevice), device_(device), surface_(surface),
       graphicsQueueFamily_(graphicsQueueFamily), presentQueueFamily_(presentQueueFamily),
       swapchain_(swapchain), format_(format), presentMode_(presentMode),
@@ -92,7 +93,7 @@ VulkanSwapchain::VulkanSwapchain(
       imageViews_(std::move(imageViews)),
       renderFinishedSemaphores_(std::move(renderFinishedSemaphores)), frames_(std::move(frames)),
       requestedMaxFramesInFlight_(requestedMaxFramesInFlight),
-      maxFramesInFlight_(maxFramesInFlight) {
+      maxFramesInFlight_(maxFramesInFlight), requireTransferSrc_(requireTransferSrc) {
     imageLayouts_.assign(images_.size(), VK_IMAGE_LAYOUT_UNDEFINED);
 }
 
@@ -107,9 +108,10 @@ VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
       renderFinishedSemaphores_(std::move(other.renderFinishedSemaphores_)),
       frames_(std::move(other.frames_)),
       requestedMaxFramesInFlight_(other.requestedMaxFramesInFlight_),
-      maxFramesInFlight_(other.maxFramesInFlight_), currentFrame_(other.currentFrame_),
-      currentImageIndex_(other.currentImageIndex_), needsRecreation_(other.needsRecreation_),
-      pendingWidth_(other.pendingWidth_), pendingHeight_(other.pendingHeight_) {
+      maxFramesInFlight_(other.maxFramesInFlight_), requireTransferSrc_(other.requireTransferSrc_),
+      currentFrame_(other.currentFrame_), currentImageIndex_(other.currentImageIndex_),
+      needsRecreation_(other.needsRecreation_), pendingWidth_(other.pendingWidth_),
+      pendingHeight_(other.pendingHeight_) {
     other.swapchain_ = VK_NULL_HANDLE;
 }
 
@@ -133,6 +135,7 @@ auto VulkanSwapchain::operator=(VulkanSwapchain&& other) noexcept -> VulkanSwapc
         requestedMaxFramesInFlight_ = other.requestedMaxFramesInFlight_;
         maxFramesInFlight_ = other.maxFramesInFlight_;
         preferredPresentMode_ = other.preferredPresentMode_;
+        requireTransferSrc_ = other.requireTransferSrc_;
         currentFrame_ = other.currentFrame_;
         currentImageIndex_ = other.currentImageIndex_;
         needsRecreation_ = other.needsRecreation_;
@@ -183,7 +186,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
                              std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
                              std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
                              std::uint32_t preferredWidth, std::uint32_t preferredHeight,
-                             VkSwapchainKHR oldSwapchain) -> Result<VulkanSwapchain> {
+                             bool requireTransferSrc, VkSwapchainKHR oldSwapchain)
+    -> Result<VulkanSwapchain> {
 
     // ── Surface queries ─────────────────────────────────────────
     const VkSurfaceFormatKHR surfaceFormat = ChooseSurfaceFormat(physicalDevice, surface);
@@ -199,6 +203,14 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
 
     VkSurfaceCapabilitiesKHR capabilities{};
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &capabilities);
+
+    if (requireTransferSrc &&
+        (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0) {
+        return Result<VulkanSwapchain>::Err(
+            ErrorCode::SwapchainCreationFailed,
+            "Custom editor chrome requires swapchain TRANSFER_SRC, but the Vulkan surface does "
+            "not support it");
+    }
 
     const std::uint32_t imageCount =
         detail::ChooseSwapchainRequestedImageCount(capabilities, maxFramesInFlight);
@@ -218,6 +230,9 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     createInfo.imageExtent = extent;
     createInfo.imageArrayLayers = 1;
     createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if (requireTransferSrc) {
+        createInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    }
 
     std::uint32_t queueFamilyIndices[] = {graphicsQueueFamily, presentQueueFamily};
 
@@ -343,7 +358,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
         swapchain, physicalDevice, device, surface, graphicsQueueFamily, presentQueueFamily,
         surfaceFormat.format, presentMode, extent, std::move(images), std::move(imageViews),
         std::move(renderFinishedSemaphores), std::move(framesResult).Unwrap(), frameSlotCount,
-        maxFramesInFlight, preferredPresentMode));
+        maxFramesInFlight, preferredPresentMode, requireTransferSrc));
 }
 
 // ── VulkanSwapchain::Recreate ───────────────────────────────────
@@ -358,9 +373,9 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
                                  "Cannot recreate swapchain with zero-sized framebuffer");
     }
 
-    auto recreated =
-        Create(physicalDevice_, device_, surface_, graphicsQueueFamily_, presentQueueFamily_,
-               requestedMaxFramesInFlight_, preferredPresentMode_, width, height, swapchain_);
+    auto recreated = Create(physicalDevice_, device_, surface_, graphicsQueueFamily_,
+                            presentQueueFamily_, requestedMaxFramesInFlight_, preferredPresentMode_,
+                            width, height, requireTransferSrc_, swapchain_);
     if (recreated.IsErr()) {
         return Result<void>::Err(recreated.GetError(), std::string(recreated.GetMessage()));
     }

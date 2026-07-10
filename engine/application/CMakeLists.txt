@@ -8,6 +8,7 @@ set(DUCT_APPLICATION_SOURCES
     render_frame_resource_binding.cpp
     render_path.cpp
     rhi_frame_retirement_waiter.cpp
+    window_resize_coordinator.cpp
 )
 
 set(DUCT_APPLICATION_HEADERS
@@ -23,6 +24,7 @@ set(DUCT_APPLICATION_HEADERS
     render_frame_resource_binding.h
     render_path.h
     rhi_frame_retirement_waiter.h
+    window_resize_coordinator.h
 )
 
 add_library(duct_application STATIC

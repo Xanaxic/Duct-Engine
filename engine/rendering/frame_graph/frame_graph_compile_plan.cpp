@@ -132,7 +132,10 @@ namespace {
                                                              std::to_string(handle) +
                                                              " is missing ownership");
     }
-    if (!IsTextureInitialState(desc.initialState)) {
+    if (!IsTextureInitialState(desc.initialState) &&
+        !(desc.initialState == rhi::ResourceState::Undefined &&
+          desc.discardContentsBeforeFirstWrite &&
+          kind == FrameGraphResourceKind::ImportedTexture)) {
         return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: imported texture " +
                                                              std::to_string(handle) +
                                                              " must declare a concrete texture "
@@ -634,9 +637,9 @@ void RecomputeLifetimeIntervalsPostCull(FrameGraphCompilePlan& plan) {
                     resource->lifetimeInterval.lastUsePassIndex = passIndex;
                 }
             }
-            // Acceleration-structure build/update uses carry a scratch buffer handle in use.scratch.
-            // The scratch's lifetime must be recomputed too, otherwise it stays at kInvalidPassIndex
-            // and the physicalization planner skips it.
+            // Acceleration-structure build/update uses carry a scratch buffer handle in
+            // use.scratch. The scratch's lifetime must be recomputed too, otherwise it stays at
+            // kInvalidPassIndex and the physicalization planner skips it.
             if (use.scratch != kInvalidResourceHandle) {
                 if (auto* scratchResource = FindResourceRecord(plan, use.scratch)) {
                     if (scratchResource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
@@ -1003,10 +1006,15 @@ auto BuildFrameGraphDebugDump(const FrameGraphCompilePlan& plan, const std::stri
     }
     const char* policyName = "no-reuse";
     switch (plan.aliasPlan.policy) {
-    case FrameGraphAliasPolicy::ConservativeNoReuse: policyName = "conservative-no-reuse"; break;
+    case FrameGraphAliasPolicy::ConservativeNoReuse:
+        policyName = "conservative-no-reuse";
+        break;
     case FrameGraphAliasPolicy::AliasDisabledByCapabilityOrBudget:
-        policyName = "alias-disabled"; break;
-    case FrameGraphAliasPolicy::PhysicalAliasingEnabled: policyName = "physical-aliasing"; break;
+        policyName = "alias-disabled";
+        break;
+    case FrameGraphAliasPolicy::PhysicalAliasingEnabled:
+        policyName = "physical-aliasing";
+        break;
     }
     out << "alias-plan: " << policyName;
     if (!plan.aliasPlan.policyReason.empty()) {
@@ -1234,6 +1242,31 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
         }
 
         plan.passes.push_back(std::move(pass));
+    }
+
+    for (const auto& declaration : builder.GetResourceDeclarations()) {
+        if (!declaration.desc.discardContentsBeforeFirstWrite) {
+            continue;
+        }
+        const FrameGraphResourceUse* firstUse = nullptr;
+        for (const auto& pass : plan.passes) {
+            for (const auto& use : pass.uses) {
+                if (use.resource == declaration.handle) {
+                    firstUse = &use;
+                    break;
+                }
+            }
+            if (firstUse != nullptr) {
+                break;
+            }
+        }
+        if (firstUse == nullptr || !IsWriteUse(firstUse->kind) ||
+            firstUse->state != FrameResourceState::CopyDst) {
+            return Result<FrameGraphCompilePlan>::Err(
+                ErrorCode::InvalidData, "FrameGraph::Compile: discard-before-first-write texture " +
+                                            std::to_string(declaration.handle) +
+                                            " must first be fully initialized by a CopyDst write");
+        }
     }
 
     auto scratchValidation = ValidateScratchAndAccelerationStructures(plan);

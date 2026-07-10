@@ -530,6 +530,20 @@ struct BufferTextureCopyRegion {
     std::uint32_t depth = 1;
 };
 
+struct TextureCopyRegion {
+    TextureSubresource sourceSubresource{};
+    TextureSubresource destinationSubresource{};
+    std::uint32_t sourceOffsetX = 0;
+    std::uint32_t sourceOffsetY = 0;
+    std::uint32_t sourceOffsetZ = 0;
+    std::uint32_t destinationOffsetX = 0;
+    std::uint32_t destinationOffsetY = 0;
+    std::uint32_t destinationOffsetZ = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t depth = 1;
+};
+
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
@@ -653,8 +667,9 @@ struct BufferTextureCopyRegion {
             "RhiMergedBackingRequirement: resource kind must be exactly Buffer or Texture");
     }
     if (merged.requiredAllocationSize == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiMergedBackingRequirement: required allocation size must be > 0");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RhiMergedBackingRequirement: required allocation size must be > 0");
     }
     if (!IsPowerOfTwo(merged.requiredAllocationAlignment)) {
         return Result<void>::Err(

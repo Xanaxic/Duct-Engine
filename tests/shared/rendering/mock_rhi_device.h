@@ -76,6 +76,16 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         recordedBarriers.insert(recordedBarriers.end(), barriers.begin(), barriers.end());
         return duct::Result<void>::Ok();
     }
+    auto CopyTextureRegion(const duct::rhi::RenderingAttachmentTarget& source,
+                           duct::rhi::TextureHandle destination,
+                           const duct::rhi::TextureCopyRegion& region)
+        -> duct::Result<void> override {
+        auto validation = duct::rhi::ValidateTextureCopyRegion(source, destination, region);
+        if (validation.IsOk()) {
+            recordedTextureCopies.push_back({source, destination, region});
+        }
+        return validation;
+    }
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
@@ -115,6 +125,12 @@ class MockCommandList final : public duct::rhi::RHICommandList {
     }
 
     std::vector<duct::rhi::ResourceBarrierDesc> recordedBarriers;
+    struct RecordedTextureCopy {
+        duct::rhi::RenderingAttachmentTarget source{};
+        duct::rhi::TextureHandle destination{};
+        duct::rhi::TextureCopyRegion region{};
+    };
+    std::vector<RecordedTextureCopy> recordedTextureCopies;
 };
 
 [[nodiscard]] inline auto MockTextureBytesPerPixel(duct::rhi::Format format) -> std::size_t {
@@ -609,9 +625,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
             });
     }
 
-    [[nodiscard]] auto
-    MergePlacedRequirements(std::span<const duct::rhi::RhiPlacedResourceRequirements> requirements)
-        const -> duct::Result<duct::rhi::RhiMergedBackingRequirement> override {
+    [[nodiscard]] auto MergePlacedRequirements(
+        std::span<const duct::rhi::RhiPlacedResourceRequirements> requirements) const
+        -> duct::Result<duct::rhi::RhiMergedBackingRequirement> override {
         if (requirements.empty()) {
             return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
                 duct::ErrorCode::InvalidData,
@@ -621,9 +637,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         auto firstValidation = duct::rhi::Validate(first);
         if (firstValidation.IsErr()) {
             return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
-                firstValidation.GetError(),
-                "mock MergePlacedRequirements: member[0] is invalid: " +
-                    std::string(firstValidation.GetMessage()));
+                firstValidation.GetError(), "mock MergePlacedRequirements: member[0] is invalid: " +
+                                                std::string(firstValidation.GetMessage()));
         }
         const auto kind = first.resourceKind;
         const auto domain = first.domain;
@@ -805,8 +820,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         lastPlacedTextureDesc_ = desc;
         if (failNextCreatePlacedTexture_) {
             failNextCreatePlacedTexture_ = false;
-            return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData,
-                                                               "mock: create placed texture failure");
+            return duct::Result<duct::rhi::TextureHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: create placed texture failure");
         }
         if (failCreatePlacedTextureOnCall_ > 0 &&
             createPlacedTextureCount_ == failCreatePlacedTextureOnCall_) {
@@ -1590,12 +1605,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
     [[nodiscard]] auto GetCreatePlacedTextureCount() const -> std::size_t {
         return createPlacedTextureCount_;
     }
-    [[nodiscard]] auto GetLastPlacedBufferDesc() const
-        -> const duct::rhi::RhiPlacedBufferDesc& {
+    [[nodiscard]] auto GetLastPlacedBufferDesc() const -> const duct::rhi::RhiPlacedBufferDesc& {
         return lastPlacedBufferDesc_;
     }
-    [[nodiscard]] auto GetLastPlacedTextureDesc() const
-        -> const duct::rhi::RhiPlacedTextureDesc& {
+    [[nodiscard]] auto GetLastPlacedTextureDesc() const -> const duct::rhi::RhiPlacedTextureDesc& {
         return lastPlacedTextureDesc_;
     }
     [[nodiscard]] auto GetPlacedBufferDescs() const

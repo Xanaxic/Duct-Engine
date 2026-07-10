@@ -23,6 +23,12 @@ class NullCommandList final : public duct::rhi::RHICommandList {
         -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
+    auto CopyTextureRegion(const duct::rhi::RenderingAttachmentTarget& source,
+                           duct::rhi::TextureHandle destination,
+                           const duct::rhi::TextureCopyRegion& region)
+        -> duct::Result<void> override {
+        return duct::rhi::ValidateTextureCopyRegion(source, destination, region);
+    }
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }

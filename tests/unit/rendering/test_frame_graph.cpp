@@ -47,6 +47,16 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         }
         return duct::Result<void>::Ok();
     }
+    auto CopyTextureRegion(const duct::rhi::RenderingAttachmentTarget& source,
+                           duct::rhi::TextureHandle destination,
+                           const duct::rhi::TextureCopyRegion& region)
+        -> duct::Result<void> override {
+        auto validation = duct::rhi::ValidateTextureCopyRegion(source, destination, region);
+        if (validation.IsOk()) {
+            textureCopyDestinations.push_back(destination);
+        }
+        return validation;
+    }
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
@@ -80,6 +90,7 @@ class MockCommandList final : public duct::rhi::RHICommandList {
     }
 
     std::vector<Event> events;
+    std::vector<duct::rhi::TextureHandle> textureCopyDestinations;
 };
 
 using duct::frame_graph::ExecuteContext;
@@ -451,6 +462,86 @@ TEST(FrameGraph, ImportedTextureCanBeReferencedByPlan) {
     EXPECT_EQ(plan.Unwrap().get().resources[0].name, "SceneColor");
     EXPECT_EQ(plan.Unwrap().get().resources[0].texture, texture);
     EXPECT_EQ(plan.Unwrap().get().resources[0].lastReaderPassIndex, 0U);
+}
+
+TEST(FrameGraph, TransferPassClosesSwapchainSnapshotCopyStates) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto backbuffer = builder.ImportBackbuffer("swapchain", MakeSwapchainDesc());
+    auto snapshotDesc = MakeImportedTextureDesc();
+    snapshotDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+    const duct::rhi::TextureHandle snapshot{51, 2};
+    const auto snapshotResource = builder.ImportTexture("resize_snapshot", snapshot, snapshotDesc);
+    ASSERT_TRUE(builder
+                    .BeginPass("capture_resize_snapshot", duct::frame_graph::PassType::Copy,
+                               [snapshot](ExecuteContext& context) {
+                                   return context.commandList.CopyTextureRegion(
+                                       duct::rhi::RenderingAttachmentTarget{}, snapshot,
+                                       duct::rhi::TextureCopyRegion{
+                                           .width = 1280, .height = 720, .depth = 1});
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(backbuffer, duct::rhi::ResourceState::CopySrc,
+                          duct::frame_graph::FrameAccessStage::Transfer,
+                          duct::frame_graph::FrameQueueIntent::Copy)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(snapshotResource, duct::rhi::ResourceState::CopyDst,
+                           duct::frame_graph::FrameAccessStage::Transfer,
+                           duct::frame_graph::FrameQueueIntent::Copy)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    MockDevice device;
+    MockCommandList commandList;
+    ASSERT_TRUE(graph.Execute(device, commandList, {}).IsOk());
+    ASSERT_EQ(commandList.textureCopyDestinations.size(), 1u);
+    EXPECT_EQ(commandList.textureCopyDestinations[0], snapshot);
+    ASSERT_GE(commandList.events.size(), 2u);
+    EXPECT_EQ(commandList.events[0].after, duct::rhi::ResourceState::CopySrc);
+    EXPECT_EQ(commandList.events[1].after, duct::rhi::ResourceState::CopyDst);
+}
+
+TEST(FrameGraph, NewlyCreatedImportedSnapshotAllowsExplicitDiscardBeforeCopyWrite) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto snapshotDesc = MakeImportedTextureDesc();
+    snapshotDesc.initialState = duct::rhi::ResourceState::Undefined;
+    snapshotDesc.discardContentsBeforeFirstWrite = true;
+    snapshotDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+    const auto snapshot = builder.ImportTexture("new_snapshot", {91, 1}, snapshotDesc);
+    ASSERT_TRUE(builder
+                    .BeginPass("initialize_snapshot", duct::frame_graph::PassType::Copy,
+                               OkCallback(), {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(snapshot, duct::rhi::ResourceState::CopyDst,
+                           duct::frame_graph::FrameAccessStage::Transfer,
+                           duct::frame_graph::FrameQueueIntent::Copy)
+                    .IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
+}
+
+TEST(FrameGraph, DiscardBeforeFirstWriteRejectsReadOrNonCopyInitialization) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto snapshotDesc = MakeImportedTextureDesc();
+    snapshotDesc.initialState = duct::rhi::ResourceState::Undefined;
+    snapshotDesc.discardContentsBeforeFirstWrite = true;
+    snapshotDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+    const auto snapshot = builder.ImportTexture("invalid_new_snapshot", {92, 1}, snapshotDesc);
+    ASSERT_TRUE(builder
+                    .BeginPass("read_uninitialized_snapshot", duct::frame_graph::PassType::Graphics,
+                               OkCallback(), {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(snapshot, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    EXPECT_TRUE(graph.Compile().IsErr());
 }
 
 TEST(FrameGraph, ImportedTextureRequiresConcreteInitialState) {
@@ -1235,8 +1326,7 @@ TEST(FrameGraph, CompileProducesConservativeNoReuseAliasPolicy) {
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
     const auto& plan = planResult.Unwrap().get();
 
-    EXPECT_EQ(plan.aliasPlan.policy,
-              duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
+    EXPECT_EQ(plan.aliasPlan.policy, duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
     ASSERT_EQ(plan.aliasPlan.allocations.size(), 2U);
     EXPECT_EQ(plan.aliasPlan.allocations[0].resource, first);
     EXPECT_EQ(plan.aliasPlan.allocations[0].allocationIndex, 0U);
@@ -1547,19 +1637,17 @@ TEST(FrameGraphPhysicalization, NonOverlappingTexturesShareAliasGroup) {
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
-    ASSERT_TRUE(
-        builder
-            .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
-                       {.hasSideEffects = true})
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(
         builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
             .IsOk());
-    ASSERT_TRUE(
-        builder
-            .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
-                       {.hasSideEffects = true})
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(
         builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
             .IsOk());
@@ -1575,8 +1663,7 @@ TEST(FrameGraphPhysicalization, NonOverlappingTexturesShareAliasGroup) {
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     const auto& physPlan = result.Unwrap();
-    EXPECT_EQ(physPlan.policy,
-              duct::frame_graph::FrameGraphAliasPolicy::PhysicalAliasingEnabled);
+    EXPECT_EQ(physPlan.policy, duct::frame_graph::FrameGraphAliasPolicy::PhysicalAliasingEnabled);
     ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
     EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
     ASSERT_EQ(physPlan.allocations.size(), 2U);
@@ -1605,9 +1692,10 @@ TEST(FrameGraphPhysicalization, OverlappingTexturesDoNotShareAliasGroup) {
                     .BeginPass("use_first_produce_second", duct::frame_graph::PassType::Graphics,
                                OkCallback(), {.hasSideEffects = true})
                     .IsOk());
-    ASSERT_TRUE(builder.Read(first, duct::rhi::ResourceState::ShaderRead,
-                             duct::frame_graph::FrameAccessStage::FragmentShader,
-                             duct::frame_graph::FrameQueueIntent::Graphics)
+    ASSERT_TRUE(builder
+                    .Read(first, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
     ASSERT_TRUE(
         builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
@@ -1639,19 +1727,17 @@ TEST(FrameGraphPhysicalization, RhiMergeRejectionSplitsAliasGroup) {
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
-    ASSERT_TRUE(
-        builder
-            .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
-                       {.hasSideEffects = true})
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(
         builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
             .IsOk());
-    ASSERT_TRUE(
-        builder
-            .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
-                       {.hasSideEffects = true})
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(
         builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
             .IsOk());
@@ -1687,13 +1773,12 @@ TEST(FrameGraphPhysicalization, BudgetExceededFailsWithDiagnostic) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto tex = builder.CreateTexture(MakeTextureDesc()).Unwrap();
-    ASSERT_TRUE(
-        builder.BeginPass("write_tex", duct::frame_graph::PassType::Graphics, OkCallback(),
-                          {.hasSideEffects = true})
-            .IsOk());
-    ASSERT_TRUE(
-        builder.SetColorAttachment(tex, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_tex", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder.SetColorAttachment(tex, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+                    .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
@@ -1714,19 +1799,17 @@ TEST(FrameGraphPhysicalization, AliasingDisabledProducesSoleOccupantGroups) {
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
-    ASSERT_TRUE(
-        builder
-            .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
-                       {.hasSideEffects = true})
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(
         builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
             .IsOk());
-    ASSERT_TRUE(
-        builder
-            .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
-                       {.hasSideEffects = true})
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(
         builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
             .IsOk());
@@ -1742,8 +1825,7 @@ TEST(FrameGraphPhysicalization, AliasingDisabledProducesSoleOccupantGroups) {
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     const auto& physPlan = result.Unwrap();
-    EXPECT_EQ(physPlan.policy,
-              duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
+    EXPECT_EQ(physPlan.policy, duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
     for (const auto& group : physPlan.aliasGroups) {
         EXPECT_EQ(group.members.size(), 1U);
     }
@@ -1762,23 +1844,21 @@ TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
     const auto survivor = builder.CreateTexture(MakeTextureDesc()).Unwrap();
 
     // Pass 0: writes culledTex (output unused → culled). Mark side-effect-free.
-    ASSERT_TRUE(builder
-                    .BeginPass("produce_culled", duct::frame_graph::PassType::Graphics, OkCallback())
-                    .IsOk());
-    ASSERT_TRUE(builder
-                    .SetColorAttachment(culledTex, duct::rhi::LoadOp::Clear,
-                                        duct::rhi::StoreOp::Store)
-                    .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("produce_culled", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(culledTex, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
 
     // Pass 1: writes survivor with side effects (kept).
     ASSERT_TRUE(builder
-                    .BeginPass("produce_survivor", duct::frame_graph::PassType::Graphics, OkCallback(),
-                               {.hasSideEffects = true})
+                    .BeginPass("produce_survivor", duct::frame_graph::PassType::Graphics,
+                               OkCallback(), {.hasSideEffects = true})
                     .IsOk());
-    ASSERT_TRUE(builder
-                    .SetColorAttachment(survivor, duct::rhi::LoadOp::Clear,
-                                        duct::rhi::StoreOp::Store)
-                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(survivor, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
@@ -1788,7 +1868,8 @@ TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
     // Verify pass 0 was culled.
     bool pass0Culled = false;
     for (const auto& diag : plan.culling) {
-        if (diag.passIndex == 0 && diag.reason == duct::frame_graph::FrameGraphPassCullReason::UnusedOutputs) {
+        if (diag.passIndex == 0 &&
+            diag.reason == duct::frame_graph::FrameGraphPassCullReason::UnusedOutputs) {
             pass0Culled = true;
         }
     }
@@ -1913,10 +1994,9 @@ TEST(FrameGraphPhysicalization, LoadFirstThenClearSecondDoesNotAlias) {
                     .BeginPass("clear_second", duct::frame_graph::PassType::Graphics, OkCallback(),
                                {.hasSideEffects = true})
                     .IsOk());
-    ASSERT_TRUE(builder
-                    .SetColorAttachment(clearSecond, duct::rhi::LoadOp::Clear,
-                                        duct::rhi::StoreOp::Store)
-                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(clearSecond, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
@@ -2002,10 +2082,9 @@ TEST(FrameGraphPhysicalization, DontCareLoadOpAllowsAliasing) {
                     .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
                                {.hasSideEffects = true})
                     .IsOk());
-    ASSERT_TRUE(builder
-                    .SetColorAttachment(second, duct::rhi::LoadOp::DontCare,
-                                        duct::rhi::StoreOp::Store)
-                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(second, duct::rhi::LoadOp::DontCare, duct::rhi::StoreOp::Store)
+            .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();

@@ -175,6 +175,8 @@ class VulkanCommandList final : public RHICommandList {
     auto EndRendering() -> Result<void> override;
     auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
         -> Result<void> override;
+    auto CopyTextureRegion(const RenderingAttachmentTarget& source, TextureHandle destination,
+                           const TextureCopyRegion& region) -> Result<void> override;
     auto SetPipeline(PipelineHandle pipeline) -> Result<void> override;
     auto SetViewport(const Viewport& viewport) -> Result<void> override;
     auto SetScissor(const ScissorRect& rect) -> Result<void> override;

@@ -620,7 +620,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     auto swapchainResult = VulkanSwapchain::Create(
         impl->physicalDevice_, impl->device_, impl->surface_, impl->graphicsQueueFamily_,
         impl->presentQueueFamily_, requestedFramesInFlight, config.preferredPresentMode, fbWidth,
-        fbHeight);
+        fbHeight, config.requireSwapchainTransferSrc);
 
     if (swapchainResult.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
@@ -850,7 +850,8 @@ auto VulkanDevice::MergePlacedRequirements(
     std::span<const RhiPlacedResourceRequirements> requirements) const
     -> Result<RhiMergedBackingRequirement> {
     if (!impl_) {
-        return Result<RhiMergedBackingRequirement>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<RhiMergedBackingRequirement>::Err(ErrorCode::Unknown,
+                                                        "Device not initialized");
     }
     return impl_->resourceManager_.MergePlacedRequirements(requirements);
 }
@@ -1052,9 +1053,8 @@ auto VulkanDevice::CreateAccelerationStructure(const AccelerationStructureDesc& 
                                                         std::string(validation.GetMessage()));
     }
     return Result<AccelerationStructureHandle>::Err(
-        ErrorCode::InvalidData,
-        "Vulkan CreateAccelerationStructure is unsupported; acceleration "
-        "structure resource ownership is not wired");
+        ErrorCode::InvalidData, "Vulkan CreateAccelerationStructure is unsupported; acceleration "
+                                "structure resource ownership is not wired");
 }
 
 void VulkanDevice::DestroyAccelerationStructure(AccelerationStructureHandle /*handle*/) noexcept {}
@@ -1062,9 +1062,8 @@ void VulkanDevice::DestroyAccelerationStructure(AccelerationStructureHandle /*ha
 auto VulkanDevice::GetAccelerationStructureInfo(AccelerationStructureHandle /*handle*/) const
     -> Result<AccelerationStructureInfo> {
     return Result<AccelerationStructureInfo>::Err(
-        ErrorCode::InvalidData,
-        "Vulkan GetAccelerationStructureInfo is unsupported; acceleration "
-        "structure resource ownership is not wired");
+        ErrorCode::InvalidData, "Vulkan GetAccelerationStructureInfo is unsupported; acceleration "
+                                "structure resource ownership is not wired");
 }
 
 auto VulkanDevice::GetTexture(TextureHandle handle)

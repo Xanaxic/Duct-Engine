@@ -25,6 +25,7 @@ struct RHIConfig {
     std::uint32_t maxFramesInFlight = 2;
     PresentMode preferredPresentMode = PresentMode::Mailbox;
     Backend preferredBackend = Backend::Vulkan;
+    bool requireSwapchainTransferSrc = false;
     RHIDescriptorHeapBudget descriptorHeapBudget{};
 };
 

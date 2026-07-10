@@ -37,6 +37,7 @@ struct ApplicationDesc {
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
+    platform::WindowSizeConstraints windowSizeConstraints{};
 
     /// Optional render-path factory injected by the caller.
     /// When null the built-in config-driven mode is used.

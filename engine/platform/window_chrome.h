@@ -11,6 +11,21 @@ enum class WindowChromeMode : std::uint8_t {
     CustomEditorChrome,
 };
 
+enum class WindowWorkAreaPolicy : std::uint8_t {
+    None = 0,
+    KeepAccessible,
+};
+
+// Product-owned logical-pixel constraints. Platform backends convert these to
+// native pixels at the window's current DPI.
+struct WindowSizeConstraints {
+    std::uint32_t minimumWidth = 320;
+    std::uint32_t minimumHeight = 200;
+    WindowWorkAreaPolicy workAreaPolicy = WindowWorkAreaPolicy::None;
+    std::uint32_t accessibleTitleBarHeight = 32;
+    std::uint32_t accessibleHorizontalSpan = 64;
+};
+
 enum class WindowHitTestRegion : std::uint8_t {
     Client = 0,
     Caption,

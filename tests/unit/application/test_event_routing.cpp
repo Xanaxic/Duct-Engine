@@ -221,7 +221,7 @@ TEST(EventRouting, QuitDefaultProceedRequestsQuit) {
     EXPECT_EQ(path.handleEventCallCount, 0)
         << "HandleEvent must NOT be called for Quit (system event)";
     EXPECT_EQ(path.closeRequestCallCount, 1);
-    EXPECT_TRUE(decision.applyToInput) << "Quit must still be routed to Input";
+    EXPECT_FALSE(decision.applyToInput) << "System events must not enter Input";
 }
 
 TEST(EventRouting, WindowCloseProceedRequestsQuit) {
@@ -278,7 +278,19 @@ TEST(EventRouting, FramebufferResizeIsSystemEventNotConsumed) {
     EXPECT_EQ(path.handleEventCallCount, 0)
         << "HandleEvent must NOT be called for WindowFramebufferResize (system event)";
     EXPECT_EQ(path.closeRequestCallCount, 0);
-    EXPECT_TRUE(decision.applyToInput) << "resize event must still be routed to Input";
+    EXPECT_FALSE(decision.applyToInput) << "resize system events must not enter Input";
+}
+
+TEST(EventRouting, InteractiveResizeNotifiesRenderPathButCannotBeConsumed) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{};
+    Event event{};
+    event.type = EventType::WindowInteractiveResizeBegin;
+
+    auto decision = RouteEventDecision(event, &path, ctx);
+    EXPECT_EQ(path.handleEventCallCount, 1);
+    EXPECT_FALSE(decision.consumed);
+    EXPECT_FALSE(decision.applyToInput);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

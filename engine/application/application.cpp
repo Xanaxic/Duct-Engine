@@ -367,6 +367,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         .resizable = config.window.resizable,
         .highDpi = config.window.highDpi,
         .chromeMode = desc.windowChromeMode,
+        .sizeConstraints = desc.windowSizeConstraints,
     });
     if (windowResult.IsErr()) {
         return Result<Application>::Err(windowResult.GetError(), "Failed to create window");
@@ -381,6 +382,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .enableDebugLabels = config.rendering.validation,
             .maxFramesInFlight = 2,
             .preferredPresentMode = ToRhiPresentMode(config.rendering.vsync),
+            .requireSwapchainTransferSrc =
+                desc.windowChromeMode == platform::WindowChromeMode::CustomEditorChrome,
         };
 
         auto deviceResult = rhi::CreateRHIDevice(rhiConfig, window);

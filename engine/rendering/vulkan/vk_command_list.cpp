@@ -1,5 +1,6 @@
 #include "vk_command_list.h"
 
+#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "vk_buffer.h"
 #include "vk_common.h"
 #include "vk_device.h"
@@ -9,6 +10,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 
@@ -22,6 +24,11 @@ VulkanCommandList::VulkanCommandList(VulkanDevice& device, VkCommandBuffer comma
       swapchainExtent_(swapchainExtent) {}
 
 namespace {
+
+[[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
+    -> std::uint32_t {
+    return std::max(baseExtent >> mipLevel, 1u);
+}
 
 [[nodiscard]] auto StagesCoveredByRange(ShaderStageMask requested,
                                         ShaderStageMask available) noexcept -> bool {
@@ -474,6 +481,170 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
         RecordImageTransition(commandBuffer_, texture.GetVkImage(), oldLayout, newLayout, aspect);
         pendingTextureLayouts_.push_back({textureHandle, newLayout});
     }
+    return Result<void>::Ok();
+}
+
+auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
+                                          TextureHandle destination,
+                                          const TextureCopyRegion& region) -> Result<void> {
+    if (!isRecording_ || isInRendering_) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: command list must record outside a rendering pass");
+    }
+    auto validation = ValidateTextureCopyRegion(source, destination, region);
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    auto destinationInfoResult = device_.GetTextureInfo(destination);
+    if (destinationInfoResult.IsErr()) {
+        return Result<void>::Err(destinationInfoResult.GetError(),
+                                 "CopyTextureRegion destination: " +
+                                     std::string(destinationInfoResult.GetMessage()));
+    }
+    auto destinationTextureResult = device_.GetTexture(destination);
+    if (destinationTextureResult.IsErr()) {
+        return Result<void>::Err(destinationTextureResult.GetError(),
+                                 "CopyTextureRegion destination: " +
+                                     std::string(destinationTextureResult.GetMessage()));
+    }
+    const TextureInfo destinationInfo = destinationInfoResult.Unwrap();
+    if (!HasAnyFlag(destinationInfo.usage, TextureUsage::TransferDst)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: destination texture requires TransferDst usage");
+    }
+
+    VkImage sourceImage = currentImage_;
+    VkImageLayout sourceLayout = currentImageLayout_;
+    TextureInfo sourceInfo{};
+    if (source.kind == RenderingAttachmentTargetKind::Swapchain) {
+        auto swapchainResult = device_.GetSwapchain();
+        if (swapchainResult.IsErr() || sourceImage == VK_NULL_HANDLE) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "CopyTextureRegion: swapchain image is unavailable");
+        }
+        const auto& swapchain = swapchainResult.Unwrap().get();
+        sourceInfo = TextureInfo{
+            .width = swapchain.GetWidth(),
+            .height = swapchain.GetHeight(),
+            .depth = 1,
+            .mipLevels = 1,
+            .arrayLayers = 1,
+            .format = swapchain.GetFormat(),
+            .dimension = TextureDimension::Texture2D,
+            .usage = TextureUsage::TransferSrc,
+            .samples = 1,
+        };
+    } else {
+        auto sourceInfoResult = device_.GetTextureInfo(source.texture);
+        auto sourceTextureResult = device_.GetTexture(source.texture);
+        if (sourceInfoResult.IsErr() || sourceTextureResult.IsErr()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "CopyTextureRegion: source texture is unavailable");
+        }
+        sourceInfo = sourceInfoResult.Unwrap();
+        if (!HasAnyFlag(sourceInfo.usage, TextureUsage::TransferSrc)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "CopyTextureRegion: source texture requires TransferSrc usage");
+        }
+        sourceImage = sourceTextureResult.Unwrap().get().GetVkImage();
+        if (auto pending =
+                detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, source.texture);
+            pending.has_value()) {
+            sourceLayout = *pending;
+        } else {
+            auto layout = device_.GetTextureLayout(source.texture);
+            if (layout.IsErr()) {
+                return Result<void>::Err(layout.GetError(), std::string(layout.GetMessage()));
+            }
+            sourceLayout = layout.Unwrap();
+        }
+    }
+
+    VkImageLayout destinationLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (auto pending = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, destination);
+        pending.has_value()) {
+        destinationLayout = *pending;
+    } else {
+        auto layout = device_.GetTextureLayout(destination);
+        if (layout.IsErr()) {
+            return Result<void>::Err(layout.GetError(), std::string(layout.GetMessage()));
+        }
+        destinationLayout = layout.Unwrap();
+    }
+    if (sourceLayout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL ||
+        destinationLayout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: source/destination must be in CopySrc/CopyDst states");
+    }
+    if (sourceInfo.format != destinationInfo.format || sourceInfo.samples != 1 ||
+        destinationInfo.samples != 1 || sourceInfo.dimension != TextureDimension::Texture2D ||
+        destinationInfo.dimension != TextureDimension::Texture2D) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: textures must be matching single-sample 2D formats");
+    }
+
+    const bool invalidSubresource =
+        region.sourceSubresource.mipLevel >= sourceInfo.mipLevels ||
+        region.sourceSubresource.arrayLayer >= sourceInfo.arrayLayers ||
+        region.destinationSubresource.mipLevel >= destinationInfo.mipLevels ||
+        region.destinationSubresource.arrayLayer >= destinationInfo.arrayLayers;
+    if (invalidSubresource) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: subresource is out of range");
+    }
+    const auto sourceWidth = MipExtent(sourceInfo.width, region.sourceSubresource.mipLevel);
+    const auto sourceHeight = MipExtent(sourceInfo.height, region.sourceSubresource.mipLevel);
+    const auto destinationWidth =
+        MipExtent(destinationInfo.width, region.destinationSubresource.mipLevel);
+    const auto destinationHeight =
+        MipExtent(destinationInfo.height, region.destinationSubresource.mipLevel);
+    const bool outOfBounds = region.sourceOffsetX > sourceWidth ||
+                             region.width > sourceWidth - region.sourceOffsetX ||
+                             region.sourceOffsetY > sourceHeight ||
+                             region.height > sourceHeight - region.sourceOffsetY ||
+                             region.destinationOffsetX > destinationWidth ||
+                             region.width > destinationWidth - region.destinationOffsetX ||
+                             region.destinationOffsetY > destinationHeight ||
+                             region.height > destinationHeight - region.destinationOffsetY;
+    if (outOfBounds || region.depth != 1 || region.sourceOffsetZ != 0 ||
+        region.destinationOffsetZ != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: region exceeds a 2D texture subresource");
+    }
+
+    VkImageCopy2 copy{.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2};
+    copy.srcSubresource = VkImageSubresourceLayers{
+        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .mipLevel = region.sourceSubresource.mipLevel,
+        .baseArrayLayer = region.sourceSubresource.arrayLayer,
+        .layerCount = 1,
+    };
+    copy.srcOffset = VkOffset3D{static_cast<std::int32_t>(region.sourceOffsetX),
+                                static_cast<std::int32_t>(region.sourceOffsetY), 0};
+    copy.dstSubresource = VkImageSubresourceLayers{
+        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .mipLevel = region.destinationSubresource.mipLevel,
+        .baseArrayLayer = region.destinationSubresource.arrayLayer,
+        .layerCount = 1,
+    };
+    copy.dstOffset = VkOffset3D{static_cast<std::int32_t>(region.destinationOffsetX),
+                                static_cast<std::int32_t>(region.destinationOffsetY), 0};
+    copy.extent = VkExtent3D{region.width, region.height, 1};
+
+    VkCopyImageInfo2 info{.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2};
+    info.srcImage = sourceImage;
+    info.srcImageLayout = sourceLayout;
+    info.dstImage = destinationTextureResult.Unwrap().get().GetVkImage();
+    info.dstImageLayout = destinationLayout;
+    info.regionCount = 1;
+    info.pRegions = &copy;
+    vkCmdCopyImage2(commandBuffer_, &info);
     return Result<void>::Ok();
 }
 

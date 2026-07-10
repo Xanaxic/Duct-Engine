@@ -28,6 +28,9 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(desc.resizable == true);
         EXPECT_TRUE(desc.highDpi == true);
         EXPECT_TRUE(desc.chromeMode == duct::platform::WindowChromeMode::NativeDecorated);
+        EXPECT_EQ(desc.sizeConstraints.minimumWidth, 320u);
+        EXPECT_EQ(desc.sizeConstraints.minimumHeight, 200u);
+        EXPECT_EQ(desc.sizeConstraints.workAreaPolicy, duct::platform::WindowWorkAreaPolicy::None);
     }
 
     // Test 3: PlatformInitDesc defaults
@@ -47,6 +50,10 @@ TEST(PlatformTypes, MigratedCases) {
         t = duct::platform::EventType::WindowResize;
         (void)t;
         t = duct::platform::EventType::WindowFramebufferResize;
+        (void)t;
+        t = duct::platform::EventType::WindowInteractiveResizeBegin;
+        (void)t;
+        t = duct::platform::EventType::WindowInteractiveResizeEnd;
         (void)t;
         t = duct::platform::EventType::WindowFocus;
         (void)t;
@@ -213,5 +220,6 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(
             window.SetPlacement(duct::platform::WindowPlacement{.width = 1, .height = 1}).IsErr());
         EXPECT_TRUE(window.GetChromeCapabilities().IsErr());
+        EXPECT_TRUE(window.SetSizeConstraints(duct::platform::WindowSizeConstraints{}).IsErr());
     }
 }

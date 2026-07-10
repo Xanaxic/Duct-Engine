@@ -64,6 +64,7 @@ class Window {
     [[nodiscard]] auto IsMaximized() const -> Result<bool>;
     [[nodiscard]] auto GetPlacement() const -> Result<WindowPlacement>;
     [[nodiscard]] auto SetPlacement(const WindowPlacement& placement) -> Result<void>;
+    [[nodiscard]] auto SetSizeConstraints(const WindowSizeConstraints& constraints) -> Result<void>;
     [[nodiscard]] auto GetChromeCapabilities() const -> Result<WindowChromeCapabilities>;
 
     // ── Text-input lifecycle ─────────────────────────────────────────────────

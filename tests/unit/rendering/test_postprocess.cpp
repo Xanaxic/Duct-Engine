@@ -62,6 +62,11 @@ class RecordingCommandList final : public RHICommandList {
         -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
+    auto CopyTextureRegion(const duct::rhi::RenderingAttachmentTarget& source,
+                           TextureHandle destination, const duct::rhi::TextureCopyRegion& region)
+        -> duct::Result<void> override {
+        return duct::rhi::ValidateTextureCopyRegion(source, destination, region);
+    }
 
     auto SetPipeline(PipelineHandle pipeline) -> duct::Result<void> override {
         lastPipeline = pipeline;

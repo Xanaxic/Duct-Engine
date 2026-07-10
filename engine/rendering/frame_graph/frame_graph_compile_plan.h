@@ -128,6 +128,9 @@ struct FrameGraphTextureDesc {
     std::uint32_t samples = 1;
     rhi::Format format = rhi::Format::Undefined;
     rhi::ResourceState initialState = rhi::ResourceState::Undefined;
+    // Explicit proof that a newly-created imported texture has no readable contents and its
+    // first use fully overwrites it. This permits the first barrier to start at Undefined.
+    bool discardContentsBeforeFirstWrite = false;
     const char* debugName = nullptr;
     ImportedResourceOwnership importedOwnership = ImportedResourceOwnership::Unknown;
     FrameResourceLifetime lifetime = FrameResourceLifetime::Transient;

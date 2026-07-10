@@ -45,6 +45,27 @@ TEST(RhiIndexedDraw, ValidateDrawIndexedArgsZeroInstanceCount) {
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
+TEST(RhiTextureCopy, ValidatesSwapchainToTextureContract) {
+    const duct::rhi::RenderingAttachmentTarget swapchain{};
+    const duct::rhi::TextureHandle destination{1, 1};
+    const duct::rhi::TextureCopyRegion region{.width = 128, .height = 64, .depth = 1};
+    EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(swapchain, destination, region).IsOk());
+}
+
+TEST(RhiTextureCopy, RejectsInvalidHandlesZeroExtentAndSwapchainSubresource) {
+    const duct::rhi::RenderingAttachmentTarget swapchain{};
+    const duct::rhi::TextureHandle destination{1, 1};
+    EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(
+                    swapchain, {}, duct::rhi::TextureCopyRegion{.width = 1, .height = 1})
+                    .IsErr());
+    EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(swapchain, destination, {}).IsErr());
+    EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(
+                    swapchain, destination,
+                    duct::rhi::TextureCopyRegion{
+                        .sourceSubresource = {.mipLevel = 1}, .width = 1, .height = 1})
+                    .IsErr());
+}
+
 // ===========================================================================
 // ValidatePushConstantsArgs
 // ===========================================================================

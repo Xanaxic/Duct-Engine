@@ -13,6 +13,8 @@ enum class EventType : std::uint8_t {
     WindowClose,
     WindowResize,
     WindowFramebufferResize,
+    WindowInteractiveResizeBegin,
+    WindowInteractiveResizeEnd,
     WindowFocus,
     KeyDown,
     KeyUp,

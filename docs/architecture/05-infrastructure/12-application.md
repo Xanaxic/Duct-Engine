@@ -410,21 +410,25 @@ while (!shouldQuit) {
   Input.BeginFrame()
 
   for each event:
-    isSystemEvent = (Quit | WindowClose | WindowFramebufferResize)
+    isSystemEvent = (Quit | WindowClose | WindowFramebufferResize |
+                     WindowInteractiveResizeBegin | WindowInteractiveResizeEnd)
 
     if not isSystemEvent and renderPath exists:
       result = renderPath.HandleEvent(context, event)
       if result.IsErr()  → log WARN, treat as PassThrough (no silent drop)
       if result == Consumed → skip Input.ApplyEvent for this event
 
-    if not consumed:
+    if not system and not consumed:
       Input.ApplyEvent(event)
 
     if Quit or WindowClose → shouldQuit = true
     if not consumed and KeyDown(Escape) → shouldQuit = true
 
-    // Resize always fires regardless of consumed flag:
-    if WindowFramebufferResize → RHI.OnFramebufferResize + renderPath.OnFramebufferResized
+    // Keep only the newest framebuffer extent. During interactive resize rebuild at most
+    // every 33 ms; WindowInteractiveResizeEnd forces the final extent immediately.
+    resizeCoordinator.Observe(event)
+    if resizeCoordinator.TakeReadyExtent() →
+      RHI.OnFramebufferResize + renderPath.OnFramebufferResized
 
   rawFrameDelta = Timer.Tick()        // physical steady-clock delta
   frameDelta = GameClock.Advance(rawFrameDelta)
@@ -433,7 +437,7 @@ while (!shouldQuit) {
   // Decouples simulation rate from the variable render rate (accumulator
   // pattern). Steps run at config.simulation.tickRate (default 60 Hz),
   // capped at kMaxStepsPerFrame=5 to bound the spiral of death.
-  simSteps = simAccumulator.Advance(frameDelta.scaledSeconds)
+  simSteps = interactiveResize ? 0 : simAccumulator.Advance(frameDelta.scaledSeconds)
   for step in [0 .. simSteps):
     simulationDomain.Step(fixedDt, simTick++)
   world.GetOrCreateSingleton<SimulationStep>().interpolationAlpha =
@@ -458,9 +462,10 @@ while (!shouldQuit) {
 ### Event Routing Rules
 
 - `HandleEvent` is called **before** `Input.ApplyEvent` for all non-system events.
-- System events (`Quit`, `WindowClose`, `WindowFramebufferResize`) bypass `HandleEvent`; the application always processes them.
+- Close/framebuffer system events bypass `HandleEvent`; interactive-resize begin/end also notify the render path but cannot be consumed.
+- System events never enter the ordinary `Input` state.
 - A `Consumed` result prevents the event from entering the `Input` system and from triggering the `Escape` quit shortcut.
-- `Consumed` cannot suppress `Quit`, `WindowClose`, or `WindowFramebufferResize` — those are unconditional.
+- `Consumed` cannot suppress close, framebuffer resize, or interactive-resize lifecycle events.
 - `HandleEvent` errors are non-fatal: they log at WARN level and fall through to PassThrough.
 
 ### Current loop status

@@ -726,6 +726,8 @@ struct D3D12Device::Impl {
         auto EndRendering() -> Result<void> override;
         auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
             -> Result<void> override;
+        auto CopyTextureRegion(const RenderingAttachmentTarget& source, TextureHandle destination,
+                               const TextureCopyRegion& region) -> Result<void> override;
         auto SetPipeline(PipelineHandle pipeline) -> Result<void> override;
         auto SetViewport(const Viewport& viewport) -> Result<void> override;
         auto SetScissor(const ScissorRect& rect) -> Result<void> override;
@@ -1920,6 +1922,139 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
     return Result<void>::Ok();
 }
 
+auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
+                                                            TextureHandle destination,
+                                                            const TextureCopyRegion& region)
+    -> Result<void> {
+    auto recording = RequireRecording("CopyTextureRegion");
+    if (recording.IsErr()) {
+        return recording;
+    }
+    auto validation = ValidateTextureCopyRegion(source, destination, region);
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    auto destinationResult =
+        owner_.registries_.textures.Lookup(destination, "CopyTextureRegion destination");
+    if (destinationResult.IsErr()) {
+        return Result<void>::Err(destinationResult.GetError(),
+                                 std::string(destinationResult.GetMessage()));
+    }
+    D3D12TextureRecord& destinationRecord = destinationResult.Unwrap().get();
+    if (!HasAnyFlag(destinationRecord.info.usage, TextureUsage::TransferDst) ||
+        destinationRecord.currentState != ResourceState::CopyDst) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: destination requires TransferDst usage and CopyDst state");
+    }
+
+    ID3D12Resource* sourceResource = nullptr;
+    TextureInfo sourceInfo{};
+    D3D12TextureRecord* sourceRecord = nullptr;
+    if (source.kind == RenderingAttachmentTargetKind::Swapchain) {
+        if (owner_.currentImageIndex_ >= owner_.renderTargets_.size() ||
+            owner_.renderTargets_[owner_.currentImageIndex_] == nullptr ||
+            owner_.swapchain_ == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "CopyTextureRegion: swapchain image is unavailable");
+        }
+        sourceResource = owner_.renderTargets_[owner_.currentImageIndex_].Get();
+        sourceInfo = TextureInfo{
+            .width = owner_.rhiSwapchain_.GetWidth(),
+            .height = owner_.rhiSwapchain_.GetHeight(),
+            .depth = 1,
+            .mipLevels = 1,
+            .arrayLayers = 1,
+            .format = owner_.rhiSwapchain_.GetFormat(),
+            .dimension = TextureDimension::Texture2D,
+            .usage = TextureUsage::TransferSrc,
+            .samples = 1,
+        };
+    } else {
+        auto sourceResult =
+            owner_.registries_.textures.Lookup(source.texture, "CopyTextureRegion source");
+        if (sourceResult.IsErr()) {
+            return Result<void>::Err(sourceResult.GetError(),
+                                     std::string(sourceResult.GetMessage()));
+        }
+        sourceRecord = &sourceResult.Unwrap().get();
+        sourceResource = sourceRecord->resource.Get();
+        sourceInfo = sourceRecord->info;
+        if (!HasAnyFlag(sourceInfo.usage, TextureUsage::TransferSrc) ||
+            sourceRecord->currentState != ResourceState::CopySrc) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "CopyTextureRegion: source requires TransferSrc usage and CopySrc state");
+        }
+    }
+
+    if (sourceInfo.format != destinationRecord.info.format || sourceInfo.samples != 1 ||
+        destinationRecord.info.samples != 1 ||
+        sourceInfo.dimension != TextureDimension::Texture2D ||
+        destinationRecord.info.dimension != TextureDimension::Texture2D) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: textures must be matching single-sample 2D formats");
+    }
+    const bool invalidSubresource =
+        region.sourceSubresource.mipLevel >= sourceInfo.mipLevels ||
+        region.sourceSubresource.arrayLayer >= sourceInfo.arrayLayers ||
+        region.destinationSubresource.mipLevel >= destinationRecord.info.mipLevels ||
+        region.destinationSubresource.arrayLayer >= destinationRecord.info.arrayLayers;
+    if (invalidSubresource) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: subresource is out of range");
+    }
+    const auto sourceWidth = MipExtent(sourceInfo.width, region.sourceSubresource.mipLevel);
+    const auto sourceHeight = MipExtent(sourceInfo.height, region.sourceSubresource.mipLevel);
+    const auto destinationWidth =
+        MipExtent(destinationRecord.info.width, region.destinationSubresource.mipLevel);
+    const auto destinationHeight =
+        MipExtent(destinationRecord.info.height, region.destinationSubresource.mipLevel);
+    const bool outOfBounds = region.sourceOffsetX > sourceWidth ||
+                             region.width > sourceWidth - region.sourceOffsetX ||
+                             region.sourceOffsetY > sourceHeight ||
+                             region.height > sourceHeight - region.sourceOffsetY ||
+                             region.destinationOffsetX > destinationWidth ||
+                             region.width > destinationWidth - region.destinationOffsetX ||
+                             region.destinationOffsetY > destinationHeight ||
+                             region.height > destinationHeight - region.destinationOffsetY;
+    if (outOfBounds || region.depth != 1 || region.sourceOffsetZ != 0 ||
+        region.destinationOffsetZ != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: region exceeds a 2D texture subresource");
+    }
+
+    D3D12_TEXTURE_COPY_LOCATION sourceLocation{};
+    sourceLocation.pResource = sourceResource;
+    sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    sourceLocation.SubresourceIndex =
+        source.kind == RenderingAttachmentTargetKind::Swapchain
+            ? 0
+            : SubresourceIndex(sourceRecord->desc, region.sourceSubresource);
+    D3D12_TEXTURE_COPY_LOCATION destinationLocation{};
+    destinationLocation.pResource = destinationRecord.resource.Get();
+    destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    destinationLocation.SubresourceIndex =
+        SubresourceIndex(destinationRecord.desc, region.destinationSubresource);
+    const D3D12_BOX sourceBox{
+        .left = region.sourceOffsetX,
+        .top = region.sourceOffsetY,
+        .front = 0,
+        .right = region.sourceOffsetX + region.width,
+        .bottom = region.sourceOffsetY + region.height,
+        .back = 1,
+    };
+    commandList_.CopyTextureRegion(&destinationLocation, region.destinationOffsetX,
+                                   region.destinationOffsetY, 0, &sourceLocation, &sourceBox);
+    TrackTextureUse(destination);
+    if (source.kind == RenderingAttachmentTargetKind::Texture) {
+        TrackTextureUse(source.texture);
+    }
+    return Result<void>::Ok();
+}
+
 auto D3D12Device::Impl::D3D12CommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     auto recording = RequireRecording("SetPipeline");
     if (recording.IsErr()) {
@@ -2918,9 +3053,8 @@ auto D3D12Device::MergePlacedRequirements(
     auto firstValidation = Validate(first);
     if (firstValidation.IsErr()) {
         return Result<RhiMergedBackingRequirement>::Err(
-            firstValidation.GetError(),
-            "MergePlacedRequirements: member[0] is invalid: " +
-                std::string(firstValidation.GetMessage()));
+            firstValidation.GetError(), "MergePlacedRequirements: member[0] is invalid: " +
+                                            std::string(firstValidation.GetMessage()));
     }
     const RhiPlacedResourceKind kind = first.resourceKind;
     const GpuMemoryDomain domain = first.domain;
@@ -2987,7 +3121,7 @@ auto D3D12Device::MergePlacedRequirements(
     auto mergedValidation = Validate(merged);
     if (mergedValidation.IsErr()) {
         return Result<RhiMergedBackingRequirement>::Err(mergedValidation.GetError(),
-                                                       std::string(mergedValidation.GetMessage()));
+                                                        std::string(mergedValidation.GetMessage()));
     }
     return Result<RhiMergedBackingRequirement>::Ok(merged);
 }

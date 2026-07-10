@@ -69,7 +69,17 @@ WindowDesc:
   vsync: VsyncMode = VsyncMode::Mailbox
   highDPI: bool = true       // 启用 High-DPI 模式
   transparent: bool = false  // 透明窗口（用于编辑器覆盖层）
+  sizeConstraints: WindowSizeConstraints
 ```
+
+`WindowSizeConstraints` 以逻辑像素声明最小尺寸和工作区可达策略。平台默认 `320 x 200`；
+Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor 使用 `960 x 640`。
+Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在
+`WM_EXITSIZEMOVE` 后归一化到最近显示器工作区；跨屏拖拽过程中不钳制位置。
+
+平台事件包含不可消费、不可进入普通 `Input` 的
+`WindowInteractiveResizeBegin/WindowInteractiveResizeEnd`。Win32 精确映射
+`WM_ENTERSIZEMOVE/WM_EXITSIZEMOVE`；其它 SDL backend 以 resize quiet-period 合成结束事件。
 
 **VsyncMode 枚举**：
 

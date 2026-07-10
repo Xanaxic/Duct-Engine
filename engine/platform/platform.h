@@ -28,6 +28,7 @@ struct WindowDesc {
     bool resizable = true;
     bool highDpi = true;
     WindowChromeMode chromeMode = WindowChromeMode::NativeDecorated;
+    WindowSizeConstraints sizeConstraints{};
 };
 
 struct PlatformInitDesc {

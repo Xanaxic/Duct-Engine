@@ -11,26 +11,32 @@ auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath, E
     EventRouteDecision d;
 
     // Determine whether this is an unconsumable system event.
-    const bool isSystemEvent = event.type == platform::EventType::Quit ||
-                               event.type == platform::EventType::WindowClose ||
-                               event.type == platform::EventType::WindowFramebufferResize;
+    const bool isCloseEvent =
+        event.type == platform::EventType::Quit || event.type == platform::EventType::WindowClose;
+    const bool isResizeSystemEvent =
+        event.type == platform::EventType::WindowFramebufferResize ||
+        event.type == platform::EventType::WindowInteractiveResizeBegin ||
+        event.type == platform::EventType::WindowInteractiveResizeEnd;
+    const bool isSystemEvent = isCloseEvent || isResizeSystemEvent;
+    const bool notifyRenderPath = !isSystemEvent ||
+                                  event.type == platform::EventType::WindowInteractiveResizeBegin ||
+                                  event.type == platform::EventType::WindowInteractiveResizeEnd;
 
     // Give the render path a chance to consume input events BEFORE they reach
     // the global Input system.  System events are never consumed.
-    if (!isSystemEvent && renderPath) {
+    if (notifyRenderPath && renderPath) {
         auto routeResult = renderPath->HandleEvent(ctx, event);
         if (routeResult.IsErr()) {
             // Error → treat as PassThrough; do not silently drop the event.
             d.handleEventErrored = true;
-        } else if (routeResult.Unwrap() == EventRouteResult::Consumed) {
+        } else if (!isSystemEvent && routeResult.Unwrap() == EventRouteResult::Consumed) {
             d.consumed = true;
         }
     }
 
-    d.applyToInput = !d.consumed;
+    d.applyToInput = !isSystemEvent && !d.consumed;
 
-    const bool isCloseRequest =
-        event.type == platform::EventType::Quit || event.type == platform::EventType::WindowClose;
+    const bool isCloseRequest = isCloseEvent;
     if (isCloseRequest) {
         if (renderPath != nullptr) {
             d.closeRequested = true;
