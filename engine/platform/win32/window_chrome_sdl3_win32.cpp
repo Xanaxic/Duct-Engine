@@ -405,14 +405,18 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
     }
 
     switch (message) {
-    case WM_ENTERSIZEMOVE:
-        (void)impl->BeginWin32InteractiveResizeOverlay();
-        impl->PushInteractiveResizeEvent(true);
+    case WM_SIZING:
+        if (!impl->interactiveResizeActive_) {
+            (void)impl->BeginWin32InteractiveResizeOverlay();
+            impl->PushInteractiveResizeEvent(true);
+        }
         break;
     case WM_EXITSIZEMOVE:
         impl->NormalizeWin32CustomChromePlacement();
-        impl->PushInteractiveResizeEvent(false);
-        impl->RetireWin32InteractiveResizeOverlay();
+        if (impl->interactiveResizeActive_) {
+            impl->PushInteractiveResizeEvent(false);
+            impl->RetireWin32InteractiveResizeOverlay();
+        }
         break;
     case WM_NCCALCSIZE:
         if (wParam != FALSE) {

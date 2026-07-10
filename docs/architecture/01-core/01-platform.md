@@ -78,8 +78,9 @@ Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在
 `WM_EXITSIZEMOVE` 后归一化到最近显示器工作区；跨屏拖拽过程中不钳制位置。
 
 平台事件包含不可消费、不可进入普通 `Input` 的
-`WindowInteractiveResizeBegin/WindowInteractiveResizeEnd`。Win32 精确映射
-`WM_ENTERSIZEMOVE/WM_EXITSIZEMOVE`；其它 SDL backend 以 resize quiet-period 合成结束事件。
+`WindowInteractiveResizeBegin/WindowInteractiveResizeEnd`。Win32 在首次 `WM_SIZING` 时产生 begin，
+并在对应的 `WM_EXITSIZEMOVE` 时产生 end；单纯的 `WM_MOVING` 不进入 resize 状态。其它 SDL backend
+以 resize quiet-period 合成结束事件。
 
 **VsyncMode 枚举**：
 
