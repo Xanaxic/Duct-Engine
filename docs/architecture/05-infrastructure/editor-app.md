@@ -153,8 +153,19 @@ char buffer 只是当前 text-edit view；native Browse 返回的长路径不会
 状态。文本输入控件仍保留为产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget
 毕业。Document Open/SaveAs 已接入；多场景 tab 尚未接入。
 `ProjectManagerRenderPath::Shutdown` tear down ImGui backend 后会清理 font dpi、frame time、
-icon/effect texture descriptors、texture policy 和 `EditorUiRuntime`，下一次初始化会重新创建 backend；
-当前窗口 DPI 在 backend 初始化后变化仍显式返回 Err，要求重启/重建路径而不是 silent rescale。
+icon/effect texture descriptors、texture policy、resize snapshot 和 `EditorUiRuntime`。窗口 DPI
+变化会先保存 ImGui ini layout blob，再重建 font atlas/UI backend 并恢复 layout；不再要求退出产品。
+
+所有 `CustomEditorChrome` 产品路径持有 app-side `EditorInteractiveResizeController`。控制器状态为
+`Idle -> InteractiveResize -> CommitPending -> CapturePending -> Idle`：正常帧经 FrameGraph 把
+swapchain 复制到 persistent snapshot；交互拖拽期间冻结输入，并用统一的 `#131312` 全窗遮罩隐藏
+全部产品 UI，只显示居中的 `Resizing...` 状态。Win32 在原生 size/move 模态循环内由平台子合成层
+绘制同一遮罩，应用恢复后由 controller 保持到首个有效提交帧。快照资源通过 RHI retirement 销毁，
+拖拽路径禁止 `WaitIdle()`。
+
+Project Manager 使用共享 `ProjectManagerResponsiveClass`：`Wide >= 1160`、`Compact 900-1159`、
+`Narrow 760-899`。Compact 使用两行工具区、300px 详情列和 80px 缩略图；Narrow 使用单列列表
+和 320px 右侧详情抽屉。选择、搜索、排序和 modal state 不属于布局分类，不因跨断点重建。
 
 RF-02 后，Workspace `EditorRenderPath` 与 `ProjectManagerRenderPath` 都实现
 `app::IRenderFrameLifecyclePath`。Workspace 使用 `RenderFrameKind::SceneWithUiComposite`，并显式守护

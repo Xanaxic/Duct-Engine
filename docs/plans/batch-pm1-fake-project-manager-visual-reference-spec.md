@@ -1,8 +1,8 @@
 # Batch PM1 — Fake Project Manager Visual Reference Spec
 
-Status: approved design, implementation pending
+Status: implemented; shared chrome visual refinement approved
 
-Scope: `duct_editor --pm-visual-preview` only
+Scope: `duct_editor --pm-visual-preview`, plus the approved shared custom-window chrome refinement
 
 Reference: user-provided Project Manager screenshot in the task thread
 
@@ -42,6 +42,9 @@ role header mechanically affects compilation.
 ### In scope
 
 - Preserve the established custom window chrome and align the fake preview below it.
+- Match the shared custom-window chrome fill to the approved reference black and increase the
+  restored-window outer corner rounding on Windows. This follow-up refinement applies to every
+  Duct custom editor chrome window, not only the fake preview.
 - Reproduce the Projects / Templates navigation band and Settings affordance.
 - Reproduce the action toolbar, search field, sort label, and sort combo.
 - Reproduce five project rows, including selection, favorite markers, tags, status badges,
@@ -62,6 +65,9 @@ role header mechanically affects compilation.
 - Creating ocean, material, corridor, desert, or other thumbnail imagery.
 - Introducing a generic layout system, screenshot framework, or new renderer abstraction.
 - Treating preview-local geometry constants as a public or reusable engine contract.
+
+The approved shared chrome refinement is the sole exception to the first item: it changes the
+existing `DuctWindowChromeButtonStrip` fill constant without adding or redesigning a widget API.
 
 ## 4. Chosen Approach
 
@@ -94,8 +100,10 @@ separators, soft raised controls, and one controlled orange accent for selection
 ### 5.2 Canvas and vertical composition
 
 Keep the current `1360 x 980` logical default window because its aspect ratio matches the reference
-closely and it remains usable on the current development display. Layout must scale from this
-baseline without collapsing the inspector or toolbar.
+closely and it remains usable on the current development display. The later industrial resize
+contract supersedes the original fixed-inspector rule: Wide keeps the reference inspector,
+Compact uses a 300px detail column and two-row toolbar, and Narrow replaces the inspector with a
+320px right-side drawer.
 
 The vertical stack is:
 
@@ -235,13 +243,18 @@ If the desired visual cannot be reached without changing one of those forbidden 
 reference-specific composition local to the fake preview. If that is impossible, stop and report
 the exact blocker instead of silently broadening scope.
 
+The approved shared chrome refinement is the sole exception: it may change
+`engine/ui/editor_widgets/duct_window_chrome.cpp` and
+`engine/platform/win32/window_chrome_sdl3_win32.cpp`, but must not change their public contracts or
+the production Project Manager workflow.
+
 ## 9. Test-First Implementation Contract
 
 Before production edits, add the smallest failing tests that lock pure behavior available at this
 boundary, such as:
 
-- reference layout preserves a fixed inspector width and bottom status reservation at the baseline
-  canvas;
+- reference layout preserves the baseline inspector and bottom status reservation at Wide width,
+  while the shared 1160/900/760 breakpoints remain gap-free and non-overlapping;
 - selected project index remains valid;
 - required new icon roles exist in the generated manifest;
 - visible status copy contains product-facing text and excludes implementation-facing preview text.
@@ -273,3 +286,49 @@ Required visual gate:
 
 The work is complete only when automated checks pass and the running preview is visually accepted
 as the reference board for the later widget/DGUI upgrade.
+
+## 11. Approved Shared Chrome Visual Refinement
+
+The reference screenshot establishes the shared chrome black as sRGB `#131312`. The current
+custom title-bar fill is sRGB `#0D0D0D`, which is observably darker. Update the existing shared
+chrome fill to `#131312` so the Project Manager and editor workspace use the same approved black.
+Navigation, toolbar, canvas, cards, controls, and other internal surfaces remain unchanged.
+
+On Windows, increase the existing restored-window rounded-region logical corner value from `10` to
+`16`. Keep the current native Win32 owner and DPI scaling path. Maximized windows must continue to
+clear the rounded region and fill the monitor work area; native-decorated windows and non-Windows
+backends remain unchanged. Do not emulate outer rounding with ImGui masks or introduce a new public
+configuration surface.
+
+These two constants are visual integration policy, not independently useful public behavior.
+Verification therefore consists of a fresh targeted build, the existing editor-widget and
+platform/editor tests, and a real `duct_editor --pm-visual-preview` run at restored and maximized
+sizes. The manual gate must confirm that the restored outer corners are visibly rounder, the
+maximized window has no rounded gaps, and the title bar matches the approved reference black.
+
+## 12. Approved DPI-Aware Brand Asset Channel
+
+The custom chrome brand must not minify the 512 px source mark directly to a 44 px logical quad.
+Keep `DuctLogo` and `DuctWordmark` as stable semantic roles, but cook them into dedicated 1x and 2x
+brand atlases. Keep monochrome controls and Project Manager icons in the existing general icon
+atlas. The generated manifest is the source of truth for all three physical atlases and for each
+role variant's atlas index, pixel rect, and density scale.
+
+`UiIconRegistry` remains the runtime semantic owner because it already supports multiple physical
+atlases. Extend it to retain density variants per role and resolve the first variant whose scale is
+not smaller than the current framebuffer scale, falling back only to the largest authored variant
+when the display scale exceeds the authored range. Duplicate role+scale entries, non-finite or
+non-positive scales, missing roles, missing atlases, and out-of-bounds rects remain explicit errors.
+
+The ImGui backend loads the generated atlas list as permanent sRGB textures. The editor product
+backend resolves every generated virtual path through VFS and passes every uploaded atlas to
+`EditorUiRuntime`; no path inference, optional brand fallback, or text replacement is allowed.
+`DuctWindowChromeButtonStrip` resolves brand roles with the current ImGui framebuffer scale each
+frame, so moving the window across monitors changes the selected 1x/2x variant without re-uploading
+textures. General icons continue to resolve their single 1x entry through the existing API.
+
+The 1x cooked targets are a 48 px mark and a wordmark raster whose cropped visible height is 20 px.
+The 2x targets double those dimensions. Rasterization remains offline through the pinned resvg
+tool, preserving sRGB assets and alpha coverage. The brand atlases use independent padding and can
+later receive brand-specific mip policy without risking bleed from the tightly packed general icon
+atlas.

@@ -331,3 +331,160 @@ Set the spec status to `implemented and verified`, record the verification evide
 git add docs/plans/batch-pm1-fake-project-manager-visual-reference-spec.md docs/plans/fake-project-manager-visual-reference-implementation-plan.md
 git commit -m "docs(editor): close fake project manager reference batch"
 ```
+
+---
+
+### Task 5: Align Shared Chrome Tone And Restored-Window Corners
+
+**Files:**
+
+- Modify: `engine/ui/editor_widgets/duct_window_chrome.cpp:222`
+- Modify: `engine/platform/win32/window_chrome_sdl3_win32.cpp:17`
+- Verify: `tests/unit/editor_app/test_editor_chrome_controller.cpp`
+
+**Interfaces:** Preserve `DuctWindowChromeButtonStrip(const
+DuctWindowChromeButtonStripDesc&) -> Result<DuctWindowChromeButtonStripResult>` and the existing
+`WindowChromeMode::CustomEditorChrome` platform contract. This task changes no public signature,
+state transition, or product workflow.
+
+- [ ] **Step 1: Record the approved visual RED evidence**
+
+The approved reference title bar samples as sRGB `#131312`; the current running title bar samples
+as sRGB `#0D0D0D`. The current Win32 restored-window region uses logical corner value `10` and is
+visibly squarer than approved. These integration-only constants have no useful public API to unit
+test, so the approved spec uses this observed screenshot mismatch as the RED gate.
+
+- [ ] **Step 2: Apply the minimal shared chrome changes**
+
+In `engine/ui/editor_widgets/duct_window_chrome.cpp`, use the exact approved sRGB fill:
+
+```cpp
+const ImU32 titleBarColor = ToImU32Srgb(19, 19, 18);
+```
+
+In `engine/platform/win32/window_chrome_sdl3_win32.cpp`, increase the existing DPI-scaled logical
+corner value without adding configuration or changing maximized-window behavior:
+
+```cpp
+constexpr int kRoundedChromeCornerRadius = 16;
+```
+
+- [ ] **Step 3: Build and run the existing focused tests**
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_editor duct_test_editor_chrome_controller duct_test_editor_widgets
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R "duct_test_editor_chrome_controller|duct_test_editor_widgets"
+git diff --check
+```
+
+Expected: both watchdog commands exit `0`, CTest reports zero failed tests, and `git diff --check`
+reports no whitespace errors. The repository has no `duct_test_editor_app` aggregate CMake target;
+the concrete custom-chrome target is `duct_test_editor_chrome_controller`, and the matching test
+preset for this build tree is `debug-msvc-ninja-no-benchmark`.
+
+- [ ] **Step 4: Run the fresh visual GREEN gate**
+
+Launch the freshly built `duct_editor.exe --pm-visual-preview` from the repository root. Confirm the
+restored title bar matches `#131312`, the outer window corners are visibly rounder, internal card
+rounding is unchanged, and maximizing clears the rounded region without exposed desktop gaps.
+Review the final diff and leave all changes uncommitted unless the user separately asks for a
+commit.
+
+---
+
+### Task 6: Add DPI-Aware Dedicated Brand Atlases
+
+**Files:**
+
+- Modify: `resources/source/design/editor_icons.manifest.json`
+- Modify: `tools/ui_icon_atlas/build_editor_icon_atlas.py`
+- Modify: `tools/tests/test_ui_icon_atlas.py`
+- Modify: `engine/ui/ui_runtime/ui_icon_registry.h`
+- Modify: `engine/ui/ui_runtime/ui_icon_registry.cpp`
+- Modify: `engine/ui/ui_runtime/ui_runtime.h`
+- Modify: `engine/ui/ui_runtime/ui_runtime.cpp`
+- Modify: `engine/ui/imgui_backend/imgui_backend.h`
+- Modify: `engine/ui/imgui_backend/imgui_backend.cpp`
+- Modify: `editor-app/app/render/editor_product_ui_backend.h`
+- Modify: `editor-app/app/render/editor_product_ui_backend.cpp`
+- Modify: `editor-app/app/render/editor_render_path.cpp`
+- Modify: `editor-app/app/manager/project_manager_render_path.cpp`
+- Modify: `editor-app/app/workbench/editor_workbench.h`
+- Modify: `editor-app/app/workbench/editor_workbench.cpp`
+- Modify: `engine/ui/editor_widgets/duct_window_chrome.cpp`
+- Modify: focused UI runtime/backend/widget tests that construct generated atlas descriptors
+- Generate: `resources/engine/ui/brand/duct_editor_brand_1x.png`
+- Generate: `resources/engine/ui/brand/duct_editor_brand_2x.png`
+- Generate: existing icon atlas, generated manifest headers, and provenance
+
+**Interfaces:** The generated manifest produces an ordered atlas layout list and variant entries
+`{role, atlasIndex, rect, scale}`. `UiIconRegistry::Icon(role)` preserves 1x behavior;
+`UiIconRegistry::Icon(role, framebufferScale)` selects a density variant. `EditorUiRuntimeDesc`
+accepts `std::span<const UiIconAtlasDesc> iconAtlases`. `ImGuiBackendDesc` accepts an ordered vector
+of generated icon/brand atlas paths and `GetIconAtlasInfos()` returns matching uploaded descriptors.
+
+- [ ] **Step 1: Write generator RED tests**
+
+Add tests proving manifest v2 packs three named atlases, writes both brand PNGs, emits two entries
+for each brand role with scales `1.0F` and `2.0F`, keeps general icons in one 1x atlas, and rejects a
+duplicate role+scale variant. Run:
+
+```powershell
+python -m pytest tools/tests/test_ui_icon_atlas.py -q
+```
+
+Expected before implementation: the new tests fail because manifest v2/variants are unsupported.
+
+- [ ] **Step 2: Implement manifest v2 and regenerate assets**
+
+Use three explicit atlas descriptors in the source manifest: `duct_editor_brand_1x`,
+`duct_editor_brand_2x`, and `duct_editor_icons`. Brand variants specify their atlas, scale, and
+raster longest edge; general icons have one 1x variant in `duct_editor_icons`. Generate all PNGs,
+the ordered atlas layouts, variant manifest entries, role header, and provenance from one command.
+
+- [ ] **Step 3: Write and verify registry RED tests**
+
+Add focused `UiIconRegistry` tests for exact 1x selection, 1.25x choosing 2x, scale above 2x choosing
+the largest variant, duplicate role+scale rejection, and missing-role rejection. Build/run the
+focused target and observe expected failures before implementation.
+
+- [ ] **Step 4: Implement variant-aware multi-atlas runtime**
+
+Store validated variants per semantic role. Keep `Icon(role)` as `Icon(role, 1.0F)` and add:
+
+```cpp
+[[nodiscard]] auto Icon(imgui_theme::EditorIconRole role, float framebufferScale) const
+    -> Result<UiIconDesc>;
+```
+
+Change `EditorUiRuntimeDesc::iconAtlas` to
+`std::span<const UiIconAtlasDesc> iconAtlases` and initialize through `ApplyAtlases` with the
+runtime DPI scale. Do not add fallback assets or infer atlas order.
+
+- [ ] **Step 5: Load every generated atlas through the product backend**
+
+Replace the singular icon-atlas path/asset/info with ordered collections. Resolve all generated
+virtual paths through VFS, upload/register every atlas as sRGB, unwind all loaded assets on any
+failure, and pass matching atlas descriptors through Project Manager and workspace initialization.
+The existing explicit texture budget remains `16`.
+
+- [ ] **Step 6: Use the current framebuffer scale in custom chrome**
+
+Resolve `DuctLogo` and `DuctWordmark` with
+`ImGui::GetIO().DisplayFramebufferScale.x`. Preserve 44 px/20 px logical geometry, use sRGB
+`#131312` for the shared chrome fill, and set the Win32 restored-window corner value to `16`.
+
+- [ ] **Step 7: Verify and run the product path**
+
+```powershell
+python tools/ui_icon_atlas/build_editor_icon_atlas.py --check
+python -m pytest tools/tests/test_ui_icon_atlas.py -q
+python tools/check_ui_architecture_boundaries.py
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_editor duct_test_ui_runtime duct_test_imgui_backend duct_test_editor_chrome_controller duct_test_editor_widgets
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R "duct_test_ui_runtime|duct_test_imgui_backend|duct_test_editor_chrome_controller|duct_test_editor_widgets"
+git diff --check
+```
+
+Launch `duct_editor.exe --pm-visual-preview`, capture the restored window, and compare the brand
+edges, approved black, and outer corner shape. Confirm maximizing clears the rounded region. Leave
+changes uncommitted unless the user separately requests a commit.
