@@ -1,0 +1,51 @@
+---
+id: ui-theme
+layer: 7
+title: UI Theme
+status: v1
+path: engine/ui/ui_theme/
+group: editor-ui
+cmake_targets: [duct_ui_theme]
+depends_on: [core]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
+# L7: UI Theme
+
+## 职责
+
+`duct_ui_theme` 是唯一的 editor 主题 token、字体语义和 icon-role 所有者。它以
+Project Manager fake preview 的 graphite palette 为唯一当前视觉基准，输出 Duct-owned
+source/runtime tokens；不负责创建 native context、不绘制控件、不上传纹理。
+
+## 依赖与边界
+
+- 只依赖 `duct_core` 和数学数据类型。
+- public headers 不包含 Dear ImGui，不暴露 `ImFont*`、draw list 或 native texture id。
+- `IUiFontResolver` 只解析 opaque `UiFontHandle`；真实 atlas 由 `duct_imgui_backend`
+  持有，backend 通过 resolver 注入运行时。
+- icon role 是语义角色，atlas texture/UV 由 `duct_ui_runtime` 的 generated manifest 提供。
+
+## 当前合同
+
+- `UiThemeId::PreviewGraphite`、`UiColorRole`、`UiMetricRole`、`UiFontRole` 和
+  `UiFontBinding` 是唯一公共主题 API。
+- `ResolveThemeTokens()` 解析 dpi-scaled runtime tokens；字体、字号、role 越界和空
+  resolver 均显式返回 `Result` 错误，不使用默认主题或静默 fallback。
+- `UiThemeRuntimeStore` 只拥有当前运行时 token；`Reset()` 不触碰 backend/native style。
+- `generated/editor_icon_roles.generated.h` 的 role namespace 是 `ui_theme`，生成来源和
+  hash 由 `tools/ui_icon_atlas/build_editor_icon_atlas.py` 校验。
+- source token 的颜色按 sRGB 8-bit 录入，runtime token 保持 linear float4；转换只发生在
+  theme source factory。
+
+## 设计决策
+
+主题是数据与解析层，不把 ImGui style 写入作为主题职责。DGUI 根据 runtime tokens 解析
+自己的 `DguiStyle`，因此未来替换 native substrate 不会把产品 widget 或 theme contract
+绑到第三方类型上。旧 `imgui_theme` target、旧 `EditorTheme*` API 和旧 gallery 主题已删除，
+不得重新引入兼容别名。

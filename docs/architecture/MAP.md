@@ -59,21 +59,20 @@ flowchart TB
   subgraph L7[L7]
     m_ai_navigation["AI Navigation"]
     m_audio["Audio"]
-    m_imgui_backend["ImGui Backend"]
-    m_imgui_theme["ImGui Theme"]
+    m_imgui_backend["Native UI Backend"]
     m_ocean["Ocean"]
     m_pcg["PCG"]
     m_terrain["Terrain"]
     m_ui_runtime["UI Runtime"]
+    m_ui_theme["UI Theme"]
     m_weather["Weather"]
   end
   subgraph L8[L8]
     m_dgui["DGUI"]
-    m_editor_widgets["Editor Widgets"]
     m_scripting["Scripting"]
   end
   subgraph L9[L9]
-    m_editor_ui["Editor UI"]
+    m_editor_widgets["Editor Widgets"]
     m_runtime_ui["Runtime UI"]
   end
   subgraph L10[L10]
@@ -246,10 +245,9 @@ flowchart TB
   m_audio --> m_resource
   m_audio --> m_scene
   m_imgui_backend --> m_core
-  m_imgui_backend --> m_imgui_theme
+  m_imgui_backend --> m_ui_theme
   m_imgui_backend --> m_rendering_rhi
   m_imgui_backend --> m_platform
-  m_imgui_theme --> m_core
   m_ocean --> m_rendering_rhi
   m_ocean --> m_scene
   m_ocean --> m_terrain
@@ -262,21 +260,21 @@ flowchart TB
   m_terrain --> m_scene
   m_terrain --> m_resource
   m_ui_runtime --> m_core
-  m_ui_runtime --> m_imgui_theme
+  m_ui_runtime --> m_ui_theme
+  m_ui_theme --> m_core
   m_weather --> m_core
   m_weather --> m_rendering_rhi
   m_weather --> m_ecs
   m_weather --> m_resource
   m_dgui --> m_core
-  m_dgui --> m_imgui_theme
+  m_dgui --> m_ui_theme
   m_dgui --> m_ui_runtime
-  m_editor_widgets --> m_core
-  m_editor_widgets --> m_imgui_theme
-  m_editor_widgets --> m_ui_runtime
-  m_editor_widgets --> m_dgui
   m_scripting --> m_core
   m_scripting --> m_ecs
-  m_editor_ui --> m_core
+  m_editor_widgets --> m_core
+  m_editor_widgets --> m_ui_theme
+  m_editor_widgets --> m_ui_runtime
+  m_editor_widgets --> m_dgui
   m_runtime_ui --> m_rendering_rhi
   m_runtime_ui --> m_ecs
   m_blueprint --> m_ecs
@@ -287,8 +285,8 @@ flowchart TB
   m_editor_documents --> m_ecs
   m_editor_documents --> m_scene
   m_editor_framework --> m_core
-  m_editor_framework --> m_editor_ui
   m_editor_framework --> m_editor_widgets
+  m_editor_framework --> m_dgui
   m_editor_framework --> m_ecs
   m_editor_framework --> m_scene
   m_editor_framework --> m_resource
@@ -351,7 +349,7 @@ flowchart TB
   m_editor_app --> m_editor_widgets
   m_editor_app --> m_dgui
   m_editor_app --> m_imgui_backend
-  m_editor_app --> m_imgui_theme
+  m_editor_app --> m_ui_theme
   m_editor_app --> m_ui_runtime
   m_editor_project --> m_core
   m_editor_project --> m_serialization
@@ -461,35 +459,33 @@ flowchart TB
   click m_ai_navigation "03-world/23-ai-navigation.md" "AI Navigation"
   class m_audio planned
   click m_audio "02-systems/09-audio.md" "Audio"
-  class m_imgui_backend v0
-  click m_imgui_backend "04-editor/imgui-backend.md" "ImGui Backend"
-  class m_imgui_theme v0
-  click m_imgui_theme "04-editor/imgui-theme.md" "ImGui Theme"
+  class m_imgui_backend v1
+  click m_imgui_backend "04-editor/imgui-backend.md" "Native UI Backend"
   class m_ocean planned
   click m_ocean "03-world/18-ocean.md" "Ocean"
   class m_pcg planned
   click m_pcg "03-world/19-pcg.md" "PCG"
   class m_terrain planned
   click m_terrain "03-world/17-terrain.md" "Terrain"
-  class m_ui_runtime v0
+  class m_ui_runtime v1
   click m_ui_runtime "04-editor/ui-runtime.md" "UI Runtime"
+  class m_ui_theme v1
+  click m_ui_theme "04-editor/ui-theme.md" "UI Theme"
   class m_weather planned
   click m_weather "03-world/31-weather.md" "Weather"
-  class m_dgui v0
+  class m_dgui v1
   click m_dgui "04-editor/dgui.md" "DGUI"
-  class m_editor_widgets v0
-  click m_editor_widgets "04-editor/editor-widgets.md" "Editor Widgets"
   class m_scripting planned
   click m_scripting "04-editor/10-scripting.md" "Scripting"
-  class m_editor_ui v0
-  click m_editor_ui "04-editor/editor-ui.md" "Editor UI"
+  class m_editor_widgets v1
+  click m_editor_widgets "04-editor/editor-widgets.md" "Editor Widgets"
   class m_runtime_ui planned
   click m_runtime_ui "02-systems/13-runtime-ui.md" "Runtime UI"
   class m_blueprint planned
   click m_blueprint "04-editor/21-blueprint.md" "Blueprint"
   class m_editor_documents v0
   click m_editor_documents "04-editor/editor-documents.md" "Editor Documents"
-  class m_editor_framework v0
+  class m_editor_framework v1
   click m_editor_framework "04-editor/editor-framework.md" "Editor Framework"
   class m_material_editor planned
   click m_material_editor "04-editor/20-material-editor.md" "Material Editor"
@@ -505,7 +501,7 @@ flowchart TB
   click m_build_system "05-infrastructure/15-build-system.md" "Build System"
   class m_debugging planned
   click m_debugging "05-infrastructure/30-debugging.md" "Debugging"
-  class m_editor_app v0
+  class m_editor_app v1
   click m_editor_app "05-infrastructure/editor-app.md" "Editor App"
   class m_editor_project v0
   click m_editor_project "05-infrastructure/editor-project.md" "Editor Project"
@@ -567,21 +563,20 @@ flowchart TB
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
 | audio | L7 | Audio | planned |  | [02-systems/09-audio.md](02-systems/09-audio.md) | ecs, resource, scene |
-| imgui-backend | L7 | ImGui Backend | v0 | duct_imgui_backend | [04-editor/imgui-backend.md](04-editor/imgui-backend.md) | core, imgui-theme, rendering-rhi, platform |
-| imgui-theme | L7 | ImGui Theme | v0 | duct_imgui_theme | [04-editor/imgui-theme.md](04-editor/imgui-theme.md) | core |
+| imgui-backend | L7 | Native UI Backend | v1 | duct_imgui_backend | [04-editor/imgui-backend.md](04-editor/imgui-backend.md) | core, ui-theme, rendering-rhi, platform |
 | ocean | L7 | Ocean | planned |  | [03-world/18-ocean.md](03-world/18-ocean.md) | rendering-rhi, scene, terrain |
 | pcg | L7 | PCG | planned |  | [03-world/19-pcg.md](03-world/19-pcg.md) | ecs, scene, resource, terrain |
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |
-| ui-runtime | L7 | UI Runtime | v0 | duct_ui_runtime | [04-editor/ui-runtime.md](04-editor/ui-runtime.md) | core, imgui-theme |
+| ui-runtime | L7 | UI Runtime | v1 | duct_ui_runtime | [04-editor/ui-runtime.md](04-editor/ui-runtime.md) | core, ui-theme |
+| ui-theme | L7 | UI Theme | v1 | duct_ui_theme | [04-editor/ui-theme.md](04-editor/ui-theme.md) | core |
 | weather | L7 | Weather | planned |  | [03-world/31-weather.md](03-world/31-weather.md) | core, rendering-rhi, ecs, resource |
-| dgui | L8 | DGUI | v0 | duct_dgui | [04-editor/dgui.md](04-editor/dgui.md) | core, imgui-theme, ui-runtime |
-| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-theme, ui-runtime, dgui |
+| dgui | L8 | DGUI | v1 | duct_dgui | [04-editor/dgui.md](04-editor/dgui.md) | core, ui-theme, ui-runtime |
 | scripting | L8 | Scripting | planned |  | [04-editor/10-scripting.md](04-editor/10-scripting.md) | core, ecs |
-| editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [04-editor/editor-ui.md](04-editor/editor-ui.md) | core |
+| editor-widgets | L9 | Editor Widgets | v1 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, ui-theme, ui-runtime, dgui |
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |
 | blueprint | L10 | Blueprint | planned |  | [04-editor/21-blueprint.md](04-editor/21-blueprint.md) | ecs, scripting, serialization |
 | editor-documents | L10 | Editor Documents | v0 | duct_editor_documents | [04-editor/editor-documents.md](04-editor/editor-documents.md) | core, editor-framework, ecs, scene |
-| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, editor-widgets, ecs, scene, resource, camera, serialization, platform |
+| editor-framework | L10 | Editor Framework | v1 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-widgets, dgui, ecs, scene, resource, camera, serialization, platform |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
 | editor-tools | L11 | Editor Tools | v0 | duct_editor_tools | [04-editor/editor-tools.md](04-editor/editor-tools.md) | core, ecs, scene, editor-framework, editor-widgets, editor-documents |
@@ -589,7 +584,7 @@ flowchart TB
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime |
+| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |

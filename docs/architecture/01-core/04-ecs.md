@@ -158,8 +158,9 @@ contract is deliberately distinct:
 - invalid/stale entity → `Err(EntityNotFound)` (propagated from World)
 
 Ownership of the registry lives at the editor boundary (`EditorReflectionContext`
-in `duct_editor_framework`), not as a global; see `11-editor.md`. `duct_editor_ui`
-renders from `ComponentTypeDesc + const void*` and does not depend on ECS.
+in `duct_editor_framework`), not as a global; see `11-editor.md`. Editor panel
+view models consume the reflection seam and render through DGUI; no standalone
+`duct_editor_ui` renderer remains.
 
 ## ComponentEditorRegistry (mutable type-erased access)
 

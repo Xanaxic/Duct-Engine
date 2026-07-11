@@ -5,13 +5,13 @@
 > 已有真实实现；Editor v0 已能运行 DockSpace + Viewport + Hierarchy/Inspector 写回、
 > project-mode 默认场景保存、Open Scene / Save As、Undo/Redo、认证 caption/menu/toolbar/status chrome 和 gizmo tools；
 > SimulationDomain、Project manifest seam、Networking N0+N1 地基、N2 replication pilot、
-> DGUI Foundation（真实字体、Duct-owned style/layout/draw/effects/widgets、visual budget）、
-> opt-in `dgui_lab` / `ui_tool_shell_reference` / `rendering_lab` / `native_chrome_lab` 已落地。
+> DGUI Foundation 已完成 UI0 架构重建；旧 UI Lab、旧 visual effects/budget 和临时 editor
+> 空 workspace 入口已删除，批准的 fake Project Manager preview 作为新 UI 地基的视觉 oracle。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
 Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 41 个 `engine/` 静态库 target、
-3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 4 个 opt-in lab
-入口（`dgui_lab`、`ui_tool_shell_reference`、`rendering_lab`、`native_chrome_lab`）、Application 游戏循环、
+3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 2 个 opt-in lab
+入口（`rendering_lab`、`native_chrome_lab`）、Application 游戏循环、
 Vulkan/SDL3 runtime、D3D12 resource/copy/draw Forward slice、场景渲染、资源/序列化、SimulationDomain、
 Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。当前真实/计划边界以
 [docs/architecture/CODEBASE_REALITY.md](docs/architecture/CODEBASE_REALITY.md) 为准。
@@ -48,18 +48,16 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_editor_app` 装配 `EditorRenderPath` 与 Project Manager render path。
   - 自写 `duct_imgui_backend`，不使用 Dear ImGui 官方 SDL/Vulkan backend。
   - DockSpace、Viewport panel、ViewportColor texture、Hierarchy + 可写 Inspector、EditorReflectionContext。
-  - 输入路由已收口到 ImGui → Viewport → global 的优先级。
-  - `duct_ui_runtime` 是 UI runtime owner；theme/icon/draw context 由 engine UI 层统一提供。
+  - 输入路由由 backend capture state → DGUI → viewport → global 的优先级统一处理。
+  - `duct_ui_theme`、`duct_ui_runtime`、`duct_dgui` 分别负责 token、runtime 资源和唯一 native drawing facade。
   - Editor raster icon atlas 由 `resources/source/design/{brand,icons/<size>}/*.svg`（`class` 只有
     `brand`/`icon` 两种）+ `editor_icons.manifest.json` 通过
     `tools/ui_icon_atlas/build_editor_icon_atlas.py` 确定性生成，provenance 记录 source hash 与
     generated atlas hash。
-  - `duct_dgui` 已落地为 Duct-owned UI visual foundation：从 theme runtime 派生 style/metrics，
-    提供 Duct-owned geometry/layout、draw primitives、visual budget/quality resolver、
-    frame stats、cheap/product-tier effects、Cinematic blur request gate、base widgets 和
-    virtual list。
-  - `duct_imgui_backend` 支持 asset-backed ImGui font registry、显式 UI texture budget、
-    icon atlas 与 DGUI effect atlas 加载/register；缺字体、缺纹理、预算超限走显式错误/诊断。
+  - `duct_dgui` 是编辑器唯一 native drawing facade：拥有 frame/window/canvas、ID、布局、输入命中、
+    popup/modal、text/icon/image 和 Duct-owned interaction result；上层 production code 不得直接调用 ImGui。
+  - `duct_imgui_backend` 只拥有 native context、font/icon/texture registry、frame token 和 RHI 提交；
+    资源缺失、句柄失效或固定 texture ceiling 超限均返回显式错误。
   - `duct_editor_widgets` 已认证 button、toolbar、status pill、shell bar、viewport/gizmo
     相关 primitive；button/status/shell chrome 当前内部组合 DGUI primitives，editor product
     chrome 已接回 caption/menu/toolbar/status。
@@ -75,22 +73,18 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     `duct_editor` 无参数启动 Project Manager。
     两个入口都支持 `--engine-resource-root <path>` 显式指定内置 `/engine` 资源目录。
   - Editor File → Open Scene / Save / Save As 通过 document controller 和 owner-window native dialogs；
-    project mode 默认 Save 写 `Project.defaultScene` 相对 content root；dev-empty/no-project
-    workspace 是 `Unsaved` dirty scene document，Save 显式要求 SaveAs，不会写默认路径。
+    project mode 默认 Save 写 `Project.defaultScene` 相对 content root；无项目时先进入 Project Manager，
+    不再提供临时空 workspace 入口。
 - ✅ Networking N0+N1 + N2 pilot
   - `duct_networking` 只依赖 `duct_core`。
   - wire-scoped runtime identity、little-endian `PacketWriter` / `PacketReader`、single-endpoint loopback transport。
   - core reflection 增加 `PropertyHints::Replicated`，仅表示静态复制资格。
   - `duct_replication` 作为独立 pilot target，已落地 reflected schema、announce、full snapshot capture/apply
     和注册进 `SimulationDomain` 的 capture/apply system 壳。
-- ✅ Labs / DGUI QA path
-  - `dgui_lab`：opt-in DGUI QA lab，当前保留 DGUI Foundation、Theme Gallery、
-    Icon/Button/Toolbar/Panel Shell/Viewport Chrome/Dialog and Feedback/DGUI Quality Matrix 和
-    Diagnostics 独立窗口；Control 窗口只持有 runtime-only QA 状态，Diagnostics 可只看
-    failing/warn matrix。旧 Project Manager / Editor Workspace / Window Chrome 产品 fixture、
-    Project Manager showcase 和 widget inspector 已从 lab path 移除。
-  - `ui_tool_shell_reference`：未来 workbench 工具壳视觉 brief，冻结布局/颜色/面板节奏；
-    它不是 Duct Engine 产品 UI、editor-app UI 或 DGUI runtime 的风格规范。
+- ✅ Labs / UI0 cleanup
+  - 旧 `dgui_lab` 与 `ui_tool_shell_reference` 已删除；它们的 gallery、theme、visual budget
+    和工具壳视觉 brief 不属于新编辑器地基。
+  - 新 DGUI 将由 engine 单测、fake Project Manager preview 和 boundary checker 验证。
   - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
     Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。
 
@@ -169,13 +163,12 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - Project manifest 是最小 v0 seam：Project Manager v0 已支持最近项目、文本路径 Open、文本目录
   Create、owner-window async native Browse、recent index 损坏保护和显式 reset UI；暂无完整
   project manager、运行时切换项目或 per-project registry 隔离。
-- Editor workspace / Project Manager 目前在 ImGui font atlas 初始化后检测到 DPI scale 变化会显式返回
-  错误；尚未实现运行时 font atlas / UI backend 重建或 restart-required 产品状态。
+- Editor workspace / Project Manager 的 UI 通过 DGUI frame/canvas 绘制；DPI 变化仍要求 backend/runtime
+  显式重建，不能绕过 DGUI 或静默复用失效的 font/texture handle。
 - Editor 当前仍是单活动 scene document；底层 Open Scene 默认拒绝覆盖 dirty active document，产品路径先进入
-  Workbench Save/Discard/Cancel decision surface；Save As 会 rekey document source/binding；no-project/dev-empty
-  是 Unsaved dirty scene document，source save state 会进入 SaveAsRequired。
+  Workbench Save/Discard/Cancel decision surface；Save As 会 rekey document source/binding。
 - DGUI 当前仍是 foundation；Project Manager 已作为首个产品流程接入，Content Browser、Console、Settings
-  尚未接入。Cinematic blur 目前只有 request/budget gate，没有真实 offscreen blur pass。
+  尚未接入。旧 cinematic/effect gallery 不再属于 UI foundation。
 - Replication 仍是 N2 pilot：full snapshot + loopback 验证，不包含 delta、spawn/despawn、真实 transport/session、prediction、authority/security policy。
 - 持久反射类型应使用 stable literal 路径；parser-derived type name 仅适合 transient/test 路径。二进制格式 v2 使用 CRC-32 校验并拒绝 v1 additive 文件。当前限制见 [docs/architecture/IMPLEMENTATION_STATUS.md](docs/architecture/IMPLEMENTATION_STATUS.md)。
 
@@ -317,7 +310,7 @@ Editor / UI icon 资产交付标准见 [docs/engineering/ui-icon-asset-standards
 engine/        引擎静态库源码
 runtime-app/   运行时入口
 editor-app/    编辑器入口
-labs/          opt-in 实验沙盒（ui/dgui_lab / ui/tool_shell_reference / rendering_lab / native_chrome_lab）
+labs/          opt-in 实验沙盒（rendering_lab / native_chrome_lab）
 tests/         单元测试
 cmake/         公共 CMake 模块
 config/        默认配置
@@ -328,11 +321,9 @@ docs/          架构与实施文档
 
 当前下一阶段有三条并行主线：
 
-1. Editor UI 产品化：硬化 DGUI foundation 与 certified widgets，并在 `editor-app`
-   手搓真实产品面。`dgui_lab` 只保留 DGUI QA；`ui_tool_shell_reference` 只服务未来
-   workbench 视觉 brief，不是引擎产品 UI 参考，也不是当前主线。Project Manager 已作为
-   首个 DGUI 产品入口接回，后续继续硬化完整 project manager、Content Browser /
-   Console / Profiler 产品路径。
+1. Editor UI UI0 架构重建：以 fake Project Manager preview 为视觉 oracle，重新建立纯 Duct
+   theme、DGUI、widgets、surfaces 和 editor-app 的单一绘制边界；正式 Project Manager 数据/
+   工作流迁移在 UI0 完成后重新审定。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
    environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；
    GPU texture readback/golden 基础已经落地；analytic editor grid 已毕业到产品 overlay pass；

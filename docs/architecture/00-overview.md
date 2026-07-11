@@ -76,7 +76,7 @@ Phase Plan 是路线图，不是跳过当前基础直接执行未来模块的许
 | **1** | Rendering Core | RHI (full), Frame Graph, GPU Runtime, Shader System | All L2 modules complete. Triangle render via Frame Graph. Shader compilation pipeline. Upload queue working. NO scene concepts. |
 | **2** | Engine Core | ECS, Serialization, Resource pipeline, Scene Renderer, PBR, Lighting, Post-Processing, Camera (ECS-based) | Full ECS-driven rendering. MeshRenderer components drive draw calls. Material system. Asset pipeline end-to-end. Scene culling. |
 | **3** | Gameplay | Physics, Animation, Audio, Runtime UI, Save System | Jolt integration. Skeletal animation. Spatial audio. ImGui runtime. Save/load. |
-| **4** | Editor & Scripting | Editor, Scripting, CLI tools, Debugging | ImGui editor. Lua scripting. Console commands. Debug draw. Crash reporter. |
+| **4** | Editor & Scripting | Editor, Scripting, CLI tools, Debugging | DGUI editor surface over a private native backend. Lua scripting. Console commands. Debug draw. Crash reporter. |
 | **5** | World & AI | Terrain, Ocean, Weather, AI/Navigation, Localization | Heightfield terrain. FFT ocean. Weather/sky/atmosphere. NavMesh pathfinding. i18n strings. |
 | **6** | Advanced Tooling | Material Editor, Blueprint, Sequencer, PCG | Node-based material editor. Visual scripting. Timeline sequencer. Procedural generation. |
 | **7** | Networking | Networking | Dedicated server, replication, RPC, prediction |
@@ -155,9 +155,9 @@ docs/architecture/
 ├── 04-editor/                  ← 编辑器与脚本
 │   ├── 10-scripting.md          Lua 脚本
 │   ├── 11-editor.md            编辑器架构
-│   ├── imgui-backend.md         ImGui 后端接入
+│   ├── imgui-backend.md         native UI backend 接入
 │   ├── editor-widgets.md        编辑器控件层
-│   ├── editor-ui.md             编辑器 UI shell
+│   ├── ui-theme.md              preview-derived 编辑器主题
 │   ├── editor-framework.md      编辑器框架服务
 │   ├── 20-material-editor.md   材质/Shader 编辑器
 │   ├── 21-blueprint.md         可视化蓝图

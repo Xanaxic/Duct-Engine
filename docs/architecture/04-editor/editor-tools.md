@@ -30,7 +30,8 @@ Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移�
 
 - `duct_editor_framework`：`EditorInputSystem`、`EditorTransaction`、`EditorActionRegistry`、
   `EditorDocumentRegistry`、`EditContext`、`EditorServices`。
-- `duct_editor_widgets`：`EditorGizmo`（ImGuizmo adapter）、`EditorViewGizmo`、`EditorViewportRect`。
+- `duct_editor_widgets`：`EditorGizmo`、`EditorViewGizmo`、`EditorViewportRect`；native gizmo 绘制由 DGUI
+  私有服务承接，tool 层只消费 Duct-owned transform/result contract。
 - `duct_editor_documents`：`SceneCommandContext`、`SetTransformCommand`。
 - `duct_scene`：`SceneWorld`（工具在 apply/revert 时解析实体 Transform）。
 - `duct_ecs`：`EntityHandle`、`ComponentEditorRegistry`。

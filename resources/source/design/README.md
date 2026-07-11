@@ -90,7 +90,7 @@ python tools\ui_icon_atlas\build_editor_icon_atlas.py --check
 The generator writes:
 
 - `resources/engine/ui/icons/duct_editor_icons.png`
-- `engine/ui/imgui_theme/generated/editor_icon_roles.generated.h`
+- `engine/ui/ui_theme/generated/editor_icon_roles.generated.h`
 - `engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h`
 - `resources/engine/ui/icons/duct_editor_icons.provenance.md`
 

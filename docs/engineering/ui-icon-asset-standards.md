@@ -244,7 +244,7 @@ Generator **不**校验 §3/§6 的具体 stroke-width/viewBox/网格数值 —�
   `displayName`、`class`、`source`。
 - 运行 `python tools/ui_icon_atlas/build_editor_icon_atlas.py` 生成：
   - `resources/engine/ui/icons/duct_editor_icons.png`
-  - `engine/ui/imgui_theme/generated/editor_icon_roles.generated.h`
+  - `engine/ui/ui_theme/generated/editor_icon_roles.generated.h`
   - `engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h`
   - `resources/engine/ui/icons/duct_editor_icons.provenance.md`
 - 运行 `python tools/ui_icon_atlas/build_editor_icon_atlas.py --check`，确保 atlas、
