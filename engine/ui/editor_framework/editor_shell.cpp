@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
@@ -220,7 +221,33 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
                 [&services](const auto&) { return DrawEditorStatus(services); });
             result.IsErr())
             return result;
-        lastDockspaceId_ = static_cast<std::uint32_t>(dgui::HashStableId(kEditorMainDockspaceName));
+        auto dockspaceSize = dgui::ContentRegionAvailable(services.dguiFrame->Context());
+        if (dockspaceSize.IsErr()) {
+            return Result<void>::Err(dockspaceSize.GetError(),
+                                     std::string(dockspaceSize.GetMessage()));
+        }
+        if (dockspaceSize.Unwrap().x > 0.0F && dockspaceSize.Unwrap().y > 0.0F) {
+            auto dockspace =
+                dgui::Dockspace(services.dguiFrame->Context(),
+                                dgui::DguiDockspaceDesc{.stableId = kEditorMainDockspaceName,
+                                                        .size = dockspaceSize.Unwrap()});
+            if (dockspace.IsErr()) {
+                return Result<void>::Err(dockspace.GetError(), std::string(dockspace.GetMessage()));
+            }
+            lastDockspaceId_ = dockspace.Unwrap().nativeId;
+            if (services.layout->NeedsBuiltInDefaultLayout()) {
+                auto layout = services.layout->ApplyBuiltInDefaultLayout(
+                    EditorBuiltInDefaultLayoutDesc{.dockspaceId = lastDockspaceId_,
+                                                   .dockspaceWidth = dockspaceSize.Unwrap().x,
+                                                   .dockspaceHeight = dockspaceSize.Unwrap().y,
+                                                   .panels = services.panels});
+                if (layout.IsErr()) {
+                    return Result<void>::Err(layout.GetError(),
+                                             "EditorShell default layout: " +
+                                                 std::string(layout.GetMessage()));
+                }
+            }
+        }
     }
     auto windowEnd = window.End();
     if (windowEnd.IsErr())

@@ -54,6 +54,15 @@ struct DguiTreeNodeDesc {
     bool defaultOpen = false;
 };
 
+struct DguiDockspaceDesc {
+    std::string_view stableId{};
+    DguiVec2 size{};
+};
+
+struct DguiDockspaceResult {
+    std::uint32_t nativeId = 0;
+};
+
 struct DguiBoolEditDesc {
     std::string_view stableId{};
     std::string_view label{};
@@ -142,6 +151,8 @@ class DguiMenuScope final {
 
 [[nodiscard]] auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     -> Result<DguiMenuItemResult>;
+[[nodiscard]] auto Dockspace(const DguiContext& context, const DguiDockspaceDesc& desc)
+    -> Result<DguiDockspaceResult>;
 [[nodiscard]] auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)
     -> Result<DguiEditResult<bool>>;
 [[nodiscard]] auto Int32Edit(const DguiContext& context, const DguiInt32EditDesc& desc)

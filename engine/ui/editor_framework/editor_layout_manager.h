@@ -3,8 +3,8 @@
 // Editor Layout Manager — sole owner of editor dock-layout state.
 //
 // Core contract (spec §9.7): native layout persistence is disabled outside
-// this manager. All dock-state load/save/reset timing is controlled here. This prevents "reset layout" and
-// "persisted user layout" from fighting each other.
+// this manager. All dock-state load/save/reset timing is controlled here. This prevents "reset
+// layout" and "persisted user layout" from fighting each other.
 //
 // Load priority (high → low, spec §9.3):
 //   1. User project layout      (<UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini)
@@ -56,6 +56,13 @@ struct EditorLayoutLoadReport {
         UserProject,
         GlobalUser
     } source = Source::BuiltInDefault;
+    enum class RecoveryReason {
+        None,
+        Missing,
+        InvalidDuctLayout,
+        UnsupportedOrNativeLayout,
+        IoError
+    } recoveryReason = RecoveryReason::None;
     bool loaded = false;
     std::string message; // diagnostic on failure/degradation
     bool recovered = false;
@@ -97,10 +104,9 @@ class EditorLayoutManager {
     /// DGUI (spec §9.5).
     [[nodiscard]] auto ResetToBuiltInDefault() -> Result<void>;
 
-    /// Apply the DGUI default layout using panel stable labels from the
-    /// registry. Called by ResetToBuiltInDefault and by Load when no user
-    /// layout exists.
-    [[nodiscard]] auto ApplyDockBuilderLayout(const EditorBuiltInDefaultLayoutDesc& desc)
+    /// Build the Duct-owned default layout blob using panel stable names from
+    /// the registry. This does not call native DockBuilder/ini APIs.
+    [[nodiscard]] auto ApplyBuiltInDefaultLayout(const EditorBuiltInDefaultLayoutDesc& desc)
         -> Result<void>;
 
     [[nodiscard]] auto NeedsBuiltInDefaultLayout() const noexcept -> bool;

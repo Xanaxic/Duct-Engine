@@ -229,6 +229,46 @@ TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
     EndTestWindow();
 }
 
+TEST(DguiControls, DockspaceRequiresStableIdentityAndPositiveSize) {
+    auto emptyId = duct::dgui::Dockspace(
+        duct::dgui::DguiFrame{}.Context(),
+        duct::dgui::DguiDockspaceDesc{.stableId = "", .size = {.x = 100.0F, .y = 100.0F}});
+    ASSERT_TRUE(emptyId.IsErr());
+    EXPECT_EQ(emptyId.GetError(), duct::ErrorCode::InvalidData);
+
+    auto invalidSize =
+        duct::dgui::Dockspace(duct::dgui::DguiFrame{}.Context(),
+                              duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.dockspace",
+                                                            .size = {.x = 0.0F, .y = 100.0F}});
+    ASSERT_TRUE(invalidSize.IsErr());
+    EXPECT_EQ(invalidSize.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiControls, DockspaceReturnsStableNativeIdInsideActiveWindow) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto result = duct::dgui::Dockspace(
+        frame.Context(), duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.dockspace",
+                                                       .size = {.x = 128.0F, .y = 96.0F}});
+    auto aborted = frame.Abort();
+    EndTestWindow();
+
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(result.Unwrap().nativeId,
+              static_cast<std::uint32_t>(duct::dgui::HashStableId("duct.test.dockspace")));
+}
+
 TEST(DguiDrawContracts, MeasureTextUsesRequestedFontRoleSize) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;

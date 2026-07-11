@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
@@ -38,6 +39,18 @@ namespace {
     }
     if (desc.label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires a label");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateDockspaceDesc(const DguiDockspaceDesc& desc) -> Result<void> {
+    if (desc.stableId.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI dockspace requires a stable ID");
+    }
+    if (!std::isfinite(desc.size.x) || !std::isfinite(desc.size.y) || desc.size.x <= 0.0F ||
+        desc.size.y <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI dockspace size must be positive and finite");
     }
     return Result<void>::Ok();
 }
@@ -393,6 +406,25 @@ auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
                         !desc.disabled);
     return Result<DguiMenuItemResult>::Ok(DguiMenuItemResult{
         .activated = !desc.disabled && activated,
+    });
+}
+
+auto Dockspace(const DguiContext& context, const DguiDockspaceDesc& desc)
+    -> Result<DguiDockspaceResult> {
+    auto validDesc = ValidateDockspaceDesc(desc);
+    if (validDesc.IsErr()) {
+        return Result<DguiDockspaceResult>::Err(validDesc.GetError(),
+                                                std::string(validDesc.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiDockspaceResult>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+
+    const auto nativeId = static_cast<ImGuiID>(HashStableId(desc.stableId));
+    ImGui::DockSpace(nativeId, ImVec2{desc.size.x, desc.size.y});
+    return Result<DguiDockspaceResult>::Ok(DguiDockspaceResult{
+        .nativeId = static_cast<std::uint32_t>(nativeId),
     });
 }
 

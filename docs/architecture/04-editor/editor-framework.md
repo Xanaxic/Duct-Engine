@@ -27,13 +27,15 @@ command stack，以及 panel/menu/command registries。它持有每帧 borrowed 
 
 - `EditorServices::dguiFrame` 是 panel/shell 绘制的必需 owner；没有 active DGUI frame 直接返回
   `Err`。
-- `EditorShell` 通过 `DguiWindowScope` 和 editor widgets 组织 workspace chrome、panel registry
-  和 layout placeholder；不包含 `<imgui.h>`，不链接 native UI target。
+- `EditorShell` 通过 `DguiWindowScope`、DGUI dockspace owner 和 editor widgets 组织 workspace
+  chrome、panel registry 和 layout；不包含 `<imgui.h>`，不链接 native UI target。
 - `ViewportPanel` 接收 `ui_runtime::UiTextureHandle`，用 DGUI canvas 绘制 viewport texture，
   反馈 content rect/size 给 render path；不暴露 raw `ImTextureID`。
 - `EditorPanelContext` 只传 Duct-owned texture handle、service bag 和 viewport flags；旧
   `EditorTextureId` raw seam 已删除。
-- layout manager 只读写 Duct layout blob 和路径，不调用 native DockBuilder/ini API。
+- layout manager 只读写 Duct-owned versioned layout blob 和路径，不调用 native DockBuilder/ini
+  API。旧无版本/native layout 文件不会被迁移或覆盖；Load 只返回 explicit recovery report，
+  用户后续显式 Save 才写入新格式。
 
 ## 服务与状态
 
@@ -44,8 +46,8 @@ documents、project session 和 owner window。panel/widget 只返回本帧 `Res
 ## 已移除的旧面
 
 旧 `editor_ui::PropertyRenderer`、旧 ImGui property path、raw texture id 和临时 FOV overlay
-不再是兼容 contract。Inspector 当前只保留 selection/reflection/writeback contract；新的
-DGUI property renderer 在后续产品 batch 中按相同边界加入，不把旧 native implementation 搬回去。
+不再是兼容 contract。Inspector 通过 reflection 构造 typed property view，并用 DGUI typed edit
+controls 提交到 document command stack；不把旧 native implementation 搬回去。
 
 ## 验证
 
