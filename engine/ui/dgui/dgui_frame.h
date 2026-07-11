@@ -44,8 +44,8 @@ class DguiFrame final {
 
     [[nodiscard]] auto RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired)
         -> std::uint64_t;
-    [[nodiscard]] auto CloseWindowScope(std::uint64_t id, std::uint8_t kind,
-                                        bool nativeEndRequired) -> Result<void>;
+    [[nodiscard]] auto CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired)
+        -> Result<void>;
 
     DguiRuntime* runtime_ = nullptr;
     DguiContext context_{};
@@ -106,6 +106,7 @@ struct DguiWindowDesc {
     bool noScrollbar = false;
     bool noScrollWithMouse = false;
     bool autoResize = false;
+    bool menuBar = false;
 };
 
 class DguiWindowScope final {

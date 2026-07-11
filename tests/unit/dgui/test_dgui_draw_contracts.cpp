@@ -1,6 +1,7 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -417,4 +418,59 @@ TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
     EndTestWindow();
+}
+
+TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
+    auto missing = duct::dgui::DguiMenuBarScope::Begin(duct::dgui::DguiFrame{}.Context());
+    ASSERT_TRUE(missing.IsErr());
+
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    ImGui::NewFrame();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto windowResult = duct::dgui::DguiWindowScope::Begin(
+        frame, duct::dgui::DguiWindowDesc{.stableId = "duct.test.menu.window",
+                                          .title = "Menu Window",
+                                          .noSavedState = true,
+                                          .menuBar = true});
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetMessage();
+    auto window = std::move(windowResult).Unwrap();
+    ASSERT_TRUE(window.IsActive());
+
+    auto missingMenu = duct::dgui::DguiMenuScope::Begin(frame.Context(), "");
+    EXPECT_TRUE(missingMenu.IsErr());
+
+    auto menuBarResult = duct::dgui::DguiMenuBarScope::Begin(frame.Context());
+    ASSERT_TRUE(menuBarResult.IsOk()) << menuBarResult.GetMessage();
+    auto menuBar = std::move(menuBarResult).Unwrap();
+    if (menuBar.IsVisible()) {
+        auto menuResult = duct::dgui::DguiMenuScope::Begin(frame.Context(), "File");
+        ASSERT_TRUE(menuResult.IsOk()) << menuResult.GetMessage();
+        auto menu = std::move(menuResult).Unwrap();
+        if (menu.IsVisible()) {
+            auto missingItem =
+                duct::dgui::MenuItem(frame.Context(), duct::dgui::DguiMenuItemDesc{});
+            EXPECT_TRUE(missingItem.IsErr());
+            auto item = duct::dgui::MenuItem(
+                frame.Context(),
+                duct::dgui::DguiMenuItemDesc{.label = "Save", .shortcut = "Ctrl+S"});
+            ASSERT_TRUE(item.IsOk()) << item.GetMessage();
+            EXPECT_FALSE(item.Unwrap().activated);
+            EXPECT_TRUE(menu.End().IsOk());
+        }
+        EXPECT_TRUE(menuBar.End().IsOk());
+    }
+
+    EXPECT_TRUE(window.End().IsOk());
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    ImGui::Render();
 }

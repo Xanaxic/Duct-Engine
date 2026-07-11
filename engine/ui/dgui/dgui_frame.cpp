@@ -27,16 +27,24 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[noreturn]] void TerminateDguiContractViolation() noexcept { std::terminate(); }
+[[noreturn]] void TerminateDguiContractViolation() noexcept {
+    std::terminate();
+}
 
 void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired) {
     if (!nativeEndRequired) {
         return;
     }
     switch (static_cast<DguiWindowKind>(kind)) {
-    case DguiWindowKind::Normal: ImGui::End(); break;
-    case DguiWindowKind::Modal: ImGui::EndPopup(); break;
-    case DguiWindowKind::Child: ImGui::EndChild(); break;
+    case DguiWindowKind::Normal:
+        ImGui::End();
+        break;
+    case DguiWindowKind::Modal:
+        ImGui::EndPopup();
+        break;
+    case DguiWindowKind::Child:
+        ImGui::EndChild();
+        break;
     }
 }
 
@@ -136,16 +144,15 @@ auto DguiFrame::End() -> Result<ui_runtime::UiSemanticFrameToken> {
     }
     auto completed = runtime_->CompleteFrame(hostToken_.Serial());
     if (completed.IsErr()) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(
-            completed.GetError(), std::string(completed.GetMessage()));
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(completed.GetError(),
+                                                             std::string(completed.GetMessage()));
     }
 
     const std::uint64_t serial = hostToken_.Serial();
     active_ = false;
     runtime_ = nullptr;
     hostToken_ = ui_runtime::UiHostFrameToken{};
-    return Result<ui_runtime::UiSemanticFrameToken>::Ok(
-        ui_runtime::UiSemanticFrameToken{serial});
+    return Result<ui_runtime::UiSemanticFrameToken>::Ok(ui_runtime::UiSemanticFrameToken{serial});
 }
 
 auto DguiFrame::Abort() -> Result<void> {
@@ -174,9 +181,8 @@ auto DguiFrame::Abort() -> Result<void> {
 
 auto DguiFrame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired) -> std::uint64_t {
     const std::uint64_t id = nextScopeId_++;
-    windowScopes_.push_back(WindowScopeRecord{.id = id,
-                                               .kind = kind,
-                                               .nativeEndRequired = nativeEndRequired});
+    windowScopes_.push_back(
+        WindowScopeRecord{.id = id, .kind = kind, .nativeEndRequired = nativeEndRequired});
     return id;
 }
 
@@ -186,8 +192,7 @@ auto DguiFrame::CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativ
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI window scope stack is empty");
     }
     const WindowScopeRecord record = windowScopes_.back();
-    if (record.id != id || record.kind != kind ||
-        record.nativeEndRequired != nativeEndRequired) {
+    if (record.id != id || record.kind != kind || record.nativeEndRequired != nativeEndRequired) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI window scopes must close in reverse order");
     }
@@ -255,15 +260,26 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
 
     std::string label = std::string(desc.title) + "###" + desc.stableId;
     ImGuiWindowFlags flags = ImGuiWindowFlags_None;
-    if (desc.noSavedState) flags |= ImGuiWindowFlags_NoSavedSettings;
-    if (desc.noTitleBar) flags |= ImGuiWindowFlags_NoTitleBar;
-    if (desc.noCollapse) flags |= ImGuiWindowFlags_NoCollapse;
-    if (desc.noResize) flags |= ImGuiWindowFlags_NoResize;
-    if (desc.noMove) flags |= ImGuiWindowFlags_NoMove;
-    if (desc.noBringToFront) flags |= ImGuiWindowFlags_NoBringToFrontOnFocus;
-    if (desc.noScrollbar) flags |= ImGuiWindowFlags_NoScrollbar;
-    if (desc.noScrollWithMouse) flags |= ImGuiWindowFlags_NoScrollWithMouse;
-    if (desc.autoResize) flags |= ImGuiWindowFlags_AlwaysAutoResize;
+    if (desc.noSavedState)
+        flags |= ImGuiWindowFlags_NoSavedSettings;
+    if (desc.noTitleBar)
+        flags |= ImGuiWindowFlags_NoTitleBar;
+    if (desc.noCollapse)
+        flags |= ImGuiWindowFlags_NoCollapse;
+    if (desc.noResize)
+        flags |= ImGuiWindowFlags_NoResize;
+    if (desc.noMove)
+        flags |= ImGuiWindowFlags_NoMove;
+    if (desc.noBringToFront)
+        flags |= ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if (desc.noScrollbar)
+        flags |= ImGuiWindowFlags_NoScrollbar;
+    if (desc.noScrollWithMouse)
+        flags |= ImGuiWindowFlags_NoScrollWithMouse;
+    if (desc.autoResize)
+        flags |= ImGuiWindowFlags_AlwaysAutoResize;
+    if (desc.menuBar)
+        flags |= ImGuiWindowFlags_MenuBar;
 
     if (desc.placement == DguiWindowPlacement::MainWorkArea) {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -278,10 +294,9 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
                 ErrorCode::InvalidData,
                 "DguiWindowScope topInset must be finite and fit the main work area");
         }
-        ImGui::SetNextWindowPos(
-            ImVec2{viewport->WorkPos.x, viewport->WorkPos.y + desc.topInset});
-        ImGui::SetNextWindowSize(ImVec2{viewport->WorkSize.x,
-                                        std::max(0.0F, viewport->WorkSize.y - desc.topInset)});
+        ImGui::SetNextWindowPos(ImVec2{viewport->WorkPos.x, viewport->WorkPos.y + desc.topInset});
+        ImGui::SetNextWindowSize(
+            ImVec2{viewport->WorkSize.x, std::max(0.0F, viewport->WorkSize.y - desc.topInset)});
     }
 
     DguiWindowScope scope;
@@ -298,8 +313,8 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
         scope.visible_ = ImGui::Begin(label.c_str(), nullptr, flags);
         scope.nativeEndRequired_ = true;
     }
-    scope.scopeId_ = frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_),
-                                                scope.nativeEndRequired_);
+    scope.scopeId_ =
+        frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_), scope.nativeEndRequired_);
     return Result<DguiWindowScope>::Ok(std::move(scope));
 }
 
@@ -312,8 +327,8 @@ auto DguiWindowScope::End() -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DguiWindowScope::End requires a live native context");
     }
-    auto closed = frame_->CloseWindowScope(scopeId_, static_cast<std::uint8_t>(kind_),
-                                            nativeEndRequired_);
+    auto closed =
+        frame_->CloseWindowScope(scopeId_, static_cast<std::uint8_t>(kind_), nativeEndRequired_);
     if (closed.IsErr()) {
         return closed;
     }

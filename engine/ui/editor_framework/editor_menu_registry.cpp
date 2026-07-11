@@ -87,6 +87,11 @@ auto EditorMenuRegistry::DrawMenuItems(EditorMenuContext& ctx) -> Result<void> {
     if (!impl_ || impl_->records.empty()) {
         return Result<void>::Ok();
     }
+    if (ctx.services == nullptr || ctx.services->dguiFrame == nullptr ||
+        ctx.services->commands == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorMenuRegistry::DrawMenuItems: editor services are required");
+    }
 
     auto records = impl_->records;
     std::sort(records.begin(), records.end(), [](const MenuRecord& a, const MenuRecord& b) {
@@ -104,21 +109,52 @@ auto EditorMenuRegistry::DrawMenuItems(EditorMenuContext& ctx) -> Result<void> {
         return a.path < b.path;
     });
 
+    std::string_view currentTop;
+    dgui::DguiMenuScope currentMenu;
+    const auto closeCurrentMenu = [&]() -> Result<void> {
+        if (!currentMenu.IsVisible()) {
+            return Result<void>::Ok();
+        }
+        return currentMenu.End();
+    };
+
     for (const auto& record : records) {
         const auto parsed = ParseMenuPath(record.path);
-        const std::string leaf(parsed.leaf);
-        const auto& itemLabel = leaf.empty() ? record.label : leaf;
-        auto drawn = dgui::TextUnformatted(ctx.services->dguiFrame->Context(), itemLabel);
-        if (drawn.IsErr()) {
-            return drawn;
+        if (parsed.top != currentTop) {
+            auto closed = closeCurrentMenu();
+            if (closed.IsErr())
+                return closed;
+            currentTop = parsed.top;
+            auto menu = dgui::DguiMenuScope::Begin(ctx.services->dguiFrame->Context(), currentTop);
+            if (menu.IsErr()) {
+                return Result<void>::Err(menu.GetError(), std::string(menu.GetMessage()));
+            }
+            currentMenu = std::move(menu).Unwrap();
         }
-        if (!record.shortcut.empty()) {
-            auto shortcut = dgui::TextDisabled(ctx.services->dguiFrame->Context(),
-                                                " [" + record.shortcut + "]");
-            if (shortcut.IsErr()) return shortcut;
+        if (!currentMenu.IsVisible()) {
+            continue;
+        }
+
+        const std::string leaf(parsed.leaf);
+        const std::string_view itemLabel =
+            leaf.empty() ? std::string_view{record.label} : std::string_view{leaf};
+        auto item =
+            dgui::MenuItem(ctx.services->dguiFrame->Context(),
+                           dgui::DguiMenuItemDesc{.label = itemLabel, .shortcut = record.shortcut});
+        if (item.IsErr()) {
+            return Result<void>::Err(item.GetError(), std::string(item.GetMessage()));
+        }
+        if (item.Unwrap().activated) {
+            EditorCommandInvokeContext invokeCtx{.services = ctx.services};
+            auto executed = ctx.services->commands->Execute(record.command, invokeCtx);
+            if (executed.IsErr()) {
+                return Result<void>::Err(executed.GetError(),
+                                         "EditorMenuRegistry command: " +
+                                             std::string(executed.GetMessage()));
+            }
         }
     }
-    return Result<void>::Ok();
+    return closeCurrentMenu();
 }
 
 } // namespace duct::editor_framework

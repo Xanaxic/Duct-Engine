@@ -27,14 +27,23 @@ namespace duct::dgui {
 
 [[nodiscard]] auto TextUnformatted(const DguiContext& context, std::string_view text)
     -> Result<void>;
-[[nodiscard]] auto TextDisabled(const DguiContext& context, std::string_view text)
-    -> Result<void>;
+[[nodiscard]] auto TextDisabled(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextWrapped(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto Separator(const DguiContext& context) -> Result<void>;
-[[nodiscard]] auto SeparatorText(const DguiContext& context, std::string_view text)
-    -> Result<void>;
+[[nodiscard]] auto SeparatorText(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto LabelValue(const DguiContext& context, std::string_view label,
                               std::string_view value) -> Result<void>;
+
+struct DguiMenuItemDesc {
+    std::string_view label{};
+    std::string_view shortcut{};
+    bool selected = false;
+    bool disabled = false;
+};
+
+struct DguiMenuItemResult {
+    bool activated = false;
+};
 
 class DguiGroupScope final {
   public:
@@ -52,6 +61,48 @@ class DguiGroupScope final {
     const DguiContext* context_ = nullptr;
     bool active_ = false;
 };
+
+class DguiMenuBarScope final {
+  public:
+    DguiMenuBarScope() = default;
+    ~DguiMenuBarScope();
+    DguiMenuBarScope(const DguiMenuBarScope&) = delete;
+    auto operator=(const DguiMenuBarScope&) -> DguiMenuBarScope& = delete;
+    DguiMenuBarScope(DguiMenuBarScope&& other) noexcept;
+    auto operator=(DguiMenuBarScope&& other) noexcept -> DguiMenuBarScope&;
+
+    [[nodiscard]] static auto Begin(const DguiContext& context) -> Result<DguiMenuBarScope>;
+    [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
+    [[nodiscard]] auto End() -> Result<void>;
+
+  private:
+    const DguiContext* context_ = nullptr;
+    bool active_ = false;
+    bool visible_ = false;
+};
+
+class DguiMenuScope final {
+  public:
+    DguiMenuScope() = default;
+    ~DguiMenuScope();
+    DguiMenuScope(const DguiMenuScope&) = delete;
+    auto operator=(const DguiMenuScope&) -> DguiMenuScope& = delete;
+    DguiMenuScope(DguiMenuScope&& other) noexcept;
+    auto operator=(DguiMenuScope&& other) noexcept -> DguiMenuScope&;
+
+    [[nodiscard]] static auto Begin(const DguiContext& context, std::string_view label)
+        -> Result<DguiMenuScope>;
+    [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
+    [[nodiscard]] auto End() -> Result<void>;
+
+  private:
+    const DguiContext* context_ = nullptr;
+    bool active_ = false;
+    bool visible_ = false;
+};
+
+[[nodiscard]] auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
+    -> Result<DguiMenuItemResult>;
 
 [[nodiscard]] auto PackColor(const math::float4& color) noexcept -> std::uint32_t;
 

@@ -156,11 +156,7 @@ template <typename DrawFn>
                                                     .width = std::min(220.0F, bar.contentWidth)});
             if (title.IsErr())
                 return Result<void>::Err(title.GetError(), std::string(title.GetMessage()));
-            auto same = dgui::SameLine(services.dguiFrame->Context());
-            if (same.IsErr())
-                return same;
-            EditorMenuContext menuCtx{.services = &services};
-            return services.menus->DrawMenuItems(menuCtx);
+            return Result<void>::Ok();
         });
 }
 
@@ -179,7 +175,8 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
         *services.dguiFrame, dgui::DguiWindowDesc{.stableId = "duct.editor.workspace",
                                                   .title = "Workspace",
                                                   .noSavedState = true,
-                                                  .noCollapse = true});
+                                                  .noCollapse = true,
+                                                  .menuBar = true});
     if (windowResult.IsErr()) {
         return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
     }
@@ -190,6 +187,21 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
             return Result<void>::Err(content.GetError(), std::string(content.GetMessage()));
         }
         const float shellWidth = content.Unwrap().x;
+        auto menuBarResult = dgui::DguiMenuBarScope::Begin(services.dguiFrame->Context());
+        if (menuBarResult.IsErr()) {
+            return Result<void>::Err(menuBarResult.GetError(),
+                                     std::string(menuBarResult.GetMessage()));
+        }
+        auto menuBar = std::move(menuBarResult).Unwrap();
+        if (menuBar.IsVisible()) {
+            EditorMenuContext menuCtx{.services = &services};
+            auto menu = services.menus->DrawMenuItems(menuCtx);
+            if (menu.IsErr())
+                return menu;
+            auto menuEnd = menuBar.End();
+            if (menuEnd.IsErr())
+                return menuEnd;
+        }
         if (auto result = DrawEditorCaption(services, shellWidth); result.IsErr())
             return result;
         if (auto result = DrawCertifiedShellBar(
