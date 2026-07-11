@@ -51,6 +51,10 @@ TEST(UiTheme, PreviewSourceUsesTheApprovedSurfaceRamp) {
     EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceChrome)].b, 0x12);
     EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceRaisedHover)].r, 0x25);
     EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceControlHover)].r, 0x2E);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceModal)].r, 0x1B);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::Danger)].r, 0x7E);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::TagInfoText)].b, 0xE6);
+    EXPECT_FLOAT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::OverlayDim)].a, 0.588F);
     EXPECT_FLOAT_EQ(source.metrics[static_cast<std::size_t>(UiMetricRole::ControlHeight)], 32.0F);
     EXPECT_EQ(source.fonts[static_cast<std::size_t>(UiFontRole::Ui)].family, "Inter");
     EXPECT_FLOAT_EQ(source.fonts[static_cast<std::size_t>(UiFontRole::Ui)].sizePx, 19.0F);

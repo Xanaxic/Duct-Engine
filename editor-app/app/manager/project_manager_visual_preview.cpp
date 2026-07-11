@@ -78,6 +78,7 @@ struct Palette {
     dgui::DguiColor navigation = 0;
     dgui::DguiColor toolbar = 0;
     dgui::DguiColor panel = 0;
+    dgui::DguiColor inset = 0;
     dgui::DguiColor card = 0;
     dgui::DguiColor cardHover = 0;
     dgui::DguiColor control = 0;
@@ -87,9 +88,54 @@ struct Palette {
     dgui::DguiColor text = 0;
     dgui::DguiColor secondary = 0;
     dgui::DguiColor muted = 0;
+    dgui::DguiColor textOnAccent = 0;
     dgui::DguiColor accent = 0;
     dgui::DguiColor accentHover = 0;
     dgui::DguiColor error = 0;
+    dgui::DguiColor danger = 0;
+    dgui::DguiColor dangerHover = 0;
+    dgui::DguiColor surfaceActive = 0;
+    dgui::DguiColor surfaceSelected = 0;
+    dgui::DguiColor popup = 0;
+    dgui::DguiColor popupBorder = 0;
+    dgui::DguiColor search = 0;
+    dgui::DguiColor pathField = 0;
+    dgui::DguiColor metadata = 0;
+    dgui::DguiColor thumbnail = 0;
+    dgui::DguiColor modal = 0;
+    dgui::DguiColor modalHeader = 0;
+    dgui::DguiColor modalFooter = 0;
+    dgui::DguiColor modalSidebar = 0;
+    dgui::DguiColor modalSidebarInset = 0;
+    dgui::DguiColor modalAccent = 0;
+    dgui::DguiColor modalAccentHover = 0;
+    dgui::DguiColor statusBar = 0;
+    dgui::DguiColor navigationShadow = 0;
+    dgui::DguiColor divider = 0;
+    dgui::DguiColor transparentOverlay = 0;
+    dgui::DguiColor dimOverlay = 0;
+    dgui::DguiColor tabInactive = 0;
+    dgui::DguiColor settingsButton = 0;
+    dgui::DguiColor scrollbarTrack = 0;
+    dgui::DguiColor scrollbarGrab = 0;
+    dgui::DguiColor tagNeutralFill = 0;
+    dgui::DguiColor tagNeutralBorder = 0;
+    dgui::DguiColor tagNeutralText = 0;
+    dgui::DguiColor tagInfoFill = 0;
+    dgui::DguiColor tagInfoBorder = 0;
+    dgui::DguiColor tagInfoText = 0;
+    dgui::DguiColor tagSuccessFill = 0;
+    dgui::DguiColor tagSuccessBorder = 0;
+    dgui::DguiColor tagSuccessText = 0;
+    dgui::DguiColor tagWarningFill = 0;
+    dgui::DguiColor tagWarningBorder = 0;
+    dgui::DguiColor tagWarningText = 0;
+    dgui::DguiColor tagErrorFill = 0;
+    dgui::DguiColor tagErrorBorder = 0;
+    dgui::DguiColor tagErrorText = 0;
+    dgui::DguiColor checkboxOnFill = 0;
+    dgui::DguiColor toggleOnFill = 0;
+    dgui::DguiColor toggleOffFill = 0;
 };
 
 struct DrawContext {
@@ -98,13 +144,6 @@ struct DrawContext {
     Palette colors{};
     ProjectManagerVisualPreviewFonts fonts{};
 };
-
-[[nodiscard]] auto U8Color(std::uint8_t r, std::uint8_t g, std::uint8_t b,
-                           float alpha = 1.0F) noexcept -> dgui::DguiColor {
-    return dgui::PackColor(math::float4{ui_theme::Srgb8ChannelToLinear(r),
-                                        ui_theme::Srgb8ChannelToLinear(g),
-                                        ui_theme::Srgb8ChannelToLinear(b), alpha});
-}
 
 [[nodiscard]] auto ThemeColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
     -> Result<dgui::DguiColor> {
@@ -135,27 +174,91 @@ struct DrawContext {
                                         "ProjectManager visual preview requires icon registry");
     }
 
-    auto canvasColor = ThemeColor(context, ui_theme::UiColorRole::SurfaceCanvas);
-    auto navigation = ThemeColor(context, ui_theme::UiColorRole::SurfacePanel);
-    auto toolbar = ThemeColor(context, ui_theme::UiColorRole::SurfaceToolbar);
-    auto panel = ThemeColor(context, ui_theme::UiColorRole::SurfacePanel);
-    auto card = ThemeColor(context, ui_theme::UiColorRole::SurfaceRaised);
-    auto cardHover = ThemeColor(context, ui_theme::UiColorRole::SurfaceRaisedHover);
-    auto control = ThemeColor(context, ui_theme::UiColorRole::SurfaceControl);
-    auto controlHover = ThemeColor(context, ui_theme::UiColorRole::SurfaceControlHover);
-    auto border = ThemeColor(context, ui_theme::UiColorRole::Border);
-    auto borderStrong = ThemeColor(context, ui_theme::UiColorRole::BorderStrong);
-    auto text = ThemeColor(context, ui_theme::UiColorRole::TextPrimary);
-    auto secondary = ThemeColor(context, ui_theme::UiColorRole::TextSecondary);
-    auto muted = ThemeColor(context, ui_theme::UiColorRole::TextDisabled);
-    auto accent = ThemeColor(context, ui_theme::UiColorRole::Accent);
-    auto accentHover = ThemeColor(context, ui_theme::UiColorRole::AccentHovered);
-    auto error = ThemeColor(context, ui_theme::UiColorRole::Error);
-    if (canvasColor.IsErr() || navigation.IsErr() || toolbar.IsErr() || panel.IsErr() ||
-        card.IsErr() || cardHover.IsErr() || control.IsErr() || controlHover.IsErr() ||
-        border.IsErr() || borderStrong.IsErr() || text.IsErr() || secondary.IsErr() ||
-        muted.IsErr() || accent.IsErr() || accentHover.IsErr() || error.IsErr() ||
-        !fonts.heading.handle.IsValid() || !fonts.ui.handle.IsValid() ||
+    Palette colors{};
+    auto assignColor = [&](dgui::DguiColor& target,
+                           ui_theme::UiColorRole role) -> Result<void> {
+        auto color = ThemeColor(context, role);
+        if (color.IsErr()) {
+            return Result<void>::Err(color.GetError(), std::string(color.GetMessage()));
+        }
+        target = color.Unwrap();
+        return Result<void>::Ok();
+    };
+    auto assign = [&](dgui::DguiColor& target, ui_theme::UiColorRole role) -> Result<void> {
+        return assignColor(target, role);
+    };
+
+    const std::array<Result<void>, 62> colorResults = {
+        assign(colors.canvas, ui_theme::UiColorRole::SurfaceCanvas),
+        assign(colors.navigation, ui_theme::UiColorRole::SurfacePanel),
+        assign(colors.toolbar, ui_theme::UiColorRole::SurfaceToolbar),
+        assign(colors.panel, ui_theme::UiColorRole::SurfacePanel),
+        assign(colors.inset, ui_theme::UiColorRole::SurfaceInset),
+        assign(colors.card, ui_theme::UiColorRole::SurfaceRaised),
+        assign(colors.cardHover, ui_theme::UiColorRole::SurfaceRaisedHover),
+        assign(colors.control, ui_theme::UiColorRole::SurfaceControl),
+        assign(colors.controlHover, ui_theme::UiColorRole::SurfaceControlHover),
+        assign(colors.border, ui_theme::UiColorRole::Border),
+        assign(colors.borderStrong, ui_theme::UiColorRole::BorderStrong),
+        assign(colors.text, ui_theme::UiColorRole::TextPrimary),
+        assign(colors.secondary, ui_theme::UiColorRole::TextSecondary),
+        assign(colors.muted, ui_theme::UiColorRole::TextDisabled),
+        assign(colors.textOnAccent, ui_theme::UiColorRole::TextOnAccent),
+        assign(colors.accent, ui_theme::UiColorRole::Accent),
+        assign(colors.accentHover, ui_theme::UiColorRole::AccentHovered),
+        assign(colors.error, ui_theme::UiColorRole::Error),
+        assign(colors.danger, ui_theme::UiColorRole::Danger),
+        assign(colors.dangerHover, ui_theme::UiColorRole::DangerHovered),
+        assign(colors.surfaceActive, ui_theme::UiColorRole::SurfaceActive),
+        assign(colors.surfaceSelected, ui_theme::UiColorRole::SurfaceSelected),
+        assign(colors.popup, ui_theme::UiColorRole::SurfacePopup),
+        assign(colors.popupBorder, ui_theme::UiColorRole::SurfacePopupBorder),
+        assign(colors.search, ui_theme::UiColorRole::SurfaceSearch),
+        assign(colors.pathField, ui_theme::UiColorRole::SurfacePathField),
+        assign(colors.metadata, ui_theme::UiColorRole::SurfaceMetadata),
+        assign(colors.thumbnail, ui_theme::UiColorRole::SurfaceThumbnail),
+        assign(colors.modal, ui_theme::UiColorRole::SurfaceModal),
+        assign(colors.modalHeader, ui_theme::UiColorRole::SurfaceModalHeader),
+        assign(colors.modalFooter, ui_theme::UiColorRole::SurfaceModalFooter),
+        assign(colors.modalSidebar, ui_theme::UiColorRole::SurfaceModalSidebar),
+        assign(colors.modalSidebarInset, ui_theme::UiColorRole::SurfaceModalSidebarInset),
+        assign(colors.modalAccent, ui_theme::UiColorRole::SurfaceModalAccent),
+        assign(colors.modalAccentHover, ui_theme::UiColorRole::SurfaceModalAccentHovered),
+        assign(colors.statusBar, ui_theme::UiColorRole::SurfaceStatusBar),
+        assign(colors.navigationShadow, ui_theme::UiColorRole::NavigationShadow),
+        assign(colors.divider, ui_theme::UiColorRole::Divider),
+        assign(colors.transparentOverlay, ui_theme::UiColorRole::OverlayTransparent),
+        assign(colors.dimOverlay, ui_theme::UiColorRole::OverlayDim),
+        assign(colors.tabInactive, ui_theme::UiColorRole::TabInactive),
+        assign(colors.settingsButton, ui_theme::UiColorRole::SettingsButton),
+        assign(colors.scrollbarTrack, ui_theme::UiColorRole::ScrollbarTrack),
+        assign(colors.scrollbarGrab, ui_theme::UiColorRole::ScrollbarGrab),
+        assign(colors.tagNeutralFill, ui_theme::UiColorRole::TagNeutralFill),
+        assign(colors.tagNeutralBorder, ui_theme::UiColorRole::TagNeutralBorder),
+        assign(colors.tagNeutralText, ui_theme::UiColorRole::TagNeutralText),
+        assign(colors.tagInfoFill, ui_theme::UiColorRole::TagInfoFill),
+        assign(colors.tagInfoBorder, ui_theme::UiColorRole::TagInfoBorder),
+        assign(colors.tagInfoText, ui_theme::UiColorRole::TagInfoText),
+        assign(colors.tagSuccessFill, ui_theme::UiColorRole::TagSuccessFill),
+        assign(colors.tagSuccessBorder, ui_theme::UiColorRole::TagSuccessBorder),
+        assign(colors.tagSuccessText, ui_theme::UiColorRole::TagSuccessText),
+        assign(colors.tagWarningFill, ui_theme::UiColorRole::TagWarningFill),
+        assign(colors.tagWarningBorder, ui_theme::UiColorRole::TagWarningBorder),
+        assign(colors.tagWarningText, ui_theme::UiColorRole::TagWarningText),
+        assign(colors.tagErrorFill, ui_theme::UiColorRole::TagErrorFill),
+        assign(colors.tagErrorBorder, ui_theme::UiColorRole::TagErrorBorder),
+        assign(colors.tagErrorText, ui_theme::UiColorRole::TagErrorText),
+        assign(colors.checkboxOnFill, ui_theme::UiColorRole::CheckboxOnFill),
+        assign(colors.toggleOnFill, ui_theme::UiColorRole::ToggleOnFill),
+        assign(colors.toggleOffFill, ui_theme::UiColorRole::ToggleOffFill),
+    };
+    for (const auto& result : colorResults) {
+        if (result.IsErr()) {
+            return Result<DrawContext>::Err(result.GetError(), std::string(result.GetMessage()));
+        }
+    }
+
+    if (!fonts.heading.handle.IsValid() || !fonts.ui.handle.IsValid() ||
         !fonts.small.handle.IsValid() || fonts.heading.sizePx <= 0.0F || fonts.ui.sizePx <= 0.0F ||
         fonts.small.sizePx <= 0.0F) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,
@@ -170,25 +273,7 @@ struct DrawContext {
     return Result<DrawContext>::Ok(DrawContext{
         .dgui = &context,
         .canvas = std::move(canvas).Unwrap(),
-        .colors =
-            Palette{
-                .canvas = canvasColor.Unwrap(),
-                .navigation = navigation.Unwrap(),
-                .toolbar = toolbar.Unwrap(),
-                .panel = panel.Unwrap(),
-                .card = card.Unwrap(),
-                .cardHover = cardHover.Unwrap(),
-                .control = control.Unwrap(),
-                .controlHover = controlHover.Unwrap(),
-                .border = border.Unwrap(),
-                .borderStrong = borderStrong.Unwrap(),
-                .text = text.Unwrap(),
-                .secondary = secondary.Unwrap(),
-                .muted = muted.Unwrap(),
-                .accent = accent.Unwrap(),
-                .accentHover = accentHover.Unwrap(),
-                .error = error.Unwrap(),
-            },
+        .colors = colors,
         .fonts = fonts,
     });
 }
@@ -265,13 +350,13 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
     if (tone == ButtonTone::Primary) {
         fill = hovered ? context.colors.accentHover : context.colors.accent;
         border = fill;
-        foreground = U8Color(255, 255, 255);
+        foreground = context.colors.textOnAccent;
     } else if (tone == ButtonTone::Danger) {
         foreground = context.colors.error;
         border = hovered ? context.colors.error : context.colors.border;
     }
     if (active && tone != ButtonTone::Primary) {
-        fill = U8Color(31, 31, 31);
+        fill = context.colors.popup;
     }
     context.canvas.AddRectFilled(min, max, fill, 4.0F);
     context.canvas.AddRect(min, max, border, 4.0F);
@@ -341,14 +426,14 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
     if (tone == ButtonTone::Primary && enabled) {
         fill = hovered ? context.colors.accentHover : context.colors.accent;
         border = fill;
-        foreground = U8Color(255, 255, 255);
+        foreground = context.colors.textOnAccent;
     } else if (tone == ButtonTone::Danger && enabled) {
-        fill = hovered ? U8Color(151, 47, 52) : U8Color(126, 39, 43);
+        fill = hovered ? context.colors.dangerHover : context.colors.danger;
         border = fill;
-        foreground = U8Color(255, 255, 255);
+        foreground = context.colors.textOnAccent;
     }
     if (active && tone == ButtonTone::Secondary) {
-        fill = U8Color(31, 31, 31);
+        fill = context.colors.popup;
     }
     context.canvas.AddRectFilled(min, max, fill, 4.0F);
     context.canvas.AddRect(min, max, border, 4.0F);
@@ -584,17 +669,17 @@ void ClearConfirmation(ProjectManagerVisualPreviewState& state) {
     -> std::array<dgui::DguiColor, 3> {
     switch (tone) {
     case TagTone::Info:
-        return {U8Color(30, 46, 56), U8Color(65, 99, 120), U8Color(104, 184, 230)};
+        return {context.colors.tagInfoFill, context.colors.tagInfoBorder, context.colors.tagInfoText};
     case TagTone::Success:
-        return {U8Color(28, 48, 38), U8Color(52, 89, 67), U8Color(126, 201, 146)};
+        return {context.colors.tagSuccessFill, context.colors.tagSuccessBorder, context.colors.tagSuccessText};
     case TagTone::Warning:
-        return {U8Color(54, 40, 23), U8Color(105, 68, 26), context.colors.accent};
+        return {context.colors.tagWarningFill, context.colors.tagWarningBorder, context.colors.accent};
     case TagTone::Error:
-        return {U8Color(57, 31, 30), U8Color(100, 44, 41), context.colors.error};
+        return {context.colors.tagErrorFill, context.colors.tagErrorBorder, context.colors.error};
     case TagTone::Neutral:
-        return {U8Color(35, 35, 35), context.colors.border, context.colors.secondary};
+        return {context.colors.tagNeutralFill, context.colors.border, context.colors.secondary};
     }
-    return {U8Color(35, 35, 35), context.colors.border, context.colors.secondary};
+    return {context.colors.tagNeutralFill, context.colors.border, context.colors.secondary};
 }
 
 [[nodiscard]] auto BadgeWidth(const DrawContext& context, std::string_view label) noexcept
@@ -630,7 +715,7 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     const bool hovered = hit.Unwrap().hovered;
 
     const dgui::DguiColor fill =
-        selected ? U8Color(45, 34, 24)
+        selected ? context.colors.surfaceSelected
                  : (hovered ? context.colors.controlHover : context.colors.control);
     const dgui::DguiColor border = selected ? context.colors.accent : context.colors.border;
     context.canvas.AddRectFilled(min, max, fill, 4.0F);
@@ -646,7 +731,7 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
 [[nodiscard]] auto DrawSearchField(const DrawContext& context, const char* id, const char* hint,
                                    char* buffer, std::size_t bufferSize, const dgui::DguiVec2& min,
                                    const dgui::DguiVec2& max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, U8Color(20, 20, 20), 4.0F);
+    context.canvas.AddRectFilled(min, max, context.colors.search, 4.0F);
     context.canvas.AddRect(min, max, context.colors.border, 4.0F);
     const float height = max.y - min.y;
     constexpr float kIconSize = 24.0F;
@@ -665,7 +750,7 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
     auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::TransparentInput,
         .padding = inputPadding,
-        .firstColor = U8Color(0, 0, 0, 0.0F),
+        .firstColor = context.colors.transparentOverlay,
     });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(inputStyleResult.GetError(),
@@ -688,7 +773,7 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
 void DrawSettingsControlFrame(const DrawContext& context, const dgui::DguiVec2& min,
                               const dgui::DguiVec2& max, bool hovered, bool active) {
     const dgui::DguiColor fill =
-        active ? U8Color(34, 34, 34)
+        active ? context.colors.surfaceActive
                : (hovered ? context.colors.controlHover : context.colors.control);
     const dgui::DguiColor border =
         active ? context.colors.accent
@@ -718,7 +803,7 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
          dgui::DguiVec2{min.x, min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
          context.colors.secondary, label);
     context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F},
-                           dgui::DguiVec2{controlLeft - 16.0F, max.y - 1.0F}, U8Color(45, 45, 45));
+                           dgui::DguiVec2{controlLeft - 16.0F, max.y - 1.0F}, context.colors.divider);
 }
 
 [[nodiscard]] auto DrawSettingsSelect(const DrawContext& context, const char* id,
@@ -762,8 +847,8 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
     auto popupStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::Popup,
         .padding = dgui::DguiVec2{6.0F, 6.0F},
-        .firstColor = U8Color(31, 31, 31),
-        .secondColor = U8Color(62, 62, 62),
+        .firstColor = context.colors.popup,
+        .secondColor = context.colors.popupBorder,
     });
     if (popupStyleResult.IsErr()) {
         return Result<void>::Err(popupStyleResult.GetError(),
@@ -815,7 +900,7 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
         .padding =
             dgui::DguiVec2{12.0F,
                            std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
-        .firstColor = U8Color(0, 0, 0, 0.0F),
+        .firstColor = context.colors.transparentOverlay,
     });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(inputStyleResult.GetError(),
@@ -872,7 +957,7 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
         .preset = dgui::DguiCanvasStylePreset::TransparentInput,
         .padding =
             dgui::DguiVec2{12.0F, std::max(0.0F, (max.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
-        .firstColor = U8Color(0, 0, 0, 0.0F),
+        .firstColor = context.colors.transparentOverlay,
     });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(inputStyleResult.GetError(),
@@ -907,7 +992,7 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
     auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::TransparentInput,
         .padding = dgui::DguiVec2{12.0F, 10.0F},
-        .firstColor = U8Color(0, 0, 0, 0.0F),
+        .firstColor = context.colors.transparentOverlay,
     });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(inputStyleResult.GetError(),
@@ -950,25 +1035,25 @@ auto DrawTemplateContentToggle(const DrawContext& context, const char* id, std::
     }
     const bool hovered = hit.Unwrap().hovered;
     if (hovered) {
-        context.canvas.AddRectFilled(min, max, U8Color(31, 31, 31), 3.0F);
+        context.canvas.AddRectFilled(min, max, context.colors.popup, 3.0F);
     }
     context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F}, dgui::DguiVec2{max.x, max.y - 1.0F},
-                           U8Color(45, 45, 45));
+                           context.colors.divider);
 
     constexpr float kBoxSize = 18.0F;
     const dgui::DguiVec2 boxMin{min.x, min.y + (max.y - min.y - kBoxSize) * 0.5F};
     const dgui::DguiVec2 boxMax{boxMin.x + kBoxSize, boxMin.y + kBoxSize};
     context.canvas.AddRectFilled(boxMin, boxMax,
-                                 value ? U8Color(83, 48, 22) : context.colors.control, 3.0F);
+                                 value ? context.colors.checkboxOnFill : context.colors.control, 3.0F);
     context.canvas.AddRect(boxMin, boxMax,
                            value ? context.colors.accent : context.colors.borderStrong, 3.0F);
     if (value) {
         context.canvas.AddLine(dgui::DguiVec2{boxMin.x + 4.0F, boxMin.y + 9.0F},
                                dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F},
-                               U8Color(255, 255, 255), 2.0F);
+                               context.colors.textOnAccent, 2.0F);
         context.canvas.AddLine(dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F},
                                dgui::DguiVec2{boxMin.x + 14.0F, boxMin.y + 5.5F},
-                               U8Color(255, 255, 255), 2.0F);
+                               context.colors.textOnAccent, 2.0F);
     }
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.small, label);
     Text(context.canvas, context.fonts.small,
@@ -1013,7 +1098,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                   min.y + (max.y - min.y - kTrackHeight) * 0.5F};
     const dgui::DguiVec2 trackMax{trackMin.x + kTrackWidth, trackMin.y + kTrackHeight};
     context.canvas.AddRectFilled(
-        trackMin, trackMax, value ? U8Color(94, 53, 22) : U8Color(41, 41, 41), kTrackHeight * 0.5F);
+        trackMin, trackMax, value ? context.colors.toggleOnFill : context.colors.toggleOffFill, kTrackHeight * 0.5F);
     context.canvas.AddRect(trackMin, trackMax,
                            value ? context.colors.accent : context.colors.borderStrong,
                            kTrackHeight * 0.5F);
@@ -1039,9 +1124,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     auto modalStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::ModalPopup,
         .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = U8Color(27, 27, 27),
-        .secondColor = U8Color(61, 61, 61),
-        .thirdColor = U8Color(0, 0, 0, 0.68F),
+        .firstColor = context.colors.modal,
+        .secondColor = context.colors.popupBorder,
+        .thirdColor = context.colors.dimOverlay,
     });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(modalStyleResult.GetError(),
@@ -1070,7 +1155,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        modalContext.canvas.AddRectFilled(min, headerMax, U8Color(22, 22, 22), 6.0F);
+        modalContext.canvas.AddRectFilled(min, headerMax, context.colors.modalHeader, 6.0F);
         modalContext.canvas.AddLine(dgui::DguiVec2{min.x, headerMax.y - 1.0F},
                                     dgui::DguiVec2{max.x, headerMax.y - 1.0F},
                                     context.colors.border);
@@ -1114,10 +1199,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
             .preset = dgui::DguiCanvasStylePreset::ChildList,
             .padding = dgui::DguiVec2{0.0F, 0.0F},
-            .firstColor = U8Color(27, 27, 27),
-            .secondColor = U8Color(18, 18, 18),
-            .thirdColor = U8Color(67, 50, 32),
-            .fourthColor = U8Color(91, 59, 25),
+            .firstColor = context.colors.modal,
+            .secondColor = context.colors.modalSidebar,
+            .thirdColor = context.colors.modalAccent,
+            .fourthColor = context.colors.modalAccentHover,
         });
         if (childStyleResult.IsErr()) {
             return Result<void>::Err(childStyleResult.GetError(),
@@ -1228,7 +1313,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         childScope.Reset();
         childStyle.Reset();
 
-        modalContext.canvas.AddRectFilled(footerMin, max, U8Color(24, 24, 24), 6.0F);
+        modalContext.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
         modalContext.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y},
                                     context.colors.border);
         const dgui::DguiVec2 closeButtonMax{max.x - 20.0F, max.y - 11.0F};
@@ -1269,9 +1354,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     auto modalStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::ModalPopup,
         .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = U8Color(27, 27, 27),
-        .secondColor = U8Color(61, 61, 61),
-        .thirdColor = U8Color(0, 0, 0, 0.68F),
+        .firstColor = context.colors.modal,
+        .secondColor = context.colors.popupBorder,
+        .thirdColor = context.colors.dimOverlay,
     });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(modalStyleResult.GetError(),
@@ -1303,8 +1388,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        modalContext.canvas.AddRectFilled(min, max, U8Color(27, 27, 27), 6.0F);
-        modalContext.canvas.AddRectFilled(min, headerMax, U8Color(22, 22, 22), 6.0F);
+        modalContext.canvas.AddRectFilled(min, max, context.colors.modal, 6.0F);
+        modalContext.canvas.AddRectFilled(min, headerMax, context.colors.modalHeader, 6.0F);
         modalContext.canvas.AddLine(dgui::DguiVec2{min.x, headerMax.y}, headerMax,
                                     context.colors.border);
         Text(modalContext.canvas, context.fonts.heading,
@@ -1344,10 +1429,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
             .preset = dgui::DguiCanvasStylePreset::ChildList,
             .padding = dgui::DguiVec2{0.0F, 0.0F},
-            .firstColor = U8Color(27, 27, 27),
-            .secondColor = U8Color(18, 18, 18),
-            .thirdColor = U8Color(67, 50, 32),
-            .fourthColor = U8Color(91, 59, 25),
+            .firstColor = context.colors.modal,
+            .secondColor = context.colors.modalSidebar,
+            .thirdColor = context.colors.modalAccent,
+            .fourthColor = context.colors.modalAccentHover,
         });
         if (childStyleResult.IsErr()) {
             return Result<void>::Err(childStyleResult.GetError(),
@@ -1423,7 +1508,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                  context.colors.secondary, "Project Path");
             const dgui::DguiVec2 pathMin{leftMin.x, pathLabelY + 25.0F};
             const dgui::DguiVec2 pathMax{leftRight, pathMin.y + 46.0F};
-            modalContext.canvas.AddRectFilled(pathMin, pathMax, U8Color(23, 23, 23), 4.0F);
+            modalContext.canvas.AddRectFilled(pathMin, pathMax, context.colors.pathField, 4.0F);
             modalContext.canvas.AddRect(pathMin, pathMax, context.colors.border, 4.0F);
             const std::string projectPath = ResolveNewProjectPath(state);
             ClippedText(modalContext.canvas, context.fonts.ui,
@@ -1495,7 +1580,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         childScope.Reset();
         childStyle.Reset();
 
-        modalContext.canvas.AddRectFilled(footerMin, max, U8Color(24, 24, 24), 6.0F);
+        modalContext.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
         modalContext.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y},
                                     context.colors.border);
         const FakeTemplate& footerTemplate =
@@ -1549,9 +1634,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     auto modalStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::ModalPopup,
         .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = U8Color(27, 27, 27),
-        .secondColor = U8Color(61, 61, 61),
-        .thirdColor = U8Color(0, 0, 0, 0.68F),
+        .firstColor = context.colors.modal,
+        .secondColor = context.colors.popupBorder,
+        .thirdColor = context.colors.dimOverlay,
     });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(modalStyleResult.GetError(),
@@ -1582,8 +1667,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        modalContext.canvas.AddRectFilled(min, max, U8Color(27, 27, 27), 6.0F);
-        modalContext.canvas.AddRectFilled(min, headerMax, U8Color(22, 22, 22), 6.0F);
+        modalContext.canvas.AddRectFilled(min, max, context.colors.modal, 6.0F);
+        modalContext.canvas.AddRectFilled(min, headerMax, context.colors.modalHeader, 6.0F);
         modalContext.canvas.AddLine(dgui::DguiVec2{min.x, headerMax.y}, headerMax,
                                     context.colors.border);
         Text(modalContext.canvas, context.fonts.heading,
@@ -1623,10 +1708,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
             .preset = dgui::DguiCanvasStylePreset::ChildList,
             .padding = dgui::DguiVec2{0.0F, 0.0F},
-            .firstColor = U8Color(27, 27, 27),
-            .secondColor = U8Color(18, 18, 18),
-            .thirdColor = U8Color(67, 50, 32),
-            .fourthColor = U8Color(91, 59, 25),
+            .firstColor = context.colors.modal,
+            .secondColor = context.colors.modalSidebar,
+            .thirdColor = context.colors.modalAccent,
+            .fourthColor = context.colors.modalAccentHover,
         });
         if (childStyleResult.IsErr()) {
             return Result<void>::Err(childStyleResult.GetError(),
@@ -1762,7 +1847,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         childScope.Reset();
         childStyle.Reset();
 
-        modalContext.canvas.AddRectFilled(footerMin, max, U8Color(24, 24, 24), 6.0F);
+        modalContext.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
         modalContext.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y},
                                     context.colors.border);
         ClippedText(modalContext.canvas, context.fonts.small,
@@ -1817,9 +1902,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     auto modalStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::ModalPopup,
         .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = U8Color(27, 27, 27),
-        .secondColor = U8Color(61, 61, 61),
-        .thirdColor = U8Color(0, 0, 0, 0.68F),
+        .firstColor = context.colors.modal,
+        .secondColor = context.colors.popupBorder,
+        .thirdColor = context.colors.dimOverlay,
     });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(modalStyleResult.GetError(),
@@ -1848,8 +1933,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        modalContext.canvas.AddRectFilled(min, max, U8Color(27, 27, 27), 6.0F);
-        modalContext.canvas.AddRectFilled(min, headerMax, U8Color(22, 22, 22), 6.0F);
+        modalContext.canvas.AddRectFilled(min, max, context.colors.modal, 6.0F);
+        modalContext.canvas.AddRectFilled(min, headerMax, context.colors.modalHeader, 6.0F);
         modalContext.canvas.AddLine(dgui::DguiVec2{min.x, headerMax.y}, headerMax,
                                     context.colors.border);
         Text(modalContext.canvas, context.fonts.heading,
@@ -1913,7 +1998,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                  "will not be affected.");
         }
 
-        modalContext.canvas.AddRectFilled(footerMin, max, U8Color(24, 24, 24), 6.0F);
+        modalContext.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
         modalContext.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y},
                                     context.colors.border);
         const float dangerWidth = removeProject ? 96.0F : 132.0F;
@@ -1949,7 +2034,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     const dgui::DguiVec2 min = Min(origin, layout.navigation);
     const dgui::DguiVec2 max = Max(origin, layout.navigation);
     context.canvas.AddRectFilled(min, max, context.colors.navigation);
-    context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F}, max, U8Color(6, 6, 6));
+    context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F}, max, context.colors.navigationShadow);
 
     struct Tab {
         const char* id;
@@ -1979,7 +2064,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const bool selected = state.activeTab == tab.index;
         if (selected || hovered) {
             context.canvas.AddRectFilled(
-                tabMin, tabMax, selected ? U8Color(37, 37, 37) : U8Color(42, 42, 42, 0.55F));
+                tabMin, tabMax, selected ? context.colors.cardHover : context.colors.tabInactive);
         }
         if (selected) {
             context.canvas.AddRectFilled(dgui::DguiVec2{tabMin.x, tabMax.y - 2.0F}, tabMax,
@@ -2008,7 +2093,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     }
     const bool settingsHovered = settings.Unwrap().hovered;
     if (settingsHovered) {
-        context.canvas.AddRectFilled(settingsMin, settingsMax, U8Color(42, 42, 42, 0.7F));
+        context.canvas.AddRectFilled(settingsMin, settingsMax, context.colors.settingsButton);
     }
     constexpr float kSettingsIconSize = 24.0F;
     constexpr float kSettingsIconTextGap = 10.0F;
@@ -2087,7 +2172,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     const dgui::DguiVec2 searchMax{sortMin.x - kSortLabelWidth - 12.0F, sortMax.y};
     const dgui::DguiVec2 searchMin{searchMax.x - kSearchWidth, sortMin.y};
 
-    context.canvas.AddRectFilled(searchMin, searchMax, U8Color(20, 20, 20), 4.0F);
+    context.canvas.AddRectFilled(searchMin, searchMax, context.colors.search, 4.0F);
     context.canvas.AddRect(searchMin, searchMax, context.colors.border, 4.0F);
     const dgui::DguiVec2 searchIconMin{searchMin.x + 12.0F, searchMin.y + 12.0F};
     auto searchIcon = Icon(context, ui_theme::EditorIconRole::ProjectManagerSearch, searchIconMin,
@@ -2102,7 +2187,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     auto searchStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::TransparentInput,
         .padding = dgui::DguiVec2{0.0F, std::max(0.0F, (kHeight - context.fonts.ui.sizePx) * 0.5F)},
-        .firstColor = U8Color(0, 0, 0, 0.0F),
+        .firstColor = context.colors.transparentOverlay,
     });
     if (searchStyleResult.IsErr()) {
         return Result<void>::Err(searchStyleResult.GetError(),
@@ -2158,8 +2243,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     auto popupStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::Popup,
         .padding = dgui::DguiVec2{6.0F, 6.0F},
-        .firstColor = U8Color(32, 32, 32),
-        .secondColor = U8Color(62, 62, 62),
+        .firstColor = context.colors.scrollbarTrack,
+        .secondColor = context.colors.popupBorder,
     });
     if (popupStyleResult.IsErr()) {
         return Result<void>::Err(popupStyleResult.GetError(),
@@ -2285,7 +2370,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     const float kThumbSize = layout.thumbnailSize;
     const dgui::DguiVec2 thumbMin{min.x + 64.0F, min.y + (max.y - min.y - kThumbSize) * 0.5F};
     const dgui::DguiVec2 thumbMax{thumbMin.x + kThumbSize, thumbMin.y + kThumbSize};
-    context.canvas.AddRectFilled(thumbMin, thumbMax, U8Color(39, 39, 39), 4.0F);
+    context.canvas.AddRectFilled(thumbMin, thumbMax, context.colors.thumbnail, 4.0F);
     context.canvas.AddRect(thumbMin, thumbMax, context.colors.border, 4.0F);
     if (project.missingPath) {
         const dgui::DguiVec2 folderMin{thumbMin.x + 38.0F, thumbMin.y + 38.0F};
@@ -2351,10 +2436,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::ChildList,
         .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = U8Color(27, 27, 27),
-        .secondColor = U8Color(11, 11, 11),
-        .thirdColor = U8Color(61, 46, 30),
-        .fourthColor = U8Color(91, 59, 25),
+        .firstColor = context.colors.modal,
+        .secondColor = context.colors.modalSidebarInset,
+        .thirdColor = context.colors.scrollbarGrab,
+        .fourthColor = context.colors.modalAccentHover,
     });
     if (childStyleResult.IsErr()) {
         return Result<void>::Err(childStyleResult.GetError(),
@@ -2406,7 +2491,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (layout.detailIsDrawer) {
         const dgui::DguiVec2 maskMin{origin.x, min.y};
         const dgui::DguiVec2 maskMax{min.x, max.y};
-        context.canvas.AddRectFilled(maskMin, maskMax, U8Color(0, 0, 0, 0.588F));
+        context.canvas.AddRectFilled(maskMin, maskMax, context.colors.dimOverlay);
         auto maskHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
             .stableId = "pm.project_detail.drawer_mask",
             .rect = dgui::DguiRect{.min = maskMin, .max = maskMax},
@@ -2516,7 +2601,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     const dgui::DguiVec2 metadataMin{min.x + 20.0F, y + kActionBottomGap};
     const dgui::DguiVec2 metadataMax{max.x - 20.0F, std::min(max.y - 20.0F, y + 195.0F)};
     if (metadataMax.y > metadataMin.y + 40.0F) {
-        context.canvas.AddRectFilled(metadataMin, metadataMax, U8Color(25, 25, 25), 2.0F);
+        context.canvas.AddRectFilled(metadataMin, metadataMax, context.colors.metadata, 2.0F);
         context.canvas.AddRect(metadataMin, metadataMax, context.colors.border, 2.0F);
         constexpr std::array<const char*, 4> kLabels{"Engine Version", "Created", "Last Edited",
                                                      "Project Type"};
@@ -2566,7 +2651,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
     const dgui::DguiVec2 previewMin{min.x + 10.0F, min.y + 10.0F};
     const dgui::DguiVec2 previewMax{max.x - 10.0F, previewMin.y + previewHeight};
-    context.canvas.AddRectFilled(previewMin, previewMax, U8Color(25, 25, 25), 4.0F);
+    context.canvas.AddRectFilled(previewMin, previewMax, context.colors.metadata, 4.0F);
     context.canvas.AddRect(previewMin, previewMax, context.colors.border, 4.0F);
 
     const float textLeft = min.x + 14.0F;
@@ -2604,10 +2689,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
         .preset = dgui::DguiCanvasStylePreset::ChildList,
         .padding = dgui::DguiVec2{12.0F, 12.0F},
-        .firstColor = U8Color(27, 27, 27),
-        .secondColor = U8Color(11, 11, 11),
-        .thirdColor = U8Color(61, 46, 30),
-        .fourthColor = U8Color(91, 59, 25),
+        .firstColor = context.colors.modal,
+        .secondColor = context.colors.modalSidebarInset,
+        .thirdColor = context.colors.scrollbarGrab,
+        .fourthColor = context.colors.modalAccentHover,
     });
     if (childStyleResult.IsErr()) {
         return Result<void>::Err(childStyleResult.GetError(),
@@ -2688,7 +2773,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (layout.detailIsDrawer) {
         const dgui::DguiVec2 maskMin{origin.x, min.y};
         const dgui::DguiVec2 maskMax{min.x, max.y};
-        context.canvas.AddRectFilled(maskMin, maskMax, U8Color(0, 0, 0, 0.588F));
+        context.canvas.AddRectFilled(maskMin, maskMax, context.colors.dimOverlay);
         auto maskHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
             .stableId = "pm.template_detail.drawer_mask",
             .rect = dgui::DguiRect{.min = maskMin, .max = maskMax},
@@ -2818,7 +2903,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         return Result<void>::Err(previewHeight.GetError(), std::string(previewHeight.GetMessage()));
     }
     const dgui::DguiVec2 previewMax{max.x - 20.0F, previewMin.y + previewHeight.Unwrap()};
-    context.canvas.AddRectFilled(previewMin, previewMax, U8Color(25, 25, 25), 4.0F);
+    context.canvas.AddRectFilled(previewMin, previewMax, context.colors.metadata, 4.0F);
     context.canvas.AddRect(previewMin, previewMax, context.colors.border, 4.0F);
 
     const float descriptionY = previewMax.y + 18.0F;
@@ -2840,7 +2925,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     for (std::size_t includeIndex = 0; includeIndex < item->includeCount; ++includeIndex) {
         const dgui::DguiVec2 rowMin{min.x + 20.0F, includeY};
         const dgui::DguiVec2 rowMax{max.x - 20.0F, includeY + 36.0F};
-        context.canvas.AddRectFilled(rowMin, rowMax, U8Color(25, 25, 25), 2.0F);
+        context.canvas.AddRectFilled(rowMin, rowMax, context.colors.metadata, 2.0F);
         context.canvas.AddRect(rowMin, rowMax, context.colors.border, 2.0F);
         auto includeIcon = Icon(
             context, kIncludeIcons[includeIndex], dgui::DguiVec2{rowMin.x + 10.0F, rowMin.y + 9.0F},
@@ -2931,7 +3016,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                  const ProjectManagerVisualPreviewState& state) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.statusBar);
     const dgui::DguiVec2 max = Max(origin, layout.statusBar);
-    context.canvas.AddRectFilled(min, max, U8Color(20, 20, 20));
+    context.canvas.AddRectFilled(min, max, context.colors.statusBar);
     context.canvas.AddLine(min, dgui::DguiVec2{max.x, min.y}, context.colors.border);
     if (state.activeTab == 1) {
         const dgui::DguiVec2 engineSize =
