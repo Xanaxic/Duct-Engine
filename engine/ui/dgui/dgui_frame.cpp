@@ -94,6 +94,9 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
     case DguiSemanticScopeKind::TreeNode:
         ImGui::TreePop();
         break;
+    case DguiSemanticScopeKind::Clip:
+        ImGui::GetWindowDrawList()->PopClipRect();
+        break;
     }
 }
 

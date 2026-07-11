@@ -38,6 +38,7 @@ enum class DguiSemanticScopeKind : std::uint8_t {
     MenuBar,
     Menu,
     TreeNode,
+    Clip,
 };
 
 class DguiContext final {

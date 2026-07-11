@@ -50,14 +50,16 @@ class DguiCanvasClipScope final {
     auto operator=(DguiCanvasClipScope&& other) noexcept -> DguiCanvasClipScope&;
 
     [[nodiscard]] auto IsActive() const noexcept -> bool { return canvas_ != nullptr; }
+    [[nodiscard]] auto End() -> Result<void>;
     void Reset() noexcept;
 
   private:
     friend class DguiCanvas;
 
-    explicit DguiCanvasClipScope(class DguiCanvas& canvas) noexcept;
+    DguiCanvasClipScope(class DguiCanvas& canvas, std::uint64_t scopeId) noexcept;
 
     class DguiCanvas* canvas_ = nullptr;
+    std::uint64_t scopeId_ = 0;
 };
 
 /// DGUI's bounded canvas adapter for bespoke product surfaces.
@@ -120,7 +122,6 @@ class DguiCanvas final {
 
     [[nodiscard]] auto ValidateActiveCanvas(std::string_view operation) const -> Result<void>;
     void PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect);
-    void PopClipRectNative();
 
     DguiFrame* frame_ = nullptr;
     std::uint64_t hostFrameSerial_ = 0;

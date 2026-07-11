@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <exception>
 #include <string>
 #include <utility>
 
@@ -60,27 +61,55 @@ namespace {
 
 } // namespace
 
-DguiCanvasClipScope::DguiCanvasClipScope(DguiCanvas& canvas) noexcept : canvas_(&canvas) {}
+DguiCanvasClipScope::DguiCanvasClipScope(DguiCanvas& canvas, std::uint64_t scopeId) noexcept
+    : canvas_(&canvas), scopeId_(scopeId) {}
 
 DguiCanvasClipScope::~DguiCanvasClipScope() {
     Reset();
 }
 
 DguiCanvasClipScope::DguiCanvasClipScope(DguiCanvasClipScope&& other) noexcept
-    : canvas_(std::exchange(other.canvas_, nullptr)) {}
+    : canvas_(std::exchange(other.canvas_, nullptr)), scopeId_(std::exchange(other.scopeId_, 0)) {}
 
 auto DguiCanvasClipScope::operator=(DguiCanvasClipScope&& other) noexcept -> DguiCanvasClipScope& {
     if (this != &other) {
         Reset();
         canvas_ = std::exchange(other.canvas_, nullptr);
+        scopeId_ = std::exchange(other.scopeId_, 0);
     }
     return *this;
 }
 
+auto DguiCanvasClipScope::End() -> Result<void> {
+    if (canvas_ == nullptr || scopeId_ == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiCanvasClipScope::End called without an active scope");
+    }
+    if (canvas_->frame_ == nullptr || !canvas_->frame_->IsActive()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiCanvasClipScope::End requires an active DGUI frame");
+    }
+    auto closed =
+        canvas_->frame_->Context().CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Clip, true);
+    if (closed.IsErr()) {
+        return closed;
+    }
+    canvas_ = nullptr;
+    scopeId_ = 0;
+    return Result<void>::Ok();
+}
+
 void DguiCanvasClipScope::Reset() noexcept {
     if (canvas_ != nullptr) {
-        canvas_->PopClipRectNative();
+        if (canvas_->frame_ != nullptr && canvas_->frame_->IsActive()) {
+            auto ended = End();
+            if (ended.IsErr()) {
+                std::terminate();
+            }
+            return;
+        }
         canvas_ = nullptr;
+        scopeId_ = 0;
     }
 }
 
@@ -186,8 +215,13 @@ auto DguiCanvas::BeginClipScope(const DguiCanvasClipScopeDesc& desc)
         return Result<DguiCanvasClipScope>::Err(active.GetError(),
                                                 std::string(active.GetMessage()));
     }
+    auto scopeId = frame_->Context().RegisterSemanticScope(DguiSemanticScopeKind::Clip, true);
+    if (scopeId.IsErr()) {
+        return Result<DguiCanvasClipScope>::Err(scopeId.GetError(),
+                                                std::string(scopeId.GetMessage()));
+    }
     PushClipRectNative(desc.min, desc.max, desc.intersect);
-    return Result<DguiCanvasClipScope>::Ok(DguiCanvasClipScope(*this));
+    return Result<DguiCanvasClipScope>::Ok(DguiCanvasClipScope(*this, scopeId.Unwrap()));
 }
 
 auto DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding)
@@ -294,10 +328,6 @@ auto DguiCanvas::AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, 
 
 void DguiCanvas::PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect) {
     ImGui::GetWindowDrawList()->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
-}
-
-void DguiCanvas::PopClipRectNative() {
-    ImGui::GetWindowDrawList()->PopClipRect();
 }
 
 auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) -> Result<DguiVec2> {

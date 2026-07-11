@@ -639,11 +639,75 @@ TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     ASSERT_TRUE(valid.IsOk()) << valid.GetMessage();
     auto scope = std::move(valid).Unwrap();
     EXPECT_TRUE(scope.IsActive());
-    scope.Reset();
+    EXPECT_TRUE(scope.End().IsOk());
     EXPECT_FALSE(scope.IsActive());
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, FrameEndRejectsOpenCanvasClipScope) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    auto canvas = std::move(canvasResult).Unwrap();
+    auto clipResult = canvas.BeginClipScope(duct::dgui::DguiCanvasClipScopeDesc{
+        .min = {.x = 1.0F, .y = 1.0F},
+        .max = {.x = 20.0F, .y = 20.0F},
+    });
+    ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetMessage();
+    auto clip = std::move(clipResult).Unwrap();
+
+    auto blocked = frame.End();
+    EXPECT_TRUE(blocked.IsErr());
+    EXPECT_TRUE(clip.End().IsOk());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, FrameAbortUnwindsCanvasClipScope) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    {
+        auto clipResult = canvas.BeginClipScope(duct::dgui::DguiCanvasClipScopeDesc{
+            .min = {.x = 1.0F, .y = 1.0F},
+            .max = {.x = 20.0F, .y = 20.0F},
+        });
+        ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetMessage();
+        auto clip = std::move(clipResult).Unwrap();
+
+        auto aborted = frame.Abort();
+        EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    }
+
     EndTestWindow();
 }
 
