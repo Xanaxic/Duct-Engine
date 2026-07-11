@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_virtual_list.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
 
@@ -55,7 +56,7 @@ auto DguiVirtualList::Begin(const DguiVirtualListDesc& desc) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DguiVirtualList requires a live ImGui context");
     }
-    if (ImGui::GetWindowDrawList() == nullptr) {
+    if (!detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DguiVirtualList requires an active ImGui window");
     }

@@ -1,5 +1,3 @@
-find_package(imgui CONFIG REQUIRED)
-
 add_library(duct_editor_framework STATIC
     editor_framework.h
     editor_framework.cpp
@@ -17,7 +15,6 @@ add_library(duct_editor_framework STATIC
     editor_document_registry.cpp
     editor_project_session.h
     editor_command_context.h
-    editor_texture_id.h
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp
@@ -63,17 +60,16 @@ target_include_directories(duct_editor_framework PUBLIC
 target_compile_features(duct_editor_framework PUBLIC cxx_std_20)
 
 target_link_libraries(duct_editor_framework
-    PUBLIC  duct_editor_ui
-            duct_editor_widgets
+    PUBLIC  duct_editor_widgets
             duct_ecs
             duct_core
             duct_scene
             duct_platform
     PRIVATE
-            imgui::imgui
             duct_camera
             duct_serialization
             duct_resource
+            duct_dgui
 )
 
 duct_set_target_warnings(duct_editor_framework)
@@ -96,7 +92,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_document_registry.cpp
     editor_project_session.h
     editor_command_context.h
-    editor_texture_id.h
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp

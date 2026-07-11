@@ -1,8 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
-#include "engine/ui/ui_runtime/ui_draw_context.h"
+#include "engine/ui/ui_theme/ui_theme.h"
+#include "engine/ui/dgui/dgui_context.h"
 
 namespace duct::editor {
 
@@ -20,6 +20,10 @@ struct ProjectManagerVisualPreviewState {
     int selectedTemplateIndex = 0;
     int templateFilter = 0; // 0 = All, 1 = Built-in, 2 = Custom
     bool detailDrawerOpen = false;
+    bool settingsOpen = false;
+    bool newProjectOpen = false;
+    bool saveTemplateOpen = false;
+    bool confirmationOpen = false;
     int sortPreset = 0; // display-only
     int settingsLanguage = 0;
     int settingsDisplayScale = 0;
@@ -44,16 +48,16 @@ struct ProjectManagerVisualPreviewState {
 };
 
 struct ProjectManagerVisualPreviewFonts {
-    imgui_theme::EditorFontBinding heading{};
-    imgui_theme::EditorFontBinding ui{};
-    imgui_theme::EditorFontBinding small{};
+    ui_theme::UiFontBinding heading{};
+    ui_theme::UiFontBinding ui{};
+    ui_theme::UiFontBinding small{};
 };
 
 [[nodiscard]] auto
-ResolveProjectManagerVisualPreviewFonts(imgui_theme::IEditorFontResolver& resolver, float dpiScale)
+ResolveProjectManagerVisualPreviewFonts(ui_theme::IUiFontResolver& resolver, float dpiScale)
     -> Result<ProjectManagerVisualPreviewFonts>;
 
-[[nodiscard]] auto DrawProjectManagerVisualPreview(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DrawProjectManagerVisualPreview(const dgui::DguiContext& context,
                                                    const ProjectManagerVisualPreviewFonts& fonts,
                                                    ProjectManagerVisualPreviewState& state)
     -> Result<void>;

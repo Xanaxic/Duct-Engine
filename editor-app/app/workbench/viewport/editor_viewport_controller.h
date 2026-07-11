@@ -6,7 +6,7 @@
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/rendering/rhi/rhi_types.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstdint>
 #include <optional>
@@ -64,7 +64,7 @@ class EditorViewportController {
     [[nodiscard]] auto BuildCurrentCameraView() const -> Result<scene::SceneCameraView>;
 
     [[nodiscard]] auto
-    BuildAnalyticGridOverlayConfig(const imgui_theme::EditorThemeRuntimeStore& theme) const
+    BuildAnalyticGridOverlayConfig(const ui_theme::UiThemeRuntimeStore& theme) const
         -> Result<render_overlays::AnalyticGridOverlayConfig>;
 
     void RecordPreviewDeviceLost(std::string_view message);

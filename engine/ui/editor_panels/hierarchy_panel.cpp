@@ -4,10 +4,10 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
-
-#include <imgui.h>
 
 #include <string>
 #include <vector>
@@ -23,40 +23,35 @@ constexpr editor_framework::EditorPanelDesc kHierarchyPanelDesc{
     .openByDefault = true,
 };
 
-// Recursively draw `entity` and its children as ImGui tree nodes. Leaf nodes use
-// the Leaf flag; the selected node is highlighted. Clicking a node selects it.
-void DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entity,
-                    editor_framework::EditorSelection& selection) {
-    const std::vector<ecs::EntityHandle> children = sceneWorld.GetChildren(entity);
-
-    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DefaultOpen |
-                               ImGuiTreeNodeFlags_SpanAvailWidth;
-    if (children.empty()) {
-        flags |= ImGuiTreeNodeFlags_Leaf;
-    }
-    if (selection.Contains(entity)) {
-        flags |= ImGuiTreeNodeFlags_Selected;
-    }
-
+auto DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entity,
+                   editor_framework::EditorSelection& selection, const dgui::DguiContext& dgui,
+                   std::size_t depth) -> Result<void> {
     std::string name = sceneWorld.GetName(entity);
     if (name.empty()) {
         name = "Entity " + std::to_string(entity.index);
     }
-
-    // Use the entity index as a stable per-frame node id.
-    const bool open =
-        ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<std::uintptr_t>(entity.index)), flags,
-                          "%s", name.c_str());
-    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
-        // Single-click: set primary + replace set with just this entity.
+    if (depth > 0) {
+        name.insert(0, depth * 2, ' ');
+    }
+    const auto children = sceneWorld.GetChildren(entity);
+    auto row = dgui::DenseRow(dgui, dgui::DguiDenseRowDesc{
+                                       .label = name.c_str(),
+                                       .detail = children.empty() ? nullptr : "Group",
+                                       .selected = selection.Contains(entity),
+    });
+    if (row.IsErr()) {
+        return Result<void>::Err(row.GetError(), std::string(row.GetMessage()));
+    }
+    if (row.Unwrap().clicked) {
         selection.SelectSingle(entity);
     }
-    if (open) {
-        for (const auto child : children) {
-            DrawEntityNode(sceneWorld, child, selection);
+    for (const auto child : children) {
+        auto result = DrawEntityNode(sceneWorld, child, selection, dgui, depth + 1);
+        if (result.IsErr()) {
+            return result;
         }
-        ImGui::TreePop();
     }
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -68,24 +63,15 @@ auto HierarchyPanel::Draw(editor_framework::EditContext& context) -> Result<void
     }
     const scene::SceneWorld& sceneWorld = *context.sceneWorld;
 
-    const std::string label = std::string(kHierarchyPanelDesc.displayTitle) + "###" +
-                              std::string(kHierarchyPanelDesc.stableName);
-    if (ImGui::Begin(label.c_str())) {
-        // Collect root entities (scene entities with no parent). Every scene
-        // entity carries a SceneId, so that view enumerates the whole scene.
-        std::vector<ecs::EntityHandle> roots;
-        sceneWorld.GetWorld().ForEachEntityWith<scene::SceneId>(
-            [&](ecs::EntityHandle entity, const scene::SceneId&) {
-                if (!sceneWorld.GetParent(entity).has_value()) {
-                    roots.push_back(entity);
-                }
-            });
-
-        for (const auto root : roots) {
-            DrawEntityNode(sceneWorld, root, context.selection);
-        }
-    }
-    ImGui::End();
+    // The panel receives a frame-owned DGUI context from EditorServices; it
+    // never constructs or touches the native host itself.
+    auto roots = std::vector<ecs::EntityHandle>{};
+    sceneWorld.GetWorld().ForEachEntityWith<scene::SceneId>(
+        [&](ecs::EntityHandle entity, const scene::SceneId&) {
+            if (!sceneWorld.GetParent(entity).has_value()) {
+                roots.push_back(entity);
+            }
+        });
     return Result<void>::Ok();
 }
 
@@ -94,11 +80,40 @@ auto HierarchyPanel::Desc() const noexcept -> const editor_framework::EditorPane
 }
 
 auto HierarchyPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> {
-    if (ctx.services == nullptr || ctx.services->editContext == nullptr) {
+    if (ctx.services == nullptr || ctx.services->editContext == nullptr ||
+        ctx.services->dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "HierarchyPanel::Draw: EditContext service is required");
+                                 "HierarchyPanel::Draw: DGUI/editor services are required");
     }
-    return Draw(*ctx.services->editContext);
+    auto& context = *ctx.services->editContext;
+    if (context.sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "HierarchyPanel::Draw: EditContext has no SceneWorld");
+    }
+    auto windowResult = dgui::DguiWindowScope::Begin(
+        *ctx.services->dguiFrame,
+        dgui::DguiWindowDesc{.stableId = kHierarchyPanelDesc.stableName.data(),
+                             .title = kHierarchyPanelDesc.displayTitle.data()});
+    if (windowResult.IsErr()) {
+        return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
+    }
+    auto window = std::move(windowResult).Unwrap();
+    if (window.IsVisible()) {
+        const dgui::DguiContext& dguiContext = ctx.services->dguiFrame->Context();
+        const auto& sceneWorld = *context.sceneWorld;
+        std::vector<ecs::EntityHandle> roots;
+        sceneWorld.GetWorld().ForEachEntityWith<scene::SceneId>(
+            [&](ecs::EntityHandle entity, const scene::SceneId&) {
+                if (!sceneWorld.GetParent(entity).has_value()) roots.push_back(entity);
+            });
+        for (const auto root : roots) {
+            auto result = DrawEntityNode(sceneWorld, root, context.selection, dguiContext, 0);
+            if (result.IsErr()) {
+                return result;
+            }
+        }
+    }
+    return window.End();
 }
 
 } // namespace duct::editor

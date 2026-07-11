@@ -1,8 +1,10 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_context.h"
+
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_button.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 
 #include <cstddef>
@@ -66,7 +68,7 @@ struct DuctToolbarItemDesc {
     const char* label = nullptr;
     DuctToolbarItemFlags flags = DuctToolbarItemFlags::None;
     DuctToolbarItemVisual visual = DuctToolbarItemVisual::Text;
-    imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::DuctLogo;
+    ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     float width = 0.0F;
     float height = 0.0F;
 };
@@ -97,11 +99,11 @@ struct DuctToolbarResult {
 [[nodiscard]] auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& item)
     -> Result<DuctToolbarActivationResult>;
 
-[[nodiscard]] auto DuctToolbarItem(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
+[[nodiscard]] auto DuctToolbarItem(const dgui::DguiContext& context, DuctToolbarState& state,
                                    const DuctToolbarItemDesc& item)
     -> Result<DuctToolbarItemResult>;
 
-[[nodiscard]] auto DuctToolbar(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
+[[nodiscard]] auto DuctToolbar(const dgui::DguiContext& context, DuctToolbarState& state,
                                const DuctToolbarDesc& desc) -> Result<DuctToolbarResult>;
 
 } // namespace duct::editor_widgets

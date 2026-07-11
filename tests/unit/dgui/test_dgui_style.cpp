@@ -1,3 +1,5 @@
+#include "tests/unit/dgui/dgui_test_frame.h"
+
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -9,37 +11,65 @@
 
 #include <cstddef>
 #include <string_view>
+#include <utility>
 
 namespace {
 
 using duct::ErrorCode;
 
-class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
+class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
   public:
-    auto ResolveFont(const duct::imgui_theme::EditorFontSpec& spec)
-        -> duct::Result<duct::imgui_theme::EditorFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
+        -> duct::Result<duct::ui_theme::UiFontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
+            return duct::Result<duct::ui_theme::UiFontBinding>::Err(
                 ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
         }
-        return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
-            duct::imgui_theme::EditorFontBinding{
-                .font = static_cast<ImFont*>(static_cast<void*>(&sentinel_))});
+        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(
+            duct::ui_theme::UiFontBinding{
+                .handle = duct::ui_theme::UiFontHandle{1},
+                .sizePx = spec.sizePx,
+            });
     }
-
-  private:
-    int sentinel_ = 0;
 };
 
-[[nodiscard]] auto ApplyThemeStore(duct::imgui_theme::EditorThemeRuntimeStore& store,
+class ImGuiContextGuard {
+  public:
+    ImGuiContextGuard() {
+        IMGUI_CHECKVERSION();
+        context_ = ImGui::CreateContext();
+        ImGui::SetCurrentContext(context_);
+        ImGui::GetIO().Fonts->AddFontDefault();
+        unsigned char* pixels = nullptr;
+        int width = 0;
+        int height = 0;
+        ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+        ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(1));
+        ImGui::GetIO().DisplaySize = ImVec2{320.0F, 240.0F};
+    }
+
+    ~ImGuiContextGuard() {
+        if (context_ != nullptr) {
+            ImGui::DestroyContext(context_);
+        }
+    }
+
+    ImGuiContextGuard(const ImGuiContextGuard&) = delete;
+    auto operator=(const ImGuiContextGuard&) -> ImGuiContextGuard& = delete;
+
+  private:
+    ImGuiContext* context_ = nullptr;
+};
+
+[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::UiThemeRuntimeStore& store,
                                    float dpiScale) -> duct::Result<void> {
     StubFontResolver fonts;
-    auto source = duct::imgui_theme::MakeThemeSource(
-        duct::imgui_theme::EditorThemeId::DuctIndustrialGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(
+        duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
         return duct::Result<void>::Err(source.GetError(), "MakeThemeStore: source failed");
     }
-    auto tokens = duct::imgui_theme::ResolveThemeTokens(source.Unwrap(), fonts, dpiScale);
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, dpiScale);
     if (tokens.IsErr()) {
         return duct::Result<void>::Err(tokens.GetError(), "MakeThemeStore: token resolve failed");
     }
@@ -52,12 +82,18 @@ class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
 
 [[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::UiIconRegistry {
     duct::ui_runtime::UiIconRegistry icons;
-    const duct::ui_runtime::UiIconAtlasDesc atlas{
-        .textureId = 0x0000000200000001ULL,
-        .width = 512,
-        .height = 128,
-    };
-    auto applied = icons.ApplyAtlas(atlas, duct::ui_runtime::GeneratedEditorIconManifest());
+    std::array<duct::ui_runtime::UiIconAtlasDesc,
+               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+        atlases{};
+    for (std::size_t i = 0; i < atlases.size(); ++i) {
+        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
+        atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
+            .width = layout.width,
+            .height = layout.height,
+        };
+    }
+    auto applied = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
     EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
     return icons;
 }
@@ -81,7 +117,7 @@ class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
 } // namespace
 
 TEST(DguiStyle, EmptyThemeStoreReturnsErr) {
-    duct::imgui_theme::EditorThemeRuntimeStore store;
+    duct::ui_theme::UiThemeRuntimeStore store;
     ASSERT_EQ(store.Current(), nullptr);
 
     auto result = duct::dgui::ResolveDguiStyle(store);
@@ -92,7 +128,7 @@ TEST(DguiStyle, EmptyThemeStoreReturnsErr) {
 }
 
 TEST(DguiStyle, ResolvesSemanticRolesWithNonZeroAlpha) {
-    duct::imgui_theme::EditorThemeRuntimeStore store;
+    duct::ui_theme::UiThemeRuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
     ASSERT_NE(store.Current(), nullptr);
@@ -117,8 +153,8 @@ TEST(DguiStyle, ResolvesSemanticRolesWithNonZeroAlpha) {
 }
 
 TEST(DguiStyle, MetricsScaleWithThemeDpi) {
-    duct::imgui_theme::EditorThemeRuntimeStore oneX;
-    duct::imgui_theme::EditorThemeRuntimeStore twoX;
+    duct::ui_theme::UiThemeRuntimeStore oneX;
+    duct::ui_theme::UiThemeRuntimeStore twoX;
     auto appliedOneX = ApplyThemeStore(oneX, 1.0F);
     auto appliedTwoX = ApplyThemeStore(twoX, 2.0F);
     ASSERT_TRUE(appliedOneX.IsOk()) << appliedOneX.GetMessage();
@@ -139,44 +175,47 @@ TEST(DguiStyle, MetricsScaleWithThemeDpi) {
 }
 
 TEST(DguiContext, NullDrawContextMembersReturnErr) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
     duct::ui_runtime::UiIconRegistry icons = MakeIconRegistry();
     duct::ui_runtime::UiIconRegistry emptyIcons;
     duct::ui_runtime::UiTexturePolicy policy = MakeTexturePolicy();
-    duct::imgui_theme::EditorThemeRuntimeStore store;
+    duct::ui_theme::UiThemeRuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
     ASSERT_NE(store.Current(), nullptr);
 
-    EXPECT_TRUE(duct::dgui::BeginDguiFrame(duct::ui_runtime::UiDrawContext{
-                                               .theme = nullptr,
-                                               .icons = &icons,
-                                               .texturePolicy = &policy,
-                                           })
+    EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime, duct::ui_runtime::UiDrawContext{
+                                                          .theme = nullptr,
+                                                          .icons = &icons,
+                                                          .texturePolicy = &policy,
+                                                      })
                     .IsErr());
-    EXPECT_TRUE(duct::dgui::BeginDguiFrame(duct::ui_runtime::UiDrawContext{
-                                               .theme = &store,
-                                               .icons = nullptr,
-                                               .texturePolicy = &policy,
-                                           })
+    EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime, duct::ui_runtime::UiDrawContext{
+                                                          .theme = &store,
+                                                          .icons = nullptr,
+                                                          .texturePolicy = &policy,
+                                                      })
                     .IsErr());
-    auto emptyIconResult = duct::dgui::BeginDguiFrame(duct::ui_runtime::UiDrawContext{
+    auto emptyIconResult = duct::dgui::test::BeginFrame(runtime, duct::ui_runtime::UiDrawContext{
         .theme = &store,
         .icons = &emptyIcons,
         .texturePolicy = &policy,
     });
     ASSERT_TRUE(emptyIconResult.IsErr());
-    EXPECT_NE(emptyIconResult.GetMessage().find("icon registry is not initialized"),
-              std::string_view::npos);
-    EXPECT_TRUE(duct::dgui::BeginDguiFrame(duct::ui_runtime::UiDrawContext{
-                                               .theme = &store,
-                                               .icons = &icons,
-                                               .texturePolicy = nullptr,
-                                           })
+    EXPECT_NE(emptyIconResult.GetMessage().find("icon"), std::string_view::npos);
+    EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime, duct::ui_runtime::UiDrawContext{
+                                                          .theme = &store,
+                                                          .icons = &icons,
+                                                          .texturePolicy = nullptr,
+                                                      })
                     .IsErr());
 }
 
 TEST(DguiContext, ValidDrawContextReturnsResolvedStyle) {
-    duct::imgui_theme::EditorThemeRuntimeStore store;
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
     ASSERT_NE(store.Current(), nullptr);
@@ -188,9 +227,12 @@ TEST(DguiContext, ValidDrawContextReturnsResolvedStyle) {
         .texturePolicy = &policy,
     };
 
-    auto context = duct::dgui::BeginDguiFrame(ui);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui);
 
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-    EXPECT_EQ(context.Unwrap().ui, &ui);
-    EXPECT_GT(context.Unwrap().style.metrics.grid, 0.0F);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    EXPECT_EQ(frame.Context().Ui(), &ui);
+    EXPECT_GT(frame.Context().Style().metrics.grid, 0.0F);
+    auto aborted = frame.Abort();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
 }

@@ -90,6 +90,7 @@ class ImGuiPlatformInput {
 
     [[nodiscard]] bool WantCaptureMouse() const noexcept;
     [[nodiscard]] bool WantCaptureKeyboard() const noexcept;
+    [[nodiscard]] bool WantTextInput() const noexcept;
 
   private:
     bool initialized_ = false;

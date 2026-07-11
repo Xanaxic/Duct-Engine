@@ -1,5 +1,13 @@
 #include "imgui_backend.h"
 
+#include "imgui_context.h"
+#include "imgui_font_atlas.h"
+#include "imgui_font_registry.h"
+#include "imgui_platform_input.h"
+#include "imgui_rhi_renderer.h"
+#include "imgui_texture_asset.h"
+#include "imgui_texture_registry.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
@@ -12,23 +20,40 @@
 
 namespace duct::imgui_backend {
 
+struct ImGuiBackend::Impl {
+    bool initialized_ = false;
+    bool frameStarted_ = false;
+    ImGuiContextOwner context_{};
+    ImGuiPlatformInput input_{};
+    ImGuiFontRegistry fontRegistry_{};
+    ImGuiFontAtlas fontAtlas_{};
+    std::vector<std::unique_ptr<ImGuiTextureAsset>> iconAtlases_{};
+    ImGuiTextureRegistry registry_{};
+    ImGuiRhiRenderer renderer_{};
+    UiTextureHandle fontTextureId_{};
+    std::vector<UiTextureHandle> iconAtlasTextureIds_{};
+    std::uint64_t nextFrameSerial_ = 1;
+    ui_runtime::UiHostFrameToken activeFrame_{};
+    UiBackendFinalizedFrameToken finalizedFrame_{};
+};
+
 namespace {
 constexpr log::Category kLogCategory{"ImGuiBackend"};
 
 [[nodiscard]] auto LoadAndRegisterTexture(rhi::RHIDevice& device, ImGuiTextureRegistry& registry,
                                           ImGuiTextureAsset& asset, const std::string& path,
                                           const std::string& debugName, rhi::Format format)
-    -> Result<UiTextureId> {
+    -> Result<UiTextureHandle> {
     auto loadResult = asset.LoadPngRgba8(device, path, debugName, format);
     if (loadResult.IsErr()) {
-        return Result<UiTextureId>::Err(loadResult.GetError(),
+        return Result<UiTextureHandle>::Err(loadResult.GetError(),
                                         std::string(loadResult.GetMessage()));
     }
 
     auto idResult = registry.Register(asset.GetTexture(), asset.GetSampler());
     if (idResult.IsErr()) {
         asset.Shutdown();
-        return Result<UiTextureId>::Err(idResult.GetError(), std::string(idResult.GetMessage()));
+        return Result<UiTextureHandle>::Err(idResult.GetError(), std::string(idResult.GetMessage()));
     }
     return idResult;
 }
@@ -41,12 +66,14 @@ void ShutdownTextureAssets(std::vector<std::unique_ptr<ImGuiTextureAsset>>& asse
 }
 } // namespace
 
+ImGuiBackend::ImGuiBackend() noexcept : impl_(std::make_unique<Impl>()) {}
+
 ImGuiBackend::~ImGuiBackend() {
     Shutdown();
 }
 
 auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
-    if (initialized_) {
+    if (impl_->initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend already initialized");
     }
     if (desc.device == nullptr) {
@@ -62,322 +89,293 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     }
 
     // 1. Context (must exist before any ImGui:: calls).
-    auto ctxResult = context_.Create();
+    auto ctxResult = impl_->context_.Create();
     if (ctxResult.IsErr()) {
         return ctxResult;
     }
 
     // 2. Platform input bridge (sets backend platform flags on the IO).
-    auto inputResult = input_.Initialize(context_.Get());
+    auto inputResult = impl_->input_.Initialize(impl_->context_.Get());
     if (inputResult.IsErr()) {
-        context_.Destroy();
+        impl_->context_.Destroy();
         return inputResult;
     }
 
     // 3. Optional asset-backed fonts. Backend-only tests may omit this and keep
     // ImGui's default atlas behavior; product/lab paths must provide real fonts.
     if (!desc.fontAssets.empty()) {
-        auto fontResult = fontRegistry_.AddFontAssets(context_.Get(), desc.fontAssets);
+        auto fontResult = impl_->fontRegistry_.AddFontAssets(impl_->context_.Get(), desc.fontAssets);
         if (fontResult.IsErr()) {
-            fontRegistry_.Clear();
-            input_.Shutdown();
-            context_.Destroy();
+            impl_->fontRegistry_.Clear();
+            impl_->input_.Shutdown();
+            impl_->context_.Destroy();
             return fontResult;
         }
     }
 
     // 4. Texture registry (bind group layout + per-frame bind groups).
-    //    The default descriptor keeps the E7 budget of font + viewport + icon atlas;
-    //    callers that need DGUI effect/thumbnail textures must request a larger
-    //    explicit fixed budget.  The registry validates zero and overflow.
+    //    The registry validates zero and overflow.
     auto registryResult =
-        registry_.Initialize(*desc.device, desc.framesInFlight, desc.textureBudget.maxTextures);
+        impl_->registry_.Initialize(*desc.device, desc.framesInFlight, desc.textureBudget.maxTextures);
     if (registryResult.IsErr()) {
-        fontRegistry_.Clear();
-        input_.Shutdown();
-        context_.Destroy();
+        impl_->fontRegistry_.Clear();
+        impl_->input_.Shutdown();
+        impl_->context_.Destroy();
         return registryResult;
     }
 
     // 5. Font atlas upload (builds io.Fonts and creates texture+sampler).
-    auto atlasResult = fontAtlas_.Build(*desc.device, context_.Get());
+    auto atlasResult = impl_->fontAtlas_.Build(*desc.device, impl_->context_.Get());
     if (atlasResult.IsErr()) {
-        registry_.Shutdown();
-        fontRegistry_.Clear();
-        input_.Shutdown();
-        context_.Destroy();
+        impl_->registry_.Shutdown();
+        impl_->fontRegistry_.Clear();
+        impl_->input_.Shutdown();
+        impl_->context_.Destroy();
         return atlasResult;
     }
 
-    // 6. Register the font atlas as the first UiTextureId and bind it into ImGui.
-    auto fontIdResult = registry_.Register(fontAtlas_.GetTexture(), fontAtlas_.GetSampler());
+    // 6. Register the font atlas as the first Duct texture handle and bind it internally.
+    auto fontIdResult = impl_->registry_.Register(impl_->fontAtlas_.GetTexture(), impl_->fontAtlas_.GetSampler());
     if (fontIdResult.IsErr()) {
-        fontAtlas_.Shutdown();
-        registry_.Shutdown();
-        fontRegistry_.Clear();
-        input_.Shutdown();
-        context_.Destroy();
+        impl_->fontAtlas_.Shutdown();
+        impl_->registry_.Shutdown();
+        impl_->fontRegistry_.Clear();
+        impl_->input_.Shutdown();
+        impl_->context_.Destroy();
         return Result<void>::Err(fontIdResult.GetError(), std::string(fontIdResult.GetMessage()));
     }
-    fontTextureId_ = fontIdResult.Unwrap();
+    impl_->fontTextureId_ = fontIdResult.Unwrap();
 
-    ImGui::SetCurrentContext(context_.Get());
-    ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(fontTextureId_.Pack()));
+    ImGui::SetCurrentContext(impl_->context_.Get());
+    ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(impl_->fontTextureId_.Pack()));
 
     // 7. Optional ordered editor icon atlases upload/register. Product/editor
     // runtime requires these descriptors; backend-only tests may omit them.
-    iconAtlases_.reserve(desc.iconAtlasPaths.size());
-    iconAtlasTextureIds_.reserve(desc.iconAtlasPaths.size());
+    impl_->iconAtlases_.reserve(desc.iconAtlasPaths.size());
+    impl_->iconAtlasTextureIds_.reserve(desc.iconAtlasPaths.size());
     for (std::size_t i = 0; i < desc.iconAtlasPaths.size(); ++i) {
         auto atlas = std::make_unique<ImGuiTextureAsset>();
         const std::string debugName = "DuctEditorIconAtlas" + std::to_string(i);
         auto iconIdResult =
-            LoadAndRegisterTexture(*desc.device, registry_, *atlas, desc.iconAtlasPaths[i],
+            LoadAndRegisterTexture(*desc.device, impl_->registry_, *atlas, desc.iconAtlasPaths[i],
                                    debugName, rhi::Format::R8G8B8A8_SRGB);
         if (iconIdResult.IsErr()) {
-            ShutdownTextureAssets(iconAtlases_);
-            iconAtlasTextureIds_.clear();
-            fontAtlas_.Shutdown();
-            registry_.Shutdown();
-            fontRegistry_.Clear();
-            input_.Shutdown();
-            context_.Destroy();
+            ShutdownTextureAssets(impl_->iconAtlases_);
+            impl_->iconAtlasTextureIds_.clear();
+            impl_->fontAtlas_.Shutdown();
+            impl_->registry_.Shutdown();
+            impl_->fontRegistry_.Clear();
+            impl_->input_.Shutdown();
+            impl_->context_.Destroy();
             return Result<void>::Err(iconIdResult.GetError(),
                                      std::string(iconIdResult.GetMessage()));
         }
-        iconAtlasTextureIds_.push_back(iconIdResult.Unwrap());
-        iconAtlases_.push_back(std::move(atlas));
+        impl_->iconAtlasTextureIds_.push_back(iconIdResult.Unwrap());
+        impl_->iconAtlases_.push_back(std::move(atlas));
     }
 
-    // 8. Optional DGUI Product-tier effect atlases. They are permanent UI
-    // textures registered at backend initialization, never uploaded per frame.
-    if (!desc.noiseAtlasPath.empty()) {
-        auto noiseIdResult =
-            LoadAndRegisterTexture(*desc.device, registry_, noiseAtlas_, desc.noiseAtlasPath,
-                                   "DuctDguiNoiseAtlas", rhi::Format::R8G8B8A8_UNorm);
-        if (noiseIdResult.IsErr()) {
-            ShutdownTextureAssets(iconAtlases_);
-            iconAtlasTextureIds_.clear();
-            fontAtlas_.Shutdown();
-            registry_.Shutdown();
-            fontRegistry_.Clear();
-            input_.Shutdown();
-            context_.Destroy();
-            return Result<void>::Err(noiseIdResult.GetError(),
-                                     std::string(noiseIdResult.GetMessage()));
-        }
-        noiseAtlasTextureId_ = noiseIdResult.Unwrap();
-    }
-    if (!desc.shadowAtlasPath.empty()) {
-        auto shadowIdResult =
-            LoadAndRegisterTexture(*desc.device, registry_, shadowAtlas_, desc.shadowAtlasPath,
-                                   "DuctDguiShadowAtlas", rhi::Format::R8G8B8A8_UNorm);
-        if (shadowIdResult.IsErr()) {
-            noiseAtlas_.Shutdown();
-            ShutdownTextureAssets(iconAtlases_);
-            iconAtlasTextureIds_.clear();
-            fontAtlas_.Shutdown();
-            registry_.Shutdown();
-            fontRegistry_.Clear();
-            input_.Shutdown();
-            context_.Destroy();
-            return Result<void>::Err(shadowIdResult.GetError(),
-                                     std::string(shadowIdResult.GetMessage()));
-        }
-        shadowAtlasTextureId_ = shadowIdResult.Unwrap();
-    }
-
-    // 9. Renderer (pipeline + per-frame buffers).
-    auto rendererResult = renderer_.Initialize(*desc.device, registry_, desc.shaderDir,
+    // 8. Renderer (pipeline + per-frame buffers).
+    auto rendererResult = impl_->renderer_.Initialize(*desc.device, impl_->registry_, desc.shaderDir,
                                                desc.colorFormat, desc.framesInFlight);
     if (rendererResult.IsErr()) {
-        shadowAtlas_.Shutdown();
-        noiseAtlas_.Shutdown();
-        ShutdownTextureAssets(iconAtlases_);
-        iconAtlasTextureIds_.clear();
-        fontAtlas_.Shutdown();
-        registry_.Shutdown();
-        fontRegistry_.Clear();
-        input_.Shutdown();
-        context_.Destroy();
+        ShutdownTextureAssets(impl_->iconAtlases_);
+        impl_->iconAtlasTextureIds_.clear();
+        impl_->fontAtlas_.Shutdown();
+        impl_->registry_.Shutdown();
+        impl_->fontRegistry_.Clear();
+        impl_->input_.Shutdown();
+        impl_->context_.Destroy();
         return rendererResult;
     }
 
-    initialized_ = true;
-    DUCT_LOG_INFO(kLogCategory, "ImGui backend initialized (font UiTextureId index=%u)",
-                  fontTextureId_.index);
+    impl_->initialized_ = true;
+    DUCT_LOG_INFO(kLogCategory, "ImGui backend initialized (font texture handle index=%u)",
+                  impl_->fontTextureId_.index);
     return Result<void>::Ok();
 }
 
 void ImGuiBackend::Shutdown() noexcept {
-    if (!initialized_) {
+    if (!impl_->initialized_) {
         return;
     }
     // Reverse construction order; context destroyed last so IO is valid during
-    // the platform-input teardown.  Make our context current first: input_.Shutdown()
+    // the platform-input teardown.  Make our context current first: impl_->input_.Shutdown()
     // touches ImGui::GetIO(), which must resolve to this backend's context rather
     // than whatever was last set globally (matters for multi-context / tests).
-    ImGui::SetCurrentContext(context_.Get());
-    renderer_.Shutdown();
-    shadowAtlas_.Shutdown();
-    noiseAtlas_.Shutdown();
-    ShutdownTextureAssets(iconAtlases_);
-    fontAtlas_.Shutdown();
-    registry_.Shutdown();
-    fontRegistry_.Clear();
-    input_.Shutdown();
-    context_.Destroy();
-    iconAtlasTextureIds_.clear();
-    noiseAtlasTextureId_ = UiTextureId{};
-    shadowAtlasTextureId_ = UiTextureId{};
-    fontTextureId_ = UiTextureId{};
-    frameStarted_ = false;
-    initialized_ = false;
+    ImGui::SetCurrentContext(impl_->context_.Get());
+    impl_->renderer_.Shutdown();
+    ShutdownTextureAssets(impl_->iconAtlases_);
+    impl_->fontAtlas_.Shutdown();
+    impl_->registry_.Shutdown();
+    impl_->fontRegistry_.Clear();
+    impl_->input_.Shutdown();
+    impl_->context_.Destroy();
+    impl_->iconAtlasTextureIds_.clear();
+    impl_->fontTextureId_ = UiTextureHandle{};
+    impl_->frameStarted_ = false;
+    impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
+    impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
+    impl_->initialized_ = false;
 }
 
 auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
-    if (!initialized_) {
+    if (!impl_->initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
     }
-    ImGui::SetCurrentContext(context_.Get());
-    return input_.ProcessEvent(event);
+    ImGui::SetCurrentContext(impl_->context_.Get());
+    return impl_->input_.ProcessEvent(event);
 }
 
-auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds) -> Result<void> {
-    if (!initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
+    -> Result<ui_runtime::UiHostFrameToken> {
+    if (!impl_->initialized_) {
+        return Result<ui_runtime::UiHostFrameToken>::Err(ErrorCode::InvalidData,
+                                                         "ImGuiBackend not initialized");
     }
-    if (frameStarted_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend::BeginFrame called twice");
+    if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() || impl_->finalizedFrame_.IsValid()) {
+        return Result<ui_runtime::UiHostFrameToken>::Err(
+            ErrorCode::InvalidData, "ImGuiBackend::BeginFrame called while a frame is active");
     }
-    ImGui::SetCurrentContext(context_.Get());
+    ImGui::SetCurrentContext(impl_->context_.Get());
 
-    auto metrics = input_.NewFrame(window, deltaSeconds);
+    auto metrics = impl_->input_.NewFrame(window, deltaSeconds);
     if (metrics.IsErr()) {
-        return metrics;
+        return Result<ui_runtime::UiHostFrameToken>::Err(metrics.GetError(),
+                                                         std::string(metrics.GetMessage()));
     }
     ImGui::NewFrame();
-    frameStarted_ = true;
-    return Result<void>::Ok();
+    impl_->frameStarted_ = true;
+    if (impl_->nextFrameSerial_ == 0) {
+        impl_->nextFrameSerial_ = 1;
+    }
+    impl_->activeFrame_ = ui_runtime::UiHostFrameToken{impl_->nextFrameSerial_++};
+    return Result<ui_runtime::UiHostFrameToken>::Ok(impl_->activeFrame_);
 }
 
-auto ImGuiBackend::EndFrame(platform::Window& window) -> Result<void> {
-    if (!initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::UiHostFrameToken token)
+    -> Result<UiBackendFinalizedFrameToken> {
+    if (!impl_->initialized_) {
+        return Result<UiBackendFinalizedFrameToken>::Err(ErrorCode::InvalidData,
+                                                         "ImGuiBackend not initialized");
     }
-    if (!frameStarted_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiBackend::EndFrame without BeginFrame");
+    if (!impl_->frameStarted_ || token != impl_->activeFrame_) {
+        return Result<UiBackendFinalizedFrameToken>::Err(
+            ErrorCode::InvalidData, "ImGuiBackend::EndFrame token does not match active frame");
     }
-    ImGui::SetCurrentContext(context_.Get());
+    ImGui::SetCurrentContext(impl_->context_.Get());
 
-    auto cursorResult = input_.UpdateMouseCursor(window);
+    auto cursorResult = impl_->input_.UpdateMouseCursor(window);
     ImGui::Render();
-    frameStarted_ = false;
+    impl_->frameStarted_ = false;
 
     // Reconcile IME after the frame so io.WantTextInput reflects this frame's widgets.
-    auto imeResult = input_.UpdateImeState(window);
+    auto imeResult = impl_->input_.UpdateImeState(window);
     if (cursorResult.IsErr()) {
         if (imeResult.IsErr()) {
             const std::string imeMessage{imeResult.GetMessage()};
             DUCT_LOG_WARN(kLogCategory, "ImGuiBackend::EndFrame also failed to update IME: %s",
                           imeMessage.c_str());
         }
-        return cursorResult;
+        impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
+        impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
+        return Result<UiBackendFinalizedFrameToken>::Err(cursorResult.GetError(),
+                                                         std::string(cursorResult.GetMessage()));
     }
-    return imeResult;
+    if (imeResult.IsErr()) {
+        impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
+        impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
+        return Result<UiBackendFinalizedFrameToken>::Err(imeResult.GetError(),
+                                                         std::string(imeResult.GetMessage()));
+    }
+    impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
+    impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{token.Serial()};
+    return Result<UiBackendFinalizedFrameToken>::Ok(impl_->finalizedFrame_);
 }
 
-auto ImGuiBackend::Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot)
-    -> Result<void> {
-    if (!initialized_) {
+auto ImGuiBackend::AbortFrame(ui_runtime::UiHostFrameToken token) -> Result<void> {
+    if (!impl_->initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
     }
-    if (frameStarted_) {
+    if (!impl_->frameStarted_ || token != impl_->activeFrame_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiBackend::Render called before EndFrame");
+                                 "ImGuiBackend::AbortFrame token does not match active frame");
     }
-    ImGui::SetCurrentContext(context_.Get());
-    return renderer_.Render(commandList, ImGui::GetDrawData(), frameSlot);
+    ImGui::SetCurrentContext(impl_->context_.Get());
+    ImGui::EndFrame();
+    impl_->frameStarted_ = false;
+    impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
+    impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
+    return Result<void>::Ok();
+}
+
+auto ImGuiBackend::Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot,
+                          UiBackendFinalizedFrameToken token)
+    -> Result<void> {
+    if (!impl_->initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    if (impl_->frameStarted_ || token != impl_->finalizedFrame_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGuiBackend::Render token does not match finalized frame");
+    }
+    ImGui::SetCurrentContext(impl_->context_.Get());
+    impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
+    return impl_->renderer_.Render(commandList, ImGui::GetDrawData(), frameSlot);
 }
 
 auto ImGuiBackend::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
-    -> Result<UiTextureId> {
-    if (!initialized_) {
-        return Result<UiTextureId>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    -> Result<UiTextureHandle> {
+    if (!impl_->initialized_) {
+        return Result<UiTextureHandle>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
     }
-    return registry_.Register(texture, sampler);
+    return impl_->registry_.Register(texture, sampler);
 }
 
-auto ImGuiBackend::UpdateTexture(UiTextureId id, rhi::TextureHandle texture,
+auto ImGuiBackend::UpdateTexture(UiTextureHandle id, rhi::TextureHandle texture,
                                  rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
     -> Result<void> {
-    if (!initialized_) {
+    if (!impl_->initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
     }
-    return registry_.Update(id, texture, sampler, currentFrameSlot);
+    return impl_->registry_.Update(id, texture, sampler, currentFrameSlot);
 }
 
-auto ImGuiBackend::GetIconAtlasInfos() const -> Result<std::vector<ImGuiIconAtlasInfo>> {
-    if (!initialized_) {
-        return Result<std::vector<ImGuiIconAtlasInfo>>::Err(ErrorCode::InvalidData,
-                                                            "ImGuiBackend not initialized");
+auto ImGuiBackend::GetIconAtlasInfos() const -> Result<std::vector<UiIconAtlasInfo>> {
+    if (!impl_->initialized_) {
+        return Result<std::vector<UiIconAtlasInfo>>::Err(ErrorCode::InvalidData,
+                                                         "ImGuiBackend not initialized");
     }
-    if (iconAtlases_.empty() || iconAtlases_.size() != iconAtlasTextureIds_.size()) {
-        return Result<std::vector<ImGuiIconAtlasInfo>>::Err(
+    if (impl_->iconAtlases_.empty() || impl_->iconAtlases_.size() != impl_->iconAtlasTextureIds_.size()) {
+        return Result<std::vector<UiIconAtlasInfo>>::Err(
             ErrorCode::InvalidData, "ImGuiBackend icon atlases are not loaded");
     }
 
-    std::vector<ImGuiIconAtlasInfo> infos;
-    infos.reserve(iconAtlases_.size());
-    for (std::size_t i = 0; i < iconAtlases_.size(); ++i) {
-        infos.push_back(ImGuiIconAtlasInfo{
-            .textureId = iconAtlasTextureIds_[i],
-            .width = iconAtlases_[i]->GetWidth(),
-            .height = iconAtlases_[i]->GetHeight(),
+    std::vector<UiIconAtlasInfo> infos;
+    infos.reserve(impl_->iconAtlases_.size());
+    for (std::size_t i = 0; i < impl_->iconAtlases_.size(); ++i) {
+        infos.push_back(UiIconAtlasInfo{
+            .texture = impl_->iconAtlasTextureIds_[i],
+            .width = impl_->iconAtlases_[i]->GetWidth(),
+            .height = impl_->iconAtlases_[i]->GetHeight(),
         });
     }
-    return Result<std::vector<ImGuiIconAtlasInfo>>::Ok(std::move(infos));
+    return Result<std::vector<UiIconAtlasInfo>>::Ok(std::move(infos));
 }
 
-auto ImGuiBackend::GetNoiseAtlasInfo() const -> Result<ImGuiEffectTextureInfo> {
-    if (!initialized_) {
-        return Result<ImGuiEffectTextureInfo>::Err(ErrorCode::InvalidData,
-                                                   "ImGuiBackend not initialized");
+auto ImGuiBackend::InputCaptureState() const -> Result<UiInputCaptureState> {
+    if (!impl_->initialized_) {
+        return Result<UiInputCaptureState>::Err(ErrorCode::InvalidData,
+                                                "ImGuiBackend not initialized");
     }
-    if (!noiseAtlasTextureId_.IsValid()) {
-        return Result<ImGuiEffectTextureInfo>::Err(ErrorCode::InvalidData,
-                                                   "ImGuiBackend noise atlas is not loaded");
-    }
-    return Result<ImGuiEffectTextureInfo>::Ok(ImGuiEffectTextureInfo{
-        .textureId = noiseAtlasTextureId_,
-        .width = noiseAtlas_.GetWidth(),
-        .height = noiseAtlas_.GetHeight(),
+    return Result<UiInputCaptureState>::Ok(UiInputCaptureState{
+        .wantCaptureMouse = impl_->input_.WantCaptureMouse(),
+        .wantCaptureKeyboard = impl_->input_.WantCaptureKeyboard(),
+        .wantTextInput = impl_->input_.WantTextInput(),
     });
 }
 
-auto ImGuiBackend::GetShadowAtlasInfo() const -> Result<ImGuiEffectTextureInfo> {
-    if (!initialized_) {
-        return Result<ImGuiEffectTextureInfo>::Err(ErrorCode::InvalidData,
-                                                   "ImGuiBackend not initialized");
-    }
-    if (!shadowAtlasTextureId_.IsValid()) {
-        return Result<ImGuiEffectTextureInfo>::Err(ErrorCode::InvalidData,
-                                                   "ImGuiBackend shadow atlas is not loaded");
-    }
-    return Result<ImGuiEffectTextureInfo>::Ok(ImGuiEffectTextureInfo{
-        .textureId = shadowAtlasTextureId_,
-        .width = shadowAtlas_.GetWidth(),
-        .height = shadowAtlas_.GetHeight(),
-    });
-}
-
-bool ImGuiBackend::WantCaptureMouse() const noexcept {
-    return initialized_ && input_.WantCaptureMouse();
-}
-
-bool ImGuiBackend::WantCaptureKeyboard() const noexcept {
-    return initialized_ && input_.WantCaptureKeyboard();
+auto ImGuiBackend::GetFontResolver() noexcept -> ui_theme::IUiFontResolver& {
+    return impl_->fontRegistry_;
 }
 
 } // namespace duct::imgui_backend

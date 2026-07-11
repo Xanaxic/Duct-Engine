@@ -5,6 +5,7 @@
 #include <imgui.h>
 
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -21,13 +22,13 @@ constexpr float kFontSizeEpsilon = 0.01F;
 }
 
 [[nodiscard]] auto SameFontKey(const ImGuiFontRegistryEntry& entry,
-                               const ImGuiFontAssetDesc& desc) noexcept -> bool {
+                               const UiFontAssetDesc& desc) noexcept -> bool {
     return entry.family == desc.family && entry.style == desc.style &&
            SizesMatch(entry.sizePx, desc.sizePx);
 }
 
-[[nodiscard]] auto SameFontKey(const ImGuiFontAssetDesc& lhs,
-                               const ImGuiFontAssetDesc& rhs) noexcept -> bool {
+[[nodiscard]] auto SameFontKey(const UiFontAssetDesc& lhs, const UiFontAssetDesc& rhs) noexcept
+    -> bool {
     return lhs.family == rhs.family && lhs.style == rhs.style && SizesMatch(lhs.sizePx, rhs.sizePx);
 }
 
@@ -57,7 +58,7 @@ constexpr float kFontSizeEpsilon = 0.01F;
 
 } // namespace
 
-auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const ImGuiFontAssetDesc> fonts)
+auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontAssetDesc> fonts)
     -> Result<void> {
     if (ctx == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontRegistry: null ImGui context");
@@ -128,20 +129,37 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const ImGuiFo
     return Result<void>::Ok();
 }
 
-auto ImGuiFontRegistry::ResolveFont(const imgui_theme::EditorFontSpec& spec)
-    -> Result<imgui_theme::EditorFontBinding> {
-    for (const auto& entry : entries_) {
+auto ImGuiFontRegistry::ResolveFont(const ui_theme::UiFontSpec& spec)
+    -> Result<ui_theme::UiFontBinding> {
+    for (std::size_t entryIndex = 0; entryIndex < entries_.size(); ++entryIndex) {
+        const auto& entry = entries_[entryIndex];
         if (entry.family == spec.family && entry.style == spec.style &&
             SizesMatch(entry.sizePx, spec.sizePx)) {
             if (entry.font == nullptr) {
-                return Result<imgui_theme::EditorFontBinding>::Err(
-                    ErrorCode::InvalidData, "ImGuiFontRegistry: matched font has null ImFont");
+                return Result<ui_theme::UiFontBinding>::Err(
+                    ErrorCode::InvalidData, "ImGuiFontRegistry: matched font has null font");
             }
-            return Result<imgui_theme::EditorFontBinding>::Ok(
-                imgui_theme::EditorFontBinding{.font = entry.font, .sizePx = spec.sizePx});
+            if (ImGui::GetCurrentContext() == nullptr || ImGui::GetIO().Fonts == nullptr) {
+                return Result<ui_theme::UiFontBinding>::Err(
+                    ErrorCode::InvalidData, "ImGuiFontRegistry: font atlas is unavailable");
+            }
+            ImGuiIO& io = ImGui::GetIO();
+            std::size_t atlasIndex = 0;
+            while (atlasIndex < static_cast<std::size_t>(io.Fonts->Fonts.Size) &&
+                   io.Fonts->Fonts[static_cast<int>(atlasIndex)] != entry.font) {
+                ++atlasIndex;
+            }
+            if (atlasIndex >= static_cast<std::size_t>(io.Fonts->Fonts.Size)) {
+                return Result<ui_theme::UiFontBinding>::Err(
+                    ErrorCode::InvalidData, "ImGuiFontRegistry: matched font is not in the atlas");
+            }
+            return Result<ui_theme::UiFontBinding>::Ok(ui_theme::UiFontBinding{
+                .handle = ui_theme::UiFontHandle{.value = atlasIndex + 1},
+                .sizePx = spec.sizePx,
+            });
         }
     }
-    return Result<imgui_theme::EditorFontBinding>::Err(
+    return Result<ui_theme::UiFontBinding>::Err(
         ErrorCode::InvalidData, "ImGuiFontRegistry: unknown font " + spec.family + "/" +
                                     spec.style + " size " + std::to_string(spec.sizePx));
 }

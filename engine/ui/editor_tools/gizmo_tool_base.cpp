@@ -138,7 +138,7 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
     drawDesc.operation = operation_;
     drawDesc.mode = editor_widgets::EditorGizmoMode::World;
     drawDesc.viewportRect = *desc.viewportRect;
-    drawDesc.theme = desc.theme;
+    drawDesc.dguiContext = desc.dguiContext;
 
     auto gizmoResult = gizmo_.Draw(drawDesc);
     if (gizmoResult.IsErr()) {

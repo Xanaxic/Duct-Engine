@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/internal/dgui_native_window.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include <imgui.h>
@@ -27,7 +28,7 @@ struct ButtonRoles {
 }
 
 [[nodiscard]] auto ValidateContext(const DguiContext& ctx, const char* owner) -> Result<void> {
-    if (ctx.ui == nullptr) {
+    if (!ctx.IsActive() || ctx.Ui() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " requires a DguiContext");
     }
@@ -35,7 +36,7 @@ struct ButtonRoles {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " requires a live ImGui context");
     }
-    if (ImGui::GetWindowDrawList() == nullptr) {
+    if (!detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " requires an active ImGui window");
     }
@@ -74,15 +75,15 @@ struct ButtonRoles {
     if (!requireIcon && !desc.hasIcon) {
         return Result<void>::Ok();
     }
-    if (ctx.ui == nullptr) {
+    if (!ctx.IsActive() || ctx.Ui() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI button requires a DguiContext");
     }
-    if (ctx.ui->icons == nullptr) {
+    if (ctx.Ui()->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI button icon registry is unavailable");
     }
 
-    auto icon = ctx.ui->icons->Icon(desc.iconRole);
+    auto icon = ctx.Ui()->icons->Icon(desc.iconRole);
     if (icon.IsErr()) {
         return Result<void>::Err(icon.GetError(), "DGUI button icon role unavailable: " +
                                                       std::string(icon.GetMessage()));
@@ -264,8 +265,8 @@ struct ButtonRoles {
                                              std::string(validContext.GetMessage()));
     }
 
-    const float pad = ctx.style.metrics.padSm;
-    const float defaultHeight = ctx.style.metrics.controlHeight;
+    const float pad = ctx.Style().metrics.padSm;
+    const float defaultHeight = ctx.Style().metrics.controlHeight;
     float textWidth = 0.0F;
     if (includeText) {
         auto textSize = MeasureText(ctx, desc.label);
@@ -298,7 +299,7 @@ struct ButtonRoles {
                                         .rect = rect,
                                         .surface = SurfaceForInteraction(roles, interaction),
                                         .stroke = roles.stroke,
-                                        .radius = ctx.style.metrics.radiusSm,
+                                        .radius = ctx.Style().metrics.radiusSm,
                                         .selected = desc.selected,
                                     });
     if (surface.IsErr()) {
@@ -378,7 +379,7 @@ struct ButtonRoles {
 
     const ImVec2 size{
         width > 0.0F ? width : ImGui::GetContentRegionAvail().x,
-        height > 0.0F ? height : ctx.style.metrics.rowHeight,
+        height > 0.0F ? height : ctx.Style().metrics.rowHeight,
     };
     if (disabled) {
         ImGui::BeginDisabled();
@@ -396,7 +397,7 @@ struct ButtonRoles {
                  .rect = rect,
                  .surface = hovered ? DguiSurfaceRole::CardHover : DguiSurfaceRole::Card,
                  .stroke = selected ? DguiStrokeRole::Accent : DguiStrokeRole::Subtle,
-                 .radius = ctx.style.metrics.radiusSm,
+                 .radius = ctx.Style().metrics.radiusSm,
                  .selected = selected,
              });
     if (surface.IsErr()) {
@@ -434,8 +435,8 @@ auto StatusBadge(const DguiContext& ctx, const DguiStatusBadgeDesc& desc) -> Res
         return validContext;
     }
 
-    const float pad = ctx.style.metrics.padSm;
-    auto textSize = MeasureText(ctx, desc.label, imgui_theme::EditorFontRole::Small);
+    const float pad = ctx.Style().metrics.padSm;
+    auto textSize = MeasureText(ctx, desc.label, ui_theme::UiFontRole::Small);
     if (textSize.IsErr()) {
         return Result<void>::Err(textSize.GetError(), std::string(textSize.GetMessage()));
     }
@@ -446,13 +447,13 @@ auto StatusBadge(const DguiContext& ctx, const DguiStatusBadgeDesc& desc) -> Res
                                         .rect = rect,
                                         .surface = DguiSurfaceRole::Inset,
                                         .stroke = StrokeForStatus(desc.kind),
-                                        .radius = ctx.style.metrics.radiusXs,
+                                        .radius = ctx.Style().metrics.radiusXs,
                                     });
     if (surface.IsErr()) {
         return surface;
     }
     return DrawTextClipped(ctx, RectInset(rect, pad, 0.0F), TextForStatus(desc.kind), desc.label,
-                           DguiTextAlign::Center, imgui_theme::EditorFontRole::Small);
+                           DguiTextAlign::Center, ui_theme::UiFontRole::Small);
 }
 
 auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<DguiShellResult> {
@@ -463,10 +464,10 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
     }
 
     const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    const float pad = ctx.style.metrics.padSm;
+    const float pad = ctx.Style().metrics.padSm;
     DguiRect textRect = RectInset(rect, pad, 0.0F);
     if (desc.status != nullptr && desc.status[0] != '\0') {
-        auto statusSize = MeasureText(ctx, desc.status, imgui_theme::EditorFontRole::Small);
+        auto statusSize = MeasureText(ctx, desc.status, ui_theme::UiFontRole::Small);
         if (statusSize.IsErr()) {
             return Result<DguiShellResult>::Err(statusSize.GetError(),
                                                 std::string(statusSize.GetMessage()));
@@ -479,7 +480,7 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
                                 .max = DguiVec2{.x = rect.max.x - pad, .y = rect.max.y},
                             },
                             desc.disabled ? DguiTextRole::Disabled : DguiTextRole::Secondary,
-                            desc.status, DguiTextAlign::Right, imgui_theme::EditorFontRole::Small);
+                            desc.status, DguiTextAlign::Right, ui_theme::UiFontRole::Small);
         if (status.IsErr()) {
             return Result<DguiShellResult>::Err(status.GetError(),
                                                 std::string(status.GetMessage()));
@@ -505,7 +506,7 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
         }
         auto detail = DrawTextClipped(
             ctx, detailRect, desc.disabled ? DguiTextRole::Disabled : DguiTextRole::Muted,
-            desc.detail, DguiTextAlign::Left, imgui_theme::EditorFontRole::Small);
+            desc.detail, DguiTextAlign::Left, ui_theme::UiFontRole::Small);
         if (detail.IsErr()) {
             return Result<DguiShellResult>::Err(detail.GetError(),
                                                 std::string(detail.GetMessage()));
@@ -515,7 +516,8 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
 }
 
 auto Card(const DguiContext& ctx, const DguiCardDesc& desc) -> Result<DguiShellResult> {
-    const float height = desc.height > 0.0F ? desc.height : ctx.style.metrics.rowHeight * 1.6F;
+    const float height =
+        desc.height > 0.0F ? desc.height : ctx.Style().metrics.rowHeight * 1.6F;
     auto frame =
         DrawShellFrame(ctx, "DGUI card", desc.label, desc.width, height, desc.selected, false);
     if (frame.IsErr()) {
@@ -523,17 +525,17 @@ auto Card(const DguiContext& ctx, const DguiCardDesc& desc) -> Result<DguiShellR
     }
 
     const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    const float pad = ctx.style.metrics.padMd;
+    const float pad = ctx.Style().metrics.padMd;
     auto label = DrawTextClipped(ctx, RectInset(rect, pad, pad), DguiTextRole::Primary, desc.label,
-                                 DguiTextAlign::Left, imgui_theme::EditorFontRole::Heading);
+                                 DguiTextAlign::Left, ui_theme::UiFontRole::Heading);
     if (label.IsErr()) {
         return Result<DguiShellResult>::Err(label.GetError(), std::string(label.GetMessage()));
     }
     if (desc.detail != nullptr && desc.detail[0] != '\0') {
         DguiRect detailRect = RectInset(rect, pad, pad);
-        detailRect.min.y += ctx.style.metrics.controlHeight * 0.5F;
+        detailRect.min.y += ctx.Style().metrics.controlHeight * 0.5F;
         auto detail = DrawTextClipped(ctx, detailRect, DguiTextRole::Secondary, desc.detail,
-                                      DguiTextAlign::Left, imgui_theme::EditorFontRole::Small);
+                                      DguiTextAlign::Left, ui_theme::UiFontRole::Small);
         if (detail.IsErr()) {
             return Result<DguiShellResult>::Err(detail.GetError(),
                                                 std::string(detail.GetMessage()));
@@ -553,13 +555,13 @@ auto SidebarItem(const DguiContext& ctx, const DguiSidebarItemDesc& desc)
     const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     if (desc.selected) {
         auto accent =
-            DrawVerticalAccent(ctx, rect, DguiStrokeRole::Accent, ctx.style.metrics.border);
+            DrawVerticalAccent(ctx, rect, DguiStrokeRole::Accent, ctx.Style().metrics.border);
         if (accent.IsErr()) {
             return Result<DguiShellResult>::Err(accent.GetError(),
                                                 std::string(accent.GetMessage()));
         }
     }
-    const DguiRect textRect = RectInset(rect, ctx.style.metrics.padMd, 0.0F);
+    const DguiRect textRect = RectInset(rect, ctx.Style().metrics.padMd, 0.0F);
     auto label = DrawTextClipped(ctx, textRect,
                                  desc.disabled ? DguiTextRole::Disabled : DguiTextRole::Primary,
                                  desc.label, DguiTextAlign::Left);

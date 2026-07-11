@@ -23,6 +23,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/ui/ui_runtime/ui_resource_handles.h"
 
 #include <cstdint>
 #include <vector>
@@ -33,32 +34,7 @@ class RHIDevice;
 
 namespace duct::imgui_backend {
 
-// Opaque, stable identifier handed to ImGui as an ImTextureID.  Packs a slot
-// index and a generation counter so that a stale id (referring to a freed or
-// recycled slot) is detected at resolve time instead of silently aliasing.
-//
-// Value 0 is reserved as "invalid" so it never collides with ImGui's
-// ImTextureID_Invalid (== 0).  A valid id therefore always has a non-zero
-// packed representation.
-struct UiTextureId {
-    std::uint32_t index = 0;      // 1-based slot index; 0 means invalid.
-    std::uint32_t generation = 0; // bumped each time the slot is recycled.
-
-    [[nodiscard]] constexpr bool IsValid() const noexcept { return index != 0; }
-
-    // Pack into a single 64-bit value for storage in ImGui's ImTextureID.
-    // Layout: [generation:32][index:32].  An all-zero pack is invalid.
-    [[nodiscard]] constexpr std::uint64_t Pack() const noexcept {
-        return (static_cast<std::uint64_t>(generation) << 32) | static_cast<std::uint64_t>(index);
-    }
-
-    [[nodiscard]] static constexpr UiTextureId Unpack(std::uint64_t packed) noexcept {
-        return UiTextureId{static_cast<std::uint32_t>(packed & 0xFFFFFFFFu),
-                           static_cast<std::uint32_t>(packed >> 32)};
-    }
-
-    [[nodiscard]] constexpr bool operator==(const UiTextureId&) const noexcept = default;
-};
+using UiTextureHandle = ui_runtime::UiTextureHandle;
 
 class ImGuiTextureRegistry {
   public:
@@ -90,14 +66,14 @@ class ImGuiTextureRegistry {
     // Returns Err(DescriptorPoolExhausted) once the fixed `maxTextures` budget
     // would be exceeded — the registry never silently grows the descriptor pool.
     [[nodiscard]] auto Register(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
-        -> Result<UiTextureId>;
+        -> Result<UiTextureHandle>;
 
     // Point an existing id at a new texture+sampler (e.g. after a resize).
     // Updates ONLY the bind group for `currentFrameSlot`; all other slots are
     // marked dirty and refreshed lazily when they next become current via
     // ResolveForFrame.  Never touches a bind group that an in-flight command
     // list may still reference.  Returns Err on stale id / generation mismatch.
-    [[nodiscard]] auto Update(UiTextureId id, rhi::TextureHandle texture,
+    [[nodiscard]] auto Update(UiTextureHandle id, rhi::TextureHandle texture,
                               rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
         -> Result<void>;
 
@@ -105,7 +81,7 @@ class ImGuiTextureRegistry {
     // that slot is dirty (its resources changed while it was in flight), it is
     // refreshed here before being returned.  Returns Err on stale id /
     // generation mismatch / out-of-range slot.
-    [[nodiscard]] auto ResolveForFrame(UiTextureId id, std::uint32_t currentFrameSlot)
+    [[nodiscard]] auto ResolveForFrame(UiTextureHandle id, std::uint32_t currentFrameSlot)
         -> Result<rhi::BindGroupHandle>;
 
     // The bind group layout used for all UI textures (for pipeline layout creation).
@@ -137,7 +113,7 @@ class ImGuiTextureRegistry {
     [[nodiscard]] auto WriteSlot(Entry& entry, std::uint32_t slot) -> Result<void>;
 
     // Validate `id` against the stored entry; returns the entry index on success.
-    [[nodiscard]] auto Validate(UiTextureId id) const -> Result<std::size_t>;
+    [[nodiscard]] auto Validate(UiTextureHandle id) const -> Result<std::size_t>;
 
     rhi::RHIDevice* device_ = nullptr;
     rhi::BindGroupLayoutHandle layout_{};

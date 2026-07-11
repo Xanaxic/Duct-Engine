@@ -20,7 +20,6 @@ auto CreateValidProject(duct::tests::TempDir& temp) -> std::filesystem::path {
     EXPECT_TRUE(result.IsOk()) << result.GetMessage();
     return result.Unwrap().projectPath;
 }
-
 } // namespace
 
 TEST(EditorBootstrap, NoProjectOpensProjectManager) {
@@ -33,33 +32,6 @@ TEST(EditorBootstrap, NoProjectOpensProjectManager) {
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.project.has_value());
     EXPECT_TRUE(plan.managerInitialError.empty());
-}
-
-TEST(EditorBootstrap, DevEmptyWorkspaceIsExplicit) {
-    duct::editor::EditorBootstrapDesc desc;
-    desc.devEmptyWorkspace = true;
-    desc.buildKind = duct::editor::EditorBuildKind::Debug;
-
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
-
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
-    const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::DevEmptyWorkspace);
-    EXPECT_FALSE(plan.project.has_value());
-}
-
-TEST(EditorBootstrap, DevEmptyWorkspaceIsRejectedInReleaseBuilds) {
-    duct::editor::EditorBootstrapDesc desc;
-    desc.devEmptyWorkspace = true;
-    desc.buildKind = duct::editor::EditorBuildKind::Release;
-
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
-
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
-    const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
-    EXPECT_FALSE(plan.project.has_value());
-    EXPECT_NE(plan.managerInitialError.find("--dev-empty-workspace"), std::string_view::npos);
 }
 
 TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
@@ -94,15 +66,4 @@ TEST(EditorBootstrap, InvalidProjectOpensManagerWithVisibleError) {
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.project.has_value());
     EXPECT_NE(plan.managerInitialError.find("Project load failed"), std::string_view::npos);
-}
-
-TEST(EditorBootstrap, ProjectAndDevEmptyWorkspaceAreMutuallyExclusive) {
-    duct::editor::EditorBootstrapDesc desc;
-    desc.projectPath = "any.ductproj";
-    desc.devEmptyWorkspace = true;
-
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }

@@ -6,8 +6,8 @@
 // widgets) can reference the viewport area without depending on the concrete
 // ViewportPanel implementation.
 //
-// x, y are the top-left corner in ImGui window-space (from ImGui::GetCursorScreenPos()
-// after calling ImGui::BeginChild or at window start). width, height are in pixels.
+// x, y are the top-left corner in DGUI window-space. width and height are in
+// logical pixels.
 
 namespace duct::editor_widgets {
 

@@ -2,8 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/internal/dgui_native_window.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <imgui.h>
 
@@ -39,8 +39,8 @@ namespace {
     return static_cast<std::size_t>(role) < kDguiTextRoleCount;
 }
 
-[[nodiscard]] auto IsFontRoleValid(imgui_theme::EditorFontRole role) noexcept -> bool {
-    return static_cast<std::size_t>(role) < imgui_theme::kEditorFontRoleCount;
+[[nodiscard]] auto IsFontRoleValid(ui_theme::UiFontRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < ui_theme::kUiFontRoleCount;
 }
 
 [[nodiscard]] auto IsTextAlignValid(DguiTextAlign align) noexcept -> bool {
@@ -54,49 +54,59 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateContext(const DguiContext& ctx) -> Result<void> {
-    if (ctx.ui == nullptr) {
+    if (!ctx.IsActive() || ctx.Ui() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI draw requires a DguiContext");
     }
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI draw requires a live ImGui context");
     }
-    if (ImGui::GetWindowDrawList() == nullptr) {
+    if (!detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI draw requires an active ImGui window");
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveFontBinding(const DguiContext& ctx, imgui_theme::EditorFontRole role,
-                                      const char* owner) -> Result<imgui_theme::EditorFontBinding> {
-    if (ctx.ui == nullptr) {
-        return Result<imgui_theme::EditorFontBinding>::Err(
+[[nodiscard]] auto ResolveFontBinding(const DguiContext& ctx, ui_theme::UiFontRole role,
+                                      const char* owner) -> Result<ui_theme::UiFontBinding> {
+    if (!ctx.IsActive() || ctx.Ui() == nullptr) {
+        return Result<ui_theme::UiFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": DguiContext is unavailable");
     }
-    if (ctx.ui->theme == nullptr) {
-        return Result<imgui_theme::EditorFontBinding>::Err(
+    if (ctx.Ui()->theme == nullptr) {
+        return Result<ui_theme::UiFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": theme store is unavailable");
     }
-    const imgui_theme::EditorThemeRuntimeTokens* theme = ctx.ui->theme->Current();
+    const ui_theme::UiThemeRuntimeTokens* theme = ctx.Ui()->theme->Current();
     if (theme == nullptr) {
-        return Result<imgui_theme::EditorFontBinding>::Err(
+        return Result<ui_theme::UiFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": theme store is empty");
     }
     if (!IsFontRoleValid(role)) {
-        return Result<imgui_theme::EditorFontBinding>::Err(
+        return Result<ui_theme::UiFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": font role out of range");
     }
 
-    const imgui_theme::EditorFontBinding binding = theme->fonts[static_cast<std::size_t>(role)];
-    if (binding.font == nullptr) {
-        return Result<imgui_theme::EditorFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + ": font binding is null");
+    const ui_theme::UiFontBinding binding = theme->fonts[static_cast<std::size_t>(role)];
+    if (!binding.handle.IsValid()) {
+        return Result<ui_theme::UiFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + ": font handle is invalid");
     }
     if (!IsFinite(binding.sizePx) || binding.sizePx <= 0.0F) {
-        return Result<imgui_theme::EditorFontBinding>::Err(
+        return Result<ui_theme::UiFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": font size must be positive");
     }
-    return Result<imgui_theme::EditorFontBinding>::Ok(binding);
+    if (ImGui::GetIO().Fonts == nullptr || binding.handle.value == 0 ||
+        binding.handle.value > static_cast<std::uint64_t>(ImGui::GetIO().Fonts->Fonts.Size)) {
+        return Result<ui_theme::UiFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + ": font handle is not in the atlas");
+    }
+    const auto atlasIndex = static_cast<int>(binding.handle.value - 1);
+    if (ImGui::GetIO().Fonts->Fonts[atlasIndex] == nullptr) {
+        return Result<ui_theme::UiFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + ": font atlas entry is null");
+    }
+    return Result<ui_theme::UiFontBinding>::Ok(binding);
 }
 
 [[nodiscard]] auto ValidateRect(DguiRect rect, const char* owner) -> Result<void> {
@@ -170,8 +180,9 @@ namespace {
 
 class ScopedFontBinding {
   public:
-    explicit ScopedFontBinding(const imgui_theme::EditorFontBinding& binding) {
-        ImGui::PushFont(binding.font, binding.sizePx);
+    explicit ScopedFontBinding(const ui_theme::UiFontBinding& binding) {
+        const auto atlasIndex = static_cast<int>(binding.handle.value - 1);
+        ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[atlasIndex], binding.sizePx);
     }
     ~ScopedFontBinding() { ImGui::PopFont(); }
 
@@ -206,12 +217,48 @@ auto DrawSurface(const DguiContext& ctx, const DguiSurfaceDesc& desc) -> Result<
     const DguiRect rect = SnapRectToPixelGrid(desc.rect);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->AddRectFilled(ToImVec2(rect.min), ToImVec2(rect.max),
-                            ToImColor(SurfaceColor(ctx.style, ResolveSurfaceRole(desc))),
+                            ToImColor(SurfaceColor(ctx.Style(), ResolveSurfaceRole(desc))),
                             desc.radius);
-    const float border = ctx.style.metrics.border;
+    const float border = ctx.Style().metrics.border;
     if (border > 0.0F) {
         drawList->AddRect(ToImVec2(rect.min), ToImVec2(rect.max),
-                          ToImColor(StrokeColor(ctx.style, desc.stroke)), desc.radius, 0, border);
+                          ToImColor(StrokeColor(ctx.Style(), desc.stroke)), desc.radius, 0, border);
+    }
+    return Result<void>::Ok();
+}
+
+auto DrawThemeSurface(const DguiContext& ctx, const DguiRect& rect,
+                      ui_theme::UiColorRole fillRole, ui_theme::UiColorRole strokeRole,
+                      float radius) -> Result<void> {
+    auto validContext = ValidateContext(ctx);
+    if (validContext.IsErr()) {
+        return validContext;
+    }
+    auto validRect = ValidateRect(rect, "DrawThemeSurface");
+    if (validRect.IsErr()) {
+        return validRect;
+    }
+    auto validRadius = ValidateRadius(radius, "DrawThemeSurface");
+    if (validRadius.IsErr()) {
+        return validRadius;
+    }
+    auto fill = ui_theme::TryColor(*ctx.Ui()->theme, fillRole);
+    if (fill.IsErr()) {
+        return Result<void>::Err(fill.GetError(), "DrawThemeSurface fill: " +
+                                                     std::string(fill.GetMessage()));
+    }
+    auto stroke = ui_theme::TryColor(*ctx.Ui()->theme, strokeRole);
+    if (stroke.IsErr()) {
+        return Result<void>::Err(stroke.GetError(), "DrawThemeSurface stroke: " +
+                                                       std::string(stroke.GetMessage()));
+    }
+    const DguiRect snapped = SnapRectToPixelGrid(rect);
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->AddRectFilled(ToImVec2(snapped.min), ToImVec2(snapped.max),
+                            ToImColor(fill.Unwrap()), radius);
+    if (ctx.Style().metrics.border > 0.0F) {
+        drawList->AddRect(ToImVec2(snapped.min), ToImVec2(snapped.max),
+                          ToImColor(stroke.Unwrap()), radius, 0, ctx.Style().metrics.border);
     }
     return Result<void>::Ok();
 }
@@ -240,7 +287,7 @@ auto DrawBorder(const DguiContext& ctx, const DguiRect& rect, DguiStrokeRole str
 
     const DguiRect snapped = SnapRectToPixelGrid(rect);
     ImGui::GetWindowDrawList()->AddRect(ToImVec2(snapped.min), ToImVec2(snapped.max),
-                                        ToImColor(StrokeColor(ctx.style, stroke)), radius, 0,
+                                        ToImColor(StrokeColor(ctx.Style(), stroke)), radius, 0,
                                         thickness);
     return Result<void>::Ok();
 }
@@ -269,11 +316,11 @@ auto DrawVerticalAccent(const DguiContext& ctx, const DguiRect& rect, DguiStroke
         .max = DguiVec2{.x = rect.min.x + width, .y = rect.max.y},
     });
     ImGui::GetWindowDrawList()->AddRectFilled(ToImVec2(accent.min), ToImVec2(accent.max),
-                                              ToImColor(StrokeColor(ctx.style, stroke)));
+                                              ToImColor(StrokeColor(ctx.Style(), stroke)));
     return Result<void>::Ok();
 }
 
-auto MeasureText(const DguiContext& ctx, const char* text, imgui_theme::EditorFontRole fontRole)
+auto MeasureText(const DguiContext& ctx, const char* text, ui_theme::UiFontRole fontRole)
     -> Result<DguiVec2> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
@@ -293,7 +340,7 @@ auto MeasureText(const DguiContext& ctx, const char* text, imgui_theme::EditorFo
 }
 
 auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole role,
-                     const char* text, DguiTextAlign align, imgui_theme::EditorFontRole fontRole)
+                     const char* text, DguiTextAlign align, ui_theme::UiFontRole fontRole)
     -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
@@ -324,12 +371,48 @@ auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole 
     const float y = SnapToPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(ToImVec2(snapped.min), ToImVec2(snapped.max), true);
-    drawList->AddText(ImVec2{x, y}, ToImColor(TextColor(ctx.style, role)), text);
+    drawList->AddText(ImVec2{x, y}, ToImColor(TextColor(ctx.Style(), role)), text);
     drawList->PopClipRect();
     return Result<void>::Ok();
 }
 
-auto DrawIcon(const DguiContext& ctx, imgui_theme::EditorIconRole role, const DguiRect& rect,
+auto DrawThemeTextClipped(const DguiContext& ctx, const DguiRect& rect,
+                          ui_theme::UiColorRole colorRole, const char* text,
+                          DguiTextAlign align, ui_theme::UiFontRole fontRole) -> Result<void> {
+    auto validContext = ValidateContext(ctx);
+    if (validContext.IsErr()) {
+        return validContext;
+    }
+    auto validRect = ValidateRect(rect, "DrawThemeTextClipped");
+    if (validRect.IsErr()) {
+        return validRect;
+    }
+    if (text == nullptr || !IsTextAlignValid(align)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DrawThemeTextClipped: invalid text or alignment");
+    }
+    auto color = ui_theme::TryColor(*ctx.Ui()->theme, colorRole);
+    if (color.IsErr()) {
+        return Result<void>::Err(color.GetError(), "DrawThemeTextClipped color: " +
+                                                       std::string(color.GetMessage()));
+    }
+    auto binding = ResolveFontBinding(ctx, fontRole, "DrawThemeTextClipped");
+    if (binding.IsErr()) {
+        return Result<void>::Err(binding.GetError(), std::string(binding.GetMessage()));
+    }
+    const DguiRect snapped = SnapRectToPixelGrid(rect);
+    const ScopedFontBinding scopedFont{binding.Unwrap()};
+    const ImVec2 textSize = ImGui::CalcTextSize(text);
+    const float x = SnapToPixel(TextXForAlign(snapped, textSize, align));
+    const float y = SnapToPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F);
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->PushClipRect(ToImVec2(snapped.min), ToImVec2(snapped.max), true);
+    drawList->AddText(ImVec2{x, y}, ToImColor(color.Unwrap()), text);
+    drawList->PopClipRect();
+    return Result<void>::Ok();
+}
+
+auto DrawIcon(const DguiContext& ctx, ui_theme::EditorIconRole role, const DguiRect& rect,
               DguiTextRole tint) -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
@@ -339,14 +422,14 @@ auto DrawIcon(const DguiContext& ctx, imgui_theme::EditorIconRole role, const Dg
     if (validRect.IsErr()) {
         return validRect;
     }
-    if (ctx.ui->icons == nullptr) {
+    if (ctx.Ui()->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DrawIcon: icon registry is unavailable");
     }
     if (!IsTextRoleValid(tint)) {
         return Result<void>::Err(ErrorCode::InvalidData, "DrawIcon: tint role out of range");
     }
 
-    auto icon = ctx.ui->icons->Icon(role);
+    auto icon = ctx.Ui()->icons->Icon(role);
     if (icon.IsErr()) {
         return Result<void>::Err(icon.GetError(), "DrawIcon: icon role unavailable: " +
                                                       std::string(icon.GetMessage()));
@@ -355,156 +438,12 @@ auto DrawIcon(const DguiContext& ctx, imgui_theme::EditorIconRole role, const Dg
     const DguiRect snapped = SnapRectToPixelGrid(rect);
     const ui_runtime::UiIconDesc iconDesc = icon.Unwrap();
     ImGui::GetWindowDrawList()->AddImage(
-        static_cast<ImTextureID>(iconDesc.textureId), ToImVec2(snapped.min), ToImVec2(snapped.max),
+        static_cast<ImTextureID>(iconDesc.texture.Pack()), ToImVec2(snapped.min),
+        ToImVec2(snapped.max),
         ImVec2{iconDesc.uv.u0, iconDesc.uv.v0}, ImVec2{iconDesc.uv.u1, iconDesc.uv.v1},
-        ToImColor(TextColor(ctx.style, tint)));
+        ToImColor(TextColor(ctx.Style(), tint)));
     return Result<void>::Ok();
 }
 
-auto DrawCheapShadow(const DguiContext& ctx, const DguiResolvedQuality& quality,
-                     const DguiCheapShadowDesc& desc) -> Result<void> {
-    auto validContext = ValidateContext(ctx);
-    if (validContext.IsErr()) {
-        return validContext;
-    }
-    auto validDesc = ValidateDguiCheapShadowDesc(desc);
-    if (validDesc.IsErr()) {
-        return validDesc;
-    }
-    if (!quality.cheapShadow) {
-        return Result<void>::Ok();
-    }
-
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
-    const DguiRect rect = SnapRectToPixelGrid(desc.screenRect);
-    const int layers = desc.layers;
-    for (int layer = layers; layer >= 1; --layer) {
-        const float t = static_cast<float>(layer) / static_cast<float>(layers);
-        const float spread = desc.spread * t;
-        math::float4 color = StrokeColor(ctx.style, desc.color);
-        color.w *= desc.opacity * (1.0F - t * 0.65F);
-        drawList->AddRectFilled(
-            ImVec2{rect.min.x + desc.offset.x - spread, rect.min.y + desc.offset.y - spread},
-            ImVec2{rect.max.x + desc.offset.x + spread, rect.max.y + desc.offset.y + spread},
-            ToImColor(color), desc.radius + spread);
-    }
-    return Result<void>::Ok();
-}
-
-auto DrawGradientSurface(const DguiContext& ctx, const DguiResolvedQuality& quality,
-                         const DguiGradientSurfaceDesc& desc) -> Result<void> {
-    auto validContext = ValidateContext(ctx);
-    if (validContext.IsErr()) {
-        return validContext;
-    }
-    auto validDesc = ValidateDguiGradientSurfaceDesc(desc);
-    if (validDesc.IsErr()) {
-        return validDesc;
-    }
-    if (!quality.gradient) {
-        return Result<void>::Ok();
-    }
-    if (!IsSurfaceRoleValid(desc.top) || !IsSurfaceRoleValid(desc.bottom)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawGradientSurface: surface role out of range");
-    }
-
-    const DguiRect rect = SnapRectToPixelGrid(desc.screenRect);
-    const ImU32 top = ToImColor(SurfaceColor(ctx.style, desc.top));
-    const ImU32 bottom = ToImColor(SurfaceColor(ctx.style, desc.bottom));
-    ImGui::GetWindowDrawList()->AddRectFilledMultiColor(ToImVec2(rect.min), ToImVec2(rect.max), top,
-                                                        top, bottom, bottom);
-    return Result<void>::Ok();
-}
-
-auto DrawTextureShadow(const DguiContext& ctx, const DguiResolvedQuality& quality,
-                       const DguiTextureShadowDesc& desc) -> Result<void> {
-    auto validContext = ValidateContext(ctx);
-    if (validContext.IsErr()) {
-        return validContext;
-    }
-    auto validDesc = ValidateDguiTextureShadowDesc(desc);
-    if (validDesc.IsErr()) {
-        return validDesc;
-    }
-    if (!quality.textureShadow) {
-        return Result<void>::Ok();
-    }
-    if (ctx.ui->effectTextures == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawTextureShadow: effect texture catalog is unavailable");
-    }
-    if (!IsTextRoleValid(desc.tint)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawTextureShadow: tint role out of range");
-    }
-
-    auto texture = ctx.ui->effectTextures->Texture(ui_runtime::UiTextureRole::ShadowAtlas);
-    if (texture.IsErr()) {
-        return Result<void>::Err(texture.GetError(),
-                                 "DrawTextureShadow: shadow atlas unavailable: " +
-                                     std::string(texture.GetMessage()));
-    }
-
-    const DguiRect rect = SnapRectToPixelGrid(DguiRect{
-        .min =
-            DguiVec2{
-                .x = desc.screenRect.min.x + desc.offset.x - desc.spread,
-                .y = desc.screenRect.min.y + desc.offset.y - desc.spread,
-            },
-        .max =
-            DguiVec2{
-                .x = desc.screenRect.max.x + desc.offset.x + desc.spread,
-                .y = desc.screenRect.max.y + desc.offset.y + desc.spread,
-            },
-    });
-    math::float4 tint = TextColor(ctx.style, desc.tint);
-    tint.w *= desc.opacity;
-    const ui_runtime::UiEffectTextureView shadow = texture.Unwrap();
-    ImGui::GetWindowDrawList()->AddImageQuad(
-        static_cast<ImTextureID>(shadow.textureId), ToImVec2(rect.min),
-        ImVec2{rect.max.x, rect.min.y}, ToImVec2(rect.max), ImVec2{rect.min.x, rect.max.y},
-        ImVec2{0.0F, 0.0F}, ImVec2{1.0F, 0.0F}, ImVec2{1.0F, 1.0F}, ImVec2{0.0F, 1.0F},
-        ToImColor(tint));
-    return Result<void>::Ok();
-}
-
-auto DrawNoiseOverlay(const DguiContext& ctx, const DguiResolvedQuality& quality,
-                      const DguiNoiseOverlayDesc& desc) -> Result<void> {
-    auto validContext = ValidateContext(ctx);
-    if (validContext.IsErr()) {
-        return validContext;
-    }
-    auto validDesc = ValidateDguiNoiseOverlayDesc(desc);
-    if (validDesc.IsErr()) {
-        return validDesc;
-    }
-    if (!quality.noiseTexture) {
-        return Result<void>::Ok();
-    }
-    if (ctx.ui->effectTextures == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawNoiseOverlay: effect texture catalog is unavailable");
-    }
-    if (!IsTextRoleValid(desc.tint)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawNoiseOverlay: tint role out of range");
-    }
-
-    auto texture = ctx.ui->effectTextures->Texture(ui_runtime::UiTextureRole::NoiseAtlas);
-    if (texture.IsErr()) {
-        return Result<void>::Err(texture.GetError(), "DrawNoiseOverlay: noise atlas unavailable: " +
-                                                         std::string(texture.GetMessage()));
-    }
-
-    const DguiRect rect = SnapRectToPixelGrid(desc.screenRect);
-    math::float4 tint = TextColor(ctx.style, desc.tint);
-    tint.w *= desc.opacity;
-    const ui_runtime::UiEffectTextureView noise = texture.Unwrap();
-    ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(noise.textureId),
-                                         ToImVec2(rect.min), ToImVec2(rect.max), ImVec2{0.0F, 0.0F},
-                                         ImVec2{1.0F, 1.0F}, ToImColor(tint));
-    return Result<void>::Ok();
-}
 
 } // namespace duct::dgui

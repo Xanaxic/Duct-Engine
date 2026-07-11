@@ -1,19 +1,14 @@
 #pragma once
 
-// EditorGizmo is the adapter for the 3-D transform gizmo.
-// Public API exposes no ImGuizmo types; the vendored header is private to the
-// implementation.
+// EditorGizmo is the Duct-owned 3-D transform gizmo contract.
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
+#include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
 
 #include <cstdint>
-
-namespace duct::imgui_theme {
-class EditorThemeRuntimeStore;
-} // namespace duct::imgui_theme
 
 namespace duct::editor_widgets {
 
@@ -38,8 +33,8 @@ struct EditorGizmoDrawDesc {
     bool snapEnabled = false;
     duct::math::float3 snapValue{};
 
-    // Borrowed — may be nullptr (colors will use ImGuizmo defaults when null).
-    const imgui_theme::EditorThemeRuntimeStore* theme = nullptr;
+    // Borrowed DGUI frame context. Native gizmo drawing stays inside DGUI.
+    const dgui::DguiContext* dguiContext = nullptr;
 };
 
 struct EditorGizmoResult {
@@ -64,9 +59,8 @@ class EditorGizmo {
 
     /// Draw the gizmo for this frame.
     ///
-    /// Must be called inside an active ImGui frame (between ImGui::NewFrame and
-    /// ImGui::Render). The gizmo renders into the current ImGui draw list using
-    /// desc.viewportRect as the clip/placement region.
+    /// Must be called while the owning DGUI viewport scope is active. The
+    /// renderer uses desc.viewportRect as the clip/placement region.
     [[nodiscard]] auto Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoResult>;
 
   private:

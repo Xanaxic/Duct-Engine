@@ -17,9 +17,9 @@ class IEditorDocument;
 class EditorTransaction;
 } // namespace duct::editor_framework
 
-namespace duct::imgui_theme {
-class EditorThemeRuntimeStore;
-} // namespace duct::imgui_theme
+namespace duct::dgui {
+class DguiContext;
+} // namespace duct::dgui
 
 namespace duct::editor_widgets {
 struct EditorViewportRect;
@@ -43,8 +43,8 @@ struct EditorToolFrameDesc {
     const float* viewMatrix = nullptr;
     /// Camera projection matrix (column-major float4x4 raw pointer — 16 floats).
     const float* projMatrix = nullptr;
-    /// Theme store for gizmo colors (may be nullptr — use defaults when null).
-    const imgui_theme::EditorThemeRuntimeStore* theme = nullptr;
+    /// Borrowed DGUI context for viewport gizmo drawing.
+    const dgui::DguiContext* dguiContext = nullptr;
     /// Delta time in seconds for this frame.
     float deltaTimeSeconds = 0.0F;
 };

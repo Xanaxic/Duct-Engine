@@ -4,10 +4,8 @@
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/editor_widgets/duct_button.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
-
-#include <imgui.h>
 
 #include <cmath>
 #include <string>
@@ -30,37 +28,23 @@ auto ValidateNonNegativeSize(float width, const char* owner) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto MakeDguiContext(const ui_runtime::UiDrawContext& ui, const char* owner)
-    -> Result<dgui::DguiContext> {
-    if (ui.theme == nullptr) {
-        return Result<dgui::DguiContext>::Err(ErrorCode::InvalidData,
-                                              std::string(owner) + " requires theme store");
+auto ValidateContext(const dgui::DguiContext& context, const char* owner) -> Result<void> {
+    if (!context.IsActive() || context.Ui() == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(owner) + " requires an active DGUI context");
     }
-    if (ui.theme->Current() == nullptr) {
-        return Result<dgui::DguiContext>::Err(ErrorCode::InvalidData,
-                                              std::string(owner) + " theme store is empty");
-    }
-
-    auto style = dgui::ResolveDguiStyle(*ui.theme);
-    if (style.IsErr()) {
-        return Result<dgui::DguiContext>::Err(
-            style.GetError(),
-            std::string(owner) + " DGUI style: " + std::string(style.GetMessage()));
-    }
-
-    return Result<dgui::DguiContext>::Ok(dgui::DguiContext{
-        .ui = &ui,
-        .style = style.Unwrap(),
-    });
+    return Result<void>::Ok();
 }
 
-auto ValidateIconRole(const ui_runtime::UiDrawContext& ui, imgui_theme::EditorIconRole role,
+auto ValidateIconRole(const dgui::DguiContext& context, ui_theme::EditorIconRole role,
                       const char* owner) -> Result<void> {
-    if (ui.icons == nullptr) {
+    auto valid = ValidateContext(context, owner);
+    if (valid.IsErr()) return valid;
+    if (context.Ui()->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " icon registry is unavailable");
     }
-    auto icon = ui.icons->Icon(role);
+    auto icon = context.Ui()->icons->Icon(role);
     if (icon.IsErr()) {
         return Result<void>::Err(icon.GetError(), std::string(owner) + " icon role unavailable: " +
                                                       std::string(icon.GetMessage()));
@@ -68,7 +52,7 @@ auto ValidateIconRole(const ui_runtime::UiDrawContext& ui, imgui_theme::EditorIc
     return Result<void>::Ok();
 }
 
-auto ValidateAction(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionDesc& action,
+auto ValidateAction(const dgui::DguiContext& context, const DuctWidgetActionDesc& action,
                     const char* owner) -> Result<void> {
     if (!IsValid(action.actionId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -79,15 +63,15 @@ auto ValidateAction(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionD
         return label;
     }
     if (action.hasIcon || action.iconOnly) {
-        return ValidateIconRole(ui, action.iconRole, owner);
+        return ValidateIconRole(context, action.iconRole, owner);
     }
     return Result<void>::Ok();
 }
 
 auto MeasureActionButtonWidth(const dgui::DguiContext& context, const DuctWidgetActionDesc& action)
     -> Result<float> {
-    const float pad = context.style.metrics.padSm;
-    const float controlHeight = context.style.metrics.controlHeight;
+    const float pad = context.Style().metrics.padSm;
+    const float controlHeight = context.Style().metrics.controlHeight;
     if (action.iconOnly) {
         return Result<float>::Ok(controlHeight);
     }
@@ -108,18 +92,18 @@ auto MeasureActionButtonWidth(const dgui::DguiContext& context, const DuctWidget
 auto MeasureStatusBadgeWidth(const dgui::DguiContext& context, const char* label) -> Result<float> {
     float textWidth = 0.0F;
     if (label != nullptr) {
-        auto textSize = dgui::MeasureText(context, label, imgui_theme::EditorFontRole::Small);
+        auto textSize = dgui::MeasureText(context, label, ui_theme::UiFontRole::Small);
         if (textSize.IsErr()) {
             return Result<float>::Err(textSize.GetError(), std::string(textSize.GetMessage()));
         }
         textWidth = textSize.Unwrap().x;
     }
-    return Result<float>::Ok(textWidth + context.style.metrics.padSm * 2.0F);
+    return Result<float>::Ok(textWidth + context.Style().metrics.padSm * 2.0F);
 }
 
-auto DrawActionButton(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionDesc& action,
+auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDesc& action,
                       const char* owner) -> Result<bool> {
-    auto valid = ValidateAction(ui, action, owner);
+    auto valid = ValidateAction(context, action, owner);
     if (valid.IsErr()) {
         return Result<bool>::Err(valid.GetError(), std::string(valid.GetMessage()));
     }
@@ -135,9 +119,9 @@ auto DrawActionButton(const ui_runtime::UiDrawContext& ui, const DuctWidgetActio
         .state = state,
         .iconRole = action.iconRole,
     };
-    auto result = action.iconOnly  ? DuctIconButton(ui, button)
-                  : action.hasIcon ? DuctToolButton(ui, button)
-                                   : DuctTextButton(ui, button);
+    auto result = action.iconOnly  ? DuctIconButton(context, button)
+                  : action.hasIcon ? DuctToolButton(context, button)
+                                   : DuctTextButton(context, button);
     if (result.IsErr()) {
         return Result<bool>::Err(result.GetError(), std::string(owner) + " action draw failed: " +
                                                         std::string(result.GetMessage()));

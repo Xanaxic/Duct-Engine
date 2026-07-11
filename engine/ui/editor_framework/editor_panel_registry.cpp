@@ -160,7 +160,7 @@ auto EditorPanelRegistry::DrawAll(EditorPanelContext& ctx) -> Result<void> {
     if (!impl_) {
         return Result<void>::Ok();
     }
-    // Each panel owns its own ImGui::Begin/End (using its stable label
+    // Each panel owns its own DGUI window scope (using its stable label
     // "Title###stableName"). The registry only iterates and delegates Draw.
     for (auto& record : impl_->records) {
         auto drawResult = record->panel->Draw(ctx);

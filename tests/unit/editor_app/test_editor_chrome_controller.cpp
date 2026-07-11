@@ -236,9 +236,11 @@ TEST(EditorChromeController, RejectsTooNarrowHitTestWindow) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
-TEST(EditorChromeController, WindowChromeButtonStripRejectsMissingImGuiContext) {
+TEST(EditorChromeController, WindowChromeButtonStripRejectsInvalidWidth) {
     auto result = duct::editor_widgets::DuctWindowChromeButtonStrip(
-        duct::editor_widgets::DuctWindowChromeButtonStripDesc{.logicalWidth = 1280});
+        duct::editor_widgets::DuctWindowChromeButtonStripDesc{
+            .logicalWidth = 0,
+        });
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);

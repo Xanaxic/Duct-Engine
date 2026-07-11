@@ -1,0 +1,139 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/ui_runtime/ui_frame_contract.h"
+
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+namespace duct::dgui {
+
+class DguiRuntime;
+class DguiWindowScope;
+
+class DguiFrame final {
+  public:
+    DguiFrame() = default;
+    ~DguiFrame();
+
+    DguiFrame(const DguiFrame&) = delete;
+    auto operator=(const DguiFrame&) -> DguiFrame& = delete;
+    DguiFrame(DguiFrame&& other) noexcept;
+    auto operator=(DguiFrame&& other) noexcept -> DguiFrame&;
+
+    [[nodiscard]] auto HostToken() const noexcept -> ui_runtime::UiHostFrameToken {
+        return hostToken_;
+    }
+    [[nodiscard]] auto Context() noexcept -> DguiContext& { return context_; }
+    [[nodiscard]] auto Context() const noexcept -> const DguiContext& { return context_; }
+    [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
+
+    // End only finalizes the DGUI semantic recording session.  The backend
+    // still owns native EndFrame/Render and must be called by the app layer.
+    [[nodiscard]] auto End() -> Result<ui_runtime::UiSemanticFrameToken>;
+    [[nodiscard]] auto Abort() -> Result<void>;
+
+  private:
+    struct WindowScopeRecord {
+        std::uint64_t id = 0;
+        std::uint8_t kind = 0;
+        bool nativeEndRequired = false;
+    };
+
+    [[nodiscard]] auto RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired)
+        -> std::uint64_t;
+    [[nodiscard]] auto CloseWindowScope(std::uint64_t id, std::uint8_t kind,
+                                        bool nativeEndRequired) -> Result<void>;
+
+    DguiRuntime* runtime_ = nullptr;
+    DguiContext context_{};
+    ui_runtime::UiHostFrameToken hostToken_{};
+    std::vector<WindowScopeRecord> windowScopes_{};
+    std::uint64_t nextScopeId_ = 1;
+    bool active_ = false;
+
+    friend class DguiRuntime;
+    friend class DguiWindowScope;
+};
+
+class DguiRuntime final {
+  public:
+    DguiRuntime() = default;
+
+    DguiRuntime(const DguiRuntime&) = delete;
+    auto operator=(const DguiRuntime&) -> DguiRuntime& = delete;
+    DguiRuntime(DguiRuntime&&) = delete;
+    auto operator=(DguiRuntime&&) -> DguiRuntime& = delete;
+
+    [[nodiscard]] auto BeginFrame(ui_runtime::UiHostFrameToken hostToken,
+                                  const ui_runtime::UiDrawContext& ui) -> Result<DguiFrame>;
+    [[nodiscard]] auto IsFrameActive(std::uint64_t serial) const noexcept -> bool;
+
+  private:
+    [[nodiscard]] auto CompleteFrame(std::uint64_t serial) -> Result<void>;
+    [[nodiscard]] auto AbortFrame(std::uint64_t serial) -> Result<void>;
+
+    std::uint64_t activeSerial_ = 0;
+
+    friend class DguiFrame;
+};
+
+enum class DguiWindowKind : std::uint8_t {
+    Normal,
+    Modal,
+    Child,
+};
+
+enum class DguiWindowPlacement : std::uint8_t {
+    Default,
+    MainWorkArea,
+};
+
+struct DguiWindowDesc {
+    const char* stableId = nullptr;
+    const char* title = nullptr;
+    DguiWindowKind kind = DguiWindowKind::Normal;
+    DguiWindowPlacement placement = DguiWindowPlacement::Default;
+    float topInset = 0.0F;
+    bool noSavedState = false;
+    bool noTitleBar = false;
+    bool noCollapse = false;
+    bool noResize = false;
+    bool noMove = false;
+    bool noBringToFront = false;
+    bool noScrollbar = false;
+    bool noScrollWithMouse = false;
+    bool autoResize = false;
+};
+
+class DguiWindowScope final {
+  public:
+    DguiWindowScope() = default;
+    ~DguiWindowScope();
+
+    DguiWindowScope(const DguiWindowScope&) = delete;
+    auto operator=(const DguiWindowScope&) -> DguiWindowScope& = delete;
+    DguiWindowScope(DguiWindowScope&& other) noexcept;
+    auto operator=(DguiWindowScope&& other) noexcept -> DguiWindowScope&;
+
+    [[nodiscard]] static auto Begin(DguiFrame& frame, const DguiWindowDesc& desc)
+        -> Result<DguiWindowScope>;
+
+    [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
+    [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
+    [[nodiscard]] auto End() -> Result<void>;
+
+  private:
+    DguiFrame* frame_ = nullptr;
+    DguiWindowKind kind_ = DguiWindowKind::Normal;
+    bool active_ = false;
+    bool visible_ = false;
+    bool nativeEndRequired_ = false;
+    std::uint64_t scopeId_ = 0;
+};
+
+[[nodiscard]] auto HashStableId(std::string_view stableId) noexcept -> std::uint64_t;
+
+} // namespace duct::dgui

@@ -20,8 +20,6 @@ namespace duct::editor {
 
 struct EditorProductUiBackendInitResult {
     std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
-    EditorUiEffectTextureArray effectTextures{};
-    std::size_t effectTextureCount = 0;
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
     float dpiScale = 1.0F;
     std::uint32_t framesInFlight = 0;

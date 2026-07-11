@@ -2,10 +2,9 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
-
-#include <imgui.h>
 
 #include <string>
 
@@ -57,7 +56,7 @@ namespace {
 
 } // namespace
 
-auto DuctBadge(const ui_runtime::UiDrawContext& ui, const DuctBadgeDesc& desc) -> Result<void> {
+auto DuctBadge(const dgui::DguiContext& context, const DuctBadgeDesc& desc) -> Result<void> {
     auto kind = ValidateBadgeKind(desc.kind);
     if (kind.IsErr()) {
         return kind;
@@ -67,49 +66,47 @@ auto DuctBadge(const ui_runtime::UiDrawContext& ui, const DuctBadgeDesc& desc) -
         return label;
     }
 
-    auto context = detail::MakeDguiContext(ui, "DuctBadge");
-    if (context.IsErr()) {
-        return Result<void>::Err(context.GetError(), std::string(context.GetMessage()));
-    }
-    if (ImGui::GetCurrentContext() == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctBadge requires a live ImGui context");
-    }
-    if (ImGui::GetWindowDrawList() == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctBadge requires an active ImGui window");
+    auto validContext = detail::ValidateContext(context, "DuctBadge");
+    if (validContext.IsErr()) {
+        return validContext;
     }
 
-    const dgui::DguiContext ctx = context.Unwrap();
-    const float padX = ctx.style.metrics.padSm;
-    const float padY = ctx.style.metrics.padXs;
-    auto textSize = dgui::MeasureText(ctx, desc.label, imgui_theme::EditorFontRole::Small);
+    const float padX = context.Style().metrics.padSm;
+    const float padY = context.Style().metrics.padXs;
+    auto textSize = dgui::MeasureText(context, desc.label, ui_theme::UiFontRole::Small);
     if (textSize.IsErr()) {
         return Result<void>::Err(textSize.GetError(), std::string(textSize.GetMessage()));
     }
-    const ImVec2 cursor = ImGui::GetCursorScreenPos();
+    auto cursor = dgui::CursorScreenPosition(context);
+    if (cursor.IsErr()) {
+        return Result<void>::Err(cursor.GetError(), std::string(cursor.GetMessage()));
+    }
     const dgui::DguiRect rect{
-        .min = dgui::DguiVec2{.x = cursor.x, .y = cursor.y},
-        .max = dgui::DguiVec2{.x = cursor.x + textSize.Unwrap().x + padX * 2.0F,
-                              .y = cursor.y + textSize.Unwrap().y + padY * 2.0F},
+        .min = cursor.Unwrap(),
+        .max = dgui::DguiVec2{.x = cursor.Unwrap().x + textSize.Unwrap().x + padX * 2.0F,
+                              .y = cursor.Unwrap().y + textSize.Unwrap().y + padY * 2.0F},
     };
-    ImGui::Dummy(ImVec2{rect.Width(), rect.Height()});
+    auto dummy = dgui::Dummy(context, dgui::DguiVec2{.x = rect.Width(), .y = rect.Height()});
+    if (dummy.IsErr()) {
+        return dummy;
+    }
 
-    auto surface = dgui::DrawSurface(ctx, dgui::DguiSurfaceDesc{
+    auto surface = dgui::DrawSurface(context, dgui::DguiSurfaceDesc{
                                               .rect = rect,
                                               .surface = dgui::DguiSurfaceRole::Inset,
                                               .stroke = StrokeForKind(desc.kind),
-                                              .radius = ctx.style.metrics.radiusXs,
+                                              .radius = context.Style().metrics.radiusXs,
                                           });
     if (surface.IsErr()) {
         return surface;
     }
-    return dgui::DrawTextClipped(ctx,
+    return dgui::DrawTextClipped(context,
                                  dgui::DguiRect{
                                      .min = dgui::DguiVec2{.x = rect.min.x + padX, .y = rect.min.y},
                                      .max = dgui::DguiVec2{.x = rect.max.x - padX, .y = rect.max.y},
                                  },
                                  TextForKind(desc.kind), desc.label, dgui::DguiTextAlign::Center,
-                                 imgui_theme::EditorFontRole::Small);
+                                 ui_theme::UiFontRole::Small);
 }
 
 } // namespace duct::editor_widgets

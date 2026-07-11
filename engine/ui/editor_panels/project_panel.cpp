@@ -1,11 +1,14 @@
 #include "project_panel.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/core/identity/typed_guid.h"
+#include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_services.h"
 
-#include <imgui.h>
+#include <string>
 
 namespace duct::editor {
 
@@ -16,6 +19,11 @@ constexpr editor_framework::EditorPanelDesc kProjectPanelDesc{
     .defaultDockSlot = editor_framework::EditorDockSlot::Bottom,
     .openByDefault = true,
 };
+
+[[nodiscard]] auto DrawValue(const dgui::DguiContext& context, std::string_view label,
+                             std::string_view value) -> Result<void> {
+    return dgui::LabelValue(context, label, value);
+}
 } // namespace
 
 auto ProjectPanel::Desc() const noexcept -> const editor_framework::EditorPanelDesc& {
@@ -23,93 +31,72 @@ auto ProjectPanel::Desc() const noexcept -> const editor_framework::EditorPanelD
 }
 
 auto ProjectPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> {
-    const std::string label = std::string(kProjectPanelDesc.displayTitle) + "###" +
-                              std::string(kProjectPanelDesc.stableName);
-    if (!ImGui::Begin(label.c_str())) {
-        ImGui::End();
-        return Result<void>::Ok();
+    if (ctx.services == nullptr || ctx.services->dguiFrame == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectPanel::Draw: DGUI frame service is required");
+    }
+    auto windowResult = dgui::DguiWindowScope::Begin(
+        *ctx.services->dguiFrame,
+        dgui::DguiWindowDesc{.stableId = kProjectPanelDesc.stableName.data(),
+                             .title = kProjectPanelDesc.displayTitle.data(),
+                             .noSavedState = false,
+                             .noCollapse = false});
+    if (windowResult.IsErr()) {
+        return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
+    }
+    auto window = std::move(windowResult).Unwrap();
+    if (!window.IsVisible()) {
+        return window.End();
     }
 
-    const editor::EditorProjectSession* session =
-        (ctx.services != nullptr) ? ctx.services->projectSession : nullptr;
-    const editor_framework::EditorDocumentRegistry* docs =
-        (ctx.services != nullptr) ? ctx.services->documents : nullptr;
-
+    const editor::EditorProjectSession* session = ctx.services->projectSession;
+    const editor_framework::EditorDocumentRegistry* docs = ctx.services->documents;
     if (session == nullptr || !session->HasProject()) {
-        ImGui::TextUnformatted("No project loaded.");
-        ImGui::End();
-        return Result<void>::Ok();
+        auto empty = dgui::TextUnformatted(ctx.services->dguiFrame->Context(),
+                                           "No project loaded.");
+        if (empty.IsErr()) {
+            return empty;
+        }
+        return window.End();
     }
 
     const auto& proj = *session->project;
-
-    // ---------- Project fields ----------
-    ImGui::SeparatorText("Project");
-
-    ImGui::LabelText("Name", "%s", proj.name.c_str());
-
-    {
-        const auto idStr = core::FormatGuid(proj.id.ToGuid());
-        ImGui::LabelText("ProjectId", "%s", idStr.c_str());
-    }
-
-    {
-        const auto pathStr = proj.projectPath.generic_string();
-        ImGui::LabelText("Project file", "%s", pathStr.c_str());
-    }
-
-    {
-        const auto rootStr = proj.projectRoot.generic_string();
-        ImGui::LabelText("Project root", "%s", rootStr.c_str());
-    }
-
-    {
-        const auto contentStr = proj.contentRoot.generic_string();
-        ImGui::LabelText("Content root", "%s", contentStr.c_str());
-    }
-
-    {
-        const auto sceneStr = proj.defaultScene.generic_string();
-        ImGui::LabelText("Default scene", "%s", sceneStr.c_str());
-    }
-
-    {
-        const auto cfgStr = proj.engineConfigPath.generic_string();
-        ImGui::LabelText("Engine config", "%s", cfgStr.c_str());
-    }
-
-    // ---------- Scene save state ----------
-    ImGui::SeparatorText("Scene");
-
-    if (docs != nullptr) {
-        const auto* activeDoc = docs->GetActiveDocument();
-        if (activeDoc != nullptr) {
-            const bool dirty = activeDoc->IsDirty();
-            ImGui::LabelText("Save state", "%s", dirty ? "Unsaved changes" : "Saved");
-        } else {
-            ImGui::LabelText("Save state", "No active document");
+    for (const auto& section : {std::string_view{"Project"}, std::string_view{"Scene"},
+                                std::string_view{"Editor paths"}}) {
+        const auto& dguiContext = ctx.services->dguiFrame->Context();
+        auto separator = dgui::SeparatorText(dguiContext, section);
+        if (separator.IsErr()) {
+            return separator;
         }
-    } else {
-        ImGui::LabelText("Save state", "(document registry not connected)");
+        if (section == "Project") {
+            if (auto result = DrawValue(dguiContext, "Name", proj.name); result.IsErr()) return result;
+            const auto idStr = core::FormatGuid(proj.id.ToGuid());
+            if (auto result = DrawValue(dguiContext, "ProjectId", idStr); result.IsErr()) return result;
+            if (auto result = DrawValue(dguiContext, "Project file", proj.projectPath.generic_string()); result.IsErr()) return result;
+            if (auto result = DrawValue(dguiContext, "Project root", proj.projectRoot.generic_string()); result.IsErr()) return result;
+            if (auto result = DrawValue(dguiContext, "Content root", proj.contentRoot.generic_string()); result.IsErr()) return result;
+            if (auto result = DrawValue(dguiContext, "Default scene", proj.defaultScene.generic_string()); result.IsErr()) return result;
+            if (auto result = DrawValue(dguiContext, "Engine config", proj.engineConfigPath.generic_string()); result.IsErr()) return result;
+        } else if (section == "Scene") {
+            std::string saveState = "(document registry not connected)";
+            if (docs != nullptr) {
+                const auto* activeDoc = docs->GetActiveDocument();
+                saveState = activeDoc == nullptr ? "No active document"
+                                                 : activeDoc->IsDirty() ? "Unsaved changes" : "Saved";
+            }
+            if (auto result = DrawValue(dguiContext, "Save state", saveState); result.IsErr()) return result;
+        } else {
+            if (auto result = DrawValue(dguiContext, "Layout", session->userLayoutPath.empty()
+                                                       ? std::string_view{"(default)"}
+                                                       : session->userLayoutPath.generic_string());
+                result.IsErr()) return result;
+            if (auto result = DrawValue(dguiContext, "Keymap", session->userKeymapPath.empty()
+                                                       ? std::string_view{"(default)"}
+                                                       : session->userKeymapPath.generic_string());
+                result.IsErr()) return result;
+        }
     }
-
-    // ---------- Editor user paths ----------
-    ImGui::SeparatorText("Editor paths");
-
-    if (!session->userLayoutPath.empty()) {
-        ImGui::LabelText("Layout", "%s", session->userLayoutPath.generic_string().c_str());
-    } else {
-        ImGui::LabelText("Layout", "(default)");
-    }
-
-    if (!session->userKeymapPath.empty()) {
-        ImGui::LabelText("Keymap", "%s", session->userKeymapPath.generic_string().c_str());
-    } else {
-        ImGui::LabelText("Keymap", "(default)");
-    }
-
-    ImGui::End();
-    return Result<void>::Ok();
+    return window.End();
 }
 
 } // namespace duct::editor

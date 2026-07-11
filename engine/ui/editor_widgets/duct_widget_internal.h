@@ -10,19 +10,19 @@ namespace duct::editor_widgets::detail {
 
 [[nodiscard]] auto ValidateStableLabel(const char* label, const char* owner) -> Result<void>;
 [[nodiscard]] auto ValidateNonNegativeSize(float width, const char* owner) -> Result<void>;
-[[nodiscard]] auto MakeDguiContext(const ui_runtime::UiDrawContext& ui, const char* owner)
-    -> Result<dgui::DguiContext>;
-[[nodiscard]] auto ValidateIconRole(const ui_runtime::UiDrawContext& ui,
-                                    imgui_theme::EditorIconRole role, const char* owner)
+[[nodiscard]] auto ValidateContext(const dgui::DguiContext& context, const char* owner)
     -> Result<void>;
-[[nodiscard]] auto ValidateAction(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto ValidateIconRole(const dgui::DguiContext& context,
+                                    ui_theme::EditorIconRole role, const char* owner)
+    -> Result<void>;
+[[nodiscard]] auto ValidateAction(const dgui::DguiContext& context,
                                   const DuctWidgetActionDesc& action, const char* owner)
     -> Result<void>;
 [[nodiscard]] auto MeasureActionButtonWidth(const dgui::DguiContext& context,
                                             const DuctWidgetActionDesc& action) -> Result<float>;
 [[nodiscard]] auto MeasureStatusBadgeWidth(const dgui::DguiContext& context, const char* label)
     -> Result<float>;
-[[nodiscard]] auto DrawActionButton(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DrawActionButton(const dgui::DguiContext& context,
                                     const DuctWidgetActionDesc& action, const char* owner)
     -> Result<bool>;
 [[nodiscard]] auto ToStatusKind(DuctButtonVariant variant) noexcept -> dgui::DguiStatusKind;

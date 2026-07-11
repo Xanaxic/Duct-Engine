@@ -1,0 +1,203 @@
+#include "engine/ui/dgui/dgui_controls.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/internal/dgui_native_window.h"
+
+#include <imgui.h>
+
+#include <cmath>
+#include <exception>
+#include <string>
+#include <utility>
+
+namespace duct::dgui {
+
+namespace {
+[[nodiscard]] auto ValidateContext(const DguiContext& context, bool requireWindow)
+    -> Result<void> {
+    if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI control requires an active frame context");
+    }
+    if (requireWindow && !detail::HasActiveNativeWindow()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI control requires an active window");
+    }
+    return Result<void>::Ok();
+}
+
+[[noreturn]] void TerminateScopeViolation() noexcept { std::terminate(); }
+} // namespace
+
+auto HasActiveWindow(const DguiContext& context) noexcept -> bool {
+    return context.IsActive() && ImGui::GetCurrentContext() != nullptr &&
+           detail::HasActiveNativeWindow();
+}
+
+auto CursorScreenPosition(const DguiContext& context) -> Result<DguiVec2> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return Result<DguiVec2>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    const ImVec2 value = ImGui::GetCursorScreenPos();
+    return Result<DguiVec2>::Ok(DguiVec2{value.x, value.y});
+}
+
+auto ContentRegionAvailable(const DguiContext& context) -> Result<DguiVec2> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return Result<DguiVec2>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    const ImVec2 value = ImGui::GetContentRegionAvail();
+    return Result<DguiVec2>::Ok(DguiVec2{value.x, value.y});
+}
+
+auto LastItemRect(const DguiContext& context) -> Result<DguiRect> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return Result<DguiRect>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+    return Result<DguiRect>::Ok(DguiRect{{min.x, min.y}, {max.x, max.y}});
+}
+
+auto CurrentFramebufferScale(const DguiContext& context) -> Result<float> {
+    auto valid = ValidateContext(context, false);
+    if (valid.IsErr()) return Result<float>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    const float scale = ImGui::GetIO().DisplayFramebufferScale.x;
+    if (!std::isfinite(scale) || scale <= 0.0F) {
+        return Result<float>::Err(ErrorCode::InvalidData,
+                                  "DGUI framebuffer scale must be positive and finite");
+    }
+    return Result<float>::Ok(scale);
+}
+
+auto ItemHovered(const DguiContext& context) noexcept -> bool {
+    return HasActiveWindow(context) && ImGui::IsItemHovered();
+}
+auto ItemActive(const DguiContext& context) noexcept -> bool {
+    return HasActiveWindow(context) && ImGui::IsItemActive();
+}
+auto ItemActivated(const DguiContext& context) noexcept -> bool {
+    return HasActiveWindow(context) && ImGui::IsItemActivated();
+}
+auto ItemEdited(const DguiContext& context) noexcept -> bool {
+    return HasActiveWindow(context) && ImGui::IsItemEdited();
+}
+auto ItemId(const DguiContext& context) noexcept -> std::uint32_t {
+    return HasActiveWindow(context) ? static_cast<std::uint32_t>(ImGui::GetItemID()) : 0;
+}
+
+auto Dummy(const DguiContext& context, DguiVec2 size) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    ImGui::Dummy(ImVec2{size.x, size.y});
+    return Result<void>::Ok();
+}
+auto SameLine(const DguiContext& context) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    ImGui::SameLine();
+    return Result<void>::Ok();
+}
+auto SetItemDefaultFocus(const DguiContext& context) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    ImGui::SetItemDefaultFocus();
+    return Result<void>::Ok();
+}
+auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    if (!std::isfinite(position.x) || !std::isfinite(position.y)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI cursor position must be finite");
+    }
+    ImGui::SetCursorScreenPos(ImVec2{position.x, position.y});
+    return Result<void>::Ok();
+}
+
+auto TextUnformatted(const DguiContext& context, std::string_view text) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    ImGui::TextUnformatted(text.data(), text.data() + text.size());
+    return Result<void>::Ok();
+}
+auto TextDisabled(const DguiContext& context, std::string_view text) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    ImGui::TextDisabled("%.*s", static_cast<int>(text.size()), text.data());
+    return Result<void>::Ok();
+}
+auto TextWrapped(const DguiContext& context, std::string_view text) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    ImGui::TextWrapped("%.*s", static_cast<int>(text.size()), text.data());
+    return Result<void>::Ok();
+}
+auto Separator(const DguiContext& context) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    ImGui::Separator();
+    return Result<void>::Ok();
+}
+auto SeparatorText(const DguiContext& context, std::string_view text) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    ImGui::SeparatorText(std::string(text).c_str());
+    return Result<void>::Ok();
+}
+auto LabelValue(const DguiContext& context, std::string_view label, std::string_view value)
+    -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) return valid;
+    ImGui::LabelText(std::string(label).c_str(), "%.*s", static_cast<int>(value.size()),
+                     value.data());
+    return Result<void>::Ok();
+}
+
+DguiGroupScope::~DguiGroupScope() {
+    if (!active_) return;
+    auto ended = End();
+    if (ended.IsErr()) TerminateScopeViolation();
+}
+DguiGroupScope::DguiGroupScope(DguiGroupScope&& other) noexcept
+    : context_(other.context_), active_(other.active_) {
+    other.context_ = nullptr;
+    other.active_ = false;
+}
+auto DguiGroupScope::operator=(DguiGroupScope&& other) noexcept -> DguiGroupScope& {
+    if (this == &other) return *this;
+    if (active_) {
+        auto ended = End();
+        if (ended.IsErr()) TerminateScopeViolation();
+    }
+    context_ = other.context_;
+    active_ = other.active_;
+    other.context_ = nullptr;
+    other.active_ = false;
+    return *this;
+}
+auto DguiGroupScope::Begin(const DguiContext& context) -> Result<DguiGroupScope> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiGroupScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    ImGui::BeginGroup();
+    DguiGroupScope scope;
+    scope.context_ = &context;
+    scope.active_ = true;
+    return Result<DguiGroupScope>::Ok(std::move(scope));
+}
+auto DguiGroupScope::End() -> Result<void> {
+    if (!active_ || context_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiGroupScope::End called without an active scope");
+    }
+    auto valid = ValidateContext(*context_, true);
+    if (valid.IsErr()) return valid;
+    ImGui::EndGroup();
+    active_ = false;
+    context_ = nullptr;
+    return Result<void>::Ok();
+}
+
+auto PackColor(const math::float4& color) noexcept -> std::uint32_t {
+    return ImGui::ColorConvertFloat4ToU32(ImVec4{color.x, color.y, color.z, color.w});
+}
+
+} // namespace duct::dgui

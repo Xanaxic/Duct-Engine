@@ -76,26 +76,10 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
         desc.iconAtlasPaths.push_back(iconPath.Unwrap().string());
     }
 
-    auto noisePath = engine.vfs->Resolve(kEditorDguiNoiseAtlasVirtualPath);
-    if (noisePath.IsErr()) {
-        return Result<EditorProductUiBackendInitResult>::Err(
-            noisePath.GetError(),
-            Prefix(ownerName, "noise atlas: ") + std::string(noisePath.GetMessage()));
-    }
-    desc.noiseAtlasPath = noisePath.Unwrap().string();
-
-    auto shadowPath = engine.vfs->Resolve(kEditorDguiShadowAtlasVirtualPath);
-    if (shadowPath.IsErr()) {
-        return Result<EditorProductUiBackendInitResult>::Err(
-            shadowPath.GetError(),
-            Prefix(ownerName, "shadow atlas: ") + std::string(shadowPath.GetMessage()));
-    }
-    desc.shadowAtlasPath = shadowPath.Unwrap().string();
-
     desc.fontAssets = std::move(fontAssets).Unwrap();
     desc.colorFormat = swapchain.GetFormat();
     desc.framesInFlight = framesInFlight;
-    desc.textureBudget.maxTextures = kEditorDguiMaxUiTextures;
+    desc.textureBudget.maxTextures = kEditorUiMaxTextures;
 
     auto initResult = imgui.Initialize(desc);
     if (initResult.IsErr()) {
@@ -111,46 +95,18 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
             Prefix(ownerName, "icon atlas info: ") + std::string(iconInfoResult.GetMessage()));
     }
 
-    auto noiseInfoResult = imgui.GetNoiseAtlasInfo();
-    if (noiseInfoResult.IsErr()) {
-        imgui.Shutdown();
-        return Result<EditorProductUiBackendInitResult>::Err(
-            noiseInfoResult.GetError(),
-            Prefix(ownerName, "noise atlas info: ") + std::string(noiseInfoResult.GetMessage()));
-    }
-
-    auto shadowInfoResult = imgui.GetShadowAtlasInfo();
-    if (shadowInfoResult.IsErr()) {
-        imgui.Shutdown();
-        return Result<EditorProductUiBackendInitResult>::Err(
-            shadowInfoResult.GetError(),
-            Prefix(ownerName, "shadow atlas info: ") + std::string(shadowInfoResult.GetMessage()));
-    }
-
-    auto effectResult =
-        BuildEditorUiEffectTextures(noiseInfoResult.Unwrap(), shadowInfoResult.Unwrap());
-    if (effectResult.IsErr()) {
-        imgui.Shutdown();
-        return Result<EditorProductUiBackendInitResult>::Err(
-            effectResult.GetError(),
-            Prefix(ownerName, "effect textures: ") + std::string(effectResult.GetMessage()));
-    }
-
-    auto effectTextures = effectResult.Unwrap();
     auto iconInfos = std::move(iconInfoResult).Unwrap();
     std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases;
     iconAtlases.reserve(iconInfos.size());
     for (const auto& info : iconInfos) {
         iconAtlases.push_back(ui_runtime::UiIconAtlasDesc{
-            .textureId = info.textureId.Pack(),
+            .texture = info.texture,
             .width = info.width,
             .height = info.height,
         });
     }
     return Result<EditorProductUiBackendInitResult>::Ok(EditorProductUiBackendInitResult{
         .iconAtlases = std::move(iconAtlases),
-        .effectTextures = effectTextures,
-        .effectTextureCount = effectTextures.size(),
         .texturePolicy = BuildEditorUiTexturePolicyDesc(),
         .dpiScale = dpiScale.Unwrap(),
         .framesInFlight = framesInFlight,

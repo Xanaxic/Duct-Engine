@@ -242,7 +242,7 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
     // Per-cmd-list base offsets into the merged buffers, so we can apply
     // VtxOffset/IdxOffset while keeping a single bound vertex/index buffer.
     struct DrawEntry {
-        UiTextureId texture;
+        UiTextureHandle texture;
         rhi::ScissorRect scissor;
         std::uint32_t indexCount;
         std::uint32_t firstIndex;
@@ -311,7 +311,7 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
             }
 
             DrawEntry entry{};
-            entry.texture = UiTextureId::Unpack(static_cast<std::uint64_t>(cmd.GetTexID()));
+            entry.texture = UiTextureHandle::Unpack(static_cast<std::uint64_t>(cmd.GetTexID()));
             entry.scissor.x = static_cast<std::int32_t>(clipMinX);
             entry.scissor.y = static_cast<std::int32_t>(clipMinY);
             entry.scissor.width = static_cast<std::uint32_t>(clipMaxX - clipMinX);

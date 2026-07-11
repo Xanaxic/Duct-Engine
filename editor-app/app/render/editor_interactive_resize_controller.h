@@ -42,8 +42,6 @@ class EditorInteractiveResizeController {
     [[nodiscard]] auto OnFramebufferResized(rhi::RHIDevice& device, platform::Window& window,
                                             std::uint32_t width, std::uint32_t height,
                                             rhi::Format format) -> Result<void>;
-    void DrawOverlay(platform::Window& window) const noexcept;
-
     struct FrameGraphResources {
         std::optional<frame_graph::ResourceHandle> sampledSnapshot;
     };
@@ -84,7 +82,7 @@ class EditorInteractiveResizeController {
     Snapshot current_{};
     std::optional<Snapshot> pending_;
     rhi::SamplerHandle sampler_{};
-    imgui_backend::UiTextureId textureId_{};
+    ui_runtime::UiTextureHandle textureId_{};
     bool initialized_ = false;
     bool bindingNeedsUpdate_ = false;
     bool captureScheduled_ = false;

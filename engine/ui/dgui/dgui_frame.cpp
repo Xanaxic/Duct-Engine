@@ -1,0 +1,338 @@
+#include "engine/ui/dgui/dgui_frame.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <string>
+#include <utility>
+
+namespace duct::dgui {
+
+namespace {
+
+[[nodiscard]] auto ValidateWindowDesc(const DguiWindowDesc& desc) -> Result<void> {
+    if (desc.stableId == nullptr || desc.stableId[0] == '\0') {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiWindowScope requires a non-empty stableId");
+    }
+    if (desc.title == nullptr || desc.title[0] == '\0') {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiWindowScope requires a non-empty title");
+    }
+    return Result<void>::Ok();
+}
+
+[[noreturn]] void TerminateDguiContractViolation() noexcept { std::terminate(); }
+
+void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired) {
+    if (!nativeEndRequired) {
+        return;
+    }
+    switch (static_cast<DguiWindowKind>(kind)) {
+    case DguiWindowKind::Normal: ImGui::End(); break;
+    case DguiWindowKind::Modal: ImGui::EndPopup(); break;
+    case DguiWindowKind::Child: ImGui::EndChild(); break;
+    }
+}
+
+} // namespace
+
+auto DguiRuntime::BeginFrame(ui_runtime::UiHostFrameToken hostToken,
+                             const ui_runtime::UiDrawContext& ui) -> Result<DguiFrame> {
+    if (!hostToken.IsValid()) {
+        return Result<DguiFrame>::Err(ErrorCode::InvalidData,
+                                      "DguiRuntime::BeginFrame requires a valid host token");
+    }
+    if (activeSerial_ != 0) {
+        return Result<DguiFrame>::Err(ErrorCode::InvalidData,
+                                      "DguiRuntime::BeginFrame called while a frame is active");
+    }
+    if (ImGui::GetCurrentContext() == nullptr) {
+        return Result<DguiFrame>::Err(ErrorCode::InvalidData,
+                                      "DguiRuntime::BeginFrame requires a native context");
+    }
+    auto context = detail::BuildDguiContext(*this, hostToken, ui);
+    if (context.IsErr()) {
+        return Result<DguiFrame>::Err(context.GetError(), std::string(context.GetMessage()));
+    }
+
+    DguiFrame frame;
+    frame.runtime_ = this;
+    frame.context_ = context.Unwrap();
+    frame.hostToken_ = hostToken;
+    frame.active_ = true;
+    activeSerial_ = hostToken.Serial();
+    return Result<DguiFrame>::Ok(std::move(frame));
+}
+
+auto DguiRuntime::IsFrameActive(std::uint64_t serial) const noexcept -> bool {
+    return serial != 0 && serial == activeSerial_;
+}
+
+auto DguiRuntime::CompleteFrame(std::uint64_t serial) -> Result<void> {
+    if (!IsFrameActive(serial)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiRuntime token does not match the active frame");
+    }
+    activeSerial_ = 0;
+    return Result<void>::Ok();
+}
+
+auto DguiRuntime::AbortFrame(std::uint64_t serial) -> Result<void> {
+    return CompleteFrame(serial);
+}
+
+DguiFrame::~DguiFrame() {
+    if (active_) {
+        TerminateDguiContractViolation();
+    }
+}
+
+DguiFrame::DguiFrame(DguiFrame&& other) noexcept
+    : runtime_(other.runtime_), context_(other.context_), hostToken_(other.hostToken_),
+      windowScopes_(std::move(other.windowScopes_)), nextScopeId_(other.nextScopeId_),
+      active_(other.active_) {
+    other.runtime_ = nullptr;
+    other.context_ = DguiContext{};
+    other.hostToken_ = ui_runtime::UiHostFrameToken{};
+    other.nextScopeId_ = 1;
+    other.active_ = false;
+}
+
+auto DguiFrame::operator=(DguiFrame&& other) noexcept -> DguiFrame& {
+    if (this == &other) {
+        return *this;
+    }
+    if (active_) {
+        TerminateDguiContractViolation();
+    }
+    runtime_ = other.runtime_;
+    context_ = other.context_;
+    hostToken_ = other.hostToken_;
+    windowScopes_ = std::move(other.windowScopes_);
+    nextScopeId_ = other.nextScopeId_;
+    active_ = other.active_;
+    other.runtime_ = nullptr;
+    other.context_ = DguiContext{};
+    other.hostToken_ = ui_runtime::UiHostFrameToken{};
+    other.nextScopeId_ = 1;
+    other.active_ = false;
+    return *this;
+}
+
+auto DguiFrame::End() -> Result<ui_runtime::UiSemanticFrameToken> {
+    if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            ErrorCode::InvalidData, "DguiFrame::End called without an active frame");
+    }
+    if (!windowScopes_.empty()) {
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            ErrorCode::InvalidData, "DguiFrame::End called with open window scopes");
+    }
+    auto completed = runtime_->CompleteFrame(hostToken_.Serial());
+    if (completed.IsErr()) {
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            completed.GetError(), std::string(completed.GetMessage()));
+    }
+
+    const std::uint64_t serial = hostToken_.Serial();
+    active_ = false;
+    runtime_ = nullptr;
+    hostToken_ = ui_runtime::UiHostFrameToken{};
+    return Result<ui_runtime::UiSemanticFrameToken>::Ok(
+        ui_runtime::UiSemanticFrameToken{serial});
+}
+
+auto DguiFrame::Abort() -> Result<void> {
+    if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiFrame::Abort called without an active frame");
+    }
+    if (ImGui::GetCurrentContext() == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiFrame::Abort requires a live native context");
+    }
+    while (!windowScopes_.empty()) {
+        const WindowScopeRecord record = windowScopes_.back();
+        NativeEndWindow(record.kind, record.nativeEndRequired);
+        windowScopes_.pop_back();
+    }
+    auto aborted = runtime_->AbortFrame(hostToken_.Serial());
+    if (aborted.IsErr()) {
+        return aborted;
+    }
+    active_ = false;
+    runtime_ = nullptr;
+    hostToken_ = ui_runtime::UiHostFrameToken{};
+    return Result<void>::Ok();
+}
+
+auto DguiFrame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired) -> std::uint64_t {
+    const std::uint64_t id = nextScopeId_++;
+    windowScopes_.push_back(WindowScopeRecord{.id = id,
+                                               .kind = kind,
+                                               .nativeEndRequired = nativeEndRequired});
+    return id;
+}
+
+auto DguiFrame::CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired)
+    -> Result<void> {
+    if (!active_ || windowScopes_.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI window scope stack is empty");
+    }
+    const WindowScopeRecord record = windowScopes_.back();
+    if (record.id != id || record.kind != kind ||
+        record.nativeEndRequired != nativeEndRequired) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI window scopes must close in reverse order");
+    }
+    NativeEndWindow(kind, nativeEndRequired);
+    windowScopes_.pop_back();
+    return Result<void>::Ok();
+}
+
+DguiWindowScope::~DguiWindowScope() {
+    if (!active_) {
+        return;
+    }
+    auto result = End();
+    if (result.IsErr()) {
+        TerminateDguiContractViolation();
+    }
+}
+
+DguiWindowScope::DguiWindowScope(DguiWindowScope&& other) noexcept
+    : frame_(other.frame_), kind_(other.kind_), active_(other.active_), visible_(other.visible_),
+      nativeEndRequired_(other.nativeEndRequired_), scopeId_(other.scopeId_) {
+    other.frame_ = nullptr;
+    other.kind_ = DguiWindowKind::Normal;
+    other.active_ = false;
+    other.visible_ = false;
+    other.nativeEndRequired_ = false;
+    other.scopeId_ = 0;
+}
+
+auto DguiWindowScope::operator=(DguiWindowScope&& other) noexcept -> DguiWindowScope& {
+    if (this == &other) {
+        return *this;
+    }
+    if (active_) {
+        auto result = End();
+        if (result.IsErr()) {
+            TerminateDguiContractViolation();
+        }
+    }
+    frame_ = other.frame_;
+    kind_ = other.kind_;
+    active_ = other.active_;
+    visible_ = other.visible_;
+    nativeEndRequired_ = other.nativeEndRequired_;
+    scopeId_ = other.scopeId_;
+    other.frame_ = nullptr;
+    other.kind_ = DguiWindowKind::Normal;
+    other.active_ = false;
+    other.visible_ = false;
+    other.nativeEndRequired_ = false;
+    other.scopeId_ = 0;
+    return *this;
+}
+
+auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
+    -> Result<DguiWindowScope> {
+    if (!frame.IsActive()) {
+        return Result<DguiWindowScope>::Err(ErrorCode::InvalidData,
+                                            "DguiWindowScope requires an active DguiFrame");
+    }
+    auto valid = ValidateWindowDesc(desc);
+    if (valid.IsErr()) {
+        return Result<DguiWindowScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+
+    std::string label = std::string(desc.title) + "###" + desc.stableId;
+    ImGuiWindowFlags flags = ImGuiWindowFlags_None;
+    if (desc.noSavedState) flags |= ImGuiWindowFlags_NoSavedSettings;
+    if (desc.noTitleBar) flags |= ImGuiWindowFlags_NoTitleBar;
+    if (desc.noCollapse) flags |= ImGuiWindowFlags_NoCollapse;
+    if (desc.noResize) flags |= ImGuiWindowFlags_NoResize;
+    if (desc.noMove) flags |= ImGuiWindowFlags_NoMove;
+    if (desc.noBringToFront) flags |= ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if (desc.noScrollbar) flags |= ImGuiWindowFlags_NoScrollbar;
+    if (desc.noScrollWithMouse) flags |= ImGuiWindowFlags_NoScrollWithMouse;
+    if (desc.autoResize) flags |= ImGuiWindowFlags_AlwaysAutoResize;
+
+    if (desc.placement == DguiWindowPlacement::MainWorkArea) {
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        if (viewport == nullptr) {
+            return Result<DguiWindowScope>::Err(
+                ErrorCode::InvalidData,
+                "DguiWindowScope MainWorkArea placement requires the main viewport");
+        }
+        if (!std::isfinite(desc.topInset) || desc.topInset < 0.0F ||
+            desc.topInset > viewport->WorkSize.y) {
+            return Result<DguiWindowScope>::Err(
+                ErrorCode::InvalidData,
+                "DguiWindowScope topInset must be finite and fit the main work area");
+        }
+        ImGui::SetNextWindowPos(
+            ImVec2{viewport->WorkPos.x, viewport->WorkPos.y + desc.topInset});
+        ImGui::SetNextWindowSize(ImVec2{viewport->WorkSize.x,
+                                        std::max(0.0F, viewport->WorkSize.y - desc.topInset)});
+    }
+
+    DguiWindowScope scope;
+    scope.frame_ = &frame;
+    scope.kind_ = desc.kind;
+    scope.active_ = true;
+    if (desc.kind == DguiWindowKind::Modal) {
+        scope.visible_ = ImGui::BeginPopupModal(label.c_str(), nullptr, flags);
+        scope.nativeEndRequired_ = scope.visible_;
+    } else if (desc.kind == DguiWindowKind::Child) {
+        scope.visible_ = ImGui::BeginChild(label.c_str());
+        scope.nativeEndRequired_ = true;
+    } else {
+        scope.visible_ = ImGui::Begin(label.c_str(), nullptr, flags);
+        scope.nativeEndRequired_ = true;
+    }
+    scope.scopeId_ = frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_),
+                                                scope.nativeEndRequired_);
+    return Result<DguiWindowScope>::Ok(std::move(scope));
+}
+
+auto DguiWindowScope::End() -> Result<void> {
+    if (!active_ || frame_ == nullptr || !frame_->IsActive()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiWindowScope::End called without an active scope");
+    }
+    if (ImGui::GetCurrentContext() == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiWindowScope::End requires a live native context");
+    }
+    auto closed = frame_->CloseWindowScope(scopeId_, static_cast<std::uint8_t>(kind_),
+                                            nativeEndRequired_);
+    if (closed.IsErr()) {
+        return closed;
+    }
+    active_ = false;
+    visible_ = false;
+    kind_ = DguiWindowKind::Normal;
+    nativeEndRequired_ = false;
+    frame_ = nullptr;
+    scopeId_ = 0;
+    return Result<void>::Ok();
+}
+
+auto HashStableId(std::string_view stableId) noexcept -> std::uint64_t {
+    std::uint64_t hash = 1469598103934665603ULL;
+    for (const unsigned char value : stableId) {
+        hash ^= value;
+        hash *= 1099511628211ULL;
+    }
+    return hash == 0 ? 1 : hash;
+}
+
+} // namespace duct::dgui

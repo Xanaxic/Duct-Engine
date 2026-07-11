@@ -30,7 +30,7 @@ namespace {
 
 using duct::imgui_backend::ImGuiRhiRenderer;
 using duct::imgui_backend::ImGuiTextureRegistry;
-using duct::imgui_backend::UiTextureId;
+using duct::ui_runtime::UiTextureHandle;
 using duct::tests::rendering::MockDevice;
 using duct::tests::rendering::RecordingCommandList;
 
@@ -84,7 +84,7 @@ class RendererRenderTest : public ::testing::Test {
     MockDevice device_;
     ImGuiTextureRegistry registry_;
     ImGuiRhiRenderer renderer_;
-    UiTextureId fontId_;
+    UiTextureHandle fontId_;
 };
 
 TEST_F(RendererRenderTest, RepacksAndEmitsDrawStream) {
@@ -208,7 +208,7 @@ TEST_F(RendererRenderTest, StaleTextureIdInDrawPropagatesError) {
     int w = 0, h = 0;
     io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
     // Bind a bogus (stale-generation) texture id into the atlas.
-    const UiTextureId stale{fontId_.index, fontId_.generation + 50};
+    const UiTextureHandle stale{fontId_.index, fontId_.generation + 50};
     io.Fonts->SetTexID(static_cast<ImTextureID>(stale.Pack()));
     io.DeltaTime = 1.0f / 60.0f;
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_context.h"
+
 #include "engine/core/error/result.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 
@@ -18,7 +20,7 @@ struct DuctBadgeDesc {
     DuctBadgeKind kind = DuctBadgeKind::Neutral;
 };
 
-[[nodiscard]] auto DuctBadge(const ui_runtime::UiDrawContext& ui, const DuctBadgeDesc& desc)
+[[nodiscard]] auto DuctBadge(const dgui::DguiContext& context, const DuctBadgeDesc& desc)
     -> Result<void>;
 
 } // namespace duct::editor_widgets

@@ -53,7 +53,7 @@ auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t fram
     framesInFlight_ = framesInFlight;
     maxTextures_ = maxTextures;
     entries_.clear();
-    entries_.emplace_back(); // index 0 reserved (UiTextureId::index is 1-based).
+    entries_.emplace_back(); // index 0 is reserved; handles use 1-based slots.
     nextGeneration_ = 1;
     return Result<void>::Ok();
 }
@@ -76,20 +76,20 @@ auto ImGuiTextureRegistry::WriteSlot(Entry& entry, std::uint32_t slot) -> Result
 }
 
 auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
-    -> Result<UiTextureId> {
+    -> Result<UiTextureHandle> {
     if (device_ == nullptr) {
-        return Result<UiTextureId>::Err(ErrorCode::InvalidData,
+        return Result<UiTextureHandle>::Err(ErrorCode::InvalidData,
                                         "ImGuiTextureRegistry not initialized");
     }
     if (!texture.IsValid() || !sampler.IsValid()) {
-        return Result<UiTextureId>::Err(ErrorCode::InvalidData,
+        return Result<UiTextureHandle>::Err(ErrorCode::InvalidData,
                                         "Register: invalid texture or sampler handle");
     }
 
     // Enforce the fixed descriptor budget.  entries_[0] is the reserved
     // 1-based sentinel, so the number of live textures is entries_.size() - 1.
     if (entries_.size() - 1 >= maxTextures_) {
-        return Result<UiTextureId>::Err(ErrorCode::DescriptorPoolExhausted,
+        return Result<UiTextureHandle>::Err(ErrorCode::DescriptorPoolExhausted,
                                         "ImGuiTextureRegistry budget exceeded (max " +
                                             std::to_string(maxTextures_) +
                                             " textures: E7 = font + viewport + icon atlas)");
@@ -112,7 +112,7 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
             for (std::uint32_t freed = 0; freed < slot; ++freed) {
                 device_->FreeBindGroup(entry.bindGroups[freed]);
             }
-            return Result<UiTextureId>::Err(bindGroupResult.GetError(),
+            return Result<UiTextureHandle>::Err(bindGroupResult.GetError(),
                                             std::string(bindGroupResult.GetMessage()));
         }
         entry.bindGroups[slot] = bindGroupResult.Unwrap();
@@ -121,21 +121,21 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
             for (std::uint32_t freed = 0; freed <= slot; ++freed) {
                 device_->FreeBindGroup(entry.bindGroups[freed]);
             }
-            return Result<UiTextureId>::Err(writeResult.GetError(),
+            return Result<UiTextureHandle>::Err(writeResult.GetError(),
                                             std::string(writeResult.GetMessage()));
         }
     }
 
     const auto index = static_cast<std::uint32_t>(entries_.size());
-    UiTextureId id{index, entry.generation};
+    UiTextureHandle id{index, entry.generation};
     entries_.push_back(std::move(entry));
 
     DUCT_LOG_INFO(kLogCategory, "Registered UI texture id=%u gen=%u (%u bind groups)", id.index,
                   id.generation, framesInFlight_);
-    return Result<UiTextureId>::Ok(id);
+    return Result<UiTextureHandle>::Ok(id);
 }
 
-auto ImGuiTextureRegistry::Validate(UiTextureId id) const -> Result<std::size_t> {
+auto ImGuiTextureRegistry::Validate(UiTextureHandle id) const -> Result<std::size_t> {
     if (device_ == nullptr) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData,
                                         "ImGuiTextureRegistry not initialized");
@@ -155,7 +155,7 @@ auto ImGuiTextureRegistry::Validate(UiTextureId id) const -> Result<std::size_t>
     return Result<std::size_t>::Ok(id.index);
 }
 
-auto ImGuiTextureRegistry::Update(UiTextureId id, rhi::TextureHandle texture,
+auto ImGuiTextureRegistry::Update(UiTextureHandle id, rhi::TextureHandle texture,
                                   rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
     -> Result<void> {
     auto indexResult = Validate(id);
@@ -184,7 +184,7 @@ auto ImGuiTextureRegistry::Update(UiTextureId id, rhi::TextureHandle texture,
     return WriteSlot(entry, currentFrameSlot);
 }
 
-auto ImGuiTextureRegistry::ResolveForFrame(UiTextureId id, std::uint32_t currentFrameSlot)
+auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t currentFrameSlot)
     -> Result<rhi::BindGroupHandle> {
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {

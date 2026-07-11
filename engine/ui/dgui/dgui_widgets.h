@@ -2,7 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -31,7 +31,7 @@ struct DguiButtonDesc {
     bool selected = false;
     bool disabled = false;
     bool hasIcon = false;
-    imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::DuctLogo;
+    ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     float width = 0.0F;
     float height = 0.0F;
 };

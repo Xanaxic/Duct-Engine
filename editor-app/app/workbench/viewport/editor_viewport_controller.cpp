@@ -11,10 +11,10 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto ResolveThemeColor(const imgui_theme::EditorThemeRuntimeStore& theme,
-                                     imgui_theme::EditorColorRole role, const char* label)
+[[nodiscard]] auto ResolveThemeColor(const ui_theme::UiThemeRuntimeStore& theme,
+                                     ui_theme::UiColorRole role, const char* label)
     -> Result<math::float4> {
-    auto color = imgui_theme::TryColor(theme, role);
+    auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
         return Result<math::float4>::Err(color.GetError(), std::string(label) + ": " +
                                                                std::string(color.GetMessage()));
@@ -126,29 +126,29 @@ auto EditorViewportController::BuildCurrentCameraView() const -> Result<scene::S
 }
 
 auto EditorViewportController::BuildAnalyticGridOverlayConfig(
-    const imgui_theme::EditorThemeRuntimeStore& theme) const
+    const ui_theme::UiThemeRuntimeStore& theme) const
     -> Result<render_overlays::AnalyticGridOverlayConfig> {
     auto config = gridConfig_;
-    auto minor = ResolveThemeColor(theme, imgui_theme::EditorColorRole::GridMinor,
+    auto minor = ResolveThemeColor(theme, ui_theme::UiColorRole::GridMinor,
                                    "Editor grid minor color");
     if (minor.IsErr()) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
             minor.GetError(), std::string(minor.GetMessage()));
     }
-    auto major = ResolveThemeColor(theme, imgui_theme::EditorColorRole::GridMajor,
+    auto major = ResolveThemeColor(theme, ui_theme::UiColorRole::GridMajor,
                                    "Editor grid major color");
     if (major.IsErr()) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
             major.GetError(), std::string(major.GetMessage()));
     }
     auto axisX =
-        ResolveThemeColor(theme, imgui_theme::EditorColorRole::GizmoX, "Editor grid X axis color");
+        ResolveThemeColor(theme, ui_theme::UiColorRole::GizmoX, "Editor grid X axis color");
     if (axisX.IsErr()) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
             axisX.GetError(), std::string(axisX.GetMessage()));
     }
     auto axisZ =
-        ResolveThemeColor(theme, imgui_theme::EditorColorRole::GizmoZ, "Editor grid Z axis color");
+        ResolveThemeColor(theme, ui_theme::UiColorRole::GizmoZ, "Editor grid Z axis color");
     if (axisZ.IsErr()) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
             axisZ.GetError(), std::string(axisZ.GetMessage()));

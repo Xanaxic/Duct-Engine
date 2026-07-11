@@ -41,26 +41,20 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
     fontResolver_ = desc.fontResolver;
     dpiScale_ = desc.dpiScale;
 
-    auto source = imgui_theme::MakeThemeSource(desc.themeId);
+    auto source = ui_theme::MakeThemeSource(desc.themeId);
     if (source.IsErr()) {
         return Result<void>::Err(source.GetError(), "EditorUiRuntime theme source: " +
                                                         std::string(source.GetMessage()));
     }
 
     auto runtime =
-        imgui_theme::ResolveThemeTokens(source.Unwrap(), *desc.fontResolver, desc.dpiScale);
+        ui_theme::ResolveThemeTokens(source.Unwrap(), *desc.fontResolver, desc.dpiScale);
     if (runtime.IsErr()) {
         return Result<void>::Err(runtime.GetError(), "EditorUiRuntime theme resolve: " +
                                                          std::string(runtime.GetMessage()));
     }
 
     const auto& tokens = runtime.Unwrap();
-    auto styleResult = imgui_theme::ApplyThemeToImGuiStyle(tokens);
-    if (styleResult.IsErr()) {
-        return Result<void>::Err(styleResult.GetError(), "EditorUiRuntime theme style: " +
-                                                             std::string(styleResult.GetMessage()));
-    }
-
     auto storeResult = themeStore_.Apply(tokens);
     if (storeResult.IsErr()) {
         return Result<void>::Err(storeResult.GetError(), "EditorUiRuntime theme store: " +
@@ -71,13 +65,6 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
     if (iconResult.IsErr()) {
         return Result<void>::Err(iconResult.GetError(), "EditorUiRuntime icon registry: " +
                                                             std::string(iconResult.GetMessage()));
-    }
-
-    auto effectResult = effectTextures_.Initialize(desc.effectTextures, desc.effectTextureCount);
-    if (effectResult.IsErr()) {
-        return Result<void>::Err(effectResult.GetError(),
-                                 "EditorUiRuntime effect textures: " +
-                                     std::string(effectResult.GetMessage()));
     }
 
     if (desc.texturePolicy.availability == nullptr && desc.texturePolicy.availabilityCount != 0) {
@@ -94,11 +81,6 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
     }
     UpsertAvailability(availability, UiTextureRole::IconAtlas,
                        static_cast<std::uint32_t>(desc.iconAtlases.size()));
-    UpsertAvailability(availability, UiTextureRole::NoiseAtlas,
-                       effectTextures_.HasTexture(UiTextureRole::NoiseAtlas) ? 1U : 0U);
-    UpsertAvailability(availability, UiTextureRole::ShadowAtlas,
-                       effectTextures_.HasTexture(UiTextureRole::ShadowAtlas) ? 1U : 0U);
-
     UiTexturePolicyDesc texturePolicyDesc = desc.texturePolicy;
     texturePolicyDesc.availability = availability.data();
     texturePolicyDesc.availabilityCount = availability.size();
@@ -118,7 +100,6 @@ void EditorUiRuntime::Reset() noexcept {
     themeStore_.Reset();
     iconRegistry_ = UiIconRegistry{};
     texturePolicy_ = UiTexturePolicy{};
-    effectTextures_ = UiEffectTextureCatalog{};
     fontResolver_ = nullptr;
     dpiScale_ = 1.0F;
 }
@@ -127,11 +108,11 @@ auto EditorUiRuntime::IsInitialized() const noexcept -> bool {
     return initialized_;
 }
 
-auto EditorUiRuntime::ThemeStore() noexcept -> imgui_theme::EditorThemeRuntimeStore& {
+auto EditorUiRuntime::ThemeStore() noexcept -> ui_theme::UiThemeRuntimeStore& {
     return themeStore_;
 }
 
-auto EditorUiRuntime::ThemeStore() const noexcept -> const imgui_theme::EditorThemeRuntimeStore& {
+auto EditorUiRuntime::ThemeStore() const noexcept -> const ui_theme::UiThemeRuntimeStore& {
     return themeStore_;
 }
 
@@ -143,10 +124,6 @@ auto EditorUiRuntime::TexturePolicy() const noexcept -> const UiTexturePolicy& {
     return texturePolicy_;
 }
 
-auto EditorUiRuntime::EffectTextures() const noexcept -> const UiEffectTextureCatalog& {
-    return effectTextures_;
-}
-
 auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
     if (!initialized_) {
         return Result<UiDrawContext>::Err(
@@ -156,11 +133,10 @@ auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
         .theme = &themeStore_,
         .icons = &iconRegistry_,
         .texturePolicy = &texturePolicy_,
-        .effectTextures = &effectTextures_,
     });
 }
 
-auto EditorUiRuntime::ReapplyTheme(const imgui_theme::EditorThemeSourceTokens& src)
+auto EditorUiRuntime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src)
     -> Result<void> {
     if (!initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -171,19 +147,13 @@ auto EditorUiRuntime::ReapplyTheme(const imgui_theme::EditorThemeSourceTokens& s
                                  "EditorUiRuntime::ReapplyTheme requires a font resolver");
     }
 
-    auto runtime = imgui_theme::ResolveThemeTokens(src, *fontResolver_, dpiScale_);
+    auto runtime = ui_theme::ResolveThemeTokens(src, *fontResolver_, dpiScale_);
     if (runtime.IsErr()) {
         return Result<void>::Err(runtime.GetError(), "EditorUiRuntime::ReapplyTheme resolve: " +
                                                          std::string(runtime.GetMessage()));
     }
 
     const auto& tokens = runtime.Unwrap();
-    auto styleResult = imgui_theme::ApplyThemeToImGuiStyle(tokens);
-    if (styleResult.IsErr()) {
-        return Result<void>::Err(styleResult.GetError(), "EditorUiRuntime::ReapplyTheme style: " +
-                                                             std::string(styleResult.GetMessage()));
-    }
-
     auto storeResult = themeStore_.Apply(tokens);
     if (storeResult.IsErr()) {
         return Result<void>::Err(storeResult.GetError(), "EditorUiRuntime::ReapplyTheme store: " +

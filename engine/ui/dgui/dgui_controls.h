@@ -1,0 +1,58 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_context.h"
+
+#include <cstdint>
+#include <string_view>
+
+namespace duct::dgui {
+
+[[nodiscard]] auto HasActiveWindow(const DguiContext& context) noexcept -> bool;
+[[nodiscard]] auto CursorScreenPosition(const DguiContext& context) -> Result<DguiVec2>;
+[[nodiscard]] auto ContentRegionAvailable(const DguiContext& context) -> Result<DguiVec2>;
+[[nodiscard]] auto LastItemRect(const DguiContext& context) -> Result<DguiRect>;
+[[nodiscard]] auto CurrentFramebufferScale(const DguiContext& context) -> Result<float>;
+[[nodiscard]] auto ItemHovered(const DguiContext& context) noexcept -> bool;
+[[nodiscard]] auto ItemActive(const DguiContext& context) noexcept -> bool;
+[[nodiscard]] auto ItemActivated(const DguiContext& context) noexcept -> bool;
+[[nodiscard]] auto ItemEdited(const DguiContext& context) noexcept -> bool;
+[[nodiscard]] auto ItemId(const DguiContext& context) noexcept -> std::uint32_t;
+
+[[nodiscard]] auto Dummy(const DguiContext& context, DguiVec2 size) -> Result<void>;
+[[nodiscard]] auto SameLine(const DguiContext& context) -> Result<void>;
+[[nodiscard]] auto SetItemDefaultFocus(const DguiContext& context) -> Result<void>;
+[[nodiscard]] auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position)
+    -> Result<void>;
+
+[[nodiscard]] auto TextUnformatted(const DguiContext& context, std::string_view text)
+    -> Result<void>;
+[[nodiscard]] auto TextDisabled(const DguiContext& context, std::string_view text)
+    -> Result<void>;
+[[nodiscard]] auto TextWrapped(const DguiContext& context, std::string_view text) -> Result<void>;
+[[nodiscard]] auto Separator(const DguiContext& context) -> Result<void>;
+[[nodiscard]] auto SeparatorText(const DguiContext& context, std::string_view text)
+    -> Result<void>;
+[[nodiscard]] auto LabelValue(const DguiContext& context, std::string_view label,
+                              std::string_view value) -> Result<void>;
+
+class DguiGroupScope final {
+  public:
+    DguiGroupScope() = default;
+    ~DguiGroupScope();
+    DguiGroupScope(const DguiGroupScope&) = delete;
+    auto operator=(const DguiGroupScope&) -> DguiGroupScope& = delete;
+    DguiGroupScope(DguiGroupScope&& other) noexcept;
+    auto operator=(DguiGroupScope&& other) noexcept -> DguiGroupScope&;
+
+    [[nodiscard]] static auto Begin(const DguiContext& context) -> Result<DguiGroupScope>;
+    [[nodiscard]] auto End() -> Result<void>;
+
+  private:
+    const DguiContext* context_ = nullptr;
+    bool active_ = false;
+};
+
+[[nodiscard]] auto PackColor(const math::float4& color) noexcept -> std::uint32_t;
+
+} // namespace duct::dgui

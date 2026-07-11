@@ -2,9 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
-
-#include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
@@ -37,26 +36,26 @@ namespace {
     -> float {
     switch (kind) {
     case DuctShellBarKind::Caption:
-        return context.style.metrics.rowHeight + context.style.metrics.padSm * 2.0F;
+        return context.Style().metrics.rowHeight + context.Style().metrics.padSm * 2.0F;
     case DuctShellBarKind::Status:
-        return context.style.metrics.rowHeight + context.style.metrics.padXs * 2.0F;
+        return context.Style().metrics.rowHeight + context.Style().metrics.padXs * 2.0F;
     case DuctShellBarKind::Toolbar:
         break;
     }
-    return std::max(context.style.metrics.toolbarHeight,
-                    context.style.metrics.controlHeight + context.style.metrics.padSm * 2.0F);
+    return std::max(context.Style().metrics.toolbarHeight,
+                    context.Style().metrics.controlHeight + context.Style().metrics.padSm * 2.0F);
 }
 
 [[nodiscard]] auto PaddingFor(const dgui::DguiContext& context, DuctShellBarKind kind) noexcept
     -> float {
     switch (kind) {
     case DuctShellBarKind::Status:
-        return context.style.metrics.padSm;
+        return context.Style().metrics.padSm;
     case DuctShellBarKind::Caption:
     case DuctShellBarKind::Toolbar:
         break;
     }
-    return context.style.metrics.padMd;
+    return context.Style().metrics.padMd;
 }
 
 [[nodiscard]] auto SurfaceFor(DuctShellBarKind kind) noexcept -> dgui::DguiSurfaceRole {
@@ -84,10 +83,10 @@ namespace {
 
 } // namespace
 
-auto DuctShellBar(const ui_runtime::UiDrawContext& ui, const DuctShellBarDesc& desc)
+auto DuctShellBar(const dgui::DguiContext& context, const DuctShellBarDesc& desc)
     -> Result<DuctShellBarResult> {
     auto metrics = DuctShellBarMetricsFor(
-        ui, DuctShellBarMetricsDesc{.kind = desc.kind, .height = desc.height});
+        context, DuctShellBarMetricsDesc{.kind = desc.kind, .height = desc.height});
     if (metrics.IsErr()) {
         return Result<DuctShellBarResult>::Err(metrics.GetError(),
                                                std::string(metrics.GetMessage()));
@@ -101,36 +100,35 @@ auto DuctShellBar(const ui_runtime::UiDrawContext& ui, const DuctShellBarDesc& d
         return Result<DuctShellBarResult>::Err(width.GetError(), std::string(width.GetMessage()));
     }
 
-    auto context = detail::MakeDguiContext(ui, "DuctShellBar");
-    if (context.IsErr()) {
-        return Result<DuctShellBarResult>::Err(context.GetError(),
-                                               std::string(context.GetMessage()));
-    }
-    if (ImGui::GetCurrentContext() == nullptr) {
-        return Result<DuctShellBarResult>::Err(ErrorCode::InvalidData,
-                                               "DuctShellBar requires a live ImGui context");
-    }
-    if (ImGui::GetWindowDrawList() == nullptr) {
-        return Result<DuctShellBarResult>::Err(ErrorCode::InvalidData,
-                                               "DuctShellBar requires an active ImGui window");
+    auto validContext = detail::ValidateContext(context, "DuctShellBar");
+    if (validContext.IsErr()) {
+        return Result<DuctShellBarResult>::Err(validContext.GetError(),
+                                               std::string(validContext.GetMessage()));
     }
 
-    const auto& contextRef = context.Unwrap();
-    const float resolvedWidth =
-        desc.width > 0.0F ? desc.width : std::max(0.0F, ImGui::GetContentRegionAvail().x);
+    auto content = dgui::ContentRegionAvailable(context);
+    if (content.IsErr()) {
+        return Result<DuctShellBarResult>::Err(content.GetError(),
+                                               std::string(content.GetMessage()));
+    }
+    const float resolvedWidth = desc.width > 0.0F ? desc.width : std::max(0.0F, content.Unwrap().x);
     const float resolvedHeight = metrics.Unwrap().height;
     const float padding = metrics.Unwrap().contentPadding;
-    const ImVec2 min = ImGui::GetCursorScreenPos();
+    auto cursor = dgui::CursorScreenPosition(context);
+    if (cursor.IsErr()) {
+        return Result<DuctShellBarResult>::Err(cursor.GetError(), std::string(cursor.GetMessage()));
+    }
     const dgui::DguiRect rect{
-        .min = dgui::DguiVec2{.x = min.x, .y = min.y},
-        .max = dgui::DguiVec2{.x = min.x + resolvedWidth, .y = min.y + resolvedHeight},
+        .min = cursor.Unwrap(),
+        .max = dgui::DguiVec2{.x = cursor.Unwrap().x + resolvedWidth,
+                              .y = cursor.Unwrap().y + resolvedHeight},
     };
 
-    auto surface = dgui::DrawSurface(contextRef, dgui::DguiSurfaceDesc{
+    auto surface = dgui::DrawSurface(context, dgui::DguiSurfaceDesc{
                                                      .rect = rect,
                                                      .surface = SurfaceFor(desc.kind),
                                                      .stroke = StrokeFor(desc.kind),
-                                                     .radius = contextRef.style.metrics.radiusXs,
+                                                     .radius = context.Style().metrics.radiusXs,
                                                  });
     if (surface.IsErr()) {
         std::ostringstream message;
@@ -138,7 +136,10 @@ auto DuctShellBar(const ui_runtime::UiDrawContext& ui, const DuctShellBarDesc& d
                 << resolvedHeight << "): " << surface.GetMessage();
         return Result<DuctShellBarResult>::Err(surface.GetError(), message.str());
     }
-    ImGui::Dummy(ImVec2{resolvedWidth, resolvedHeight});
+    auto dummy = dgui::Dummy(context, dgui::DguiVec2{.x = resolvedWidth, .y = resolvedHeight});
+    if (dummy.IsErr()) {
+        return Result<DuctShellBarResult>::Err(dummy.GetError(), std::string(dummy.GetMessage()));
+    }
 
     const float innerWidth = std::max(0.0F, resolvedWidth - padding * 2.0F);
     const float innerHeight = std::max(0.0F, resolvedHeight - padding * 2.0F);
@@ -155,7 +156,7 @@ auto DuctShellBar(const ui_runtime::UiDrawContext& ui, const DuctShellBarDesc& d
     });
 }
 
-auto DuctShellBarMetricsFor(const ui_runtime::UiDrawContext& ui,
+auto DuctShellBarMetricsFor(const dgui::DguiContext& context,
                             const DuctShellBarMetricsDesc& desc) -> Result<DuctShellBarMetrics> {
     auto kind = ValidateShellBarKind(desc.kind);
     if (kind.IsErr()) {
@@ -167,18 +168,17 @@ auto DuctShellBarMetricsFor(const ui_runtime::UiDrawContext& ui,
                                                 std::string(height.GetMessage()));
     }
 
-    auto context = detail::MakeDguiContext(ui, "DuctShellBarMetrics");
-    if (context.IsErr()) {
-        return Result<DuctShellBarMetrics>::Err(context.GetError(),
-                                                std::string(context.GetMessage()));
+    auto validContext = detail::ValidateContext(context, "DuctShellBarMetrics");
+    if (validContext.IsErr()) {
+        return Result<DuctShellBarMetrics>::Err(validContext.GetError(),
+                                                std::string(validContext.GetMessage()));
     }
 
-    const auto& contextRef = context.Unwrap();
     const float resolvedHeight =
-        desc.height > 0.0F ? desc.height : DefaultHeight(contextRef, desc.kind);
+        desc.height > 0.0F ? desc.height : DefaultHeight(context, desc.kind);
     return Result<DuctShellBarMetrics>::Ok(DuctShellBarMetrics{
         .height = resolvedHeight,
-        .contentPadding = PaddingFor(contextRef, desc.kind),
+        .contentPadding = PaddingFor(context, desc.kind),
     });
 }
 

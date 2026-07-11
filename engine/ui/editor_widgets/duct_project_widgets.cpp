@@ -1,10 +1,9 @@
 #include "engine/ui/editor_widgets/duct_project_widgets.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
-
-#include <imgui.h>
 
 #include <string>
 
@@ -40,7 +39,7 @@ namespace {
 
 } // namespace
 
-auto DuctProjectRow(const ui_runtime::UiDrawContext& ui, const DuctProjectRowDesc& desc)
+auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& desc)
     -> Result<DuctProjectRowResult> {
     auto name = detail::ValidateStableLabel(desc.displayName, "DuctProjectRow");
     if (name.IsErr()) {
@@ -58,16 +57,16 @@ auto DuctProjectRow(const ui_runtime::UiDrawContext& ui, const DuctProjectRowDes
     if (size.IsErr()) {
         return Result<DuctProjectRowResult>::Err(size.GetError(), std::string(size.GetMessage()));
     }
-    auto context = detail::MakeDguiContext(ui, "DuctProjectRow");
-    if (context.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(context.GetError(),
-                                                 std::string(context.GetMessage()));
+    auto validContext = detail::ValidateContext(context, "DuctProjectRow");
+    if (validContext.IsErr()) {
+        return Result<DuctProjectRowResult>::Err(validContext.GetError(),
+                                                 std::string(validContext.GetMessage()));
     }
 
     const char* detailText = desc.lastOpenedText != nullptr && desc.lastOpenedText[0] != '\0'
                                  ? desc.lastOpenedText
                                  : desc.path;
-    auto row = dgui::DenseRow(context.Unwrap(),
+    auto row = dgui::DenseRow(context,
                               dgui::DguiDenseRowDesc{
                                   .label = desc.displayName,
                                   .detail = detailText,
@@ -75,7 +74,7 @@ auto DuctProjectRow(const ui_runtime::UiDrawContext& ui, const DuctProjectRowDes
                                   .selected = desc.selected,
                                   .disabled = desc.disabled,
                                   .width = desc.width,
-                                  .height = context.Unwrap().style.metrics.rowHeight * 1.35F,
+                                  .height = context.Style().metrics.rowHeight * 1.35F,
                               });
     if (row.IsErr()) {
         return Result<DuctProjectRowResult>::Err(row.GetError(), std::string(row.GetMessage()));
@@ -83,13 +82,17 @@ auto DuctProjectRow(const ui_runtime::UiDrawContext& ui, const DuctProjectRowDes
 
     DuctWidgetActionId clickedAction{};
     if (IsValid(desc.favoriteActionId)) {
-        ImGui::SameLine();
+        auto sameLine = dgui::SameLine(context);
+        if (sameLine.IsErr()) {
+            return Result<DuctProjectRowResult>::Err(sameLine.GetError(),
+                                                     std::string(sameLine.GetMessage()));
+        }
         DuctWidgetActionDesc favoriteAction{
             .actionId = desc.favoriteActionId,
             .label = FavoriteLabel(desc.favorite),
             .disabled = desc.disabled,
         };
-        auto favorite = detail::DrawActionButton(ui, favoriteAction, "DuctProjectRow");
+        auto favorite = detail::DrawActionButton(context, favoriteAction, "DuctProjectRow");
         if (favorite.IsErr()) {
             return Result<DuctProjectRowResult>::Err(favorite.GetError(),
                                                      std::string(favorite.GetMessage()));

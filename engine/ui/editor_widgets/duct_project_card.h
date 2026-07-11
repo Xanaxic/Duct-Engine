@@ -1,8 +1,10 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_context.h"
+
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_badge.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 
 #include <cstddef>
@@ -58,7 +60,7 @@ struct DuctProjectCardDesc {
     const char* statusLabel = nullptr;
     DuctBadgeKind statusKind = DuctBadgeKind::Warning;
     bool hasThumbnail = false;
-    imgui_theme::EditorIconRole thumbnailIconRole = imgui_theme::EditorIconRole::DuctLogo;
+    ui_theme::EditorIconRole thumbnailIconRole = ui_theme::EditorIconRole::DuctLogo;
     bool favorite = false;
     bool selected = false;
     bool disabled = false;
@@ -74,7 +76,7 @@ struct DuctProjectCardResult {
     bool active = false;
 };
 
-[[nodiscard]] auto DuctProjectCard(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DuctProjectCard(const dgui::DguiContext& context,
                                    const DuctProjectCardDesc& desc)
     -> Result<DuctProjectCardResult>;
 

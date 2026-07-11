@@ -14,7 +14,7 @@ target_link_libraries(native_chrome_lab
     PRIVATE duct_application
             duct_core
             duct_imgui_backend
-            duct_imgui_theme
+            duct_ui_theme
             duct_editor_framework
             duct_editor_widgets
 )

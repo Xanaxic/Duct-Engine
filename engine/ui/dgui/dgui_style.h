@@ -2,7 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec4.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <array>
 #include <cstdint>
@@ -75,10 +75,13 @@ struct DguiStyle {
     std::array<math::float4, kDguiSurfaceRoleCount> surfaces{};
     std::array<math::float4, kDguiStrokeRoleCount> strokes{};
     std::array<math::float4, kDguiTextRoleCount> texts{};
+    math::float4 gizmoX{};
+    math::float4 gizmoY{};
+    math::float4 gizmoZ{};
     DguiMetrics metrics{};
 };
 
-[[nodiscard]] auto ResolveDguiStyle(const imgui_theme::EditorThemeRuntimeStore& theme)
+[[nodiscard]] auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme)
     -> Result<DguiStyle>;
 
 } // namespace duct::dgui

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_context.h"
+
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
@@ -31,7 +33,7 @@ struct DuctProjectRowResult {
     DuctWidgetActionId clickedActionId{};
 };
 
-[[nodiscard]] auto DuctProjectRow(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DuctProjectRow(const dgui::DguiContext& context,
                                   const DuctProjectRowDesc& desc) -> Result<DuctProjectRowResult>;
 
 } // namespace duct::editor_widgets

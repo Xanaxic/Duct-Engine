@@ -1,0 +1,300 @@
+#include "engine/ui/ui_theme/ui_theme.h"
+
+#include "engine/core/error/error_code.h"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <string>
+
+namespace duct::ui_theme {
+
+namespace {
+
+[[nodiscard]] auto Clamp01(float value) noexcept -> float {
+    if (value < 0.0F) {
+        return 0.0F;
+    }
+    if (value > 1.0F) {
+        return 1.0F;
+    }
+    return value;
+}
+
+[[nodiscard]] auto IsValidColorRole(UiColorRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kUiColorRoleCount;
+}
+
+[[nodiscard]] auto IsValidMetricRole(UiMetricRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kUiMetricRoleCount;
+}
+
+[[nodiscard]] auto IsValidFontRole(UiFontRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kUiFontRoleCount;
+}
+
+auto SourceColor(UiThemeSourceTokens& tokens, UiColorRole role, std::uint8_t r, std::uint8_t g,
+                 std::uint8_t b, float alpha = 1.0F) noexcept -> void {
+    tokens.colors[static_cast<std::size_t>(role)] = UiSrgb8Color{r, g, b, alpha};
+}
+
+[[nodiscard]] auto IsValidAlpha(float alpha) noexcept -> bool {
+    return std::isfinite(alpha) && alpha >= 0.0F && alpha <= 1.0F;
+}
+
+[[nodiscard]] auto ValidateSource(const UiThemeSourceTokens& source) -> Result<void> {
+    for (std::size_t i = 0; i < source.colors.size(); ++i) {
+        if (!IsValidAlpha(source.colors[i].a)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResolveThemeTokens: color alpha is outside [0,1]");
+        }
+    }
+    if (!std::isfinite(source.disabledAlpha) || !IsValidAlpha(source.disabledAlpha)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ResolveThemeTokens: disabled alpha is outside [0,1]");
+    }
+    if (!std::isfinite(source.modalDimOpacity) || !IsValidAlpha(source.modalDimOpacity)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ResolveThemeTokens: modal dim opacity is outside [0,1]");
+    }
+    for (std::size_t i = 0; i < source.metrics.size(); ++i) {
+        if (!std::isfinite(source.metrics[i]) || source.metrics[i] < 0.0F) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResolveThemeTokens: metric is negative or non-finite");
+        }
+    }
+    for (const UiFontSpec& font : source.fonts) {
+        if (font.family.empty() || font.style.empty() || !std::isfinite(font.sizePx) ||
+            font.sizePx <= 0.0F) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResolveThemeTokens: font specification is incomplete");
+        }
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+auto Srgb8ChannelToLinear(std::uint8_t channel) noexcept -> float {
+    const float c = static_cast<float>(channel) / 255.0F;
+    if (c <= 0.04045F) {
+        return c / 12.92F;
+    }
+    return std::pow((c + 0.055F) / 1.055F, 2.4F);
+}
+
+auto LinearChannelToSrgb8(float linear) noexcept -> std::uint8_t {
+    const float c = Clamp01(linear);
+    const float srgb = c <= 0.0031308F ? c * 12.92F : 1.055F * std::pow(c, 1.0F / 2.4F) - 0.055F;
+    const float scaled = srgb * 255.0F + 0.5F;
+    if (scaled <= 0.0F) {
+        return 0;
+    }
+    if (scaled >= 255.0F) {
+        return 255;
+    }
+    return static_cast<std::uint8_t>(scaled);
+}
+
+auto MakeLinearColorFromSrgb8(std::uint8_t r, std::uint8_t g, std::uint8_t b, float a) noexcept
+    -> duct::math::float4 {
+    return duct::math::float4{Srgb8ChannelToLinear(r), Srgb8ChannelToLinear(g),
+                              Srgb8ChannelToLinear(b), a};
+}
+
+auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> UiSrgb8Color {
+    return UiSrgb8Color{LinearChannelToSrgb8(linear.x), LinearChannelToSrgb8(linear.y),
+                        LinearChannelToSrgb8(linear.z), linear.w};
+}
+
+auto MakePreviewGraphiteSource() -> UiThemeSourceTokens {
+    using C = UiColorRole;
+    using M = UiMetricRole;
+    using F = UiFontRole;
+
+    UiThemeSourceTokens tokens{};
+
+    // Values confirmed from the approved fake preview baseline.  Text/status
+    // values remain explicit source tokens so the ledger can update them
+    // without changing any consumer contract.
+    SourceColor(tokens, C::SurfaceChrome, 0x13, 0x13, 0x12);
+    SourceColor(tokens, C::SurfaceCanvas, 0x16, 0x16, 0x16);
+    SourceColor(tokens, C::SurfacePanel, 0x1B, 0x1B, 0x1B);
+    SourceColor(tokens, C::SurfaceToolbar, 0x18, 0x18, 0x18);
+    SourceColor(tokens, C::SurfaceRaised, 0x1F, 0x1F, 0x1F);
+    SourceColor(tokens, C::SurfaceRaisedHover, 0x25, 0x25, 0x25);
+    SourceColor(tokens, C::SurfaceControl, 0x26, 0x26, 0x26);
+    SourceColor(tokens, C::SurfaceControlHover, 0x2E, 0x2E, 0x2E);
+    SourceColor(tokens, C::SurfaceInset, 0x14, 0x14, 0x14);
+    SourceColor(tokens, C::SurfacePreview, 0x19, 0x19, 0x19);
+    SourceColor(tokens, C::SurfaceThumbnail, 0x27, 0x27, 0x27);
+    SourceColor(tokens, C::Border, 0x33, 0x33, 0x33);
+    SourceColor(tokens, C::BorderStrong, 0x42, 0x42, 0x42);
+
+    SourceColor(tokens, C::TextPrimary, 0xDC, 0xE1, 0xDF);
+    SourceColor(tokens, C::TextSecondary, 0xA1, 0xAA, 0xA7);
+    SourceColor(tokens, C::TextDisabled, 0x5F, 0x66, 0x64);
+    SourceColor(tokens, C::Accent, 0xF5, 0x80, 0x20);
+    SourceColor(tokens, C::AccentHovered, 0xFF, 0x9A, 0x3D);
+    SourceColor(tokens, C::AccentActive, 0xDB, 0x64, 0x0C);
+
+    SourceColor(tokens, C::Warning, 0xF9, 0xC7, 0x4F);
+    SourceColor(tokens, C::WarningHovered, 0xFF, 0xD9, 0x6A);
+    SourceColor(tokens, C::WarningActive, 0xDD, 0xAA, 0x35);
+    SourceColor(tokens, C::Error, 0xF0, 0x5B, 0x66);
+    SourceColor(tokens, C::ErrorHovered, 0xFF, 0x73, 0x7C);
+    SourceColor(tokens, C::ErrorActive, 0xD9, 0x4A, 0x55);
+    SourceColor(tokens, C::Success, 0x73, 0xD2, 0x8B);
+    SourceColor(tokens, C::SuccessHovered, 0x8B, 0xE5, 0xA0);
+    SourceColor(tokens, C::SuccessActive, 0x55, 0xB8, 0x73);
+    SourceColor(tokens, C::Info, 0x3B, 0x82, 0xC4);
+    SourceColor(tokens, C::InfoHovered, 0x55, 0x9B, 0xDA);
+    SourceColor(tokens, C::InfoActive, 0x2E, 0x69, 0xA1);
+
+    SourceColor(tokens, C::ScrollbarBackground, 0x0B, 0x0B, 0x0B);
+    SourceColor(tokens, C::ScrollbarGrab, 0x3D, 0x2E, 0x1E);
+    SourceColor(tokens, C::ScrollbarGrabHovered, 0x5B, 0x3B, 0x19);
+    SourceColor(tokens, C::Viewport, 0x16, 0x16, 0x16);
+    SourceColor(tokens, C::GridMinor, 0x33, 0x33, 0x33, 0.42F);
+    SourceColor(tokens, C::GridMajor, 0x42, 0x42, 0x42, 0.72F);
+    SourceColor(tokens, C::GizmoX, 0xE1, 0x46, 0x46);
+    SourceColor(tokens, C::GizmoY, 0x60, 0xBE, 0x69);
+    SourceColor(tokens, C::GizmoZ, 0x46, 0x8A, 0xE1);
+    SourceColor(tokens, C::SelectionOutline, 0xF5, 0x80, 0x20);
+
+    tokens.metrics[static_cast<std::size_t>(M::PanelPadding)] = 16.0F;
+    tokens.metrics[static_cast<std::size_t>(M::ItemSpacing)] = 8.0F;
+    tokens.metrics[static_cast<std::size_t>(M::SectionSpacing)] = 12.0F;
+    tokens.metrics[static_cast<std::size_t>(M::ToolbarPadding)] = 8.0F;
+    tokens.metrics[static_cast<std::size_t>(M::ControlHeight)] = 32.0F;
+    tokens.metrics[static_cast<std::size_t>(M::RowHeight)] = 40.0F;
+    tokens.metrics[static_cast<std::size_t>(M::DockTabPadding)] = 8.0F;
+    tokens.metrics[static_cast<std::size_t>(M::BorderRadius)] = 4.0F;
+    tokens.metrics[static_cast<std::size_t>(M::BorderWidth)] = 1.0F;
+
+    tokens.fonts[static_cast<std::size_t>(F::Title)] = {"Inter", "SemiBold", 28.0F};
+    tokens.fonts[static_cast<std::size_t>(F::Heading)] = {"Inter", "Medium", 24.0F};
+    tokens.fonts[static_cast<std::size_t>(F::Ui)] = {"Inter", "Regular", 19.0F};
+    tokens.fonts[static_cast<std::size_t>(F::Small)] = {"Inter", "Regular", 14.0F};
+    tokens.fonts[static_cast<std::size_t>(F::Mono)] = {"JetBrains Mono", "Regular", 13.0F};
+    tokens.disabledAlpha = 0.55F;
+    tokens.modalDimOpacity = 0.68F;
+    return tokens;
+}
+
+auto MakeThemeSource(UiThemeId id) -> Result<UiThemeSourceTokens> {
+    switch (id) {
+    case UiThemeId::PreviewGraphite:
+        return Result<UiThemeSourceTokens>::Ok(MakePreviewGraphiteSource());
+    }
+    return Result<UiThemeSourceTokens>::Err(ErrorCode::InvalidData,
+                                             "MakeThemeSource: unknown UiThemeId");
+}
+
+auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts, float dpiScale)
+    -> Result<UiThemeRuntimeTokens> {
+    if (!std::isfinite(dpiScale) || dpiScale <= 0.0F || dpiScale > 8.0F) {
+        return Result<UiThemeRuntimeTokens>::Err(
+            ErrorCode::InvalidData, "ResolveThemeTokens: dpiScale must be in (0,8]");
+    }
+    auto valid = ValidateSource(source);
+    if (valid.IsErr()) {
+        return Result<UiThemeRuntimeTokens>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+
+    UiThemeRuntimeTokens runtime{};
+    for (std::size_t i = 0; i < source.colors.size(); ++i) {
+        const UiSrgb8Color& color = source.colors[i];
+        runtime.colors[i] = MakeLinearColorFromSrgb8(color.r, color.g, color.b, color.a);
+    }
+    for (std::size_t i = 0; i < source.metrics.size(); ++i) {
+        runtime.metrics[i] = source.metrics[i] * dpiScale;
+    }
+    runtime.disabledAlpha = source.disabledAlpha;
+    runtime.modalDimOpacity = source.modalDimOpacity;
+
+    for (std::size_t i = 0; i < source.fonts.size(); ++i) {
+        UiFontSpec request = source.fonts[i];
+        request.sizePx *= dpiScale;
+        auto resolved = fonts.ResolveFont(request);
+        if (resolved.IsErr()) {
+            return Result<UiThemeRuntimeTokens>::Err(
+                resolved.GetError(), "ResolveThemeTokens: font role " + std::to_string(i) + ": " +
+                                         std::string(resolved.GetMessage()));
+        }
+        const UiFontBinding binding = resolved.Unwrap();
+        if (!binding.handle.IsValid() || !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F) {
+            return Result<UiThemeRuntimeTokens>::Err(
+                ErrorCode::InvalidData,
+                "ResolveThemeTokens: font resolver returned an invalid opaque binding");
+        }
+        runtime.fonts[i] = binding;
+    }
+    return Result<UiThemeRuntimeTokens>::Ok(runtime);
+}
+
+auto UiThemeRuntimeStore::Apply(const UiThemeRuntimeTokens& tokens) -> Result<void> {
+    for (const UiFontBinding& font : tokens.fonts) {
+        if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiThemeRuntimeStore::Apply: invalid font binding");
+        }
+    }
+    if (!std::isfinite(tokens.disabledAlpha) || !IsValidAlpha(tokens.disabledAlpha) ||
+        !std::isfinite(tokens.modalDimOpacity) || !IsValidAlpha(tokens.modalDimOpacity)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UiThemeRuntimeStore::Apply: invalid opacity");
+    }
+    tokens_ = tokens;
+    hasValue_ = true;
+    return Result<void>::Ok();
+}
+
+void UiThemeRuntimeStore::Reset() noexcept {
+    hasValue_ = false;
+    tokens_ = UiThemeRuntimeTokens{};
+}
+
+auto UiThemeRuntimeStore::Current() const noexcept -> const UiThemeRuntimeTokens* {
+    return hasValue_ ? &tokens_ : nullptr;
+}
+
+auto TryColor(const UiThemeRuntimeStore& store, UiColorRole role) -> Result<duct::math::float4> {
+    if (!IsValidColorRole(role)) {
+        return Result<duct::math::float4>::Err(ErrorCode::InvalidData,
+                                               "TryColor: invalid UiColorRole");
+    }
+    const UiThemeRuntimeTokens* tokens = store.Current();
+    if (tokens == nullptr) {
+        return Result<duct::math::float4>::Err(ErrorCode::InvalidData,
+                                               "TryColor: theme runtime store is empty");
+    }
+    return Result<duct::math::float4>::Ok(tokens->colors[static_cast<std::size_t>(role)]);
+}
+
+auto TryMetric(const UiThemeRuntimeStore& store, UiMetricRole role) -> Result<float> {
+    if (!IsValidMetricRole(role)) {
+        return Result<float>::Err(ErrorCode::InvalidData, "TryMetric: invalid UiMetricRole");
+    }
+    const UiThemeRuntimeTokens* tokens = store.Current();
+    if (tokens == nullptr) {
+        return Result<float>::Err(ErrorCode::InvalidData,
+                                  "TryMetric: theme runtime store is empty");
+    }
+    return Result<float>::Ok(tokens->metrics[static_cast<std::size_t>(role)]);
+}
+
+auto TryFont(const UiThemeRuntimeStore& store, UiFontRole role) -> Result<UiFontBinding> {
+    if (!IsValidFontRole(role)) {
+        return Result<UiFontBinding>::Err(ErrorCode::InvalidData, "TryFont: invalid UiFontRole");
+    }
+    const UiThemeRuntimeTokens* tokens = store.Current();
+    if (tokens == nullptr) {
+        return Result<UiFontBinding>::Err(ErrorCode::InvalidData,
+                                          "TryFont: theme runtime store is empty");
+    }
+    return Result<UiFontBinding>::Ok(tokens->fonts[static_cast<std::size_t>(role)]);
+}
+
+} // namespace duct::ui_theme

@@ -1,7 +1,9 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_context.h"
+
 #include "engine/core/error/result.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 
 #include <cstdint>
@@ -47,7 +49,7 @@ struct DuctButtonDesc {
     const char* label = nullptr;
     DuctButtonVariant variant = DuctButtonVariant::Secondary;
     DuctButtonStateFlags state = DuctButtonStateFlags::None;
-    imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::DuctLogo;
+    ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     float width = 0.0F;
     float height = 0.0F;
 };
@@ -57,11 +59,11 @@ struct DuctButtonResult {
     DuctButtonInteractionState interactionState = DuctButtonInteractionState::Idle;
 };
 
-[[nodiscard]] auto DuctTextButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& desc)
+[[nodiscard]] auto DuctTextButton(const dgui::DguiContext& context, const DuctButtonDesc& desc)
     -> Result<DuctButtonResult>;
-[[nodiscard]] auto DuctIconButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& desc)
+[[nodiscard]] auto DuctIconButton(const dgui::DguiContext& context, const DuctButtonDesc& desc)
     -> Result<DuctButtonResult>;
-[[nodiscard]] auto DuctToolButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& desc)
+[[nodiscard]] auto DuctToolButton(const dgui::DguiContext& context, const DuctButtonDesc& desc)
     -> Result<DuctButtonResult>;
 
 } // namespace duct::editor_widgets

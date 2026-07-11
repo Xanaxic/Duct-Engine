@@ -4,8 +4,6 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 
-#include <imgui.h>
-
 #include <algorithm>
 #include <string>
 
@@ -130,24 +128,6 @@ auto EditorInteractiveResizeController::OnFramebufferResized(rhi::RHIDevice& dev
         state_ = EditorInteractiveResizeState::CapturePending;
     }
     return Result<void>::Ok();
-}
-
-void EditorInteractiveResizeController::DrawOverlay(platform::Window& window) const noexcept {
-    if (!FreezesInteraction() || !initialized_) {
-        return;
-    }
-    auto logical = window.GetLogicalSize();
-    if (logical.IsErr()) {
-        return;
-    }
-    const float width = static_cast<float>(logical.Unwrap().first);
-    const float height = static_cast<float>(logical.Unwrap().second);
-    ImDrawList* draw = ImGui::GetForegroundDrawList();
-    draw->AddRectFilled(ImVec2{0.0F, 0.0F}, ImVec2{width, height}, IM_COL32(19, 19, 18, 255));
-    constexpr const char* kLabel = "Resizing...";
-    const ImVec2 textSize = ImGui::CalcTextSize(kLabel);
-    draw->AddText(ImVec2{(width - textSize.x) * 0.5F, (height - textSize.y) * 0.5F},
-                  IM_COL32(220, 220, 216, 255), kLabel);
 }
 
 auto EditorInteractiveResizeController::ImportSnapshot(frame_graph::FrameGraphBuilder& builder,

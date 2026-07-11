@@ -1,8 +1,9 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/imgui_backend/imgui_font_registry.h"
 
+#include <filesystem>
+#include <string>
 #include <vector>
 
 namespace duct::io {
@@ -11,7 +12,14 @@ class VFS;
 
 namespace duct::imgui_backend {
 
+struct UiFontAssetDesc {
+    std::string family;
+    std::string style;
+    std::filesystem::path path;
+    float sizePx = 13.0F;
+};
+
 [[nodiscard]] auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
-    -> Result<std::vector<ImGuiFontAssetDesc>>;
+    -> Result<std::vector<UiFontAssetDesc>>;
 
 } // namespace duct::imgui_backend

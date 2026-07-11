@@ -25,10 +25,6 @@ auto ParseLaunchArgs(int argc, char** argv, duct::editor::EditorBootstrapDesc& o
             outArgs.engineResourceRoot = argv[++i];
             continue;
         }
-        if (arg == "--dev-empty-workspace") {
-            outArgs.devEmptyWorkspace = true;
-            continue;
-        }
         if (arg == "--pm-visual-preview") {
             outArgs.pmVisualPreview = true;
             continue;

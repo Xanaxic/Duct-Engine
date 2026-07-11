@@ -2,12 +2,13 @@
 
 #include "editor-app/app/manager/project_manager_visual_preview.h"
 #include "editor-app/app/manager/project_manager_visual_preview_layout.h"
-#include "editor-app/app/render/editor_imgui_frame_scope.h"
+#include "editor-app/app/render/editor_ui_frame_session.h"
 #include "editor-app/app/render/editor_interactive_resize_controller.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_ui_runtime_assets.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "project_manager_dialogs.h"
 #include "project_manager_surface_adapter.h"
 
@@ -31,8 +32,6 @@
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
-
-#include <imgui.h>
 
 #include <algorithm>
 #include <array>
@@ -194,15 +193,15 @@ struct ProjectManagerRenderPath::Impl {
     std::optional<app::RenderFrameResourceContext> activeFrameResource;
     render::RenderFrameSerial activeSerial{};
     bool imguiInitialized = false;
+    std::optional<imgui_backend::UiBackendFinalizedFrameToken> uiFinalizedFrame;
     float fontDpiScale = 1.0F;
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
 
     std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
-    EditorUiEffectTextureArray effectTextures{};
-    std::size_t effectTextureCount = 0;
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
     ui_runtime::EditorUiRuntime uiRuntime{};
+    dgui::DguiRuntime dguiRuntime{};
 
     ProjectManagerController controller;
     ProjectManagerResult* result = nullptr;
@@ -235,11 +234,10 @@ struct ProjectManagerRenderPath::Impl {
 
     void ResetUiRuntimeState() noexcept {
         imguiInitialized = false;
+        uiFinalizedFrame.reset();
         fontDpiScale = 1.0F;
         haveLastTime = false;
         iconAtlases.clear();
-        effectTextures = EditorUiEffectTextureArray{};
-        effectTextureCount = 0;
         texturePolicy = ui_runtime::UiTexturePolicyDesc{};
         uiRuntime.Reset();
         visualPreviewFonts = ProjectManagerVisualPreviewFonts{};
@@ -263,8 +261,6 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto uiBackendInfo = uiBackend.Unwrap();
         iconAtlases = std::move(uiBackendInfo.iconAtlases);
-        effectTextures = uiBackendInfo.effectTextures;
-        effectTextureCount = uiBackendInfo.effectTextureCount;
         texturePolicy = uiBackendInfo.texturePolicy;
 
         ui_runtime::EditorUiRuntimeDesc runtimeDesc{
@@ -272,8 +268,6 @@ struct ProjectManagerRenderPath::Impl {
             .iconAtlases = iconAtlases,
             .iconManifest = ui_runtime::GeneratedEditorIconManifest(),
             .texturePolicy = texturePolicy,
-            .effectTextures = effectTextures.data(),
-            .effectTextureCount = effectTextureCount,
             .dpiScale = uiBackendInfo.dpiScale,
         };
         auto runtime = uiRuntime.Initialize(runtimeDesc);
@@ -451,13 +445,12 @@ struct ProjectManagerRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine,
-                                        const ui_runtime::UiDrawContext* ui = nullptr)
+    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine)
         -> Result<void> {
         if (!chromeController.IsInitialized() || engine.window == nullptr) {
             return Result<void>::Ok();
         }
-        return chromeController.SubmitCustomChromeFrame(*engine.window, ui);
+        return chromeController.SubmitCustomChromeFrame(*engine.window);
     }
 
     // Open a recent project and launch the editor. On failure the error is recorded against the
@@ -736,65 +729,135 @@ struct ProjectManagerRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto DrawManager(app::EngineContext& engine) -> Result<void> {
+    [[nodiscard]] auto DrawManager(app::EngineContext& engine,
+                                   ui_runtime::UiHostFrameToken hostFrameToken)
+        -> Result<ui_runtime::UiSemanticFrameToken> {
         if (engine.applicationControl == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager frame requires application control");
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                ErrorCode::InvalidData, "ProjectManager frame requires application control");
         }
         auto advancedDialog = AdvancePendingDialog();
         if (advancedDialog.IsErr()) {
-            return advancedDialog;
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                advancedDialog.GetError(), std::string(advancedDialog.GetMessage()));
         }
         auto ui = uiRuntime.CreateDrawContext();
         if (ui.IsErr()) {
-            return Result<void>::Err(ui.GetError(), std::string(ui.GetMessage()));
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                ui.GetError(), std::string(ui.GetMessage()));
         }
 
-        const ImGuiViewport* viewport = ImGui::GetMainViewport();
         const bool customChrome =
             chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
         const float chromeInset =
             customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
                          : 0.0F;
-        ImGui::SetNextWindowPos(ImVec2{viewport->WorkPos.x, viewport->WorkPos.y + chromeInset});
-        ImGui::SetNextWindowSize(
-            ImVec2{viewport->WorkSize.x, std::max(0.0F, viewport->WorkSize.y - chromeInset)});
-        ImGui::Begin("Duct Project Manager", nullptr,
-                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
-                         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
-                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-
         const ui_runtime::UiDrawContext drawUi = ui.Unwrap();
+        auto dguiFrameResult = dguiRuntime.BeginFrame(hostFrameToken, drawUi);
+        if (dguiFrameResult.IsErr()) {
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                dguiFrameResult.GetError(), std::string(dguiFrameResult.GetMessage()));
+        }
+        auto dguiFrame = std::move(dguiFrameResult).Unwrap();
+        auto windowResult = dgui::DguiWindowScope::Begin(
+            dguiFrame,
+            dgui::DguiWindowDesc{
+                .stableId = "duct.project_manager",
+                .title = "Duct Project Manager",
+                .placement = dgui::DguiWindowPlacement::MainWorkArea,
+                .topInset = chromeInset,
+                .noSavedState = true,
+                .noTitleBar = true,
+                .noCollapse = true,
+                .noResize = true,
+                .noMove = true,
+                .noBringToFront = true,
+                .noScrollbar = true,
+                .noScrollWithMouse = true,
+            });
+        if (windowResult.IsErr()) {
+            auto aborted = dguiFrame.Abort();
+            if (aborted.IsErr()) {
+                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                    aborted.GetError(), std::string(aborted.GetMessage()));
+            }
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                windowResult.GetError(), std::string(windowResult.GetMessage()));
+        }
+        auto window = std::move(windowResult).Unwrap();
+
+        Result<void> contentResult = Result<void>::Ok();
         if (visualPreview) {
-            auto preview =
-                DrawProjectManagerVisualPreview(drawUi, visualPreviewFonts, visualPreviewState);
-            if (preview.IsErr()) {
-                ImGui::End();
-                return Result<void>::Err(preview.GetError(), std::string(preview.GetMessage()));
-            }
-            ImGui::End();
-            return DrawCustomChrome(engine, &drawUi);
-        }
-
-        auto model = BuildSurfaceViewModel();
-        auto surfaceResult = editor::ui::DrawProjectManagerSurface(drawUi, model);
-        if (surfaceResult.IsErr()) {
-            ImGui::End();
-            return Result<void>::Err(surfaceResult.GetError(),
-                                     std::string(surfaceResult.GetMessage()));
-        }
-        auto surfaceData = std::move(surfaceResult).Unwrap();
-        for (const auto& action : surfaceData.actions) {
-            auto handled = HandleSurfaceAction(engine, action);
-            if (handled.IsErr()) {
-                ImGui::End();
-                return handled;
+            contentResult = DrawProjectManagerVisualPreview(dguiFrame.Context(),
+                                                            visualPreviewFonts,
+                                                            visualPreviewState);
+        } else {
+            auto model = BuildSurfaceViewModel();
+            auto surfaceResult = editor::ui::DrawProjectManagerSurface(dguiFrame.Context(), model);
+            if (surfaceResult.IsErr()) {
+                contentResult = Result<void>::Err(surfaceResult.GetError(),
+                                                  std::string(surfaceResult.GetMessage()));
+            } else {
+                auto surfaceData = std::move(surfaceResult).Unwrap();
+                for (const auto& action : surfaceData.actions) {
+                    auto handled = HandleSurfaceAction(engine, action);
+                    if (handled.IsErr()) {
+                        contentResult = handled;
+                        break;
+                    }
+                }
             }
         }
-
-        ImGui::End();
-        return DrawCustomChrome(engine, &drawUi);
+        if (contentResult.IsErr()) {
+            auto windowEnd = window.End();
+            if (windowEnd.IsErr()) {
+                auto aborted = dguiFrame.Abort();
+                if (aborted.IsErr()) {
+                    return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                        aborted.GetError(), std::string(aborted.GetMessage()));
+                }
+                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                    windowEnd.GetError(), std::string(windowEnd.GetMessage()));
+            }
+            auto aborted = dguiFrame.Abort();
+            if (aborted.IsErr()) {
+                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                    aborted.GetError(), std::string(aborted.GetMessage()));
+            }
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                contentResult.GetError(), std::string(contentResult.GetMessage()));
+        }
+        auto windowEnd = window.End();
+        if (windowEnd.IsErr()) {
+            auto aborted = dguiFrame.Abort();
+            if (aborted.IsErr()) {
+                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                    aborted.GetError(), std::string(aborted.GetMessage()));
+            }
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                windowEnd.GetError(), std::string(windowEnd.GetMessage()));
+        }
+        auto chrome = DrawCustomChrome(engine);
+        if (chrome.IsErr()) {
+            auto aborted = dguiFrame.Abort();
+            if (aborted.IsErr()) {
+                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                    aborted.GetError(), std::string(aborted.GetMessage()));
+            }
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                chrome.GetError(), std::string(chrome.GetMessage()));
+        }
+        auto frameEnd = dguiFrame.End();
+        if (frameEnd.IsErr()) {
+            auto aborted = dguiFrame.Abort();
+            if (aborted.IsErr()) {
+                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                    aborted.GetError(), std::string(aborted.GetMessage()));
+            }
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                frameEnd.GetError(), std::string(frameEnd.GetMessage()));
+        }
+        return frameEnd;
     }
 };
 
@@ -899,9 +962,6 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
                                  "ProjectManager dpi scale: " + std::string(dpiScale.GetMessage()));
     }
     if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
-        std::size_t iniSize = 0;
-        const char* iniData = ImGui::SaveIniSettingsToMemory(&iniSize);
-        const std::string layoutBlob = iniData != nullptr ? std::string{iniData, iniSize} : "";
         impl_->resizeController.Shutdown(*engine.rhiDevice);
         impl_->imgui->Shutdown();
         impl_->ResetUiRuntimeState();
@@ -909,9 +969,6 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
         if (rebuild.IsErr()) {
             return Result<void>::Err(rebuild.GetError(), "ProjectManager DPI rebuild: " +
                                                              std::string(rebuild.GetMessage()));
-        }
-        if (!layoutBlob.empty()) {
-            ImGui::LoadIniSettingsFromMemory(layoutBlob.data(), layoutBlob.size());
         }
     }
 
@@ -926,19 +983,28 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    auto begin = impl_->imgui->BeginFrame(*engine.window, dt);
-    if (begin.IsErr()) {
-        return begin;
+    auto sessionResult = EditorUiFrameSession::Begin(*impl_->imgui, *engine.window, dt);
+    if (sessionResult.IsErr()) {
+        return Result<void>::Err(sessionResult.GetError(),
+                                 std::string(sessionResult.GetMessage()));
     }
-    EditorImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window, kLogCategory, "ProjectManager"};
+    auto uiSession = std::move(sessionResult).Unwrap();
 
-    auto draw = impl_->DrawManager(engine);
+    auto draw = impl_->DrawManager(engine, uiSession.HostToken());
     if (draw.IsErr()) {
-        return draw;
+        auto aborted = uiSession.Abort();
+        if (aborted.IsErr()) {
+            return aborted;
+        }
+        return Result<void>::Err(draw.GetError(), std::string(draw.GetMessage()));
     }
-    impl_->resizeController.DrawOverlay(*engine.window);
 
-    return imguiFrame.End();
+    auto end = uiSession.End(draw.Unwrap());
+    if (end.IsErr()) {
+        return Result<void>::Err(end.GetError(), std::string(end.GetMessage()));
+    }
+    impl_->uiFinalizedFrame = end.Unwrap();
+    return Result<void>::Ok();
 }
 
 auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
@@ -946,6 +1012,10 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
     if (!impl_->imguiInitialized || !impl_->imgui) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager frame graph requested before ImGui init");
+    }
+    if (!impl_->uiFinalizedFrame.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager requires a finalized UI frame token");
     }
 
     auto& builder = context.frameGraph.GetBuilder();
@@ -1004,11 +1074,13 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
             if (begin.IsErr()) {
                 return begin;
             }
-            auto render = impl_->imgui->Render(ctx.commandList, renderFrameSlot);
+            auto render = impl_->imgui->Render(ctx.commandList, renderFrameSlot,
+                                               *impl_->uiFinalizedFrame);
             if (render.IsErr()) {
                 (void)ctx.commandList.EndRendering();
                 return render;
             }
+            impl_->uiFinalizedFrame.reset();
             return ctx.commandList.EndRendering();
         });
     if (pass.IsErr()) {
@@ -1259,7 +1331,11 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
         break;
     }
 
-    if (impl_->imgui->WantCaptureMouse() || impl_->imgui->WantCaptureKeyboard()) {
+    auto captureState = impl_->imgui->InputCaptureState();
+    if (captureState.IsErr()) {
+        return Result<ER>::Err(captureState.GetError(), std::string(captureState.GetMessage()));
+    }
+    if (captureState.Unwrap().wantCaptureMouse || captureState.Unwrap().wantCaptureKeyboard) {
         return Result<ER>::Ok(ER::Consumed);
     }
     return Result<ER>::Ok(ER::PassThrough);

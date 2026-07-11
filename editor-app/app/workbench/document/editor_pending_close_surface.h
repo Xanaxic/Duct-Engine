@@ -6,14 +6,14 @@
 
 #include <optional>
 
-namespace duct::ui_runtime {
-struct UiDrawContext;
-} // namespace ui_runtime
+namespace duct::dgui {
+class DguiContext;
+} // namespace duct::dgui
 
 namespace duct::editor {
 
 struct EditorPendingCloseSurfaceDesc {
-    const ui_runtime::UiDrawContext* ui = nullptr;
+    const dgui::DguiContext* dgui = nullptr;
     const EditorPendingCloseState* pendingClose = nullptr;
     const EditorPendingDocumentActionState* pendingDocumentAction = nullptr;
 };

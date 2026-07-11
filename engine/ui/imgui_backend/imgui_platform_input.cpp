@@ -534,4 +534,11 @@ bool ImGuiPlatformInput::WantCaptureKeyboard() const noexcept {
     return ImGui::GetIO().WantCaptureKeyboard;
 }
 
+bool ImGuiPlatformInput::WantTextInput() const noexcept {
+    if (!initialized_) {
+        return false;
+    }
+    return ImGui::GetIO().WantTextInput;
+}
+
 } // namespace duct::imgui_backend

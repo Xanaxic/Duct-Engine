@@ -10,18 +10,22 @@
 
 #include "engine/ui/editor_framework/editor_command_context.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
+#include "engine/ui/ui_runtime/ui_resource_handles.h"
 
 #include <cstdint>
-#include <functional>
 #include <string_view>
 
-namespace duct::imgui_theme {
-class EditorThemeRuntimeStore;
-} // namespace duct::imgui_theme
+namespace duct::ui_theme {
+class UiThemeRuntimeStore;
+} // namespace duct::ui_theme
 
 namespace duct::ui_runtime {
 struct UiDrawContext;
 } // namespace duct::ui_runtime
+
+namespace duct::dgui {
+class DguiFrame;
+} // namespace duct::dgui
 
 namespace duct::platform {
 class Window;
@@ -53,7 +57,8 @@ class EditorInputSystem;
 struct EditorServices {
     // Required at runtime.
     const ui_runtime::UiDrawContext* ui = nullptr;
-    imgui_theme::EditorThemeRuntimeStore* theme = nullptr;
+    dgui::DguiFrame* dguiFrame = nullptr;
+    ui_theme::UiThemeRuntimeStore* theme = nullptr;
     EditorReflectionContext* reflection = nullptr;
     EditContext* editContext = nullptr;
 
@@ -75,9 +80,8 @@ struct EditorServices {
 /// persistent contract.
 struct EditorPanelContext {
     EditorServices* services = nullptr;
-    std::uint64_t viewportTextureRaw = 0; // EditorTextureId::Raw() — 0 if none
+    ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
-    std::function<void()> viewportOverlayDraw;
 };
 
 } // namespace duct::editor_framework

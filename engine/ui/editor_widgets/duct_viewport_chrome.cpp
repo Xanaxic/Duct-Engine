@@ -1,29 +1,15 @@
 #include "engine/ui/editor_widgets/duct_viewport_chrome.h"
 
 #include "engine/ui/dgui/dgui_widgets.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
-
-#include <imgui.h>
 
 #include <cstddef>
 #include <string>
 
 namespace duct::editor_widgets {
 
-namespace {
-
-class ImGuiGroupScope {
-  public:
-    ImGuiGroupScope() { ImGui::BeginGroup(); }
-    ~ImGuiGroupScope() { ImGui::EndGroup(); }
-
-    ImGuiGroupScope(const ImGuiGroupScope&) = delete;
-    auto operator=(const ImGuiGroupScope&) -> ImGuiGroupScope& = delete;
-};
-
-} // namespace
-
-auto DuctViewportOverlay(const ui_runtime::UiDrawContext& ui, const DuctViewportOverlayDesc& desc)
+auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOverlayDesc& desc)
     -> Result<DuctViewportOverlayResult> {
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctViewportOverlay");
     if (size.IsErr()) {
@@ -50,23 +36,28 @@ auto DuctViewportOverlay(const ui_runtime::UiDrawContext& ui, const DuctViewport
         }
     }
     for (const DuctWidgetActionDesc& action : desc.actions) {
-        auto valid = detail::ValidateAction(ui, action, "DuctViewportOverlay");
+        auto valid = detail::ValidateAction(context, action, "DuctViewportOverlay");
         if (valid.IsErr()) {
             return Result<DuctViewportOverlayResult>::Err(valid.GetError(),
                                                           std::string(valid.GetMessage()));
         }
     }
 
-    auto context = detail::MakeDguiContext(ui, "DuctViewportOverlay");
-    if (context.IsErr()) {
-        return Result<DuctViewportOverlayResult>::Err(context.GetError(),
-                                                      std::string(context.GetMessage()));
+    auto validContext = detail::ValidateContext(context, "DuctViewportOverlay");
+    if (validContext.IsErr()) {
+        return Result<DuctViewportOverlayResult>::Err(validContext.GetError(),
+                                                      std::string(validContext.GetMessage()));
     }
 
-    const ImGuiGroupScope group;
+    auto groupResult = dgui::DguiGroupScope::Begin(context);
+    if (groupResult.IsErr()) {
+        return Result<DuctViewportOverlayResult>::Err(groupResult.GetError(),
+                                                      std::string(groupResult.GetMessage()));
+    }
+    auto group = std::move(groupResult).Unwrap();
     for (std::size_t i = 0; i < desc.badges.size(); ++i) {
         const DuctViewportOverlayBadgeDesc& badge = desc.badges[i];
-        auto drawn = dgui::StatusBadge(context.Unwrap(), dgui::DguiStatusBadgeDesc{
+        auto drawn = dgui::StatusBadge(context, dgui::DguiStatusBadgeDesc{
                                                              .label = badge.label,
                                                              .kind = dgui::DguiStatusKind::Neutral,
                                                          });
@@ -75,11 +66,15 @@ auto DuctViewportOverlay(const ui_runtime::UiDrawContext& ui, const DuctViewport
                                                           std::string(drawn.GetMessage()));
         }
         if (i + 1 < desc.badges.size()) {
-            ImGui::SameLine();
+            auto sameLine = dgui::SameLine(context);
+            if (sameLine.IsErr()) {
+                return Result<DuctViewportOverlayResult>::Err(sameLine.GetError(),
+                                                              std::string(sameLine.GetMessage()));
+            }
         }
     }
     for (const DuctViewportOverlayStatDesc& stat : desc.stats) {
-        auto drawn = dgui::DenseRow(context.Unwrap(), dgui::DguiDenseRowDesc{
+        auto drawn = dgui::DenseRow(context, dgui::DguiDenseRowDesc{
                                                           .label = stat.label,
                                                           .status = stat.value,
                                                           .width = desc.width,
@@ -93,7 +88,7 @@ auto DuctViewportOverlay(const ui_runtime::UiDrawContext& ui, const DuctViewport
     DuctWidgetActionId clicked{};
     for (std::size_t i = 0; i < desc.actions.size(); ++i) {
         const DuctWidgetActionDesc& action = desc.actions[i];
-        auto actionResult = detail::DrawActionButton(ui, action, "DuctViewportOverlay");
+        auto actionResult = detail::DrawActionButton(context, action, "DuctViewportOverlay");
         if (actionResult.IsErr()) {
             return Result<DuctViewportOverlayResult>::Err(actionResult.GetError(),
                                                           std::string(actionResult.GetMessage()));
@@ -102,8 +97,17 @@ auto DuctViewportOverlay(const ui_runtime::UiDrawContext& ui, const DuctViewport
             clicked = action.actionId;
         }
         if (i + 1 < desc.actions.size()) {
-            ImGui::SameLine();
+            auto sameLine = dgui::SameLine(context);
+            if (sameLine.IsErr()) {
+                return Result<DuctViewportOverlayResult>::Err(sameLine.GetError(),
+                                                              std::string(sameLine.GetMessage()));
+            }
         }
+    }
+    auto endGroup = group.End();
+    if (endGroup.IsErr()) {
+        return Result<DuctViewportOverlayResult>::Err(endGroup.GetError(),
+                                                      std::string(endGroup.GetMessage()));
     }
     return Result<DuctViewportOverlayResult>::Ok(DuctViewportOverlayResult{
         .clickedActionId = clicked,

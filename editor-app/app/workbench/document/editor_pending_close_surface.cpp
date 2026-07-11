@@ -1,8 +1,7 @@
 #include "editor_pending_close_surface.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/ui/editor_widgets/duct_feedback.h"
-
-#include <imgui.h>
 
 #include <string>
 
@@ -29,7 +28,6 @@ namespace {
     return "Save changes before closing?";
 }
 
-constexpr const char* kPopupLabel = "Unsaved Changes###duct.editor.pending_dirty_decision";
 constexpr editor_widgets::DuctWidgetActionId kSaveActionId{1};
 constexpr editor_widgets::DuctWidgetActionId kDiscardActionId{2};
 constexpr editor_widgets::DuctWidgetActionId kCancelActionId{3};
@@ -59,7 +57,7 @@ constexpr editor_widgets::DuctWidgetActionId kCancelActionId{3};
 
 [[nodiscard]] auto DrawCertifiedModal(const EditorPendingCloseSurfaceDesc& desc)
     -> Result<std::optional<EditorDirtyDecisionAction>> {
-    if (desc.ui == nullptr) {
+    if (desc.dgui == nullptr) {
         return Result<std::optional<EditorDirtyDecisionAction>>::Ok(std::nullopt);
     }
 
@@ -80,7 +78,7 @@ constexpr editor_widgets::DuctWidgetActionId kCancelActionId{3};
         .variant = editor_widgets::DuctButtonVariant::Secondary,
     };
     auto modal = editor_widgets::DuctModalSurface(
-        *desc.ui, editor_widgets::DuctModalSurfaceDesc{
+        *desc.dgui, editor_widgets::DuctModalSurfaceDesc{
                       .title = "Unsaved Changes",
                       .message = message.c_str(),
                       .primaryAction = &save,
@@ -105,50 +103,19 @@ auto DrawEditorPendingCloseSurface(const EditorPendingCloseSurfaceDesc& desc)
         return Result<EditorPendingCloseSurfaceResult>::Ok({});
     }
 
-    EditorPendingCloseSurfaceResult result{.visible = true};
-    ImGui::OpenPopup(kPopupLabel);
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    if (viewport != nullptr) {
-        const ImVec2 center{viewport->Pos.x + viewport->Size.x * 0.5F,
-                            viewport->Pos.y + viewport->Size.y * 0.5F};
-        ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2{0.5F, 0.5F});
-    }
-    ImGui::SetNextWindowSize(ImVec2{420.0F, 0.0F}, ImGuiCond_Always);
-
-    constexpr ImGuiWindowFlags kFlags =
-        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize;
-    if (ImGui::BeginPopupModal(kPopupLabel, nullptr, kFlags)) {
-        auto certified = DrawCertifiedModal(desc);
-        if (certified.IsErr()) {
-            ImGui::EndPopup();
-            return Result<EditorPendingCloseSurfaceResult>::Err(
-                certified.GetError(), std::string(certified.GetMessage()));
-        }
-        result.action = certified.Unwrap();
-        if (desc.ui == nullptr) {
-            ImGui::TextUnformatted(PromptText(desc));
-            if (const auto* error = PendingErrorMessage(desc); error != nullptr) {
-                ImGui::Spacing();
-                ImGui::TextColored(ImVec4{1.0F, 0.35F, 0.30F, 1.0F}, "%s", error->c_str());
-            }
-
-            ImGui::Spacing();
-            if (ImGui::Button("Save")) {
-                result.action = EditorDirtyDecisionAction::SaveAndContinue;
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Discard")) {
-                result.action = EditorDirtyDecisionAction::DiscardChanges;
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
-                result.action = EditorDirtyDecisionAction::Cancel;
-            }
-        }
-        ImGui::EndPopup();
+    if (desc.dgui == nullptr) {
+        return Result<EditorPendingCloseSurfaceResult>::Err(
+            ErrorCode::InvalidData,
+            "Pending dirty decision surface requires the active DguiContext");
     }
 
-    return Result<EditorPendingCloseSurfaceResult>::Ok(result);
+    auto certified = DrawCertifiedModal(desc);
+    if (certified.IsErr()) {
+        return Result<EditorPendingCloseSurfaceResult>::Err(
+            certified.GetError(), std::string(certified.GetMessage()));
+    }
+    return Result<EditorPendingCloseSurfaceResult>::Ok(
+        EditorPendingCloseSurfaceResult{.visible = true, .action = certified.Unwrap()});
 }
 
 } // namespace duct::editor

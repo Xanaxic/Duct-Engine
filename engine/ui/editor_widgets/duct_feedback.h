@@ -1,8 +1,10 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_context.h"
+
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 
 #include <cstdint>
@@ -31,7 +33,7 @@ struct DuctFeedbackBannerResult {
     DuctWidgetActionId clickedActionId{};
 };
 
-[[nodiscard]] auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DuctFeedbackBanner(const dgui::DguiContext& context,
                                       const DuctFeedbackBannerDesc& desc)
     -> Result<DuctFeedbackBannerResult>;
 
@@ -45,7 +47,7 @@ struct DuctToastStackDesc {
     float width = 0.0F;
 };
 
-[[nodiscard]] auto DuctToastStack(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DuctToastStack(const dgui::DguiContext& context,
                                   const DuctToastStackDesc& desc) -> Result<void>;
 
 enum class DuctModalSurfaceActionSlot : std::uint8_t {
@@ -76,7 +78,7 @@ struct DuctModalSurfaceResult {
     DuctWidgetActionId cancelActionId{};
 };
 
-[[nodiscard]] auto DuctModalSurface(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DuctModalSurface(const dgui::DguiContext& context,
                                     const DuctModalSurfaceDesc& desc)
     -> Result<DuctModalSurfaceResult>;
 

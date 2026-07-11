@@ -77,43 +77,6 @@ def test_visual_preview_settings_modal_is_allowed(tmp_path: Path) -> None:
     assert module.check_root(tmp_path) == []
 
 
-def test_legacy_dgui_lab_workspace_path_is_rejected(tmp_path: Path) -> None:
-    module = _load_module()
-    _write(
-        tmp_path / "labs/ui/dgui_lab/workspace/dgui_lab_workspace_surfaces.cpp",
-        'void Draw() { BeginPopupModal("New Project##manager_new"); }\n',
-    )
-
-    violations = module.check_root(tmp_path)
-
-    assert any("legacy DGUI Lab product shell" in violation.description for violation in violations)
-
-
-def test_legacy_dgui_lab_project_shell_surfaces_are_rejected(tmp_path: Path) -> None:
-    module = _load_module()
-    for rel in (
-        "labs/ui/dgui_lab/surfaces/project_manager_fixture.cpp",
-        "labs/ui/dgui_lab/surfaces/project_manager_showcase_fixture.cpp",
-        "labs/ui/dgui_lab/surfaces/editor_shell_lab_host.cpp",
-        "labs/ui/dgui_lab/surfaces/chrome_visual_matrix.cpp",
-        "labs/ui/dgui_lab/windows/widget_inspector_window.cpp",
-    ):
-        _write(tmp_path / rel, "void LegacyShell() {}\n")
-
-    violations = module.check_root(tmp_path)
-
-    assert sum("legacy DGUI Lab product shell" in violation.description for violation in violations) == 5
-
-
-def test_top_level_legacy_ui_lab_directory_is_rejected(tmp_path: Path) -> None:
-    module = _load_module()
-    _write(tmp_path / "labs/ui_lab/main.cpp", "int main() { return 0; }\n")
-
-    violations = module.check_root(tmp_path)
-
-    assert any("legacy DGUI Lab product shell" in violation.description for violation in violations)
-
-
 def test_duplicate_project_manager_surface_file_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
@@ -142,7 +105,7 @@ def test_product_and_lab_include_of_project_manager_surface_internal_actions_is_
     module = _load_module()
     for rel in (
         "editor-app/app/manager/project_manager_render_path.cpp",
-        "labs/ui/dgui_lab/windows/project_manager_internal_actions_window.cpp",
+        "labs/native_chrome_lab/project_manager_internal_actions_window.cpp",
     ):
         _write(
             tmp_path / rel,
@@ -191,40 +154,6 @@ def test_project_manager_empty_state_logo_placeholder_is_rejected(tmp_path: Path
     assert any("logo placeholder" in violation.description for violation in violations)
 
 
-def test_toolbar_gallery_logo_placeholder_is_rejected(tmp_path: Path) -> None:
-    module = _load_module()
-    _write(
-        tmp_path / "labs/ui/dgui_lab/windows/toolbar_gallery_window.cpp",
-        "void Draw() { auto role = imgui_theme::EditorIconRole::DuctLogo; }\n",
-    )
-
-    violations = module.check_root(tmp_path)
-
-    assert any("logo placeholder" in violation.description for violation in violations)
-
-
-def test_button_gallery_logo_placeholder_is_rejected(tmp_path: Path) -> None:
-    module = _load_module()
-    _write(
-        tmp_path / "labs/ui/dgui_lab/windows/button_gallery_window.cpp",
-        "void Draw() { auto role = imgui_theme::EditorIconRole::DuctLogo; }\n",
-    )
-
-    violations = module.check_root(tmp_path)
-
-    assert any("logo placeholder" in violation.description for violation in violations)
-
-
-def test_icon_gallery_brand_logo_preview_is_allowed(tmp_path: Path) -> None:
-    module = _load_module()
-    _write(
-        tmp_path / "labs/ui/dgui_lab/windows/icon_gallery_window.cpp",
-        "void Draw() { auto role = imgui_theme::EditorIconRole::DuctLogo; }\n",
-    )
-
-    assert module.check_root(tmp_path) == []
-
-
 def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
     module = _load_module()
     _write(
@@ -241,3 +170,46 @@ def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
     )
 
     assert module.check_root(tmp_path) == []
+
+
+def test_upper_layer_direct_imgui_include_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(tmp_path / "editor-app/app/illegal_native.cpp", "#include <imgui.h>\n")
+
+    violations = module.check_root(tmp_path)
+
+    assert any("must not include Dear ImGui" in violation.description for violation in violations)
+
+
+def test_upper_layer_direct_imgui_call_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(tmp_path / "engine/ui/editor_widgets/illegal_native.cpp", "void Draw() { ImGui::Button(\"x\"); }\n")
+
+    violations = module.check_root(tmp_path)
+
+    assert any("must not call Dear ImGui" in violation.description for violation in violations)
+
+
+def test_dgui_native_implementation_is_explicitly_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(tmp_path / "engine/ui/dgui/dgui_native.cpp", "#include <imgui.h>\nvoid Draw() { ImGui::Button(\"x\"); }\n")
+
+    assert module.check_root(tmp_path) == []
+
+
+def test_high_level_imgui_cmake_dependency_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(tmp_path / "engine/ui/editor_widgets/CMakeLists.txt", "find_package(imgui CONFIG REQUIRED)\n")
+
+    violations = module.check_root(tmp_path)
+
+    assert any("native targets" in violation.description for violation in violations)
+
+
+def test_backend_imgui_cmake_dependency_must_be_private(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(tmp_path / "engine/ui/imgui_backend/CMakeLists.txt", "target_link_libraries(foo PUBLIC imgui::imgui)\n")
+
+    violations = module.check_root(tmp_path)
+
+    assert any("must remain PRIVATE" in violation.description for violation in violations)

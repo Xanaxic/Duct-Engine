@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_context.h"
+
 #include "engine/core/error/result.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 
@@ -40,11 +42,11 @@ struct DuctShellBarResult {
     float contentPadding = 0.0F;
 };
 
-[[nodiscard]] auto DuctShellBarMetricsFor(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DuctShellBarMetricsFor(const dgui::DguiContext& context,
                                           const DuctShellBarMetricsDesc& desc)
     -> Result<DuctShellBarMetrics>;
 
-[[nodiscard]] auto DuctShellBar(const ui_runtime::UiDrawContext& ui, const DuctShellBarDesc& desc)
+[[nodiscard]] auto DuctShellBar(const dgui::DguiContext& context, const DuctShellBarDesc& desc)
     -> Result<DuctShellBarResult>;
 
 } // namespace duct::editor_widgets

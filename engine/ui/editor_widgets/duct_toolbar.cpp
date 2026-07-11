@@ -3,9 +3,8 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/math/vec4.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
-
-#include <imgui.h>
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstddef>
 #include <string>
@@ -14,25 +13,21 @@ namespace duct::editor_widgets {
 
 namespace {
 
-using duct::imgui_theme::EditorColorRole;
-using duct::imgui_theme::EditorThemeRuntimeTokens;
+using duct::ui_theme::UiColorRole;
+using duct::ui_theme::UiThemeRuntimeTokens;
 
-[[nodiscard]] auto ToImGuiColor(const duct::math::float4& c) noexcept -> ImU32 {
-    return ImGui::ColorConvertFloat4ToU32(ImVec4{c.x, c.y, c.z, c.w});
-}
-
-[[nodiscard]] auto ThemeColor(const EditorThemeRuntimeTokens& tokens, EditorColorRole role)
+[[nodiscard]] auto ThemeColor(const ui_theme::UiThemeRuntimeTokens& tokens, UiColorRole role)
     -> duct::math::float4 {
     const std::size_t index = static_cast<std::size_t>(role);
     DUCT_ASSERT(index < tokens.colors.size(), "DuctToolbar theme color role out of range");
     return tokens.colors[index];
 }
 
-[[nodiscard]] auto ThemeSpacing(const EditorThemeRuntimeTokens& tokens,
-                                imgui_theme::EditorSpacingRole role) -> float {
+[[nodiscard]] auto ThemeSpacing(const ui_theme::UiThemeRuntimeTokens& tokens,
+                                ui_theme::UiMetricRole role) -> float {
     const std::size_t index = static_cast<std::size_t>(role);
-    DUCT_ASSERT(index < tokens.spacing.size(), "DuctToolbar theme spacing role out of range");
-    return tokens.spacing[index];
+    DUCT_ASSERT(index < tokens.metrics.size(), "DuctToolbar theme metric role out of range");
+    return tokens.metrics[index];
 }
 
 [[nodiscard]] auto ValidateItem(const DuctToolbarItemDesc& item) -> Result<void> {
@@ -47,20 +42,20 @@ using duct::imgui_theme::EditorThemeRuntimeTokens;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateTheme(const ui_runtime::UiDrawContext& ui)
-    -> Result<const EditorThemeRuntimeTokens*> {
-    if (ui.theme == nullptr) {
-        return Result<const EditorThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
+[[nodiscard]] auto ValidateTheme(const dgui::DguiContext& context)
+    -> Result<const ui_theme::UiThemeRuntimeTokens*> {
+    if (!context.IsActive() || context.Ui() == nullptr || context.Ui()->theme == nullptr) {
+        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
                                                             "DuctToolbar requires theme store");
     }
 
-    const EditorThemeRuntimeTokens* tokens = ui.theme->Current();
+    const ui_theme::UiThemeRuntimeTokens* tokens = context.Ui()->theme->Current();
     if (tokens == nullptr) {
-        return Result<const EditorThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
+        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
                                                             "DuctToolbar theme store is empty");
     }
 
-    return Result<const EditorThemeRuntimeTokens*>::Ok(tokens);
+    return Result<const ui_theme::UiThemeRuntimeTokens*>::Ok(tokens);
 }
 
 [[nodiscard]] auto ButtonStateFor(const DuctToolbarState& state,
@@ -88,36 +83,27 @@ using duct::imgui_theme::EditorThemeRuntimeTokens;
     };
 }
 
-[[nodiscard]] auto DrawButtonForVisual(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DrawButtonForVisual(const dgui::DguiContext& context,
                                        const DuctToolbarState& state,
                                        const DuctToolbarItemDesc& item)
     -> Result<DuctButtonResult> {
     const DuctButtonDesc button = ButtonDescFor(state, item);
     switch (item.visual) {
     case DuctToolbarItemVisual::Text:
-        return DuctTextButton(ui, button);
+        return DuctTextButton(context, button);
     case DuctToolbarItemVisual::Icon:
-        return DuctIconButton(ui, button);
+        return DuctIconButton(context, button);
     case DuctToolbarItemVisual::IconAndText:
-        return DuctToolButton(ui, button);
+        return DuctToolButton(context, button);
     }
     return Result<DuctButtonResult>::Err(ErrorCode::InvalidData,
                                          "DuctToolbar item visual is invalid");
 }
 
-void DrawSelectedStripe(const EditorThemeRuntimeTokens& tokens) {
-    if (ImGui::GetCurrentContext() == nullptr || ImGui::GetWindowDrawList() == nullptr) {
-        return;
-    }
-
-    const ImVec2 min = ImGui::GetItemRectMin();
-    const ImVec2 max = ImGui::GetItemRectMax();
-    const float stripeWidth =
-        ThemeSpacing(tokens, imgui_theme::EditorSpacingRole::ToolbarPadding) * 0.25F;
-    const float clampedWidth = (stripeWidth > 1.0F) ? stripeWidth : 1.0F;
-    ImGui::GetWindowDrawList()->AddRectFilled(
-        min, ImVec2{min.x + clampedWidth, max.y},
-        ToImGuiColor(ThemeColor(tokens, EditorColorRole::SelectionOutline)), tokens.rounding);
+void DrawSelectedStripe(const ui_theme::UiThemeRuntimeTokens& tokens) {
+    // DGUI::Button owns selected-state decoration.  Do not draw a second
+    // native stripe from the widget layer.
+    (void)tokens;
 }
 
 } // namespace
@@ -143,7 +129,7 @@ auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& ite
     });
 }
 
-auto DuctToolbarItem(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
+auto DuctToolbarItem(const dgui::DguiContext& context, DuctToolbarState& state,
                      const DuctToolbarItemDesc& item) -> Result<DuctToolbarItemResult> {
     const auto itemResult = ValidateItem(item);
     if (itemResult.IsErr()) {
@@ -151,14 +137,14 @@ auto DuctToolbarItem(const ui_runtime::UiDrawContext& ui, DuctToolbarState& stat
                                                   std::string(itemResult.GetMessage()));
     }
 
-    const auto tokens = ValidateTheme(ui);
+    const auto tokens = ValidateTheme(context);
     if (tokens.IsErr()) {
         return Result<DuctToolbarItemResult>::Err(tokens.GetError(),
                                                   std::string(tokens.GetMessage()));
     }
 
     const bool selected = (state.activeItemId == item.itemId);
-    const auto button = DrawButtonForVisual(ui, state, item);
+    const auto button = DrawButtonForVisual(context, state, item);
     if (button.IsErr()) {
         return Result<DuctToolbarItemResult>::Err(
             button.GetError(), "DuctToolbar item draw failed: " + std::string(button.GetMessage()));
@@ -191,7 +177,7 @@ auto DuctToolbarItem(const ui_runtime::UiDrawContext& ui, DuctToolbarState& stat
     return Result<DuctToolbarItemResult>::Ok(result);
 }
 
-auto DuctToolbar(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
+auto DuctToolbar(const dgui::DguiContext& context, DuctToolbarState& state,
                  const DuctToolbarDesc& desc) -> Result<DuctToolbarResult> {
     if (desc.items.empty()) {
         return Result<DuctToolbarResult>::Err(ErrorCode::InvalidData,
@@ -204,7 +190,7 @@ auto DuctToolbar(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
     };
 
     for (std::size_t i = 0; i < desc.items.size(); ++i) {
-        auto itemResult = DuctToolbarItem(ui, state, desc.items[i]);
+        auto itemResult = DuctToolbarItem(context, state, desc.items[i]);
         if (itemResult.IsErr()) {
             return Result<DuctToolbarResult>::Err(itemResult.GetError(),
                                                   "DuctToolbar item failed: " +
@@ -219,7 +205,11 @@ auto DuctToolbar(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
         }
 
         if (desc.horizontal && i + 1U < desc.items.size()) {
-            ImGui::SameLine();
+            auto sameLine = dgui::SameLine(context);
+            if (sameLine.IsErr()) {
+                return Result<DuctToolbarResult>::Err(sameLine.GetError(),
+                                                      std::string(sameLine.GetMessage()));
+            }
         }
     }
 

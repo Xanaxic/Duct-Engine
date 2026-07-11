@@ -1,0 +1,137 @@
+#pragma once
+
+// Duct-owned editor theme data.  This header deliberately contains only
+// serializable source values and opaque runtime handles; native drawing types
+// belong to the backend/DGUI implementation, never to the theme contract.
+
+#include "engine/core/math/vec4.h"
+#include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace duct::ui_theme {
+
+enum class UiColorRole {
+    SurfaceChrome,
+    SurfaceCanvas,
+    SurfacePanel,
+    SurfaceToolbar,
+    SurfaceRaised,
+    SurfaceRaisedHover,
+    SurfaceControl,
+    SurfaceControlHover,
+    SurfaceInset,
+    SurfacePreview,
+    SurfaceThumbnail,
+    Border,
+    BorderStrong,
+    TextPrimary,
+    TextSecondary,
+    TextDisabled,
+    Accent,
+    AccentHovered,
+    AccentActive,
+    Warning,
+    WarningHovered,
+    WarningActive,
+    Error,
+    ErrorHovered,
+    ErrorActive,
+    Success,
+    SuccessHovered,
+    SuccessActive,
+    Info,
+    InfoHovered,
+    InfoActive,
+    ScrollbarBackground,
+    ScrollbarGrab,
+    ScrollbarGrabHovered,
+    Viewport,
+    GridMinor,
+    GridMajor,
+    GizmoX,
+    GizmoY,
+    GizmoZ,
+    SelectionOutline,
+};
+constexpr std::size_t kUiColorRoleCount =
+    static_cast<std::size_t>(UiColorRole::SelectionOutline) + 1;
+
+enum class UiMetricRole {
+    PanelPadding,
+    ItemSpacing,
+    SectionSpacing,
+    ToolbarPadding,
+    ControlHeight,
+    RowHeight,
+    DockTabPadding,
+    BorderRadius,
+    BorderWidth,
+};
+constexpr std::size_t kUiMetricRoleCount =
+    static_cast<std::size_t>(UiMetricRole::BorderWidth) + 1;
+
+enum class UiFontRole {
+    Title,
+    Heading,
+    Ui,
+    Small,
+    Mono,
+};
+constexpr std::size_t kUiFontRoleCount = static_cast<std::size_t>(UiFontRole::Mono) + 1;
+
+enum class UiThemeId {
+    PreviewGraphite,
+};
+
+struct UiSrgb8Color {
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+    float a = 1.0F;
+};
+
+struct UiFontSpec {
+    std::string family;
+    std::string style;
+    float sizePx = 0.0F;
+};
+
+// A font handle is assigned by the backend/font-atlas owner.  The theme and
+// DGUI can carry it across layers without knowing the native font object.
+struct UiFontHandle {
+    std::uint64_t value = 0;
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0; }
+    friend constexpr auto operator==(UiFontHandle, UiFontHandle) noexcept -> bool = default;
+};
+
+struct UiFontBinding {
+    UiFontHandle handle{};
+    float sizePx = 0.0F;
+};
+
+// Source tokens retain exact sRGB authoring values.  They are independent of
+// DPI, live contexts, native pointers, GPU resources, and application state.
+struct UiThemeSourceTokens {
+    std::array<UiSrgb8Color, kUiColorRoleCount> colors{};
+    std::array<float, kUiMetricRoleCount> metrics{};
+    std::array<UiFontSpec, kUiFontRoleCount> fonts{};
+    float disabledAlpha = 0.5F;
+    float modalDimOpacity = 0.68F;
+};
+
+// Runtime tokens contain linear colors, DPI-scaled metrics, and opaque font
+// bindings.  No native object or pointer may be added to this structure.
+struct UiThemeRuntimeTokens {
+    std::array<duct::math::float4, kUiColorRoleCount> colors{};
+    std::array<float, kUiMetricRoleCount> metrics{};
+    std::array<UiFontBinding, kUiFontRoleCount> fonts{};
+    float disabledAlpha = 0.5F;
+    float modalDimOpacity = 0.68F;
+};
+
+} // namespace duct::ui_theme

@@ -4,7 +4,6 @@
 #include "engine/ui/editor_framework/editor_services.h"
 
 #include <cstdint>
-#include <functional>
 
 namespace duct::editor_framework {
 
@@ -12,9 +11,8 @@ inline constexpr const char* kEditorMainDockspaceName = "duct.editor.main_docksp
 
 struct EditorShellDrawDesc {
     EditorServices* services = nullptr;
-    std::uint64_t viewportTextureRaw = 0;
+    ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
-    std::function<void()> viewportOverlayDraw;
 };
 
 class EditorShell {

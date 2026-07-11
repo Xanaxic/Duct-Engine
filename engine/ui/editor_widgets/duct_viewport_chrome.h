@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_context.h"
+
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
@@ -29,7 +31,7 @@ struct DuctViewportOverlayResult {
 };
 
 // Draws a grouped overlay strip and does not leave ImGui SameLine state active for the caller.
-[[nodiscard]] auto DuctViewportOverlay(const ui_runtime::UiDrawContext& ui,
+[[nodiscard]] auto DuctViewportOverlay(const dgui::DguiContext& context,
                                        const DuctViewportOverlayDesc& desc)
     -> Result<DuctViewportOverlayResult>;
 

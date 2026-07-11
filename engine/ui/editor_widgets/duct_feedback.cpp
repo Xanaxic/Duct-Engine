@@ -1,10 +1,9 @@
 #include "engine/ui/editor_widgets/duct_feedback.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
-
-#include <imgui.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -13,15 +12,6 @@
 namespace duct::editor_widgets {
 
 namespace {
-
-class ImGuiGroupScope {
-  public:
-    ImGuiGroupScope() { ImGui::BeginGroup(); }
-    ~ImGuiGroupScope() { ImGui::EndGroup(); }
-
-    ImGuiGroupScope(const ImGuiGroupScope&) = delete;
-    auto operator=(const ImGuiGroupScope&) -> ImGuiGroupScope& = delete;
-};
 
 [[nodiscard]] auto ValidateFeedbackKind(DuctFeedbackKind kind) -> Result<void> {
     switch (kind) {
@@ -64,7 +54,7 @@ class ImGuiGroupScope {
 
 [[nodiscard]] auto FeedbackRailWidth(const dgui::DguiContext& context, const char* severityLabel,
                                      const DuctWidgetActionDesc* action) -> Result<float> {
-    const float sameLineSpacing = ImGui::GetStyle().ItemSpacing.x;
+    const float sameLineSpacing = context.Style().metrics.gapSm;
     float width = 0.0F;
     std::size_t itemCount = 0;
 
@@ -94,7 +84,7 @@ class ImGuiGroupScope {
 }
 
 [[nodiscard]] auto
-DrawOptionalActions(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionDesc* primary,
+DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc* primary,
                     const DuctWidgetActionDesc* secondary, const DuctWidgetActionDesc* tertiary,
                     DuctModalSurfaceActionSlot defaultFocusedAction, const char* owner)
     -> Result<DuctWidgetActionId> {
@@ -114,15 +104,23 @@ DrawOptionalActions(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionD
             continue;
         }
         if (drewAction) {
-            ImGui::SameLine();
+            auto sameLine = dgui::SameLine(context);
+            if (sameLine.IsErr()) {
+                return Result<DuctWidgetActionId>::Err(sameLine.GetError(),
+                                                       std::string(sameLine.GetMessage()));
+            }
         }
-        auto result = detail::DrawActionButton(ui, *entry.action, owner);
+        auto result = detail::DrawActionButton(context, *entry.action, owner);
         if (result.IsErr()) {
             return Result<DuctWidgetActionId>::Err(result.GetError(),
                                                    std::string(result.GetMessage()));
         }
         if (entry.slot == defaultFocusedAction) {
-            ImGui::SetItemDefaultFocus();
+            auto focus = dgui::SetItemDefaultFocus(context);
+            if (focus.IsErr()) {
+                return Result<DuctWidgetActionId>::Err(focus.GetError(),
+                                                       std::string(focus.GetMessage()));
+            }
         }
         if (result.Unwrap()) {
             clicked = entry.action->actionId;
@@ -165,7 +163,7 @@ DrawOptionalActions(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionD
 
 } // namespace
 
-auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackBannerDesc& desc)
+auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBannerDesc& desc)
     -> Result<DuctFeedbackBannerResult> {
     auto kind = ValidateFeedbackKind(desc.kind);
     if (kind.IsErr()) {
@@ -190,30 +188,38 @@ auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackB
                                                      std::string(size.GetMessage()));
     }
     if (desc.action != nullptr) {
-        auto action = detail::ValidateAction(ui, *desc.action, "DuctFeedbackBanner");
+        auto action = detail::ValidateAction(context, *desc.action, "DuctFeedbackBanner");
         if (action.IsErr()) {
             return Result<DuctFeedbackBannerResult>::Err(action.GetError(),
                                                          std::string(action.GetMessage()));
         }
     }
 
-    auto context = detail::MakeDguiContext(ui, "DuctFeedbackBanner");
-    if (context.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(context.GetError(),
-                                                     std::string(context.GetMessage()));
+    auto validContext = detail::ValidateContext(context, "DuctFeedbackBanner");
+    if (validContext.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(validContext.GetError(),
+                                                     std::string(validContext.GetMessage()));
     }
-    const dgui::DguiContext& dguiContext = context.Unwrap();
-    const float baseWidth =
-        desc.width > 0.0F ? desc.width : std::max(1.0F, ImGui::GetContentRegionAvail().x);
-    auto railWidth = FeedbackRailWidth(dguiContext, severityLabel, desc.action);
+    auto content = dgui::ContentRegionAvailable(context);
+    if (content.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(content.GetError(),
+                                                     std::string(content.GetMessage()));
+    }
+    const float baseWidth = desc.width > 0.0F ? desc.width : std::max(1.0F, content.Unwrap().x);
+    auto railWidth = FeedbackRailWidth(context, severityLabel, desc.action);
     if (railWidth.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(railWidth.GetError(),
                                                      std::string(railWidth.GetMessage()));
     }
     const float rowWidth = std::max(1.0F, baseWidth - railWidth.Unwrap());
 
-    const ImGuiGroupScope group;
-    auto row = dgui::DenseRow(dguiContext, dgui::DguiDenseRowDesc{
+    auto groupResult = dgui::DguiGroupScope::Begin(context);
+    if (groupResult.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(groupResult.GetError(),
+                                                     std::string(groupResult.GetMessage()));
+    }
+    auto group = std::move(groupResult).Unwrap();
+    auto row = dgui::DenseRow(context, dgui::DguiDenseRowDesc{
                                                .label = desc.message,
                                                .status = " ",
                                                .width = rowWidth,
@@ -221,8 +227,12 @@ auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackB
     if (row.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(row.GetError(), std::string(row.GetMessage()));
     }
-    ImGui::SameLine();
-    auto badge = dgui::StatusBadge(dguiContext, dgui::DguiStatusBadgeDesc{
+    auto sameLine = dgui::SameLine(context);
+    if (sameLine.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(sameLine.GetError(),
+                                                     std::string(sameLine.GetMessage()));
+    }
+    auto badge = dgui::StatusBadge(context, dgui::DguiStatusBadgeDesc{
                                                     .label = severityLabel,
                                                     .kind = ToStatusKind(desc.kind),
                                                 });
@@ -233,8 +243,12 @@ auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackB
 
     DuctWidgetActionId clicked{};
     if (desc.action != nullptr) {
-        ImGui::SameLine();
-        auto action = detail::DrawActionButton(ui, *desc.action, "DuctFeedbackBanner");
+        auto actionSameLine = dgui::SameLine(context);
+        if (actionSameLine.IsErr()) {
+            return Result<DuctFeedbackBannerResult>::Err(actionSameLine.GetError(),
+                                                         std::string(actionSameLine.GetMessage()));
+        }
+        auto action = detail::DrawActionButton(context, *desc.action, "DuctFeedbackBanner");
         if (action.IsErr()) {
             return Result<DuctFeedbackBannerResult>::Err(action.GetError(),
                                                          std::string(action.GetMessage()));
@@ -244,19 +258,24 @@ auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackB
         }
     }
 
+    auto endGroup = group.End();
+    if (endGroup.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(endGroup.GetError(),
+                                                     std::string(endGroup.GetMessage()));
+    }
     return Result<DuctFeedbackBannerResult>::Ok(
         DuctFeedbackBannerResult{.clickedActionId = clicked});
 }
 
-auto DuctToastStack(const ui_runtime::UiDrawContext& ui, const DuctToastStackDesc& desc)
+auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& desc)
     -> Result<void> {
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctToastStack");
     if (size.IsErr()) {
         return size;
     }
-    auto context = detail::MakeDguiContext(ui, "DuctToastStack");
-    if (context.IsErr()) {
-        return Result<void>::Err(context.GetError(), std::string(context.GetMessage()));
+    auto validContext = detail::ValidateContext(context, "DuctToastStack");
+    if (validContext.IsErr()) {
+        return validContext;
     }
     for (const DuctToastDesc& toast : desc.toasts) {
         auto kind = ValidateFeedbackKind(toast.kind);
@@ -268,7 +287,7 @@ auto DuctToastStack(const ui_runtime::UiDrawContext& ui, const DuctToastStackDes
             return message;
         }
         auto card =
-            dgui::Card(context.Unwrap(), dgui::DguiCardDesc{
+            dgui::Card(context, dgui::DguiCardDesc{
                                              .label = toast.message,
                                              .selected = toast.kind == DuctFeedbackKind::Error,
                                              .width = desc.width,
@@ -280,7 +299,7 @@ auto DuctToastStack(const ui_runtime::UiDrawContext& ui, const DuctToastStackDes
     return Result<void>::Ok();
 }
 
-auto DuctModalSurface(const ui_runtime::UiDrawContext& ui, const DuctModalSurfaceDesc& desc)
+auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDesc& desc)
     -> Result<DuctModalSurfaceResult> {
     auto title = detail::ValidateStableLabel(desc.title, "DuctModalSurface");
     if (title.IsErr()) {
@@ -307,46 +326,46 @@ auto DuctModalSurface(const ui_runtime::UiDrawContext& ui, const DuctModalSurfac
         return Result<DuctModalSurfaceResult>::Err(slot.GetError(), std::string(slot.GetMessage()));
     }
     if (desc.primaryAction != nullptr) {
-        auto valid = detail::ValidateAction(ui, *desc.primaryAction, "DuctModalSurface");
+        auto valid = detail::ValidateAction(context, *desc.primaryAction, "DuctModalSurface");
         if (valid.IsErr()) {
             return Result<DuctModalSurfaceResult>::Err(valid.GetError(),
                                                        std::string(valid.GetMessage()));
         }
     }
     if (desc.secondaryAction != nullptr) {
-        auto valid = detail::ValidateAction(ui, *desc.secondaryAction, "DuctModalSurface");
+        auto valid = detail::ValidateAction(context, *desc.secondaryAction, "DuctModalSurface");
         if (valid.IsErr()) {
             return Result<DuctModalSurfaceResult>::Err(valid.GetError(),
                                                        std::string(valid.GetMessage()));
         }
     }
     if (desc.tertiaryAction != nullptr) {
-        auto valid = detail::ValidateAction(ui, *desc.tertiaryAction, "DuctModalSurface");
+        auto valid = detail::ValidateAction(context, *desc.tertiaryAction, "DuctModalSurface");
         if (valid.IsErr()) {
             return Result<DuctModalSurfaceResult>::Err(valid.GetError(),
                                                        std::string(valid.GetMessage()));
         }
     }
 
-    auto context = detail::MakeDguiContext(ui, "DuctModalSurface");
-    if (context.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(context.GetError(),
-                                                   std::string(context.GetMessage()));
+    auto validContext = detail::ValidateContext(context, "DuctModalSurface");
+    if (validContext.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(validContext.GetError(),
+                                                   std::string(validContext.GetMessage()));
     }
     auto card =
-        dgui::Card(context.Unwrap(), dgui::DguiCardDesc{
+        dgui::Card(context, dgui::DguiCardDesc{
                                          .label = desc.title,
                                          .detail = desc.message,
                                          .selected = desc.danger,
                                          .width = desc.width,
-                                         .height = context.Unwrap().style.metrics.rowHeight * 2.8F,
+                                         .height = context.Style().metrics.rowHeight * 2.8F,
                                      });
     if (card.IsErr()) {
         return Result<DuctModalSurfaceResult>::Err(card.GetError(), std::string(card.GetMessage()));
     }
 
     auto actions =
-        DrawOptionalActions(ui, desc.primaryAction, desc.secondaryAction, desc.tertiaryAction,
+        DrawOptionalActions(context, desc.primaryAction, desc.secondaryAction, desc.tertiaryAction,
                             desc.defaultFocusedAction, "DuctModalSurface");
     if (actions.IsErr()) {
         return Result<DuctModalSurfaceResult>::Err(actions.GetError(),

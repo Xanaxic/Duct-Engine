@@ -1,3 +1,6 @@
+#include "tests/unit/dgui/dgui_test_frame.h"
+
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -7,47 +10,29 @@
 #include <gtest/gtest.h>
 #include <imgui.h>
 
-#include <iterator>
+#include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 
 namespace {
 
-class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
-  public:
-    auto ResolveFont(const duct::imgui_theme::EditorFontSpec& spec)
-        -> duct::Result<duct::imgui_theme::EditorFontBinding> override {
-        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
-                duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
-        }
-        return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
-            duct::imgui_theme::EditorFontBinding{
-                .font = static_cast<ImFont*>(static_cast<void*>(&sentinel_))});
-    }
+static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvas>);
+static_assert(!std::is_copy_assignable_v<duct::dgui::DguiCanvas>);
+static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvas>);
+static_assert(std::is_move_assignable_v<duct::dgui::DguiCanvas>);
 
-  private:
-    int sentinel_ = 0;
-};
-
-class DefaultImGuiFontResolver final : public duct::imgui_theme::IEditorFontResolver {
+class FontResolver final : public duct::ui_theme::IUiFontResolver {
   public:
-    auto ResolveFont(const duct::imgui_theme::EditorFontSpec& spec)
-        -> duct::Result<duct::imgui_theme::EditorFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
+        -> duct::Result<duct::ui_theme::UiFontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
-                duct::ErrorCode::InvalidData, "DefaultImGuiFontResolver: invalid font spec");
+            return duct::Result<duct::ui_theme::UiFontBinding>::Err(
+                duct::ErrorCode::InvalidData, "FontResolver: invalid font spec");
         }
-        ImGuiContext* context = ImGui::GetCurrentContext();
-        if (context == nullptr || ImGui::GetIO().Fonts == nullptr ||
-            ImGui::GetIO().Fonts->Fonts.empty()) {
-            return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
-                duct::ErrorCode::InvalidData, "DefaultImGuiFontResolver: missing default font");
-        }
-        return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
-            duct::imgui_theme::EditorFontBinding{
-                .font = ImGui::GetIO().Fonts->Fonts[0],
-                .sizePx = spec.sizePx,
-            });
+        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(
+            duct::ui_theme::UiFontBinding{.handle = duct::ui_theme::UiFontHandle{1},
+                                          .sizePx = spec.sizePx});
     }
 };
 
@@ -55,8 +40,8 @@ class ImGuiContextGuard {
   public:
     ImGuiContextGuard() {
         IMGUI_CHECKVERSION();
-        ctx_ = ImGui::CreateContext();
-        ImGui::SetCurrentContext(ctx_);
+        context_ = ImGui::CreateContext();
+        ImGui::SetCurrentContext(context_);
         ImGui::GetIO().Fonts->AddFontDefault();
         unsigned char* pixels = nullptr;
         int width = 0;
@@ -67,8 +52,8 @@ class ImGuiContextGuard {
     }
 
     ~ImGuiContextGuard() {
-        if (ctx_ != nullptr) {
-            ImGui::DestroyContext(ctx_);
+        if (context_ != nullptr) {
+            ImGui::DestroyContext(context_);
         }
     }
 
@@ -76,117 +61,69 @@ class ImGuiContextGuard {
     auto operator=(const ImGuiContextGuard&) -> ImGuiContextGuard& = delete;
 
   private:
-    ImGuiContext* ctx_ = nullptr;
+    ImGuiContext* context_ = nullptr;
 };
 
-[[nodiscard]] auto ApplyThemeStore(duct::imgui_theme::EditorThemeRuntimeStore& store)
-    -> duct::Result<void> {
-    DefaultImGuiFontResolver fonts;
-    auto source = duct::imgui_theme::MakeThemeSource(
-        duct::imgui_theme::EditorThemeId::DuctIndustrialGraphite);
+[[nodiscard]] auto MakeDrawContext(duct::ui_theme::UiThemeRuntimeStore& theme,
+                                   duct::ui_runtime::UiIconRegistry& icons,
+                                   duct::ui_runtime::UiTexturePolicy& texturePolicy)
+    -> duct::Result<duct::ui_runtime::UiDrawContext> {
+    FontResolver fonts;
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError(), "ApplyThemeStore: source failed");
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(source.GetError(),
+                                                                   std::string(source.GetMessage()));
     }
-    auto tokens = duct::imgui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError(), "ApplyThemeStore: token resolve failed");
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(tokens.GetError(),
+                                                                   std::string(tokens.GetMessage()));
     }
-    return store.Apply(tokens.Unwrap());
-}
-
-[[nodiscard]] auto ApplyThemeStoreWithNullFont(duct::imgui_theme::EditorThemeRuntimeStore& store,
-                                               duct::imgui_theme::EditorFontRole nullRole)
-    -> duct::Result<void> {
-    DefaultImGuiFontResolver fonts;
-    auto source = duct::imgui_theme::MakeThemeSource(
-        duct::imgui_theme::EditorThemeId::DuctIndustrialGraphite);
-    if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError(), "ApplyThemeStore: source failed");
+    auto themeResult = theme.Apply(tokens.Unwrap());
+    if (themeResult.IsErr()) {
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(themeResult.GetError(),
+                                                                   std::string(themeResult.GetMessage()));
     }
-    auto tokens = duct::imgui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
-    if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError(), "ApplyThemeStore: token resolve failed");
-    }
-    auto runtime = tokens.Unwrap();
-    runtime.fonts[static_cast<std::size_t>(nullRole)].font = nullptr;
-    return store.Apply(runtime);
-}
 
-[[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::UiIconRegistry {
-    duct::ui_runtime::UiIconRegistry icons;
-    constexpr duct::ui_runtime::UiIconAtlasDesc kAtlas{
-        .textureId = 0x0000000200000001ULL,
-        .width = 512,
-        .height = 128,
-    };
-    auto applied = icons.ApplyAtlas(kAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
-    EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
-    return icons;
-}
-
-[[nodiscard]] auto MakeTexturePolicy() -> duct::ui_runtime::UiTexturePolicy {
-    duct::ui_runtime::UiTexturePolicy policy;
-    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability[]{
-        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
-            .availableSlots = 1,
-        },
-    };
-    duct::ui_runtime::UiTexturePolicyDesc desc{};
-    desc.availability = availability;
-    desc.availabilityCount = 1;
-    auto initialized = policy.Initialize(desc);
-    EXPECT_TRUE(initialized.IsOk()) << initialized.GetMessage();
-    return policy;
-}
-
-[[nodiscard]] auto MakeEffectCatalog() -> duct::ui_runtime::UiEffectTextureCatalog {
-    duct::ui_runtime::UiEffectTextureCatalog catalog;
-    const duct::ui_runtime::UiEffectTextureDesc textures[]{
-        duct::ui_runtime::UiEffectTextureDesc{
-            .role = duct::ui_runtime::UiTextureRole::NoiseAtlas,
-            .textureId = 0x0000000300000002ULL,
-            .width = 8,
-            .height = 8,
-        },
-        duct::ui_runtime::UiEffectTextureDesc{
-            .role = duct::ui_runtime::UiTextureRole::ShadowAtlas,
-            .textureId = 0x0000000400000003ULL,
-            .width = 32,
-            .height = 32,
-        },
-    };
-    auto initialized = catalog.Initialize(textures, std::size(textures));
-    EXPECT_TRUE(initialized.IsOk()) << initialized.GetMessage();
-    return catalog;
-}
-
-struct DrawFixture {
-    duct::imgui_theme::EditorThemeRuntimeStore theme{};
-    duct::ui_runtime::UiIconRegistry icons{};
-    duct::ui_runtime::UiTexturePolicy texturePolicy{};
-    duct::ui_runtime::UiEffectTextureCatalog effectTextures{};
-    duct::ui_runtime::UiDrawContext ui{};
-
-    DrawFixture()
-        : icons(MakeIconRegistry()), texturePolicy(MakeTexturePolicy()),
-          effectTextures(MakeEffectCatalog()) {
-        auto applied = ApplyThemeStore(theme);
-        EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
-        ui = duct::ui_runtime::UiDrawContext{
-            .theme = &theme,
-            .icons = &icons,
-            .texturePolicy = &texturePolicy,
-            .effectTextures = &effectTextures,
+    std::array<duct::ui_runtime::UiIconAtlasDesc,
+               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+        atlases{};
+    for (std::size_t i = 0; i < atlases.size(); ++i) {
+        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
+        atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
+            .width = layout.width,
+            .height = layout.height,
         };
     }
-};
+    auto iconResult =
+        icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
+    if (iconResult.IsErr()) {
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(iconResult.GetError(),
+                                                                   std::string(iconResult.GetMessage()));
+    }
+
+    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
+        .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        .availableSlots = 1,
+    };
+    duct::ui_runtime::UiTexturePolicyDesc policyDesc{};
+    policyDesc.availability = &availability;
+    policyDesc.availabilityCount = 1;
+    auto policyResult = texturePolicy.Initialize(policyDesc);
+    if (policyResult.IsErr()) {
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(policyResult.GetError(),
+                                                                   std::string(policyResult.GetMessage()));
+    }
+
+    return duct::Result<duct::ui_runtime::UiDrawContext>::Ok(
+        duct::ui_runtime::UiDrawContext{.theme = &theme, .icons = &icons,
+                                        .texturePolicy = &texturePolicy});
+}
 
 [[nodiscard]] auto TestRect() noexcept -> duct::dgui::DguiRect {
-    return duct::dgui::DguiRect{
-        .min = duct::dgui::DguiVec2{.x = 16.0F, .y = 20.0F},
-        .max = duct::dgui::DguiVec2{.x = 112.0F, .y = 56.0F},
-    };
+    return duct::dgui::DguiRect{.min = {.x = 16.0F, .y = 20.0F},
+                                .max = {.x = 112.0F, .y = 56.0F}};
 }
 
 void BeginTestWindow() {
@@ -213,294 +150,125 @@ TEST(DguiDrawContracts, InvalidContextReturnsErr) {
 
 TEST(DguiDrawContracts, InvalidRoleReturnsErr) {
     ImGuiContextGuard guard;
-    DrawFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
     BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-
-    auto result = duct::dgui::DrawBorder(context.Unwrap(), TestRect(),
-                                         static_cast<duct::dgui::DguiStrokeRole>(255), 0.0F, 1.0F);
-
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto result =
+        duct::dgui::DrawBorder(frame.Context(), TestRect(),
+                               static_cast<duct::dgui::DguiStrokeRole>(255), 0.0F, 1.0F);
+    auto aborted = frame.Abort();
     EndTestWindow();
+
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetMessage().find("role"), std::string_view::npos);
 }
 
-TEST(DguiDrawContracts, MissingIconRegistryReturnsErr) {
+TEST(DguiDrawContracts, DguiFrameRejectsMissingIconRegistry) {
     ImGuiContextGuard guard;
-    DrawFixture fixture;
-    fixture.ui.icons = nullptr;
-    auto style = duct::dgui::ResolveDguiStyle(fixture.theme);
-    ASSERT_TRUE(style.IsOk()) << style.GetMessage();
-    BeginTestWindow();
-    const duct::dgui::DguiContext context{
-        .ui = &fixture.ui,
-        .style = style.Unwrap(),
-    };
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    draw.Unwrap().icons = nullptr;
 
-    auto result = duct::dgui::DrawIcon(context, duct::imgui_theme::EditorIconRole::DuctLogo,
-                                       TestRect(), duct::dgui::DguiTextRole::Primary);
+    auto result = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
 
-    EndTestWindow();
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetMessage().find("icon registry"), std::string_view::npos);
 }
 
-TEST(DguiDrawContracts, QualityDisabledEffectsAreNoOpOk) {
-    ImGuiContextGuard guard;
-    DrawFixture fixture;
-    BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-    const duct::dgui::DguiResolvedQuality disabled{
-        .activeTier = duct::dgui::DguiVisualTier::Basic,
-        .cheapShadow = false,
-        .gradient = false,
-    };
-
-    auto shadow = duct::dgui::DrawCheapShadow(
-        context.Unwrap(), disabled,
-        duct::dgui::DguiCheapShadowDesc{.screenRect = TestRect(), .layers = 2});
-    auto gradient = duct::dgui::DrawGradientSurface(
-        context.Unwrap(), disabled, duct::dgui::DguiGradientSurfaceDesc{.screenRect = TestRect()});
-    auto textureShadow = duct::dgui::DrawTextureShadow(
-        context.Unwrap(), disabled, duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect()});
-    auto noise = duct::dgui::DrawNoiseOverlay(
-        context.Unwrap(), disabled, duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect()});
-
-    EndTestWindow();
-    EXPECT_TRUE(shadow.IsOk()) << shadow.GetMessage();
-    EXPECT_TRUE(gradient.IsOk()) << gradient.GetMessage();
-    EXPECT_TRUE(textureShadow.IsOk()) << textureShadow.GetMessage();
-    EXPECT_TRUE(noise.IsOk()) << noise.GetMessage();
-}
-
-TEST(DguiDrawContracts, QualityDisabledDoesNotHideInvalidCheapShadowInput) {
-    ImGuiContextGuard guard;
-    DrawFixture fixture;
-    BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-    const duct::dgui::DguiResolvedQuality disabled{
-        .activeTier = duct::dgui::DguiVisualTier::Basic,
-        .cheapShadow = false,
-    };
-
-    auto shadow = duct::dgui::DrawCheapShadow(
-        context.Unwrap(), disabled,
-        duct::dgui::DguiCheapShadowDesc{.screenRect = TestRect(), .layers = 5});
-
-    EndTestWindow();
-    ASSERT_TRUE(shadow.IsErr());
-    EXPECT_EQ(shadow.GetError(), duct::ErrorCode::InvalidData);
-}
-
-TEST(DguiDrawContracts, QualityDisabledDoesNotHideInvalidTextureEffectInput) {
-    ImGuiContextGuard guard;
-    DrawFixture fixture;
-    BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-    const duct::dgui::DguiResolvedQuality disabled{
-        .activeTier = duct::dgui::DguiVisualTier::Basic,
-        .textureShadow = false,
-        .noiseTexture = false,
-    };
-
-    auto shadow = duct::dgui::DrawTextureShadow(
-        context.Unwrap(), disabled,
-        duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect(), .spread = 0.0F});
-    auto noise = duct::dgui::DrawNoiseOverlay(
-        context.Unwrap(), disabled,
-        duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect(), .opacity = 2.0F});
-
-    EndTestWindow();
-    ASSERT_TRUE(shadow.IsErr());
-    EXPECT_EQ(shadow.GetError(), duct::ErrorCode::InvalidData);
-    ASSERT_TRUE(noise.IsErr());
-    EXPECT_EQ(noise.GetError(), duct::ErrorCode::InvalidData);
-}
-
-TEST(DguiDrawContracts, ProductTextureEffectsRequireEffectCatalog) {
-    ImGuiContextGuard guard;
-    DrawFixture fixture;
-    fixture.ui.effectTextures = nullptr;
-    BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-    const duct::dgui::DguiResolvedQuality product{
-        .activeTier = duct::dgui::DguiVisualTier::Product,
-        .textureShadow = true,
-        .noiseTexture = true,
-    };
-
-    auto shadow = duct::dgui::DrawTextureShadow(
-        context.Unwrap(), product, duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect()});
-    auto noise = duct::dgui::DrawNoiseOverlay(
-        context.Unwrap(), product, duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect()});
-
-    EndTestWindow();
-    ASSERT_TRUE(shadow.IsErr());
-    EXPECT_EQ(shadow.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(shadow.GetMessage().find("effect texture catalog"), std::string_view::npos);
-    ASSERT_TRUE(noise.IsErr());
-    EXPECT_EQ(noise.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(noise.GetMessage().find("effect texture catalog"), std::string_view::npos);
-}
-
-TEST(DguiDrawContracts, ProductTextureEffectsReturnErrWhenAtlasMissing) {
-    ImGuiContextGuard guard;
-    DrawFixture fixture;
-    duct::ui_runtime::UiEffectTextureCatalog emptyCatalog;
-    ASSERT_TRUE(emptyCatalog.Initialize(nullptr, 0).IsOk());
-    fixture.ui.effectTextures = &emptyCatalog;
-    BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-    const duct::dgui::DguiResolvedQuality product{
-        .activeTier = duct::dgui::DguiVisualTier::Product,
-        .textureShadow = true,
-        .noiseTexture = true,
-    };
-
-    auto shadow = duct::dgui::DrawTextureShadow(
-        context.Unwrap(), product, duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect()});
-    auto noise = duct::dgui::DrawNoiseOverlay(
-        context.Unwrap(), product, duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect()});
-
-    EndTestWindow();
-    ASSERT_TRUE(shadow.IsErr());
-    EXPECT_NE(shadow.GetMessage().find("shadow atlas"), std::string_view::npos);
-    ASSERT_TRUE(noise.IsErr());
-    EXPECT_NE(noise.GetMessage().find("noise atlas"), std::string_view::npos);
-}
-
-TEST(DguiDrawContracts, ResolvedStyleDrawDoesNotRequireThemeStorePointer) {
-    ImGuiContextGuard guard;
-    DrawFixture fixture;
-    auto style = duct::dgui::ResolveDguiStyle(fixture.theme);
-    ASSERT_TRUE(style.IsOk()) << style.GetMessage();
-    fixture.ui.theme = nullptr;
-    BeginTestWindow();
-    const duct::dgui::DguiContext context{
-        .ui = &fixture.ui,
-        .style = style.Unwrap(),
-    };
-
-    auto border =
-        duct::dgui::DrawBorder(context, TestRect(), duct::dgui::DguiStrokeRole::Subtle, 0.0F, 1.0F);
-
-    EndTestWindow();
-    EXPECT_TRUE(border.IsOk()) << border.GetMessage();
-}
-
 TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
     ImGuiContextGuard guard;
-    DrawFixture fixture;
-    BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-    const duct::dgui::DguiResolvedQuality quality{
-        .activeTier = duct::dgui::DguiVisualTier::Refined,
-        .cheapShadow = true,
-        .gradient = true,
-    };
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
 
-    EXPECT_TRUE(
-        duct::dgui::DrawSurface(context.Unwrap(),
-                                duct::dgui::DguiSurfaceDesc{.rect = TestRect(), .radius = 4.0F})
-            .IsOk());
-    EXPECT_TRUE(duct::dgui::DrawBorder(context.Unwrap(), TestRect(),
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    EXPECT_TRUE(duct::dgui::DrawSurface(
+                    frame.Context(), duct::dgui::DguiSurfaceDesc{.rect = TestRect(), .radius = 4.0F})
+                    .IsOk());
+    EXPECT_TRUE(duct::dgui::DrawBorder(frame.Context(), TestRect(),
                                        duct::dgui::DguiStrokeRole::Accent, 4.0F, 1.0F)
                     .IsOk());
-    EXPECT_TRUE(duct::dgui::DrawVerticalAccent(context.Unwrap(), TestRect(),
+    EXPECT_TRUE(duct::dgui::DrawVerticalAccent(frame.Context(), TestRect(),
                                                duct::dgui::DguiStrokeRole::Accent, 3.0F)
                     .IsOk());
-    EXPECT_TRUE(duct::dgui::DrawTextClipped(context.Unwrap(), TestRect(),
+    EXPECT_TRUE(duct::dgui::DrawTextClipped(frame.Context(), TestRect(),
                                             duct::dgui::DguiTextRole::Primary, "DGUI",
                                             duct::dgui::DguiTextAlign::Center)
                     .IsOk());
-    EXPECT_TRUE(duct::dgui::DrawIcon(context.Unwrap(), duct::imgui_theme::EditorIconRole::DuctLogo,
+    EXPECT_TRUE(duct::dgui::DrawIcon(frame.Context(), duct::ui_theme::EditorIconRole::DuctLogo,
                                      TestRect(), duct::dgui::DguiTextRole::Primary)
                     .IsOk());
-    EXPECT_TRUE(duct::dgui::DrawCheapShadow(
-                    context.Unwrap(), quality,
-                    duct::dgui::DguiCheapShadowDesc{.screenRect = TestRect(), .layers = 2})
-                    .IsOk());
-    EXPECT_TRUE(duct::dgui::DrawGradientSurface(
-                    context.Unwrap(), quality,
-                    duct::dgui::DguiGradientSurfaceDesc{.screenRect = TestRect()})
-                    .IsOk());
-
-    const duct::dgui::DguiResolvedQuality product{
-        .activeTier = duct::dgui::DguiVisualTier::Product,
-        .textureShadow = true,
-        .noiseTexture = true,
-    };
-    EXPECT_TRUE(
-        duct::dgui::DrawTextureShadow(context.Unwrap(), product,
-                                      duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect()})
-            .IsOk());
-    EXPECT_TRUE(
-        duct::dgui::DrawNoiseOverlay(context.Unwrap(), product,
-                                     duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect()})
-            .IsOk());
-
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
     EndTestWindow();
 }
 
 TEST(DguiDrawContracts, MeasureTextUsesRequestedFontRoleSize) {
     ImGuiContextGuard guard;
-    DrawFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
     BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-
-    auto heading = duct::dgui::MeasureText(context.Unwrap(), "Project",
-                                           duct::imgui_theme::EditorFontRole::Heading);
-    auto small = duct::dgui::MeasureText(context.Unwrap(), "Project",
-                                         duct::imgui_theme::EditorFontRole::Small);
-
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto heading = duct::dgui::MeasureText(frame.Context(), "Project",
+                                           duct::ui_theme::UiFontRole::Heading);
+    auto small = duct::dgui::MeasureText(frame.Context(), "Project",
+                                         duct::ui_theme::UiFontRole::Small);
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
     EndTestWindow();
+
     ASSERT_TRUE(heading.IsOk()) << heading.GetMessage();
     ASSERT_TRUE(small.IsOk()) << small.GetMessage();
     EXPECT_GT(heading.Unwrap().y, small.Unwrap().y);
 }
 
-TEST(DguiDrawContracts, DrawTextClippedAcceptsExplicitFontRole) {
+TEST(DguiDrawContracts, CanvasBindsActiveFrameSerial) {
     ImGuiContextGuard guard;
-    DrawFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
     BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
 
-    auto result = duct::dgui::DrawTextClipped(
-        context.Unwrap(), TestRect(), duct::dgui::DguiTextRole::Primary, "Heading",
-        duct::dgui::DguiTextAlign::Center, duct::imgui_theme::EditorFontRole::Heading);
+    auto canvas = duct::dgui::DguiCanvas::Create(frame.Context());
+    ASSERT_TRUE(canvas.IsOk()) << canvas.GetMessage();
+    EXPECT_EQ(canvas.Unwrap().HostFrameSerial(), frame.Context().HostFrameSerial());
 
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
     EndTestWindow();
-    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
-}
-
-TEST(DguiDrawContracts, DrawTextClippedRejectsNullFontBinding) {
-    ImGuiContextGuard guard;
-    DrawFixture fixture;
-    duct::imgui_theme::EditorThemeRuntimeStore theme;
-    auto applied = ApplyThemeStoreWithNullFont(theme, duct::imgui_theme::EditorFontRole::Heading);
-    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
-    fixture.ui.theme = &theme;
-    BeginTestWindow();
-    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
-    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
-
-    auto result = duct::dgui::DrawTextClipped(
-        context.Unwrap(), TestRect(), duct::dgui::DguiTextRole::Primary, "Heading",
-        duct::dgui::DguiTextAlign::Center, duct::imgui_theme::EditorFontRole::Heading);
-
-    EndTestWindow();
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("font"), std::string_view::npos);
 }

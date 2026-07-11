@@ -19,30 +19,9 @@ namespace {
 } // namespace
 
 auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBootstrapPlan> {
-    if (desc.devEmptyWorkspace && HasProjectPath(desc)) {
-        return Result<EditorBootstrapPlan>::Err(
-            ErrorCode::InvalidData, "--project and --dev-empty-workspace cannot be used together");
-    }
     if (desc.pmVisualPreview && HasProjectPath(desc)) {
         return Result<EditorBootstrapPlan>::Err(
             ErrorCode::InvalidData, "--project and --pm-visual-preview cannot be used together");
-    }
-    if (desc.pmVisualPreview && desc.devEmptyWorkspace) {
-        return Result<EditorBootstrapPlan>::Err(
-            ErrorCode::InvalidData,
-            "--dev-empty-workspace and --pm-visual-preview cannot be used together");
-    }
-
-    if (desc.devEmptyWorkspace) {
-        EditorBootstrapPlan plan;
-        if (desc.buildKind == EditorBuildKind::Release) {
-            plan.mode = EditorBootstrapMode::ProjectManager;
-            plan.managerInitialError =
-                "--dev-empty-workspace is unavailable in release editor builds";
-        } else {
-            plan.mode = EditorBootstrapMode::DevEmptyWorkspace;
-        }
-        return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
     if (desc.pmVisualPreview) {
@@ -128,11 +107,6 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
             .engineResourceRoot = desc.engineResourceRoot,
         });
     }
-    case EditorBootstrapMode::DevEmptyWorkspace:
-        return RunEditor(EditorLaunchDesc{
-            .projectPath = nullptr,
-            .engineResourceRoot = desc.engineResourceRoot,
-        });
     }
 
     return Result<void>::Err(ErrorCode::InvalidData, "Unknown editor bootstrap mode");

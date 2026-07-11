@@ -19,8 +19,8 @@ set(DUCT_EDITOR_APP_SOURCES
     manager/project_manager_visual_preview_layout.cpp
     render/editor_product_ui_backend.h
     render/editor_product_ui_backend.cpp
-    render/editor_imgui_frame_scope.h
-    render/editor_imgui_frame_scope.cpp
+    render/editor_ui_frame_session.h
+    render/editor_ui_frame_session.cpp
     render/editor_interactive_resize_controller.h
     render/editor_interactive_resize_controller.cpp
     render/editor_ui_runtime_assets.h
@@ -81,7 +81,7 @@ target_link_libraries(duct_editor_app
             duct_editor_surfaces
             duct_dgui
             duct_platform
-            duct_imgui_theme
+            duct_ui_theme
             duct_imgui_backend
             duct_render_pipeline_forward_runtime_provider
             duct_ui_runtime

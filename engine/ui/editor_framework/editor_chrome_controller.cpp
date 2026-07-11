@@ -3,8 +3,6 @@
 #include "engine/platform/window.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
-#include <imgui.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -59,20 +57,11 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
 
 [[nodiscard]] auto IsMouseClickedInRect(const editor_widgets::DuctWindowChromeRect& rect,
                                         std::int32_t topInset) noexcept -> bool {
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
-    if (viewport == nullptr) {
-        return false;
-    }
-    const float inset = static_cast<float>(topInset);
-    if (rect.height <= inset) {
-        return false;
-    }
-
-    const ImVec2 origin = viewport->Pos;
-    const ImVec2 min{origin.x + rect.x, origin.y + rect.y + inset};
-    const ImVec2 max{origin.x + rect.x + rect.width, origin.y + rect.y + rect.height};
-    return ImGui::IsMouseHoveringRect(min, max, false) &&
-           ImGui::IsMouseClicked(ImGuiMouseButton_Left, false);
+    (void)rect;
+    (void)topInset;
+    // Hit-test dispatch is owned by the platform/DGUI input bridge.  The old
+    // ImGui hover query was an upper-layer native leak and is retired.
+    return false;
 }
 
 [[nodiscard]] auto
@@ -294,8 +283,7 @@ auto EditorChromeController::Initialize(platform::Window& window,
     return Result<void>::Ok();
 }
 
-auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window,
-                                                     const ui_runtime::UiDrawContext* ui)
+auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window)
     -> Result<void> {
     if (!initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -327,9 +315,6 @@ auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window,
             .logicalWidth = width,
             .titleBarHeight = layoutTokens_.titleBarHeight,
             .buttonWidth = layoutTokens_.buttonWidth,
-            .ui = ui,
-            .drawBrand = ui != nullptr,
-            .drawButtons = ui != nullptr,
             .isMaximized = maximized.Unwrap(),
         });
     if (stripResult.IsErr()) {
@@ -337,13 +322,11 @@ auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window,
                                                              std::string(stripResult.GetMessage()));
     }
     const auto strip = stripResult.Unwrap();
-    if (ui != nullptr) {
-        auto clickResult = ProcessButtonClicks(window, layoutTokens_, strip);
-        if (clickResult.IsErr()) {
-            return Result<void>::Err(clickResult.GetError(),
-                                     "EditorChromeController button click: " +
-                                         std::string(clickResult.GetMessage()));
-        }
+    auto clickResult = ProcessButtonClicks(window, layoutTokens_, strip);
+    if (clickResult.IsErr()) {
+        return Result<void>::Err(clickResult.GetError(),
+                                 "EditorChromeController button click: " +
+                                     std::string(clickResult.GetMessage()));
     }
 
     auto provider = BuildHitTestProvider(width, strip);

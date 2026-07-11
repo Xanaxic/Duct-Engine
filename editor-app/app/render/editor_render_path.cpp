@@ -2,7 +2,7 @@
 
 #include "editor-app/app/workbench/editor_workbench.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
-#include "editor_imgui_frame_scope.h"
+#include "editor_ui_frame_session.h"
 #include "editor_interactive_resize_controller.h"
 #include "editor_product_ui_backend.h"
 #include "editor_ui_runtime_assets.h"
@@ -30,11 +30,8 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/scene/scene_world.h"
-#include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-
-#include <imgui.h>
 
 #include <chrono>
 #include <cmath>
@@ -211,38 +208,6 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     return Result<void>::Ok();
 }
 
-class EditorWorkbenchFrameScope {
-  public:
-    EditorWorkbenchFrameScope(EditorWorkbench& workbench, app::EngineContext& engine) noexcept
-        : workbench_(workbench), engine_(engine) {}
-
-    EditorWorkbenchFrameScope(const EditorWorkbenchFrameScope&) = delete;
-    auto operator=(const EditorWorkbenchFrameScope&) -> EditorWorkbenchFrameScope& = delete;
-
-    ~EditorWorkbenchFrameScope() {
-        if (!active_) {
-            return;
-        }
-        auto endResult = workbench_.EndEditorFrame(engine_);
-        if (endResult.IsErr()) {
-            const std::string message{endResult.GetMessage()};
-            DUCT_LOG_WARN(kLogCategory,
-                          "EditorWorkbench frame auto-close failed after early return: %s",
-                          message.c_str());
-        }
-    }
-
-    [[nodiscard]] auto End() -> Result<void> {
-        active_ = false;
-        return workbench_.EndEditorFrame(engine_);
-    }
-
-  private:
-    EditorWorkbench& workbench_;
-    app::EngineContext& engine_;
-    bool active_ = true;
-};
-
 } // namespace
 
 // ── Impl ────────────────────────────────────────────────────────────────────
@@ -263,21 +228,20 @@ struct EditorRenderPath::Impl {
     std::shared_ptr<render_overlays::AnalyticGridOverlayPass> gridOverlay;
 
     bool imguiInitialized = false;
+    std::optional<imgui_backend::UiBackendFinalizedFrameToken> uiFinalizedFrame;
     float fontDpiScale = 1.0F;
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
 
     // E3 — Viewport panel: the offscreen ViewportColor (tonemapped LDR) is
-    // registered with the ImGui backend as a stable UiTextureId and drawn via
-    // ImGui::Image. The panel's observed content size is applied before the
+    // registered with the UI backend as a stable texture handle and drawn via
+    // the DGUI viewport surface. The panel's observed content size is applied before the
     // scene preview pipeline begins the next frame.
     rhi::SamplerHandle viewportSampler{};
-    imgui_backend::UiTextureId viewportTextureId{};
+    ui_runtime::UiTextureHandle viewportTextureId{};
     bool viewportTextureRegistered = false;
     EditorInteractiveResizeController resizeController;
     std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
-    EditorUiEffectTextureArray effectTextures{};
-    std::size_t effectTextureCount = 0;
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
 
     std::unique_ptr<EditorWorkbench> workbench;
@@ -302,13 +266,11 @@ struct EditorRenderPath::Impl {
         }
         auto uiBackendInfo = uiBackend.Unwrap();
         iconAtlases = std::move(uiBackendInfo.iconAtlases);
-        effectTextures = uiBackendInfo.effectTextures;
-        effectTextureCount = uiBackendInfo.effectTextureCount;
         texturePolicy = uiBackendInfo.texturePolicy;
 
         // Create the sampler used to display the ViewportColor texture. Linear
         // filtering with clamp-to-edge is the standard choice for a fullscreen
-        // blit of an offscreen color target into an ImGui::Image.
+        // blit of an offscreen color target into the DGUI viewport surface.
         rhi::SamplerDesc samplerDesc;
         samplerDesc.minFilter = rhi::FilterMode::Linear;
         samplerDesc.magFilter = rhi::FilterMode::Linear;
@@ -550,9 +512,6 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                                                           std::string(dpiScale.GetMessage()));
     }
     if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
-        std::size_t iniSize = 0;
-        const char* iniData = ImGui::SaveIniSettingsToMemory(&iniSize);
-        const std::string layoutBlob = iniData != nullptr ? std::string{iniData, iniSize} : "";
         impl_->resizeController.Shutdown(*engine.rhiDevice);
         impl_->imgui->Shutdown();
         if (impl_->viewportSampler.IsValid()) {
@@ -561,14 +520,12 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         }
         impl_->viewportTextureRegistered = false;
         impl_->viewportTextureId = {};
+        impl_->uiFinalizedFrame.reset();
         impl_->imguiInitialized = false;
         auto rebuild = impl_->EnsureImGuiInitialized(engine);
         if (rebuild.IsErr()) {
             return Result<void>::Err(rebuild.GetError(), "EditorRenderPath DPI rebuild: " +
                                                              std::string(rebuild.GetMessage()));
-        }
-        if (!layoutBlob.empty()) {
-            ImGui::LoadIniSettingsFromMemory(layoutBlob.data(), layoutBlob.size());
         }
     }
 
@@ -592,101 +549,130 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    // 2. Begin the ImGui frame before EditorWorkbench consumes capture state or input.
-    auto beginResult = impl_->imgui->BeginFrame(*engine.window, dt);
-    if (beginResult.IsErr()) {
-        return beginResult;
+    auto sessionResult = EditorUiFrameSession::Begin(*impl_->imgui, *engine.window, dt);
+    if (sessionResult.IsErr()) {
+        return Result<void>::Err(sessionResult.GetError(),
+                                 std::string(sessionResult.GetMessage()));
     }
-    EditorImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window, kLogCategory,
-                                     "EditorRenderPath"};
+    auto uiSession = std::move(sessionResult).Unwrap();
+    bool workbenchFrameActive = false;
 
-    impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
-        .imguiInitialized = impl_->imguiInitialized,
-        .wantCaptureMouse = impl_->imgui->WantCaptureMouse(),
-        .wantCaptureKeyboard = impl_->imgui->WantCaptureKeyboard(),
-    });
-
-    EditorFrameDesc frameDesc;
-    frameDesc.scenePreview = impl_->scene.get();
-    frameDesc.fontResolver = &impl_->imgui->GetFontResolver();
-    frameDesc.iconAtlases = impl_->iconAtlases;
-    frameDesc.iconManifest = ui_runtime::GeneratedEditorIconManifest();
-    frameDesc.effectTextures = impl_->effectTextures.data();
-    frameDesc.effectTextureCount = impl_->effectTextureCount;
-    frameDesc.texturePolicy = impl_->texturePolicy;
-    frameDesc.input = impl_->resizeController.FreezesInteraction()
-                          ? nullptr
-                          : engine.input; // game-loop owned per-frame snapshot
-    frameDesc.deltaSeconds = impl_->resizeController.FreezesInteraction() ? 0.0F : dt;
-    frameDesc.dpiScale = impl_->fontDpiScale;
-    auto workbenchBegin = impl_->workbench->BeginEditorFrame(engine, frameDesc);
-    if (workbenchBegin.IsErr()) {
-        return workbenchBegin;
-    }
-    EditorWorkbenchFrameScope workbenchFrame{*impl_->workbench, engine};
-    if (impl_->gridOverlay) {
-        auto gridConfig = impl_->workbench->BuildAnalyticGridOverlayConfig();
-        if (gridConfig.IsErr()) {
-            return Result<void>::Err(gridConfig.GetError(),
-                                     "EditorRenderPath analytic grid config: " +
-                                         std::string(gridConfig.GetMessage()));
+    auto semanticResult = [&]() -> Result<ui_runtime::UiSemanticFrameToken> {
+        auto captureState = impl_->imgui->InputCaptureState();
+        if (captureState.IsErr()) {
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                captureState.GetError(), std::string(captureState.GetMessage()));
         }
-        auto gridApply = impl_->gridOverlay->SetConfig(gridConfig.Unwrap());
-        if (gridApply.IsErr()) {
-            return Result<void>::Err(gridApply.GetError(),
-                                     "EditorRenderPath analytic grid apply: " +
-                                         std::string(gridApply.GetMessage()));
+        impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
+            .imguiInitialized = impl_->imguiInitialized,
+            .wantCaptureMouse = captureState.Unwrap().wantCaptureMouse,
+            .wantCaptureKeyboard = captureState.Unwrap().wantCaptureKeyboard,
+        });
+
+        EditorFrameDesc frameDesc;
+        frameDesc.hostFrameToken = uiSession.HostToken();
+        frameDesc.scenePreview = impl_->scene.get();
+        frameDesc.fontResolver = &impl_->imgui->GetFontResolver();
+        frameDesc.iconAtlases = impl_->iconAtlases;
+        frameDesc.iconManifest = ui_runtime::GeneratedEditorIconManifest();
+        frameDesc.texturePolicy = impl_->texturePolicy;
+        frameDesc.input =
+            impl_->resizeController.FreezesInteraction() ? nullptr : engine.input;
+        frameDesc.deltaSeconds = impl_->resizeController.FreezesInteraction() ? 0.0F : dt;
+        frameDesc.dpiScale = impl_->fontDpiScale;
+        auto workbenchBegin = impl_->workbench->BeginEditorFrame(engine, frameDesc);
+        if (workbenchBegin.IsErr()) {
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                workbenchBegin.GetError(), std::string(workbenchBegin.GetMessage()));
         }
-    }
+        workbenchFrameActive = true;
 
-    // 3. Tick the inner scene path after EditorWorkbench submits the editor camera
-    // view, so the preview path never invents a hidden default camera.
-    if (!impl_->activeSnapshot.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorRenderPath Tick requires an active render snapshot");
-    }
-    auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
-    if (sceneResult.IsErr()) {
-        return sceneResult;
-    }
+        if (impl_->gridOverlay) {
+            auto gridConfig = impl_->workbench->BuildAnalyticGridOverlayConfig();
+            if (gridConfig.IsErr()) {
+                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                    gridConfig.GetError(), "EditorRenderPath analytic grid config: " +
+                                               std::string(gridConfig.GetMessage()));
+            }
+            auto gridApply = impl_->gridOverlay->SetConfig(gridConfig.Unwrap());
+            if (gridApply.IsErr()) {
+                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                    gridApply.GetError(), "EditorRenderPath analytic grid apply: " +
+                                              std::string(gridApply.GetMessage()));
+            }
+        }
 
-    // 4. Register the ViewportColor texture once it exists (after the scene's
-    //    first Tick created it).
-    auto regResult = impl_->EnsureViewportTextureRegistered();
-    if (regResult.IsErr()) {
-        return regResult;
-    }
+        if (!impl_->activeSnapshot.has_value()) {
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                ErrorCode::InvalidData,
+                "EditorRenderPath Tick requires an active render snapshot");
+        }
+        auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
+        if (sceneResult.IsErr()) {
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                sceneResult.GetError(), std::string(sceneResult.GetMessage()));
+        }
+        auto regResult = impl_->EnsureViewportTextureRegistered();
+        if (regResult.IsErr()) {
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                regResult.GetError(), std::string(regResult.GetMessage()));
+        }
 
-    // 5. Build editor UI through EditorWorkbench. The render path only converts the
-    // backend texture id at the app/backend boundary.
-    EditorDrawContext drawContext;
-    drawContext.scenePreview = impl_->scene.get();
-    if (impl_->viewportTextureRegistered) {
-        drawContext.viewportTexture =
-            editor_framework::EditorTextureId{impl_->viewportTextureId.Pack()};
-        drawContext.viewportTextureAvailable = true;
-    }
-    auto drawResult = impl_->workbench->Draw(engine, drawContext);
-    if (drawResult.IsErr()) {
-        return drawResult;
-    }
-    impl_->resizeController.DrawOverlay(*engine.window);
+        EditorDrawContext drawContext;
+        drawContext.scenePreview = impl_->scene.get();
+        if (impl_->viewportTextureRegistered) {
+            drawContext.viewportTexture = impl_->viewportTextureId;
+            drawContext.viewportTextureAvailable = true;
+        }
+        auto drawResult = impl_->workbench->Draw(engine, drawContext);
+        if (drawResult.IsErr()) {
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                drawResult.GetError(), std::string(drawResult.GetMessage()));
+        }
 
-    auto workbenchEnd = workbenchFrame.End();
-    if (workbenchEnd.IsErr()) {
+        auto workbenchEnd = impl_->workbench->EndEditorFrame(engine);
+        if (workbenchEnd.IsErr()) {
+            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                workbenchEnd.GetError(), std::string(workbenchEnd.GetMessage()));
+        }
+        workbenchFrameActive = false;
         return workbenchEnd;
+    }();
+
+    if (semanticResult.IsErr()) {
+        if (workbenchFrameActive) {
+            auto aborted = impl_->workbench->AbortEditorFrame(engine);
+            if (aborted.IsErr()) {
+                auto hostAbort = uiSession.Abort();
+                if (hostAbort.IsErr()) {
+                    return Result<void>::Err(hostAbort.GetError(),
+                                             std::string(hostAbort.GetMessage()));
+                }
+                return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
+            }
+        }
+        auto aborted = uiSession.Abort();
+        if (aborted.IsErr()) {
+            return aborted;
+        }
+        return Result<void>::Err(semanticResult.GetError(),
+                                 std::string(semanticResult.GetMessage()));
     }
 
-    // 6. End the ImGui frame (calls ImGui::Render internally).
-    auto endResult = imguiFrame.End();
+    auto endResult = uiSession.End(semanticResult.Unwrap());
     if (endResult.IsErr()) {
-        return endResult;
+        return Result<void>::Err(endResult.GetError(), std::string(endResult.GetMessage()));
     }
+    impl_->uiFinalizedFrame = endResult.Unwrap();
 
     return Result<void>::Ok();
 }
 
 auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
+    if (!impl_->uiFinalizedFrame.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath requires a finalized UI frame token");
+    }
     // Let the inner scene path add its two passes first:
     //   pass 1 — scene geometry  → SceneColor HDR
     //   pass 2 — tonemap         → ViewportColor LDR (finalState ShaderRead)
@@ -795,13 +781,15 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                 return beginResult;
             }
 
-            auto renderResult = impl_->imgui->Render(ctx.commandList, renderFrameSlot);
+            auto renderResult = impl_->imgui->Render(ctx.commandList, renderFrameSlot,
+                                                     *impl_->uiFinalizedFrame);
             if (renderResult.IsErr()) {
                 // Close the rendering scope before propagating the error.
                 (void)ctx.commandList.EndRendering();
                 return renderResult;
             }
 
+            impl_->uiFinalizedFrame.reset();
             return ctx.commandList.EndRendering();
         });
     if (passResult.IsErr()) {
@@ -884,9 +872,8 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     impl_->workbench.reset();
     impl_->scene.reset();
     impl_->imguiInitialized = false;
+    impl_->uiFinalizedFrame.reset();
     impl_->fontDpiScale = 1.0F;
-    impl_->effectTextures = EditorUiEffectTextureArray{};
-    impl_->effectTextureCount = 0;
     impl_->texturePolicy = ui_runtime::UiTexturePolicyDesc{};
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path destroyed");
@@ -1150,10 +1137,14 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
         break;
     }
 
+    auto captureState = impl_->imgui->InputCaptureState();
+    if (captureState.IsErr()) {
+        return Result<ER>::Err(captureState.GetError(), std::string(captureState.GetMessage()));
+    }
     impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
         .imguiInitialized = impl_->imguiInitialized,
-        .wantCaptureMouse = impl_->imgui->WantCaptureMouse(),
-        .wantCaptureKeyboard = impl_->imgui->WantCaptureKeyboard(),
+        .wantCaptureMouse = captureState.Unwrap().wantCaptureMouse,
+        .wantCaptureKeyboard = captureState.Unwrap().wantCaptureKeyboard,
     });
     return impl_->workbench->HandleEvent(engine, event);
 }

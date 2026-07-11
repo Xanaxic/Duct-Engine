@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_context.h"
+
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
@@ -64,10 +66,10 @@ struct DuctTabBarResult {
 [[nodiscard]] auto ActivateTabBarItem(DuctTabBarState& state, const DuctTabBarItemDesc& item)
     -> Result<DuctTabBarActivationResult>;
 
-[[nodiscard]] auto DuctTabBarItem(const ui_runtime::UiDrawContext& ui, DuctTabBarState& state,
+[[nodiscard]] auto DuctTabBarItem(const dgui::DguiContext& context, DuctTabBarState& state,
                                   const DuctTabBarItemDesc& item) -> Result<DuctTabBarItemResult>;
 
-[[nodiscard]] auto DuctTabBar(const ui_runtime::UiDrawContext& ui, DuctTabBarState& state,
+[[nodiscard]] auto DuctTabBar(const dgui::DguiContext& context, DuctTabBarState& state,
                               const DuctTabBarDesc& desc) -> Result<DuctTabBarResult>;
 
 } // namespace duct::editor_widgets

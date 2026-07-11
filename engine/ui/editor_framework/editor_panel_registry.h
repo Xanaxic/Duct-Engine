@@ -90,12 +90,12 @@ class EditorPanelRegistry {
     /// remain valid until the registry is mutated or destroyed.
     [[nodiscard]] auto Descriptors() const -> std::vector<EditorPanelDesc>;
 
-    /// Return the ImGui label contract used by panels and DockBuilder:
+    /// Return the stable DGUI label contract used by panels and layout:
     /// "Title###stableName".
     [[nodiscard]] auto StableLabel(std::string_view stableName) const -> Result<std::string>;
 
     /// Draw all registered panels that are currently open, in registration
-    /// order. Each panel uses its stable ImGui label ("Title###stableName").
+    /// order. Each panel uses its stable label ("Title###stableName").
     [[nodiscard]] auto DrawAll(EditorPanelContext& ctx) -> Result<void>;
 
   private:

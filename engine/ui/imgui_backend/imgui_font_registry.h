@@ -1,7 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/imgui_backend/imgui_font_assets.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <filesystem>
 #include <span>
@@ -13,13 +14,6 @@ struct ImGuiContext;
 
 namespace duct::imgui_backend {
 
-struct ImGuiFontAssetDesc {
-    std::string family;
-    std::string style;
-    std::filesystem::path path;
-    float sizePx = 13.0F;
-};
-
 struct ImGuiFontRegistryEntry {
     std::string family;
     std::string style;
@@ -27,12 +21,12 @@ struct ImGuiFontRegistryEntry {
     ImFont* font = nullptr;
 };
 
-class ImGuiFontRegistry final : public imgui_theme::IEditorFontResolver {
+class ImGuiFontRegistry final : public ui_theme::IUiFontResolver {
   public:
-    [[nodiscard]] auto AddFontAssets(ImGuiContext* ctx, std::span<const ImGuiFontAssetDesc> fonts)
+    [[nodiscard]] auto AddFontAssets(ImGuiContext* ctx, std::span<const UiFontAssetDesc> fonts)
         -> Result<void>;
-    [[nodiscard]] auto ResolveFont(const imgui_theme::EditorFontSpec& spec)
-        -> Result<imgui_theme::EditorFontBinding> override;
+    [[nodiscard]] auto ResolveFont(const ui_theme::UiFontSpec& spec)
+        -> Result<ui_theme::UiFontBinding> override;
 
     void Clear() noexcept;
 

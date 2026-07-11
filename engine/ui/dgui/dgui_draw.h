@@ -2,9 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
-#include "engine/ui/dgui/dgui_effects.h"
-#include "engine/ui/dgui/dgui_visual_budget.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
 
@@ -27,6 +25,11 @@ struct DguiSurfaceDesc {
 
 [[nodiscard]] auto DrawSurface(const DguiContext& ctx, const DguiSurfaceDesc& desc) -> Result<void>;
 
+[[nodiscard]] auto DrawThemeSurface(const DguiContext& ctx, const DguiRect& rect,
+                                    ui_theme::UiColorRole fillRole,
+                                    ui_theme::UiColorRole strokeRole, float radius)
+    -> Result<void>;
+
 [[nodiscard]] auto DrawBorder(const DguiContext& ctx, const DguiRect& rect, DguiStrokeRole stroke,
                               float radius, float thickness) -> Result<void>;
 
@@ -35,28 +38,21 @@ struct DguiSurfaceDesc {
 
 [[nodiscard]] auto
 MeasureText(const DguiContext& ctx, const char* text,
-            imgui_theme::EditorFontRole fontRole = imgui_theme::EditorFontRole::Ui)
+            ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
     -> Result<DguiVec2>;
 
 [[nodiscard]] auto
 DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole role, const char* text,
                 DguiTextAlign align,
-                imgui_theme::EditorFontRole fontRole = imgui_theme::EditorFontRole::Ui)
+                ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
     -> Result<void>;
 
-[[nodiscard]] auto DrawIcon(const DguiContext& ctx, imgui_theme::EditorIconRole role,
+[[nodiscard]] auto DrawThemeTextClipped(
+    const DguiContext& ctx, const DguiRect& rect, ui_theme::UiColorRole colorRole,
+    const char* text, DguiTextAlign align,
+    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui) -> Result<void>;
+
+[[nodiscard]] auto DrawIcon(const DguiContext& ctx, ui_theme::EditorIconRole role,
                             const DguiRect& rect, DguiTextRole tint) -> Result<void>;
-
-[[nodiscard]] auto DrawCheapShadow(const DguiContext& ctx, const DguiResolvedQuality& quality,
-                                   const DguiCheapShadowDesc& desc) -> Result<void>;
-
-[[nodiscard]] auto DrawGradientSurface(const DguiContext& ctx, const DguiResolvedQuality& quality,
-                                       const DguiGradientSurfaceDesc& desc) -> Result<void>;
-
-[[nodiscard]] auto DrawTextureShadow(const DguiContext& ctx, const DguiResolvedQuality& quality,
-                                     const DguiTextureShadowDesc& desc) -> Result<void>;
-
-[[nodiscard]] auto DrawNoiseOverlay(const DguiContext& ctx, const DguiResolvedQuality& quality,
-                                    const DguiNoiseOverlayDesc& desc) -> Result<void>;
 
 } // namespace duct::dgui

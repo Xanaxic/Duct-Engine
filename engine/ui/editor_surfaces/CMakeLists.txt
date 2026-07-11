@@ -7,9 +7,7 @@
 # model and handle returned action intents.
 #
 # Depends downward on: duct_editor_widgets, duct_ui_runtime, duct_dgui,
-# duct_imgui_theme, duct_core. No application/platform/controller deps.
-
-find_package(imgui CONFIG REQUIRED)
+# duct_ui_theme, duct_core. No application/platform/controller deps.
 
 add_library(duct_editor_surfaces STATIC
     project_manager_surface_model.h
@@ -31,10 +29,9 @@ target_compile_features(duct_editor_surfaces PUBLIC cxx_std_20)
 target_link_libraries(duct_editor_surfaces
     PUBLIC  duct_editor_widgets
             duct_ui_runtime
-            duct_imgui_theme
+            duct_ui_theme
     PRIVATE duct_core
             duct_dgui
-            imgui::imgui
 )
 
 duct_set_target_warnings(duct_editor_surfaces)

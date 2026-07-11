@@ -1,5 +1,3 @@
-find_package(imgui CONFIG REQUIRED)
-
 add_library(duct_editor_panels STATIC
     editor_panels.h
     editor_panels.cpp
@@ -26,7 +24,6 @@ target_link_libraries(duct_editor_panels
             duct_scene
             duct_ecs
     PRIVATE duct_core
-            imgui::imgui
 )
 
 duct_set_target_warnings(duct_editor_panels)

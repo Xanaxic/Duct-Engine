@@ -3,7 +3,7 @@
 // Scope: initialize the public ImGuiBackend facade with the default E7 descriptor
 // budget (3: font + viewport + icon atlas), register one extra generated UI
 // texture without an icon atlas path (font + extra = 2), update that same
-// UiTextureId for the current frame slot, draw a simple ImGui frame, and
+// UiTextureHandle for the current frame slot, draw a simple ImGui frame, and
 // submit/present.  This is a no-crash / Result-Ok smoke only; it does not assert
 // pixel output or require a larger custom texture budget.
 
@@ -262,7 +262,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     if (uiTextureResult.IsErr()) {
         FAIL() << uiTextureResult.GetMessage();
     }
-    const duct::imgui_backend::UiTextureId uiTexture = uiTextureResult.Unwrap();
+    const duct::ui_runtime::UiTextureHandle uiTexture = uiTextureResult.Unwrap();
 
     auto beginFrame = device.BeginFrame();
     if (beginFrame.IsErr()) {
@@ -302,11 +302,12 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     ImGui::Image(static_cast<ImTextureID>(uiTexture.Pack()), ImVec2(32.0F, 32.0F));
     ImGui::End();
 
-    auto imguiEnd = backend.EndFrame(window);
+    auto imguiEnd = backend.EndFrame(window, imguiBegin.Unwrap());
     if (imguiEnd.IsErr()) {
         PrintResultError("ImGuiBackend::EndFrame", imguiEnd);
         FAIL() << "ImGui backend EndFrame failed.";
     }
+    const auto finalizedFrame = imguiEnd.Unwrap();
 
     auto cmdListResult = device.BeginCommandList();
     if (cmdListResult.IsErr()) {
@@ -335,7 +336,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
             if (renderBegin.IsErr()) {
                 return renderBegin;
             }
-            auto renderResult = backend.Render(ctx.commandList, frameSlot);
+            auto renderResult = backend.Render(ctx.commandList, frameSlot, finalizedFrame);
             auto renderEnd = ctx.commandList.EndRendering();
             if (renderResult.IsErr()) {
                 return renderResult;

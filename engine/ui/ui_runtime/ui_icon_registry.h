@@ -1,7 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
+#include "engine/ui/ui_runtime/ui_resource_handles.h"
 
 #include <array>
 #include <cstddef>
@@ -19,7 +20,7 @@ struct UiIconUvRect {
 };
 
 struct UiIconAtlasDesc {
-    std::uint64_t textureId = 0;
+    UiTextureHandle texture{};
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };
@@ -32,7 +33,7 @@ struct UiIconPixelRect {
 };
 
 struct UiIconManifestEntry {
-    imgui_theme::EditorIconRole role = imgui_theme::EditorIconRole::DuctLogo;
+    ui_theme::EditorIconRole role = ui_theme::EditorIconRole::DuctLogo;
     std::uint32_t atlasIndex = 0;
     UiIconPixelRect rect{};
     float scale = 1.0F;
@@ -45,7 +46,7 @@ struct UiIconManifestDesc {
 };
 
 struct UiIconDesc {
-    std::uint64_t textureId = 0;
+    UiTextureHandle texture{};
     UiIconUvRect uv{};
     std::uint32_t pixelWidth = 0;
     std::uint32_t pixelHeight = 0;
@@ -64,8 +65,8 @@ class UiIconRegistry {
                                     const UiIconManifestDesc& manifest) -> Result<void>;
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto AtlasInfo(std::size_t atlasIndex = 0) const -> Result<UiIconAtlasDesc>;
-    [[nodiscard]] auto Icon(imgui_theme::EditorIconRole role) const -> Result<UiIconDesc>;
-    [[nodiscard]] auto Icon(imgui_theme::EditorIconRole role, float framebufferScale) const
+    [[nodiscard]] auto Icon(ui_theme::EditorIconRole role) const -> Result<UiIconDesc>;
+    [[nodiscard]] auto Icon(ui_theme::EditorIconRole role, float framebufferScale) const
         -> Result<UiIconDesc>;
 
   private:
@@ -76,7 +77,7 @@ class UiIconRegistry {
 
     bool hasValue_ = false;
     std::vector<UiIconAtlasDesc> atlases_{};
-    std::array<std::vector<UiIconVariantDesc>, imgui_theme::kEditorIconRoleCount> iconVariants_{};
+    std::array<std::vector<UiIconVariantDesc>, ui_theme::kEditorIconRoleCount> iconVariants_{};
 };
 
 } // namespace duct::ui_runtime

@@ -1,0 +1,302 @@
+#include "engine/ui/dgui/dgui_canvas.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/internal/dgui_native_window.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <string>
+#include <utility>
+
+namespace duct::dgui {
+
+namespace {
+
+[[nodiscard]] auto ToImVec2(DguiVec2 value) noexcept -> ImVec2 { return ImVec2{value.x, value.y}; }
+
+[[nodiscard]] auto ToDguiVec2(ImVec2 value) noexcept -> DguiVec2 {
+    return DguiVec2{.x = value.x, .y = value.y};
+}
+
+[[nodiscard]] auto ToImVec4(DguiColor color) noexcept -> ImVec4 {
+    return ImGui::ColorConvertU32ToFloat4(color);
+}
+
+[[nodiscard]] auto ResolveFont(const ui_theme::UiFontBinding& binding) -> ImFont* {
+    if (!binding.handle.IsValid() || ImGui::GetIO().Fonts == nullptr || binding.handle.value == 0 ||
+        binding.handle.value > static_cast<std::uint64_t>(ImGui::GetIO().Fonts->Fonts.Size)) {
+        return nullptr;
+    }
+    return ImGui::GetIO().Fonts->Fonts[static_cast<int>(binding.handle.value - 1)];
+}
+
+[[nodiscard]] auto NativeTexture(ui_runtime::UiTextureHandle texture) noexcept -> ImTextureID {
+    return static_cast<ImTextureID>(texture.Pack());
+}
+
+} // namespace
+
+auto DguiCanvas::Create(const DguiContext& context) -> Result<DguiCanvas> {
+    if (!context.IsActive() || context.Ui() == nullptr) {
+        return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
+                                       "DguiCanvas requires a DguiContext");
+    }
+    if (ImGui::GetCurrentContext() == nullptr || !detail::HasActiveNativeWindow()) {
+        return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
+                                       "DguiCanvas requires an active DGUI window");
+    }
+    DguiCanvas canvas;
+    canvas.hostFrameSerial_ = context.HostFrameSerial();
+    return Result<DguiCanvas>::Ok(std::move(canvas));
+}
+
+auto DguiCanvas::MeasureText(const ui_theme::UiFontBinding& font,
+                             std::string_view text) const -> DguiVec2 {
+    ImFont* nativeFont = ResolveFont(font);
+    if (nativeFont == nullptr) {
+        return {};
+    }
+    return ToDguiVec2(nativeFont->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, text.data(),
+                                               text.data() + text.size()));
+}
+
+auto DguiCanvas::FramebufferScale() const noexcept -> float {
+    const float scale = ImGui::GetIO().DisplayFramebufferScale.x;
+    return std::isfinite(scale) && scale > 0.0F ? scale : 1.0F;
+}
+
+auto DguiCanvas::CursorScreenPosition() const noexcept -> DguiVec2 {
+    return ToDguiVec2(ImGui::GetCursorScreenPos());
+}
+
+auto DguiCanvas::ContentRegionAvailable() const noexcept -> DguiVec2 {
+    return ToDguiVec2(ImGui::GetContentRegionAvail());
+}
+
+auto DguiCanvas::WindowPosition() const noexcept -> DguiVec2 {
+    return ToDguiVec2(ImGui::GetWindowPos());
+}
+
+auto DguiCanvas::WindowSize() const noexcept -> DguiVec2 {
+    return ToDguiVec2(ImGui::GetWindowSize());
+}
+
+auto DguiCanvas::ItemSpacingX() const noexcept -> float { return ImGui::GetStyle().ItemSpacing.x; }
+
+void DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding) {
+    ImGui::GetWindowDrawList()->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding);
+}
+
+void DguiCanvas::AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding,
+                         float thickness) {
+    ImGui::GetWindowDrawList()->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0,
+                                        thickness);
+}
+
+void DguiCanvas::AddLine(DguiVec2 start, DguiVec2 end, DguiColor color, float thickness) {
+    ImGui::GetWindowDrawList()->AddLine(ToImVec2(start), ToImVec2(end), color, thickness);
+}
+
+void DguiCanvas::AddCircleFilled(DguiVec2 center, float radius, DguiColor color) {
+    ImGui::GetWindowDrawList()->AddCircleFilled(ToImVec2(center), radius, color);
+}
+
+void DguiCanvas::AddText(const ui_theme::UiFontBinding& font, DguiVec2 position, DguiColor color,
+                         std::string_view text) {
+    ImGui::GetWindowDrawList()->AddText(ResolveFont(font), font.sizePx, ToImVec2(position), color,
+                                        text.data(), text.data() + text.size());
+}
+
+void DguiCanvas::AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position,
+                                DguiColor color, std::string_view text, DguiVec2 clipMin,
+                                DguiVec2 clipMax) {
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->PushClipRect(ToImVec2(clipMin), ToImVec2(clipMax), true);
+    AddText(font, position, color, text);
+    drawList->PopClipRect();
+}
+
+void DguiCanvas::AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max,
+                          DguiUvRect uv, DguiColor tint) {
+    ImGui::GetWindowDrawList()->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
+                                         ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v1}, tint);
+}
+
+void DguiCanvas::AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1,
+                              DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint) {
+    ImGui::GetWindowDrawList()->AddImageQuad(
+        NativeTexture(texture), ToImVec2(p0), ToImVec2(p1), ToImVec2(p2), ToImVec2(p3),
+        ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v0}, ImVec2{uv.u1, uv.v1}, ImVec2{uv.u0, uv.v1},
+        tint);
+}
+
+void DguiCanvas::PushClipRect(DguiVec2 min, DguiVec2 max, bool intersect) {
+    ImGui::GetWindowDrawList()->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
+}
+
+void DguiCanvas::PopClipRect() { ImGui::GetWindowDrawList()->PopClipRect(); }
+
+void DguiCanvas::SetCursorScreenPosition(DguiVec2 position) {
+    ImGui::SetCursorScreenPos(ToImVec2(position));
+}
+
+void DguiCanvas::SetNextItemWidth(float width) { ImGui::SetNextItemWidth(width); }
+
+void DguiCanvas::SetNextWindowPosition(DguiVec2 position) {
+    ImGui::SetNextWindowPos(ToImVec2(position), ImGuiCond_Always);
+}
+
+void DguiCanvas::SetNextWindowSize(DguiVec2 size) {
+    ImGui::SetNextWindowSize(ToImVec2(size), ImGuiCond_Always);
+}
+
+void DguiCanvas::Spacing() { ImGui::Spacing(); }
+
+void DguiCanvas::PushId(std::string_view id) { ImGui::PushID(std::string(id).c_str()); }
+
+void DguiCanvas::PushId(int id) { ImGui::PushID(id); }
+
+void DguiCanvas::PopId() { ImGui::PopID(); }
+
+auto DguiCanvas::InvisibleButton(std::string_view id, DguiVec2 size) -> bool {
+    return ImGui::InvisibleButton(std::string(id).c_str(), ToImVec2(size));
+}
+
+auto DguiCanvas::Button(std::string_view label, DguiVec2 size) -> bool {
+    return ImGui::Button(std::string(label).c_str(), ToImVec2(size));
+}
+
+auto DguiCanvas::IsItemHovered() const noexcept -> bool { return ImGui::IsItemHovered(); }
+auto DguiCanvas::IsItemActive() const noexcept -> bool { return ImGui::IsItemActive(); }
+auto DguiCanvas::IsItemEdited() const noexcept -> bool { return ImGui::IsItemEdited(); }
+auto DguiCanvas::IsKeyPressedEscape() const noexcept -> bool {
+    return ImGui::IsKeyPressed(ImGuiKey_Escape);
+}
+
+auto DguiCanvas::InputText(std::string_view id, char* buffer, std::size_t bufferSize) -> bool {
+    return ImGui::InputText(std::string(id).c_str(), buffer, bufferSize);
+}
+
+auto DguiCanvas::InputTextWithHint(std::string_view id, std::string_view hint, char* buffer,
+                                   std::size_t bufferSize) -> bool {
+    return ImGui::InputTextWithHint(std::string(id).c_str(), std::string(hint).c_str(), buffer,
+                                    bufferSize);
+}
+
+auto DguiCanvas::InputTextMultiline(std::string_view id, char* buffer, std::size_t bufferSize,
+                                    DguiVec2 size) -> bool {
+    return ImGui::InputTextMultiline(std::string(id).c_str(), buffer, bufferSize, ToImVec2(size));
+}
+
+auto DguiCanvas::Selectable(std::string_view label, bool selected) -> bool {
+    return ImGui::Selectable(std::string(label).c_str(), selected);
+}
+
+void DguiCanvas::OpenPopup(std::string_view id) { ImGui::OpenPopup(std::string(id).c_str()); }
+
+void DguiCanvas::CloseCurrentPopup() { ImGui::CloseCurrentPopup(); }
+
+auto DguiCanvas::IsPopupOpen(std::string_view id) const noexcept -> bool {
+    return ImGui::IsPopupOpen(std::string(id).c_str());
+}
+
+auto DguiCanvas::BeginPopup(std::string_view id) -> bool {
+    return ImGui::BeginPopup(std::string(id).c_str());
+}
+
+auto DguiCanvas::BeginPopupModal(std::string_view id, bool noCollapse, bool autoResize) -> bool {
+    ImGuiWindowFlags flags = ImGuiWindowFlags_None;
+    if (noCollapse) {
+        flags |= ImGuiWindowFlags_NoCollapse;
+    }
+    if (autoResize) {
+        flags |= ImGuiWindowFlags_AlwaysAutoResize;
+    }
+    return ImGui::BeginPopupModal(std::string(id).c_str(), nullptr, flags);
+}
+
+void DguiCanvas::EndPopup() { ImGui::EndPopup(); }
+
+auto DguiCanvas::BeginChild(std::string_view id, DguiVec2 size, bool border, bool noScrollbar)
+    -> bool {
+    ImGuiWindowFlags flags = noScrollbar ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
+    return ImGui::BeginChild(std::string(id).c_str(), ToImVec2(size), border, flags);
+}
+
+void DguiCanvas::EndChild() { ImGui::EndChild(); }
+
+void DguiCanvas::Dummy(DguiVec2 size) { ImGui::Dummy(ToImVec2(size)); }
+
+void DguiCanvas::PushStylePreset(DguiCanvasStylePreset preset, DguiVec2 padding,
+                                 DguiColor firstColor, DguiColor secondColor,
+                                 DguiColor thirdColor, DguiColor fourthColor) {
+    switch (preset) {
+    case DguiCanvasStylePreset::TransparentInput:
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ToImVec2(padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0F);
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ToImVec4(firstColor));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ToImVec4(firstColor));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ToImVec4(firstColor));
+        break;
+    case DguiCanvasStylePreset::Popup:
+    case DguiCanvasStylePreset::ModalPopup:
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 4.0F);
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, ToImVec4(firstColor));
+        ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(secondColor));
+        if (preset == DguiCanvasStylePreset::ModalPopup) {
+            ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ToImVec4(thirdColor));
+        }
+        break;
+    case DguiCanvasStylePreset::ChildList:
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10.0F);
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 6.0F);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{ImGui::GetStyle().ItemSpacing.x, 0.0F});
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ToImVec4(firstColor));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ToImVec4(secondColor));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ToImVec4(thirdColor));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ToImVec4(fourthColor));
+        break;
+    }
+}
+
+void DguiCanvas::PopStylePreset(DguiCanvasStylePreset preset) {
+    switch (preset) {
+    case DguiCanvasStylePreset::TransparentInput:
+        ImGui::PopStyleColor(3);
+        ImGui::PopStyleVar(2);
+        break;
+    case DguiCanvasStylePreset::Popup:
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(2);
+        break;
+    case DguiCanvasStylePreset::ModalPopup:
+        ImGui::PopStyleColor(3);
+        ImGui::PopStyleVar(2);
+        break;
+    case DguiCanvasStylePreset::ChildList:
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar(4);
+        break;
+    }
+}
+
+auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) -> Result<DguiVec2> {
+    if (ImGui::GetCurrentContext() == nullptr || !detail::HasActiveNativeWindow()) {
+        return Result<DguiVec2>::Err(ErrorCode::InvalidData,
+                                     "DGUI text measurement requires an active window");
+    }
+    ImFont* resolved = ResolveFont(font);
+    if (resolved == nullptr) {
+        return Result<DguiVec2>::Err(ErrorCode::InvalidData,
+                                     "DGUI text measurement font binding is invalid");
+    }
+    return Result<DguiVec2>::Ok(ToDguiVec2(resolved->CalcTextSizeA(
+        font.sizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));
+}
+
+} // namespace duct::dgui

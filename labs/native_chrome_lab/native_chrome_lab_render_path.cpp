@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -41,8 +42,9 @@ constexpr std::uint32_t kFramesInFlight = 2;
 
 class ImGuiFrameScope {
   public:
-    ImGuiFrameScope(imgui_backend::ImGuiBackend& imgui, platform::Window& window) noexcept
-        : imgui_(imgui), window_(window) {}
+    ImGuiFrameScope(imgui_backend::ImGuiBackend& imgui, platform::Window& window,
+                    ui_runtime::UiHostFrameToken token) noexcept
+        : imgui_(imgui), window_(window), token_(token) {}
 
     ImGuiFrameScope(const ImGuiFrameScope&) = delete;
     auto operator=(const ImGuiFrameScope&) -> ImGuiFrameScope& = delete;
@@ -51,20 +53,21 @@ class ImGuiFrameScope {
         if (!active_) {
             return;
         }
-        if (auto result = imgui_.EndFrame(window_); result.IsErr()) {
+        if (auto result = imgui_.EndFrame(window_, token_); result.IsErr()) {
             DUCT_LOG_WARN(kLogCategory, "NativeChromeLab ImGui frame auto-close failed: %s",
                           std::string(result.GetMessage()).c_str());
         }
     }
 
-    [[nodiscard]] auto End() -> Result<void> {
+    [[nodiscard]] auto End() -> Result<imgui_backend::UiBackendFinalizedFrameToken> {
         active_ = false;
-        return imgui_.EndFrame(window_);
+        return imgui_.EndFrame(window_, token_);
     }
 
   private:
     imgui_backend::ImGuiBackend& imgui_;
     platform::Window& window_;
+    ui_runtime::UiHostFrameToken token_{};
     bool active_ = true;
 };
 
@@ -101,6 +104,7 @@ struct NativeChromeLabRenderPath::Impl {
     bool dirty = false;
     bool closePending = false;
     bool customFrameSubmitted = false;
+    std::optional<imgui_backend::UiBackendFinalizedFrameToken> uiFinalizedFrame;
     float dpiScale = 1.0F;
     platform::WindowChromeCapabilities capabilities{};
     std::string diagnostic;
@@ -356,9 +360,9 @@ auto NativeChromeLabRenderPath::Tick(app::EngineContext& engine) -> Result<void>
 
     auto beginResult = impl_->imgui.BeginFrame(*engine.window, dt);
     if (beginResult.IsErr()) {
-        return beginResult;
+        return Result<void>::Err(beginResult.GetError(), std::string(beginResult.GetMessage()));
     }
-    ImGuiFrameScope frame{impl_->imgui, *engine.window};
+    ImGuiFrameScope frame{impl_->imgui, *engine.window, beginResult.Unwrap()};
 
     impl_->diagnostic.clear();
     impl_->customFrameSubmitted = false;
@@ -379,8 +383,9 @@ auto NativeChromeLabRenderPath::Tick(app::EngineContext& engine) -> Result<void>
 
     auto endResult = frame.End();
     if (endResult.IsErr()) {
-        return endResult;
+        return Result<void>::Err(endResult.GetError(), std::string(endResult.GetMessage()));
     }
+    impl_->uiFinalizedFrame = endResult.Unwrap();
     return Result<void>::Ok();
 }
 
@@ -421,10 +426,15 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
                          .frameSlot = context.renderFrameResource->frameSlot,
                      });
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
+    if (!impl_->uiFinalizedFrame.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "NativeChromeLab requires a finalized ImGui frame");
+    }
+    const auto finalizedFrame = *impl_->uiFinalizedFrame;
 
     auto passResult = builder.BeginPass(
         "native_chrome_lab_swapchain", frame_graph::PassType::Graphics,
-        [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, renderFrameSlot, finalizedFrame](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
                 return Result<void>::Err(swapchainResult.GetError(),
@@ -450,12 +460,15 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
                 return beginResult;
             }
 
-            auto renderResult = impl_->imgui.Render(ctx.commandList, renderFrameSlot);
+            auto renderResult = impl_->imgui.Render(ctx.commandList, renderFrameSlot, finalizedFrame);
             if (renderResult.IsErr()) {
                 (void)ctx.commandList.EndRendering();
+                impl_->uiFinalizedFrame.reset();
                 return renderResult;
             }
-            return ctx.commandList.EndRendering();
+            auto endRendering = ctx.commandList.EndRendering();
+            impl_->uiFinalizedFrame.reset();
+            return endRendering;
         });
     if (passResult.IsErr()) {
         return passResult;
@@ -471,6 +484,7 @@ void NativeChromeLabRenderPath::Shutdown(app::EngineContext&) {
         impl_->imgui.Shutdown();
         impl_->imguiInitialized = false;
     }
+    impl_->uiFinalizedFrame.reset();
     DUCT_LOG_INFO(kLogCategory, "Native Chrome Lab render path shut down");
 }
 
@@ -497,7 +511,11 @@ auto NativeChromeLabRenderPath::HandleEvent(app::EngineContext&, const platform:
         break;
     }
 
-    if (impl_->imgui.WantCaptureMouse() || impl_->imgui.WantCaptureKeyboard()) {
+    auto captureState = impl_->imgui.InputCaptureState();
+    if (captureState.IsErr()) {
+        return Result<ER>::Err(captureState.GetError(), std::string(captureState.GetMessage()));
+    }
+    if (captureState.Unwrap().wantCaptureMouse || captureState.Unwrap().wantCaptureKeyboard) {
         return Result<ER>::Ok(ER::Consumed);
     }
     return Result<ER>::Ok(ER::PassThrough);

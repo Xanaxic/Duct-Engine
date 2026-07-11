@@ -1,7 +1,7 @@
-// Unit tests for ImGuiTextureRegistry (spec §E1 "UiTextureId registry").
+// Unit tests for ImGuiTextureRegistry (spec §E1 "UiTextureHandle registry").
 //
 // Covered:
-//   - stable UiTextureId from Register
+//   - stable UiTextureHandle from Register
 //   - resize/update refreshes only the current safe slot's descriptor
 //   - in-flight resize safety: other slots refreshed lazily, never the in-flight one
 //   - stale id / generation mismatch -> explicit Err
@@ -16,7 +16,7 @@
 namespace {
 
 using duct::imgui_backend::ImGuiTextureRegistry;
-using duct::imgui_backend::UiTextureId;
+using duct::ui_runtime::UiTextureHandle;
 using duct::tests::rendering::MockDevice;
 
 // Helper: create a valid texture + sampler pair on the mock device.
@@ -42,20 +42,20 @@ auto MakeTexPair(MockDevice& device) -> TexPair {
 }
 
 TEST(ImGuiTextureRegistry, PackUnpackRoundTrip) {
-    const UiTextureId id{3, 7};
+    const UiTextureHandle id{3, 7};
     const std::uint64_t packed = id.Pack();
-    const UiTextureId back = UiTextureId::Unpack(packed);
+    const UiTextureHandle back = UiTextureHandle::Unpack(packed);
     EXPECT_EQ(back.index, 3u);
     EXPECT_EQ(back.generation, 7u);
     EXPECT_TRUE(back.IsValid());
 }
 
 TEST(ImGuiTextureRegistry, InvalidIdPacksToZero) {
-    const UiTextureId invalid{};
+    const UiTextureHandle invalid{};
     EXPECT_FALSE(invalid.IsValid());
     EXPECT_EQ(invalid.Pack(), 0u);
     // ImTextureID_Invalid is 0; a valid id must never pack to 0.
-    const UiTextureId valid{1, 0};
+    const UiTextureHandle valid{1, 0};
     EXPECT_NE(valid.Pack(), 0u);
 }
 
@@ -67,7 +67,7 @@ TEST(ImGuiTextureRegistry, RegisterReturnsStableId) {
     auto pair = MakeTexPair(device);
     auto idResult = registry.Register(pair.texture, pair.sampler);
     ASSERT_TRUE(idResult.IsOk());
-    const UiTextureId id = idResult.Unwrap();
+    const UiTextureHandle id = idResult.Unwrap();
     EXPECT_TRUE(id.IsValid());
 
     // Resolving for each frame slot returns a valid bind group.
@@ -108,7 +108,7 @@ TEST(ImGuiTextureRegistry, UpdateRefreshesOnlyCurrentSlot) {
     auto first = MakeTexPair(device);
     auto idResult = registry.Register(first.texture, first.sampler);
     ASSERT_TRUE(idResult.IsOk());
-    const UiTextureId id = idResult.Unwrap();
+    const UiTextureHandle id = idResult.Unwrap();
 
     const auto bindGroupSlot0 = registry.ResolveForFrame(id, 0).Unwrap();
     const auto bindGroupSlot1 = registry.ResolveForFrame(id, 1).Unwrap();
@@ -138,7 +138,7 @@ TEST(ImGuiTextureRegistry, InFlightSlotRefreshedLazilyOnNextResolve) {
     ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     auto first = MakeTexPair(device);
-    const UiTextureId id = registry.Register(first.texture, first.sampler).Unwrap();
+    const UiTextureHandle id = registry.Register(first.texture, first.sampler).Unwrap();
     const auto bindGroupSlot1 = registry.ResolveForFrame(id, 1).Unwrap();
 
     auto second = MakeTexPair(device);
@@ -164,10 +164,10 @@ TEST(ImGuiTextureRegistry, StaleGenerationReturnsError) {
     ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     auto pair = MakeTexPair(device);
-    const UiTextureId id = registry.Register(pair.texture, pair.sampler).Unwrap();
+    const UiTextureHandle id = registry.Register(pair.texture, pair.sampler).Unwrap();
 
     // Forge an id with a mismatched generation.
-    const UiTextureId stale{id.index, id.generation + 100};
+    const UiTextureHandle stale{id.index, id.generation + 100};
     EXPECT_TRUE(registry.ResolveForFrame(stale, 0).IsErr());
     EXPECT_TRUE(registry.Update(stale, pair.texture, pair.sampler, 0).IsErr());
 }
@@ -177,8 +177,8 @@ TEST(ImGuiTextureRegistry, OutOfRangeIdReturnsError) {
     ImGuiTextureRegistry registry;
     ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
-    EXPECT_TRUE(registry.ResolveForFrame(UiTextureId{}, 0).IsErr());      // invalid (index 0)
-    EXPECT_TRUE(registry.ResolveForFrame(UiTextureId{99, 1}, 0).IsErr()); // out of range
+    EXPECT_TRUE(registry.ResolveForFrame(UiTextureHandle{}, 0).IsErr());      // invalid (index 0)
+    EXPECT_TRUE(registry.ResolveForFrame(UiTextureHandle{99, 1}, 0).IsErr()); // out of range
 }
 
 TEST(ImGuiTextureRegistry, ResolveRejectsOutOfRangeFrameSlot) {
@@ -187,7 +187,7 @@ TEST(ImGuiTextureRegistry, ResolveRejectsOutOfRangeFrameSlot) {
     ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     auto pair = MakeTexPair(device);
-    const UiTextureId id = registry.Register(pair.texture, pair.sampler).Unwrap();
+    const UiTextureHandle id = registry.Register(pair.texture, pair.sampler).Unwrap();
     EXPECT_TRUE(registry.ResolveForFrame(id, 2).IsErr()); // slot >= framesInFlight
 }
 

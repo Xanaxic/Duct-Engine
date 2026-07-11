@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/ui/editor_widgets/duct_button.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
 
@@ -22,7 +22,7 @@ struct DuctWidgetActionDesc {
     bool disabled = false;
     bool iconOnly = false;
     bool hasIcon = false;
-    imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::DuctLogo;
+    ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
 };
 
 } // namespace duct::editor_widgets

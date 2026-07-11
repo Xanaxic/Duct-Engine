@@ -8,9 +8,10 @@
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
-#include "engine/ui/editor_framework/editor_texture_id.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_frame_contract.h"
+#include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <cstddef>
@@ -43,17 +44,16 @@ namespace duct::editor {
 class EditorToolManager;
 
 struct EditorWorkbenchDesc {
-    imgui_theme::EditorThemeId themeId = imgui_theme::EditorThemeId::DuctIndustrialGraphite;
+    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::PreviewGraphite;
     float dpiScale = 1.0F;
 };
 
 struct EditorFrameDesc {
+    ui_runtime::UiHostFrameToken hostFrameToken{};
     render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
-    imgui_theme::IEditorFontResolver* fontResolver = nullptr;
+    ui_theme::IUiFontResolver* fontResolver = nullptr;
     std::span<const ui_runtime::UiIconAtlasDesc> iconAtlases{};
     ui_runtime::UiIconManifestDesc iconManifest{};
-    const ui_runtime::UiEffectTextureDesc* effectTextures = nullptr;
-    std::size_t effectTextureCount = 0;
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
     /// Per-frame platform input snapshot (game-loop owned). When non-null and the
     /// viewport is hovered, drives the RMB fly camera via ViewportNavigationTool.
@@ -65,7 +65,7 @@ struct EditorFrameDesc {
 
 struct EditorDrawContext {
     render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
-    editor_framework::EditorTextureId viewportTexture{};
+    ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
 };
 
@@ -103,7 +103,9 @@ class EditorWorkbench {
     [[nodiscard]] auto Draw(app::EngineContext& engine, EditorDrawContext& drawContext)
         -> Result<void>;
 
-    [[nodiscard]] auto EndEditorFrame(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto EndEditorFrame(app::EngineContext& engine)
+        -> Result<ui_runtime::UiSemanticFrameToken>;
+    [[nodiscard]] auto AbortEditorFrame(app::EngineContext& engine) -> Result<void>;
 
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventRouteResult>;

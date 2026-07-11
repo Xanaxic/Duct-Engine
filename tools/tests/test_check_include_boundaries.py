@@ -18,10 +18,14 @@ def _load_module():
 
 
 def _write_source(root: Path, rel_path: str) -> Path:
+    return _write_source_with_include(root, rel_path, NATIVE_DIALOG_INTERNAL_INCLUDE)
+
+
+def _write_source_with_include(root: Path, rel_path: str, include_text: str) -> Path:
     path = root / rel_path
     path.parent.mkdir(parents=True)
     path.write_text(
-        f"#include {NATIVE_DIALOG_INTERNAL_INCLUDE}\n",
+        f"#include {include_text}\n",
         encoding="utf-8",
     )
     return path
@@ -49,3 +53,27 @@ def test_native_dialog_backend_internal_header_allows_platform_and_unit_tests(
 
     assert module.check_file(platform_source, tmp_path) == []
     assert module.check_file(platform_test, tmp_path) == []
+
+
+def test_editor_layers_reject_native_dear_imgui_headers(tmp_path: Path) -> None:
+    module = _load_module()
+    source = _write_source_with_include(
+        tmp_path,
+        "editor-app/app/illegal_native_ui_seam.cpp",
+        "<imgui_internal.h>",
+    )
+
+    violations = module.check_file(source, tmp_path)
+
+    assert any(
+        include_text == "<imgui_internal.h>"
+        and "native Dear ImGui" in description
+        for _file, _line, include_text, description in violations
+    )
+
+
+def test_dgui_native_bridge_may_include_dear_imgui_headers(tmp_path: Path) -> None:
+    module = _load_module()
+    source = _write_source_with_include(tmp_path, "engine/ui/dgui/dgui_native.cpp", "<imgui.h>")
+
+    assert module.check_file(source, tmp_path) == []

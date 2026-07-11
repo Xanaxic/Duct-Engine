@@ -1,9 +1,9 @@
 #include "engine/ui/editor_framework/editor_menu_registry.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_services.h"
-
-#include <imgui.h>
 
 #include <algorithm>
 #include <string>
@@ -104,47 +104,21 @@ auto EditorMenuRegistry::DrawMenuItems(EditorMenuContext& ctx) -> Result<void> {
         return a.path < b.path;
     });
 
-    std::string currentTop;
-    bool inMenu = false;
-    Result<void> activationResult = Result<void>::Ok();
-
     for (const auto& record : records) {
         const auto parsed = ParseMenuPath(record.path);
-        const std::string top(parsed.top);
         const std::string leaf(parsed.leaf);
-
-        if (top != currentTop) {
-            if (inMenu) {
-                ImGui::EndMenu();
-                inMenu = false;
-            }
-            currentTop = top;
-            inMenu = ImGui::BeginMenu(top.c_str());
-        }
-
-        if (!inMenu) {
-            continue;
-        }
-
         const auto& itemLabel = leaf.empty() ? record.label : leaf;
-        if (ImGui::MenuItem(itemLabel.c_str(),
-                            record.shortcut.empty() ? nullptr : record.shortcut.c_str())) {
-            if (ctx.services == nullptr || ctx.services->commands == nullptr) {
-                activationResult = Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "EditorMenuRegistry::DrawMenuItems: commands service missing");
-            } else {
-                EditorCommandInvokeContext invokeCtx{.services = ctx.services};
-                activationResult = ctx.services->commands->Execute(record.command, invokeCtx);
-            }
+        auto drawn = dgui::TextUnformatted(ctx.services->dguiFrame->Context(), itemLabel);
+        if (drawn.IsErr()) {
+            return drawn;
+        }
+        if (!record.shortcut.empty()) {
+            auto shortcut = dgui::TextDisabled(ctx.services->dguiFrame->Context(),
+                                                " [" + record.shortcut + "]");
+            if (shortcut.IsErr()) return shortcut;
         }
     }
-
-    if (inMenu) {
-        ImGui::EndMenu();
-    }
-
-    return activationResult;
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor_framework

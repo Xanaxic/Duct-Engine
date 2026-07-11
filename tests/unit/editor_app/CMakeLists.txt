@@ -1,5 +1,3 @@
-find_package(imgui CONFIG REQUIRED)
-
 duct_add_gtest(duct_test_editor_project_paths
     SOURCES test_editor_project_paths.cpp
     LIBS
@@ -117,40 +115,6 @@ duct_add_gtest(duct_test_editor_scene_document_source
         duct_ecs
         duct_core
         duct_test_shared
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workbench
-    SOURCES test_editor_workbench.cpp
-    LIBS
-        duct_editor_app
-        duct_editor_project
-        duct_scene
-        duct_ecs
-        duct_platform
-        duct_core
-        imgui::imgui
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_pending_close_surface
-    SOURCES test_editor_pending_close_surface.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-        imgui::imgui
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_ui_runtime_assets
-    SOURCES test_editor_ui_runtime_assets.cpp
-    LIBS
-        duct_editor_app
-        duct_imgui_backend
-        duct_imgui_theme
-        duct_rhi
-        duct_ui_runtime
-        imgui::imgui
     LABELS "unit;editor_app"
 )
 

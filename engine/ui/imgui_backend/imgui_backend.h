@@ -1,38 +1,16 @@
 #pragma once
 
-// duct_imgui_backend — public facade (E1).
-//
-// ImGuiBackend composes the five backend pieces into one lifecycle object that
-// the editor render path (E2) drives:
-//
-//   ImGuiContextOwner   — context create/destroy, docking on, viewports off
-//   ImGuiFontAtlas      — font atlas -> RHI texture upload
-//   ImGuiTextureRegistry — stable UiTextureId -> per-frame-slot bind groups
-//   ImGuiRhiRenderer    — draw-data repack + pipeline + DrawIndexed
-//   ImGuiPlatformInput  — platform::Event -> ImGui IO, IME, capture flags
-//
-// The backend only ever uses Duct's platform + rhi + core abstractions and the
-// Dear ImGui public API.  It never includes SDL or Vulkan headers.
-//
-// Frame protocol (driven by the render path):
-//   BeginFrame(window, dt)  -> NewFrame metrics + ImGui::NewFrame
-//   ... caller issues ImGui:: UI calls ...
-//   EndFrame(window)        -> sync OS cursor + ImGui::Render + reconcile IME
-//   Render(cmdList, slot)   -> record draw data into the command list
-//
-// Construction order guarantees the context exists before atlas/renderer.
+// Public backend facade.  Native context, font, texture and draw-data types
+// stay in the backend implementation; consumers exchange only Duct-owned
+// descriptors, handles and lifecycle tokens.
 
 #include "engine/core/error/result.h"
-#include "engine/ui/imgui_backend/imgui_context.h"
-#include "engine/ui/imgui_backend/imgui_font_atlas.h"
-#include "engine/ui/imgui_backend/imgui_font_registry.h"
-#include "engine/ui/imgui_backend/imgui_platform_input.h"
-#include "engine/ui/imgui_backend/imgui_rhi_renderer.h"
-#include "engine/ui/imgui_backend/imgui_texture_asset.h"
-#include "engine/ui/imgui_backend/imgui_texture_registry.h"
-
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
+#include "engine/ui/imgui_backend/imgui_font_assets.h"
+#include "engine/ui/ui_runtime/ui_frame_contract.h"
+#include "engine/ui/ui_runtime/ui_resource_handles.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstdint>
 #include <memory>
@@ -51,37 +29,44 @@ struct Event;
 
 namespace duct::imgui_backend {
 
-struct ImGuiTextureBudgetDesc {
-    std::uint32_t maxTextures = ImGuiTextureRegistry::kMaxUiTexturesE7;
+struct UiTextureBudgetDesc {
+    static constexpr std::uint32_t kDefaultMaxTextures = 3;
+    std::uint32_t maxTextures = kDefaultMaxTextures;
 };
 
 struct ImGuiBackendDesc {
     rhi::RHIDevice* device = nullptr;
-    std::string shaderDir;                     // directory containing "imgui/*.spv"
-    std::vector<std::string> iconAtlasPaths{}; // optional ordered PNG atlases for editor icons
-    std::string noiseAtlasPath;                // optional PNG atlas for Product-tier DGUI noise
-    std::string shadowAtlasPath;               // optional PNG atlas for Product-tier DGUI shadow
-    std::vector<ImGuiFontAssetDesc> fontAssets{};
-    rhi::Format colorFormat = rhi::Format::Undefined; // target attachment format
-    std::uint32_t framesInFlight = 0;                 // from FrameResourceContext.framesInFlight
-    ImGuiTextureBudgetDesc textureBudget{};
+    std::string shaderDir;
+    std::vector<std::string> iconAtlasPaths{};
+    std::vector<UiFontAssetDesc> fontAssets{};
+    rhi::Format colorFormat = rhi::Format::Undefined;
+    std::uint32_t framesInFlight = 0;
+    UiTextureBudgetDesc textureBudget{};
 };
 
-struct ImGuiIconAtlasInfo {
-    UiTextureId textureId{};
+struct UiIconAtlasInfo {
+    ui_runtime::UiTextureHandle texture{};
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };
 
-struct ImGuiEffectTextureInfo {
-    UiTextureId textureId{};
-    std::uint32_t width = 0;
-    std::uint32_t height = 0;
+struct UiBackendFinalizedFrameToken {
+    std::uint64_t serial = 0;
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return serial != 0; }
+    friend constexpr auto operator==(UiBackendFinalizedFrameToken,
+                                     UiBackendFinalizedFrameToken) noexcept -> bool = default;
+};
+
+struct UiInputCaptureState {
+    bool wantCaptureMouse = false;
+    bool wantCaptureKeyboard = false;
+    bool wantTextInput = false;
 };
 
 class ImGuiBackend {
   public:
-    ImGuiBackend() noexcept = default;
+    ImGuiBackend() noexcept;
     ~ImGuiBackend();
 
     ImGuiBackend(const ImGuiBackend&) = delete;
@@ -89,70 +74,33 @@ class ImGuiBackend {
     ImGuiBackend(ImGuiBackend&&) = delete;
     auto operator=(ImGuiBackend&&) -> ImGuiBackend& = delete;
 
-    // Bring up the whole backend: context -> platform input -> font atlas +
-    // registry -> renderer.  Registers the font atlas as the first UiTextureId
-    // and binds it into ImGui's atlas (SetTexID).
     [[nodiscard]] auto Initialize(const ImGuiBackendDesc& desc) -> Result<void>;
-
-    // Tear everything down in reverse order, while the context is still alive.
     void Shutdown() noexcept;
 
-    // ── Per-frame ────────────────────────────────────────────────────────────
-
-    // Feed a platform event into ImGui IO.  The Result reports processing errors
-    // only; after the frame, query WantCaptureMouse() / WantCaptureKeyboard() to
-    // decide whether ImGui consumed the input and how the caller should route it.
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
 
-    // Update display metrics + start a new ImGui frame.  `deltaSeconds` > 0.
-    [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds) -> Result<void>;
+    [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds)
+        -> Result<ui_runtime::UiHostFrameToken>;
+    [[nodiscard]] auto EndFrame(platform::Window& window, ui_runtime::UiHostFrameToken token)
+        -> Result<UiBackendFinalizedFrameToken>;
+    [[nodiscard]] auto AbortFrame(ui_runtime::UiHostFrameToken token) -> Result<void>;
+    [[nodiscard]] auto Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot,
+                              UiBackendFinalizedFrameToken token) -> Result<void>;
 
-    // Finalize the ImGui frame: sync the OS cursor request before ImGui::Render,
-    // then reconcile IME state after render.
-    [[nodiscard]] auto EndFrame(platform::Window& window) -> Result<void>;
-
-    // Record the finalized draw data into a command list already inside a
-    // rendering scope, using the given frame slot.
-    [[nodiscard]] auto Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot)
-        -> Result<void>;
-
-    // Register / update an arbitrary texture (e.g. ViewportColor, used in E3).
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
-        -> Result<UiTextureId>;
-    [[nodiscard]] auto UpdateTexture(UiTextureId id, rhi::TextureHandle texture,
-                                     rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
-        -> Result<void>;
+        -> Result<ui_runtime::UiTextureHandle>;
+    [[nodiscard]] auto UpdateTexture(ui_runtime::UiTextureHandle id, rhi::TextureHandle texture,
+                                     rhi::SamplerHandle sampler,
+                                     std::uint32_t currentFrameSlot) -> Result<void>;
 
-    // Input routing helpers.
-    [[nodiscard]] bool WantCaptureMouse() const noexcept;
-    [[nodiscard]] bool WantCaptureKeyboard() const noexcept;
+    [[nodiscard]] auto InputCaptureState() const -> Result<UiInputCaptureState>;
 
-    [[nodiscard]] auto GetFontTextureId() const noexcept -> UiTextureId { return fontTextureId_; }
-    [[nodiscard]] auto GetFontRegistry() noexcept -> ImGuiFontRegistry& { return fontRegistry_; }
-    [[nodiscard]] auto GetFontResolver() noexcept -> imgui_theme::IEditorFontResolver& {
-        return fontRegistry_;
-    }
-    [[nodiscard]] auto GetIconAtlasInfos() const -> Result<std::vector<ImGuiIconAtlasInfo>>;
-    [[nodiscard]] auto GetNoiseAtlasInfo() const -> Result<ImGuiEffectTextureInfo>;
-    [[nodiscard]] auto GetShadowAtlasInfo() const -> Result<ImGuiEffectTextureInfo>;
-    [[nodiscard]] auto GetTextureRegistry() noexcept -> ImGuiTextureRegistry& { return registry_; }
+    [[nodiscard]] auto GetFontResolver() noexcept -> ui_theme::IUiFontResolver&;
+    [[nodiscard]] auto GetIconAtlasInfos() const -> Result<std::vector<UiIconAtlasInfo>>;
 
   private:
-    bool initialized_ = false;
-    bool frameStarted_ = false;
-    ImGuiContextOwner context_{};
-    ImGuiPlatformInput input_{};
-    ImGuiFontRegistry fontRegistry_{};
-    ImGuiFontAtlas fontAtlas_{};
-    std::vector<std::unique_ptr<ImGuiTextureAsset>> iconAtlases_{};
-    ImGuiTextureAsset noiseAtlas_{};
-    ImGuiTextureAsset shadowAtlas_{};
-    ImGuiTextureRegistry registry_{};
-    ImGuiRhiRenderer renderer_{};
-    UiTextureId fontTextureId_{};
-    std::vector<UiTextureId> iconAtlasTextureIds_{};
-    UiTextureId noiseAtlasTextureId_{};
-    UiTextureId shadowAtlasTextureId_{};
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 } // namespace duct::imgui_backend

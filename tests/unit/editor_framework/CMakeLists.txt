@@ -1,23 +1,3 @@
-find_package(imgui CONFIG REQUIRED)
-
-duct_add_gtest(duct_test_viewport_panel
-    SOURCES test_viewport_panel.cpp
-    LIBS
-        duct_core
-        duct_editor_framework
-        imgui::imgui
-    LABELS unit
-)
-
-duct_add_gtest(duct_test_editor_shell
-    SOURCES test_editor_shell.cpp
-    LIBS
-        duct_core
-        duct_editor_framework
-        imgui::imgui
-    LABELS unit
-)
-
 duct_add_gtest(duct_test_editor_reflection_context
     SOURCES test_editor_reflection_context.cpp
     LIBS

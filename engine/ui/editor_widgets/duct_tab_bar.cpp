@@ -2,9 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/math/vec4.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
-
-#include <imgui.h>
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstddef>
 #include <string>
@@ -13,12 +12,8 @@ namespace duct::editor_widgets {
 
 namespace {
 
-using duct::imgui_theme::EditorColorRole;
-using duct::imgui_theme::EditorThemeRuntimeTokens;
-
-[[nodiscard]] auto ToImGuiColor(const duct::math::float4& c) noexcept -> ImU32 {
-    return ImGui::ColorConvertFloat4ToU32(ImVec4{c.x, c.y, c.z, c.w});
-}
+using duct::ui_theme::UiColorRole;
+using duct::ui_theme::UiThemeRuntimeTokens;
 
 [[nodiscard]] auto ValidateItem(const DuctTabBarItemDesc& item) -> Result<void> {
     if (!IsValid(item.itemId)) {
@@ -31,18 +26,18 @@ using duct::imgui_theme::EditorThemeRuntimeTokens;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateTheme(const ui_runtime::UiDrawContext& ui)
-    -> Result<const EditorThemeRuntimeTokens*> {
-    if (ui.theme == nullptr) {
-        return Result<const EditorThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
+[[nodiscard]] auto ValidateTheme(const dgui::DguiContext& context)
+    -> Result<const ui_theme::UiThemeRuntimeTokens*> {
+    if (!context.IsActive() || context.Ui() == nullptr || context.Ui()->theme == nullptr) {
+        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
                                                             "DuctTabBar requires theme store");
     }
-    const EditorThemeRuntimeTokens* tokens = ui.theme->Current();
+    const ui_theme::UiThemeRuntimeTokens* tokens = context.Ui()->theme->Current();
     if (tokens == nullptr) {
-        return Result<const EditorThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
+        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
                                                             "DuctTabBar theme store is empty");
     }
-    return Result<const EditorThemeRuntimeTokens*>::Ok(tokens);
+    return Result<const ui_theme::UiThemeRuntimeTokens*>::Ok(tokens);
 }
 
 [[nodiscard]] auto ButtonDescFor(const DuctTabBarState& state,
@@ -62,18 +57,10 @@ using duct::imgui_theme::EditorThemeRuntimeTokens;
     };
 }
 
-void DrawSelectedUnderline(const EditorThemeRuntimeTokens& tokens) {
-    if (ImGui::GetCurrentContext() == nullptr || ImGui::GetWindowDrawList() == nullptr) {
-        return;
-    }
-
-    const ImVec2 min = ImGui::GetItemRectMin();
-    const ImVec2 max = ImGui::GetItemRectMax();
-    const float thickness = tokens.borderSize * 2.0F;
-    const float clampedThickness = (thickness > 1.0F) ? thickness : 1.0F;
-    const std::size_t accentIndex = static_cast<std::size_t>(EditorColorRole::Accent);
-    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2{min.x, max.y - clampedThickness}, max,
-                                              ToImGuiColor(tokens.colors[accentIndex]));
+void DrawSelectedUnderline(const ui_theme::UiThemeRuntimeTokens& tokens) {
+    // Selected state is rendered by DGUI::Button.  The old widget-local
+    // draw-list underline was native leakage and is intentionally removed.
+    (void)tokens;
 }
 
 } // namespace
@@ -98,7 +85,7 @@ auto ActivateTabBarItem(DuctTabBarState& state, const DuctTabBarItemDesc& item)
     });
 }
 
-auto DuctTabBarItem(const ui_runtime::UiDrawContext& ui, DuctTabBarState& state,
+auto DuctTabBarItem(const dgui::DguiContext& context, DuctTabBarState& state,
                     const DuctTabBarItemDesc& item) -> Result<DuctTabBarItemResult> {
     const auto itemResult = ValidateItem(item);
     if (itemResult.IsErr()) {
@@ -106,7 +93,7 @@ auto DuctTabBarItem(const ui_runtime::UiDrawContext& ui, DuctTabBarState& state,
                                                  std::string(itemResult.GetMessage()));
     }
 
-    const auto tokens = ValidateTheme(ui);
+    const auto tokens = ValidateTheme(context);
     if (tokens.IsErr()) {
         return Result<DuctTabBarItemResult>::Err(tokens.GetError(),
                                                  std::string(tokens.GetMessage()));
@@ -114,7 +101,7 @@ auto DuctTabBarItem(const ui_runtime::UiDrawContext& ui, DuctTabBarState& state,
 
     const bool selected = (state.activeItemId == item.itemId);
     const DuctButtonDesc button = ButtonDescFor(state, item);
-    auto drawn = DuctTextButton(ui, button);
+    auto drawn = DuctTextButton(context, button);
     if (drawn.IsErr()) {
         return Result<DuctTabBarItemResult>::Err(
             drawn.GetError(), "DuctTabBar item draw failed: " + std::string(drawn.GetMessage()));
@@ -147,7 +134,7 @@ auto DuctTabBarItem(const ui_runtime::UiDrawContext& ui, DuctTabBarState& state,
     return Result<DuctTabBarItemResult>::Ok(result);
 }
 
-auto DuctTabBar(const ui_runtime::UiDrawContext& ui, DuctTabBarState& state,
+auto DuctTabBar(const dgui::DguiContext& context, DuctTabBarState& state,
                 const DuctTabBarDesc& desc) -> Result<DuctTabBarResult> {
     if (desc.items.empty()) {
         return Result<DuctTabBarResult>::Err(ErrorCode::InvalidData,
@@ -160,7 +147,7 @@ auto DuctTabBar(const ui_runtime::UiDrawContext& ui, DuctTabBarState& state,
     };
 
     for (std::size_t i = 0; i < desc.items.size(); ++i) {
-        auto itemResult = DuctTabBarItem(ui, state, desc.items[i]);
+        auto itemResult = DuctTabBarItem(context, state, desc.items[i]);
         if (itemResult.IsErr()) {
             return Result<DuctTabBarResult>::Err(itemResult.GetError(),
                                                  "DuctTabBar item failed: " +
@@ -175,7 +162,11 @@ auto DuctTabBar(const ui_runtime::UiDrawContext& ui, DuctTabBarState& state,
         }
 
         if (i + 1U < desc.items.size()) {
-            ImGui::SameLine();
+            auto sameLine = dgui::SameLine(context);
+            if (sameLine.IsErr()) {
+                return Result<DuctTabBarResult>::Err(sameLine.GetError(),
+                                                     std::string(sameLine.GetMessage()));
+            }
         }
     }
 

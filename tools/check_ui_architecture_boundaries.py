@@ -4,7 +4,7 @@
 This checker protects the editor UI ownership contract:
   - product code must not depend on labs
   - Project Manager visual drawing lives in editor_surfaces
-  - DGUI Lab remains DGUI QA only; legacy product shell paths must not reappear
+  - native Dear ImGui remains private to DGUI/backend implementation seams
   - shared surfaces must not own product controller or platform workflow logic
 
 Usage:
@@ -40,7 +40,46 @@ SOURCE_SUFFIXES = {
     ".txt",
 }
 
+NATIVE_SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".h", ".hpp", ".inl"}
+
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s+([<"][^>"]+[>"])')
+NATIVE_UI_PATTERNS = (
+    (re.compile(r'^\s*#\s*include\s*[<"](?:imgui(?:_internal)?|ImGuizmo)\.h'),
+     "production UI code must not include Dear ImGui or ImGuizmo headers"),
+    (re.compile(r'\bImGui::'), "production UI code must not call Dear ImGui directly"),
+    (re.compile(r'\b(?:ImGuiContext|ImGuiIO|ImGuiID|ImDrawList|ImDrawData|ImTextureID|ImFont|ImVec[234])\b'),
+     "production UI code must not expose Dear ImGui native types"),
+    (re.compile(r'\bImGuizmo(?:::|\b)'), "production UI code must not depend on ImGuizmo directly"),
+)
+
+NATIVE_UI_ALLOWED_PREFIXES = (
+    "engine/ui/dgui/",
+    "engine/ui/imgui_backend/",
+    "tests/unit/dgui/",
+    "tests/unit/imgui_backend/",
+)
+
+NATIVE_UI_ALLOWED_PATHS = {
+    "tests/integration/rendering/test_imgui_backend_gpu.cpp",
+}
+
+NATIVE_UI_PRODUCTION_PREFIXES = (
+    "engine/ui/editor_widgets/",
+    "engine/ui/editor_surfaces/",
+    "engine/ui/editor_framework/",
+    "engine/ui/editor_panels/",
+    "engine/ui/editor_tools/",
+    "editor-app/",
+)
+
+NATIVE_UI_TEST_PREFIXES = ("tests/", "tests/integration/")
+
+ALLOWED_IMGUI_CMAKE_PATHS = {
+    "engine/ui/dgui/CMakeLists.txt",
+    "engine/ui/imgui_backend/CMakeLists.txt",
+    "tests/unit/dgui/CMakeLists.txt",
+    "tests/unit/imgui_backend/CMakeLists.txt",
+}
 PROJECT_MANAGER_SURFACE_INTERNAL_ACTIONS_HEADER = (
     "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 )
@@ -92,43 +131,7 @@ PROJECT_MANAGER_VISUAL_PATTERN_EXCEPTIONS = {
     },
 }
 
-LEGACY_UI_LAB_PRODUCT_SHELL_PREFIXES = (
-    "labs/ui_lab/",
-    "labs/ui/dgui_lab/workspace/",
-    "labs/ui/dgui_lab/surfaces/project_manager_",
-    "labs/ui/dgui_lab/surfaces/editor_shell_lab_host",
-    "labs/ui/dgui_lab/surfaces/chrome_visual_matrix",
-    "labs/ui/dgui_lab/windows/widget_inspector",
-)
-
 FILE_PATTERN_RULES = (
-    FilePatternRule(
-        "labs/ui/dgui_lab/windows/toolbar_gallery_window.cpp",
-        (
-            (
-                "EditorIconRole::DuctLogo",
-                "Toolbar gallery must not use the logo placeholder for missing semantic tool SVG icons",
-            ),
-        ),
-    ),
-    FilePatternRule(
-        "labs/ui/dgui_lab/windows/button_gallery_window.cpp",
-        (
-            (
-                "EditorIconRole::DuctLogo",
-                "Button gallery must not use the logo placeholder for missing semantic action SVG icons",
-            ),
-        ),
-    ),
-    FilePatternRule(
-        "labs/ui/dgui_lab/windows/dgui_foundation_window.cpp",
-        (
-            (
-                "EditorIconRole::DuctLogo",
-                "DGUI foundation gallery must not use the logo placeholder for missing semantic action SVG icons",
-            ),
-        ),
-    ),
     FilePatternRule(
         "engine/ui/editor_surfaces/project_manager_surface.cpp",
         (
@@ -201,6 +204,53 @@ def _check_product_lab_includes(path: Path, root: Path) -> list[Violation]:
                     include_text,
                     "product and tests must not include labs headers",
                 )
+            )
+    return violations
+
+
+def _is_comment_only(line: str) -> bool:
+    return line.lstrip().startswith(("//", "/*", "*", "#pragma comment"))
+
+
+def _check_native_ui_source(path: Path, root: Path) -> list[Violation]:
+    rel = path.relative_to(root).as_posix()
+    if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+        return []
+    if rel in NATIVE_UI_ALLOWED_PATHS or any(rel.startswith(prefix) for prefix in NATIVE_UI_ALLOWED_PREFIXES):
+        return []
+    if not any(rel.startswith(prefix) for prefix in NATIVE_UI_PRODUCTION_PREFIXES + NATIVE_UI_TEST_PREFIXES):
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if _is_comment_only(line):
+            continue
+        for pattern, description in NATIVE_UI_PATTERNS:
+            if pattern.search(line):
+                violations.append(Violation(rel, line_no, line.strip(), description))
+    return violations
+
+
+def _check_native_ui_cmake(path: Path, root: Path) -> list[Violation]:
+    if path.name != "CMakeLists.txt":
+        return []
+    rel = path.relative_to(root).as_posix()
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if _is_comment_only(line) or line.lstrip().startswith("#"):
+            continue
+        if "find_package(imgui" not in line and "imgui::imgui" not in line:
+            continue
+        if rel not in ALLOWED_IMGUI_CMAKE_PATHS:
+            violations.append(
+                Violation(rel, line_no, line.strip(),
+                          "only the DGUI/backend native targets and their explicit tests may use imgui::imgui")
+            )
+            continue
+        if rel.startswith("engine/ui/") and "imgui::imgui" in line and "PRIVATE" not in line:
+            violations.append(
+                Violation(rel, line_no, line.strip(),
+                          "production native ImGui dependency must remain PRIVATE")
             )
     return violations
 
@@ -280,20 +330,6 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
     ]
 
 
-def _check_legacy_dgui_lab_product_shell_path(path: Path, root: Path) -> list[Violation]:
-    rel = path.relative_to(root).as_posix()
-    if not any(rel.startswith(prefix) for prefix in LEGACY_UI_LAB_PRODUCT_SHELL_PREFIXES):
-        return []
-    return [
-        Violation(
-            rel,
-            1,
-            path.name,
-            "legacy DGUI Lab product shell paths must not be reintroduced",
-        )
-    ]
-
-
 def _check_project_manager_empty_state_icon_placeholder(root: Path) -> list[Violation]:
     rel = "engine/ui/editor_surfaces/project_manager_surface.cpp"
     path = root / rel
@@ -336,9 +372,10 @@ def check_root(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in _repo_files(root):
         violations.extend(_check_product_lab_includes(path, root))
+        violations.extend(_check_native_ui_source(path, root))
+        violations.extend(_check_native_ui_cmake(path, root))
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
-        violations.extend(_check_legacy_dgui_lab_product_shell_path(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_empty_state_icon_placeholder(root))
     return violations

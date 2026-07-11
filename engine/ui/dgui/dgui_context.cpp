@@ -1,6 +1,7 @@
-#include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 
@@ -8,57 +9,59 @@
 
 namespace duct::dgui {
 
-auto BeginDguiFrame(const ui_runtime::UiDrawContext& ui) -> Result<DguiContext> {
-    if (ui.theme == nullptr) {
+auto DguiContext::IsActive() const noexcept -> bool {
+    return runtime_ != nullptr && runtime_->IsFrameActive(hostFrameSerial_);
+}
+
+namespace detail {
+
+auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,
+                       const ui_runtime::UiDrawContext& ui) -> Result<DguiContext> {
+    if (!hostToken.IsValid()) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "BeginDguiFrame: UiDrawContext missing theme store");
+                                        "DGUI context requires a valid host frame token");
     }
-    if (ui.theme->Current() == nullptr) {
+    if (ui.theme == nullptr || ui.theme->Current() == nullptr) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "BeginDguiFrame: theme runtime store is empty");
+                                        "DGUI context requires resolved theme tokens");
     }
-    if (ui.icons == nullptr) {
+    if (ui.icons == nullptr || !ui.icons->IsInitialized()) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "BeginDguiFrame: UiDrawContext missing icon registry");
-    }
-    if (!ui.icons->IsInitialized()) {
-        return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "BeginDguiFrame: icon registry is not initialized");
+                                        "DGUI context requires an initialized icon registry");
     }
     auto iconAtlas = ui.icons->AtlasInfo();
     if (iconAtlas.IsErr()) {
         return Result<DguiContext>::Err(iconAtlas.GetError(),
-                                        "BeginDguiFrame: icon atlas unavailable: " +
+                                        "DGUI icon atlas: " +
                                             std::string(iconAtlas.GetMessage()));
     }
     if (ui.texturePolicy == nullptr) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "BeginDguiFrame: UiDrawContext missing texture policy");
+                                        "DGUI context requires a texture policy");
     }
-
     auto iconPolicy = ui.texturePolicy->Role(ui_runtime::UiTextureRole::IconAtlas);
     if (iconPolicy.IsErr()) {
         return Result<DguiContext>::Err(iconPolicy.GetError(),
-                                        "BeginDguiFrame: icon atlas policy unavailable: " +
+                                        "DGUI icon texture policy: " +
                                             std::string(iconPolicy.GetMessage()));
     }
-    const auto policy = iconPolicy.Unwrap();
-    if (policy.required && policy.availableSlots < policy.reservedSlots) {
+    if (iconPolicy.Unwrap().required &&
+        iconPolicy.Unwrap().availableSlots < iconPolicy.Unwrap().reservedSlots) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "BeginDguiFrame: required icon atlas is unavailable");
+                                        "DGUI required icon atlas is unavailable");
     }
-
     auto style = ResolveDguiStyle(*ui.theme);
     if (style.IsErr()) {
-        return Result<DguiContext>::Err(style.GetError(),
-                                        "BeginDguiFrame: failed to resolve DGUI style: " +
-                                            std::string(style.GetMessage()));
+        return Result<DguiContext>::Err(style.GetError(), std::string(style.GetMessage()));
     }
 
-    return Result<DguiContext>::Ok(DguiContext{
-        .ui = &ui,
-        .style = style.Unwrap(),
-    });
+    DguiContext context;
+    context.runtime_ = &runtime;
+    context.ui_ = &ui;
+    context.style_ = style.Unwrap();
+    context.hostFrameSerial_ = hostToken.Serial();
+    return Result<DguiContext>::Ok(context);
 }
 
+} // namespace detail
 } // namespace duct::dgui

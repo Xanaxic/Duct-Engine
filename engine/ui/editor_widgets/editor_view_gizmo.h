@@ -1,10 +1,10 @@
 #pragma once
 
 // Shows the current camera orientation in the top-right corner of the viewport.
-// Public API exposes no ImGuizmo types.
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
+#include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
 
 namespace duct::editor_widgets {
@@ -18,6 +18,8 @@ struct EditorViewGizmoDrawDesc {
     float widgetSize = 90.0F;
     /// Background color (RGBA packed — 0 = transparent).
     unsigned int backgroundColor = 0x00000000u;
+    /// Borrowed DGUI frame context. Native drawing stays inside DGUI.
+    const dgui::DguiContext* dguiContext = nullptr;
 };
 
 class EditorViewGizmo {
@@ -32,7 +34,7 @@ class EditorViewGizmo {
 
     /// Draw the orientation cube widget.
     ///
-    /// Draw-only orientation widget. Returns Err if no active ImGui context exists.
+    /// Draw-only orientation widget owned by the DGUI viewport contract.
     [[nodiscard]] auto Draw(const EditorViewGizmoDrawDesc& desc) -> Result<void>;
 };
 

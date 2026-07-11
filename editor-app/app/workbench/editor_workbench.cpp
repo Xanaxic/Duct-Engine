@@ -46,12 +46,12 @@
 #include "engine/ui/editor_tools/scale_tool.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
-
-#include <imgui.h>
 
 #include <algorithm>
 #include <array>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <string>
@@ -211,6 +211,8 @@ struct EditorWorkbench::Impl {
     bool layoutLoaded = false;
 
     ui_runtime::UiDrawContext uiDrawContext{};
+    dgui::DguiRuntime dguiRuntime{};
+    std::optional<dgui::DguiFrame> dguiFrame;
 
     /// Persist editor_settings.toml (atomic). No-op when no settings path was
     /// resolved. Errors are logged, not fatal — a transient write failure must
@@ -275,6 +277,10 @@ struct EditorWorkbench::Impl {
     }
 
     [[nodiscard]] auto TickViewportTools(float deltaSeconds) -> Result<void> {
+        if (!dguiFrame.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorWorkbench viewport tools require an active DGUI frame");
+        }
         if (!viewportController.LastValidCameraSize().has_value()) {
             return Result<void>::Ok();
         }
@@ -300,7 +306,7 @@ struct EditorWorkbench::Impl {
         toolDesc.viewportRect = &viewportRect;
         toolDesc.viewMatrix = &view.viewMatrix.m[0][0];
         toolDesc.projMatrix = &view.projectionMatrix.m[0][0];
-        toolDesc.theme = &uiRuntime.ThemeStore();
+        toolDesc.dguiContext = &dguiFrame->Context();
         toolDesc.deltaTimeSeconds = deltaSeconds;
         return toolManager.Tick(toolDesc);
     }
@@ -321,6 +327,7 @@ struct EditorWorkbench::Impl {
         }
         return Result<editor_framework::EditorServices>::Ok(editor_framework::EditorServices{
             .ui = ui,
+            .dguiFrame = dguiFrame.has_value() ? &*dguiFrame : nullptr,
             .theme = &uiRuntime.ThemeStore(),
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
@@ -393,8 +400,6 @@ struct EditorWorkbench::Impl {
             .iconAtlases = frame.iconAtlases,
             .iconManifest = frame.iconManifest,
             .texturePolicy = frame.texturePolicy,
-            .effectTextures = frame.effectTextures,
-            .effectTextureCount = frame.effectTextureCount,
             .dpiScale = dpiScale,
         };
         auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
@@ -767,18 +772,46 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
                                  "EditorWorkbench BeginEditorFrame: scene preview is required");
     }
 
+    auto themeResult = impl_->InitializeUiRuntimeIfNeeded(frame);
+    if (themeResult.IsErr()) {
+        return themeResult;
+    }
+    if (!frame.hostFrameToken.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorWorkbench requires a valid UI host frame token");
+    }
+    if (impl_->dguiFrame.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorWorkbench already has an active DGUI frame");
+    }
+    auto drawContext = impl_->uiRuntime.CreateDrawContext();
+    if (drawContext.IsErr()) {
+        return Result<void>::Err(drawContext.GetError(), std::string(drawContext.GetMessage()));
+    }
+    impl_->uiDrawContext = drawContext.Unwrap();
+    auto dguiFrame = impl_->dguiRuntime.BeginFrame(frame.hostFrameToken, impl_->uiDrawContext);
+    if (dguiFrame.IsErr()) {
+        return Result<void>::Err(dguiFrame.GetError(), std::string(dguiFrame.GetMessage()));
+    }
+    impl_->dguiFrame = std::move(dguiFrame).Unwrap();
+
     auto services = impl_->BuildServices(engine.window);
     if (services.IsErr()) {
+        auto aborted = impl_->dguiFrame->Abort();
+        impl_->dguiFrame.reset();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
+        }
         return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
     }
     auto servicesResult = ValidateRequiredServices(services.Unwrap());
     if (servicesResult.IsErr()) {
+        auto aborted = impl_->dguiFrame->Abort();
+        impl_->dguiFrame.reset();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
+        }
         return servicesResult;
-    }
-
-    auto themeResult = impl_->InitializeUiRuntimeIfNeeded(frame);
-    if (themeResult.IsErr()) {
-        return themeResult;
     }
 
     ++impl_->frameSerial;
@@ -827,24 +860,10 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                       std::string(pendingNativeDialog.GetMessage()).c_str());
     }
 
-    // The FOV overlay writes directly to camera state; mouse-wheel input is
-    // reserved for navigation speed.
-    auto fovOverlay = [this]() {
-        auto& viewportCamera = impl_->viewportController.Camera();
-        float fovDegrees = duct::math::RadiansToDegrees(viewportCamera.verticalFovRadians);
-        ImGui::SetNextItemWidth(140.0F);
-        if (ImGui::SliderFloat("FOV", &fovDegrees, 20.0F, 90.0F, "%.0f deg")) {
-            fovDegrees = duct::math::Clamp(fovDegrees, 20.0F, 90.0F);
-            viewportCamera.verticalFovRadians = duct::math::DegreesToRadians(fovDegrees);
-            ClampCameraState(viewportCamera);
-        }
-    };
-
     editor_framework::EditorShellDrawDesc shellDesc{
         .services = &servicesValue,
-        .viewportTextureRaw = drawContext.viewportTexture.Raw(),
+        .viewportTexture = drawContext.viewportTexture,
         .viewportTextureAvailable = drawContext.viewportTextureAvailable,
-        .viewportOverlayDraw = fovOverlay,
     };
     auto drawResult = impl_->shell.Draw(std::move(shellDesc));
     if (drawResult.IsErr()) {
@@ -853,7 +872,9 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
 
     if (!impl_->documentController.HasPendingNativeDialog()) {
         auto pendingSurface = DrawEditorPendingCloseSurface(EditorPendingCloseSurfaceDesc{
-            .ui = servicesValue.ui,
+            .dgui = servicesValue.dguiFrame != nullptr
+                        ? &servicesValue.dguiFrame->Context()
+                        : nullptr,
             .pendingClose = impl_->documentController.PendingClose().has_value()
                                 ? &*impl_->documentController.PendingClose()
                                 : nullptr,
@@ -891,12 +912,38 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
     return Result<void>::Ok();
 }
 
-auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
+auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/)
+    -> Result<ui_runtime::UiSemanticFrameToken> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+    }
+    impl_->editContext.sceneWorld = nullptr;
+    if (!impl_->dguiFrame.has_value()) {
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            ErrorCode::InvalidData, "EditorWorkbench has no active DGUI frame");
+    }
+    auto end = impl_->dguiFrame->End();
+    if (end.IsErr()) {
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            end.GetError(), std::string(end.GetMessage()));
+    }
+    impl_->dguiFrame.reset();
+    return end;
+}
+
+auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
     }
     impl_->editContext.sceneWorld = nullptr;
-    return Result<void>::Ok();
+    if (!impl_->dguiFrame.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorWorkbench has no active DGUI frame");
+    }
+    auto aborted = impl_->dguiFrame->Abort();
+    impl_->dguiFrame.reset();
+    return aborted;
 }
 
 auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Event& event)
@@ -1013,6 +1060,15 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine) noexcept {
         return;
     }
     impl_->PersistEditorSettings(engine.window);
+    if (impl_->dguiFrame.has_value()) {
+        auto aborted = impl_->dguiFrame->Abort();
+        if (aborted.IsErr()) {
+            DUCT_LOG_FATAL(kLogCategory, "Failed to abort active DGUI frame during shutdown: %s",
+                           std::string(aborted.GetMessage()).c_str());
+            std::terminate();
+        }
+        impl_->dguiFrame.reset();
+    }
     if (impl_->toolManager.Transaction().IsActive()) {
         if (auto cancel = impl_->toolManager.Transaction().Cancel(); cancel.IsErr()) {
             DUCT_LOG_ERROR(kLogCategory, "Failed to cancel active editor transaction: %s",

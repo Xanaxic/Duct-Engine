@@ -11,9 +11,9 @@ namespace duct::ui_runtime {
 
 namespace {
 
-[[nodiscard]] auto IsRoleInRange(imgui_theme::EditorIconRole role) noexcept -> bool {
+[[nodiscard]] auto IsRoleInRange(ui_theme::EditorIconRole role) noexcept -> bool {
     const auto index = static_cast<std::size_t>(role);
-    return index < imgui_theme::kEditorIconRoleCount;
+    return index < ui_theme::kEditorIconRoleCount;
 }
 
 [[nodiscard]] auto RectFitsAtlas(const UiIconPixelRect& rect, const UiIconAtlasDesc& atlas) noexcept
@@ -40,7 +40,7 @@ auto ValidateIconManifest(std::span<const UiIconAtlasDesc> atlases,
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "UiIconRegistry requires a non-empty icon manifest");
     }
-    if (manifest.entryCount < imgui_theme::kEditorIconRoleCount) {
+    if (manifest.entryCount < ui_theme::kEditorIconRoleCount) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "UiIconRegistry manifest must contain at least one entry per EditorIconRole");
@@ -51,7 +51,7 @@ auto ValidateIconManifest(std::span<const UiIconAtlasDesc> atlases,
     }
 
     for (const UiIconAtlasDesc& atlas : atlases) {
-        if (atlas.textureId == 0) {
+        if (!atlas.texture.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "UiIconRegistry requires a non-zero atlas texture id");
         }
@@ -61,7 +61,7 @@ auto ValidateIconManifest(std::span<const UiIconAtlasDesc> atlases,
         }
     }
 
-    std::array<std::vector<float>, imgui_theme::kEditorIconRoleCount> mappedScales{};
+    std::array<std::vector<float>, ui_theme::kEditorIconRoleCount> mappedScales{};
 
     for (std::size_t i = 0; i < manifest.entryCount; ++i) {
         const UiIconManifestEntry& entry = manifest.entries[i];
@@ -111,7 +111,7 @@ auto UiIconRegistry::ApplyAtlases(std::span<const UiIconAtlasDesc> atlases,
         return validated;
     }
 
-    std::array<std::vector<UiIconVariantDesc>, imgui_theme::kEditorIconRoleCount> mappedVariants{};
+    std::array<std::vector<UiIconVariantDesc>, ui_theme::kEditorIconRoleCount> mappedVariants{};
     for (std::size_t i = 0; i < manifest.entryCount; ++i) {
         const UiIconManifestEntry& entry = manifest.entries[i];
         const UiIconAtlasDesc& atlas = atlases[entry.atlasIndex];
@@ -121,7 +121,7 @@ auto UiIconRegistry::ApplyAtlases(std::span<const UiIconAtlasDesc> atlases,
             .scale = entry.scale,
             .icon =
                 UiIconDesc{
-                    .textureId = atlas.textureId,
+                    .texture = atlas.texture,
                     .uv =
                         UiIconUvRect{
                             .u0 = static_cast<float>(entry.rect.x) / atlasWidth,
@@ -165,11 +165,11 @@ auto UiIconRegistry::AtlasInfo(std::size_t atlasIndex) const -> Result<UiIconAtl
     return Result<UiIconAtlasDesc>::Ok(atlases_[atlasIndex]);
 }
 
-auto UiIconRegistry::Icon(imgui_theme::EditorIconRole role) const -> Result<UiIconDesc> {
+auto UiIconRegistry::Icon(ui_theme::EditorIconRole role) const -> Result<UiIconDesc> {
     return Icon(role, 1.0F);
 }
 
-auto UiIconRegistry::Icon(imgui_theme::EditorIconRole role, float framebufferScale) const
+auto UiIconRegistry::Icon(ui_theme::EditorIconRole role, float framebufferScale) const
     -> Result<UiIconDesc> {
     if (!hasValue_) {
         return Result<UiIconDesc>::Err(ErrorCode::InvalidData, "UiIconRegistry is empty");
@@ -198,7 +198,7 @@ auto UiIconRegistry::Icon(imgui_theme::EditorIconRole role, float framebufferSca
                          });
     const UiIconDesc icon =
         (selected != variants.end() ? selected : std::prev(variants.end()))->icon;
-    if (icon.textureId == 0 || icon.pixelWidth == 0 || icon.pixelHeight == 0) {
+    if (!icon.texture.IsValid() || icon.pixelWidth == 0 || icon.pixelHeight == 0) {
         return Result<UiIconDesc>::Err(ErrorCode::InvalidData,
                                        "UiIconRegistry: icon role is unmapped");
     }

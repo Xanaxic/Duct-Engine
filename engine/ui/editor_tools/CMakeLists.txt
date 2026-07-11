@@ -1,5 +1,3 @@
-find_package(imgui CONFIG REQUIRED)
-
 # duct_editor_tools — viewport tool layer.
 #
 # Layer: L11 (same layer as duct_editor_panels, above duct_editor_framework).
@@ -8,7 +6,8 @@ find_package(imgui CONFIG REQUIRED)
 #   duct_editor_framework, duct_editor_widgets, duct_editor_documents.
 #
 # MUST NOT depend on duct_editor_app (that is L12 — would create a cycle).
-# Does NOT directly include ImGuizmo — that boundary lives in duct_editor_widgets.
+# Gizmo native rendering is owned by the DGUI layer; tools consume only the
+# Duct-owned transform contract.
 
 add_library(duct_editor_tools STATIC
     editor_tools.h
@@ -36,7 +35,7 @@ target_link_libraries(duct_editor_tools
             duct_scene
             duct_ecs
             duct_core
-    PRIVATE imgui::imgui
+    PRIVATE
 )
 
 duct_set_target_warnings(duct_editor_tools)

@@ -43,11 +43,11 @@ target_compile_features(duct_imgui_backend PUBLIC cxx_std_20)
 # or Vulkan headers directly — only the platform and RHI abstractions.  This is
 # enforced by tools/check_include_boundaries.py.
 target_link_libraries(duct_imgui_backend
-    PUBLIC  imgui::imgui
-            duct_imgui_theme
+    PUBLIC  duct_ui_theme
             duct_platform
             duct_rhi
-    PRIVATE duct_core
+    PRIVATE imgui::imgui
+            duct_core
 )
 
 duct_set_target_warnings(duct_imgui_backend)
