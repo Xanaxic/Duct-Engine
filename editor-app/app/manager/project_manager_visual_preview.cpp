@@ -135,16 +135,29 @@ struct DrawContext {
                                         "ProjectManager visual preview requires icon registry");
     }
 
+    auto canvasColor = ThemeColor(context, ui_theme::UiColorRole::SurfaceCanvas);
+    auto navigation = ThemeColor(context, ui_theme::UiColorRole::SurfacePanel);
+    auto toolbar = ThemeColor(context, ui_theme::UiColorRole::SurfaceToolbar);
+    auto panel = ThemeColor(context, ui_theme::UiColorRole::SurfacePanel);
+    auto card = ThemeColor(context, ui_theme::UiColorRole::SurfaceRaised);
+    auto cardHover = ThemeColor(context, ui_theme::UiColorRole::SurfaceRaisedHover);
+    auto control = ThemeColor(context, ui_theme::UiColorRole::SurfaceControl);
+    auto controlHover = ThemeColor(context, ui_theme::UiColorRole::SurfaceControlHover);
+    auto border = ThemeColor(context, ui_theme::UiColorRole::Border);
+    auto borderStrong = ThemeColor(context, ui_theme::UiColorRole::BorderStrong);
     auto text = ThemeColor(context, ui_theme::UiColorRole::TextPrimary);
     auto secondary = ThemeColor(context, ui_theme::UiColorRole::TextSecondary);
     auto muted = ThemeColor(context, ui_theme::UiColorRole::TextDisabled);
     auto accent = ThemeColor(context, ui_theme::UiColorRole::Accent);
     auto accentHover = ThemeColor(context, ui_theme::UiColorRole::AccentHovered);
     auto error = ThemeColor(context, ui_theme::UiColorRole::Error);
-    if (text.IsErr() || secondary.IsErr() || muted.IsErr() || accent.IsErr() ||
-        accentHover.IsErr() || error.IsErr() || !fonts.heading.handle.IsValid() ||
-        !fonts.ui.handle.IsValid() || !fonts.small.handle.IsValid() ||
-        fonts.heading.sizePx <= 0.0F || fonts.ui.sizePx <= 0.0F || fonts.small.sizePx <= 0.0F) {
+    if (canvasColor.IsErr() || navigation.IsErr() || toolbar.IsErr() || panel.IsErr() ||
+        card.IsErr() || cardHover.IsErr() || control.IsErr() || controlHover.IsErr() ||
+        border.IsErr() || borderStrong.IsErr() || text.IsErr() || secondary.IsErr() ||
+        muted.IsErr() || accent.IsErr() || accentHover.IsErr() || error.IsErr() ||
+        !fonts.heading.handle.IsValid() || !fonts.ui.handle.IsValid() ||
+        !fonts.small.handle.IsValid() || fonts.heading.sizePx <= 0.0F || fonts.ui.sizePx <= 0.0F ||
+        fonts.small.sizePx <= 0.0F) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,
                                         "ProjectManager visual preview runtime is incomplete");
     }
@@ -159,16 +172,16 @@ struct DrawContext {
         .canvas = std::move(canvas).Unwrap(),
         .colors =
             Palette{
-                .canvas = U8Color(22, 22, 22),
-                .navigation = U8Color(27, 27, 27),
-                .toolbar = U8Color(24, 24, 24),
-                .panel = U8Color(27, 27, 27),
-                .card = U8Color(31, 31, 31),
-                .cardHover = U8Color(37, 37, 37),
-                .control = U8Color(38, 38, 38),
-                .controlHover = U8Color(46, 46, 46),
-                .border = U8Color(51, 51, 51),
-                .borderStrong = U8Color(66, 66, 66),
+                .canvas = canvasColor.Unwrap(),
+                .navigation = navigation.Unwrap(),
+                .toolbar = toolbar.Unwrap(),
+                .panel = panel.Unwrap(),
+                .card = card.Unwrap(),
+                .cardHover = cardHover.Unwrap(),
+                .control = control.Unwrap(),
+                .controlHover = controlHover.Unwrap(),
+                .border = border.Unwrap(),
+                .borderStrong = borderStrong.Unwrap(),
                 .text = text.Unwrap(),
                 .secondary = secondary.Unwrap(),
                 .muted = muted.Unwrap(),
