@@ -34,8 +34,6 @@ struct DguiRect {
 
 class DguiContext final {
   public:
-    DguiContext() = default;
-
     [[nodiscard]] auto IsActive() const noexcept -> bool;
     [[nodiscard]] auto Ui() const noexcept -> const ui_runtime::UiDrawContext* { return ui_; }
     [[nodiscard]] auto Style() const noexcept -> const DguiStyle& { return style_; }
@@ -44,6 +42,8 @@ class DguiContext final {
     }
 
   private:
+    DguiContext() = default;
+
     DguiRuntime* runtime_ = nullptr;
     const ui_runtime::UiDrawContext* ui_ = nullptr;
     DguiStyle style_{};
@@ -52,6 +52,7 @@ class DguiContext final {
     friend auto detail::BuildDguiContext(DguiRuntime&, ui_runtime::UiHostFrameToken,
                                          const ui_runtime::UiDrawContext&)
         -> Result<DguiContext>;
+    friend class DguiFrame;
 };
 
 } // namespace duct::dgui

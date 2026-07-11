@@ -74,6 +74,11 @@ NATIVE_UI_PRODUCTION_PREFIXES = (
 
 NATIVE_UI_TEST_PREFIXES = ("tests/", "tests/integration/")
 
+UI_DRAW_CONTEXT_PUBLIC_PREFIXES = (
+    "engine/ui/editor_widgets/",
+    "engine/ui/editor_surfaces/",
+)
+
 ALLOWED_IMGUI_CMAKE_PATHS = {
     "engine/ui/dgui/CMakeLists.txt",
     "engine/ui/imgui_backend/CMakeLists.txt",
@@ -255,6 +260,28 @@ def _check_native_ui_cmake(path: Path, root: Path) -> list[Violation]:
     return violations
 
 
+def _check_public_ui_draw_context(path: Path, root: Path) -> list[Violation]:
+    if path.suffix not in {".h", ".hpp", ".inl"}:
+        return []
+    rel = path.relative_to(root).as_posix()
+    if not any(rel.startswith(prefix) for prefix in UI_DRAW_CONTEXT_PUBLIC_PREFIXES):
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if _is_comment_only(line) or "UiDrawContext" not in line:
+            continue
+        violations.append(
+            Violation(
+                rel,
+                line_no,
+                line.strip(),
+                "Widget and surface public headers must use DGUI frame/context contracts, not UiDrawContext",
+            )
+        )
+    return violations
+
+
 def _check_project_manager_surface_internal_includes(path: Path, root: Path) -> list[Violation]:
     rel = path.relative_to(root).as_posix()
     if not (
@@ -374,6 +401,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_product_lab_includes(path, root))
         violations.extend(_check_native_ui_source(path, root))
         violations.extend(_check_native_ui_cmake(path, root))
+        violations.extend(_check_public_ui_draw_context(path, root))
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
     violations.extend(_check_literal_patterns(root))

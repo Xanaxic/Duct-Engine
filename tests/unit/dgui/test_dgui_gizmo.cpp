@@ -125,14 +125,14 @@ TEST(DguiGizmo, InvalidOperationIsRejectedBeforeNativeContext) {
     auto desc = ValidGizmoDesc();
     desc.operation = static_cast<duct::dgui::DguiGizmoOperation>(255);
 
-    auto result = duct::dgui::DrawGizmo(duct::dgui::DguiContext{}, desc);
+    auto result = duct::dgui::DrawGizmo(duct::dgui::DguiFrame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetMessage().find("operation"), std::string_view::npos);
 }
 
 TEST(DguiGizmo, MissingContextIsExplicitError) {
-    auto result = duct::dgui::DrawGizmo(duct::dgui::DguiContext{}, ValidGizmoDesc());
+    auto result = duct::dgui::DrawGizmo(duct::dgui::DguiFrame{}.Context(), ValidGizmoDesc());
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetMessage().find("DguiContext"), std::string_view::npos);
@@ -144,7 +144,7 @@ TEST(DguiGizmo, InvalidViewWidgetSizeIsRejected) {
     desc.viewportRect = ValidGizmoDesc().viewportRect;
     desc.widgetSize = 0.0F;
 
-    auto result = duct::dgui::DrawViewGizmo(duct::dgui::DguiContext{}, desc);
+    auto result = duct::dgui::DrawViewGizmo(duct::dgui::DguiFrame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetMessage().find("widget size"), std::string_view::npos);

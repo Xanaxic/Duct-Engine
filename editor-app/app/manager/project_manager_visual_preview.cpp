@@ -43,6 +43,7 @@ struct FakeTag {
 };
 
 struct FakeProject {
+    const char* stableId = nullptr;
     const char* name = nullptr;
     const char* path = nullptr;
     const char* meta = nullptr;
@@ -59,6 +60,7 @@ struct FakeProject {
 };
 
 struct FakeTemplate {
+    const char* stableId = nullptr;
     const char* name = nullptr;
     const char* category = nullptr;
     const char* descriptionLine1 = nullptr;
@@ -119,9 +121,10 @@ struct DrawContext {
     return Result<dgui::DguiColor>::Ok(dgui::PackColor(value));
 }
 
-[[nodiscard]] auto MakeDrawContext(const dgui::DguiContext& context,
+[[nodiscard]] auto MakeDrawContext(dgui::DguiFrame& frame,
                                    const ProjectManagerVisualPreviewFonts& fonts)
     -> Result<DrawContext> {
+    const dgui::DguiContext& context = frame.Context();
     if (!dgui::HasActiveWindow(context)) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,
                                         "ProjectManager visual preview requires a DGUI window");
@@ -146,7 +149,7 @@ struct DrawContext {
                                         "ProjectManager visual preview runtime is incomplete");
     }
 
-    auto canvas = dgui::DguiCanvas::Create(context);
+    auto canvas = dgui::DguiCanvas::Create(frame);
     if (canvas.IsErr()) {
         return Result<DrawContext>::Err(canvas.GetError(), std::string(canvas.GetMessage()));
     }
@@ -232,12 +235,16 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                           ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
                           ButtonIconTone iconTone = ButtonIconTone::Inherit, bool drawIcon = true)
     -> Result<bool> {
-    context.canvas.SetCursorScreenPosition(min);
-    context.canvas.PushId(id);
-    const bool clicked = context.canvas.InvisibleButton("##button", dgui::DguiVec2{max.x - min.x, max.y - min.y});
-    const bool hovered = context.canvas.IsItemHovered();
-    const bool active = context.canvas.IsItemActive();
-    context.canvas.PopId();
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = id,
+        .rect = dgui::DguiRect{.min = min, .max = max},
+    });
+    if (hit.IsErr()) {
+        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const bool clicked = hit.Unwrap().pressed;
+    const bool hovered = hit.Unwrap().hovered;
+    const bool active = hit.Unwrap().active;
 
     dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
     dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
@@ -301,15 +308,18 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 
 [[nodiscard]] auto TextButton(const DrawContext& context, const char* id, std::string_view label,
                               const dgui::DguiVec2& min, const dgui::DguiVec2& max, ButtonTone tone,
-                              bool enabled = true) -> bool {
-    context.canvas.SetCursorScreenPosition(min);
-    context.canvas.PushId(id);
-    const bool pressed =
-        context.canvas.InvisibleButton("##text_button",
-                                       dgui::DguiVec2{max.x - min.x, max.y - min.y});
-    const bool hovered = enabled && context.canvas.IsItemHovered();
-    const bool active = enabled && context.canvas.IsItemActive();
-    context.canvas.PopId();
+                              bool enabled = true) -> Result<bool> {
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = id,
+        .rect = dgui::DguiRect{.min = min, .max = max},
+        .disabled = !enabled,
+    });
+    if (hit.IsErr()) {
+        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const bool pressed = hit.Unwrap().pressed;
+    const bool hovered = hit.Unwrap().hovered;
+    const bool active = hit.Unwrap().active;
 
     dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
     dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
@@ -333,12 +343,13 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
          dgui::DguiVec2{min.x + (max.x - min.x - labelSize.x) * 0.5F,
                 min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
          foreground, label);
-    return enabled && pressed;
+    return Result<bool>::Ok(pressed);
 }
 
 [[nodiscard]] auto Projects() noexcept -> std::span<const FakeProject> {
     static constexpr FakeProject kProjects[] = {
-        {.name = "FFT Ocean",
+        {.stableId = "preview.project.fft_ocean",
+         .name = "FFT Ocean",
          .path = R"(D:\project\FFT OCEAN)",
          .meta = "Duct 0.1.0-dev   |   Edited 2026-07-02 11:45",
          .favorite = true,
@@ -348,7 +359,8 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
          .created = "2026-06-18",
          .lastEdited = "2026-07-02",
          .projectType = "C++ Project"},
-        {.name = "Material Lab",
+        {.stableId = "preview.project.material_lab",
+         .name = "Material Lab",
          .path = R"(D:\duct\samples\material_lab)",
          .meta = "Duct 0.1.0-dev   |   Edited 2026-07-01 15:28",
          .tags = {FakeTag{"C++"}, FakeTag{"Vulkan"}, FakeTag{"Sample", TagTone::Info}},
@@ -357,7 +369,8 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
          .created = "2026-06-20",
          .lastEdited = "2026-07-01",
          .projectType = "C++ Project"},
-        {.name = "Duct Sandbox",
+        {.stableId = "preview.project.duct_sandbox",
+         .name = "Duct Sandbox",
          .path = R"(D:\duct\sandbox)",
          .meta = "Duct 0.1.0-dev   |   Edited 2026-06-29 18:02",
          .tags = {FakeTag{"C++"}, FakeTag{"Vulkan"}, FakeTag{"Jolt"},
@@ -367,7 +380,8 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
          .created = "2026-06-10",
          .lastEdited = "2026-06-29",
          .projectType = "C++ Project"},
-        {.name = "Desert Test",
+        {.stableId = "preview.project.desert_test",
+         .name = "Desert Test",
          .path = R"(D:\project\Desert Test)",
          .meta = "Duct 0.0.9   |   Edited 2026-06-20 09:11",
          .status = "Needs Upgrade",
@@ -376,7 +390,8 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
          .created = "2026-05-30",
          .lastEdited = "2026-06-20",
          .projectType = "C++ Project"},
-        {.name = "Old Prototype",
+        {.stableId = "preview.project.old_prototype",
+         .name = "Old Prototype",
          .path = R"(D:\backup\old_prototype)",
          .meta = "Duct 0.0.7   |   Edited 2026-05-11 22:17",
          .status = "Missing Path",
@@ -392,7 +407,8 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 
 [[nodiscard]] auto Templates() noexcept -> std::span<const FakeTemplate> {
     static constexpr FakeTemplate kTemplates[] = {
-        {.name = "Empty Project",
+        {.stableId = "preview.template.empty_project",
+         .name = "Empty Project",
          .category = "Built-in Template",
          .descriptionLine1 = "Clean project with an empty",
          .descriptionLine2 = "default scene.",
@@ -403,7 +419,8 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
          .includes = {"Empty default scene", "Content and Config directories",
                       "Default engine configuration", "Project manifest"},
          .includeCount = 4},
-        {.name = "Basic 3D",
+        {.stableId = "preview.template.basic_3d",
+         .name = "Basic 3D",
          .category = "Built-in Template",
          .descriptionLine1 = "Starter scene with camera, light,",
          .descriptionLine2 = "and test geometry.",
@@ -414,7 +431,8 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
          .includes = {"Camera and directional light", "Primitive test scene",
                       "Default input profile", "Project manifest"},
          .includeCount = 4},
-        {.name = "Material Lab",
+        {.stableId = "preview.template.material_lab",
+         .name = "Material Lab",
          .category = "Built-in Template",
          .descriptionLine1 = "Focused workspace for shader and",
          .descriptionLine2 = "material iteration.",
@@ -425,7 +443,8 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
          .includes = {"Material preview scene", "Lighting presets", "Shader sample assets",
                       "Project manifest"},
          .includeCount = 4},
-        {.name = "First Person",
+        {.stableId = "preview.template.first_person",
+         .name = "First Person",
          .category = "Custom Template",
          .descriptionLine1 = "Movement, camera, and basic",
          .descriptionLine2 = "interaction setup.",
@@ -436,7 +455,8 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
          .includes = {"First-person controller", "Input action map", "Interaction sample",
                       "Project manifest"},
          .includeCount = 4},
-        {.name = "Physics Sandbox",
+        {.stableId = "preview.template.physics_sandbox",
+         .name = "Physics Sandbox",
          .category = "Custom Template",
          .descriptionLine1 = "Simple testbed for rigid bodies",
          .descriptionLine2 = "and scene experiments.",
@@ -583,14 +603,16 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
 
 [[nodiscard]] auto TemplateFilterButton(const DrawContext& context, const char* id,
                                         std::string_view label, bool selected, const dgui::DguiVec2& min,
-                                        const dgui::DguiVec2& max) noexcept -> bool {
-    context.canvas.SetCursorScreenPosition(min);
-    context.canvas.PushId(id);
-    const bool clicked =
-        context.canvas.InvisibleButton("##template_filter",
-                                       dgui::DguiVec2{max.x - min.x, max.y - min.y});
-    const bool hovered = context.canvas.IsItemHovered();
-    context.canvas.PopId();
+                                        const dgui::DguiVec2& max) -> Result<bool> {
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = id,
+        .rect = dgui::DguiRect{.min = min, .max = max},
+    });
+    if (hit.IsErr()) {
+        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const bool clicked = hit.Unwrap().pressed;
+    const bool hovered = hit.Unwrap().hovered;
 
     const dgui::DguiColor fill = selected ? U8Color(45, 34, 24)
                                 : (hovered ? context.colors.controlHover : context.colors.control);
@@ -602,7 +624,7 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
          dgui::DguiVec2{min.x + (max.x - min.x - labelSize.x) * 0.5F,
                 min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
          selected ? context.colors.accent : context.colors.secondary, label);
-    return clicked;
+    return Result<bool>::Ok(clicked);
 }
 
 [[nodiscard]] auto DrawSearchField(const DrawContext& context, const char* id, const char* hint,
@@ -1267,11 +1289,15 @@ void DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 cancelMax{createMin.x - 8.0F, createMax.y};
         const dgui::DguiVec2 cancelMin{cancelMax.x - 88.0F, createMin.y};
         const bool createEnabled = !nameMissing && !nameInvalid && !locationMissing;
-        const bool cancel = TextButton(modalContext, "pm_new_project_cancel", "Cancel", cancelMin,
-                                       cancelMax, ButtonTone::Secondary);
-        const bool create = TextButton(modalContext, "pm_new_project_create", "Create", createMin,
-                                       createMax, ButtonTone::Primary, createEnabled);
-        if (cancel || create) {
+        auto cancel = TextButton(modalContext, "pm_new_project_cancel", "Cancel", cancelMin,
+                                 cancelMax, ButtonTone::Secondary);
+        auto create = TextButton(modalContext, "pm_new_project_create", "Create", createMin,
+                                 createMax, ButtonTone::Primary, createEnabled);
+        if (cancel.IsErr() || create.IsErr()) {
+            const auto& error = cancel.IsErr() ? cancel : create;
+            return Result<void>::Err(error.GetError(), std::string(error.GetMessage()));
+        }
+        if (cancel.Unwrap() || create.Unwrap()) {
             state.newProjectOpen = false;
             context.canvas.CloseCurrentPopup();
         }
@@ -1467,11 +1493,15 @@ void DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 cancelMax{saveMin.x - 8.0F, saveMax.y};
         const dgui::DguiVec2 cancelMin{cancelMax.x - 88.0F, saveMin.y};
         const bool saveEnabled = !nameMissing && !nameInvalid;
-        const bool cancel = TextButton(modalContext, "pm_save_template_cancel", "Cancel", cancelMin,
-                                       cancelMax, ButtonTone::Secondary);
-        const bool save = TextButton(modalContext, "pm_save_template_save", "Save Template",
-                                     saveMin, saveMax, ButtonTone::Primary, saveEnabled);
-        if (cancel || save) {
+        auto cancel = TextButton(modalContext, "pm_save_template_cancel", "Cancel", cancelMin,
+                                 cancelMax, ButtonTone::Secondary);
+        auto save = TextButton(modalContext, "pm_save_template_save", "Save Template", saveMin,
+                               saveMax, ButtonTone::Primary, saveEnabled);
+        if (cancel.IsErr() || save.IsErr()) {
+            const auto& error = cancel.IsErr() ? cancel : save;
+            return Result<void>::Err(error.GetError(), std::string(error.GetMessage()));
+        }
+        if (cancel.Unwrap() || save.Unwrap()) {
             state.saveTemplateOpen = false;
             context.canvas.CloseCurrentPopup();
         }
@@ -1586,11 +1616,15 @@ void DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 dangerMin{dangerMax.x - dangerWidth, dangerMax.y - 42.0F};
         const dgui::DguiVec2 cancelMax{dangerMin.x - 8.0F, dangerMax.y};
         const dgui::DguiVec2 cancelMin{cancelMax.x - 88.0F, dangerMin.y};
-        const bool cancel = TextButton(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin,
-                                       cancelMax, ButtonTone::Secondary);
-        const bool confirm = TextButton(modalContext, "pm_confirmation_confirm", dangerLabel,
-                                        dangerMin, dangerMax, ButtonTone::Danger);
-        if (closeHeader || context.canvas.IsKeyPressedEscape() || cancel || confirm) {
+        auto cancel = TextButton(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin,
+                                 cancelMax, ButtonTone::Secondary);
+        auto confirm = TextButton(modalContext, "pm_confirmation_confirm", dangerLabel, dangerMin,
+                                  dangerMax, ButtonTone::Danger);
+        if (cancel.IsErr() || confirm.IsErr()) {
+            const auto& error = cancel.IsErr() ? cancel : confirm;
+            return Result<void>::Err(error.GetError(), std::string(error.GetMessage()));
+        }
+        if (closeHeader || context.canvas.IsKeyPressedEscape() || cancel.Unwrap() || confirm.Unwrap()) {
             ClearConfirmation(state);
             context.canvas.CloseCurrentPopup();
         }
@@ -1625,11 +1659,17 @@ void DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     for (const Tab& tab : kTabs) {
         const dgui::DguiVec2 tabMin{x, min.y};
         const dgui::DguiVec2 tabMax{x + tab.width, max.y};
-        context.canvas.SetCursorScreenPosition(tabMin);
-        if (context.canvas.InvisibleButton(tab.id, dgui::DguiVec2{tab.width, tabMax.y - tabMin.y})) {
+        auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+            .stableId = tab.id,
+            .rect = dgui::DguiRect{.min = tabMin, .max = tabMax},
+        });
+        if (hit.IsErr()) {
+            return Result<void>::Err(hit.GetError(), std::string(hit.GetMessage()));
+        }
+        if (hit.Unwrap().pressed) {
             state.activeTab = tab.index;
         }
-        const bool hovered = context.canvas.IsItemHovered();
+        const bool hovered = hit.Unwrap().hovered;
         const bool selected = state.activeTab == tab.index;
         if (selected || hovered) {
             context.canvas.AddRectFilled(
@@ -1650,13 +1690,17 @@ void DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     constexpr float kSettingsWidth = 142.0F;
     const dgui::DguiVec2 settingsMin{max.x - layout.outerMargin - kSettingsWidth, min.y};
     const dgui::DguiVec2 settingsMax{settingsMin.x + kSettingsWidth, max.y};
-    context.canvas.SetCursorScreenPosition(settingsMin);
-    const bool settingsClicked = context.canvas.InvisibleButton(
-        "pm_visual_settings", dgui::DguiVec2{kSettingsWidth, max.y - min.y});
-    const bool settingsHovered = context.canvas.IsItemHovered();
-    if (settingsClicked) {
+    auto settings = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = "pm_visual_settings",
+        .rect = dgui::DguiRect{.min = settingsMin, .max = settingsMax},
+    });
+    if (settings.IsErr()) {
+        return Result<void>::Err(settings.GetError(), std::string(settings.GetMessage()));
+    }
+    if (settings.Unwrap().pressed) {
         state.settingsOpen = true;
     }
+    const bool settingsHovered = settings.Unwrap().hovered;
     if (settingsHovered) {
         context.canvas.AddRectFilled(settingsMin, settingsMax, U8Color(42, 42, 42, 0.7F));
     }
@@ -1760,11 +1804,17 @@ void DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
          dgui::DguiVec2{sortMin.x - kSortLabelWidth, sortMin.y + (kHeight - sortLabelSize.y) * 0.5F - 1.0F},
          context.colors.secondary, "Sort by:");
 
-    context.canvas.SetCursorScreenPosition(sortMin);
-    if (context.canvas.InvisibleButton("pm_visual_sort", dgui::DguiVec2{kSortWidth, kHeight})) {
+    auto sort = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = "pm_visual_sort",
+        .rect = dgui::DguiRect{.min = sortMin, .max = sortMax},
+    });
+    if (sort.IsErr()) {
+        return Result<void>::Err(sort.GetError(), std::string(sort.GetMessage()));
+    }
+    if (sort.Unwrap().pressed) {
         context.canvas.OpenPopup("pm_visual_sort_popup");
     }
-    const bool sortHovered = context.canvas.IsItemHovered();
+    const bool sortHovered = sort.Unwrap().hovered;
     context.canvas.AddRectFilled(
         sortMin, sortMax, sortHovered ? context.colors.controlHover : context.colors.control, 4.0F);
     context.canvas.AddRect(sortMin, sortMax, context.colors.border, 4.0F);
@@ -1817,18 +1867,32 @@ void DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     };
 
     state.templateFilter = std::clamp(state.templateFilter, 0, 2);
-    if (TemplateFilterButton(context, "pm_template_filter_all", "All", state.templateFilter == 0,
-                             controlMin(controls.allFilter), controlMax(controls.allFilter))) {
+    auto all = TemplateFilterButton(context, "pm_template_filter_all", "All",
+                                    state.templateFilter == 0, controlMin(controls.allFilter),
+                                    controlMax(controls.allFilter));
+    if (all.IsErr()) {
+        return Result<void>::Err(all.GetError(), std::string(all.GetMessage()));
+    }
+    if (all.Unwrap()) {
         state.templateFilter = 0;
     }
-    if (TemplateFilterButton(context, "pm_template_filter_builtin", "Built-in",
-                             state.templateFilter == 1, controlMin(controls.builtInFilter),
-                             controlMax(controls.builtInFilter))) {
+    auto builtIn = TemplateFilterButton(context, "pm_template_filter_builtin", "Built-in",
+                                        state.templateFilter == 1,
+                                        controlMin(controls.builtInFilter),
+                                        controlMax(controls.builtInFilter));
+    if (builtIn.IsErr()) {
+        return Result<void>::Err(builtIn.GetError(), std::string(builtIn.GetMessage()));
+    }
+    if (builtIn.Unwrap()) {
         state.templateFilter = 1;
     }
-    if (TemplateFilterButton(context, "pm_template_filter_custom", "Custom",
-                             state.templateFilter == 2, controlMin(controls.customFilter),
-                             controlMax(controls.customFilter))) {
+    auto custom = TemplateFilterButton(context, "pm_template_filter_custom", "Custom",
+                                       state.templateFilter == 2, controlMin(controls.customFilter),
+                                       controlMax(controls.customFilter));
+    if (custom.IsErr()) {
+        return Result<void>::Err(custom.GetError(), std::string(custom.GetMessage()));
+    }
+    if (custom.Unwrap()) {
         state.templateFilter = 2;
     }
     return DrawSearchField(context, "##pm_template_search", "Search templates...",
@@ -1841,12 +1905,15 @@ void DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                   const dgui::DguiVec2& min, const dgui::DguiVec2& max, std::size_t index,
                                   ProjectManagerVisualPreviewState& state) -> Result<void> {
     const FakeProject& project = Projects()[index];
-    context.canvas.SetCursorScreenPosition(min);
-    context.canvas.PushId(static_cast<int>(index));
-    const bool clicked =
-        context.canvas.InvisibleButton("##project_row", dgui::DguiVec2{max.x - min.x, max.y - min.y});
-    const bool hovered = context.canvas.IsItemHovered();
-    context.canvas.PopId();
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = project.stableId,
+        .rect = dgui::DguiRect{.min = min, .max = max},
+    });
+    if (hit.IsErr()) {
+        return Result<void>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const bool clicked = hit.Unwrap().pressed;
+    const bool hovered = hit.Unwrap().hovered;
     if (clicked) {
         state.selectedIndex = static_cast<int>(index);
         if (layout.detailIsDrawer) {
@@ -2085,12 +2152,15 @@ void DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                     std::size_t index, ProjectManagerVisualPreviewState& state)
     -> Result<void> {
     const FakeTemplate& item = Templates()[index];
-    context.canvas.SetCursorScreenPosition(min);
-    context.canvas.PushId(static_cast<int>(index));
-    const bool clicked =
-        context.canvas.InvisibleButton("##template_card", dgui::DguiVec2{max.x - min.x, max.y - min.y});
-    const bool hovered = context.canvas.IsItemHovered();
-    context.canvas.PopId();
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = item.stableId,
+        .rect = dgui::DguiRect{.min = min, .max = max},
+    });
+    if (hit.IsErr()) {
+        return Result<void>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const bool clicked = hit.Unwrap().pressed;
+    const bool hovered = hit.Unwrap().hovered;
     if (clicked) {
         state.selectedTemplateIndex = static_cast<int>(index);
         if (layout.detailIsDrawer) {
@@ -2518,10 +2588,10 @@ auto ResolveProjectManagerVisualPreviewFonts(ui_theme::IUiFontResolver& resolver
         .heading = heading.Unwrap(), .ui = ui.Unwrap(), .small = small.Unwrap()});
 }
 
-auto DrawProjectManagerVisualPreview(const dgui::DguiContext& dguiContext,
+auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                                      const ProjectManagerVisualPreviewFonts& fonts,
                                      ProjectManagerVisualPreviewState& state) -> Result<void> {
-    auto contextResult = MakeDrawContext(dguiContext, fonts);
+    auto contextResult = MakeDrawContext(frame, fonts);
     if (contextResult.IsErr()) {
         return Result<void>::Err(contextResult.GetError(), std::string(contextResult.GetMessage()));
     }

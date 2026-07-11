@@ -88,7 +88,7 @@ auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
                                                             .y = contentRect_.y + contentRect_.height}},
                                   .surface = dgui::DguiSurfaceRole::AppBg});
         if (surface.IsErr()) return surface;
-        auto canvas = dgui::DguiCanvas::Create(dguiContext);
+        auto canvas = dgui::DguiCanvas::Create(*ctx.services->dguiFrame);
         if (canvas.IsErr()) {
             return Result<void>::Err(canvas.GetError(), std::string(canvas.GetMessage()));
         }

@@ -26,8 +26,9 @@ Manager IO、document dirty state 或 native context。
 
 ## Public boundary
 
-- public headers 只消费 `UiDrawContext`、`ui_theme` roles、Duct-owned desc/result 和 opaque
-  `UiTextureHandle`；不暴露 DGUI internals 或 native types。
+- public headers 只消费活动 `DguiFrame` / 借用 `DguiContext`、`ui_theme` roles、Duct-owned
+  desc/result 和 opaque `UiTextureHandle`；不得暴露 `UiDrawContext`、DGUI internals 或 native
+  types。
 - implementation 可以依赖 `duct_dgui`，但禁止 `<imgui.h>`、native flags/id、draw list、font
   pointer、gizmo source 或 raw texture conversion。
 - 无 theme/icon/font/active window、非法 desc、disabled action 或无效 action id 均显式返回

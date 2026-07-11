@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
@@ -37,18 +38,34 @@ namespace {
     return static_cast<ImTextureID>(texture.Pack());
 }
 
+[[nodiscard]] auto ValidateHitTarget(const DguiHitTargetDesc& desc) -> Result<void> {
+    if (desc.stableId.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI hit target requires a stable ID");
+    }
+    if (!std::isfinite(desc.rect.min.x) || !std::isfinite(desc.rect.min.y) ||
+        !std::isfinite(desc.rect.max.x) || !std::isfinite(desc.rect.max.y) ||
+        desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI hit target requires a finite non-empty rectangle");
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
 
-auto DguiCanvas::Create(const DguiContext& context) -> Result<DguiCanvas> {
-    if (!context.IsActive() || context.Ui() == nullptr) {
+auto DguiCanvas::Create(DguiFrame& frame) -> Result<DguiCanvas> {
+    const DguiContext& context = frame.Context();
+    if (!frame.IsActive() || !context.IsActive() || context.Ui() == nullptr) {
         return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
-                                       "DguiCanvas requires a DguiContext");
+                                       "DguiCanvas requires an active DguiFrame");
     }
     if (ImGui::GetCurrentContext() == nullptr || !detail::HasActiveNativeWindow()) {
         return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
                                        "DguiCanvas requires an active DGUI window");
     }
     DguiCanvas canvas;
+    canvas.frame_ = &frame;
     canvas.hostFrameSerial_ = context.HostFrameSerial();
     return Result<DguiCanvas>::Ok(std::move(canvas));
 }
@@ -85,6 +102,36 @@ auto DguiCanvas::WindowSize() const noexcept -> DguiVec2 {
 }
 
 auto DguiCanvas::ItemSpacingX() const noexcept -> float { return ImGui::GetStyle().ItemSpacing.x; }
+
+auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult> {
+    auto valid = ValidateHitTarget(desc);
+    if (valid.IsErr()) {
+        return Result<DguiHitTargetResult>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    if (frame_ == nullptr || !frame_->IsActive() || ImGui::GetCurrentContext() == nullptr ||
+        !detail::HasActiveNativeWindow()) {
+        return Result<DguiHitTargetResult>::Err(
+            ErrorCode::InvalidData, "DGUI hit target requires an active frame and window");
+    }
+
+    ImGui::SetCursorScreenPos(ToImVec2(desc.rect.min));
+    if (desc.disabled) {
+        ImGui::BeginDisabled();
+    }
+    const bool pressed = ImGui::InvisibleButton(
+        std::string(desc.stableId).c_str(), ToImVec2(DguiVec2{.x = desc.rect.Width(),
+                                                               .y = desc.rect.Height()}));
+    const bool hovered = ImGui::IsItemHovered();
+    const bool active = ImGui::IsItemActive();
+    if (desc.disabled) {
+        ImGui::EndDisabled();
+    }
+    return Result<DguiHitTargetResult>::Ok(DguiHitTargetResult{
+        .pressed = !desc.disabled && pressed,
+        .hovered = hovered,
+        .active = active,
+    });
+}
 
 void DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding) {
     ImGui::GetWindowDrawList()->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding);

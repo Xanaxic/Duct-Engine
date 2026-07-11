@@ -141,7 +141,7 @@ void EndTestWindow() {
 } // namespace
 
 TEST(DguiDrawContracts, InvalidContextReturnsErr) {
-    auto result = duct::dgui::DrawBorder(duct::dgui::DguiContext{}, TestRect(),
+    auto result = duct::dgui::DrawBorder(duct::dgui::DguiFrame{}.Context(), TestRect(),
                                          duct::dgui::DguiStrokeRole::Subtle, 0.0F, 1.0F);
 
     ASSERT_TRUE(result.IsErr());
@@ -264,9 +264,46 @@ TEST(DguiDrawContracts, CanvasBindsActiveFrameSerial) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
     auto frame = std::move(frameResult).Unwrap();
 
-    auto canvas = duct::dgui::DguiCanvas::Create(frame.Context());
+    auto canvas = duct::dgui::DguiCanvas::Create(frame);
     ASSERT_TRUE(canvas.IsOk()) << canvas.GetMessage();
     EXPECT_EQ(canvas.Unwrap().HostFrameSerial(), frame.Context().HostFrameSerial());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, CanvasRejectsInactiveFrame) {
+    duct::dgui::DguiFrame frame;
+
+    auto canvas = duct::dgui::DguiCanvas::Create(frame);
+
+    ASSERT_TRUE(canvas.IsErr());
+    EXPECT_NE(canvas.GetMessage().find("active DguiFrame"), std::string_view::npos);
+}
+
+TEST(DguiDrawContracts, CanvasHitTargetRejectsMissingStableId) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto hit = canvas.HitTarget(duct::dgui::DguiHitTargetDesc{
+        .rect = duct::dgui::DguiRect{.min = {.x = 1.0F, .y = 1.0F},
+                                     .max = {.x = 20.0F, .y = 20.0F}},
+    });
+    EXPECT_TRUE(hit.IsErr());
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();

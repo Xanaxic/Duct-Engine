@@ -11,6 +11,8 @@
 
 namespace duct::dgui {
 
+class DguiFrame;
+
 using DguiColor = std::uint32_t;
 
 struct DguiUvRect {
@@ -18,6 +20,18 @@ struct DguiUvRect {
     float v0 = 0.0F;
     float u1 = 1.0F;
     float v1 = 1.0F;
+};
+
+struct DguiHitTargetDesc {
+    std::string_view stableId{};
+    DguiRect rect{};
+    bool disabled = false;
+};
+
+struct DguiHitTargetResult {
+    bool pressed = false;
+    bool hovered = false;
+    bool active = false;
 };
 
 enum class DguiCanvasStylePreset : std::uint8_t {
@@ -44,7 +58,7 @@ class DguiCanvas final {
     DguiCanvas(DguiCanvas&&) noexcept = default;
     auto operator=(DguiCanvas&&) noexcept -> DguiCanvas& = default;
 
-    [[nodiscard]] static auto Create(const DguiContext& context) -> Result<DguiCanvas>;
+    [[nodiscard]] static auto Create(DguiFrame& frame) -> Result<DguiCanvas>;
 
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;
@@ -58,6 +72,8 @@ class DguiCanvas final {
     [[nodiscard]] auto WindowPosition() const noexcept -> DguiVec2;
     [[nodiscard]] auto WindowSize() const noexcept -> DguiVec2;
     [[nodiscard]] auto ItemSpacingX() const noexcept -> float;
+
+    [[nodiscard]] auto HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult>;
 
     void AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F);
     void AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
@@ -116,6 +132,7 @@ class DguiCanvas final {
     void PopStylePreset(DguiCanvasStylePreset preset);
 
   private:
+    DguiFrame* frame_ = nullptr;
     std::uint64_t hostFrameSerial_ = 0;
 };
 

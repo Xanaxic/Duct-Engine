@@ -1,8 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/ui_theme/ui_theme.h"
-#include "engine/ui/dgui/dgui_context.h"
 
 namespace duct::editor {
 
@@ -57,7 +57,7 @@ struct ProjectManagerVisualPreviewFonts {
 ResolveProjectManagerVisualPreviewFonts(ui_theme::IUiFontResolver& resolver, float dpiScale)
     -> Result<ProjectManagerVisualPreviewFonts>;
 
-[[nodiscard]] auto DrawProjectManagerVisualPreview(const dgui::DguiContext& context,
+[[nodiscard]] auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                                                    const ProjectManagerVisualPreviewFonts& fonts,
                                                    ProjectManagerVisualPreviewState& state)
     -> Result<void>;

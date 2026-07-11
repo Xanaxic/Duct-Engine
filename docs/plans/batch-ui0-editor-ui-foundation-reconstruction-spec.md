@@ -1,6 +1,7 @@
 # Batch UI0 — 编辑器 UI 地基重建可执行规格
 
-Status: implementation complete; Linux/GPU verification gates remain environment-blocked (2026-07-11)
+Status: in progress; DGUI Canvas facade, preview extraction, Workbench/PM product closure, and visual
+verification gates remain open (2026-07-11)
 
 Date: 2026-07-11
 

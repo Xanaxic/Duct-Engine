@@ -89,7 +89,7 @@ TEST(DuctButtonCompile, TextButtonRequiresActiveDguiContext) {
     desc.label = "Primary";
     desc.variant = duct::editor_widgets::DuctButtonVariant::Primary;
 
-    const auto result = duct::editor_widgets::DuctTextButton(duct::dgui::DguiContext{}, desc);
+    const auto result = duct::editor_widgets::DuctTextButton(duct::dgui::DguiFrame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -101,7 +101,7 @@ TEST(DuctButtonCompile, IconButtonRequiresActiveDguiContext) {
     desc.label = "Duct Logo";
     desc.iconRole = duct::ui_theme::EditorIconRole::DuctLogo;
 
-    const auto result = duct::editor_widgets::DuctIconButton(duct::dgui::DguiContext{}, desc);
+    const auto result = duct::editor_widgets::DuctIconButton(duct::dgui::DguiFrame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -186,7 +186,7 @@ TEST(DuctButtonCompile, ToolButtonInvalidIconRoleIsReportedBeforeLiveContext) {
 
 TEST(DuctStatusPill, RequiresActiveDguiContext) {
     const auto result =
-        duct::editor_widgets::DuctStatusPill(duct::dgui::DguiContext{},
+        duct::editor_widgets::DuctStatusPill(duct::dgui::DguiFrame{}.Context(),
                                              duct::editor_widgets::DuctStatusPillDesc{
                                                  .label = "Workspace",
                                              });

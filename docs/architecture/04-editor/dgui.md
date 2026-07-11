@@ -39,11 +39,13 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 
 ## 当前公共合同
 
-- `DguiFrame::Begin(UiDrawContext)` / `End()` 是每帧语义边界；`DguiFrameToken` 不能跨帧复用。
+- `DguiRuntime::BeginFrame(...)` / `DguiFrame::End()` 是每帧语义边界；frame token 不能跨帧复用。
 - `DguiWindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
   behavior 以 Duct-owned descriptor 表达。
-- `DguiContext`/`DguiStyle` 提供 role/metric；`DguiCanvas` 提供 bespoke surface 所需的
-  geometry draw、font binding、opaque texture、input、popup、child 和 style preset。
+- `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动
+  `DguiFrame` 创建并绑定其 serial。Canvas 负责 bespoke surface 所需的 geometry draw、font
+  binding、opaque texture 和受控 hit-target；容器、popup、child、input 和 style scope 正在迁移为
+  DGUI-owned typed control 与 RAII scope，而不是保留 raw forwarding API。
 - `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
   `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。
 - `dgui_native.*`、`dgui_canvas.cpp`、`dgui_gizmo.cpp` 是唯一可以包含 `<imgui.h>` / ImGuizmo 的

@@ -203,7 +203,7 @@ TEST(DguiWidgets, InvalidStatusBadgeKindReturnsErr) {
 
 TEST(DguiWidgets, IconButtonRequiresActiveDguiContext) {
     auto result =
-        duct::dgui::IconButton(duct::dgui::DguiContext{},
+        duct::dgui::IconButton(duct::dgui::DguiFrame{}.Context(),
                                duct::dgui::DguiButtonDesc{
                                    .label = "New",
                                    .iconRole = duct::ui_theme::EditorIconRole::DuctLogo,

@@ -213,3 +213,22 @@ def test_backend_imgui_cmake_dependency_must_be_private(tmp_path: Path) -> None:
     violations = module.check_root(tmp_path)
 
     assert any("must remain PRIVATE" in violation.description for violation in violations)
+
+
+def test_widget_and_surface_public_headers_must_not_expose_ui_draw_context(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_widgets/illegal_ui_draw_context.h",
+        "#include \"engine/ui/ui_runtime/ui_draw_context.h\"\n"
+        "void Draw(duct::ui_runtime::UiDrawContext& context);\n",
+    )
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/illegal_ui_draw_context.h",
+        "struct Surface { duct::ui_runtime::UiDrawContext* context; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("must use DGUI frame/context" in violation.description for violation in violations) == 2

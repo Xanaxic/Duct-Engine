@@ -788,8 +788,7 @@ struct ProjectManagerRenderPath::Impl {
 
         Result<void> contentResult = Result<void>::Ok();
         if (visualPreview) {
-            contentResult = DrawProjectManagerVisualPreview(dguiFrame.Context(),
-                                                            visualPreviewFonts,
+            contentResult = DrawProjectManagerVisualPreview(dguiFrame, visualPreviewFonts,
                                                             visualPreviewState);
         } else {
             auto model = BuildSurfaceViewModel();
