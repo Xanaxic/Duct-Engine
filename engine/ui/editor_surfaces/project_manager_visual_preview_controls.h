@@ -123,4 +123,12 @@ void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& cont
     const ProjectManagerVisualCanvasContext& context, const char* stableId, bool& value,
     dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
+void DrawProjectManagerVisualSectionHeader(const ProjectManagerVisualCanvasContext& context,
+                                           std::string_view label, dgui::DguiVec2 min,
+                                           float width) noexcept;
+
+void DrawProjectManagerVisualRowLabel(const ProjectManagerVisualCanvasContext& context,
+                                      std::string_view label, dgui::DguiVec2 min,
+                                      dgui::DguiVec2 max, float controlLeft) noexcept;
+
 } // namespace duct::editor

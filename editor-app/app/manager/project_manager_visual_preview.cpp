@@ -517,40 +517,14 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
                                                max);
 }
 
-void DrawSettingsControlFrame(const DrawContext& context, const dgui::DguiVec2& min,
-                              const dgui::DguiVec2& max, bool hovered, bool active) {
-    const dgui::DguiColor fill =
-        active ? context.colors.surfaceActive
-               : (hovered ? context.colors.controlHover : context.colors.control);
-    const dgui::DguiColor border =
-        active ? context.colors.accent
-               : (hovered ? context.colors.borderStrong : context.colors.border);
-    context.canvas.AddRectFilled(min, max, fill, 4.0F);
-    context.canvas.AddRect(min, max, border, 4.0F, active ? 1.5F : 1.0F);
-}
-
 void DrawSettingsSectionHeader(const DrawContext& context, std::string_view label,
                                const dgui::DguiVec2& min, float width) {
-    constexpr float kAccentWidth = 3.0F;
-    constexpr float kAccentHeight = 18.0F;
-    context.canvas.AddRectFilled(dgui::DguiVec2{min.x, min.y + 6.0F},
-                                 dgui::DguiVec2{min.x + kAccentWidth, min.y + 6.0F + kAccentHeight},
-                                 context.colors.accent, 1.0F);
-    Text(context.canvas, context.fonts.ui, dgui::DguiVec2{min.x + 12.0F, min.y + 5.0F},
-         context.colors.text, label);
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
-    context.canvas.AddLine(dgui::DguiVec2{min.x + 24.0F + labelSize.x, min.y + 15.0F},
-                           dgui::DguiVec2{min.x + width, min.y + 15.0F}, context.colors.border);
+    DrawProjectManagerVisualSectionHeader(Controls(context), label, min, width);
 }
 
 void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
                           const dgui::DguiVec2& min, const dgui::DguiVec2& max, float controlLeft) {
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
-    Text(context.canvas, context.fonts.ui,
-         dgui::DguiVec2{min.x, min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
-         context.colors.secondary, label);
-    context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F},
-                           dgui::DguiVec2{controlLeft - 16.0F, max.y - 1.0F}, context.colors.divider);
+    DrawProjectManagerVisualRowLabel(Controls(context), label, min, max, controlLeft);
 }
 
 [[nodiscard]] auto DrawSettingsSelect(const DrawContext& context, const char* id,

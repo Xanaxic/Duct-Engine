@@ -636,4 +636,32 @@ auto DrawProjectManagerVisualToggle(const ProjectManagerVisualCanvasContext& con
     return Result<void>::Ok();
 }
 
+void DrawProjectManagerVisualSectionHeader(const ProjectManagerVisualCanvasContext& context,
+                                           std::string_view label, dgui::DguiVec2 min,
+                                           float width) noexcept {
+    constexpr float kAccentWidth = 3.0F;
+    constexpr float kAccentHeight = 18.0F;
+    context.canvas.AddRectFilled(dgui::DguiVec2{min.x, min.y + 6.0F},
+                                 dgui::DguiVec2{min.x + kAccentWidth, min.y + 6.0F + kAccentHeight},
+                                 context.colors.accent, 1.0F);
+    DrawText(context.canvas, context.fonts.ui, dgui::DguiVec2{min.x + 12.0F, min.y + 5.0F},
+             context.colors.text, label);
+    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
+    context.canvas.AddLine(dgui::DguiVec2{min.x + 24.0F + labelSize.x, min.y + 15.0F},
+                           dgui::DguiVec2{min.x + width, min.y + 15.0F},
+                           context.colors.border);
+}
+
+void DrawProjectManagerVisualRowLabel(const ProjectManagerVisualCanvasContext& context,
+                                      std::string_view label, dgui::DguiVec2 min,
+                                      dgui::DguiVec2 max, float controlLeft) noexcept {
+    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
+    DrawText(context.canvas, context.fonts.ui,
+             dgui::DguiVec2{min.x, min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
+             context.colors.secondary, label);
+    context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F},
+                           dgui::DguiVec2{controlLeft - 16.0F, max.y - 1.0F},
+                           context.colors.divider);
+}
+
 } // namespace duct::editor
