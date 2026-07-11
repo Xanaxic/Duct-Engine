@@ -39,6 +39,15 @@ class EditorReflectionContext;
 class EditorLayoutManager;
 } // namespace duct::editor_framework
 
+namespace duct::dgui {
+class DguiFrame;
+class DguiRuntime;
+} // namespace duct::dgui
+
+namespace duct::ui_runtime {
+class EditorUiRuntime;
+} // namespace duct::ui_runtime
+
 namespace duct::editor {
 
 class EditorToolManager;
@@ -49,7 +58,7 @@ struct EditorWorkbenchDesc {
 };
 
 struct EditorFrameDesc {
-    ui_runtime::UiHostFrameToken hostFrameToken{};
+    dgui::DguiFrame* dguiFrame = nullptr;
     render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
     ui_theme::IUiFontResolver* fontResolver = nullptr;
     std::span<const ui_runtime::UiIconAtlasDesc> iconAtlases{};
@@ -103,8 +112,7 @@ class EditorWorkbench {
     [[nodiscard]] auto Draw(app::EngineContext& engine, EditorDrawContext& drawContext)
         -> Result<void>;
 
-    [[nodiscard]] auto EndEditorFrame(app::EngineContext& engine)
-        -> Result<ui_runtime::UiSemanticFrameToken>;
+    [[nodiscard]] auto EndEditorFrame(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto AbortEditorFrame(app::EngineContext& engine) -> Result<void>;
 
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
@@ -124,6 +132,9 @@ class EditorWorkbench {
     void Shutdown(app::EngineContext& engine) noexcept;
 
     void SetInputCaptureState(EditorInputCaptureState state) noexcept;
+
+    [[nodiscard]] auto DguiRuntime() noexcept -> dgui::DguiRuntime*;
+    [[nodiscard]] auto UiRuntime() noexcept -> ui_runtime::EditorUiRuntime*;
 
     [[nodiscard]] auto Services() -> Result<editor_framework::EditorServices>;
 

@@ -729,22 +729,16 @@ struct ProjectManagerRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto DrawManager(app::EngineContext& engine,
-                                   ui_runtime::UiHostFrameToken hostFrameToken)
-        -> Result<ui_runtime::UiSemanticFrameToken> {
+    [[nodiscard]] auto DrawManager(app::EngineContext& engine, EditorUiFrameSession& uiSession)
+        -> Result<void> {
         if (engine.applicationControl == nullptr) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            return Result<void>::Err(
                 ErrorCode::InvalidData, "ProjectManager frame requires application control");
         }
         auto advancedDialog = AdvancePendingDialog();
         if (advancedDialog.IsErr()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            return Result<void>::Err(
                 advancedDialog.GetError(), std::string(advancedDialog.GetMessage()));
-        }
-        auto ui = uiRuntime.CreateDrawContext();
-        if (ui.IsErr()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                ui.GetError(), std::string(ui.GetMessage()));
         }
 
         const bool customChrome =
@@ -752,13 +746,12 @@ struct ProjectManagerRenderPath::Impl {
         const float chromeInset =
             customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
                          : 0.0F;
-        const ui_runtime::UiDrawContext drawUi = ui.Unwrap();
-        auto dguiFrameResult = dguiRuntime.BeginFrame(hostFrameToken, drawUi);
+        auto dguiFrameResult = uiSession.ActiveDguiFrame();
         if (dguiFrameResult.IsErr()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            return Result<void>::Err(
                 dguiFrameResult.GetError(), std::string(dguiFrameResult.GetMessage()));
         }
-        auto dguiFrame = std::move(dguiFrameResult).Unwrap();
+        auto& dguiFrame = dguiFrameResult.Unwrap().get();
         auto windowResult = dgui::DguiWindowScope::Begin(
             dguiFrame,
             dgui::DguiWindowDesc{
@@ -776,12 +769,7 @@ struct ProjectManagerRenderPath::Impl {
                 .noScrollWithMouse = true,
             });
         if (windowResult.IsErr()) {
-            auto aborted = dguiFrame.Abort();
-            if (aborted.IsErr()) {
-                return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                    aborted.GetError(), std::string(aborted.GetMessage()));
-            }
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            return Result<void>::Err(
                 windowResult.GetError(), std::string(windowResult.GetMessage()));
         }
         auto window = std::move(windowResult).Unwrap();
@@ -810,53 +798,22 @@ struct ProjectManagerRenderPath::Impl {
         if (contentResult.IsErr()) {
             auto windowEnd = window.End();
             if (windowEnd.IsErr()) {
-                auto aborted = dguiFrame.Abort();
-                if (aborted.IsErr()) {
-                    return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                        aborted.GetError(), std::string(aborted.GetMessage()));
-                }
-                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                return Result<void>::Err(
                     windowEnd.GetError(), std::string(windowEnd.GetMessage()));
             }
-            auto aborted = dguiFrame.Abort();
-            if (aborted.IsErr()) {
-                return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                    aborted.GetError(), std::string(aborted.GetMessage()));
-            }
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            return Result<void>::Err(
                 contentResult.GetError(), std::string(contentResult.GetMessage()));
         }
         auto windowEnd = window.End();
         if (windowEnd.IsErr()) {
-            auto aborted = dguiFrame.Abort();
-            if (aborted.IsErr()) {
-                return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                    aborted.GetError(), std::string(aborted.GetMessage()));
-            }
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            return Result<void>::Err(
                 windowEnd.GetError(), std::string(windowEnd.GetMessage()));
         }
         auto chrome = DrawCustomChrome(engine);
         if (chrome.IsErr()) {
-            auto aborted = dguiFrame.Abort();
-            if (aborted.IsErr()) {
-                return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                    aborted.GetError(), std::string(aborted.GetMessage()));
-            }
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                chrome.GetError(), std::string(chrome.GetMessage()));
+            return Result<void>::Err(chrome.GetError(), std::string(chrome.GetMessage()));
         }
-        auto frameEnd = dguiFrame.End();
-        if (frameEnd.IsErr()) {
-            auto aborted = dguiFrame.Abort();
-            if (aborted.IsErr()) {
-                return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                    aborted.GetError(), std::string(aborted.GetMessage()));
-            }
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                frameEnd.GetError(), std::string(frameEnd.GetMessage()));
-        }
-        return frameEnd;
+        return Result<void>::Ok();
     }
 };
 
@@ -982,14 +939,15 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    auto sessionResult = EditorUiFrameSession::Begin(*impl_->imgui, *engine.window, dt);
+    auto sessionResult = EditorUiFrameSession::Begin(*impl_->imgui, *engine.window,
+                                                     impl_->dguiRuntime, impl_->uiRuntime, dt);
     if (sessionResult.IsErr()) {
         return Result<void>::Err(sessionResult.GetError(),
                                  std::string(sessionResult.GetMessage()));
     }
     auto uiSession = std::move(sessionResult).Unwrap();
 
-    auto draw = impl_->DrawManager(engine, uiSession.HostToken());
+    auto draw = impl_->DrawManager(engine, uiSession);
     if (draw.IsErr()) {
         auto aborted = uiSession.Abort();
         if (aborted.IsErr()) {
@@ -998,7 +956,7 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
         return Result<void>::Err(draw.GetError(), std::string(draw.GetMessage()));
     }
 
-    auto end = uiSession.End(draw.Unwrap());
+    auto end = uiSession.End();
     if (end.IsErr()) {
         return Result<void>::Err(end.GetError(), std::string(end.GetMessage()));
     }

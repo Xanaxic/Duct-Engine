@@ -549,7 +549,14 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    auto sessionResult = EditorUiFrameSession::Begin(*impl_->imgui, *engine.window, dt);
+    auto* dguiRuntime = impl_->workbench->DguiRuntime();
+    auto* uiRuntime = impl_->workbench->UiRuntime();
+    if (dguiRuntime == nullptr || uiRuntime == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath requires active workbench UI runtimes");
+    }
+    auto sessionResult =
+        EditorUiFrameSession::Begin(*impl_->imgui, *engine.window, *dguiRuntime, *uiRuntime, dt);
     if (sessionResult.IsErr()) {
         return Result<void>::Err(sessionResult.GetError(),
                                  std::string(sessionResult.GetMessage()));
@@ -557,11 +564,11 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto uiSession = std::move(sessionResult).Unwrap();
     bool workbenchFrameActive = false;
 
-    auto semanticResult = [&]() -> Result<ui_runtime::UiSemanticFrameToken> {
+    auto semanticResult = [&]() -> Result<void> {
         auto captureState = impl_->imgui->InputCaptureState();
         if (captureState.IsErr()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                captureState.GetError(), std::string(captureState.GetMessage()));
+            return Result<void>::Err(captureState.GetError(),
+                                     std::string(captureState.GetMessage()));
         }
         impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
             .imguiInitialized = impl_->imguiInitialized,
@@ -570,7 +577,11 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         });
 
         EditorFrameDesc frameDesc;
-        frameDesc.hostFrameToken = uiSession.HostToken();
+        auto dguiFrame = uiSession.ActiveDguiFrame();
+        if (dguiFrame.IsErr()) {
+            return Result<void>::Err(dguiFrame.GetError(), std::string(dguiFrame.GetMessage()));
+        }
+        frameDesc.dguiFrame = &dguiFrame.Unwrap().get();
         frameDesc.scenePreview = impl_->scene.get();
         frameDesc.fontResolver = &impl_->imgui->GetFontResolver();
         frameDesc.iconAtlases = impl_->iconAtlases;
@@ -582,40 +593,38 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         frameDesc.dpiScale = impl_->fontDpiScale;
         auto workbenchBegin = impl_->workbench->BeginEditorFrame(engine, frameDesc);
         if (workbenchBegin.IsErr()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                workbenchBegin.GetError(), std::string(workbenchBegin.GetMessage()));
+            return Result<void>::Err(workbenchBegin.GetError(),
+                                     std::string(workbenchBegin.GetMessage()));
         }
         workbenchFrameActive = true;
 
         if (impl_->gridOverlay) {
             auto gridConfig = impl_->workbench->BuildAnalyticGridOverlayConfig();
             if (gridConfig.IsErr()) {
-                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                return Result<void>::Err(
                     gridConfig.GetError(), "EditorRenderPath analytic grid config: " +
                                                std::string(gridConfig.GetMessage()));
             }
             auto gridApply = impl_->gridOverlay->SetConfig(gridConfig.Unwrap());
             if (gridApply.IsErr()) {
-                return Result<ui_runtime::UiSemanticFrameToken>::Err(
+                return Result<void>::Err(
                     gridApply.GetError(), "EditorRenderPath analytic grid apply: " +
                                               std::string(gridApply.GetMessage()));
             }
         }
 
         if (!impl_->activeSnapshot.has_value()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                ErrorCode::InvalidData,
-                "EditorRenderPath Tick requires an active render snapshot");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorRenderPath Tick requires an active render snapshot");
         }
         auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
         if (sceneResult.IsErr()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                sceneResult.GetError(), std::string(sceneResult.GetMessage()));
+            return Result<void>::Err(sceneResult.GetError(),
+                                     std::string(sceneResult.GetMessage()));
         }
         auto regResult = impl_->EnsureViewportTextureRegistered();
         if (regResult.IsErr()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                regResult.GetError(), std::string(regResult.GetMessage()));
+            return Result<void>::Err(regResult.GetError(), std::string(regResult.GetMessage()));
         }
 
         EditorDrawContext drawContext;
@@ -626,17 +635,16 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         }
         auto drawResult = impl_->workbench->Draw(engine, drawContext);
         if (drawResult.IsErr()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                drawResult.GetError(), std::string(drawResult.GetMessage()));
+            return Result<void>::Err(drawResult.GetError(), std::string(drawResult.GetMessage()));
         }
 
         auto workbenchEnd = impl_->workbench->EndEditorFrame(engine);
         if (workbenchEnd.IsErr()) {
-            return Result<ui_runtime::UiSemanticFrameToken>::Err(
-                workbenchEnd.GetError(), std::string(workbenchEnd.GetMessage()));
+            return Result<void>::Err(workbenchEnd.GetError(),
+                                     std::string(workbenchEnd.GetMessage()));
         }
         workbenchFrameActive = false;
-        return workbenchEnd;
+        return Result<void>::Ok();
     }();
 
     if (semanticResult.IsErr()) {
@@ -659,7 +667,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                                  std::string(semanticResult.GetMessage()));
     }
 
-    auto endResult = uiSession.End(semanticResult.Unwrap());
+    auto endResult = uiSession.End();
     if (endResult.IsErr()) {
         return Result<void>::Err(endResult.GetError(), std::string(endResult.GetMessage()));
     }

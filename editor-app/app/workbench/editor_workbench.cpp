@@ -170,6 +170,7 @@ struct EditorWorkbench::Impl {
     std::uint64_t frameSerial = 0;
 
     ui_runtime::EditorUiRuntime uiRuntime{};
+    dgui::DguiRuntime dguiRuntime{};
     std::optional<editor_framework::EditorReflectionContext> reflection;
     editor_framework::EditContext editContext{};
     editor_framework::EditorPanelRegistry panelRegistry{};
@@ -210,8 +211,7 @@ struct EditorWorkbench::Impl {
     std::filesystem::path projectRecommendedLayoutPath;
     bool layoutLoaded = false;
 
-    dgui::DguiRuntime dguiRuntime{};
-    std::optional<dgui::DguiFrame> dguiFrame;
+    dgui::DguiFrame* dguiFrame = nullptr;
     std::optional<editor_framework::EditorServices> frameServices;
 
     /// Persist editor_settings.toml (atomic). No-op when no settings path was
@@ -277,7 +277,7 @@ struct EditorWorkbench::Impl {
     }
 
     [[nodiscard]] auto TickViewportTools(float deltaSeconds) -> Result<void> {
-        if (!dguiFrame.has_value()) {
+        if (dguiFrame == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "EditorWorkbench viewport tools require an active DGUI frame");
         }
@@ -314,7 +314,7 @@ struct EditorWorkbench::Impl {
     [[nodiscard]] auto BuildServices(platform::Window* ownerWindow = nullptr)
         -> Result<editor_framework::EditorServices> {
         return Result<editor_framework::EditorServices>::Ok(editor_framework::EditorServices{
-            .dguiFrame = dguiFrame.has_value() ? &*dguiFrame : nullptr,
+            .dguiFrame = dguiFrame,
             .theme = &uiRuntime.ThemeStore(),
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
@@ -763,31 +763,19 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     if (themeResult.IsErr()) {
         return themeResult;
     }
-    if (!frame.hostFrameToken.IsValid()) {
+    if (frame.dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench requires a valid UI host frame token");
+                                 "EditorWorkbench requires an active DGUI frame");
     }
-    if (impl_->dguiFrame.has_value()) {
+    if (impl_->dguiFrame != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorWorkbench already has an active DGUI frame");
     }
-    auto drawContext = impl_->uiRuntime.CreateDrawContext();
-    if (drawContext.IsErr()) {
-        return Result<void>::Err(drawContext.GetError(), std::string(drawContext.GetMessage()));
-    }
-    auto dguiFrame = impl_->dguiRuntime.BeginFrame(frame.hostFrameToken, drawContext.Unwrap());
-    if (dguiFrame.IsErr()) {
-        return Result<void>::Err(dguiFrame.GetError(), std::string(dguiFrame.GetMessage()));
-    }
-    impl_->dguiFrame = std::move(dguiFrame).Unwrap();
+    impl_->dguiFrame = frame.dguiFrame;
 
     const auto abortFrame = [&]() -> Result<void> {
-        auto aborted = impl_->dguiFrame->Abort();
-        if (aborted.IsErr()) {
-            return aborted;
-        }
         impl_->frameServices.reset();
-        impl_->dguiFrame.reset();
+        impl_->dguiFrame = nullptr;
         return Result<void>::Ok();
     };
 
@@ -915,25 +903,18 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
     return Result<void>::Ok();
 }
 
-auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/)
-    -> Result<ui_runtime::UiSemanticFrameToken> {
+auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(ErrorCode::InvalidData,
-                                                             "EditorWorkbench is not initialized");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
     }
     impl_->editContext.sceneWorld = nullptr;
-    if (!impl_->dguiFrame.has_value()) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(
-            ErrorCode::InvalidData, "EditorWorkbench has no active DGUI frame");
-    }
-    auto end = impl_->dguiFrame->End();
-    if (end.IsErr()) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(end.GetError(),
-                                                             std::string(end.GetMessage()));
+    if (impl_->dguiFrame == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorWorkbench has no active DGUI frame");
     }
     impl_->frameServices.reset();
-    impl_->dguiFrame.reset();
-    return end;
+    impl_->dguiFrame = nullptr;
+    return Result<void>::Ok();
 }
 
 auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
@@ -941,17 +922,13 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result
         return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
     }
     impl_->editContext.sceneWorld = nullptr;
-    if (!impl_->dguiFrame.has_value()) {
+    if (impl_->dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorWorkbench has no active DGUI frame");
     }
-    auto aborted = impl_->dguiFrame->Abort();
-    if (aborted.IsErr()) {
-        return aborted;
-    }
     impl_->frameServices.reset();
-    impl_->dguiFrame.reset();
-    return aborted;
+    impl_->dguiFrame = nullptr;
+    return Result<void>::Ok();
 }
 
 auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Event& event)
@@ -1068,15 +1045,11 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine) noexcept {
         return;
     }
     impl_->PersistEditorSettings(engine.window);
-    if (impl_->dguiFrame.has_value()) {
-        auto aborted = impl_->dguiFrame->Abort();
-        if (aborted.IsErr()) {
-            DUCT_LOG_FATAL(kLogCategory, "Failed to abort active DGUI frame during shutdown: %s",
-                           std::string(aborted.GetMessage()).c_str());
-            std::terminate();
-        }
+    if (impl_->dguiFrame != nullptr) {
+        DUCT_LOG_FATAL(kLogCategory, "EditorWorkbench shutdown with an active DGUI frame");
         impl_->frameServices.reset();
-        impl_->dguiFrame.reset();
+        impl_->dguiFrame = nullptr;
+        std::terminate();
     }
     if (impl_->toolManager.Transaction().IsActive()) {
         if (auto cancel = impl_->toolManager.Transaction().Cancel(); cancel.IsErr()) {
@@ -1100,6 +1073,14 @@ void EditorWorkbench::SetInputCaptureState(EditorInputCaptureState state) noexce
         return;
     }
     impl_->inputCapture = state;
+}
+
+auto EditorWorkbench::DguiRuntime() noexcept -> dgui::DguiRuntime* {
+    return impl_ != nullptr ? &impl_->dguiRuntime : nullptr;
+}
+
+auto EditorWorkbench::UiRuntime() noexcept -> ui_runtime::EditorUiRuntime* {
+    return impl_ != nullptr ? &impl_->uiRuntime : nullptr;
 }
 
 auto EditorWorkbench::Services() -> Result<editor_framework::EditorServices> {
