@@ -83,6 +83,15 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateClipScopeDesc(const DguiCanvasClipScopeDesc& desc) -> Result<void> {
+    if (!std::isfinite(desc.min.x) || !std::isfinite(desc.min.y) || !std::isfinite(desc.max.x) ||
+        !std::isfinite(desc.max.y) || desc.max.x <= desc.min.x || desc.max.y <= desc.min.y) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI canvas clip scope requires a finite non-empty rectangle");
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 DguiCanvasStyleScope::DguiCanvasStyleScope(DguiCanvas& canvas,
@@ -169,6 +178,30 @@ void DguiCanvasChildScope::Reset() noexcept {
     }
     canvas_ = nullptr;
     visible_ = false;
+}
+
+DguiCanvasClipScope::DguiCanvasClipScope(DguiCanvas& canvas) noexcept : canvas_(&canvas) {}
+
+DguiCanvasClipScope::~DguiCanvasClipScope() {
+    Reset();
+}
+
+DguiCanvasClipScope::DguiCanvasClipScope(DguiCanvasClipScope&& other) noexcept
+    : canvas_(std::exchange(other.canvas_, nullptr)) {}
+
+auto DguiCanvasClipScope::operator=(DguiCanvasClipScope&& other) noexcept -> DguiCanvasClipScope& {
+    if (this != &other) {
+        Reset();
+        canvas_ = std::exchange(other.canvas_, nullptr);
+    }
+    return *this;
+}
+
+void DguiCanvasClipScope::Reset() noexcept {
+    if (canvas_ != nullptr) {
+        canvas_->PopClipRectNative();
+        canvas_ = nullptr;
+    }
 }
 
 auto DguiCanvas::Create(DguiFrame& frame) -> Result<DguiCanvas> {
@@ -374,6 +407,21 @@ auto DguiCanvas::BeginChildScope(const DguiCanvasChildDesc& desc) -> Result<Dgui
         *this, BeginChildNative(desc.stableId, desc.size, desc.border, desc.noScrollbar)));
 }
 
+auto DguiCanvas::BeginClipScope(const DguiCanvasClipScopeDesc& desc)
+    -> Result<DguiCanvasClipScope> {
+    auto valid = ValidateClipScopeDesc(desc);
+    if (valid.IsErr()) {
+        return Result<DguiCanvasClipScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    auto active = ValidateActiveCanvas("DGUI canvas clip scope");
+    if (active.IsErr()) {
+        return Result<DguiCanvasClipScope>::Err(active.GetError(),
+                                                std::string(active.GetMessage()));
+    }
+    PushClipRectNative(desc.min, desc.max, desc.intersect);
+    return Result<DguiCanvasClipScope>::Ok(DguiCanvasClipScope(*this));
+}
+
 void DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding) {
     ImGui::GetWindowDrawList()->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding);
 }
@@ -421,11 +469,11 @@ void DguiCanvas::AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, 
                                              ImVec2{uv.u0, uv.v1}, tint);
 }
 
-void DguiCanvas::PushClipRect(DguiVec2 min, DguiVec2 max, bool intersect) {
+void DguiCanvas::PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect) {
     ImGui::GetWindowDrawList()->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
 }
 
-void DguiCanvas::PopClipRect() {
+void DguiCanvas::PopClipRectNative() {
     ImGui::GetWindowDrawList()->PopClipRect();
 }
 

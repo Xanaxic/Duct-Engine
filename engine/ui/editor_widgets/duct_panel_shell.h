@@ -5,7 +5,6 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
-#include "engine/ui/ui_runtime/ui_draw_context.h"
 
 #include <span>
 
@@ -53,7 +52,7 @@ struct DuctEmptyStateResult {
     DuctWidgetActionId clickedActionId{};
 };
 
-[[nodiscard]] auto DuctEmptyState(const dgui::DguiContext& context,
-                                  const DuctEmptyStateDesc& desc) -> Result<DuctEmptyStateResult>;
+[[nodiscard]] auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& desc)
+    -> Result<DuctEmptyStateResult>;
 
 } // namespace duct::editor_widgets

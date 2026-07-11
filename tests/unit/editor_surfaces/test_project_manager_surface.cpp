@@ -27,8 +27,8 @@ TEST(ProjectManagerSurface, PublicTextContractUsesBorrowedNulTerminatedPointers)
     static_assert(std::is_same_v<decltype(ProjectManagerRowView{}.stableId), const char*>);
     static_assert(std::is_same_v<decltype(ProjectManagerRowView{}.displayName), const char*>);
     static_assert(std::is_same_v<decltype(ProjectManagerBannerView{}.message), const char*>);
-    static_assert(std::is_same_v<decltype(ProjectManagerSurfaceViewModel{}.searchText),
-                                 const char*>);
+    static_assert(
+        std::is_same_v<decltype(ProjectManagerSurfaceViewModel{}.searchText), const char*>);
 }
 
 TEST(ProjectManagerSurface, ActionContractRecordsSearchText) {
@@ -42,9 +42,8 @@ TEST(ProjectManagerSurface, ActionContractRecordsSearchText) {
 
 TEST(ProjectManagerSurface, ValidSelectedRowProducesTypedActions) {
     const std::array<ProjectManagerRowView, 1> rows{{
-        ProjectManagerRowView{.stableId = "project-a",
-                              .state = ProjectManagerRowState::Valid,
-                              .selected = true},
+        ProjectManagerRowView{
+            .stableId = "project-a", .state = ProjectManagerRowState::Valid, .selected = true},
     }};
     const ProjectManagerSurfaceViewModel model{
         .rows = std::span<const ProjectManagerRowView>{rows},
@@ -54,10 +53,10 @@ TEST(ProjectManagerSurface, ValidSelectedRowProducesTypedActions) {
     ASSERT_TRUE(detail::AppendActionColumnActions(
                     model,
                     detail::ProjectManagerActionColumnInput{.editSelectedClicked = true,
-                                                             .revealSelectedClicked = true,
-                                                             .refreshSelectedClicked = true,
-                                                             .toggleFavoriteClicked = true,
-                                                             .removeSelectedClicked = true},
+                                                            .revealSelectedClicked = true,
+                                                            .refreshSelectedClicked = true,
+                                                            .toggleFavoriteClicked = true,
+                                                            .removeSelectedClicked = true},
                     result)
                     .IsOk());
     EXPECT_TRUE(HasAction(result, ProjectManagerActionKind::EditSelected, "project-a"));
@@ -108,7 +107,7 @@ TEST(ProjectManagerSurface, InvalidSelectionDoesNotEmitEdit) {
     ASSERT_TRUE(detail::AppendActionColumnActions(
                     model,
                     detail::ProjectManagerActionColumnInput{.editSelectedClicked = true,
-                                                             .revealSelectedClicked = true},
+                                                            .revealSelectedClicked = true},
                     result)
                     .IsOk());
     EXPECT_FALSE(HasAction(result, ProjectManagerActionKind::EditSelected, "missing-project"));
@@ -118,11 +117,35 @@ TEST(ProjectManagerSurface, InvalidSelectionDoesNotEmitEdit) {
 TEST(ProjectManagerSurface, ModalActionsRemainTyped) {
     ProjectManagerSurfaceResult result;
     detail::AppendModalActions(ProjectManagerDialogKind::OpenProjectPath,
-                                detail::ProjectManagerModalInput{.browseClicked = true,
-                                                                 .confirmClicked = true,
-                                                                 .cancelClicked = true},
-                                result);
+                               detail::ProjectManagerModalInput{.browseClicked = true,
+                                                                .confirmClicked = true,
+                                                                .cancelClicked = true},
+                               result);
     EXPECT_TRUE(HasAction(result, ProjectManagerActionKind::BrowseOpenProject));
     EXPECT_TRUE(HasAction(result, ProjectManagerActionKind::OpenPathConfirmed));
     EXPECT_TRUE(HasAction(result, ProjectManagerActionKind::CloseDialog));
+}
+
+TEST(ProjectManagerSurface, ModalModelRequiresTypedWritableBuffers) {
+    EXPECT_TRUE(
+        detail::ValidateProjectManagerSurfaceModel(
+            ProjectManagerSurfaceViewModel{.dialog =
+                                               ProjectManagerDialogView{
+                                                   .kind = ProjectManagerDialogKind::NewProject,
+                                               }})
+            .IsErr());
+
+    std::array<char, 32> projectName{};
+    std::array<char, 128> parentFolder{};
+    EXPECT_TRUE(
+        detail::ValidateProjectManagerSurfaceModel(
+            ProjectManagerSurfaceViewModel{.dialog =
+                                               ProjectManagerDialogView{
+                                                   .kind = ProjectManagerDialogKind::NewProject,
+                                                   .projectNameBuffer = projectName.data(),
+                                                   .projectNameBufferSize = projectName.size(),
+                                                   .parentFolderBuffer = parentFolder.data(),
+                                                   .parentFolderBufferSize = parentFolder.size(),
+                                               }})
+            .IsOk());
 }

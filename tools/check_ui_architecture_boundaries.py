@@ -269,16 +269,17 @@ def _check_public_ui_draw_context(path: Path, root: Path) -> list[Violation]:
 
     violations: list[Violation] = []
     for line_no, line in enumerate(_read_lines(path), start=1):
-        if _is_comment_only(line) or "UiDrawContext" not in line:
+        if _is_comment_only(line):
             continue
-        violations.append(
-            Violation(
-                rel,
-                line_no,
-                line.strip(),
-                "Widget and surface public headers must use DGUI frame/context contracts, not UiDrawContext",
+        if "UiDrawContext" in line or "ui_draw_context" in line:
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "Widget and surface public headers must use DGUI frame/context contracts, not UiDrawContext",
+                )
             )
-        )
     return violations
 
 

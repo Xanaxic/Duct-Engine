@@ -5,7 +5,6 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
-#include "engine/ui/ui_runtime/ui_draw_context.h"
 
 #include <cstdint>
 #include <span>
@@ -47,8 +46,8 @@ struct DuctToastStackDesc {
     float width = 0.0F;
 };
 
-[[nodiscard]] auto DuctToastStack(const dgui::DguiContext& context,
-                                  const DuctToastStackDesc& desc) -> Result<void>;
+[[nodiscard]] auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& desc)
+    -> Result<void>;
 
 enum class DuctModalSurfaceActionSlot : std::uint8_t {
     None,

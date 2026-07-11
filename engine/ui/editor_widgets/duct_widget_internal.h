@@ -4,7 +4,6 @@
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
-#include "engine/ui/ui_runtime/ui_draw_context.h"
 
 namespace duct::editor_widgets::detail {
 
@@ -12,9 +11,8 @@ namespace duct::editor_widgets::detail {
 [[nodiscard]] auto ValidateNonNegativeSize(float width, const char* owner) -> Result<void>;
 [[nodiscard]] auto ValidateContext(const dgui::DguiContext& context, const char* owner)
     -> Result<void>;
-[[nodiscard]] auto ValidateIconRole(const dgui::DguiContext& context,
-                                    ui_theme::EditorIconRole role, const char* owner)
-    -> Result<void>;
+[[nodiscard]] auto ValidateIconRole(const dgui::DguiContext& context, ui_theme::EditorIconRole role,
+                                    const char* owner) -> Result<void>;
 [[nodiscard]] auto ValidateAction(const dgui::DguiContext& context,
                                   const DuctWidgetActionDesc& action, const char* owner)
     -> Result<void>;

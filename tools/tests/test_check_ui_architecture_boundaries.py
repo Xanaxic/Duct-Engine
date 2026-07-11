@@ -231,4 +231,4 @@ def test_widget_and_surface_public_headers_must_not_expose_ui_draw_context(
 
     violations = module.check_root(tmp_path)
 
-    assert sum("must use DGUI frame/context" in violation.description for violation in violations) == 2
+    assert sum("must use DGUI frame/context" in violation.description for violation in violations) == 3

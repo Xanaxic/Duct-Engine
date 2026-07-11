@@ -4,7 +4,6 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
-#include "engine/ui/ui_runtime/ui_draw_context.h"
 
 namespace duct::editor_widgets {
 
@@ -33,7 +32,7 @@ struct DuctProjectRowResult {
     DuctWidgetActionId clickedActionId{};
 };
 
-[[nodiscard]] auto DuctProjectRow(const dgui::DguiContext& context,
-                                  const DuctProjectRowDesc& desc) -> Result<DuctProjectRowResult>;
+[[nodiscard]] auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& desc)
+    -> Result<DuctProjectRowResult>;
 
 } // namespace duct::editor_widgets

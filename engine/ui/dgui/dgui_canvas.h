@@ -86,6 +86,12 @@ struct DguiCanvasChildDesc {
     bool noScrollbar = false;
 };
 
+struct DguiCanvasClipScopeDesc {
+    DguiVec2 min{};
+    DguiVec2 max{};
+    bool intersect = true;
+};
+
 class DguiCanvasStyleScope final {
   public:
     DguiCanvasStyleScope() = default;
@@ -152,6 +158,27 @@ class DguiCanvasChildScope final {
     bool visible_ = false;
 };
 
+class DguiCanvasClipScope final {
+  public:
+    DguiCanvasClipScope() = default;
+    ~DguiCanvasClipScope();
+
+    DguiCanvasClipScope(const DguiCanvasClipScope&) = delete;
+    auto operator=(const DguiCanvasClipScope&) -> DguiCanvasClipScope& = delete;
+    DguiCanvasClipScope(DguiCanvasClipScope&& other) noexcept;
+    auto operator=(DguiCanvasClipScope&& other) noexcept -> DguiCanvasClipScope&;
+
+    [[nodiscard]] auto IsActive() const noexcept -> bool { return canvas_ != nullptr; }
+    void Reset() noexcept;
+
+  private:
+    friend class DguiCanvas;
+
+    explicit DguiCanvasClipScope(class DguiCanvas& canvas) noexcept;
+
+    class DguiCanvas* canvas_ = nullptr;
+};
+
 /// DGUI's bounded canvas adapter for bespoke product surfaces.
 ///
 /// The adapter deliberately exposes Duct-owned geometry, colors, font
@@ -196,6 +223,8 @@ class DguiCanvas final {
         -> Result<DguiCanvasPopupScope>;
     [[nodiscard]] auto BeginChildScope(const DguiCanvasChildDesc& desc)
         -> Result<DguiCanvasChildScope>;
+    [[nodiscard]] auto BeginClipScope(const DguiCanvasClipScopeDesc& desc)
+        -> Result<DguiCanvasClipScope>;
 
     void AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F);
     void AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
@@ -210,8 +239,6 @@ class DguiCanvas final {
                   DguiColor tint);
     void AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1, DguiVec2 p2,
                       DguiVec2 p3, DguiUvRect uv, DguiColor tint);
-    void PushClipRect(DguiVec2 min, DguiVec2 max, bool intersect);
-    void PopClipRect();
 
     void SetCursorScreenPosition(DguiVec2 position);
     void SetNextItemWidth(float width);
@@ -230,6 +257,7 @@ class DguiCanvas final {
     friend class DguiCanvasStyleScope;
     friend class DguiCanvasPopupScope;
     friend class DguiCanvasChildScope;
+    friend class DguiCanvasClipScope;
 
     [[nodiscard]] auto ValidateActiveCanvas(std::string_view operation) const -> Result<void>;
     void PushStylePresetNative(const DguiCanvasStyleScopeDesc& desc);
@@ -241,6 +269,8 @@ class DguiCanvas final {
     [[nodiscard]] auto BeginChildNative(std::string_view id, DguiVec2 size, bool border,
                                         bool noScrollbar) -> bool;
     void EndChildNative();
+    void PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect);
+    void PopClipRectNative();
 
     DguiFrame* frame_ = nullptr;
     std::uint64_t hostFrameSerial_ = 0;

@@ -24,9 +24,11 @@ static_assert(std::is_move_assignable_v<duct::dgui::DguiCanvas>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvasStyleScope>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvasPopupScope>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvasChildScope>);
+static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvasClipScope>);
 static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvasStyleScope>);
 static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvasPopupScope>);
 static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvasChildScope>);
+static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvasClipScope>);
 
 class FontResolver final : public duct::ui_theme::IUiFontResolver {
   public:
@@ -373,6 +375,44 @@ TEST(DguiDrawContracts, CanvasInputAndSelectValidatePublicDesc) {
     EXPECT_TRUE(missingBuffer.IsErr());
     EXPECT_TRUE(missingId.IsErr());
     EXPECT_TRUE(missingLabel.IsErr());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto invalid = canvas.BeginClipScope(duct::dgui::DguiCanvasClipScopeDesc{
+        .min = {.x = 10.0F, .y = 10.0F},
+        .max = {.x = 10.0F, .y = 20.0F},
+    });
+    auto valid = canvas.BeginClipScope(duct::dgui::DguiCanvasClipScopeDesc{
+        .min = {.x = 1.0F, .y = 1.0F},
+        .max = {.x = 20.0F, .y = 20.0F},
+    });
+
+    EXPECT_TRUE(invalid.IsErr());
+    ASSERT_TRUE(valid.IsOk()) << valid.GetMessage();
+    auto scope = std::move(valid).Unwrap();
+    EXPECT_TRUE(scope.IsActive());
+    scope.Reset();
+    EXPECT_FALSE(scope.IsActive());
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();

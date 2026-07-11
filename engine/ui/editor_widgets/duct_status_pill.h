@@ -4,7 +4,6 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
-#include "engine/ui/ui_runtime/ui_draw_context.h"
 
 namespace duct::editor_widgets {
 
@@ -15,7 +14,7 @@ struct DuctStatusPillDesc {
     ui_theme::UiColorRole borderRole = ui_theme::UiColorRole::Border;
 };
 
-[[nodiscard]] auto DuctStatusPill(const dgui::DguiContext& context,
-                                  const DuctStatusPillDesc& desc) -> Result<void>;
+[[nodiscard]] auto DuctStatusPill(const dgui::DguiContext& context, const DuctStatusPillDesc& desc)
+    -> Result<void>;
 
 } // namespace duct::editor_widgets
