@@ -351,6 +351,55 @@ auto DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext&
         ProjectManagerVisualProjectRowResult{.clicked = clicked});
 }
 
+auto DrawProjectManagerVisualTemplateCard(const ProjectManagerVisualCanvasContext& context,
+                                          const ProjectManagerVisualTemplateCardDesc& desc)
+    -> Result<ProjectManagerVisualTemplateCardResult> {
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = desc.stableId,
+        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
+    });
+    if (hit.IsErr()) {
+        return Result<ProjectManagerVisualTemplateCardResult>::Err(hit.GetError(),
+                                                                   std::string(hit.GetMessage()));
+    }
+    const bool clicked = hit.Unwrap().pressed;
+    const bool hovered = hit.Unwrap().hovered;
+
+    context.canvas.AddRectFilled(desc.min, desc.max,
+                                 hovered ? context.colors.cardHover : context.colors.card, 5.0F);
+    context.canvas.AddRect(desc.min, desc.max,
+                           desc.selected ? context.colors.accent : context.colors.border, 5.0F,
+                           desc.selected ? 1.5F : 1.0F);
+
+    const dgui::DguiVec2 previewMin{desc.min.x + 10.0F, desc.min.y + 10.0F};
+    const dgui::DguiVec2 previewMax{desc.max.x - 10.0F, previewMin.y + desc.previewHeight};
+    context.canvas.AddRectFilled(previewMin, previewMax, context.colors.metadata, 4.0F);
+    context.canvas.AddRect(previewMin, previewMax, context.colors.border, 4.0F);
+
+    const float textLeft = desc.min.x + 14.0F;
+    const float textRight = desc.max.x - 14.0F;
+    const float titleY = previewMax.y + 14.0F;
+    DrawClippedText(context.canvas, context.fonts.ui, dgui::DguiVec2{textLeft, titleY},
+                    context.colors.text, desc.name, dgui::DguiVec2{textLeft, desc.min.y},
+                    dgui::DguiVec2{textRight, desc.max.y});
+    DrawClippedText(context.canvas, context.fonts.small, dgui::DguiVec2{textLeft, titleY + 31.0F},
+                    context.colors.secondary, desc.descriptionLine1,
+                    dgui::DguiVec2{textLeft, desc.min.y}, dgui::DguiVec2{textRight, desc.max.y});
+    DrawClippedText(context.canvas, context.fonts.small, dgui::DguiVec2{textLeft, titleY + 51.0F},
+                    context.colors.secondary, desc.descriptionLine2,
+                    dgui::DguiVec2{textLeft, desc.min.y}, dgui::DguiVec2{textRight, desc.max.y});
+
+    float tagX = textLeft;
+    for (const ProjectManagerVisualTagDesc& tag : desc.tags) {
+        DrawProjectManagerVisualBadge(context, tag.label, tag.tone,
+                                      dgui::DguiVec2{tagX, desc.max.y - 38.0F});
+        tagX += ProjectManagerVisualBadgeWidth(context, tag.label) + 8.0F;
+    }
+
+    return Result<ProjectManagerVisualTemplateCardResult>::Ok(
+        ProjectManagerVisualTemplateCardResult{.clicked = clicked});
+}
+
 auto DrawProjectManagerVisualSearchField(const ProjectManagerVisualCanvasContext& context,
                                          const char* stableId, const char* hint, char* buffer,
                                          std::size_t bufferSize, dgui::DguiVec2 min,

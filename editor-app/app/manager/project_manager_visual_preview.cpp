@@ -2124,51 +2124,40 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                     float previewHeight, std::size_t index,
                                     ProjectManagerVisualPreviewState& state) -> Result<void> {
     const FakeTemplate& item = Templates()[index];
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = item.stableId,
-        .rect = dgui::DguiRect{.min = min, .max = max},
-    });
-    if (hit.IsErr()) {
-        return Result<void>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    std::array<ProjectManagerVisualTagDesc, 2> tags{};
+    for (std::size_t tagIndex = 0; tagIndex < item.tagCount; ++tagIndex) {
+        tags[tagIndex] = ProjectManagerVisualTagDesc{
+            .label = item.tags[tagIndex].label == nullptr
+                         ? std::string_view{}
+                         : std::string_view{item.tags[tagIndex].label},
+            .tone = item.tags[tagIndex].tone,
+        };
     }
-    const bool clicked = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-    if (clicked) {
+    auto card = DrawProjectManagerVisualTemplateCard(
+        Controls(context),
+        ProjectManagerVisualTemplateCardDesc{
+            .stableId = item.stableId,
+            .name = item.name == nullptr ? std::string_view{} : std::string_view{item.name},
+            .descriptionLine1 = item.descriptionLine1 == nullptr
+                                    ? std::string_view{}
+                                    : std::string_view{item.descriptionLine1},
+            .descriptionLine2 = item.descriptionLine2 == nullptr
+                                    ? std::string_view{}
+                                    : std::string_view{item.descriptionLine2},
+            .tags = std::span<const ProjectManagerVisualTagDesc>{tags.data(), item.tagCount},
+            .min = min,
+            .max = max,
+            .previewHeight = previewHeight,
+            .selected = state.selectedTemplateIndex == static_cast<int>(index),
+        });
+    if (card.IsErr()) {
+        return Result<void>::Err(card.GetError(), std::string(card.GetMessage()));
+    }
+    if (card.Unwrap().clicked) {
         state.selectedTemplateIndex = static_cast<int>(index);
         if (layout.detailIsDrawer) {
             state.detailDrawerOpen = true;
         }
-    }
-
-    const bool selected = state.selectedTemplateIndex == static_cast<int>(index);
-    context.canvas.AddRectFilled(min, max, hovered ? context.colors.cardHover : context.colors.card,
-                                 5.0F);
-    context.canvas.AddRect(min, max, selected ? context.colors.accent : context.colors.border, 5.0F,
-                           selected ? 1.5F : 1.0F);
-
-    const dgui::DguiVec2 previewMin{min.x + 10.0F, min.y + 10.0F};
-    const dgui::DguiVec2 previewMax{max.x - 10.0F, previewMin.y + previewHeight};
-    context.canvas.AddRectFilled(previewMin, previewMax, context.colors.metadata, 4.0F);
-    context.canvas.AddRect(previewMin, previewMax, context.colors.border, 4.0F);
-
-    const float textLeft = min.x + 14.0F;
-    const float textRight = max.x - 14.0F;
-    const float titleY = previewMax.y + 14.0F;
-    ClippedText(context.canvas, context.fonts.ui, dgui::DguiVec2{textLeft, titleY},
-                context.colors.text, item.name, dgui::DguiVec2{textLeft, min.y},
-                dgui::DguiVec2{textRight, max.y});
-    ClippedText(context.canvas, context.fonts.small, dgui::DguiVec2{textLeft, titleY + 31.0F},
-                context.colors.secondary, item.descriptionLine1, dgui::DguiVec2{textLeft, min.y},
-                dgui::DguiVec2{textRight, max.y});
-    ClippedText(context.canvas, context.fonts.small, dgui::DguiVec2{textLeft, titleY + 51.0F},
-                context.colors.secondary, item.descriptionLine2, dgui::DguiVec2{textLeft, min.y},
-                dgui::DguiVec2{textRight, max.y});
-
-    float tagX = textLeft;
-    for (std::size_t tagIndex = 0; tagIndex < item.tagCount; ++tagIndex) {
-        Badge(context, item.tags[tagIndex].label, item.tags[tagIndex].tone,
-              dgui::DguiVec2{tagX, max.y - 38.0F});
-        tagX += BadgeWidth(context, item.tags[tagIndex].label) + 8.0F;
     }
     return Result<void>::Ok();
 }

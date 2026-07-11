@@ -103,6 +103,22 @@ struct ProjectManagerVisualProjectRowResult {
     bool clicked = false;
 };
 
+struct ProjectManagerVisualTemplateCardDesc {
+    const char* stableId = nullptr;
+    std::string_view name{};
+    std::string_view descriptionLine1{};
+    std::string_view descriptionLine2{};
+    std::span<const ProjectManagerVisualTagDesc> tags{};
+    dgui::DguiVec2 min{};
+    dgui::DguiVec2 max{};
+    float previewHeight = 0.0F;
+    bool selected = false;
+};
+
+struct ProjectManagerVisualTemplateCardResult {
+    bool clicked = false;
+};
+
 [[nodiscard]] auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& context,
                                                   std::string_view label) noexcept -> float;
 
@@ -127,6 +143,11 @@ DrawProjectManagerVisualFilterButton(const ProjectManagerVisualCanvasContext& co
 DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext& context,
                                    const ProjectManagerVisualProjectRowDesc& desc)
     -> Result<ProjectManagerVisualProjectRowResult>;
+
+[[nodiscard]] auto
+DrawProjectManagerVisualTemplateCard(const ProjectManagerVisualCanvasContext& context,
+                                     const ProjectManagerVisualTemplateCardDesc& desc)
+    -> Result<ProjectManagerVisualTemplateCardResult>;
 
 [[nodiscard]] auto DrawProjectManagerVisualSearchField(
     const ProjectManagerVisualCanvasContext& context, const char* stableId, const char* hint,
