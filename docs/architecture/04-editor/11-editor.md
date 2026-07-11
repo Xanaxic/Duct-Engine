@@ -54,7 +54,7 @@ filesystem/platform/application operations.
 - `--pm-visual-preview` 是 dev-only fake visual oracle，不读取真实项目 IO，不替代正式 PM。
 - PM visual preview 的 graphite runtime bindings、layout/style 和按钮、徽章、search、select、
   text field、toggle、form label、project row、template card、modal shell、navigation、
-  project/template toolbar、status bar、project detail panel 等可复用绘制控件
+  project/template toolbar、status bar、project/template detail panel 等可复用绘制控件
   位于 `duct_editor_surfaces`；`editor-app` 只保留 fake state、modal state 和产品入口装配。
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque

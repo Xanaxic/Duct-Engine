@@ -1877,213 +1877,54 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     }
     const dgui::DguiVec2 min = Min(origin, layout.detailPanel);
     const dgui::DguiVec2 max = Max(origin, layout.detailPanel);
-    if (layout.detailIsDrawer) {
-        const dgui::DguiVec2 maskMin{origin.x, min.y};
-        const dgui::DguiVec2 maskMax{min.x, max.y};
-        context.canvas.AddRectFilled(maskMin, maskMax, context.colors.dimOverlay).Unwrap();
-        auto maskHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.template_detail.drawer_mask",
-            .rect = dgui::DguiRect{.min = maskMin, .max = maskMax},
+    std::array<std::string_view, 4> includes{};
+    std::size_t includeCount = 0;
+    if (item != nullptr) {
+        includeCount = std::min(item->includeCount, includes.size());
+        for (std::size_t index = 0; index < includeCount; ++index) {
+            includes[index] = item->includes[index] == nullptr
+                                  ? std::string_view{}
+                                  : std::string_view{item->includes[index]};
+        }
+    }
+    auto detail = DrawProjectManagerVisualTemplateDetail(
+        Controls(context),
+        ProjectManagerVisualTemplateDetailDesc{
+            .name = item == nullptr || item->name == nullptr ? std::string_view{}
+                                                             : std::string_view{item->name},
+            .category = item == nullptr || item->category == nullptr
+                            ? std::string_view{}
+                            : std::string_view{item->category},
+            .descriptionLine1 = item == nullptr || item->descriptionLine1 == nullptr
+                                    ? std::string_view{}
+                                    : std::string_view{item->descriptionLine1},
+            .descriptionLine2 = item == nullptr || item->descriptionLine2 == nullptr
+                                    ? std::string_view{}
+                                    : std::string_view{item->descriptionLine2},
+            .engineVersion = item == nullptr || item->engineVersion == nullptr
+                                 ? std::string_view{}
+                                 : std::string_view{item->engineVersion},
+            .includes = std::span<const std::string_view>{includes.data(), includeCount},
+            .min = min,
+            .max = max,
+            .drawerMaskMin = dgui::DguiVec2{origin.x, min.y},
+            .drawerMaskMax = dgui::DguiVec2{min.x, max.y},
+            .hasTemplate = item != nullptr,
+            .customTemplate = item != nullptr && item->source == TemplateSource::Custom,
+            .drawer = layout.detailIsDrawer,
         });
-        if (maskHit.IsErr()) {
-            return Result<void>::Err(maskHit.GetError(), std::string(maskHit.GetMessage()));
-        }
-        if (maskHit.Unwrap().pressed) {
-            state.detailDrawerOpen = false;
-            return Result<void>::Ok();
-        }
+    if (detail.IsErr()) {
+        return Result<void>::Err(detail.GetError(), std::string(detail.GetMessage()));
     }
-    context.canvas.AddRectFilled(min, max, context.colors.panel, 5.0F).Unwrap();
-    context.canvas.AddRect(min, max, context.colors.border, 5.0F).Unwrap();
-    if (layout.detailIsDrawer) {
-        const dgui::DguiVec2 closeMin{max.x - 44.0F, min.y + 12.0F};
-        const dgui::DguiVec2 closeMax{closeMin.x + 28.0F, closeMin.y + 28.0F};
-        auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.template_detail.close_drawer",
-            .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
-        });
-        if (closeHit.IsErr()) {
-            return Result<void>::Err(closeHit.GetError(), std::string(closeHit.GetMessage()));
-        }
-        if (closeHit.Unwrap().hovered) {
-            context.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover, 4.0F)
-                .Unwrap();
-        }
-        auto closeIcon =
-            Icon(context, ui_theme::EditorIconRole::ChromeClose,
-                 dgui::DguiVec2{closeMin.x + 4.0F, closeMin.y + 4.0F},
-                 dgui::DguiVec2{closeMax.x - 4.0F, closeMax.y - 4.0F},
-                 closeHit.Unwrap().hovered ? context.colors.text : context.colors.secondary);
-        if (closeIcon.IsErr()) {
-            return closeIcon;
-        }
-        if (closeHit.Unwrap().pressed) {
-            state.detailDrawerOpen = false;
-            return Result<void>::Ok();
-        }
+    if (detail.Unwrap().closeDrawer) {
+        state.detailDrawerOpen = false;
     }
-    if (item == nullptr) {
-        Text(context.canvas, context.fonts.ui, dgui::DguiVec2{min.x + 20.0F, min.y + 24.0F},
-             context.colors.secondary, "No template selected");
-        return Result<void>::Ok();
-    }
-    const bool customTemplate = item->source == TemplateSource::Custom;
-    auto actionsResult = ResolveProjectManagerTemplateDetailActionsLayout(
-        max.x - min.x, max.y - min.y, customTemplate);
-    if (actionsResult.IsErr()) {
-        return Result<void>::Err(actionsResult.GetError(), std::string(actionsResult.GetMessage()));
-    }
-    const auto actions = actionsResult.Unwrap();
-    const auto actionMin = [min](const ProjectManagerVisualRect& rect) {
-        return dgui::DguiVec2{min.x + rect.x, min.y + rect.y};
-    };
-    const auto actionMax = [min](const ProjectManagerVisualRect& rect) {
-        return dgui::DguiVec2{min.x + rect.x + rect.width, min.y + rect.y + rect.height};
-    };
-
-    if (max.y - min.y < 520.0F) {
-        const float compactTextLeft = min.x + 20.0F;
-        ClippedText(context.canvas, context.fonts.ui,
-                    dgui::DguiVec2{compactTextLeft, min.y + 17.0F}, context.colors.text, item->name,
-                    dgui::DguiVec2{compactTextLeft, min.y}, dgui::DguiVec2{max.x - 48.0F, max.y});
-        ClippedText(context.canvas, context.fonts.small,
-                    dgui::DguiVec2{compactTextLeft, min.y + 48.0F}, context.colors.secondary,
-                    item->category, dgui::DguiVec2{compactTextLeft, min.y},
-                    dgui::DguiVec2{max.x - 20.0F, max.y});
-        Text(context.canvas, context.fonts.small, dgui::DguiVec2{min.x + 20.0F, min.y + 82.0F},
-             context.colors.secondary, item->descriptionLine1);
-        Text(context.canvas, context.fonts.small, dgui::DguiVec2{min.x + 20.0F, min.y + 102.0F},
-             context.colors.secondary, item->descriptionLine2);
-        Text(context.canvas, context.fonts.small, dgui::DguiVec2{min.x + 20.0F, min.y + 132.0F},
-             context.colors.secondary, "Includes 4 configured items");
-        const float compatibleY = min.y + actions.compatibleEngineY;
-        Text(context.canvas, context.fonts.small, dgui::DguiVec2{min.x + 20.0F, compatibleY},
-             context.colors.secondary, "Compatible Engine");
-        const dgui::DguiVec2 versionSize = TextSize(context.fonts.small, item->engineVersion);
-        Text(context.canvas, context.fonts.small,
-             dgui::DguiVec2{max.x - 20.0F - versionSize.x, compatibleY}, context.colors.secondary,
-             item->engineVersion);
-        auto create =
-            Button(context, "pm_template_create_compact", "Create Project",
-                   ui_theme::EditorIconRole::ProjectManagerNewProject, actionMin(actions.create),
-                   actionMax(actions.create), ButtonTone::Primary);
-        if (create.IsErr()) {
-            return Result<void>::Err(create.GetError(), std::string(create.GetMessage()));
-        }
-        if (create.Unwrap()) {
-            OpenNewProjectModal(state, state.selectedTemplateIndex);
-        }
-        auto openFolder = Button(context, "pm_template_open_folder_compact", "Open Template Folder",
-                                 ui_theme::EditorIconRole::ProjectManagerOpenFolder,
-                                 actionMin(actions.openFolder), actionMax(actions.openFolder),
-                                 ButtonTone::Secondary);
-        if (openFolder.IsErr()) {
-            return Result<void>::Err(openFolder.GetError(), std::string(openFolder.GetMessage()));
-        }
-        if (actions.showDelete) {
-            auto deleteTemplate = Button(context, "pm_template_delete_compact", "Delete Template",
-                                         ui_theme::EditorIconRole::ProjectManagerRemove,
-                                         actionMin(actions.deleteTemplate),
-                                         actionMax(actions.deleteTemplate), ButtonTone::Danger);
-            if (deleteTemplate.IsErr()) {
-                return Result<void>::Err(deleteTemplate.GetError(),
-                                         std::string(deleteTemplate.GetMessage()));
-            }
-            if (deleteTemplate.Unwrap()) {
-                OpenConfirmationModal(state, ProjectManagerVisualConfirmation::DeleteCustomTemplate,
-                                      state.selectedTemplateIndex);
-            }
-        }
-        return Result<void>::Ok();
-    }
-
-    ClippedText(context.canvas, context.fonts.heading, dgui::DguiVec2{min.x + 20.0F, min.y + 20.0F},
-                context.colors.text, item->name, dgui::DguiVec2{min.x + 20.0F, min.y},
-                dgui::DguiVec2{max.x - 20.0F, max.y});
-    ClippedText(context.canvas, context.fonts.small, dgui::DguiVec2{min.x + 20.0F, min.y + 54.0F},
-                context.colors.secondary, item->category, dgui::DguiVec2{min.x + 20.0F, min.y},
-                dgui::DguiVec2{max.x - 20.0F, max.y});
-
-    const dgui::DguiVec2 previewMin{min.x + 20.0F, min.y + 88.0F};
-    const float previewWidth = max.x - min.x - 40.0F;
-    auto previewHeight = ResolveProjectManagerTemplatePreviewHeight(previewWidth);
-    if (previewHeight.IsErr()) {
-        return Result<void>::Err(previewHeight.GetError(), std::string(previewHeight.GetMessage()));
-    }
-    const dgui::DguiVec2 previewMax{max.x - 20.0F, previewMin.y + previewHeight.Unwrap()};
-    context.canvas.AddRectFilled(previewMin, previewMax, context.colors.metadata, 4.0F).Unwrap();
-    context.canvas.AddRect(previewMin, previewMax, context.colors.border, 4.0F).Unwrap();
-
-    const float descriptionY = previewMax.y + 18.0F;
-    Text(context.canvas, context.fonts.small, dgui::DguiVec2{min.x + 20.0F, descriptionY},
-         context.colors.secondary, item->descriptionLine1);
-    Text(context.canvas, context.fonts.small, dgui::DguiVec2{min.x + 20.0F, descriptionY + 20.0F},
-         context.colors.secondary, item->descriptionLine2);
-    const float includesTitleY = descriptionY + 56.0F;
-    Text(context.canvas, context.fonts.ui, dgui::DguiVec2{min.x + 20.0F, includesTitleY},
-         context.colors.text, "Includes");
-
-    constexpr std::array<ui_theme::EditorIconRole, 4> kIncludeIcons{
-        ui_theme::EditorIconRole::TemplateEmptyProject,
-        ui_theme::EditorIconRole::ProjectManagerOpenFolder,
-        ui_theme::EditorIconRole::ProjectManagerSettings,
-        ui_theme::EditorIconRole::ProjectManagerNewProject,
-    };
-    float includeY = includesTitleY + 34.0F;
-    for (std::size_t includeIndex = 0; includeIndex < item->includeCount; ++includeIndex) {
-        const dgui::DguiVec2 rowMin{min.x + 20.0F, includeY};
-        const dgui::DguiVec2 rowMax{max.x - 20.0F, includeY + 36.0F};
-        context.canvas.AddRectFilled(rowMin, rowMax, context.colors.metadata, 2.0F).Unwrap();
-        context.canvas.AddRect(rowMin, rowMax, context.colors.border, 2.0F).Unwrap();
-        auto includeIcon = Icon(
-            context, kIncludeIcons[includeIndex], dgui::DguiVec2{rowMin.x + 10.0F, rowMin.y + 9.0F},
-            dgui::DguiVec2{rowMin.x + 28.0F, rowMin.y + 27.0F}, context.colors.secondary);
-        if (includeIcon.IsErr()) {
-            return includeIcon;
-        }
-        ClippedText(context.canvas, context.fonts.small,
-                    dgui::DguiVec2{rowMin.x + 38.0F, rowMin.y + 9.0F}, context.colors.secondary,
-                    item->includes[includeIndex], dgui::DguiVec2{rowMin.x + 38.0F, rowMin.y},
-                    rowMax);
-        includeY += 36.0F;
-    }
-
-    const float compatibleY = min.y + actions.compatibleEngineY;
-    Text(context.canvas, context.fonts.small, dgui::DguiVec2{min.x + 20.0F, compatibleY},
-         context.colors.secondary, "Compatible Engine");
-    const dgui::DguiVec2 versionSize = TextSize(context.fonts.small, item->engineVersion);
-    Text(context.canvas, context.fonts.small,
-         dgui::DguiVec2{max.x - 20.0F - versionSize.x, compatibleY}, context.colors.secondary,
-         item->engineVersion);
-    auto create = Button(context, "pm_template_create", "Create Project",
-                         ui_theme::EditorIconRole::ProjectManagerNewProject,
-                         actionMin(actions.create), actionMax(actions.create), ButtonTone::Primary);
-    if (create.IsErr()) {
-        return Result<void>::Err(create.GetError(), std::string(create.GetMessage()));
-    }
-    if (create.Unwrap()) {
+    if (detail.Unwrap().createProjectClicked) {
         OpenNewProjectModal(state, state.selectedTemplateIndex);
     }
-    auto openFolder =
-        Button(context, "pm_template_open_folder", "Open Template Folder",
-               ui_theme::EditorIconRole::ProjectManagerOpenFolder, actionMin(actions.openFolder),
-               actionMax(actions.openFolder), ButtonTone::Secondary);
-    if (openFolder.IsErr()) {
-        return Result<void>::Err(openFolder.GetError(), std::string(openFolder.GetMessage()));
-    }
-    if (actions.showDelete) {
-        auto deleteTemplate = Button(context, "pm_template_delete", "Delete Template",
-                                     ui_theme::EditorIconRole::ProjectManagerRemove,
-                                     actionMin(actions.deleteTemplate),
-                                     actionMax(actions.deleteTemplate), ButtonTone::Danger);
-        if (deleteTemplate.IsErr()) {
-            return Result<void>::Err(deleteTemplate.GetError(),
-                                     std::string(deleteTemplate.GetMessage()));
-        }
-        if (deleteTemplate.Unwrap()) {
-            OpenConfirmationModal(state, ProjectManagerVisualConfirmation::DeleteCustomTemplate,
-                                  state.selectedTemplateIndex);
-        }
+    if (detail.Unwrap().deleteTemplateClicked) {
+        OpenConfirmationModal(state, ProjectManagerVisualConfirmation::DeleteCustomTemplate,
+                              state.selectedTemplateIndex);
     }
     return Result<void>::Ok();
 }
