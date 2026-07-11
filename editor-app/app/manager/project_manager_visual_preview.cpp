@@ -1,5 +1,6 @@
 #include "editor-app/app/manager/project_manager_visual_preview.h"
 
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_controls.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
 
@@ -27,10 +28,10 @@ namespace duct::editor {
 
 namespace {
 
-enum class TagTone : std::uint8_t { Neutral, Info, Success, Warning, Error };
-enum class ButtonTone : std::uint8_t { Primary, Secondary, Danger };
-enum class ButtonContentLayout : std::uint8_t { Centered, ActionColumns };
-enum class ButtonIconTone : std::uint8_t { Inherit, Accent };
+using TagTone = ProjectManagerVisualTagTone;
+using ButtonTone = ProjectManagerVisualButtonTone;
+using ButtonContentLayout = ProjectManagerVisualButtonContentLayout;
+using ButtonIconTone = ProjectManagerVisualButtonIconTone;
 enum class TemplateSource : std::uint8_t { BuiltIn, Custom };
 
 constexpr char kSettingsModalId[] = "Settings##pm_visual_settings_modal";
@@ -80,6 +81,16 @@ struct DrawContext {
     ProjectManagerVisualPreviewColors colors{};
     ProjectManagerVisualPreviewFonts fonts{};
 };
+
+[[nodiscard]] auto Controls(const DrawContext& context) noexcept
+    -> ProjectManagerVisualCanvasContext {
+    return ProjectManagerVisualCanvasContext{
+        .canvas = context.canvas,
+        .icons = *context.dgui->Ui()->icons,
+        .colors = context.colors,
+        .fonts = context.fonts,
+    };
+}
 
 [[nodiscard]] auto MakeDrawContext(dgui::DguiFrame& frame,
                                    const ProjectManagerVisualPreviewFonts& fonts)
@@ -227,116 +238,32 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                           ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
                           ButtonIconTone iconTone = ButtonIconTone::Inherit, bool drawIcon = true)
     -> Result<bool> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = id,
-        .rect = dgui::DguiRect{.min = min, .max = max},
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
-    }
-    const bool clicked = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-    const bool active = hit.Unwrap().active;
-
-    dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
-    dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
-    dgui::DguiColor foreground = context.colors.text;
-    if (tone == ButtonTone::Primary) {
-        fill = hovered ? context.colors.accentHover : context.colors.accent;
-        border = fill;
-        foreground = context.colors.textOnAccent;
-    } else if (tone == ButtonTone::Danger) {
-        foreground = context.colors.error;
-        border = hovered ? context.colors.error : context.colors.border;
-    }
-    if (active && tone != ButtonTone::Primary) {
-        fill = context.colors.popup;
-    }
-    context.canvas.AddRectFilled(min, max, fill, 4.0F);
-    context.canvas.AddRect(min, max, border, 4.0F);
-
-    constexpr float kIconSize = 24.0F;
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
-    float iconX = 0.0F;
-    float textX = 0.0F;
-    if (!drawIcon) {
-        textX = min.x + (max.x - min.x - labelSize.x) * 0.5F;
-    } else if (contentLayout == ButtonContentLayout::ActionColumns) {
-        auto content = ResolveProjectManagerVisualActionContentLayout(max.x - min.x);
-        if (content.IsErr()) {
-            return Result<bool>::Err(content.GetError(), std::string(content.GetMessage()));
-        }
-        iconX = min.x + content.Unwrap().iconX;
-        textX = min.x + content.Unwrap().textX;
-    } else {
-        constexpr float kIconTextGap = 10.0F;
-        auto content = ResolveProjectManagerVisualCenteredContentLayout(max.x - min.x, kIconSize,
-                                                                        kIconTextGap, labelSize.x);
-        if (content.IsErr()) {
-            return Result<bool>::Err(content.GetError(), std::string(content.GetMessage()));
-        }
-        iconX = min.x + content.Unwrap().iconX;
-        textX = min.x + content.Unwrap().textX;
-    }
-    auto vertical =
-        ResolveProjectManagerVisualButtonVerticalLayout(max.y - min.y, kIconSize, labelSize.y);
-    if (vertical.IsErr()) {
-        return Result<bool>::Err(vertical.GetError(), std::string(vertical.GetMessage()));
-    }
-    if (drawIcon) {
-        const dgui::DguiVec2 iconMin{iconX, min.y + vertical.Unwrap().iconY};
-        const dgui::DguiColor iconForeground =
-            iconTone == ButtonIconTone::Accent ? context.colors.accent : foreground;
-        auto icon =
-            Icon(context, role, iconMin,
-                 dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize}, iconForeground);
-        if (icon.IsErr()) {
-            return Result<bool>::Err(icon.GetError(), std::string(icon.GetMessage()));
-        }
-    }
-    Text(context.canvas, context.fonts.ui, dgui::DguiVec2{textX, min.y + vertical.Unwrap().textY},
-         foreground, label);
-    return Result<bool>::Ok(clicked);
+    return DrawProjectManagerVisualButton(
+        Controls(context), ProjectManagerVisualButtonDesc{
+                               .stableId = id,
+                               .label = label,
+                               .iconRole = role,
+                               .min = min,
+                               .max = max,
+                               .tone = tone,
+                               .contentLayout = contentLayout,
+                               .iconTone = iconTone,
+                               .drawIcon = drawIcon,
+                           });
 }
 
 [[nodiscard]] auto TextButton(const DrawContext& context, const char* id, std::string_view label,
                               const dgui::DguiVec2& min, const dgui::DguiVec2& max, ButtonTone tone,
                               bool enabled = true) -> Result<bool> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = id,
-        .rect = dgui::DguiRect{.min = min, .max = max},
-        .disabled = !enabled,
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
-    }
-    const bool pressed = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-    const bool active = hit.Unwrap().active;
-
-    dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
-    dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
-    dgui::DguiColor foreground = enabled ? context.colors.text : context.colors.muted;
-    if (tone == ButtonTone::Primary && enabled) {
-        fill = hovered ? context.colors.accentHover : context.colors.accent;
-        border = fill;
-        foreground = context.colors.textOnAccent;
-    } else if (tone == ButtonTone::Danger && enabled) {
-        fill = hovered ? context.colors.dangerHover : context.colors.danger;
-        border = fill;
-        foreground = context.colors.textOnAccent;
-    }
-    if (active && tone == ButtonTone::Secondary) {
-        fill = context.colors.popup;
-    }
-    context.canvas.AddRectFilled(min, max, fill, 4.0F);
-    context.canvas.AddRect(min, max, border, 4.0F);
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
-    Text(context.canvas, context.fonts.ui,
-         dgui::DguiVec2{min.x + (max.x - min.x - labelSize.x) * 0.5F,
-                        min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
-         foreground, label);
-    return Result<bool>::Ok(pressed);
+    return DrawProjectManagerVisualTextButton(
+        Controls(context), ProjectManagerVisualTextButtonDesc{
+                               .stableId = id,
+                               .label = label,
+                               .min = min,
+                               .max = max,
+                               .tone = tone,
+                               .enabled = enabled,
+                           });
 }
 
 [[nodiscard]] auto Projects() noexcept -> std::span<const FakeProject> {
@@ -559,67 +486,28 @@ void ClearConfirmation(ProjectManagerVisualPreviewState& state) {
                              ContainsAsciiCaseInsensitive(item.category, query));
 }
 
-[[nodiscard]] auto BadgeColors(const DrawContext& context, TagTone tone) noexcept
-    -> std::array<dgui::DguiColor, 3> {
-    switch (tone) {
-    case TagTone::Info:
-        return {context.colors.tagInfoFill, context.colors.tagInfoBorder, context.colors.tagInfoText};
-    case TagTone::Success:
-        return {context.colors.tagSuccessFill, context.colors.tagSuccessBorder, context.colors.tagSuccessText};
-    case TagTone::Warning:
-        return {context.colors.tagWarningFill, context.colors.tagWarningBorder, context.colors.accent};
-    case TagTone::Error:
-        return {context.colors.tagErrorFill, context.colors.tagErrorBorder, context.colors.error};
-    case TagTone::Neutral:
-        return {context.colors.tagNeutralFill, context.colors.border, context.colors.secondary};
-    }
-    return {context.colors.tagNeutralFill, context.colors.border, context.colors.secondary};
-}
-
 [[nodiscard]] auto BadgeWidth(const DrawContext& context, std::string_view label) noexcept
     -> float {
-    return TextSize(context.fonts.small, label).x + 20.0F;
+    return ProjectManagerVisualBadgeWidth(Controls(context), label);
 }
 
 auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
            const dgui::DguiVec2& min) noexcept -> void {
-    const auto colors = BadgeColors(context, tone);
-    const float width = BadgeWidth(context, label);
-    const dgui::DguiVec2 max{min.x + width, min.y + 28.0F};
-    context.canvas.AddRectFilled(min, max, colors[0], 4.0F);
-    context.canvas.AddRect(min, max, colors[1], 4.0F);
-    const dgui::DguiVec2 size = TextSize(context.fonts.small, label);
-    Text(context.canvas, context.fonts.small,
-         dgui::DguiVec2{min.x + (width - size.x) * 0.5F, min.y + (28.0F - size.y) * 0.5F - 1.0F},
-         colors[2], label);
+    DrawProjectManagerVisualBadge(Controls(context), label, tone, min);
 }
 
 [[nodiscard]] auto TemplateFilterButton(const DrawContext& context, const char* id,
                                         std::string_view label, bool selected,
                                         const dgui::DguiVec2& min, const dgui::DguiVec2& max)
     -> Result<bool> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = id,
-        .rect = dgui::DguiRect{.min = min, .max = max},
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
-    }
-    const bool clicked = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-
-    const dgui::DguiColor fill =
-        selected ? context.colors.surfaceSelected
-                 : (hovered ? context.colors.controlHover : context.colors.control);
-    const dgui::DguiColor border = selected ? context.colors.accent : context.colors.border;
-    context.canvas.AddRectFilled(min, max, fill, 4.0F);
-    context.canvas.AddRect(min, max, border, 4.0F);
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
-    Text(context.canvas, context.fonts.ui,
-         dgui::DguiVec2{min.x + (max.x - min.x - labelSize.x) * 0.5F,
-                        min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
-         selected ? context.colors.accent : context.colors.secondary, label);
-    return Result<bool>::Ok(clicked);
+    return DrawProjectManagerVisualFilterButton(
+        Controls(context), ProjectManagerVisualFilterButtonDesc{
+                               .stableId = id,
+                               .label = label,
+                               .selected = selected,
+                               .min = min,
+                               .max = max,
+                           });
 }
 
 [[nodiscard]] auto DrawSearchField(const DrawContext& context, const char* id, const char* hint,

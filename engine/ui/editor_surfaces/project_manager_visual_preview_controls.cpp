@@ -1,0 +1,233 @@
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_controls.h"
+
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
+
+#include <array>
+#include <cmath>
+#include <string>
+
+namespace duct::editor {
+
+namespace {
+
+[[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept
+    -> dgui::DguiVec2 {
+    auto measured = dgui::MeasureText(font, text);
+    return measured.IsOk() ? measured.Unwrap() : dgui::DguiVec2{};
+}
+
+[[nodiscard]] auto SnapTextPosition(const dgui::DguiCanvas& canvas,
+                                    const dgui::DguiVec2& pos) noexcept -> dgui::DguiVec2 {
+    const float value = canvas.FramebufferScale();
+    return dgui::DguiVec2{std::round(pos.x * value) / value, std::round(pos.y * value) / value};
+}
+
+void DrawText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
+              const dgui::DguiVec2& pos, dgui::DguiColor color,
+              std::string_view text) noexcept {
+    canvas.AddText(font, SnapTextPosition(canvas, pos), color, text);
+}
+
+[[nodiscard]] auto BadgeColors(const ProjectManagerVisualCanvasContext& context,
+                               ProjectManagerVisualTagTone tone) noexcept
+    -> std::array<dgui::DguiColor, 3> {
+    switch (tone) {
+    case ProjectManagerVisualTagTone::Info:
+        return {
+            context.colors.tagInfoFill, context.colors.tagInfoBorder, context.colors.tagInfoText};
+    case ProjectManagerVisualTagTone::Success:
+        return {context.colors.tagSuccessFill, context.colors.tagSuccessBorder,
+                context.colors.tagSuccessText};
+    case ProjectManagerVisualTagTone::Warning:
+        return {context.colors.tagWarningFill, context.colors.tagWarningBorder,
+                context.colors.accent};
+    case ProjectManagerVisualTagTone::Error:
+        return {context.colors.tagErrorFill, context.colors.tagErrorBorder, context.colors.error};
+    case ProjectManagerVisualTagTone::Neutral:
+        break;
+    }
+    return {context.colors.tagNeutralFill, context.colors.border, context.colors.secondary};
+}
+
+[[nodiscard]] auto DrawIcon(const ProjectManagerVisualCanvasContext& context,
+                            ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
+                            const dgui::DguiVec2& max, dgui::DguiColor tint) -> Result<void> {
+    auto icon = context.icons.Icon(role);
+    if (icon.IsErr()) {
+        return Result<void>::Err(icon.GetError(), "ProjectManager visual preview icon: " +
+                                                      std::string(icon.GetMessage()));
+    }
+    const auto desc = icon.Unwrap();
+    context.canvas.AddImage(
+        desc.texture, min, max,
+        dgui::DguiUvRect{.u0 = desc.uv.u0, .v0 = desc.uv.v0, .u1 = desc.uv.u1, .v1 = desc.uv.v1},
+        tint);
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& context,
+                                    std::string_view label) noexcept -> float {
+    return TextSize(context.fonts.small, label).x + 20.0F;
+}
+
+void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& context,
+                                   std::string_view label, ProjectManagerVisualTagTone tone,
+                                   dgui::DguiVec2 min) noexcept {
+    const auto colors = BadgeColors(context, tone);
+    const float width = ProjectManagerVisualBadgeWidth(context, label);
+    const dgui::DguiVec2 max{min.x + width, min.y + 28.0F};
+    context.canvas.AddRectFilled(min, max, colors[0], 4.0F);
+    context.canvas.AddRect(min, max, colors[1], 4.0F);
+    const dgui::DguiVec2 size = TextSize(context.fonts.small, label);
+    DrawText(context.canvas, context.fonts.small,
+             dgui::DguiVec2{min.x + (width - size.x) * 0.5F,
+                            min.y + (28.0F - size.y) * 0.5F - 1.0F},
+             colors[2], label);
+}
+
+auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& context,
+                                    const ProjectManagerVisualButtonDesc& desc) -> Result<bool> {
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = desc.stableId,
+        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
+    });
+    if (hit.IsErr()) {
+        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const bool clicked = hit.Unwrap().pressed;
+    const bool hovered = hit.Unwrap().hovered;
+    const bool active = hit.Unwrap().active;
+
+    dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
+    dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
+    dgui::DguiColor foreground = context.colors.text;
+    if (desc.tone == ProjectManagerVisualButtonTone::Primary) {
+        fill = hovered ? context.colors.accentHover : context.colors.accent;
+        border = fill;
+        foreground = context.colors.textOnAccent;
+    } else if (desc.tone == ProjectManagerVisualButtonTone::Danger) {
+        foreground = context.colors.error;
+        border = hovered ? context.colors.error : context.colors.border;
+    }
+    if (active && desc.tone != ProjectManagerVisualButtonTone::Primary) {
+        fill = context.colors.popup;
+    }
+    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F);
+    context.canvas.AddRect(desc.min, desc.max, border, 4.0F);
+
+    constexpr float kIconSize = 24.0F;
+    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
+    float iconX = 0.0F;
+    float textX = 0.0F;
+    if (!desc.drawIcon) {
+        textX = desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F;
+    } else if (desc.contentLayout == ProjectManagerVisualButtonContentLayout::ActionColumns) {
+        auto content = ResolveProjectManagerVisualActionContentLayout(desc.max.x - desc.min.x);
+        if (content.IsErr()) {
+            return Result<bool>::Err(content.GetError(), std::string(content.GetMessage()));
+        }
+        iconX = desc.min.x + content.Unwrap().iconX;
+        textX = desc.min.x + content.Unwrap().textX;
+    } else {
+        constexpr float kIconTextGap = 10.0F;
+        auto content = ResolveProjectManagerVisualCenteredContentLayout(
+            desc.max.x - desc.min.x, kIconSize, kIconTextGap, labelSize.x);
+        if (content.IsErr()) {
+            return Result<bool>::Err(content.GetError(), std::string(content.GetMessage()));
+        }
+        iconX = desc.min.x + content.Unwrap().iconX;
+        textX = desc.min.x + content.Unwrap().textX;
+    }
+
+    auto vertical = ResolveProjectManagerVisualButtonVerticalLayout(
+        desc.max.y - desc.min.y, kIconSize, labelSize.y);
+    if (vertical.IsErr()) {
+        return Result<bool>::Err(vertical.GetError(), std::string(vertical.GetMessage()));
+    }
+    if (desc.drawIcon) {
+        const dgui::DguiVec2 iconMin{iconX, desc.min.y + vertical.Unwrap().iconY};
+        const dgui::DguiColor iconForeground =
+            desc.iconTone == ProjectManagerVisualButtonIconTone::Accent ? context.colors.accent
+                                                                        : foreground;
+        auto icon = DrawIcon(context, desc.iconRole, iconMin,
+                             dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize},
+                             iconForeground);
+        if (icon.IsErr()) {
+            return Result<bool>::Err(icon.GetError(), std::string(icon.GetMessage()));
+        }
+    }
+    DrawText(context.canvas, context.fonts.ui,
+             dgui::DguiVec2{textX, desc.min.y + vertical.Unwrap().textY}, foreground, desc.label);
+    return Result<bool>::Ok(clicked);
+}
+
+auto DrawProjectManagerVisualTextButton(const ProjectManagerVisualCanvasContext& context,
+                                        const ProjectManagerVisualTextButtonDesc& desc)
+    -> Result<bool> {
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = desc.stableId,
+        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
+        .disabled = !desc.enabled,
+    });
+    if (hit.IsErr()) {
+        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const bool pressed = hit.Unwrap().pressed;
+    const bool hovered = hit.Unwrap().hovered;
+    const bool active = hit.Unwrap().active;
+
+    dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
+    dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
+    dgui::DguiColor foreground = desc.enabled ? context.colors.text : context.colors.muted;
+    if (desc.tone == ProjectManagerVisualButtonTone::Primary && desc.enabled) {
+        fill = hovered ? context.colors.accentHover : context.colors.accent;
+        border = fill;
+        foreground = context.colors.textOnAccent;
+    } else if (desc.tone == ProjectManagerVisualButtonTone::Danger && desc.enabled) {
+        fill = hovered ? context.colors.dangerHover : context.colors.danger;
+        border = fill;
+        foreground = context.colors.textOnAccent;
+    }
+    if (active && desc.tone == ProjectManagerVisualButtonTone::Secondary) {
+        fill = context.colors.popup;
+    }
+    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F);
+    context.canvas.AddRect(desc.min, desc.max, border, 4.0F);
+    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
+    DrawText(context.canvas, context.fonts.ui,
+             dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
+                            desc.min.y + (desc.max.y - desc.min.y - labelSize.y) * 0.5F - 1.0F},
+             foreground, desc.label);
+    return Result<bool>::Ok(pressed);
+}
+
+auto DrawProjectManagerVisualFilterButton(const ProjectManagerVisualCanvasContext& context,
+                                          const ProjectManagerVisualFilterButtonDesc& desc)
+    -> Result<bool> {
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = desc.stableId,
+        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
+    });
+    if (hit.IsErr()) {
+        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const bool clicked = hit.Unwrap().pressed;
+    const bool hovered = hit.Unwrap().hovered;
+
+    const dgui::DguiColor fill =
+        desc.selected ? context.colors.surfaceSelected
+                      : (hovered ? context.colors.controlHover : context.colors.control);
+    const dgui::DguiColor border = desc.selected ? context.colors.accent : context.colors.border;
+    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F);
+    context.canvas.AddRect(desc.min, desc.max, border, 4.0F);
+    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
+    DrawText(context.canvas, context.fonts.ui,
+             dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
+                            desc.min.y + (desc.max.y - desc.min.y - labelSize.y) * 0.5F - 1.0F},
+             desc.selected ? context.colors.accent : context.colors.secondary, desc.label);
+    return Result<bool>::Ok(clicked);
+}
+
+} // namespace duct::editor

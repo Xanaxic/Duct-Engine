@@ -22,6 +22,8 @@ add_library(duct_editor_surfaces STATIC
     project_manager_visual_preview_style.cpp
     project_manager_visual_preview_runtime.h
     project_manager_visual_preview_runtime.cpp
+    project_manager_visual_preview_controls.h
+    project_manager_visual_preview_controls.cpp
     project_manager_surface.h
     project_manager_surface.cpp
 )
