@@ -155,6 +155,19 @@ LOW_LEVEL_DGUI_HELPER_SCAN_PREFIXES = (
     "editor-app/",
 )
 
+DGUI_CANVAS_PUBLIC_CONTRACT_PATH = "engine/ui/dgui/dgui_canvas.h"
+DGUI_CANVAS_FORBIDDEN_PUBLIC_PATTERNS = (
+    (
+        re.compile(
+            r"\b(?:DguiCanvasStyle|DguiCanvasPopup|DguiCanvasChild|DguiCanvasTextInput|"
+            r"DguiCanvasSelect|DguiCanvasKey|BeginStyleScope|BeginPopupScope|"
+            r"BeginModalPopupScope|BeginChildScope|TextInput|SelectOption|OpenPopup|"
+            r"CloseCurrentPopup|IsPopupOpen|KeyPressed)\b"
+        ),
+        "DguiCanvas public API must remain geometry/draw-only; interaction scopes belong in dgui_controls",
+    ),
+)
+
 
 @dataclass(frozen=True)
 class Violation:
@@ -423,6 +436,23 @@ def _check_low_level_dgui_helpers(path: Path, root: Path) -> list[Violation]:
     return violations
 
 
+def _check_dgui_canvas_public_contract(path: Path, root: Path) -> list[Violation]:
+    if path.suffix not in {".h", ".hpp", ".inl"}:
+        return []
+    rel = path.relative_to(root).as_posix()
+    if rel != DGUI_CANVAS_PUBLIC_CONTRACT_PATH:
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if _is_comment_only(line):
+            continue
+        for pattern, description in DGUI_CANVAS_FORBIDDEN_PUBLIC_PATTERNS:
+            if pattern.search(line):
+                violations.append(Violation(rel, line_no, line.strip(), description))
+    return violations
+
+
 def _check_project_manager_surface_internal_includes(path: Path, root: Path) -> list[Violation]:
     rel = path.relative_to(root).as_posix()
     if not (
@@ -546,6 +576,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_dgui_internal_includes(path, root))
         violations.extend(_check_backend_frame_api_bypass(path, root))
         violations.extend(_check_low_level_dgui_helpers(path, root))
+        violations.extend(_check_dgui_canvas_public_contract(path, root))
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
     violations.extend(_check_literal_patterns(root))

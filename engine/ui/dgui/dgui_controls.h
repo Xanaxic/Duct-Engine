@@ -4,6 +4,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_context.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -22,6 +23,10 @@ namespace duct::dgui {
 
 [[nodiscard]] auto Dummy(const DguiContext& context, DguiVec2 size) -> Result<void>;
 [[nodiscard]] auto NextInlineItem(const DguiContext& context) -> Result<void>;
+[[nodiscard]] auto SetNextItemWidth(const DguiContext& context, float width) -> Result<void>;
+[[nodiscard]] auto SetNextWindowPosition(const DguiContext& context, DguiVec2 position)
+    -> Result<void>;
+[[nodiscard]] auto SetNextWindowSize(const DguiContext& context, DguiVec2 size) -> Result<void>;
 [[nodiscard]] auto SetItemDefaultFocus(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position)
     -> Result<void>;
@@ -43,6 +48,73 @@ struct DguiMenuItemDesc {
 
 struct DguiMenuItemResult {
     bool activated = false;
+};
+
+struct DguiTextInputDesc {
+    std::string_view stableId{};
+    std::string_view placeholder{};
+    char* buffer = nullptr;
+    std::size_t bufferSize = 0;
+    float width = 0.0F;
+    DguiVec2 multilineSize{};
+    bool multiline = false;
+};
+
+struct DguiTextInputResult {
+    bool changed = false;
+    bool hovered = false;
+    bool active = false;
+    bool edited = false;
+};
+
+struct DguiSelectOptionDesc {
+    std::string_view stableId{};
+    std::string_view label{};
+    bool selected = false;
+};
+
+struct DguiSelectOptionResult {
+    bool pressed = false;
+    bool hovered = false;
+    bool active = false;
+    bool selected = false;
+};
+
+enum class DguiKey : std::uint8_t {
+    Escape,
+};
+
+struct DguiKeyPressResult {
+    bool pressed = false;
+};
+
+enum class DguiStylePreset : std::uint8_t {
+    TransparentInput,
+    Popup,
+    ModalPopup,
+    ChildList,
+};
+
+struct DguiStyleScopeDesc {
+    DguiStylePreset preset = DguiStylePreset::TransparentInput;
+    DguiVec2 padding{};
+    std::uint32_t firstColor = 0;
+    std::uint32_t secondColor = 0;
+    std::uint32_t thirdColor = 0;
+    std::uint32_t fourthColor = 0;
+};
+
+struct DguiPopupDesc {
+    std::string_view stableId{};
+    bool noCollapse = true;
+    bool autoResize = false;
+};
+
+struct DguiChildDesc {
+    std::string_view stableId{};
+    DguiVec2 size{};
+    bool border = false;
+    bool noScrollbar = false;
 };
 
 struct DguiTreeNodeDesc {
@@ -109,6 +181,68 @@ class DguiGroupScope final {
     bool active_ = false;
 };
 
+class DguiStyleScope final {
+  public:
+    DguiStyleScope() = default;
+    ~DguiStyleScope();
+    DguiStyleScope(const DguiStyleScope&) = delete;
+    auto operator=(const DguiStyleScope&) -> DguiStyleScope& = delete;
+    DguiStyleScope(DguiStyleScope&& other) noexcept;
+    auto operator=(DguiStyleScope&& other) noexcept -> DguiStyleScope&;
+
+    [[nodiscard]] static auto Begin(const DguiContext& context, const DguiStyleScopeDesc& desc)
+        -> Result<DguiStyleScope>;
+    [[nodiscard]] auto End() -> Result<void>;
+    [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
+
+  private:
+    const DguiContext* context_ = nullptr;
+    DguiStylePreset preset_ = DguiStylePreset::TransparentInput;
+    bool active_ = false;
+};
+
+class DguiPopupScope final {
+  public:
+    DguiPopupScope() = default;
+    ~DguiPopupScope();
+    DguiPopupScope(const DguiPopupScope&) = delete;
+    auto operator=(const DguiPopupScope&) -> DguiPopupScope& = delete;
+    DguiPopupScope(DguiPopupScope&& other) noexcept;
+    auto operator=(DguiPopupScope&& other) noexcept -> DguiPopupScope&;
+
+    [[nodiscard]] static auto Begin(const DguiContext& context, const DguiPopupDesc& desc)
+        -> Result<DguiPopupScope>;
+    [[nodiscard]] static auto BeginModal(const DguiContext& context, const DguiPopupDesc& desc)
+        -> Result<DguiPopupScope>;
+    [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
+    [[nodiscard]] auto End() -> Result<void>;
+
+  private:
+    const DguiContext* context_ = nullptr;
+    bool active_ = false;
+    bool visible_ = false;
+};
+
+class DguiChildScope final {
+  public:
+    DguiChildScope() = default;
+    ~DguiChildScope();
+    DguiChildScope(const DguiChildScope&) = delete;
+    auto operator=(const DguiChildScope&) -> DguiChildScope& = delete;
+    DguiChildScope(DguiChildScope&& other) noexcept;
+    auto operator=(DguiChildScope&& other) noexcept -> DguiChildScope&;
+
+    [[nodiscard]] static auto Begin(const DguiContext& context, const DguiChildDesc& desc)
+        -> Result<DguiChildScope>;
+    [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
+    [[nodiscard]] auto End() -> Result<void>;
+
+  private:
+    const DguiContext* context_ = nullptr;
+    bool active_ = false;
+    bool visible_ = false;
+};
+
 class DguiMenuBarScope final {
   public:
     DguiMenuBarScope() = default;
@@ -150,6 +284,15 @@ class DguiMenuScope final {
 
 [[nodiscard]] auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     -> Result<DguiMenuItemResult>;
+[[nodiscard]] auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
+    -> Result<DguiTextInputResult>;
+[[nodiscard]] auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
+    -> Result<DguiSelectOptionResult>;
+[[nodiscard]] auto KeyPressed(const DguiContext& context, DguiKey key)
+    -> Result<DguiKeyPressResult>;
+[[nodiscard]] auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void>;
+[[nodiscard]] auto CloseCurrentPopup(const DguiContext& context) -> Result<void>;
+[[nodiscard]] auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool>;
 [[nodiscard]] auto Dockspace(const DguiContext& context, const DguiDockspaceDesc& desc)
     -> Result<DguiDockspaceResult>;
 [[nodiscard]] auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)

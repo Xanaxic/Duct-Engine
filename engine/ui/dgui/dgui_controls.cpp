@@ -43,6 +43,49 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateStableId(std::string_view stableId, std::string_view owner)
+    -> Result<void> {
+    if (stableId.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(owner) + " requires a stable ID");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateTextInputDesc(const DguiTextInputDesc& desc) -> Result<void> {
+    auto id = ValidateStableId(desc.stableId, "DGUI text input");
+    if (id.IsErr()) {
+        return id;
+    }
+    if (desc.buffer == nullptr || desc.bufferSize == 0U) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI text input requires a writable buffer");
+    }
+    if (!std::isfinite(desc.width) || desc.width < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI text input width is invalid");
+    }
+    if (desc.multiline &&
+        (!std::isfinite(desc.multilineSize.x) || !std::isfinite(desc.multilineSize.y) ||
+         desc.multilineSize.x <= 0.0F || desc.multilineSize.y <= 0.0F)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI multiline text input size is invalid");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateChildDesc(const DguiChildDesc& desc) -> Result<void> {
+    auto id = ValidateStableId(desc.stableId, "DGUI child scope");
+    if (id.IsErr()) {
+        return id;
+    }
+    if (!std::isfinite(desc.size.x) || !std::isfinite(desc.size.y) || desc.size.x <= 0.0F ||
+        desc.size.y <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI child scope requires a finite non-empty size");
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ValidateDockspaceDesc(const DguiDockspaceDesc& desc) -> Result<void> {
     if (desc.stableId.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI dockspace requires a stable ID");
@@ -69,6 +112,68 @@ namespace {
 
 [[nodiscard]] auto NativeLabel(std::string_view label, std::string_view stableId) -> std::string {
     return std::string(label) + "###" + std::string(stableId);
+}
+
+[[nodiscard]] auto ToImVec2(DguiVec2 value) noexcept -> ImVec2 {
+    return ImVec2{value.x, value.y};
+}
+
+[[nodiscard]] auto ToImVec4(std::uint32_t color) noexcept -> ImVec4 {
+    return ImGui::ColorConvertU32ToFloat4(color);
+}
+
+void PushStylePresetNative(const DguiStyleScopeDesc& desc) {
+    switch (desc.preset) {
+    case DguiStylePreset::TransparentInput:
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ToImVec2(desc.padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0F);
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ToImVec4(desc.firstColor));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ToImVec4(desc.firstColor));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ToImVec4(desc.firstColor));
+        break;
+    case DguiStylePreset::Popup:
+    case DguiStylePreset::ModalPopup:
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(desc.padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 4.0F);
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, ToImVec4(desc.firstColor));
+        ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(desc.secondColor));
+        if (desc.preset == DguiStylePreset::ModalPopup) {
+            ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ToImVec4(desc.thirdColor));
+        }
+        break;
+    case DguiStylePreset::ChildList:
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(desc.padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10.0F);
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 6.0F);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                            ImVec2{ImGui::GetStyle().ItemSpacing.x, 0.0F});
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ToImVec4(desc.firstColor));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ToImVec4(desc.secondColor));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ToImVec4(desc.thirdColor));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ToImVec4(desc.fourthColor));
+        break;
+    }
+}
+
+void PopStylePresetNative(DguiStylePreset preset) {
+    switch (preset) {
+    case DguiStylePreset::TransparentInput:
+        ImGui::PopStyleColor(3);
+        ImGui::PopStyleVar(2);
+        break;
+    case DguiStylePreset::Popup:
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(2);
+        break;
+    case DguiStylePreset::ModalPopup:
+        ImGui::PopStyleColor(3);
+        ImGui::PopStyleVar(2);
+        break;
+    case DguiStylePreset::ChildList:
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar(4);
+        break;
+    }
 }
 
 [[noreturn]] void TerminateScopeViolation() noexcept {
@@ -146,6 +251,39 @@ auto NextInlineItem(const DguiContext& context) -> Result<void> {
     if (valid.IsErr())
         return valid;
     ImGui::SameLine();
+    return Result<void>::Ok();
+}
+auto SetNextItemWidth(const DguiContext& context, float width) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr())
+        return valid;
+    if (!std::isfinite(width) || width < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI next item width must be finite and non-negative");
+    }
+    ImGui::SetNextItemWidth(width);
+    return Result<void>::Ok();
+}
+auto SetNextWindowPosition(const DguiContext& context, DguiVec2 position) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr())
+        return valid;
+    if (!std::isfinite(position.x) || !std::isfinite(position.y)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI next window position must be finite");
+    }
+    ImGui::SetNextWindowPos(ToImVec2(position), ImGuiCond_Always);
+    return Result<void>::Ok();
+}
+auto SetNextWindowSize(const DguiContext& context, DguiVec2 size) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr())
+        return valid;
+    if (!std::isfinite(size.x) || !std::isfinite(size.y) || size.x < 0.0F || size.y < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI next window size must be finite and non-negative");
+    }
+    ImGui::SetNextWindowSize(ToImVec2(size), ImGuiCond_Always);
     return Result<void>::Ok();
 }
 auto SetItemDefaultFocus(const DguiContext& context) -> Result<void> {
@@ -259,6 +397,208 @@ auto DguiGroupScope::End() -> Result<void> {
     ImGui::EndGroup();
     active_ = false;
     context_ = nullptr;
+    return Result<void>::Ok();
+}
+
+DguiStyleScope::~DguiStyleScope() {
+    if (!active_)
+        return;
+    auto ended = End();
+    if (ended.IsErr())
+        TerminateScopeViolation();
+}
+DguiStyleScope::DguiStyleScope(DguiStyleScope&& other) noexcept
+    : context_(other.context_), preset_(other.preset_), active_(other.active_) {
+    other.context_ = nullptr;
+    other.active_ = false;
+}
+auto DguiStyleScope::operator=(DguiStyleScope&& other) noexcept -> DguiStyleScope& {
+    if (this == &other)
+        return *this;
+    if (active_) {
+        auto ended = End();
+        if (ended.IsErr())
+            TerminateScopeViolation();
+    }
+    context_ = other.context_;
+    preset_ = other.preset_;
+    active_ = other.active_;
+    other.context_ = nullptr;
+    other.active_ = false;
+    return *this;
+}
+auto DguiStyleScope::Begin(const DguiContext& context, const DguiStyleScopeDesc& desc)
+    -> Result<DguiStyleScope> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiStyleScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    PushStylePresetNative(desc);
+    DguiStyleScope scope;
+    scope.context_ = &context;
+    scope.preset_ = desc.preset;
+    scope.active_ = true;
+    return Result<DguiStyleScope>::Ok(std::move(scope));
+}
+auto DguiStyleScope::End() -> Result<void> {
+    if (!active_ || context_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiStyleScope::End called without an active scope");
+    }
+    auto valid = ValidateContext(*context_, true);
+    if (valid.IsErr())
+        return valid;
+    PopStylePresetNative(preset_);
+    context_ = nullptr;
+    preset_ = DguiStylePreset::TransparentInput;
+    active_ = false;
+    return Result<void>::Ok();
+}
+
+DguiPopupScope::~DguiPopupScope() {
+    if (!active_)
+        return;
+    auto ended = End();
+    if (ended.IsErr())
+        TerminateScopeViolation();
+}
+DguiPopupScope::DguiPopupScope(DguiPopupScope&& other) noexcept
+    : context_(other.context_), active_(other.active_), visible_(other.visible_) {
+    other.context_ = nullptr;
+    other.active_ = false;
+    other.visible_ = false;
+}
+auto DguiPopupScope::operator=(DguiPopupScope&& other) noexcept -> DguiPopupScope& {
+    if (this == &other)
+        return *this;
+    if (active_) {
+        auto ended = End();
+        if (ended.IsErr())
+            TerminateScopeViolation();
+    }
+    context_ = other.context_;
+    active_ = other.active_;
+    visible_ = other.visible_;
+    other.context_ = nullptr;
+    other.active_ = false;
+    other.visible_ = false;
+    return *this;
+}
+auto DguiPopupScope::Begin(const DguiContext& context, const DguiPopupDesc& desc)
+    -> Result<DguiPopupScope> {
+    auto validId = ValidateStableId(desc.stableId, "DGUI popup scope");
+    if (validId.IsErr()) {
+        return Result<DguiPopupScope>::Err(validId.GetError(), std::string(validId.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiPopupScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    DguiPopupScope scope;
+    scope.context_ = &context;
+    scope.visible_ = ImGui::BeginPopup(std::string(desc.stableId).c_str());
+    scope.active_ = scope.visible_;
+    return Result<DguiPopupScope>::Ok(std::move(scope));
+}
+auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc& desc)
+    -> Result<DguiPopupScope> {
+    auto validId = ValidateStableId(desc.stableId, "DGUI modal popup scope");
+    if (validId.IsErr()) {
+        return Result<DguiPopupScope>::Err(validId.GetError(), std::string(validId.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiPopupScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    ImGuiWindowFlags flags = ImGuiWindowFlags_None;
+    if (desc.noCollapse) {
+        flags |= ImGuiWindowFlags_NoCollapse;
+    }
+    if (desc.autoResize) {
+        flags |= ImGuiWindowFlags_AlwaysAutoResize;
+    }
+    DguiPopupScope scope;
+    scope.context_ = &context;
+    scope.visible_ = ImGui::BeginPopupModal(std::string(desc.stableId).c_str(), nullptr, flags);
+    scope.active_ = scope.visible_;
+    return Result<DguiPopupScope>::Ok(std::move(scope));
+}
+auto DguiPopupScope::End() -> Result<void> {
+    if (!active_ || context_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiPopupScope::End called without an active scope");
+    }
+    auto valid = ValidateContext(*context_, true);
+    if (valid.IsErr())
+        return valid;
+    ImGui::EndPopup();
+    context_ = nullptr;
+    active_ = false;
+    visible_ = false;
+    return Result<void>::Ok();
+}
+
+DguiChildScope::~DguiChildScope() {
+    if (!active_)
+        return;
+    auto ended = End();
+    if (ended.IsErr())
+        TerminateScopeViolation();
+}
+DguiChildScope::DguiChildScope(DguiChildScope&& other) noexcept
+    : context_(other.context_), active_(other.active_), visible_(other.visible_) {
+    other.context_ = nullptr;
+    other.active_ = false;
+    other.visible_ = false;
+}
+auto DguiChildScope::operator=(DguiChildScope&& other) noexcept -> DguiChildScope& {
+    if (this == &other)
+        return *this;
+    if (active_) {
+        auto ended = End();
+        if (ended.IsErr())
+            TerminateScopeViolation();
+    }
+    context_ = other.context_;
+    active_ = other.active_;
+    visible_ = other.visible_;
+    other.context_ = nullptr;
+    other.active_ = false;
+    other.visible_ = false;
+    return *this;
+}
+auto DguiChildScope::Begin(const DguiContext& context, const DguiChildDesc& desc)
+    -> Result<DguiChildScope> {
+    auto validDesc = ValidateChildDesc(desc);
+    if (validDesc.IsErr()) {
+        return Result<DguiChildScope>::Err(validDesc.GetError(),
+                                           std::string(validDesc.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiChildScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    ImGuiWindowFlags flags =
+        desc.noScrollbar ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
+    DguiChildScope scope;
+    scope.context_ = &context;
+    scope.visible_ = ImGui::BeginChild(std::string(desc.stableId).c_str(), ToImVec2(desc.size),
+                                       desc.border, flags);
+    scope.active_ = true;
+    return Result<DguiChildScope>::Ok(std::move(scope));
+}
+auto DguiChildScope::End() -> Result<void> {
+    if (!active_ || context_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiChildScope::End called without an active scope");
+    }
+    auto valid = ValidateContext(*context_, true);
+    if (valid.IsErr())
+        return valid;
+    ImGui::EndChild();
+    context_ = nullptr;
+    active_ = false;
+    visible_ = false;
     return Result<void>::Ok();
 }
 
@@ -407,6 +747,115 @@ auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     return Result<DguiMenuItemResult>::Ok(DguiMenuItemResult{
         .activated = !desc.disabled && activated,
     });
+}
+
+auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
+    -> Result<DguiTextInputResult> {
+    auto validDesc = ValidateTextInputDesc(desc);
+    if (validDesc.IsErr()) {
+        return Result<DguiTextInputResult>::Err(validDesc.GetError(),
+                                                std::string(validDesc.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiTextInputResult>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    if (desc.width > 0.0F) {
+        ImGui::SetNextItemWidth(desc.width);
+    }
+
+    const std::string nativeId = std::string("##") + std::string(desc.stableId);
+    bool changed = false;
+    if (desc.multiline) {
+        changed = ImGui::InputTextMultiline(nativeId.c_str(), desc.buffer, desc.bufferSize,
+                                            ToImVec2(desc.multilineSize));
+    } else if (!desc.placeholder.empty()) {
+        changed = ImGui::InputTextWithHint(nativeId.c_str(), std::string(desc.placeholder).c_str(),
+                                           desc.buffer, desc.bufferSize);
+    } else {
+        changed = ImGui::InputText(nativeId.c_str(), desc.buffer, desc.bufferSize);
+    }
+    return Result<DguiTextInputResult>::Ok(DguiTextInputResult{
+        .changed = changed,
+        .hovered = ImGui::IsItemHovered(),
+        .active = ImGui::IsItemActive(),
+        .edited = ImGui::IsItemEdited(),
+    });
+}
+
+auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
+    -> Result<DguiSelectOptionResult> {
+    auto validId = ValidateStableId(desc.stableId, "DGUI select option");
+    if (validId.IsErr()) {
+        return Result<DguiSelectOptionResult>::Err(validId.GetError(),
+                                                   std::string(validId.GetMessage()));
+    }
+    if (desc.label.empty()) {
+        return Result<DguiSelectOptionResult>::Err(ErrorCode::InvalidData,
+                                                   "DGUI select option requires a display label");
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiSelectOptionResult>::Err(valid.GetError(),
+                                                   std::string(valid.GetMessage()));
+    }
+    const std::string nativeLabel = std::string(desc.label) + "##" + std::string(desc.stableId);
+    const bool pressed = ImGui::Selectable(nativeLabel.c_str(), desc.selected);
+    return Result<DguiSelectOptionResult>::Ok(DguiSelectOptionResult{
+        .pressed = pressed,
+        .hovered = ImGui::IsItemHovered(),
+        .active = ImGui::IsItemActive(),
+        .selected = desc.selected,
+    });
+}
+
+auto KeyPressed(const DguiContext& context, DguiKey key) -> Result<DguiKeyPressResult> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiKeyPressResult>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    ImGuiKey nativeKey = ImGuiKey_None;
+    switch (key) {
+    case DguiKey::Escape:
+        nativeKey = ImGuiKey_Escape;
+        break;
+    }
+    return Result<DguiKeyPressResult>::Ok(
+        DguiKeyPressResult{.pressed = ImGui::IsKeyPressed(nativeKey)});
+}
+
+auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void> {
+    auto validId = ValidateStableId(id, "DGUI popup");
+    if (validId.IsErr()) {
+        return validId;
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return valid;
+    }
+    ImGui::OpenPopup(std::string(id).c_str());
+    return Result<void>::Ok();
+}
+
+auto CloseCurrentPopup(const DguiContext& context) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return valid;
+    }
+    ImGui::CloseCurrentPopup();
+    return Result<void>::Ok();
+}
+
+auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool> {
+    auto validId = ValidateStableId(id, "DGUI popup");
+    if (validId.IsErr()) {
+        return Result<bool>::Err(validId.GetError(), std::string(validId.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<bool>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    return Result<bool>::Ok(ImGui::IsPopupOpen(std::string(id).c_str()));
 }
 
 auto Dockspace(const DguiContext& context, const DguiDockspaceDesc& desc)

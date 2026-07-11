@@ -23,13 +23,13 @@ static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvas>);
 static_assert(!std::is_copy_assignable_v<duct::dgui::DguiCanvas>);
 static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvas>);
 static_assert(std::is_move_assignable_v<duct::dgui::DguiCanvas>);
-static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvasStyleScope>);
-static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvasPopupScope>);
-static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvasChildScope>);
+static_assert(!std::is_copy_constructible_v<duct::dgui::DguiStyleScope>);
+static_assert(!std::is_copy_constructible_v<duct::dgui::DguiPopupScope>);
+static_assert(!std::is_copy_constructible_v<duct::dgui::DguiChildScope>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvasClipScope>);
-static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvasStyleScope>);
-static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvasPopupScope>);
-static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvasChildScope>);
+static_assert(std::is_move_constructible_v<duct::dgui::DguiStyleScope>);
+static_assert(std::is_move_constructible_v<duct::dgui::DguiPopupScope>);
+static_assert(std::is_move_constructible_v<duct::dgui::DguiChildScope>);
 static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvasClipScope>);
 
 class FontResolver final : public duct::ui_theme::IUiFontResolver {
@@ -399,7 +399,7 @@ TEST(DguiDrawContracts, CanvasHitTargetRejectsMissingStableId) {
     EndTestWindow();
 }
 
-TEST(DguiDrawContracts, CanvasScopesRejectMissingStableId) {
+TEST(DguiDrawContracts, ControlScopesRejectMissingStableId) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
     duct::ui_theme::UiThemeRuntimeStore theme;
@@ -412,16 +412,13 @@ TEST(DguiDrawContracts, CanvasScopesRejectMissingStableId) {
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
-    auto canvas = std::move(canvasResult).Unwrap();
-
-    auto popup = canvas.BeginPopupScope(duct::dgui::DguiCanvasPopupDesc{});
-    auto modal = canvas.BeginModalPopupScope(duct::dgui::DguiCanvasPopupDesc{});
-    auto child = canvas.BeginChildScope(
-        duct::dgui::DguiCanvasChildDesc{.size = duct::dgui::DguiVec2{40.0F, 40.0F}});
-    auto open = canvas.OpenPopup({});
-    auto query = canvas.IsPopupOpen({});
+    auto popup = duct::dgui::DguiPopupScope::Begin(frame.Context(), duct::dgui::DguiPopupDesc{});
+    auto modal =
+        duct::dgui::DguiPopupScope::BeginModal(frame.Context(), duct::dgui::DguiPopupDesc{});
+    auto child = duct::dgui::DguiChildScope::Begin(
+        frame.Context(), duct::dgui::DguiChildDesc{.size = duct::dgui::DguiVec2{40.0F, 40.0F}});
+    auto open = duct::dgui::OpenPopup(frame.Context(), {});
+    auto query = duct::dgui::IsPopupOpen(frame.Context(), {});
 
     EXPECT_TRUE(popup.IsErr());
     EXPECT_TRUE(modal.IsErr());
@@ -434,7 +431,7 @@ TEST(DguiDrawContracts, CanvasScopesRejectMissingStableId) {
     EndTestWindow();
 }
 
-TEST(DguiDrawContracts, CanvasInputAndSelectValidatePublicDesc) {
+TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
     duct::ui_theme::UiThemeRuntimeStore theme;
@@ -447,24 +444,21 @@ TEST(DguiDrawContracts, CanvasInputAndSelectValidatePublicDesc) {
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
-    auto canvas = std::move(canvasResult).Unwrap();
-
-    auto missingBuffer = canvas.TextInput(duct::dgui::DguiCanvasTextInputDesc{
-        .stableId = "test.input",
-    });
-    auto missingId = canvas.SelectOption(duct::dgui::DguiCanvasSelectOptionDesc{
-        .label = "Option",
-    });
-    auto missingLabel = canvas.SelectOption(duct::dgui::DguiCanvasSelectOptionDesc{
-        .stableId = "test.option",
-    });
-    auto selectedOption = canvas.SelectOption(duct::dgui::DguiCanvasSelectOptionDesc{
-        .stableId = "test.option.selected",
-        .label = "Selected option",
-        .selected = true,
-    });
+    auto missingBuffer = duct::dgui::TextInput(frame.Context(), duct::dgui::DguiTextInputDesc{
+                                                                    .stableId = "test.input",
+                                                                });
+    auto missingId = duct::dgui::SelectOption(frame.Context(), duct::dgui::DguiSelectOptionDesc{
+                                                                   .label = "Option",
+                                                               });
+    auto missingLabel = duct::dgui::SelectOption(frame.Context(), duct::dgui::DguiSelectOptionDesc{
+                                                                      .stableId = "test.option",
+                                                                  });
+    auto selectedOption =
+        duct::dgui::SelectOption(frame.Context(), duct::dgui::DguiSelectOptionDesc{
+                                                      .stableId = "test.option.selected",
+                                                      .label = "Selected option",
+                                                      .selected = true,
+                                                  });
 
     EXPECT_TRUE(missingBuffer.IsErr());
     EXPECT_TRUE(missingId.IsErr());
@@ -515,7 +509,7 @@ TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     EndTestWindow();
 }
 
-TEST(DguiDrawContracts, CanvasLayoutAndKeyQueriesRequireActiveCanvas) {
+TEST(DguiDrawContracts, CanvasLayoutRequiresActiveCanvasAndKeyQueryRequiresContext) {
     duct::dgui::DguiCanvas canvas;
 
     EXPECT_TRUE(canvas.SetCursorScreenPosition(duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
@@ -523,11 +517,13 @@ TEST(DguiDrawContracts, CanvasLayoutAndKeyQueriesRequireActiveCanvas) {
     EXPECT_TRUE(canvas.SetNextWindowPosition(duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
     EXPECT_TRUE(canvas.SetNextWindowSize(duct::dgui::DguiVec2{10.0F, 10.0F}).IsErr());
     EXPECT_TRUE(canvas.Spacing().IsErr());
-    EXPECT_TRUE(canvas.KeyPressed(duct::dgui::DguiCanvasKey::Escape).IsErr());
+    auto inactiveFrame = duct::dgui::DguiFrame{};
+    EXPECT_TRUE(
+        duct::dgui::KeyPressed(inactiveFrame.Context(), duct::dgui::DguiKey::Escape).IsErr());
     EXPECT_TRUE(canvas.Dummy(duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
 }
 
-TEST(DguiDrawContracts, CanvasLayoutAndKeyQueriesValidatePublicInputs) {
+TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
     duct::ui_theme::UiThemeRuntimeStore theme;
@@ -556,7 +552,7 @@ TEST(DguiDrawContracts, CanvasLayoutAndKeyQueriesValidatePublicInputs) {
     EXPECT_TRUE(canvas.SetNextWindowPosition(duct::dgui::DguiVec2{8.0F, 8.0F}).IsOk());
     EXPECT_TRUE(canvas.SetNextWindowSize(duct::dgui::DguiVec2{40.0F, 0.0F}).IsOk());
     EXPECT_TRUE(canvas.Spacing().IsOk());
-    auto key = canvas.KeyPressed(duct::dgui::DguiCanvasKey::Escape);
+    auto key = duct::dgui::KeyPressed(frame.Context(), duct::dgui::DguiKey::Escape);
     ASSERT_TRUE(key.IsOk()) << key.GetMessage();
     EXPECT_FALSE(key.Unwrap().pressed);
     EXPECT_TRUE(canvas.Dummy(duct::dgui::DguiVec2{1.0F, 1.0F}).IsOk());

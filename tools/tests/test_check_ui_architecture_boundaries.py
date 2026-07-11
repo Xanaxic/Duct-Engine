@@ -322,3 +322,33 @@ def test_dgui_implementation_may_use_native_line_and_text_helpers(tmp_path: Path
     )
 
     assert module.check_root(tmp_path) == []
+
+
+def test_dgui_canvas_public_api_must_not_reexpose_interaction_scopes(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_canvas.h",
+        "class DguiCanvas {\n"
+        "  auto BeginPopupScope() -> void;\n"
+        "  auto TextInput() -> void;\n"
+        "  auto KeyPressed() -> bool;\n"
+        "};\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("geometry/draw-only" in violation.description for violation in violations) == 3
+
+
+def test_dgui_canvas_draw_only_public_api_is_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_canvas.h",
+        "class DguiCanvas {\n"
+        "  auto AddRect() -> void;\n"
+        "  auto AddTextClipped() -> void;\n"
+        "  auto BeginClipScope() -> void;\n"
+        "};\n",
+    )
+
+    assert module.check_root(tmp_path) == []

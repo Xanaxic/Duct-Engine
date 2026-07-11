@@ -85,6 +85,7 @@ struct DrawContext {
 [[nodiscard]] auto Controls(const DrawContext& context) noexcept
     -> ProjectManagerVisualCanvasContext {
     return ProjectManagerVisualCanvasContext{
+        .dgui = context.dgui,
         .canvas = context.canvas,
         .icons = *context.dgui->Ui()->icons,
         .colors = context.colors,
@@ -166,7 +167,7 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 }
 
 [[nodiscard]] auto OpenPopup(const DrawContext& context, std::string_view id) -> Result<void> {
-    auto opened = context.canvas.OpenPopup(id);
+    auto opened = dgui::OpenPopup(*context.dgui, id);
     if (opened.IsErr()) {
         return Result<void>::Err(opened.GetError(), std::string(opened.GetMessage()));
     }
@@ -174,7 +175,7 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 }
 
 [[nodiscard]] auto CloseCurrentPopup(const DrawContext& context) -> Result<void> {
-    auto closed = context.canvas.CloseCurrentPopup();
+    auto closed = dgui::CloseCurrentPopup(*context.dgui);
     if (closed.IsErr()) {
         return Result<void>::Err(closed.GetError(), std::string(closed.GetMessage()));
     }
@@ -182,7 +183,7 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 }
 
 [[nodiscard]] auto IsPopupOpen(const DrawContext& context, std::string_view id) -> Result<bool> {
-    auto open = context.canvas.IsPopupOpen(id);
+    auto open = dgui::IsPopupOpen(*context.dgui, id);
     if (open.IsErr()) {
         return Result<bool>::Err(open.GetError(), std::string(open.GetMessage()));
     }
@@ -211,9 +212,15 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
     return context.canvas.Dummy(size);
 }
 
-[[nodiscard]] auto EscapePressed(const DrawContext& context)
-    -> Result<dgui::DguiCanvasKeyPressResult> {
-    return context.canvas.KeyPressed(dgui::DguiCanvasKey::Escape);
+template <typename Scope> void CloseDguiScope(Scope& scope, Result<void>& result) {
+    auto ended = scope.End();
+    if (result.IsOk() && ended.IsErr()) {
+        result = Result<void>::Err(ended.GetError(), std::string(ended.GetMessage()));
+    }
+}
+
+[[nodiscard]] auto EscapePressed(const DrawContext& context) -> Result<dgui::DguiKeyPressResult> {
+    return dgui::KeyPressed(*context.dgui, dgui::DguiKey::Escape);
 }
 
 [[nodiscard]] auto Icon(const DrawContext& context, ui_theme::EditorIconRole role,
@@ -560,13 +567,14 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (modalPlacement.IsErr()) {
         return modalPlacement;
     }
-    auto modalStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::ModalPopup,
-        .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = context.colors.modal,
-        .secondColor = context.colors.popupBorder,
-        .thirdColor = context.colors.dimOverlay,
-    });
+    auto modalStyleResult =
+        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
+                                                       .preset = dgui::DguiStylePreset::ModalPopup,
+                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+                                                       .firstColor = context.colors.modal,
+                                                       .secondColor = context.colors.popupBorder,
+                                                       .thirdColor = context.colors.dimOverlay,
+                                                   });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(modalStyleResult.GetError(),
                                  std::string(modalStyleResult.GetMessage()));
@@ -579,11 +587,12 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         }
     }
     auto result = Result<void>::Ok();
-    auto modalScopeResult = context.canvas.BeginModalPopupScope(dgui::DguiCanvasPopupDesc{
-        .stableId = kSettingsModalId,
-        .noCollapse = true,
-        .autoResize = false,
-    });
+    auto modalScopeResult =
+        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+                                                            .stableId = kSettingsModalId,
+                                                            .noCollapse = true,
+                                                            .autoResize = false,
+                                                        });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(modalScopeResult.GetError(),
                                  std::string(modalScopeResult.GetMessage()));
@@ -632,24 +641,26 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         if (cursor.IsErr()) {
             return cursor;
         }
-        auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-            .preset = dgui::DguiCanvasStylePreset::ChildList,
-            .padding = dgui::DguiVec2{0.0F, 0.0F},
-            .firstColor = context.colors.modal,
-            .secondColor = context.colors.modalSidebar,
-            .thirdColor = context.colors.modalAccent,
-            .fourthColor = context.colors.modalAccentHover,
-        });
+        auto childStyleResult = dgui::DguiStyleScope::Begin(
+            *context.dgui, dgui::DguiStyleScopeDesc{
+                               .preset = dgui::DguiStylePreset::ChildList,
+                               .padding = dgui::DguiVec2{0.0F, 0.0F},
+                               .firstColor = context.colors.modal,
+                               .secondColor = context.colors.modalSidebar,
+                               .thirdColor = context.colors.modalAccent,
+                               .fourthColor = context.colors.modalAccentHover,
+                           });
         if (childStyleResult.IsErr()) {
             return Result<void>::Err(childStyleResult.GetError(),
                                      std::string(childStyleResult.GetMessage()));
         }
         auto childStyle = std::move(childStyleResult).Unwrap();
-        auto childScopeResult = context.canvas.BeginChildScope(dgui::DguiCanvasChildDesc{
-            .stableId = "pm.settings.content",
-            .size = dgui::DguiVec2{layout.content.width, layout.content.height},
-            .border = false,
-        });
+        auto childScopeResult = dgui::DguiChildScope::Begin(
+            *context.dgui, dgui::DguiChildDesc{
+                               .stableId = "pm.settings.content",
+                               .size = dgui::DguiVec2{layout.content.width, layout.content.height},
+                               .border = false,
+                           });
         if (childScopeResult.IsErr()) {
             return Result<void>::Err(childScopeResult.GetError(),
                                      std::string(childScopeResult.GetMessage()));
@@ -753,8 +764,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 }
             }
         }
-        childScope.Reset();
-        childStyle.Reset();
+        CloseDguiScope(childScope, result);
+        CloseDguiScope(childStyle, result);
 
         DrawProjectManagerVisualModalFooter(Controls(modalContext), footerMin, max);
         const dgui::DguiVec2 closeButtonMax{max.x - 20.0F, max.y - 11.0F};
@@ -774,8 +785,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             }
         }
     }
-    modalScope.Reset();
-    modalStyle.Reset();
+    CloseDguiScope(modalScope, result);
+    CloseDguiScope(modalStyle, result);
     auto popupOpen = IsPopupOpen(context, kSettingsModalId);
     if (popupOpen.IsErr()) {
         return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
@@ -802,13 +813,14 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (modalPlacement.IsErr()) {
         return modalPlacement;
     }
-    auto modalStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::ModalPopup,
-        .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = context.colors.modal,
-        .secondColor = context.colors.popupBorder,
-        .thirdColor = context.colors.dimOverlay,
-    });
+    auto modalStyleResult =
+        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
+                                                       .preset = dgui::DguiStylePreset::ModalPopup,
+                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+                                                       .firstColor = context.colors.modal,
+                                                       .secondColor = context.colors.popupBorder,
+                                                       .thirdColor = context.colors.dimOverlay,
+                                                   });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(modalStyleResult.GetError(),
                                  std::string(modalStyleResult.GetMessage()));
@@ -821,11 +833,12 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         }
     }
     auto result = Result<void>::Ok();
-    auto modalScopeResult = context.canvas.BeginModalPopupScope(dgui::DguiCanvasPopupDesc{
-        .stableId = kNewProjectModalId,
-        .noCollapse = true,
-        .autoResize = false,
-    });
+    auto modalScopeResult =
+        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+                                                            .stableId = kNewProjectModalId,
+                                                            .noCollapse = true,
+                                                            .autoResize = false,
+                                                        });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(modalScopeResult.GetError(),
                                  std::string(modalScopeResult.GetMessage()));
@@ -871,24 +884,26 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         if (cursor.IsErr()) {
             return cursor;
         }
-        auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-            .preset = dgui::DguiCanvasStylePreset::ChildList,
-            .padding = dgui::DguiVec2{0.0F, 0.0F},
-            .firstColor = context.colors.modal,
-            .secondColor = context.colors.modalSidebar,
-            .thirdColor = context.colors.modalAccent,
-            .fourthColor = context.colors.modalAccentHover,
-        });
+        auto childStyleResult = dgui::DguiStyleScope::Begin(
+            *context.dgui, dgui::DguiStyleScopeDesc{
+                               .preset = dgui::DguiStylePreset::ChildList,
+                               .padding = dgui::DguiVec2{0.0F, 0.0F},
+                               .firstColor = context.colors.modal,
+                               .secondColor = context.colors.modalSidebar,
+                               .thirdColor = context.colors.modalAccent,
+                               .fourthColor = context.colors.modalAccentHover,
+                           });
         if (childStyleResult.IsErr()) {
             return Result<void>::Err(childStyleResult.GetError(),
                                      std::string(childStyleResult.GetMessage()));
         }
         auto childStyle = std::move(childStyleResult).Unwrap();
-        auto childScopeResult = context.canvas.BeginChildScope(dgui::DguiCanvasChildDesc{
-            .stableId = "pm.new_project.content",
-            .size = dgui::DguiVec2{layout.content.width, layout.content.height},
-            .border = false,
-        });
+        auto childScopeResult = dgui::DguiChildScope::Begin(
+            *context.dgui, dgui::DguiChildDesc{
+                               .stableId = "pm.new_project.content",
+                               .size = dgui::DguiVec2{layout.content.width, layout.content.height},
+                               .border = false,
+                           });
         if (childScopeResult.IsErr()) {
             return Result<void>::Err(childScopeResult.GetError(),
                                      std::string(childScopeResult.GetMessage()));
@@ -1033,8 +1048,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 }
             }
         }
-        childScope.Reset();
-        childStyle.Reset();
+        CloseDguiScope(childScope, result);
+        CloseDguiScope(childStyle, result);
 
         DrawProjectManagerVisualModalFooter(Controls(modalContext), footerMin, max);
         const FakeTemplate& footerTemplate =
@@ -1066,8 +1081,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             }
         }
     }
-    modalScope.Reset();
-    modalStyle.Reset();
+    CloseDguiScope(modalScope, result);
+    CloseDguiScope(modalStyle, result);
     auto popupOpen = IsPopupOpen(context, kNewProjectModalId);
     if (popupOpen.IsErr()) {
         return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
@@ -1095,13 +1110,14 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (modalPlacement.IsErr()) {
         return modalPlacement;
     }
-    auto modalStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::ModalPopup,
-        .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = context.colors.modal,
-        .secondColor = context.colors.popupBorder,
-        .thirdColor = context.colors.dimOverlay,
-    });
+    auto modalStyleResult =
+        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
+                                                       .preset = dgui::DguiStylePreset::ModalPopup,
+                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+                                                       .firstColor = context.colors.modal,
+                                                       .secondColor = context.colors.popupBorder,
+                                                       .thirdColor = context.colors.dimOverlay,
+                                                   });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(modalStyleResult.GetError(),
                                  std::string(modalStyleResult.GetMessage()));
@@ -1114,11 +1130,12 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         }
     }
     auto result = Result<void>::Ok();
-    auto modalScopeResult = context.canvas.BeginModalPopupScope(dgui::DguiCanvasPopupDesc{
-        .stableId = kSaveTemplateModalId,
-        .noCollapse = true,
-        .autoResize = false,
-    });
+    auto modalScopeResult =
+        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+                                                            .stableId = kSaveTemplateModalId,
+                                                            .noCollapse = true,
+                                                            .autoResize = false,
+                                                        });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(modalScopeResult.GetError(),
                                  std::string(modalScopeResult.GetMessage()));
@@ -1163,24 +1180,26 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         if (cursor.IsErr()) {
             return cursor;
         }
-        auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-            .preset = dgui::DguiCanvasStylePreset::ChildList,
-            .padding = dgui::DguiVec2{0.0F, 0.0F},
-            .firstColor = context.colors.modal,
-            .secondColor = context.colors.modalSidebar,
-            .thirdColor = context.colors.modalAccent,
-            .fourthColor = context.colors.modalAccentHover,
-        });
+        auto childStyleResult = dgui::DguiStyleScope::Begin(
+            *context.dgui, dgui::DguiStyleScopeDesc{
+                               .preset = dgui::DguiStylePreset::ChildList,
+                               .padding = dgui::DguiVec2{0.0F, 0.0F},
+                               .firstColor = context.colors.modal,
+                               .secondColor = context.colors.modalSidebar,
+                               .thirdColor = context.colors.modalAccent,
+                               .fourthColor = context.colors.modalAccentHover,
+                           });
         if (childStyleResult.IsErr()) {
             return Result<void>::Err(childStyleResult.GetError(),
                                      std::string(childStyleResult.GetMessage()));
         }
         auto childStyle = std::move(childStyleResult).Unwrap();
-        auto childScopeResult = context.canvas.BeginChildScope(dgui::DguiCanvasChildDesc{
-            .stableId = "pm.save_template.content",
-            .size = dgui::DguiVec2{layout.content.width, layout.content.height},
-            .border = false,
-        });
+        auto childScopeResult = dgui::DguiChildScope::Begin(
+            *context.dgui, dgui::DguiChildDesc{
+                               .stableId = "pm.save_template.content",
+                               .size = dgui::DguiVec2{layout.content.width, layout.content.height},
+                               .border = false,
+                           });
         if (childScopeResult.IsErr()) {
             return Result<void>::Err(childScopeResult.GetError(),
                                      std::string(childScopeResult.GetMessage()));
@@ -1310,8 +1329,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 }
             }
         }
-        childScope.Reset();
-        childStyle.Reset();
+        CloseDguiScope(childScope, result);
+        CloseDguiScope(childStyle, result);
 
         DrawProjectManagerVisualModalFooter(Controls(modalContext), footerMin, max);
         ClippedText(modalContext.canvas, context.fonts.small,
@@ -1340,8 +1359,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             }
         }
     }
-    modalScope.Reset();
-    modalStyle.Reset();
+    CloseDguiScope(modalScope, result);
+    CloseDguiScope(modalStyle, result);
     auto popupOpen = IsPopupOpen(context, kSaveTemplateModalId);
     if (popupOpen.IsErr()) {
         return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
@@ -1373,13 +1392,14 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (modalPlacement.IsErr()) {
         return modalPlacement;
     }
-    auto modalStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::ModalPopup,
-        .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = context.colors.modal,
-        .secondColor = context.colors.popupBorder,
-        .thirdColor = context.colors.dimOverlay,
-    });
+    auto modalStyleResult =
+        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
+                                                       .preset = dgui::DguiStylePreset::ModalPopup,
+                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+                                                       .firstColor = context.colors.modal,
+                                                       .secondColor = context.colors.popupBorder,
+                                                       .thirdColor = context.colors.dimOverlay,
+                                                   });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(modalStyleResult.GetError(),
                                  std::string(modalStyleResult.GetMessage()));
@@ -1392,11 +1412,12 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         }
     }
     auto result = Result<void>::Ok();
-    auto modalScopeResult = context.canvas.BeginModalPopupScope(dgui::DguiCanvasPopupDesc{
-        .stableId = kConfirmationModalId,
-        .noCollapse = true,
-        .autoResize = false,
-    });
+    auto modalScopeResult =
+        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+                                                            .stableId = kConfirmationModalId,
+                                                            .noCollapse = true,
+                                                            .autoResize = false,
+                                                        });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(modalScopeResult.GetError(),
                                  std::string(modalScopeResult.GetMessage()));
@@ -1483,8 +1504,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             }
         }
     }
-    modalScope.Reset();
-    modalStyle.Reset();
+    CloseDguiScope(modalScope, result);
+    CloseDguiScope(modalStyle, result);
     auto popupOpen = IsPopupOpen(context, kConfirmationModalId);
     if (popupOpen.IsErr()) {
         return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
@@ -1634,25 +1655,27 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (cursor.IsErr()) {
         return cursor;
     }
-    auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::ChildList,
-        .padding = dgui::DguiVec2{0.0F, 0.0F},
-        .firstColor = context.colors.modal,
-        .secondColor = context.colors.modalSidebarInset,
-        .thirdColor = context.colors.scrollbarGrab,
-        .fourthColor = context.colors.modalAccentHover,
-    });
+    auto childStyleResult = dgui::DguiStyleScope::Begin(
+        *context.dgui, dgui::DguiStyleScopeDesc{
+                           .preset = dgui::DguiStylePreset::ChildList,
+                           .padding = dgui::DguiVec2{0.0F, 0.0F},
+                           .firstColor = context.colors.modal,
+                           .secondColor = context.colors.modalSidebarInset,
+                           .thirdColor = context.colors.scrollbarGrab,
+                           .fourthColor = context.colors.modalAccentHover,
+                       });
     if (childStyleResult.IsErr()) {
         return Result<void>::Err(childStyleResult.GetError(),
                                  std::string(childStyleResult.GetMessage()));
     }
     auto childStyle = std::move(childStyleResult).Unwrap();
     auto result = Result<void>::Ok();
-    auto childScopeResult = context.canvas.BeginChildScope(dgui::DguiCanvasChildDesc{
-        .stableId = "pm_visual_project_list",
-        .size = dgui::DguiVec2{max.x - min.x, max.y - min.y},
-        .border = false,
-    });
+    auto childScopeResult = dgui::DguiChildScope::Begin(
+        *context.dgui, dgui::DguiChildDesc{
+                           .stableId = "pm_visual_project_list",
+                           .size = dgui::DguiVec2{max.x - min.x, max.y - min.y},
+                           .border = false,
+                       });
     if (childScopeResult.IsErr()) {
         return Result<void>::Err(childScopeResult.GetError(),
                                  std::string(childScopeResult.GetMessage()));
@@ -1677,8 +1700,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             }
         }
     }
-    childScope.Reset();
-    childStyle.Reset();
+    CloseDguiScope(childScope, result);
+    CloseDguiScope(childStyle, result);
     return result;
 }
 
@@ -1784,25 +1807,27 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (cursor.IsErr()) {
         return cursor;
     }
-    auto childStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::ChildList,
-        .padding = dgui::DguiVec2{12.0F, 12.0F},
-        .firstColor = context.colors.modal,
-        .secondColor = context.colors.modalSidebarInset,
-        .thirdColor = context.colors.scrollbarGrab,
-        .fourthColor = context.colors.modalAccentHover,
-    });
+    auto childStyleResult = dgui::DguiStyleScope::Begin(
+        *context.dgui, dgui::DguiStyleScopeDesc{
+                           .preset = dgui::DguiStylePreset::ChildList,
+                           .padding = dgui::DguiVec2{12.0F, 12.0F},
+                           .firstColor = context.colors.modal,
+                           .secondColor = context.colors.modalSidebarInset,
+                           .thirdColor = context.colors.scrollbarGrab,
+                           .fourthColor = context.colors.modalAccentHover,
+                       });
     if (childStyleResult.IsErr()) {
         return Result<void>::Err(childStyleResult.GetError(),
                                  std::string(childStyleResult.GetMessage()));
     }
     auto childStyle = std::move(childStyleResult).Unwrap();
     auto result = Result<void>::Ok();
-    auto childScopeResult = context.canvas.BeginChildScope(dgui::DguiCanvasChildDesc{
-        .stableId = "pm_visual_template_list",
-        .size = dgui::DguiVec2{max.x - min.x, max.y - min.y},
-        .border = false,
-    });
+    auto childScopeResult = dgui::DguiChildScope::Begin(
+        *context.dgui, dgui::DguiChildDesc{
+                           .stableId = "pm_visual_template_list",
+                           .size = dgui::DguiVec2{max.x - min.x, max.y - min.y},
+                           .border = false,
+                       });
     if (childScopeResult.IsErr()) {
         return Result<void>::Err(childScopeResult.GetError(),
                                  std::string(childScopeResult.GetMessage()));
@@ -1860,8 +1885,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             }
         }
     }
-    childScope.Reset();
-    childStyle.Reset();
+    CloseDguiScope(childScope, result);
+    CloseDguiScope(childStyle, result);
     return result;
 }
 

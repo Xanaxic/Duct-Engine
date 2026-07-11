@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/project_manager_responsive.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_runtime.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
@@ -40,6 +41,7 @@ enum class ProjectManagerVisualButtonIconTone : std::uint8_t {
 };
 
 struct ProjectManagerVisualCanvasContext {
+    const dgui::DguiContext* dgui = nullptr;
     dgui::DguiCanvas& canvas;
     const ui_runtime::UiIconRegistry& icons;
     ProjectManagerVisualPreviewColors colors{};

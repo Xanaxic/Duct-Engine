@@ -610,23 +610,24 @@ auto DrawProjectManagerVisualSearchField(const ProjectManagerVisualCanvasContext
     }
     const dgui::DguiVec2 inputPadding{0.0F,
                                       std::max(0.0F, (height - context.fonts.ui.sizePx) * 0.5F)};
-    auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::TransparentInput,
-        .padding = inputPadding,
-        .firstColor = context.colors.transparentOverlay,
-    });
+    auto inputStyleResult = dgui::DguiStyleScope::Begin(
+        *context.dgui, dgui::DguiStyleScopeDesc{
+                           .preset = dgui::DguiStylePreset::TransparentInput,
+                           .padding = inputPadding,
+                           .firstColor = context.colors.transparentOverlay,
+                       });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(inputStyleResult.GetError(),
                                  std::string(inputStyleResult.GetMessage()));
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
-    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
-        .stableId = stableId,
-        .placeholder = hint,
-        .buffer = buffer,
-        .bufferSize = bufferSize,
-        .width = max.x - min.x - 50.0F,
-    });
+    auto input = dgui::TextInput(*context.dgui, dgui::DguiTextInputDesc{
+                                                    .stableId = stableId,
+                                                    .placeholder = hint,
+                                                    .buffer = buffer,
+                                                    .bufferSize = bufferSize,
+                                                    .width = max.x - min.x - 50.0F,
+                                                });
     if (input.IsErr()) {
         return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
     }
@@ -705,7 +706,7 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
             sort.GetError(), std::string(sort.GetMessage()));
     }
     if (sort.Unwrap().pressed) {
-        auto opened = context.canvas.OpenPopup("pm_visual_sort_popup");
+        auto opened = dgui::OpenPopup(*context.dgui, "pm_visual_sort_popup");
         if (opened.IsErr()) {
             return Result<ProjectManagerVisualProjectToolbarResult>::Err(
                 opened.GetError(), std::string(opened.GetMessage()));
@@ -740,19 +741,20 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
         return Result<ProjectManagerVisualProjectToolbarResult>::Err(
             popupSize.GetError(), std::string(popupSize.GetMessage()));
     }
-    auto popupStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::Popup,
-        .padding = dgui::DguiVec2{6.0F, 6.0F},
-        .firstColor = context.colors.scrollbarTrack,
-        .secondColor = context.colors.popupBorder,
-    });
+    auto popupStyleResult =
+        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
+                                                       .preset = dgui::DguiStylePreset::Popup,
+                                                       .padding = dgui::DguiVec2{6.0F, 6.0F},
+                                                       .firstColor = context.colors.scrollbarTrack,
+                                                       .secondColor = context.colors.popupBorder,
+                                                   });
     if (popupStyleResult.IsErr()) {
         return Result<ProjectManagerVisualProjectToolbarResult>::Err(
             popupStyleResult.GetError(), std::string(popupStyleResult.GetMessage()));
     }
     auto popupStyle = std::move(popupStyleResult).Unwrap();
-    auto popupScopeResult = context.canvas.BeginPopupScope(
-        dgui::DguiCanvasPopupDesc{.stableId = "pm_visual_sort_popup"});
+    auto popupScopeResult = dgui::DguiPopupScope::Begin(
+        *context.dgui, dgui::DguiPopupDesc{.stableId = "pm_visual_sort_popup"});
     if (popupScopeResult.IsErr()) {
         return Result<ProjectManagerVisualProjectToolbarResult>::Err(
             popupScopeResult.GetError(), std::string(popupScopeResult.GetMessage()));
@@ -760,11 +762,13 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
     auto popupScope = std::move(popupScopeResult).Unwrap();
     if (popupScope.IsVisible()) {
         for (int index = 0; index < static_cast<int>(kSortItems.size()); ++index) {
-            auto option = context.canvas.SelectOption(dgui::DguiCanvasSelectOptionDesc{
-                .stableId = std::string("pm.projects.sort.") + std::to_string(index),
-                .label = kSortItems[static_cast<std::size_t>(index)],
-                .selected = result.sortPreset == index,
-            });
+            auto option = dgui::SelectOption(
+                *context.dgui,
+                dgui::DguiSelectOptionDesc{
+                    .stableId = std::string("pm.projects.sort.") + std::to_string(index),
+                    .label = kSortItems[static_cast<std::size_t>(index)],
+                    .selected = result.sortPreset == index,
+                });
             if (option.IsErr()) {
                 return Result<ProjectManagerVisualProjectToolbarResult>::Err(
                     option.GetError(), std::string(option.GetMessage()));
@@ -1350,13 +1354,13 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
     }
     const std::string popupId = std::string(stableId) + ".popup";
     const bool hovered = hit.Unwrap().hovered;
-    auto popupOpen = context.canvas.IsPopupOpen(popupId);
+    auto popupOpen = dgui::IsPopupOpen(*context.dgui, popupId);
     if (popupOpen.IsErr()) {
         return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
     }
     const bool active = hit.Unwrap().active || popupOpen.Unwrap();
     if (hit.Unwrap().pressed) {
-        auto opened = context.canvas.OpenPopup(popupId);
+        auto opened = dgui::OpenPopup(*context.dgui, popupId);
         if (opened.IsErr()) {
             return opened;
         }
@@ -1383,19 +1387,20 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
     if (popupSize.IsErr()) {
         return popupSize;
     }
-    auto popupStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::Popup,
-        .padding = dgui::DguiVec2{6.0F, 6.0F},
-        .firstColor = context.colors.popup,
-        .secondColor = context.colors.popupBorder,
-    });
+    auto popupStyleResult =
+        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
+                                                       .preset = dgui::DguiStylePreset::Popup,
+                                                       .padding = dgui::DguiVec2{6.0F, 6.0F},
+                                                       .firstColor = context.colors.popup,
+                                                       .secondColor = context.colors.popupBorder,
+                                                   });
     if (popupStyleResult.IsErr()) {
         return Result<void>::Err(popupStyleResult.GetError(),
                                  std::string(popupStyleResult.GetMessage()));
     }
     auto popupStyle = std::move(popupStyleResult).Unwrap();
     auto popupScopeResult =
-        context.canvas.BeginPopupScope(dgui::DguiCanvasPopupDesc{.stableId = popupId});
+        dgui::DguiPopupScope::Begin(*context.dgui, dgui::DguiPopupDesc{.stableId = popupId});
     if (popupScopeResult.IsErr()) {
         return Result<void>::Err(popupScopeResult.GetError(),
                                  std::string(popupScopeResult.GetMessage()));
@@ -1403,11 +1408,12 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
     auto popupScope = std::move(popupScopeResult).Unwrap();
     if (popupScope.IsVisible()) {
         for (int index = 0; index < static_cast<int>(items.size()); ++index) {
-            auto option = context.canvas.SelectOption(dgui::DguiCanvasSelectOptionDesc{
-                .stableId = popupId + "." + std::to_string(index),
-                .label = items[static_cast<std::size_t>(index)],
-                .selected = selectedIndex == index,
-            });
+            auto option = dgui::SelectOption(*context.dgui,
+                                             dgui::DguiSelectOptionDesc{
+                                                 .stableId = popupId + "." + std::to_string(index),
+                                                 .label = items[static_cast<std::size_t>(index)],
+                                                 .selected = selectedIndex == index,
+                                             });
             if (option.IsErr()) {
                 return Result<void>::Err(option.GetError(), std::string(option.GetMessage()));
             }
@@ -1439,31 +1445,36 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
     if (itemWidth.IsErr()) {
         return itemWidth;
     }
-    auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::TransparentInput,
-        .padding =
-            dgui::DguiVec2{12.0F,
-                           std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
-        .firstColor = context.colors.transparentOverlay,
-    });
+    auto inputStyleResult = dgui::DguiStyleScope::Begin(
+        *context.dgui,
+        dgui::DguiStyleScopeDesc{
+            .preset = dgui::DguiStylePreset::TransparentInput,
+            .padding =
+                dgui::DguiVec2{
+                    12.0F, std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
+            .firstColor = context.colors.transparentOverlay,
+        });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(inputStyleResult.GetError(),
                                  std::string(inputStyleResult.GetMessage()));
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
     const std::string fieldId = std::string(stableId) + ".location";
-    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
-        .stableId = fieldId,
-        .buffer = buffer,
-        .bufferSize = bufferSize,
-        .width = fieldMax.x - min.x,
-    });
+    auto input = dgui::TextInput(*context.dgui, dgui::DguiTextInputDesc{
+                                                    .stableId = fieldId,
+                                                    .buffer = buffer,
+                                                    .bufferSize = bufferSize,
+                                                    .width = fieldMax.x - min.x,
+                                                });
     if (input.IsErr()) {
         return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
     }
     const bool fieldHovered = input.Unwrap().hovered;
     const bool fieldActive = input.Unwrap().active;
-    inputStyle.Reset();
+    auto inputStyleEnd = inputStyle.End();
+    if (inputStyleEnd.IsErr()) {
+        return Result<void>::Err(inputStyleEnd.GetError(), std::string(inputStyleEnd.GetMessage()));
+    }
     context.canvas
         .AddRect(min, fieldMax,
                  fieldActive ? context.colors.accent
@@ -1503,29 +1514,35 @@ auto DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& 
     if (itemWidth.IsErr()) {
         return itemWidth;
     }
-    auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::TransparentInput,
-        .padding =
-            dgui::DguiVec2{12.0F, std::max(0.0F, (max.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
-        .firstColor = context.colors.transparentOverlay,
-    });
+    auto inputStyleResult = dgui::DguiStyleScope::Begin(
+        *context.dgui,
+        dgui::DguiStyleScopeDesc{
+            .preset = dgui::DguiStylePreset::TransparentInput,
+            .padding =
+                dgui::DguiVec2{12.0F,
+                               std::max(0.0F, (max.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
+            .firstColor = context.colors.transparentOverlay,
+        });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(inputStyleResult.GetError(),
                                  std::string(inputStyleResult.GetMessage()));
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
-    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
-        .stableId = stableId,
-        .buffer = buffer,
-        .bufferSize = bufferSize,
-        .width = max.x - min.x,
-    });
+    auto input = dgui::TextInput(*context.dgui, dgui::DguiTextInputDesc{
+                                                    .stableId = stableId,
+                                                    .buffer = buffer,
+                                                    .bufferSize = bufferSize,
+                                                    .width = max.x - min.x,
+                                                });
     if (input.IsErr()) {
         return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
     }
     const bool hovered = input.Unwrap().hovered;
     const bool active = input.Unwrap().active;
-    inputStyle.Reset();
+    auto inputStyleEnd = inputStyle.End();
+    if (inputStyleEnd.IsErr()) {
+        return Result<void>::Err(inputStyleEnd.GetError(), std::string(inputStyleEnd.GetMessage()));
+    }
     context.canvas
         .AddRect(min, max,
                  active ? context.colors.accent
@@ -1544,29 +1561,34 @@ auto DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasCont
     if (cursor.IsErr()) {
         return cursor;
     }
-    auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::TransparentInput,
-        .padding = dgui::DguiVec2{12.0F, 10.0F},
-        .firstColor = context.colors.transparentOverlay,
-    });
+    auto inputStyleResult = dgui::DguiStyleScope::Begin(
+        *context.dgui, dgui::DguiStyleScopeDesc{
+                           .preset = dgui::DguiStylePreset::TransparentInput,
+                           .padding = dgui::DguiVec2{12.0F, 10.0F},
+                           .firstColor = context.colors.transparentOverlay,
+                       });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(inputStyleResult.GetError(),
                                  std::string(inputStyleResult.GetMessage()));
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
-    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
-        .stableId = stableId,
-        .buffer = buffer,
-        .bufferSize = bufferSize,
-        .multilineSize = dgui::DguiVec2{max.x - min.x, max.y - min.y},
-        .multiline = true,
-    });
+    auto input = dgui::TextInput(*context.dgui,
+                                 dgui::DguiTextInputDesc{
+                                     .stableId = stableId,
+                                     .buffer = buffer,
+                                     .bufferSize = bufferSize,
+                                     .multilineSize = dgui::DguiVec2{max.x - min.x, max.y - min.y},
+                                     .multiline = true,
+                                 });
     if (input.IsErr()) {
         return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
     }
     const bool hovered = input.Unwrap().hovered;
     const bool active = input.Unwrap().active;
-    inputStyle.Reset();
+    auto inputStyleEnd = inputStyle.End();
+    if (inputStyleEnd.IsErr()) {
+        return Result<void>::Err(inputStyleEnd.GetError(), std::string(inputStyleEnd.GetMessage()));
+    }
     context.canvas
         .AddRect(min, max,
                  active ? context.colors.accent
