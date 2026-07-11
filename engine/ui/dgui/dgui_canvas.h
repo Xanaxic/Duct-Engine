@@ -57,6 +57,13 @@ struct DguiCanvasSelectOptionDesc {
     bool selected = false;
 };
 
+struct DguiCanvasSelectOptionResult {
+    bool pressed = false;
+    bool hovered = false;
+    bool active = false;
+    bool selected = false;
+};
+
 enum class DguiCanvasStylePreset : std::uint8_t {
     TransparentInput,
     Popup,
@@ -214,7 +221,8 @@ class DguiCanvas final {
     [[nodiscard]] auto HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult>;
     [[nodiscard]] auto TextInput(const DguiCanvasTextInputDesc& desc)
         -> Result<DguiCanvasTextInputResult>;
-    [[nodiscard]] auto SelectOption(const DguiCanvasSelectOptionDesc& desc) -> Result<bool>;
+    [[nodiscard]] auto SelectOption(const DguiCanvasSelectOptionDesc& desc)
+        -> Result<DguiCanvasSelectOptionResult>;
     [[nodiscard]] auto BeginStyleScope(const DguiCanvasStyleScopeDesc& desc)
         -> Result<DguiCanvasStyleScope>;
     [[nodiscard]] auto BeginPopupScope(const DguiCanvasPopupDesc& desc)

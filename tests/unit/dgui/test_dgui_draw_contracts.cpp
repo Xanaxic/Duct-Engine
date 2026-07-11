@@ -412,10 +412,17 @@ TEST(DguiDrawContracts, CanvasInputAndSelectValidatePublicDesc) {
     auto missingLabel = canvas.SelectOption(duct::dgui::DguiCanvasSelectOptionDesc{
         .stableId = "test.option",
     });
+    auto selectedOption = canvas.SelectOption(duct::dgui::DguiCanvasSelectOptionDesc{
+        .stableId = "test.option.selected",
+        .label = "Selected option",
+        .selected = true,
+    });
 
     EXPECT_TRUE(missingBuffer.IsErr());
     EXPECT_TRUE(missingId.IsErr());
     EXPECT_TRUE(missingLabel.IsErr());
+    ASSERT_TRUE(selectedOption.IsOk()) << selectedOption.GetMessage();
+    EXPECT_TRUE(selectedOption.Unwrap().selected);
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();

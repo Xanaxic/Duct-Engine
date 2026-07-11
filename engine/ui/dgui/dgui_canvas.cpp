@@ -331,21 +331,30 @@ auto DguiCanvas::TextInput(const DguiCanvasTextInputDesc& desc)
     });
 }
 
-auto DguiCanvas::SelectOption(const DguiCanvasSelectOptionDesc& desc) -> Result<bool> {
+auto DguiCanvas::SelectOption(const DguiCanvasSelectOptionDesc& desc)
+    -> Result<DguiCanvasSelectOptionResult> {
     auto valid = ValidateStableScopeId(desc.stableId, "DGUI select option");
     if (valid.IsErr()) {
-        return Result<bool>::Err(valid.GetError(), std::string(valid.GetMessage()));
+        return Result<DguiCanvasSelectOptionResult>::Err(valid.GetError(),
+                                                         std::string(valid.GetMessage()));
     }
     if (desc.label.empty()) {
-        return Result<bool>::Err(ErrorCode::InvalidData,
-                                 "DGUI select option requires a display label");
+        return Result<DguiCanvasSelectOptionResult>::Err(
+            ErrorCode::InvalidData, "DGUI select option requires a display label");
     }
     auto active = ValidateActiveCanvas("DGUI select option");
     if (active.IsErr()) {
-        return Result<bool>::Err(active.GetError(), std::string(active.GetMessage()));
+        return Result<DguiCanvasSelectOptionResult>::Err(active.GetError(),
+                                                         std::string(active.GetMessage()));
     }
     const std::string nativeLabel = std::string(desc.label) + "##" + std::string(desc.stableId);
-    return Result<bool>::Ok(ImGui::Selectable(nativeLabel.c_str(), desc.selected));
+    const bool pressed = ImGui::Selectable(nativeLabel.c_str(), desc.selected);
+    return Result<DguiCanvasSelectOptionResult>::Ok(DguiCanvasSelectOptionResult{
+        .pressed = pressed,
+        .hovered = ImGui::IsItemHovered(),
+        .active = ImGui::IsItemActive(),
+        .selected = desc.selected,
+    });
 }
 
 auto DguiCanvas::BeginStyleScope(const DguiCanvasStyleScopeDesc& desc)

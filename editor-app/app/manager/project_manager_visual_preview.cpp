@@ -872,7 +872,7 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
             if (option.IsErr()) {
                 return Result<void>::Err(option.GetError(), std::string(option.GetMessage()));
             }
-            if (option.Unwrap()) {
+            if (option.Unwrap().pressed) {
                 selectedIndex = index;
             }
         }
@@ -2268,7 +2268,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             if (option.IsErr()) {
                 return Result<void>::Err(option.GetError(), std::string(option.GetMessage()));
             }
-            if (option.Unwrap()) {
+            if (option.Unwrap().pressed) {
                 state.sortPreset = i;
             }
         }
