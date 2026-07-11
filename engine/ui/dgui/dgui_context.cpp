@@ -16,7 +16,7 @@ auto DguiContext::IsActive() const noexcept -> bool {
 namespace detail {
 
 auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,
-                       const ui_runtime::UiDrawContext& ui) -> Result<DguiContext> {
+                      const ui_runtime::UiDrawContext& ui) -> Result<DguiContext> {
     if (!hostToken.IsValid()) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
                                         "DGUI context requires a valid host frame token");
@@ -32,8 +32,7 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     auto iconAtlas = ui.icons->AtlasInfo();
     if (iconAtlas.IsErr()) {
         return Result<DguiContext>::Err(iconAtlas.GetError(),
-                                        "DGUI icon atlas: " +
-                                            std::string(iconAtlas.GetMessage()));
+                                        "DGUI icon atlas: " + std::string(iconAtlas.GetMessage()));
     }
     if (ui.texturePolicy == nullptr) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
@@ -57,7 +56,7 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
 
     DguiContext context;
     context.runtime_ = &runtime;
-    context.ui_ = &ui;
+    context.ui_ = ui;
     context.style_ = style.Unwrap();
     context.hostFrameSerial_ = hostToken.Serial();
     return Result<DguiContext>::Ok(context);

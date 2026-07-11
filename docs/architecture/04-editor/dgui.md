@@ -33,7 +33,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 ```
 
 - backend 是 native/GPU/context owner；DGUI 不创建或销毁它。
-- runtime 是 theme/icon/texture service owner；DGUI 每帧借用 `UiDrawContext`。
+- runtime 是 theme/icon/texture service owner；DGUI frame/context 每帧按值捕获
+  `UiDrawContext` 的 Duct-owned service 指针集合，避免上层保存 draw context 生命周期补丁。
 - widgets 负责可复用控件的语义映射；surface/panel/app 负责页面、状态、命令和 IO。
 - DGUI 不依赖 editor framework、panels、application 或 labs。
 

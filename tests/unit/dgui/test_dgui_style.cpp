@@ -25,11 +25,10 @@ class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
             return duct::Result<duct::ui_theme::UiFontBinding>::Err(
                 ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
         }
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(
-            duct::ui_theme::UiFontBinding{
-                .handle = duct::ui_theme::UiFontHandle{1},
-                .sizePx = spec.sizePx,
-            });
+        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
+            .handle = duct::ui_theme::UiFontHandle{1},
+            .sizePx = spec.sizePx,
+        });
     }
 };
 
@@ -61,11 +60,10 @@ class ImGuiContextGuard {
     ImGuiContext* context_ = nullptr;
 };
 
-[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::UiThemeRuntimeStore& store,
-                                   float dpiScale) -> duct::Result<void> {
+[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::UiThemeRuntimeStore& store, float dpiScale)
+    -> duct::Result<void> {
     StubFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(
-        duct::ui_theme::UiThemeId::PreviewGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
         return duct::Result<void>::Err(source.GetError(), "MakeThemeStore: source failed");
     }
@@ -185,30 +183,33 @@ TEST(DguiContext, NullDrawContextMembersReturnErr) {
     ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
     ASSERT_NE(store.Current(), nullptr);
 
-    EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime, duct::ui_runtime::UiDrawContext{
-                                                          .theme = nullptr,
-                                                          .icons = &icons,
-                                                          .texturePolicy = &policy,
-                                                      })
+    EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime,
+                                             duct::ui_runtime::UiDrawContext{
+                                                 .theme = nullptr,
+                                                 .icons = &icons,
+                                                 .texturePolicy = &policy,
+                                             })
                     .IsErr());
-    EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime, duct::ui_runtime::UiDrawContext{
-                                                          .theme = &store,
-                                                          .icons = nullptr,
-                                                          .texturePolicy = &policy,
-                                                      })
+    EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime,
+                                             duct::ui_runtime::UiDrawContext{
+                                                 .theme = &store,
+                                                 .icons = nullptr,
+                                                 .texturePolicy = &policy,
+                                             })
                     .IsErr());
     auto emptyIconResult = duct::dgui::test::BeginFrame(runtime, duct::ui_runtime::UiDrawContext{
-        .theme = &store,
-        .icons = &emptyIcons,
-        .texturePolicy = &policy,
-    });
+                                                                     .theme = &store,
+                                                                     .icons = &emptyIcons,
+                                                                     .texturePolicy = &policy,
+                                                                 });
     ASSERT_TRUE(emptyIconResult.IsErr());
     EXPECT_NE(emptyIconResult.GetMessage().find("icon"), std::string_view::npos);
-    EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime, duct::ui_runtime::UiDrawContext{
-                                                          .theme = &store,
-                                                          .icons = &icons,
-                                                          .texturePolicy = nullptr,
-                                                      })
+    EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime,
+                                             duct::ui_runtime::UiDrawContext{
+                                                 .theme = &store,
+                                                 .icons = &icons,
+                                                 .texturePolicy = nullptr,
+                                             })
                     .IsErr());
 }
 
@@ -231,7 +232,11 @@ TEST(DguiContext, ValidDrawContextReturnsResolvedStyle) {
 
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
     auto frame = std::move(frameResult).Unwrap();
-    EXPECT_EQ(frame.Context().Ui(), &ui);
+    ASSERT_NE(frame.Context().Ui(), nullptr);
+    EXPECT_NE(frame.Context().Ui(), &ui);
+    EXPECT_EQ(frame.Context().Ui()->theme, &store);
+    EXPECT_EQ(frame.Context().Ui()->icons, &icons);
+    EXPECT_EQ(frame.Context().Ui()->texturePolicy, &policy);
     EXPECT_GT(frame.Context().Style().metrics.grid, 0.0F);
     auto aborted = frame.Abort();
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();

@@ -13,10 +13,8 @@ class DguiRuntime;
 class DguiContext;
 
 namespace detail {
-[[nodiscard]] auto BuildDguiContext(DguiRuntime& runtime,
-                                    ui_runtime::UiHostFrameToken hostToken,
-                                    const ui_runtime::UiDrawContext& ui)
-    -> Result<DguiContext>;
+[[nodiscard]] auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,
+                                    const ui_runtime::UiDrawContext& ui) -> Result<DguiContext>;
 }
 
 struct DguiVec2 {
@@ -35,7 +33,9 @@ struct DguiRect {
 class DguiContext final {
   public:
     [[nodiscard]] auto IsActive() const noexcept -> bool;
-    [[nodiscard]] auto Ui() const noexcept -> const ui_runtime::UiDrawContext* { return ui_; }
+    [[nodiscard]] auto Ui() const noexcept -> const ui_runtime::UiDrawContext* {
+        return hostFrameSerial_ != 0 ? &ui_ : nullptr;
+    }
     [[nodiscard]] auto Style() const noexcept -> const DguiStyle& { return style_; }
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;
@@ -45,13 +45,12 @@ class DguiContext final {
     DguiContext() = default;
 
     DguiRuntime* runtime_ = nullptr;
-    const ui_runtime::UiDrawContext* ui_ = nullptr;
+    ui_runtime::UiDrawContext ui_{};
     DguiStyle style_{};
     std::uint64_t hostFrameSerial_ = 0;
 
     friend auto detail::BuildDguiContext(DguiRuntime&, ui_runtime::UiHostFrameToken,
-                                         const ui_runtime::UiDrawContext&)
-        -> Result<DguiContext>;
+                                         const ui_runtime::UiDrawContext&) -> Result<DguiContext>;
     friend class DguiFrame;
 };
 

@@ -210,7 +210,6 @@ struct EditorWorkbench::Impl {
     std::filesystem::path projectRecommendedLayoutPath;
     bool layoutLoaded = false;
 
-    ui_runtime::UiDrawContext uiDrawContext{};
     dgui::DguiRuntime dguiRuntime{};
     std::optional<dgui::DguiFrame> dguiFrame;
     std::optional<editor_framework::EditorServices> frameServices;
@@ -776,8 +775,7 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     if (drawContext.IsErr()) {
         return Result<void>::Err(drawContext.GetError(), std::string(drawContext.GetMessage()));
     }
-    impl_->uiDrawContext = drawContext.Unwrap();
-    auto dguiFrame = impl_->dguiRuntime.BeginFrame(frame.hostFrameToken, impl_->uiDrawContext);
+    auto dguiFrame = impl_->dguiRuntime.BeginFrame(frame.hostFrameToken, drawContext.Unwrap());
     if (dguiFrame.IsErr()) {
         return Result<void>::Err(dguiFrame.GetError(), std::string(dguiFrame.GetMessage()));
     }
