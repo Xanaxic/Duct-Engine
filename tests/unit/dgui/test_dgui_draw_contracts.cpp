@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <imgui.h>
 
+#include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -465,6 +466,57 @@ TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     EXPECT_TRUE(scope.IsActive());
     scope.Reset();
     EXPECT_FALSE(scope.IsActive());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, CanvasLayoutAndKeyQueriesRequireActiveCanvas) {
+    duct::dgui::DguiCanvas canvas;
+
+    EXPECT_TRUE(canvas.SetCursorScreenPosition(duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
+    EXPECT_TRUE(canvas.SetNextItemWidth(10.0F).IsErr());
+    EXPECT_TRUE(canvas.SetNextWindowPosition(duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
+    EXPECT_TRUE(canvas.SetNextWindowSize(duct::dgui::DguiVec2{10.0F, 10.0F}).IsErr());
+    EXPECT_TRUE(canvas.Spacing().IsErr());
+    EXPECT_TRUE(canvas.KeyPressed(duct::dgui::DguiCanvasKey::Escape).IsErr());
+    EXPECT_TRUE(canvas.Dummy(duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
+}
+
+TEST(DguiDrawContracts, CanvasLayoutAndKeyQueriesValidatePublicInputs) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_TRUE(canvas.SetCursorScreenPosition(duct::dgui::DguiVec2{nan, 0.0F}).IsErr());
+    EXPECT_TRUE(canvas.SetNextItemWidth(-1.0F).IsErr());
+    EXPECT_TRUE(canvas.SetNextWindowPosition(duct::dgui::DguiVec2{0.0F, nan}).IsErr());
+    EXPECT_TRUE(canvas.SetNextWindowSize(duct::dgui::DguiVec2{-1.0F, 10.0F}).IsErr());
+    EXPECT_TRUE(canvas.Dummy(duct::dgui::DguiVec2{1.0F, -1.0F}).IsErr());
+
+    EXPECT_TRUE(canvas.SetCursorScreenPosition(duct::dgui::DguiVec2{4.0F, 4.0F}).IsOk());
+    EXPECT_TRUE(canvas.SetNextItemWidth(20.0F).IsOk());
+    EXPECT_TRUE(canvas.SetNextWindowPosition(duct::dgui::DguiVec2{8.0F, 8.0F}).IsOk());
+    EXPECT_TRUE(canvas.SetNextWindowSize(duct::dgui::DguiVec2{40.0F, 0.0F}).IsOk());
+    EXPECT_TRUE(canvas.Spacing().IsOk());
+    auto key = canvas.KeyPressed(duct::dgui::DguiCanvasKey::Escape);
+    ASSERT_TRUE(key.IsOk()) << key.GetMessage();
+    EXPECT_FALSE(key.Unwrap().pressed);
+    EXPECT_TRUE(canvas.Dummy(duct::dgui::DguiVec2{1.0F, 1.0F}).IsOk());
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();

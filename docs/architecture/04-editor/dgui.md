@@ -45,7 +45,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动
   `DguiFrame` 创建并绑定其 serial。Canvas 负责 bespoke surface 所需的 geometry draw、font
   binding、opaque texture、受控 hit-target、typed text input/select result、style/popup/modal/child
-  和 clip RAII scope；上层不得手动 Push/Pop、Begin/End 或读取 native last-item 状态。
+  和 clip RAII scope；布局命令和键盘查询也返回 `Result` / typed result，不允许裸
+  `void`/`bool` native-style escape。上层不得手动 Push/Pop、Begin/End 或读取 native
+  last-item 状态。
 - `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
   `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。
 - `dgui_native.*`、`dgui_canvas.cpp`、`dgui_gizmo.cpp` 是唯一可以包含 `<imgui.h>` / ImGuizmo 的

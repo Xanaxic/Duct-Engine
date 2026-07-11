@@ -64,6 +64,14 @@ struct DguiCanvasSelectOptionResult {
     bool selected = false;
 };
 
+enum class DguiCanvasKey : std::uint8_t {
+    Escape,
+};
+
+struct DguiCanvasKeyPressResult {
+    bool pressed = false;
+};
+
 enum class DguiCanvasStylePreset : std::uint8_t {
     TransparentInput,
     Popup,
@@ -248,18 +256,17 @@ class DguiCanvas final {
     void AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1, DguiVec2 p2,
                       DguiVec2 p3, DguiUvRect uv, DguiColor tint);
 
-    void SetCursorScreenPosition(DguiVec2 position);
-    void SetNextItemWidth(float width);
-    void SetNextWindowPosition(DguiVec2 position);
-    void SetNextWindowSize(DguiVec2 size);
-    void Spacing();
-
-    [[nodiscard]] auto IsKeyPressedEscape() const noexcept -> bool;
+    [[nodiscard]] auto SetCursorScreenPosition(DguiVec2 position) -> Result<void>;
+    [[nodiscard]] auto SetNextItemWidth(float width) -> Result<void>;
+    [[nodiscard]] auto SetNextWindowPosition(DguiVec2 position) -> Result<void>;
+    [[nodiscard]] auto SetNextWindowSize(DguiVec2 size) -> Result<void>;
+    [[nodiscard]] auto Spacing() -> Result<void>;
+    [[nodiscard]] auto KeyPressed(DguiCanvasKey key) const -> Result<DguiCanvasKeyPressResult>;
 
     [[nodiscard]] auto OpenPopup(std::string_view id) -> Result<void>;
     [[nodiscard]] auto CloseCurrentPopup() -> Result<void>;
     [[nodiscard]] auto IsPopupOpen(std::string_view id) const -> Result<bool>;
-    void Dummy(DguiVec2 size);
+    [[nodiscard]] auto Dummy(DguiVec2 size) -> Result<void>;
 
   private:
     friend class DguiCanvasStyleScope;
