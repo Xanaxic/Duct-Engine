@@ -414,6 +414,75 @@ auto DguiGroupScope::End() -> Result<void> {
     return Result<void>::Ok();
 }
 
+DguiDisabledScope::~DguiDisabledScope() {
+    if (!active_)
+        return;
+    if (context_ != nullptr && !context_->IsActive()) {
+        context_ = nullptr;
+        scopeId_ = 0;
+        active_ = false;
+        return;
+    }
+    auto ended = End();
+    if (ended.IsErr())
+        TerminateScopeViolation();
+}
+DguiDisabledScope::DguiDisabledScope(DguiDisabledScope&& other) noexcept
+    : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_) {
+    other.context_ = nullptr;
+    other.scopeId_ = 0;
+    other.active_ = false;
+}
+auto DguiDisabledScope::operator=(DguiDisabledScope&& other) noexcept -> DguiDisabledScope& {
+    if (this == &other)
+        return *this;
+    if (active_) {
+        auto ended = End();
+        if (ended.IsErr())
+            TerminateScopeViolation();
+    }
+    context_ = other.context_;
+    scopeId_ = other.scopeId_;
+    active_ = other.active_;
+    other.context_ = nullptr;
+    other.scopeId_ = 0;
+    other.active_ = false;
+    return *this;
+}
+auto DguiDisabledScope::Begin(const DguiContext& context) -> Result<DguiDisabledScope> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiDisabledScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Disabled, true);
+    if (scopeId.IsErr()) {
+        return Result<DguiDisabledScope>::Err(scopeId.GetError(),
+                                              std::string(scopeId.GetMessage()));
+    }
+    ImGui::BeginDisabled();
+    DguiDisabledScope scope;
+    scope.context_ = &context;
+    scope.scopeId_ = scopeId.Unwrap();
+    scope.active_ = true;
+    return Result<DguiDisabledScope>::Ok(std::move(scope));
+}
+auto DguiDisabledScope::End() -> Result<void> {
+    if (!active_ || context_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiDisabledScope::End called without an active scope");
+    }
+    auto valid = ValidateContext(*context_, true);
+    if (valid.IsErr())
+        return valid;
+    auto closed = context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Disabled, true);
+    if (closed.IsErr())
+        return closed;
+    active_ = false;
+    context_ = nullptr;
+    scopeId_ = 0;
+    return Result<void>::Ok();
+}
+
 DguiStyleScope::~DguiStyleScope() {
     if (!active_)
         return;

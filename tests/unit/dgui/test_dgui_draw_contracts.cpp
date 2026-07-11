@@ -26,10 +26,12 @@ static_assert(std::is_move_assignable_v<duct::dgui::DguiCanvas>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiStyleScope>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiPopupScope>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiChildScope>);
+static_assert(!std::is_copy_constructible_v<duct::dgui::DguiDisabledScope>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiCanvasClipScope>);
 static_assert(std::is_move_constructible_v<duct::dgui::DguiStyleScope>);
 static_assert(std::is_move_constructible_v<duct::dgui::DguiPopupScope>);
 static_assert(std::is_move_constructible_v<duct::dgui::DguiChildScope>);
+static_assert(std::is_move_constructible_v<duct::dgui::DguiDisabledScope>);
 static_assert(std::is_move_constructible_v<duct::dgui::DguiCanvasClipScope>);
 
 class FontResolver final : public duct::ui_theme::IUiFontResolver {
@@ -601,6 +603,58 @@ TEST(DguiDrawContracts, FrameAbortUnwindsGroupAndTreeScopes) {
         ASSERT_TRUE(treeResult.IsOk()) << treeResult.GetMessage();
         auto tree = std::move(treeResult).Unwrap();
         ASSERT_TRUE(tree.IsOpen());
+
+        auto aborted = frame.Abort();
+        EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    }
+
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, FrameEndRejectsOpenDisabledScope) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto disabledResult = duct::dgui::DguiDisabledScope::Begin(frame.Context());
+    ASSERT_TRUE(disabledResult.IsOk()) << disabledResult.GetMessage();
+    auto disabled = std::move(disabledResult).Unwrap();
+
+    auto blocked = frame.End();
+    EXPECT_TRUE(blocked.IsErr());
+    EXPECT_TRUE(disabled.End().IsOk());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, FrameAbortUnwindsDisabledScope) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+
+    {
+        auto disabledResult = duct::dgui::DguiDisabledScope::Begin(frame.Context());
+        ASSERT_TRUE(disabledResult.IsOk()) << disabledResult.GetMessage();
+        auto disabled = std::move(disabledResult).Unwrap();
 
         auto aborted = frame.Abort();
         EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();

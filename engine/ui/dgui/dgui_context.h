@@ -39,6 +39,7 @@ enum class DguiSemanticScopeKind : std::uint8_t {
     Menu,
     TreeNode,
     Clip,
+    Disabled,
 };
 
 class DguiContext final {

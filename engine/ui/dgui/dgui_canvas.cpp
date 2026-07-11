@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
@@ -186,16 +187,26 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
     }
 
     ImGui::SetCursorScreenPos(ToImVec2(desc.rect.min));
+    DguiDisabledScope disabledScope;
     if (desc.disabled) {
-        ImGui::BeginDisabled();
+        auto disabled = DguiDisabledScope::Begin(frame_->Context());
+        if (disabled.IsErr()) {
+            return Result<DguiHitTargetResult>::Err(disabled.GetError(),
+                                                    std::string(disabled.GetMessage()));
+        }
+        disabledScope = std::move(disabled).Unwrap();
     }
     const bool pressed =
         ImGui::InvisibleButton(std::string(desc.stableId).c_str(),
                                ToImVec2(DguiVec2{.x = desc.rect.Width(), .y = desc.rect.Height()}));
     const bool hovered = ImGui::IsItemHovered();
     const bool active = ImGui::IsItemActive();
-    if (desc.disabled) {
-        ImGui::EndDisabled();
+    if (disabledScope.IsActive()) {
+        auto enabled = disabledScope.End();
+        if (enabled.IsErr()) {
+            return Result<DguiHitTargetResult>::Err(enabled.GetError(),
+                                                    std::string(enabled.GetMessage()));
+        }
     }
     return Result<DguiHitTargetResult>::Ok(DguiHitTargetResult{
         .pressed = !desc.disabled && pressed,

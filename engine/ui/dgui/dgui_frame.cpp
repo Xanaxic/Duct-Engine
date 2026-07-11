@@ -97,6 +97,9 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
     case DguiSemanticScopeKind::Clip:
         ImGui::GetWindowDrawList()->PopClipRect();
         break;
+    case DguiSemanticScopeKind::Disabled:
+        ImGui::EndDisabled();
+        break;
     }
 }
 

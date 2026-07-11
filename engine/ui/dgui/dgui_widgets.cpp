@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_widgets.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
@@ -284,13 +285,23 @@ struct ButtonRoles {
         desc.height > 0.0F ? desc.height : defaultHeight,
     };
 
+    DguiDisabledScope disabledScope;
     if (desc.disabled) {
-        ImGui::BeginDisabled();
+        auto disabled = DguiDisabledScope::Begin(ctx);
+        if (disabled.IsErr()) {
+            return Result<DguiButtonResult>::Err(disabled.GetError(),
+                                                 std::string(disabled.GetMessage()));
+        }
+        disabledScope = std::move(disabled).Unwrap();
     }
     const bool clicked = ImGui::InvisibleButton(desc.label, size);
     const DguiButtonInteractionState interaction = ResolveInteraction(desc);
-    if (desc.disabled) {
-        ImGui::EndDisabled();
+    if (disabledScope.IsActive()) {
+        auto enabled = disabledScope.End();
+        if (enabled.IsErr()) {
+            return Result<DguiButtonResult>::Err(enabled.GetError(),
+                                                 std::string(enabled.GetMessage()));
+        }
     }
 
     const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
@@ -381,14 +392,24 @@ struct ButtonRoles {
         width > 0.0F ? width : ImGui::GetContentRegionAvail().x,
         height > 0.0F ? height : ctx.Style().metrics.rowHeight,
     };
+    DguiDisabledScope disabledScope;
     if (disabled) {
-        ImGui::BeginDisabled();
+        auto disabledScopeResult = DguiDisabledScope::Begin(ctx);
+        if (disabledScopeResult.IsErr()) {
+            return Result<DguiShellResult>::Err(disabledScopeResult.GetError(),
+                                                std::string(disabledScopeResult.GetMessage()));
+        }
+        disabledScope = std::move(disabledScopeResult).Unwrap();
     }
     const bool clicked = ImGui::InvisibleButton(label, size);
     const bool hovered = ImGui::IsItemHovered();
     const bool active = ImGui::IsItemActive();
-    if (disabled) {
-        ImGui::EndDisabled();
+    if (disabledScope.IsActive()) {
+        auto enabled = disabledScope.End();
+        if (enabled.IsErr()) {
+            return Result<DguiShellResult>::Err(enabled.GetError(),
+                                                std::string(enabled.GetMessage()));
+        }
     }
 
     const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
@@ -516,8 +537,7 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
 }
 
 auto Card(const DguiContext& ctx, const DguiCardDesc& desc) -> Result<DguiShellResult> {
-    const float height =
-        desc.height > 0.0F ? desc.height : ctx.Style().metrics.rowHeight * 1.6F;
+    const float height = desc.height > 0.0F ? desc.height : ctx.Style().metrics.rowHeight * 1.6F;
     auto frame =
         DrawShellFrame(ctx, "DGUI card", desc.label, desc.width, height, desc.selected, false);
     if (frame.IsErr()) {

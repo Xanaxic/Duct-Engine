@@ -183,6 +183,25 @@ class DguiGroupScope final {
     bool active_ = false;
 };
 
+class DguiDisabledScope final {
+  public:
+    DguiDisabledScope() = default;
+    ~DguiDisabledScope();
+    DguiDisabledScope(const DguiDisabledScope&) = delete;
+    auto operator=(const DguiDisabledScope&) -> DguiDisabledScope& = delete;
+    DguiDisabledScope(DguiDisabledScope&& other) noexcept;
+    auto operator=(DguiDisabledScope&& other) noexcept -> DguiDisabledScope&;
+
+    [[nodiscard]] static auto Begin(const DguiContext& context) -> Result<DguiDisabledScope>;
+    [[nodiscard]] auto End() -> Result<void>;
+    [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
+
+  private:
+    const DguiContext* context_ = nullptr;
+    std::uint64_t scopeId_ = 0;
+    bool active_ = false;
+};
+
 class DguiStyleScope final {
   public:
     DguiStyleScope() = default;
