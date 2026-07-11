@@ -1,4 +1,4 @@
-#include "editor-app/app/manager/project_manager_visual_preview_layout.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
 
 #include "engine/core/error/error_code.h"
 

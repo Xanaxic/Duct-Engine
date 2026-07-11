@@ -16,6 +16,8 @@ add_library(duct_editor_surfaces STATIC
     project_manager_surface_actions_internal.cpp
     project_manager_responsive.h
     project_manager_responsive.cpp
+    project_manager_visual_preview_layout.h
+    project_manager_visual_preview_layout.cpp
     project_manager_surface.h
     project_manager_surface.cpp
 )

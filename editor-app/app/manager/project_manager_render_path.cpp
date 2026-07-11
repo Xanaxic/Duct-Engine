@@ -1,7 +1,7 @@
 #include "project_manager_render_path.h"
 
 #include "editor-app/app/manager/project_manager_visual_preview.h"
-#include "editor-app/app/manager/project_manager_visual_preview_layout.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
 #include "editor-app/app/render/editor_ui_frame_session.h"
 #include "editor-app/app/render/editor_interactive_resize_controller.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"

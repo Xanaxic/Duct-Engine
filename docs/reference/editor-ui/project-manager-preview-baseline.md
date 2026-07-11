@@ -67,7 +67,7 @@ confirmed from the approved screenshots before UI0-B freezes the final token tab
 ## Source ledger
 
 - Visual composition: `editor-app/app/manager/project_manager_visual_preview.cpp`
-- Pure layout resolver: `editor-app/app/manager/project_manager_visual_preview_layout.*`
+- Pure layout resolver: `engine/ui/editor_surfaces/project_manager_visual_preview_layout.*`
 - Existing approved visual-reference spec: `docs/plans/batch-pm1-fake-project-manager-visual-reference-spec.md`
 - UI0 architecture owner: `docs/plans/batch-ui0-editor-ui-foundation-reconstruction-spec.md`
 

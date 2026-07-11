@@ -41,14 +41,6 @@ duct_add_gtest(duct_test_project_manager_surface_adapter
     LABELS "unit;editor_app"
 )
 
-duct_add_gtest(duct_test_project_manager_visual_preview_layout
-    SOURCES test_project_manager_visual_preview_layout.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
 duct_add_gtest(duct_test_editor_viewport_camera
     SOURCES test_editor_viewport_camera.cpp
     LIBS

@@ -8,3 +8,12 @@ duct_add_gtest(duct_test_editor_surfaces
         duct_editor_surfaces
     LABELS "unit;editor_surfaces"
 )
+
+duct_add_gtest(duct_test_project_manager_visual_preview_layout
+    SOURCES
+        test_project_manager_visual_preview_layout.cpp
+    LIBS
+        duct_core
+        duct_editor_surfaces
+    LABELS "unit;editor_surfaces"
+)
