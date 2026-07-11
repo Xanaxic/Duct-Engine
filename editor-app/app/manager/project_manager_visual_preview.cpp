@@ -206,8 +206,7 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
     return context.canvas.SetNextWindowSize(size);
 }
 
-[[nodiscard]] auto AddCanvasDummy(const DrawContext& context, dgui::DguiVec2 size)
-    -> Result<void> {
+[[nodiscard]] auto AddCanvasDummy(const DrawContext& context, dgui::DguiVec2 size) -> Result<void> {
     return context.canvas.Dummy(size);
 }
 
@@ -238,32 +237,30 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                           ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
                           ButtonIconTone iconTone = ButtonIconTone::Inherit, bool drawIcon = true)
     -> Result<bool> {
-    return DrawProjectManagerVisualButton(
-        Controls(context), ProjectManagerVisualButtonDesc{
-                               .stableId = id,
-                               .label = label,
-                               .iconRole = role,
-                               .min = min,
-                               .max = max,
-                               .tone = tone,
-                               .contentLayout = contentLayout,
-                               .iconTone = iconTone,
-                               .drawIcon = drawIcon,
-                           });
+    return DrawProjectManagerVisualButton(Controls(context), ProjectManagerVisualButtonDesc{
+                                                                 .stableId = id,
+                                                                 .label = label,
+                                                                 .iconRole = role,
+                                                                 .min = min,
+                                                                 .max = max,
+                                                                 .tone = tone,
+                                                                 .contentLayout = contentLayout,
+                                                                 .iconTone = iconTone,
+                                                                 .drawIcon = drawIcon,
+                                                             });
 }
 
 [[nodiscard]] auto TextButton(const DrawContext& context, const char* id, std::string_view label,
                               const dgui::DguiVec2& min, const dgui::DguiVec2& max, ButtonTone tone,
                               bool enabled = true) -> Result<bool> {
-    return DrawProjectManagerVisualTextButton(
-        Controls(context), ProjectManagerVisualTextButtonDesc{
-                               .stableId = id,
-                               .label = label,
-                               .min = min,
-                               .max = max,
-                               .tone = tone,
-                               .enabled = enabled,
-                           });
+    return DrawProjectManagerVisualTextButton(Controls(context), ProjectManagerVisualTextButtonDesc{
+                                                                     .stableId = id,
+                                                                     .label = label,
+                                                                     .min = min,
+                                                                     .max = max,
+                                                                     .tone = tone,
+                                                                     .enabled = enabled,
+                                                                 });
 }
 
 [[nodiscard]] auto Projects() noexcept -> std::span<const FakeProject> {
@@ -500,14 +497,14 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
                                         std::string_view label, bool selected,
                                         const dgui::DguiVec2& min, const dgui::DguiVec2& max)
     -> Result<bool> {
-    return DrawProjectManagerVisualFilterButton(
-        Controls(context), ProjectManagerVisualFilterButtonDesc{
-                               .stableId = id,
-                               .label = label,
-                               .selected = selected,
-                               .min = min,
-                               .max = max,
-                           });
+    return DrawProjectManagerVisualFilterButton(Controls(context),
+                                                ProjectManagerVisualFilterButtonDesc{
+                                                    .stableId = id,
+                                                    .label = label,
+                                                    .selected = selected,
+                                                    .min = min,
+                                                    .max = max,
+                                                });
 }
 
 [[nodiscard]] auto DrawSearchField(const DrawContext& context, const char* id, const char* hint,
@@ -1597,7 +1594,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     const dgui::DguiVec2 min = Min(origin, layout.navigation);
     const dgui::DguiVec2 max = Max(origin, layout.navigation);
     context.canvas.AddRectFilled(min, max, context.colors.navigation);
-    context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F}, max, context.colors.navigationShadow);
+    context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F}, max,
+                           context.colors.navigationShadow);
 
     struct Tab {
         const char* id;
@@ -1735,9 +1733,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     const dgui::DguiVec2 searchMax{sortMin.x - kSortLabelWidth - 12.0F, sortMax.y};
     const dgui::DguiVec2 searchMin{searchMax.x - kSearchWidth, sortMin.y};
 
-    auto search = DrawSearchField(context, "pm.projects.search", "Search projects...",
-                                  state.searchBuffer, sizeof(state.searchBuffer), searchMin,
-                                  searchMax);
+    auto search =
+        DrawSearchField(context, "pm.projects.search", "Search projects...", state.searchBuffer,
+                        sizeof(state.searchBuffer), searchMin, searchMax);
     if (search.IsErr()) {
         return search;
     }
@@ -1877,93 +1875,43 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                   std::size_t index, ProjectManagerVisualPreviewState& state)
     -> Result<void> {
     const FakeProject& project = Projects()[index];
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = project.stableId,
-        .rect = dgui::DguiRect{.min = min, .max = max},
-    });
-    if (hit.IsErr()) {
-        return Result<void>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    std::array<ProjectManagerVisualTagDesc, 4> tags{};
+    for (std::size_t tagIndex = 0; tagIndex < project.tagCount; ++tagIndex) {
+        tags[tagIndex] = ProjectManagerVisualTagDesc{
+            .label = project.tags[tagIndex].label == nullptr
+                         ? std::string_view{}
+                         : std::string_view{project.tags[tagIndex].label},
+            .tone = project.tags[tagIndex].tone,
+        };
     }
-    const bool clicked = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-    if (clicked) {
+    auto row = DrawProjectManagerVisualProjectRow(
+        Controls(context),
+        ProjectManagerVisualProjectRowDesc{
+            .stableId = project.stableId,
+            .name = project.name == nullptr ? std::string_view{} : std::string_view{project.name},
+            .path = project.path == nullptr ? std::string_view{} : std::string_view{project.path},
+            .meta = project.meta == nullptr ? std::string_view{} : std::string_view{project.meta},
+            .status =
+                project.status == nullptr ? std::string_view{} : std::string_view{project.status},
+            .statusTone = project.statusTone,
+            .tags = std::span<const ProjectManagerVisualTagDesc>{tags.data(), project.tagCount},
+            .min = min,
+            .max = max,
+            .responsiveClass = layout.responsiveClass,
+            .thumbnailSize = layout.thumbnailSize,
+            .favorite = project.favorite,
+            .missingPath = project.missingPath,
+            .selected = state.selectedIndex == static_cast<int>(index),
+            .showLowPriorityMeta = layout.showLowPriorityMeta,
+        });
+    if (row.IsErr()) {
+        return Result<void>::Err(row.GetError(), std::string(row.GetMessage()));
+    }
+    if (row.Unwrap().clicked) {
         state.selectedIndex = static_cast<int>(index);
         if (layout.detailIsDrawer) {
             state.detailDrawerOpen = true;
         }
-    }
-    const bool selected = state.selectedIndex == static_cast<int>(index);
-    context.canvas.AddRectFilled(min, max, hovered ? context.colors.cardHover : context.colors.card,
-                                 5.0F);
-    context.canvas.AddRect(min, max, selected ? context.colors.accent : context.colors.border, 5.0F,
-                           selected ? 1.5F : 1.0F);
-
-    constexpr float kStarSize = 26.0F;
-    const dgui::DguiVec2 starMin{min.x + 16.0F, min.y + (max.y - min.y - kStarSize) * 0.5F};
-    auto star = Icon(context,
-                     project.favorite ? ui_theme::EditorIconRole::ProjectManagerFavoriteFilled
-                                      : ui_theme::EditorIconRole::ProjectManagerFavoriteOutline,
-                     starMin, dgui::DguiVec2{starMin.x + kStarSize, starMin.y + kStarSize},
-                     project.favorite ? context.colors.accent : context.colors.muted);
-    if (star.IsErr()) {
-        return star;
-    }
-
-    const float kThumbSize = layout.thumbnailSize;
-    const dgui::DguiVec2 thumbMin{min.x + 64.0F, min.y + (max.y - min.y - kThumbSize) * 0.5F};
-    const dgui::DguiVec2 thumbMax{thumbMin.x + kThumbSize, thumbMin.y + kThumbSize};
-    context.canvas.AddRectFilled(thumbMin, thumbMax, context.colors.thumbnail, 4.0F);
-    context.canvas.AddRect(thumbMin, thumbMax, context.colors.border, 4.0F);
-    if (project.missingPath) {
-        const dgui::DguiVec2 folderMin{thumbMin.x + 38.0F, thumbMin.y + 38.0F};
-        auto folder =
-            Icon(context, ui_theme::EditorIconRole::ProjectManagerOpenFolder, folderMin,
-                 dgui::DguiVec2{folderMin.x + 36.0F, folderMin.y + 36.0F}, context.colors.muted);
-        if (folder.IsErr()) {
-            return folder;
-        }
-        auto warning =
-            Icon(context, ui_theme::EditorIconRole::ProjectManagerMissingPath,
-                 dgui::DguiVec2{thumbMax.x - 28.0F, thumbMax.y - 28.0F},
-                 dgui::DguiVec2{thumbMax.x - 4.0F, thumbMax.y - 4.0F}, context.colors.error);
-        if (warning.IsErr()) {
-            return warning;
-        }
-    }
-
-    const float textLeft = thumbMax.x + 24.0F;
-    const float textRight = max.x - 18.0F;
-    const bool wide = layout.responsiveClass == ui::ProjectManagerResponsiveClass::Wide;
-    ClippedText(context.canvas, context.fonts.heading,
-                dgui::DguiVec2{textLeft, min.y + (wide ? 27.0F : 20.0F)}, context.colors.text,
-                project.name, dgui::DguiVec2{textLeft, min.y}, dgui::DguiVec2{textRight, max.y});
-    ClippedText(context.canvas, context.fonts.ui,
-                dgui::DguiVec2{textLeft, min.y + (wide ? 61.0F : 52.0F)}, context.colors.secondary,
-                project.path, dgui::DguiVec2{textLeft, min.y}, dgui::DguiVec2{textRight, max.y});
-    if (layout.showLowPriorityMeta) {
-        ClippedText(context.canvas, context.fonts.small, dgui::DguiVec2{textLeft, min.y + 104.0F},
-                    context.colors.muted, project.meta, dgui::DguiVec2{textLeft, min.y},
-                    dgui::DguiVec2{textRight, max.y});
-    }
-
-    if (project.tagCount > 0) {
-        float totalWidth = 0.0F;
-        for (std::size_t i = 0; i < project.tagCount; ++i) {
-            totalWidth += BadgeWidth(context, project.tags[i].label);
-            if (i + 1 < project.tagCount) {
-                totalWidth += 8.0F;
-            }
-        }
-        float tagX = max.x - 18.0F - totalWidth;
-        for (std::size_t i = 0; i < project.tagCount; ++i) {
-            Badge(context, project.tags[i].label, project.tags[i].tone,
-                  dgui::DguiVec2{tagX, min.y + (wide ? 76.0F : 68.0F)});
-            tagX += BadgeWidth(context, project.tags[i].label) + 8.0F;
-        }
-    } else if (project.status != nullptr) {
-        const float width = BadgeWidth(context, project.status);
-        Badge(context, project.status, project.statusTone,
-              dgui::DguiVec2{max.x - 18.0F - width, min.y + (wide ? 76.0F : 68.0F)});
     }
     return Result<void>::Ok();
 }

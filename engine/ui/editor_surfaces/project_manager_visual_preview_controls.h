@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/editor_surfaces/project_manager_responsive.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_runtime.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
@@ -75,53 +76,91 @@ struct ProjectManagerVisualFilterButtonDesc {
     dgui::DguiVec2 max{};
 };
 
-[[nodiscard]] auto ProjectManagerVisualBadgeWidth(
-    const ProjectManagerVisualCanvasContext& context, std::string_view label) noexcept -> float;
+struct ProjectManagerVisualTagDesc {
+    std::string_view label{};
+    ProjectManagerVisualTagTone tone = ProjectManagerVisualTagTone::Neutral;
+};
+
+struct ProjectManagerVisualProjectRowDesc {
+    const char* stableId = nullptr;
+    std::string_view name{};
+    std::string_view path{};
+    std::string_view meta{};
+    std::string_view status{};
+    ProjectManagerVisualTagTone statusTone = ProjectManagerVisualTagTone::Neutral;
+    std::span<const ProjectManagerVisualTagDesc> tags{};
+    dgui::DguiVec2 min{};
+    dgui::DguiVec2 max{};
+    ui::ProjectManagerResponsiveClass responsiveClass = ui::ProjectManagerResponsiveClass::Wide;
+    float thumbnailSize = 0.0F;
+    bool favorite = false;
+    bool missingPath = false;
+    bool selected = false;
+    bool showLowPriorityMeta = true;
+};
+
+struct ProjectManagerVisualProjectRowResult {
+    bool clicked = false;
+};
+
+[[nodiscard]] auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& context,
+                                                  std::string_view label) noexcept -> float;
 
 void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& context,
                                    std::string_view label, ProjectManagerVisualTagTone tone,
                                    dgui::DguiVec2 min) noexcept;
 
-[[nodiscard]] auto DrawProjectManagerVisualButton(
-    const ProjectManagerVisualCanvasContext& context, const ProjectManagerVisualButtonDesc& desc)
+[[nodiscard]] auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& context,
+                                                  const ProjectManagerVisualButtonDesc& desc)
     -> Result<bool>;
 
-[[nodiscard]] auto DrawProjectManagerVisualTextButton(
-    const ProjectManagerVisualCanvasContext& context,
-    const ProjectManagerVisualTextButtonDesc& desc) -> Result<bool>;
+[[nodiscard]] auto
+DrawProjectManagerVisualTextButton(const ProjectManagerVisualCanvasContext& context,
+                                   const ProjectManagerVisualTextButtonDesc& desc) -> Result<bool>;
 
-[[nodiscard]] auto DrawProjectManagerVisualFilterButton(
-    const ProjectManagerVisualCanvasContext& context,
-    const ProjectManagerVisualFilterButtonDesc& desc) -> Result<bool>;
+[[nodiscard]] auto
+DrawProjectManagerVisualFilterButton(const ProjectManagerVisualCanvasContext& context,
+                                     const ProjectManagerVisualFilterButtonDesc& desc)
+    -> Result<bool>;
+
+[[nodiscard]] auto
+DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext& context,
+                                   const ProjectManagerVisualProjectRowDesc& desc)
+    -> Result<ProjectManagerVisualProjectRowResult>;
 
 [[nodiscard]] auto DrawProjectManagerVisualSearchField(
     const ProjectManagerVisualCanvasContext& context, const char* stableId, const char* hint,
     char* buffer, std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
-[[nodiscard]] auto DrawProjectManagerVisualSelect(
-    const ProjectManagerVisualCanvasContext& context, const char* stableId,
-    std::span<const char* const> items, int& selectedIndex, dgui::DguiVec2 min,
-    dgui::DguiVec2 max) -> Result<void>;
+[[nodiscard]] auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& context,
+                                                  const char* stableId,
+                                                  std::span<const char* const> items,
+                                                  int& selectedIndex, dgui::DguiVec2 min,
+                                                  dgui::DguiVec2 max) -> Result<void>;
 
-[[nodiscard]] auto DrawProjectManagerVisualPathField(
-    const ProjectManagerVisualCanvasContext& context, const char* stableId, char* buffer,
-    std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+[[nodiscard]] auto
+DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& context,
+                                  const char* stableId, char* buffer, std::size_t bufferSize,
+                                  dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
-[[nodiscard]] auto DrawProjectManagerVisualTextField(
-    const ProjectManagerVisualCanvasContext& context, const char* stableId, char* buffer,
-    std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+[[nodiscard]] auto
+DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& context,
+                                  const char* stableId, char* buffer, std::size_t bufferSize,
+                                  dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
-[[nodiscard]] auto DrawProjectManagerVisualMultilineField(
-    const ProjectManagerVisualCanvasContext& context, const char* stableId, char* buffer,
-    std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+[[nodiscard]] auto
+DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasContext& context,
+                                       const char* stableId, char* buffer, std::size_t bufferSize,
+                                       dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
 [[nodiscard]] auto DrawProjectManagerVisualCheckboxRow(
     const ProjectManagerVisualCanvasContext& context, const char* stableId, std::string_view label,
     bool& value, bool required, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
-[[nodiscard]] auto DrawProjectManagerVisualToggle(
-    const ProjectManagerVisualCanvasContext& context, const char* stableId, bool& value,
-    dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+[[nodiscard]] auto DrawProjectManagerVisualToggle(const ProjectManagerVisualCanvasContext& context,
+                                                  const char* stableId, bool& value,
+                                                  dgui::DguiVec2 min, dgui::DguiVec2 max)
+    -> Result<void>;
 
 void DrawProjectManagerVisualSectionHeader(const ProjectManagerVisualCanvasContext& context,
                                            std::string_view label, dgui::DguiVec2 min,
