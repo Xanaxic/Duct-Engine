@@ -34,6 +34,29 @@ struct DguiHitTargetResult {
     bool active = false;
 };
 
+struct DguiCanvasTextInputDesc {
+    std::string_view stableId{};
+    std::string_view placeholder{};
+    char* buffer = nullptr;
+    std::size_t bufferSize = 0;
+    float width = 0.0F;
+    DguiVec2 multilineSize{};
+    bool multiline = false;
+};
+
+struct DguiCanvasTextInputResult {
+    bool changed = false;
+    bool hovered = false;
+    bool active = false;
+    bool edited = false;
+};
+
+struct DguiCanvasSelectOptionDesc {
+    std::string_view stableId{};
+    std::string_view label{};
+    bool selected = false;
+};
+
 enum class DguiCanvasStylePreset : std::uint8_t {
     TransparentInput,
     Popup,
@@ -162,6 +185,9 @@ class DguiCanvas final {
     [[nodiscard]] auto ItemSpacingX() const noexcept -> float;
 
     [[nodiscard]] auto HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult>;
+    [[nodiscard]] auto TextInput(const DguiCanvasTextInputDesc& desc)
+        -> Result<DguiCanvasTextInputResult>;
+    [[nodiscard]] auto SelectOption(const DguiCanvasSelectOptionDesc& desc) -> Result<bool>;
     [[nodiscard]] auto BeginStyleScope(const DguiCanvasStyleScopeDesc& desc)
         -> Result<DguiCanvasStyleScope>;
     [[nodiscard]] auto BeginPopupScope(const DguiCanvasPopupDesc& desc)
@@ -193,17 +219,7 @@ class DguiCanvas final {
     void SetNextWindowSize(DguiVec2 size);
     void Spacing();
 
-    [[nodiscard]] auto IsItemHovered() const noexcept -> bool;
-    [[nodiscard]] auto IsItemActive() const noexcept -> bool;
-    [[nodiscard]] auto IsItemEdited() const noexcept -> bool;
     [[nodiscard]] auto IsKeyPressedEscape() const noexcept -> bool;
-
-    [[nodiscard]] auto InputText(std::string_view id, char* buffer, std::size_t bufferSize) -> bool;
-    [[nodiscard]] auto InputTextWithHint(std::string_view id, std::string_view hint, char* buffer,
-                                         std::size_t bufferSize) -> bool;
-    [[nodiscard]] auto InputTextMultiline(std::string_view id, char* buffer, std::size_t bufferSize,
-                                          DguiVec2 size) -> bool;
-    [[nodiscard]] auto Selectable(std::string_view label, bool selected) -> bool;
 
     void OpenPopup(std::string_view id);
     void CloseCurrentPopup();

@@ -62,6 +62,27 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateTextInputDesc(const DguiCanvasTextInputDesc& desc) -> Result<void> {
+    auto id = ValidateStableScopeId(desc.stableId, "DGUI text input");
+    if (id.IsErr()) {
+        return id;
+    }
+    if (desc.buffer == nullptr || desc.bufferSize == 0U) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI text input requires a writable buffer");
+    }
+    if (!std::isfinite(desc.width) || desc.width < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI text input requires a finite width");
+    }
+    if (desc.multiline &&
+        (!std::isfinite(desc.multilineSize.x) || !std::isfinite(desc.multilineSize.y) ||
+         desc.multilineSize.x <= 0.0F || desc.multilineSize.y <= 0.0F)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI multiline text input requires a finite non-empty size");
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 DguiCanvasStyleScope::DguiCanvasStyleScope(DguiCanvas& canvas,
@@ -241,6 +262,59 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
     });
 }
 
+auto DguiCanvas::TextInput(const DguiCanvasTextInputDesc& desc)
+    -> Result<DguiCanvasTextInputResult> {
+    auto valid = ValidateTextInputDesc(desc);
+    if (valid.IsErr()) {
+        return Result<DguiCanvasTextInputResult>::Err(valid.GetError(),
+                                                      std::string(valid.GetMessage()));
+    }
+    auto active = ValidateActiveCanvas("DGUI text input");
+    if (active.IsErr()) {
+        return Result<DguiCanvasTextInputResult>::Err(active.GetError(),
+                                                      std::string(active.GetMessage()));
+    }
+    if (desc.width > 0.0F) {
+        ImGui::SetNextItemWidth(desc.width);
+    }
+
+    const std::string nativeId = std::string("##") + std::string(desc.stableId);
+    bool changed = false;
+    if (desc.multiline) {
+        changed = ImGui::InputTextMultiline(nativeId.c_str(), desc.buffer, desc.bufferSize,
+                                            ToImVec2(desc.multilineSize));
+    } else if (!desc.placeholder.empty()) {
+        changed = ImGui::InputTextWithHint(nativeId.c_str(), std::string(desc.placeholder).c_str(),
+                                           desc.buffer, desc.bufferSize);
+    } else {
+        changed = ImGui::InputText(nativeId.c_str(), desc.buffer, desc.bufferSize);
+    }
+
+    return Result<DguiCanvasTextInputResult>::Ok(DguiCanvasTextInputResult{
+        .changed = changed,
+        .hovered = ImGui::IsItemHovered(),
+        .active = ImGui::IsItemActive(),
+        .edited = ImGui::IsItemEdited(),
+    });
+}
+
+auto DguiCanvas::SelectOption(const DguiCanvasSelectOptionDesc& desc) -> Result<bool> {
+    auto valid = ValidateStableScopeId(desc.stableId, "DGUI select option");
+    if (valid.IsErr()) {
+        return Result<bool>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    if (desc.label.empty()) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "DGUI select option requires a display label");
+    }
+    auto active = ValidateActiveCanvas("DGUI select option");
+    if (active.IsErr()) {
+        return Result<bool>::Err(active.GetError(), std::string(active.GetMessage()));
+    }
+    const std::string nativeLabel = std::string(desc.label) + "##" + std::string(desc.stableId);
+    return Result<bool>::Ok(ImGui::Selectable(nativeLabel.c_str(), desc.selected));
+}
+
 auto DguiCanvas::BeginStyleScope(const DguiCanvasStyleScopeDesc& desc)
     -> Result<DguiCanvasStyleScope> {
     auto active = ValidateActiveCanvas("DGUI style scope");
@@ -375,36 +449,8 @@ void DguiCanvas::Spacing() {
     ImGui::Spacing();
 }
 
-auto DguiCanvas::IsItemHovered() const noexcept -> bool {
-    return ImGui::IsItemHovered();
-}
-auto DguiCanvas::IsItemActive() const noexcept -> bool {
-    return ImGui::IsItemActive();
-}
-auto DguiCanvas::IsItemEdited() const noexcept -> bool {
-    return ImGui::IsItemEdited();
-}
 auto DguiCanvas::IsKeyPressedEscape() const noexcept -> bool {
     return ImGui::IsKeyPressed(ImGuiKey_Escape);
-}
-
-auto DguiCanvas::InputText(std::string_view id, char* buffer, std::size_t bufferSize) -> bool {
-    return ImGui::InputText(std::string(id).c_str(), buffer, bufferSize);
-}
-
-auto DguiCanvas::InputTextWithHint(std::string_view id, std::string_view hint, char* buffer,
-                                   std::size_t bufferSize) -> bool {
-    return ImGui::InputTextWithHint(std::string(id).c_str(), std::string(hint).c_str(), buffer,
-                                    bufferSize);
-}
-
-auto DguiCanvas::InputTextMultiline(std::string_view id, char* buffer, std::size_t bufferSize,
-                                    DguiVec2 size) -> bool {
-    return ImGui::InputTextMultiline(std::string(id).c_str(), buffer, bufferSize, ToImVec2(size));
-}
-
-auto DguiCanvas::Selectable(std::string_view label, bool selected) -> bool {
-    return ImGui::Selectable(std::string(label).c_str(), selected);
 }
 
 void DguiCanvas::OpenPopup(std::string_view id) {

@@ -659,7 +659,16 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
                                  std::string(inputStyleResult.GetMessage()));
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
-    (void)context.canvas.InputTextWithHint(id, hint, buffer, bufferSize);
+    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
+        .stableId = id,
+        .placeholder = hint,
+        .buffer = buffer,
+        .bufferSize = bufferSize,
+        .width = max.x - min.x - 50.0F,
+    });
+    if (input.IsErr()) {
+        return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
+    }
     return Result<void>::Ok();
 }
 
@@ -757,8 +766,15 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
     auto popupScope = std::move(popupScopeResult).Unwrap();
     if (popupScope.IsVisible()) {
         for (int index = 0; index < static_cast<int>(items.size()); ++index) {
-            if (context.canvas.Selectable(items[static_cast<std::size_t>(index)],
-                                          selectedIndex == index)) {
+            auto option = context.canvas.SelectOption(dgui::DguiCanvasSelectOptionDesc{
+                .stableId = popupId + "." + std::to_string(index),
+                .label = items[static_cast<std::size_t>(index)],
+                .selected = selectedIndex == index,
+            });
+            if (option.IsErr()) {
+                return Result<void>::Err(option.GetError(), std::string(option.GetMessage()));
+            }
+            if (option.Unwrap()) {
                 selectedIndex = index;
             }
         }
@@ -793,10 +809,18 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
                                  std::string(inputStyleResult.GetMessage()));
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
-    const std::string fieldId = std::string("##") + id + ".location";
-    (void)context.canvas.InputText(fieldId, buffer, bufferSize);
-    const bool fieldHovered = context.canvas.IsItemHovered();
-    const bool fieldActive = context.canvas.IsItemActive();
+    const std::string fieldId = std::string(id) + ".location";
+    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
+        .stableId = fieldId,
+        .buffer = buffer,
+        .bufferSize = bufferSize,
+        .width = fieldMax.x - min.x,
+    });
+    if (input.IsErr()) {
+        return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
+    }
+    const bool fieldHovered = input.Unwrap().hovered;
+    const bool fieldActive = input.Unwrap().active;
     inputStyle.Reset();
     context.canvas.AddRect(
         min, fieldMax,
@@ -842,10 +866,17 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
                                  std::string(inputStyleResult.GetMessage()));
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
-    const std::string inputId = std::string("##") + id;
-    (void)context.canvas.InputText(inputId, buffer, bufferSize);
-    const bool hovered = context.canvas.IsItemHovered();
-    const bool active = context.canvas.IsItemActive();
+    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
+        .stableId = id,
+        .buffer = buffer,
+        .bufferSize = bufferSize,
+        .width = max.x - min.x,
+    });
+    if (input.IsErr()) {
+        return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
+    }
+    const bool hovered = input.Unwrap().hovered;
+    const bool active = input.Unwrap().active;
     inputStyle.Reset();
     context.canvas.AddRect(min, max,
                            active ? context.colors.accent
@@ -870,11 +901,18 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
                                  std::string(inputStyleResult.GetMessage()));
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
-    const std::string inputId = std::string("##") + id;
-    (void)context.canvas.InputTextMultiline(inputId, buffer, bufferSize,
-                                            dgui::DguiVec2{max.x - min.x, max.y - min.y});
-    const bool hovered = context.canvas.IsItemHovered();
-    const bool active = context.canvas.IsItemActive();
+    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
+        .stableId = id,
+        .buffer = buffer,
+        .bufferSize = bufferSize,
+        .multilineSize = dgui::DguiVec2{max.x - min.x, max.y - min.y},
+        .multiline = true,
+    });
+    if (input.IsErr()) {
+        return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
+    }
+    const bool hovered = input.Unwrap().hovered;
+    const bool active = input.Unwrap().active;
     inputStyle.Reset();
     context.canvas.AddRect(min, max,
                            active ? context.colors.accent
@@ -2058,8 +2096,16 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                  std::string(searchStyleResult.GetMessage()));
     }
     auto searchStyle = std::move(searchStyleResult).Unwrap();
-    (void)context.canvas.InputTextWithHint("##pm_visual_search", "Search projects...",
-                                           state.searchBuffer, sizeof(state.searchBuffer));
+    auto searchInput = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
+        .stableId = "pm.projects.search",
+        .placeholder = "Search projects...",
+        .buffer = state.searchBuffer,
+        .bufferSize = sizeof(state.searchBuffer),
+        .width = searchMax.x - searchMin.x - 50.0F,
+    });
+    if (searchInput.IsErr()) {
+        return Result<void>::Err(searchInput.GetError(), std::string(searchInput.GetMessage()));
+    }
     searchStyle.Reset();
 
     const dgui::DguiVec2 sortLabelSize = TextSize(context.fonts.ui, "Sort by:");
@@ -2116,8 +2162,15 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     auto popupScope = std::move(popupScopeResult).Unwrap();
     if (popupScope.IsVisible()) {
         for (int i = 0; i < static_cast<int>(kSortItems.size()); ++i) {
-            if (context.canvas.Selectable(kSortItems[static_cast<std::size_t>(i)],
-                                          state.sortPreset == i)) {
+            auto option = context.canvas.SelectOption(dgui::DguiCanvasSelectOptionDesc{
+                .stableId = std::string("pm.projects.sort.") + std::to_string(i),
+                .label = kSortItems[static_cast<std::size_t>(i)],
+                .selected = state.sortPreset == i,
+            });
+            if (option.IsErr()) {
+                return Result<void>::Err(option.GetError(), std::string(option.GetMessage()));
+            }
+            if (option.Unwrap()) {
                 state.sortPreset = i;
             }
         }
@@ -2173,7 +2226,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (custom.Unwrap()) {
         state.templateFilter = 2;
     }
-    return DrawSearchField(context, "##pm_template_search", "Search templates...",
+    return DrawSearchField(context, "pm.templates.search", "Search templates...",
                            state.templateSearchBuffer, sizeof(state.templateSearchBuffer),
                            controlMin(controls.search), controlMax(controls.search));
 }

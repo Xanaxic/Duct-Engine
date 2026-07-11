@@ -342,3 +342,39 @@ TEST(DguiDrawContracts, CanvasScopesRejectMissingStableId) {
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
     EndTestWindow();
 }
+
+TEST(DguiDrawContracts, CanvasInputAndSelectValidatePublicDesc) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto missingBuffer = canvas.TextInput(duct::dgui::DguiCanvasTextInputDesc{
+        .stableId = "test.input",
+    });
+    auto missingId = canvas.SelectOption(duct::dgui::DguiCanvasSelectOptionDesc{
+        .label = "Option",
+    });
+    auto missingLabel = canvas.SelectOption(duct::dgui::DguiCanvasSelectOptionDesc{
+        .stableId = "test.option",
+    });
+
+    EXPECT_TRUE(missingBuffer.IsErr());
+    EXPECT_TRUE(missingId.IsErr());
+    EXPECT_TRUE(missingLabel.IsErr());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
