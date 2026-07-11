@@ -331,13 +331,20 @@ auto LabelValue(const DguiContext& context, std::string_view label, std::string_
 DguiGroupScope::~DguiGroupScope() {
     if (!active_)
         return;
+    if (context_ != nullptr && !context_->IsActive()) {
+        context_ = nullptr;
+        scopeId_ = 0;
+        active_ = false;
+        return;
+    }
     auto ended = End();
     if (ended.IsErr())
         TerminateScopeViolation();
 }
 DguiGroupScope::DguiGroupScope(DguiGroupScope&& other) noexcept
-    : context_(other.context_), active_(other.active_) {
+    : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_) {
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
 }
 auto DguiGroupScope::operator=(DguiGroupScope&& other) noexcept -> DguiGroupScope& {
@@ -349,8 +356,10 @@ auto DguiGroupScope::operator=(DguiGroupScope&& other) noexcept -> DguiGroupScop
             TerminateScopeViolation();
     }
     context_ = other.context_;
+    scopeId_ = other.scopeId_;
     active_ = other.active_;
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     return *this;
 }
@@ -359,9 +368,14 @@ auto DguiGroupScope::Begin(const DguiContext& context) -> Result<DguiGroupScope>
     if (valid.IsErr()) {
         return Result<DguiGroupScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
     }
+    auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Group, true);
+    if (scopeId.IsErr()) {
+        return Result<DguiGroupScope>::Err(scopeId.GetError(), std::string(scopeId.GetMessage()));
+    }
     ImGui::BeginGroup();
     DguiGroupScope scope;
     scope.context_ = &context;
+    scope.scopeId_ = scopeId.Unwrap();
     scope.active_ = true;
     return Result<DguiGroupScope>::Ok(std::move(scope));
 }
@@ -373,9 +387,12 @@ auto DguiGroupScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    ImGui::EndGroup();
+    auto closed = context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Group, true);
+    if (closed.IsErr())
+        return closed;
     active_ = false;
     context_ = nullptr;
+    scopeId_ = 0;
     return Result<void>::Ok();
 }
 
@@ -655,14 +672,23 @@ auto DguiChildScope::End() -> Result<void> {
 DguiMenuBarScope::~DguiMenuBarScope() {
     if (!active_)
         return;
+    if (context_ != nullptr && !context_->IsActive()) {
+        context_ = nullptr;
+        scopeId_ = 0;
+        active_ = false;
+        visible_ = false;
+        return;
+    }
     auto ended = End();
     if (ended.IsErr())
         TerminateScopeViolation();
 }
 
 DguiMenuBarScope::DguiMenuBarScope(DguiMenuBarScope&& other) noexcept
-    : context_(other.context_), active_(other.active_), visible_(other.visible_) {
+    : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_),
+      visible_(other.visible_) {
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.visible_ = false;
 }
@@ -676,9 +702,11 @@ auto DguiMenuBarScope::operator=(DguiMenuBarScope&& other) noexcept -> DguiMenuB
             TerminateScopeViolation();
     }
     context_ = other.context_;
+    scopeId_ = other.scopeId_;
     active_ = other.active_;
     visible_ = other.visible_;
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.visible_ = false;
     return *this;
@@ -693,7 +721,16 @@ auto DguiMenuBarScope::Begin(const DguiContext& context) -> Result<DguiMenuBarSc
     DguiMenuBarScope scope;
     scope.context_ = &context;
     scope.visible_ = ImGui::BeginMenuBar();
-    scope.active_ = scope.visible_;
+    if (scope.visible_) {
+        auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::MenuBar, true);
+        if (scopeId.IsErr()) {
+            ImGui::EndMenuBar();
+            return Result<DguiMenuBarScope>::Err(scopeId.GetError(),
+                                                 std::string(scopeId.GetMessage()));
+        }
+        scope.scopeId_ = scopeId.Unwrap();
+        scope.active_ = true;
+    }
     return Result<DguiMenuBarScope>::Ok(std::move(scope));
 }
 
@@ -705,24 +742,36 @@ auto DguiMenuBarScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    ImGui::EndMenuBar();
+    auto closed = context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::MenuBar, true);
+    if (closed.IsErr())
+        return closed;
     active_ = false;
     visible_ = false;
     context_ = nullptr;
+    scopeId_ = 0;
     return Result<void>::Ok();
 }
 
 DguiMenuScope::~DguiMenuScope() {
     if (!active_)
         return;
+    if (context_ != nullptr && !context_->IsActive()) {
+        context_ = nullptr;
+        scopeId_ = 0;
+        active_ = false;
+        visible_ = false;
+        return;
+    }
     auto ended = End();
     if (ended.IsErr())
         TerminateScopeViolation();
 }
 
 DguiMenuScope::DguiMenuScope(DguiMenuScope&& other) noexcept
-    : context_(other.context_), active_(other.active_), visible_(other.visible_) {
+    : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_),
+      visible_(other.visible_) {
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.visible_ = false;
 }
@@ -736,9 +785,11 @@ auto DguiMenuScope::operator=(DguiMenuScope&& other) noexcept -> DguiMenuScope& 
             TerminateScopeViolation();
     }
     context_ = other.context_;
+    scopeId_ = other.scopeId_;
     active_ = other.active_;
     visible_ = other.visible_;
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.visible_ = false;
     return *this;
@@ -759,7 +810,16 @@ auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label)
     DguiMenuScope scope;
     scope.context_ = &context;
     scope.visible_ = ImGui::BeginMenu(std::string(label).c_str());
-    scope.active_ = scope.visible_;
+    if (scope.visible_) {
+        auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Menu, true);
+        if (scopeId.IsErr()) {
+            ImGui::EndMenu();
+            return Result<DguiMenuScope>::Err(scopeId.GetError(),
+                                              std::string(scopeId.GetMessage()));
+        }
+        scope.scopeId_ = scopeId.Unwrap();
+        scope.active_ = true;
+    }
     return Result<DguiMenuScope>::Ok(std::move(scope));
 }
 
@@ -771,10 +831,13 @@ auto DguiMenuScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    ImGui::EndMenu();
+    auto closed = context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Menu, true);
+    if (closed.IsErr())
+        return closed;
     active_ = false;
     visible_ = false;
     context_ = nullptr;
+    scopeId_ = 0;
     return Result<void>::Ok();
 }
 
@@ -1013,15 +1076,25 @@ auto Float3Edit(const DguiContext& context, const DguiFloat3EditDesc& desc)
 DguiTreeNodeScope::~DguiTreeNodeScope() {
     if (!active_)
         return;
+    if (context_ != nullptr && !context_->IsActive()) {
+        context_ = nullptr;
+        scopeId_ = 0;
+        active_ = false;
+        open_ = false;
+        clicked_ = false;
+        popRequired_ = false;
+        return;
+    }
     auto ended = End();
     if (ended.IsErr())
         TerminateScopeViolation();
 }
 
 DguiTreeNodeScope::DguiTreeNodeScope(DguiTreeNodeScope&& other) noexcept
-    : context_(other.context_), active_(other.active_), open_(other.open_),
-      clicked_(other.clicked_), popRequired_(other.popRequired_) {
+    : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_),
+      open_(other.open_), clicked_(other.clicked_), popRequired_(other.popRequired_) {
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.open_ = false;
     other.clicked_ = false;
@@ -1037,11 +1110,13 @@ auto DguiTreeNodeScope::operator=(DguiTreeNodeScope&& other) noexcept -> DguiTre
             TerminateScopeViolation();
     }
     context_ = other.context_;
+    scopeId_ = other.scopeId_;
     active_ = other.active_;
     open_ = other.open_;
     clicked_ = other.clicked_;
     popRequired_ = other.popRequired_;
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.open_ = false;
     other.clicked_ = false;
@@ -1075,6 +1150,16 @@ auto DguiTreeNodeScope::Begin(const DguiContext& context, const DguiTreeNodeDesc
     scope.open_ = ImGui::TreeNodeEx(nativeLabel.c_str(), flags);
     scope.clicked_ = ImGui::IsItemClicked();
     scope.popRequired_ = scope.open_ && !desc.leaf;
+    auto scopeId =
+        context.RegisterSemanticScope(DguiSemanticScopeKind::TreeNode, scope.popRequired_);
+    if (scopeId.IsErr()) {
+        if (scope.popRequired_) {
+            ImGui::TreePop();
+        }
+        return Result<DguiTreeNodeScope>::Err(scopeId.GetError(),
+                                              std::string(scopeId.GetMessage()));
+    }
+    scope.scopeId_ = scopeId.Unwrap();
     scope.active_ = true;
     return Result<DguiTreeNodeScope>::Ok(std::move(scope));
 }
@@ -1087,10 +1172,12 @@ auto DguiTreeNodeScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    if (popRequired_) {
-        ImGui::TreePop();
-    }
+    auto closed =
+        context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::TreeNode, popRequired_);
+    if (closed.IsErr())
+        return closed;
     context_ = nullptr;
+    scopeId_ = 0;
     active_ = false;
     open_ = false;
     clicked_ = false;

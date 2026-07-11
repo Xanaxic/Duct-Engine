@@ -54,6 +54,9 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
         return;
     }
     switch (kind) {
+    case DguiSemanticScopeKind::Group:
+        ImGui::EndGroup();
+        break;
     case DguiSemanticScopeKind::Style:
         switch (variant) {
         case 0:
@@ -81,6 +84,15 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
         break;
     case DguiSemanticScopeKind::Child:
         ImGui::EndChild();
+        break;
+    case DguiSemanticScopeKind::MenuBar:
+        ImGui::EndMenuBar();
+        break;
+    case DguiSemanticScopeKind::Menu:
+        ImGui::EndMenu();
+        break;
+    case DguiSemanticScopeKind::TreeNode:
+        ImGui::TreePop();
         break;
     }
 }

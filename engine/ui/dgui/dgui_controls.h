@@ -178,6 +178,7 @@ class DguiGroupScope final {
 
   private:
     const DguiContext* context_ = nullptr;
+    std::uint64_t scopeId_ = 0;
     bool active_ = false;
 };
 
@@ -261,6 +262,7 @@ class DguiMenuBarScope final {
 
   private:
     const DguiContext* context_ = nullptr;
+    std::uint64_t scopeId_ = 0;
     bool active_ = false;
     bool visible_ = false;
 };
@@ -281,6 +283,7 @@ class DguiMenuScope final {
 
   private:
     const DguiContext* context_ = nullptr;
+    std::uint64_t scopeId_ = 0;
     bool active_ = false;
     bool visible_ = false;
 };
@@ -324,6 +327,7 @@ class DguiTreeNodeScope final {
 
   private:
     const DguiContext* context_ = nullptr;
+    std::uint64_t scopeId_ = 0;
     bool active_ = false;
     bool open_ = false;
     bool clicked_ = false;

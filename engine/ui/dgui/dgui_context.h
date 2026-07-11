@@ -31,9 +31,13 @@ struct DguiRect {
 };
 
 enum class DguiSemanticScopeKind : std::uint8_t {
+    Group,
     Style,
     Popup,
     Child,
+    MenuBar,
+    Menu,
+    TreeNode,
 };
 
 class DguiContext final {

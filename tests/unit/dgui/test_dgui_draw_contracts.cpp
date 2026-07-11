@@ -539,6 +539,76 @@ TEST(DguiDrawContracts, FrameAbortUnwindsSemanticScopes) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, FrameEndRejectsOpenGroupAndTreeScopes) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+
+    auto groupResult = duct::dgui::DguiGroupScope::Begin(frame.Context());
+    ASSERT_TRUE(groupResult.IsOk()) << groupResult.GetMessage();
+    auto group = std::move(groupResult).Unwrap();
+    auto treeResult = duct::dgui::DguiTreeNodeScope::Begin(
+        frame.Context(), duct::dgui::DguiTreeNodeDesc{.stableId = "scene.entity.open-scope",
+                                                      .label = "Entity",
+                                                      .defaultOpen = true});
+    ASSERT_TRUE(treeResult.IsOk()) << treeResult.GetMessage();
+    auto tree = std::move(treeResult).Unwrap();
+    ASSERT_TRUE(tree.IsOpen());
+
+    auto blocked = frame.End();
+    EXPECT_TRUE(blocked.IsErr());
+    EXPECT_TRUE(tree.End().IsOk());
+    EXPECT_TRUE(group.End().IsOk());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, FrameAbortUnwindsGroupAndTreeScopes) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+
+    {
+        auto groupResult = duct::dgui::DguiGroupScope::Begin(frame.Context());
+        ASSERT_TRUE(groupResult.IsOk()) << groupResult.GetMessage();
+        auto group = std::move(groupResult).Unwrap();
+        auto treeResult = duct::dgui::DguiTreeNodeScope::Begin(
+            frame.Context(), duct::dgui::DguiTreeNodeDesc{
+                                 .stableId = "scene.entity.abort-scope",
+                                 .label = "Entity",
+                                 .defaultOpen = true,
+                             });
+        ASSERT_TRUE(treeResult.IsOk()) << treeResult.GetMessage();
+        auto tree = std::move(treeResult).Unwrap();
+        ASSERT_TRUE(tree.IsOpen());
+
+        auto aborted = frame.Abort();
+        EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    }
+
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
