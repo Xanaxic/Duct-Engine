@@ -1,8 +1,8 @@
 #include "engine/ui/editor_framework/editor_shell.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
@@ -21,11 +21,10 @@ namespace duct::editor_framework {
 namespace {
 
 [[nodiscard]] auto ValidateShellServices(const EditorServices& services) -> Result<void> {
-    if (services.ui == nullptr || services.dguiFrame == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorShell: DGUI frame service is null");
+    if (services.dguiFrame == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorShell: DGUI frame service is null");
     }
-    if (services.ui->theme == nullptr || services.theme == nullptr) {
+    if (services.theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorShell: theme service is null");
     }
     if (services.panels == nullptr || services.menus == nullptr || services.commands == nullptr ||
@@ -43,20 +42,28 @@ constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
 
 [[nodiscard]] auto ToolbarItemFromToolName(std::string_view name)
     -> Result<editor_widgets::DuctToolbarItemId> {
-    if (name == "select") return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarSelect);
-    if (name == "translate") return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarTranslate);
-    if (name == "rotate") return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarRotate);
-    if (name == "scale") return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarScale);
+    if (name == "select")
+        return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarSelect);
+    if (name == "translate")
+        return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarTranslate);
+    if (name == "rotate")
+        return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarRotate);
+    if (name == "scale")
+        return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarScale);
     return Result<editor_widgets::DuctToolbarItemId>::Err(
         ErrorCode::InvalidData, "EditorShell: active tool name is not toolbar-addressable");
 }
 
 [[nodiscard]] auto CommandNameForToolbarItem(editor_widgets::DuctToolbarItemId itemId)
     -> std::string_view {
-    if (itemId == kToolbarSelect) return "duct.command.tool.select";
-    if (itemId == kToolbarTranslate) return "duct.command.tool.translate";
-    if (itemId == kToolbarRotate) return "duct.command.tool.rotate";
-    if (itemId == kToolbarScale) return "duct.command.tool.scale";
+    if (itemId == kToolbarSelect)
+        return "duct.command.tool.select";
+    if (itemId == kToolbarTranslate)
+        return "duct.command.tool.translate";
+    if (itemId == kToolbarRotate)
+        return "duct.command.tool.rotate";
+    if (itemId == kToolbarScale)
+        return "duct.command.tool.scale";
     return {};
 }
 
@@ -79,7 +86,8 @@ constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
         return Result<void>::Err(toolbar.GetError(),
                                  "EditorShell toolbar: " + std::string(toolbar.GetMessage()));
     }
-    if (!toolbar.Unwrap().activated) return Result<void>::Ok();
+    if (!toolbar.Unwrap().activated)
+        return Result<void>::Ok();
     const auto commandName = CommandNameForToolbarItem(toolbar.Unwrap().activeItemId);
     if (commandName.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -87,17 +95,17 @@ constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
     }
     auto command = services.commands->Find(commandName);
     if (command.IsErr()) {
-        return Result<void>::Err(command.GetError(),
-                                 "EditorShell toolbar command: " + std::string(command.GetMessage()));
+        return Result<void>::Err(command.GetError(), "EditorShell toolbar command: " +
+                                                         std::string(command.GetMessage()));
     }
     EditorCommandInvokeContext invokeCtx{.services = &services};
     return services.commands->Execute(command.Unwrap(), invokeCtx);
 }
 
 [[nodiscard]] auto DrawEditorStatus(EditorServices& services) -> Result<void> {
-    const char* label = (services.projectSession != nullptr && services.projectSession->HasProject())
-                            ? "Project"
-                            : "Workspace";
+    const char* label =
+        (services.projectSession != nullptr && services.projectSession->HasProject()) ? "Project"
+                                                                                      : "Workspace";
     return editor_widgets::DuctStatusPill(services.dguiFrame->Context(),
                                           editor_widgets::DuctStatusPillDesc{.label = label});
 }
@@ -107,24 +115,30 @@ template <typename DrawFn>
                                          editor_widgets::DuctShellBarDesc desc, DrawFn&& draw)
     -> Result<void> {
     auto bar = editor_widgets::DuctShellBar(context, desc);
-    if (bar.IsErr()) return Result<void>::Err(bar.GetError(), std::string(bar.GetMessage()));
+    if (bar.IsErr())
+        return Result<void>::Err(bar.GetError(), std::string(bar.GetMessage()));
     auto before = dgui::CursorScreenPosition(context);
     if (before.IsErr()) {
         return Result<void>::Err(before.GetError(), std::string(before.GetMessage()));
     }
-    auto set = dgui::SetCursorScreenPosition(context,
-        dgui::DguiVec2{.x = bar.Unwrap().contentX, .y = bar.Unwrap().contentY});
-    if (set.IsErr()) return set;
+    auto set = dgui::SetCursorScreenPosition(
+        context, dgui::DguiVec2{.x = bar.Unwrap().contentX, .y = bar.Unwrap().contentY});
+    if (set.IsErr())
+        return set;
     auto groupResult = dgui::DguiGroupScope::Begin(context);
-    if (groupResult.IsErr()) return Result<void>::Err(groupResult.GetError(), std::string(groupResult.GetMessage()));
+    if (groupResult.IsErr())
+        return Result<void>::Err(groupResult.GetError(), std::string(groupResult.GetMessage()));
     auto group = std::move(groupResult).Unwrap();
     auto drawResult = draw(bar.Unwrap());
     auto endGroup = group.End();
     auto restore = dgui::SetCursorScreenPosition(context, before.Unwrap());
     auto advance = dgui::Dummy(context, dgui::DguiVec2{});
-    if (drawResult.IsErr()) return drawResult;
-    if (endGroup.IsErr()) return endGroup;
-    if (restore.IsErr()) return restore;
+    if (drawResult.IsErr())
+        return drawResult;
+    if (endGroup.IsErr())
+        return endGroup;
+    if (restore.IsErr())
+        return restore;
     return advance;
 }
 
@@ -140,9 +154,11 @@ template <typename DrawFn>
                 editor_widgets::DuctPanelHeaderDesc{.title = "Duct Engine",
                                                     .subtitle = "Workspace",
                                                     .width = std::min(220.0F, bar.contentWidth)});
-            if (title.IsErr()) return Result<void>::Err(title.GetError(), std::string(title.GetMessage()));
+            if (title.IsErr())
+                return Result<void>::Err(title.GetError(), std::string(title.GetMessage()));
             auto same = dgui::SameLine(services.dguiFrame->Context());
-            if (same.IsErr()) return same;
+            if (same.IsErr())
+                return same;
             EditorMenuContext menuCtx{.services = &services};
             return services.menus->DrawMenuItems(menuCtx);
         });
@@ -156,12 +172,14 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
     }
     auto& services = *desc.services;
     auto valid = ValidateShellServices(services);
-    if (valid.IsErr()) return valid;
+    if (valid.IsErr())
+        return valid;
 
     auto windowResult = dgui::DguiWindowScope::Begin(
-        *services.dguiFrame,
-        dgui::DguiWindowDesc{.stableId = "duct.editor.workspace", .title = "Workspace",
-                             .noSavedState = true, .noCollapse = true});
+        *services.dguiFrame, dgui::DguiWindowDesc{.stableId = "duct.editor.workspace",
+                                                  .title = "Workspace",
+                                                  .noSavedState = true,
+                                                  .noCollapse = true});
     if (windowResult.IsErr()) {
         return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
     }
@@ -172,25 +190,29 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
             return Result<void>::Err(content.GetError(), std::string(content.GetMessage()));
         }
         const float shellWidth = content.Unwrap().x;
-        if (auto result = DrawEditorCaption(services, shellWidth); result.IsErr()) return result;
+        if (auto result = DrawEditorCaption(services, shellWidth); result.IsErr())
+            return result;
         if (auto result = DrawCertifiedShellBar(
                 services.dguiFrame->Context(),
                 editor_widgets::DuctShellBarDesc{.stableLabel = "duct.editor.shell.toolbar",
                                                  .kind = editor_widgets::DuctShellBarKind::Toolbar,
                                                  .width = shellWidth},
                 [&services](const auto&) { return DrawEditorToolbar(services); });
-            result.IsErr()) return result;
+            result.IsErr())
+            return result;
         if (auto result = DrawCertifiedShellBar(
                 services.dguiFrame->Context(),
                 editor_widgets::DuctShellBarDesc{.stableLabel = "duct.editor.shell.status",
                                                  .kind = editor_widgets::DuctShellBarKind::Status,
                                                  .width = shellWidth},
                 [&services](const auto&) { return DrawEditorStatus(services); });
-            result.IsErr()) return result;
+            result.IsErr())
+            return result;
         lastDockspaceId_ = static_cast<std::uint32_t>(dgui::HashStableId(kEditorMainDockspaceName));
     }
     auto windowEnd = window.End();
-    if (windowEnd.IsErr()) return windowEnd;
+    if (windowEnd.IsErr())
+        return windowEnd;
 
     EditorPanelContext panelCtx{
         .services = &services,

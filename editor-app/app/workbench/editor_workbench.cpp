@@ -24,6 +24,7 @@
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_action_registry.h"
 #include "engine/ui/editor_framework/editor_binding_registry.h"
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
@@ -46,7 +47,6 @@
 #include "engine/ui/editor_tools/scale_tool.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
-#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
 #include <algorithm>
@@ -213,6 +213,7 @@ struct EditorWorkbench::Impl {
     ui_runtime::UiDrawContext uiDrawContext{};
     dgui::DguiRuntime dguiRuntime{};
     std::optional<dgui::DguiFrame> dguiFrame;
+    std::optional<editor_framework::EditorServices> frameServices;
 
     /// Persist editor_settings.toml (atomic). No-op when no settings path was
     /// resolved. Errors are logged, not fatal — a transient write failure must
@@ -313,20 +314,7 @@ struct EditorWorkbench::Impl {
 
     [[nodiscard]] auto BuildServices(platform::Window* ownerWindow = nullptr)
         -> Result<editor_framework::EditorServices> {
-        uiDrawContext = ui_runtime::UiDrawContext{};
-        const ui_runtime::UiDrawContext* ui = nullptr;
-        if (uiRuntime.IsInitialized()) {
-            auto drawContext = uiRuntime.CreateDrawContext();
-            if (drawContext.IsErr()) {
-                return Result<editor_framework::EditorServices>::Err(
-                    drawContext.GetError(), "EditorWorkbench services UI draw context: " +
-                                                std::string(drawContext.GetMessage()));
-            }
-            uiDrawContext = drawContext.Unwrap();
-            ui = &uiDrawContext;
-        }
         return Result<editor_framework::EditorServices>::Ok(editor_framework::EditorServices{
-            .ui = ui,
             .dguiFrame = dguiFrame.has_value() ? &*dguiFrame : nullptr,
             .theme = &uiRuntime.ThemeStore(),
             .reflection = reflection.has_value() ? &*reflection : nullptr,
@@ -795,19 +783,28 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     }
     impl_->dguiFrame = std::move(dguiFrame).Unwrap();
 
+    const auto abortFrame = [&]() -> Result<void> {
+        auto aborted = impl_->dguiFrame->Abort();
+        if (aborted.IsErr()) {
+            return aborted;
+        }
+        impl_->frameServices.reset();
+        impl_->dguiFrame.reset();
+        return Result<void>::Ok();
+    };
+
     auto services = impl_->BuildServices(engine.window);
     if (services.IsErr()) {
-        auto aborted = impl_->dguiFrame->Abort();
-        impl_->dguiFrame.reset();
+        auto aborted = abortFrame();
         if (aborted.IsErr()) {
             return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
         }
         return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
     }
-    auto servicesResult = ValidateRequiredServices(services.Unwrap());
+    impl_->frameServices = std::move(services).Unwrap();
+    auto servicesResult = ValidateRequiredServices(*impl_->frameServices);
     if (servicesResult.IsErr()) {
-        auto aborted = impl_->dguiFrame->Abort();
-        impl_->dguiFrame.reset();
+        auto aborted = abortFrame();
         if (aborted.IsErr()) {
             return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
         }
@@ -822,12 +819,25 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         if (auto navResult = impl_->TickViewportNavigation(*frame.input, impl_->frameDeltaSeconds,
                                                            engine.window);
             navResult.IsErr()) {
+            auto aborted = abortFrame();
+            if (aborted.IsErr()) {
+                return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
+            }
             return navResult;
         }
     }
 
     impl_->editContext.sceneWorld = engine.sceneWorld;
-    return impl_->viewportController.SubmitSceneCameraView(*frame.scenePreview);
+    auto submitted = impl_->viewportController.SubmitSceneCameraView(*frame.scenePreview);
+    if (submitted.IsErr()) {
+        impl_->editContext.sceneWorld = nullptr;
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
+        }
+        return submitted;
+    }
+    return Result<void>::Ok();
 }
 
 auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawContext)
@@ -844,15 +854,11 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                                  "EditorWorkbench Draw: scene preview is required");
     }
 
-    auto services = impl_->BuildServices(engine.window);
-    if (services.IsErr()) {
-        return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
+    if (!impl_->frameServices.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorWorkbench Draw requires active frame services");
     }
-    auto servicesResult = ValidateRequiredServices(services.Unwrap());
-    if (servicesResult.IsErr()) {
-        return servicesResult;
-    }
-    auto servicesValue = services.Unwrap();
+    auto& servicesValue = *impl_->frameServices;
 
     auto pendingNativeDialog = impl_->documentController.AdvancePendingNativeDialog(engine);
     if (pendingNativeDialog.IsErr()) {
@@ -872,9 +878,8 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
 
     if (!impl_->documentController.HasPendingNativeDialog()) {
         auto pendingSurface = DrawEditorPendingCloseSurface(EditorPendingCloseSurfaceDesc{
-            .dgui = servicesValue.dguiFrame != nullptr
-                        ? &servicesValue.dguiFrame->Context()
-                        : nullptr,
+            .dgui =
+                servicesValue.dguiFrame != nullptr ? &servicesValue.dguiFrame->Context() : nullptr,
             .pendingClose = impl_->documentController.PendingClose().has_value()
                                 ? &*impl_->documentController.PendingClose()
                                 : nullptr,
@@ -915,8 +920,8 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
 auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/)
     -> Result<ui_runtime::UiSemanticFrameToken> {
     if (!impl_ || !impl_->initialized) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(
-            ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(ErrorCode::InvalidData,
+                                                             "EditorWorkbench is not initialized");
     }
     impl_->editContext.sceneWorld = nullptr;
     if (!impl_->dguiFrame.has_value()) {
@@ -925,9 +930,10 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/)
     }
     auto end = impl_->dguiFrame->End();
     if (end.IsErr()) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(
-            end.GetError(), std::string(end.GetMessage()));
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(end.GetError(),
+                                                             std::string(end.GetMessage()));
     }
+    impl_->frameServices.reset();
     impl_->dguiFrame.reset();
     return end;
 }
@@ -942,6 +948,10 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result
                                  "EditorWorkbench has no active DGUI frame");
     }
     auto aborted = impl_->dguiFrame->Abort();
+    if (aborted.IsErr()) {
+        return aborted;
+    }
+    impl_->frameServices.reset();
     impl_->dguiFrame.reset();
     return aborted;
 }
@@ -1067,6 +1077,7 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine) noexcept {
                            std::string(aborted.GetMessage()).c_str());
             std::terminate();
         }
+        impl_->frameServices.reset();
         impl_->dguiFrame.reset();
     }
     if (impl_->toolManager.Transaction().IsActive()) {
@@ -1097,6 +1108,9 @@ auto EditorWorkbench::Services() -> Result<editor_framework::EditorServices> {
     if (!impl_) {
         return Result<editor_framework::EditorServices>::Err(ErrorCode::InvalidData,
                                                              "EditorWorkbench is not initialized");
+    }
+    if (impl_->frameServices.has_value()) {
+        return Result<editor_framework::EditorServices>::Ok(*impl_->frameServices);
     }
     return impl_->BuildServices();
 }

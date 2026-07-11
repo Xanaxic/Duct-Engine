@@ -19,10 +19,6 @@ namespace duct::ui_theme {
 class UiThemeRuntimeStore;
 } // namespace duct::ui_theme
 
-namespace duct::ui_runtime {
-struct UiDrawContext;
-} // namespace duct::ui_runtime
-
 namespace duct::dgui {
 class DguiFrame;
 } // namespace duct::dgui
@@ -56,7 +52,6 @@ class EditorInputSystem;
 
 struct EditorServices {
     // Required at runtime.
-    const ui_runtime::UiDrawContext* ui = nullptr;
     dgui::DguiFrame* dguiFrame = nullptr;
     ui_theme::UiThemeRuntimeStore* theme = nullptr;
     EditorReflectionContext* reflection = nullptr;
