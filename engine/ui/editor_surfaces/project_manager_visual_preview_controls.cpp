@@ -1,5 +1,6 @@
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_controls.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
 
 #include <algorithm>
@@ -65,6 +66,18 @@ void DrawText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
         dgui::DguiUvRect{.u0 = desc.uv.u0, .v0 = desc.uv.v0, .u1 = desc.uv.u1, .v1 = desc.uv.v1},
         tint);
     return Result<void>::Ok();
+}
+
+void DrawControlFrame(const ProjectManagerVisualCanvasContext& context, const dgui::DguiVec2& min,
+                      const dgui::DguiVec2& max, bool hovered, bool active) {
+    const dgui::DguiColor fill =
+        active ? context.colors.surfaceActive
+               : (hovered ? context.colors.controlHover : context.colors.control);
+    const dgui::DguiColor border =
+        active ? context.colors.accent
+               : (hovered ? context.colors.borderStrong : context.colors.border);
+    context.canvas.AddRectFilled(min, max, fill, 4.0F);
+    context.canvas.AddRect(min, max, border, 4.0F, active ? 1.5F : 1.0F);
 }
 
 } // namespace
@@ -278,6 +291,100 @@ auto DrawProjectManagerVisualSearchField(const ProjectManagerVisualCanvasContext
     });
     if (input.IsErr()) {
         return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
+    }
+    return Result<void>::Ok();
+}
+
+auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& context,
+                                    const char* stableId, std::span<const char* const> items,
+                                    int& selectedIndex, dgui::DguiVec2 min, dgui::DguiVec2 max)
+    -> Result<void> {
+    if (items.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager visual select requires options");
+    }
+    selectedIndex = std::clamp(selectedIndex, 0, static_cast<int>(items.size()) - 1);
+
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = stableId,
+        .rect = dgui::DguiRect{.min = min, .max = max},
+    });
+    if (hit.IsErr()) {
+        return Result<void>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const std::string popupId = std::string(stableId) + ".popup";
+    const bool hovered = hit.Unwrap().hovered;
+    auto popupOpen = context.canvas.IsPopupOpen(popupId);
+    if (popupOpen.IsErr()) {
+        return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
+    }
+    const bool active = hit.Unwrap().active || popupOpen.Unwrap();
+    if (hit.Unwrap().pressed) {
+        auto opened = context.canvas.OpenPopup(popupId);
+        if (opened.IsErr()) {
+            return opened;
+        }
+    }
+
+    DrawControlFrame(context, min, max, hovered, active);
+    const char* selected = items[static_cast<std::size_t>(selectedIndex)];
+    const dgui::DguiVec2 selectedSize = TextSize(context.fonts.ui, selected);
+    DrawText(context.canvas, context.fonts.ui,
+             dgui::DguiVec2{min.x + 14.0F,
+                            min.y + (max.y - min.y - selectedSize.y) * 0.5F - 1.0F},
+             context.colors.text, selected);
+    constexpr float kChevronSize = 20.0F;
+    const dgui::DguiVec2 chevronMin{max.x - 30.0F,
+                                    min.y + (max.y - min.y - kChevronSize) * 0.5F};
+    auto chevron =
+        DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSortChevron, chevronMin,
+                 dgui::DguiVec2{chevronMin.x + kChevronSize, chevronMin.y + kChevronSize},
+                 context.colors.secondary);
+
+    auto popupPlacement = context.canvas.SetNextWindowPosition(dgui::DguiVec2{min.x, max.y + 4.0F});
+    if (popupPlacement.IsErr()) {
+        return popupPlacement;
+    }
+    auto popupSize = context.canvas.SetNextWindowSize(dgui::DguiVec2{max.x - min.x, 0.0F});
+    if (popupSize.IsErr()) {
+        return popupSize;
+    }
+    auto popupStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
+        .preset = dgui::DguiCanvasStylePreset::Popup,
+        .padding = dgui::DguiVec2{6.0F, 6.0F},
+        .firstColor = context.colors.popup,
+        .secondColor = context.colors.popupBorder,
+    });
+    if (popupStyleResult.IsErr()) {
+        return Result<void>::Err(popupStyleResult.GetError(),
+                                 std::string(popupStyleResult.GetMessage()));
+    }
+    auto popupStyle = std::move(popupStyleResult).Unwrap();
+    auto popupScopeResult =
+        context.canvas.BeginPopupScope(dgui::DguiCanvasPopupDesc{.stableId = popupId});
+    if (popupScopeResult.IsErr()) {
+        return Result<void>::Err(popupScopeResult.GetError(),
+                                 std::string(popupScopeResult.GetMessage()));
+    }
+    auto popupScope = std::move(popupScopeResult).Unwrap();
+    if (popupScope.IsVisible()) {
+        for (int index = 0; index < static_cast<int>(items.size()); ++index) {
+            auto option = context.canvas.SelectOption(dgui::DguiCanvasSelectOptionDesc{
+                .stableId = popupId + "." + std::to_string(index),
+                .label = items[static_cast<std::size_t>(index)],
+                .selected = selectedIndex == index,
+            });
+            if (option.IsErr()) {
+                return Result<void>::Err(option.GetError(), std::string(option.GetMessage()));
+            }
+            if (option.Unwrap().pressed) {
+                selectedIndex = index;
+            }
+        }
+    }
+
+    if (chevron.IsErr()) {
+        return chevron;
     }
     return Result<void>::Ok();
 }

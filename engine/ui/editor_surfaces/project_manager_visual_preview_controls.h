@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace duct::editor {
@@ -96,5 +97,10 @@ void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& cont
 [[nodiscard]] auto DrawProjectManagerVisualSearchField(
     const ProjectManagerVisualCanvasContext& context, const char* stableId, const char* hint,
     char* buffer, std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+
+[[nodiscard]] auto DrawProjectManagerVisualSelect(
+    const ProjectManagerVisualCanvasContext& context, const char* stableId,
+    std::span<const char* const> items, int& selectedIndex, dgui::DguiVec2 min,
+    dgui::DguiVec2 max) -> Result<void>;
 
 } // namespace duct::editor
