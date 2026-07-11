@@ -118,6 +118,15 @@ namespace {
     return ImVec2{value.x, value.y};
 }
 
+[[nodiscard]] auto ValidateFiniteNonNegativeVec2(DguiVec2 value, std::string_view owner)
+    -> Result<void> {
+    if (!std::isfinite(value.x) || !std::isfinite(value.y) || value.x < 0.0F || value.y < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(owner) + " must be finite and non-negative");
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ToImVec4(std::uint32_t color) noexcept -> ImVec4 {
     return ImGui::ColorConvertU32ToFloat4(color);
 }
@@ -222,7 +231,17 @@ auto Dummy(const DguiContext& context, DguiVec2 size) -> Result<void> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())
         return valid;
+    auto sizeValid = ValidateFiniteNonNegativeVec2(size, "DGUI dummy item size");
+    if (sizeValid.IsErr())
+        return sizeValid;
     ImGui::Dummy(ImVec2{size.x, size.y});
+    return Result<void>::Ok();
+}
+auto Spacing(const DguiContext& context) -> Result<void> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr())
+        return valid;
+    ImGui::Spacing();
     return Result<void>::Ok();
 }
 auto NextInlineItem(const DguiContext& context) -> Result<void> {
@@ -258,10 +277,9 @@ auto SetNextWindowSize(const DguiContext& context, DguiVec2 size) -> Result<void
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())
         return valid;
-    if (!std::isfinite(size.x) || !std::isfinite(size.y) || size.x < 0.0F || size.y < 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI next window size must be finite and non-negative");
-    }
+    auto sizeValid = ValidateFiniteNonNegativeVec2(size, "DGUI next window size");
+    if (sizeValid.IsErr())
+        return sizeValid;
     ImGui::SetNextWindowSize(ToImVec2(size), ImGuiCond_Always);
     return Result<void>::Ok();
 }

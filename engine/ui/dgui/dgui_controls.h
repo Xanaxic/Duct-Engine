@@ -22,6 +22,7 @@ namespace duct::dgui {
 [[nodiscard]] auto ItemId(const DguiContext& context) noexcept -> std::uint32_t;
 
 [[nodiscard]] auto Dummy(const DguiContext& context, DguiVec2 size) -> Result<void>;
+[[nodiscard]] auto Spacing(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto NextInlineItem(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto SetNextItemWidth(const DguiContext& context, float width) -> Result<void>;
 [[nodiscard]] auto SetNextWindowPosition(const DguiContext& context, DguiVec2 position)

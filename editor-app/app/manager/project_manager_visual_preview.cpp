@@ -192,24 +192,24 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 
 [[nodiscard]] auto SetCanvasCursor(const DrawContext& context, dgui::DguiVec2 position)
     -> Result<void> {
-    return context.canvas.SetCursorScreenPosition(position);
+    return dgui::SetCursorScreenPosition(*context.dgui, position);
 }
 
 [[nodiscard]] auto SetCanvasItemWidth(const DrawContext& context, float width) -> Result<void> {
-    return context.canvas.SetNextItemWidth(width);
+    return dgui::SetNextItemWidth(*context.dgui, width);
 }
 
 [[nodiscard]] auto SetCanvasWindowPlacement(const DrawContext& context, dgui::DguiVec2 position,
                                             dgui::DguiVec2 size) -> Result<void> {
-    auto placed = context.canvas.SetNextWindowPosition(position);
+    auto placed = dgui::SetNextWindowPosition(*context.dgui, position);
     if (placed.IsErr()) {
         return placed;
     }
-    return context.canvas.SetNextWindowSize(size);
+    return dgui::SetNextWindowSize(*context.dgui, size);
 }
 
 [[nodiscard]] auto AddCanvasDummy(const DrawContext& context, dgui::DguiVec2 size) -> Result<void> {
-    return context.canvas.Dummy(size);
+    return dgui::Dummy(*context.dgui, size);
 }
 
 template <typename Scope> void CloseDguiScope(Scope& scope, Result<void>& result) {

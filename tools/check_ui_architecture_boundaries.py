@@ -162,9 +162,10 @@ DGUI_CANVAS_FORBIDDEN_PUBLIC_PATTERNS = (
             r"\b(?:DguiCanvasStyle|DguiCanvasPopup|DguiCanvasChild|DguiCanvasTextInput|"
             r"DguiCanvasSelect|DguiCanvasKey|BeginStyleScope|BeginPopupScope|"
             r"BeginModalPopupScope|BeginChildScope|TextInput|SelectOption|OpenPopup|"
-            r"CloseCurrentPopup|IsPopupOpen|KeyPressed)\b"
+            r"CloseCurrentPopup|IsPopupOpen|KeyPressed|SetCursorScreenPosition|"
+            r"SetNextItemWidth|SetNextWindowPosition|SetNextWindowSize|Spacing|Dummy)\b"
         ),
-        "DguiCanvas public API must remain geometry/draw-only; interaction scopes belong in dgui_controls",
+        "DguiCanvas public API must remain geometry/draw-only; controls/layout belong in dgui_controls",
     ),
 )
 

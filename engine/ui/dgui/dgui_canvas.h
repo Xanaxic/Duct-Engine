@@ -115,13 +115,6 @@ class DguiCanvas final {
                                     DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint)
         -> Result<void>;
 
-    [[nodiscard]] auto SetCursorScreenPosition(DguiVec2 position) -> Result<void>;
-    [[nodiscard]] auto SetNextItemWidth(float width) -> Result<void>;
-    [[nodiscard]] auto SetNextWindowPosition(DguiVec2 position) -> Result<void>;
-    [[nodiscard]] auto SetNextWindowSize(DguiVec2 size) -> Result<void>;
-    [[nodiscard]] auto Spacing() -> Result<void>;
-    [[nodiscard]] auto Dummy(DguiVec2 size) -> Result<void>;
-
   private:
     friend class DguiCanvasClipScope;
 

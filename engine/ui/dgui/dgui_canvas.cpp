@@ -58,32 +58,6 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateFiniteVec2(DguiVec2 value, std::string_view operation) -> Result<void> {
-    if (!std::isfinite(value.x) || !std::isfinite(value.y)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + " requires finite coordinates");
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto ValidateFiniteNonNegativeVec2(DguiVec2 value, std::string_view operation)
-    -> Result<void> {
-    if (!std::isfinite(value.x) || !std::isfinite(value.y) || value.x < 0.0F || value.y < 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + " requires a finite non-negative size");
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto ValidateFiniteNonNegativeFloat(float value, std::string_view operation)
-    -> Result<void> {
-    if (!std::isfinite(value) || value < 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + " requires a finite non-negative value");
-    }
-    return Result<void>::Ok();
-}
-
 } // namespace
 
 DguiCanvasClipScope::DguiCanvasClipScope(DguiCanvas& canvas) noexcept : canvas_(&canvas) {}
@@ -324,80 +298,6 @@ void DguiCanvas::PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect) 
 
 void DguiCanvas::PopClipRectNative() {
     ImGui::GetWindowDrawList()->PopClipRect();
-}
-
-auto DguiCanvas::SetCursorScreenPosition(DguiVec2 position) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas cursor positioning");
-    if (active.IsErr()) {
-        return active;
-    }
-    auto valid = ValidateFiniteVec2(position, "DGUI canvas cursor positioning");
-    if (valid.IsErr()) {
-        return valid;
-    }
-    ImGui::SetCursorScreenPos(ToImVec2(position));
-    return Result<void>::Ok();
-}
-
-auto DguiCanvas::SetNextItemWidth(float width) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas item width");
-    if (active.IsErr()) {
-        return active;
-    }
-    auto valid = ValidateFiniteNonNegativeFloat(width, "DGUI canvas item width");
-    if (valid.IsErr()) {
-        return valid;
-    }
-    ImGui::SetNextItemWidth(width);
-    return Result<void>::Ok();
-}
-
-auto DguiCanvas::SetNextWindowPosition(DguiVec2 position) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas next window position");
-    if (active.IsErr()) {
-        return active;
-    }
-    auto valid = ValidateFiniteVec2(position, "DGUI canvas next window position");
-    if (valid.IsErr()) {
-        return valid;
-    }
-    ImGui::SetNextWindowPos(ToImVec2(position), ImGuiCond_Always);
-    return Result<void>::Ok();
-}
-
-auto DguiCanvas::SetNextWindowSize(DguiVec2 size) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas next window size");
-    if (active.IsErr()) {
-        return active;
-    }
-    auto valid = ValidateFiniteNonNegativeVec2(size, "DGUI canvas next window size");
-    if (valid.IsErr()) {
-        return valid;
-    }
-    ImGui::SetNextWindowSize(ToImVec2(size), ImGuiCond_Always);
-    return Result<void>::Ok();
-}
-
-auto DguiCanvas::Spacing() -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas spacing");
-    if (active.IsErr()) {
-        return active;
-    }
-    ImGui::Spacing();
-    return Result<void>::Ok();
-}
-
-auto DguiCanvas::Dummy(DguiVec2 size) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas dummy item");
-    if (active.IsErr()) {
-        return active;
-    }
-    auto valid = ValidateFiniteNonNegativeVec2(size, "DGUI canvas dummy item");
-    if (valid.IsErr()) {
-        return valid;
-    }
-    ImGui::Dummy(ToImVec2(size));
-    return Result<void>::Ok();
 }
 
 auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) -> Result<DguiVec2> {

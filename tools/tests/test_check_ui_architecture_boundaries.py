@@ -340,6 +340,31 @@ def test_dgui_canvas_public_api_must_not_reexpose_interaction_scopes(tmp_path: P
     assert sum("geometry/draw-only" in violation.description for violation in violations) == 3
 
 
+def test_dgui_canvas_public_api_must_not_reexpose_layout_controls(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_canvas.h",
+        "class DguiCanvas {\n"
+        "  auto SetCursorScreenPosition() -> void;\n"
+        "  auto SetNextItemWidth() -> void;\n"
+        "  auto SetNextWindowPosition() -> void;\n"
+        "  auto SetNextWindowSize() -> void;\n"
+        "  auto Spacing() -> void;\n"
+        "  auto Dummy() -> void;\n"
+        "};\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert (
+        sum(
+            "controls/layout belong in dgui_controls" in violation.description
+            for violation in violations
+        )
+        == 6
+    )
+
+
 def test_dgui_canvas_draw_only_public_api_is_allowed(tmp_path: Path) -> None:
     module = _load_module()
     _write(

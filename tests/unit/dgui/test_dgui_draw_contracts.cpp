@@ -647,18 +647,20 @@ TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     EndTestWindow();
 }
 
-TEST(DguiDrawContracts, CanvasLayoutRequiresActiveCanvasAndKeyQueryRequiresContext) {
-    duct::dgui::DguiCanvas canvas;
-
-    EXPECT_TRUE(canvas.SetCursorScreenPosition(duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
-    EXPECT_TRUE(canvas.SetNextItemWidth(10.0F).IsErr());
-    EXPECT_TRUE(canvas.SetNextWindowPosition(duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
-    EXPECT_TRUE(canvas.SetNextWindowSize(duct::dgui::DguiVec2{10.0F, 10.0F}).IsErr());
-    EXPECT_TRUE(canvas.Spacing().IsErr());
+TEST(DguiDrawContracts, ControlLayoutRequiresActiveContext) {
     auto inactiveFrame = duct::dgui::DguiFrame{};
+    const auto& context = inactiveFrame.Context();
+
+    EXPECT_TRUE(
+        duct::dgui::SetCursorScreenPosition(context, duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
+    EXPECT_TRUE(duct::dgui::SetNextItemWidth(context, 10.0F).IsErr());
+    EXPECT_TRUE(
+        duct::dgui::SetNextWindowPosition(context, duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
+    EXPECT_TRUE(duct::dgui::SetNextWindowSize(context, duct::dgui::DguiVec2{10.0F, 10.0F}).IsErr());
+    EXPECT_TRUE(duct::dgui::Spacing(context).IsErr());
     EXPECT_TRUE(
         duct::dgui::KeyPressed(inactiveFrame.Context(), duct::dgui::DguiKey::Escape).IsErr());
-    EXPECT_TRUE(canvas.Dummy(duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
+    EXPECT_TRUE(duct::dgui::Dummy(context, duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
 }
 
 TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
@@ -674,26 +676,31 @@ TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
-    auto canvas = std::move(canvasResult).Unwrap();
 
     const float nan = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_TRUE(canvas.SetCursorScreenPosition(duct::dgui::DguiVec2{nan, 0.0F}).IsErr());
-    EXPECT_TRUE(canvas.SetNextItemWidth(-1.0F).IsErr());
-    EXPECT_TRUE(canvas.SetNextWindowPosition(duct::dgui::DguiVec2{0.0F, nan}).IsErr());
-    EXPECT_TRUE(canvas.SetNextWindowSize(duct::dgui::DguiVec2{-1.0F, 10.0F}).IsErr());
-    EXPECT_TRUE(canvas.Dummy(duct::dgui::DguiVec2{1.0F, -1.0F}).IsErr());
+    EXPECT_TRUE(
+        duct::dgui::SetCursorScreenPosition(frame.Context(), duct::dgui::DguiVec2{nan, 0.0F})
+            .IsErr());
+    EXPECT_TRUE(duct::dgui::SetNextItemWidth(frame.Context(), -1.0F).IsErr());
+    EXPECT_TRUE(duct::dgui::SetNextWindowPosition(frame.Context(), duct::dgui::DguiVec2{0.0F, nan})
+                    .IsErr());
+    EXPECT_TRUE(
+        duct::dgui::SetNextWindowSize(frame.Context(), duct::dgui::DguiVec2{-1.0F, 10.0F}).IsErr());
+    EXPECT_TRUE(duct::dgui::Dummy(frame.Context(), duct::dgui::DguiVec2{1.0F, -1.0F}).IsErr());
 
-    EXPECT_TRUE(canvas.SetCursorScreenPosition(duct::dgui::DguiVec2{4.0F, 4.0F}).IsOk());
-    EXPECT_TRUE(canvas.SetNextItemWidth(20.0F).IsOk());
-    EXPECT_TRUE(canvas.SetNextWindowPosition(duct::dgui::DguiVec2{8.0F, 8.0F}).IsOk());
-    EXPECT_TRUE(canvas.SetNextWindowSize(duct::dgui::DguiVec2{40.0F, 0.0F}).IsOk());
-    EXPECT_TRUE(canvas.Spacing().IsOk());
+    EXPECT_TRUE(
+        duct::dgui::SetCursorScreenPosition(frame.Context(), duct::dgui::DguiVec2{4.0F, 4.0F})
+            .IsOk());
+    EXPECT_TRUE(duct::dgui::SetNextItemWidth(frame.Context(), 20.0F).IsOk());
+    EXPECT_TRUE(duct::dgui::SetNextWindowPosition(frame.Context(), duct::dgui::DguiVec2{8.0F, 8.0F})
+                    .IsOk());
+    EXPECT_TRUE(
+        duct::dgui::SetNextWindowSize(frame.Context(), duct::dgui::DguiVec2{40.0F, 0.0F}).IsOk());
+    EXPECT_TRUE(duct::dgui::Spacing(frame.Context()).IsOk());
     auto key = duct::dgui::KeyPressed(frame.Context(), duct::dgui::DguiKey::Escape);
     ASSERT_TRUE(key.IsOk()) << key.GetMessage();
     EXPECT_FALSE(key.Unwrap().pressed);
-    EXPECT_TRUE(canvas.Dummy(duct::dgui::DguiVec2{1.0F, 1.0F}).IsOk());
+    EXPECT_TRUE(duct::dgui::Dummy(frame.Context(), duct::dgui::DguiVec2{1.0F, 1.0F}).IsOk());
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();

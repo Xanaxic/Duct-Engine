@@ -600,11 +600,12 @@ auto DrawProjectManagerVisualSearchField(const ProjectManagerVisualCanvasContext
         return searchIcon;
     }
 
-    auto cursor = context.canvas.SetCursorScreenPosition(dgui::DguiVec2{min.x + 42.0F, min.y});
+    auto cursor =
+        dgui::SetCursorScreenPosition(*context.dgui, dgui::DguiVec2{min.x + 42.0F, min.y});
     if (cursor.IsErr()) {
         return cursor;
     }
-    auto itemWidth = context.canvas.SetNextItemWidth(max.x - min.x - 50.0F);
+    auto itemWidth = dgui::SetNextItemWidth(*context.dgui, max.x - min.x - 50.0F);
     if (itemWidth.IsErr()) {
         return itemWidth;
     }
@@ -731,12 +732,12 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
     }
 
     auto popupPlacement =
-        context.canvas.SetNextWindowPosition(dgui::DguiVec2{sortMin.x, sortMax.y + 4.0F});
+        dgui::SetNextWindowPosition(*context.dgui, dgui::DguiVec2{sortMin.x, sortMax.y + 4.0F});
     if (popupPlacement.IsErr()) {
         return Result<ProjectManagerVisualProjectToolbarResult>::Err(
             popupPlacement.GetError(), std::string(popupPlacement.GetMessage()));
     }
-    auto popupSize = context.canvas.SetNextWindowSize(dgui::DguiVec2{kSortWidth, 0.0F});
+    auto popupSize = dgui::SetNextWindowSize(*context.dgui, dgui::DguiVec2{kSortWidth, 0.0F});
     if (popupSize.IsErr()) {
         return Result<ProjectManagerVisualProjectToolbarResult>::Err(
             popupSize.GetError(), std::string(popupSize.GetMessage()));
@@ -1379,11 +1380,12 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
                  dgui::DguiVec2{chevronMin.x + kChevronSize, chevronMin.y + kChevronSize},
                  context.colors.secondary);
 
-    auto popupPlacement = context.canvas.SetNextWindowPosition(dgui::DguiVec2{min.x, max.y + 4.0F});
+    auto popupPlacement =
+        dgui::SetNextWindowPosition(*context.dgui, dgui::DguiVec2{min.x, max.y + 4.0F});
     if (popupPlacement.IsErr()) {
         return popupPlacement;
     }
-    auto popupSize = context.canvas.SetNextWindowSize(dgui::DguiVec2{max.x - min.x, 0.0F});
+    auto popupSize = dgui::SetNextWindowSize(*context.dgui, dgui::DguiVec2{max.x - min.x, 0.0F});
     if (popupSize.IsErr()) {
         return popupSize;
     }
@@ -1437,11 +1439,11 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
     const dgui::DguiVec2 fieldMax{max.x - kBrowseWidth - kControlGap, max.y};
 
     context.canvas.AddRectFilled(min, fieldMax, context.colors.control, 4.0F).Unwrap();
-    auto cursor = context.canvas.SetCursorScreenPosition(min);
+    auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
         return cursor;
     }
-    auto itemWidth = context.canvas.SetNextItemWidth(fieldMax.x - min.x);
+    auto itemWidth = dgui::SetNextItemWidth(*context.dgui, fieldMax.x - min.x);
     if (itemWidth.IsErr()) {
         return itemWidth;
     }
@@ -1506,11 +1508,11 @@ auto DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& 
                                        const char* stableId, char* buffer, std::size_t bufferSize,
                                        dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void> {
     context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F).Unwrap();
-    auto cursor = context.canvas.SetCursorScreenPosition(min);
+    auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
         return cursor;
     }
-    auto itemWidth = context.canvas.SetNextItemWidth(max.x - min.x);
+    auto itemWidth = dgui::SetNextItemWidth(*context.dgui, max.x - min.x);
     if (itemWidth.IsErr()) {
         return itemWidth;
     }
@@ -1557,7 +1559,7 @@ auto DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasCont
                                             std::size_t bufferSize, dgui::DguiVec2 min,
                                             dgui::DguiVec2 max) -> Result<void> {
     context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F).Unwrap();
-    auto cursor = context.canvas.SetCursorScreenPosition(min);
+    auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
         return cursor;
     }
