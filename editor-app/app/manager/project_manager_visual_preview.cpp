@@ -1,6 +1,7 @@
 #include "editor-app/app/manager/project_manager_visual_preview.h"
 
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -73,92 +74,12 @@ struct FakeTemplate {
     std::size_t includeCount = 0;
 };
 
-struct Palette {
-    dgui::DguiColor canvas = 0;
-    dgui::DguiColor navigation = 0;
-    dgui::DguiColor toolbar = 0;
-    dgui::DguiColor panel = 0;
-    dgui::DguiColor inset = 0;
-    dgui::DguiColor card = 0;
-    dgui::DguiColor cardHover = 0;
-    dgui::DguiColor control = 0;
-    dgui::DguiColor controlHover = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor secondary = 0;
-    dgui::DguiColor muted = 0;
-    dgui::DguiColor textOnAccent = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor accentHover = 0;
-    dgui::DguiColor error = 0;
-    dgui::DguiColor danger = 0;
-    dgui::DguiColor dangerHover = 0;
-    dgui::DguiColor surfaceActive = 0;
-    dgui::DguiColor surfaceSelected = 0;
-    dgui::DguiColor popup = 0;
-    dgui::DguiColor popupBorder = 0;
-    dgui::DguiColor search = 0;
-    dgui::DguiColor pathField = 0;
-    dgui::DguiColor metadata = 0;
-    dgui::DguiColor thumbnail = 0;
-    dgui::DguiColor modal = 0;
-    dgui::DguiColor modalHeader = 0;
-    dgui::DguiColor modalFooter = 0;
-    dgui::DguiColor modalSidebar = 0;
-    dgui::DguiColor modalSidebarInset = 0;
-    dgui::DguiColor modalAccent = 0;
-    dgui::DguiColor modalAccentHover = 0;
-    dgui::DguiColor statusBar = 0;
-    dgui::DguiColor navigationShadow = 0;
-    dgui::DguiColor divider = 0;
-    dgui::DguiColor transparentOverlay = 0;
-    dgui::DguiColor dimOverlay = 0;
-    dgui::DguiColor tabInactive = 0;
-    dgui::DguiColor settingsButton = 0;
-    dgui::DguiColor scrollbarTrack = 0;
-    dgui::DguiColor scrollbarGrab = 0;
-    dgui::DguiColor tagNeutralFill = 0;
-    dgui::DguiColor tagNeutralBorder = 0;
-    dgui::DguiColor tagNeutralText = 0;
-    dgui::DguiColor tagInfoFill = 0;
-    dgui::DguiColor tagInfoBorder = 0;
-    dgui::DguiColor tagInfoText = 0;
-    dgui::DguiColor tagSuccessFill = 0;
-    dgui::DguiColor tagSuccessBorder = 0;
-    dgui::DguiColor tagSuccessText = 0;
-    dgui::DguiColor tagWarningFill = 0;
-    dgui::DguiColor tagWarningBorder = 0;
-    dgui::DguiColor tagWarningText = 0;
-    dgui::DguiColor tagErrorFill = 0;
-    dgui::DguiColor tagErrorBorder = 0;
-    dgui::DguiColor tagErrorText = 0;
-    dgui::DguiColor checkboxOnFill = 0;
-    dgui::DguiColor toggleOnFill = 0;
-    dgui::DguiColor toggleOffFill = 0;
-};
-
 struct DrawContext {
     const dgui::DguiContext* dgui = nullptr;
     mutable dgui::DguiCanvas canvas{};
-    Palette colors{};
+    ProjectManagerVisualPreviewColors colors{};
     ProjectManagerVisualPreviewFonts fonts{};
 };
-
-[[nodiscard]] auto ThemeColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
-    if (!context.IsActive() || context.Ui() == nullptr || context.Ui()->theme == nullptr ||
-        context.Ui()->theme->Current() == nullptr) {
-        return Result<dgui::DguiColor>::Err(ErrorCode::InvalidData,
-                                            "ProjectManager visual preview requires theme tokens");
-    }
-    auto color = ui_theme::TryColor(*context.Ui()->theme, role);
-    if (color.IsErr()) {
-        return Result<dgui::DguiColor>::Err(color.GetError(), std::string(color.GetMessage()));
-    }
-    const math::float4 value = color.Unwrap();
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(value));
-}
 
 [[nodiscard]] auto MakeDrawContext(dgui::DguiFrame& frame,
                                    const ProjectManagerVisualPreviewFonts& fonts)
@@ -174,88 +95,9 @@ struct DrawContext {
                                         "ProjectManager visual preview requires icon registry");
     }
 
-    Palette colors{};
-    auto assignColor = [&](dgui::DguiColor& target,
-                           ui_theme::UiColorRole role) -> Result<void> {
-        auto color = ThemeColor(context, role);
-        if (color.IsErr()) {
-            return Result<void>::Err(color.GetError(), std::string(color.GetMessage()));
-        }
-        target = color.Unwrap();
-        return Result<void>::Ok();
-    };
-    auto assign = [&](dgui::DguiColor& target, ui_theme::UiColorRole role) -> Result<void> {
-        return assignColor(target, role);
-    };
-
-    const std::array<Result<void>, 62> colorResults = {
-        assign(colors.canvas, ui_theme::UiColorRole::SurfaceCanvas),
-        assign(colors.navigation, ui_theme::UiColorRole::SurfacePanel),
-        assign(colors.toolbar, ui_theme::UiColorRole::SurfaceToolbar),
-        assign(colors.panel, ui_theme::UiColorRole::SurfacePanel),
-        assign(colors.inset, ui_theme::UiColorRole::SurfaceInset),
-        assign(colors.card, ui_theme::UiColorRole::SurfaceRaised),
-        assign(colors.cardHover, ui_theme::UiColorRole::SurfaceRaisedHover),
-        assign(colors.control, ui_theme::UiColorRole::SurfaceControl),
-        assign(colors.controlHover, ui_theme::UiColorRole::SurfaceControlHover),
-        assign(colors.border, ui_theme::UiColorRole::Border),
-        assign(colors.borderStrong, ui_theme::UiColorRole::BorderStrong),
-        assign(colors.text, ui_theme::UiColorRole::TextPrimary),
-        assign(colors.secondary, ui_theme::UiColorRole::TextSecondary),
-        assign(colors.muted, ui_theme::UiColorRole::TextDisabled),
-        assign(colors.textOnAccent, ui_theme::UiColorRole::TextOnAccent),
-        assign(colors.accent, ui_theme::UiColorRole::Accent),
-        assign(colors.accentHover, ui_theme::UiColorRole::AccentHovered),
-        assign(colors.error, ui_theme::UiColorRole::Error),
-        assign(colors.danger, ui_theme::UiColorRole::Danger),
-        assign(colors.dangerHover, ui_theme::UiColorRole::DangerHovered),
-        assign(colors.surfaceActive, ui_theme::UiColorRole::SurfaceActive),
-        assign(colors.surfaceSelected, ui_theme::UiColorRole::SurfaceSelected),
-        assign(colors.popup, ui_theme::UiColorRole::SurfacePopup),
-        assign(colors.popupBorder, ui_theme::UiColorRole::SurfacePopupBorder),
-        assign(colors.search, ui_theme::UiColorRole::SurfaceSearch),
-        assign(colors.pathField, ui_theme::UiColorRole::SurfacePathField),
-        assign(colors.metadata, ui_theme::UiColorRole::SurfaceMetadata),
-        assign(colors.thumbnail, ui_theme::UiColorRole::SurfaceThumbnail),
-        assign(colors.modal, ui_theme::UiColorRole::SurfaceModal),
-        assign(colors.modalHeader, ui_theme::UiColorRole::SurfaceModalHeader),
-        assign(colors.modalFooter, ui_theme::UiColorRole::SurfaceModalFooter),
-        assign(colors.modalSidebar, ui_theme::UiColorRole::SurfaceModalSidebar),
-        assign(colors.modalSidebarInset, ui_theme::UiColorRole::SurfaceModalSidebarInset),
-        assign(colors.modalAccent, ui_theme::UiColorRole::SurfaceModalAccent),
-        assign(colors.modalAccentHover, ui_theme::UiColorRole::SurfaceModalAccentHovered),
-        assign(colors.statusBar, ui_theme::UiColorRole::SurfaceStatusBar),
-        assign(colors.navigationShadow, ui_theme::UiColorRole::NavigationShadow),
-        assign(colors.divider, ui_theme::UiColorRole::Divider),
-        assign(colors.transparentOverlay, ui_theme::UiColorRole::OverlayTransparent),
-        assign(colors.dimOverlay, ui_theme::UiColorRole::OverlayDim),
-        assign(colors.tabInactive, ui_theme::UiColorRole::TabInactive),
-        assign(colors.settingsButton, ui_theme::UiColorRole::SettingsButton),
-        assign(colors.scrollbarTrack, ui_theme::UiColorRole::ScrollbarTrack),
-        assign(colors.scrollbarGrab, ui_theme::UiColorRole::ScrollbarGrab),
-        assign(colors.tagNeutralFill, ui_theme::UiColorRole::TagNeutralFill),
-        assign(colors.tagNeutralBorder, ui_theme::UiColorRole::TagNeutralBorder),
-        assign(colors.tagNeutralText, ui_theme::UiColorRole::TagNeutralText),
-        assign(colors.tagInfoFill, ui_theme::UiColorRole::TagInfoFill),
-        assign(colors.tagInfoBorder, ui_theme::UiColorRole::TagInfoBorder),
-        assign(colors.tagInfoText, ui_theme::UiColorRole::TagInfoText),
-        assign(colors.tagSuccessFill, ui_theme::UiColorRole::TagSuccessFill),
-        assign(colors.tagSuccessBorder, ui_theme::UiColorRole::TagSuccessBorder),
-        assign(colors.tagSuccessText, ui_theme::UiColorRole::TagSuccessText),
-        assign(colors.tagWarningFill, ui_theme::UiColorRole::TagWarningFill),
-        assign(colors.tagWarningBorder, ui_theme::UiColorRole::TagWarningBorder),
-        assign(colors.tagWarningText, ui_theme::UiColorRole::TagWarningText),
-        assign(colors.tagErrorFill, ui_theme::UiColorRole::TagErrorFill),
-        assign(colors.tagErrorBorder, ui_theme::UiColorRole::TagErrorBorder),
-        assign(colors.tagErrorText, ui_theme::UiColorRole::TagErrorText),
-        assign(colors.checkboxOnFill, ui_theme::UiColorRole::CheckboxOnFill),
-        assign(colors.toggleOnFill, ui_theme::UiColorRole::ToggleOnFill),
-        assign(colors.toggleOffFill, ui_theme::UiColorRole::ToggleOffFill),
-    };
-    for (const auto& result : colorResults) {
-        if (result.IsErr()) {
-            return Result<DrawContext>::Err(result.GetError(), std::string(result.GetMessage()));
-        }
+    auto colors = ResolveProjectManagerVisualPreviewColors(*context.Ui()->theme);
+    if (colors.IsErr()) {
+        return Result<DrawContext>::Err(colors.GetError(), std::string(colors.GetMessage()));
     }
 
     if (!fonts.heading.handle.IsValid() || !fonts.ui.handle.IsValid() ||
@@ -273,7 +115,7 @@ struct DrawContext {
     return Result<DrawContext>::Ok(DrawContext{
         .dgui = &context,
         .canvas = std::move(canvas).Unwrap(),
-        .colors = colors,
+        .colors = colors.Unwrap(),
         .fonts = fonts,
     });
 }

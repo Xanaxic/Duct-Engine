@@ -1,0 +1,61 @@
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
+
+#include <gtest/gtest.h>
+
+#include <string>
+
+namespace {
+
+class FontResolver final : public duct::ui_theme::IUiFontResolver {
+  public:
+    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
+        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
+            return duct::Result<duct::ui_theme::UiFontBinding>::Err(
+                duct::ErrorCode::InvalidData, "FontResolver: invalid font spec");
+        }
+        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
+            .handle = duct::ui_theme::UiFontHandle{1}, .sizePx = spec.sizePx});
+    }
+};
+
+[[nodiscard]] auto ApplyPreviewGraphite(duct::ui_theme::UiThemeRuntimeStore& store)
+    -> duct::Result<void> {
+    FontResolver fonts;
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+    if (source.IsErr()) {
+        return duct::Result<void>::Err(source.GetError(), std::string(source.GetMessage()));
+    }
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    if (tokens.IsErr()) {
+        return duct::Result<void>::Err(tokens.GetError(), std::string(tokens.GetMessage()));
+    }
+    return store.Apply(tokens.Unwrap());
+}
+
+} // namespace
+
+TEST(ProjectManagerVisualPreviewStyle, EmptyThemeReturnsErr) {
+    duct::ui_theme::UiThemeRuntimeStore theme;
+
+    auto colors = duct::editor::ResolveProjectManagerVisualPreviewColors(theme);
+
+    ASSERT_TRUE(colors.IsErr());
+    EXPECT_EQ(colors.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ProjectManagerVisualPreviewStyle, ResolvesPreviewGraphiteSemanticColors) {
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    auto applied = ApplyPreviewGraphite(theme);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+
+    auto colors = duct::editor::ResolveProjectManagerVisualPreviewColors(theme);
+
+    ASSERT_TRUE(colors.IsOk()) << colors.GetMessage();
+    EXPECT_NE(colors.Unwrap().canvas, 0U);
+    EXPECT_NE(colors.Unwrap().modal, 0U);
+    EXPECT_NE(colors.Unwrap().danger, 0U);
+    EXPECT_NE(colors.Unwrap().tagSuccessText, 0U);
+    EXPECT_NE(colors.Unwrap().scrollbarGrab, 0U);
+    EXPECT_NE(colors.Unwrap().toggleOnFill, 0U);
+}
