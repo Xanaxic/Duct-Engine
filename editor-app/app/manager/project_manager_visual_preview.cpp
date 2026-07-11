@@ -1761,45 +1761,12 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     const dgui::DguiVec2 searchMax{sortMin.x - kSortLabelWidth - 12.0F, sortMax.y};
     const dgui::DguiVec2 searchMin{searchMax.x - kSearchWidth, sortMin.y};
 
-    context.canvas.AddRectFilled(searchMin, searchMax, context.colors.search, 4.0F);
-    context.canvas.AddRect(searchMin, searchMax, context.colors.border, 4.0F);
-    const dgui::DguiVec2 searchIconMin{searchMin.x + 12.0F, searchMin.y + 12.0F};
-    auto searchIcon = Icon(context, ui_theme::EditorIconRole::ProjectManagerSearch, searchIconMin,
-                           dgui::DguiVec2{searchIconMin.x + 24.0F, searchIconMin.y + 24.0F},
-                           context.colors.muted);
-    if (searchIcon.IsErr()) {
-        return searchIcon;
+    auto search = DrawSearchField(context, "pm.projects.search", "Search projects...",
+                                  state.searchBuffer, sizeof(state.searchBuffer), searchMin,
+                                  searchMax);
+    if (search.IsErr()) {
+        return search;
     }
-
-    auto cursor = SetCanvasCursor(context, dgui::DguiVec2{searchMin.x + 42.0F, searchMin.y});
-    if (cursor.IsErr()) {
-        return cursor;
-    }
-    auto itemWidth = SetCanvasItemWidth(context, searchMax.x - searchMin.x - 50.0F);
-    if (itemWidth.IsErr()) {
-        return itemWidth;
-    }
-    auto searchStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::TransparentInput,
-        .padding = dgui::DguiVec2{0.0F, std::max(0.0F, (kHeight - context.fonts.ui.sizePx) * 0.5F)},
-        .firstColor = context.colors.transparentOverlay,
-    });
-    if (searchStyleResult.IsErr()) {
-        return Result<void>::Err(searchStyleResult.GetError(),
-                                 std::string(searchStyleResult.GetMessage()));
-    }
-    auto searchStyle = std::move(searchStyleResult).Unwrap();
-    auto searchInput = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
-        .stableId = "pm.projects.search",
-        .placeholder = "Search projects...",
-        .buffer = state.searchBuffer,
-        .bufferSize = sizeof(state.searchBuffer),
-        .width = searchMax.x - searchMin.x - 50.0F,
-    });
-    if (searchInput.IsErr()) {
-        return Result<void>::Err(searchInput.GetError(), std::string(searchInput.GetMessage()));
-    }
-    searchStyle.Reset();
 
     const dgui::DguiVec2 sortLabelSize = TextSize(context.fonts.ui, "Sort by:");
     Text(context.canvas, context.fonts.ui,
