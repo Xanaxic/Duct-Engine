@@ -89,6 +89,52 @@ PROJECT_MANAGER_SURFACE_INTERNAL_ACTIONS_HEADER = (
     "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 )
 
+DGUI_INTERNAL_INCLUDE_RE = re.compile(
+    r'^\s*#\s*include\s+[<"]engine/ui/dgui/internal/[^>"]+[>"]'
+)
+
+DGUI_INTERNAL_ALLOWED_PREFIXES = (
+    "engine/ui/dgui/",
+    "tests/unit/dgui/",
+)
+
+BACKEND_FRAME_API_PATTERNS = (
+    (
+        re.compile(
+            r'\b(?:backend_?|imgui[A-Za-z0-9_]*|[A-Za-z0-9_]*imgui[A-Za-z0-9_]*)'
+            r'\s*(?:->|\.)\s*BeginFrame\s*\('
+        ),
+        "BeginFrame",
+    ),
+    (
+        re.compile(
+            r'\b(?:backend_?|imgui[A-Za-z0-9_]*|[A-Za-z0-9_]*imgui[A-Za-z0-9_]*)'
+            r'\s*(?:->|\.)\s*EndFrame\s*\('
+        ),
+        "EndFrame",
+    ),
+    (
+        re.compile(
+            r'\b(?:backend_?|imgui[A-Za-z0-9_]*|[A-Za-z0-9_]*imgui[A-Za-z0-9_]*)'
+            r'\s*(?:->|\.)\s*AbortFrame\s*\('
+        ),
+        "AbortFrame",
+    ),
+)
+
+BACKEND_FRAME_API_ALLOWED_PATHS = {
+    "editor-app/app/render/editor_ui_frame_session.cpp",
+}
+
+BACKEND_FRAME_API_SCAN_PREFIXES = (
+    "engine/ui/editor_framework/",
+    "engine/ui/editor_panels/",
+    "engine/ui/editor_surfaces/",
+    "engine/ui/editor_tools/",
+    "engine/ui/editor_widgets/",
+    "editor-app/",
+)
+
 
 @dataclass(frozen=True)
 class Violation:
@@ -283,6 +329,63 @@ def _check_public_ui_draw_context(path: Path, root: Path) -> list[Violation]:
     return violations
 
 
+def _check_dgui_internal_includes(path: Path, root: Path) -> list[Violation]:
+    if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+        return []
+    rel = path.relative_to(root).as_posix()
+    if any(rel.startswith(prefix) for prefix in DGUI_INTERNAL_ALLOWED_PREFIXES):
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if _is_comment_only(line):
+            continue
+        if DGUI_INTERNAL_INCLUDE_RE.search(line):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "upper UI layers must not include DGUI internal headers",
+                )
+            )
+    return violations
+
+
+def _check_backend_frame_api_bypass(path: Path, root: Path) -> list[Violation]:
+    if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+        return []
+    rel = path.relative_to(root).as_posix()
+    if rel in BACKEND_FRAME_API_ALLOWED_PATHS:
+        return []
+    if not any(rel.startswith(prefix) for prefix in BACKEND_FRAME_API_SCAN_PREFIXES):
+        return []
+
+    lines = _read_lines(path)
+    text = "\n".join(lines)
+    if (
+        "imgui_backend::ImGuiBackend" not in text
+        and "engine/ui/imgui_backend/imgui_backend.h" not in text
+    ):
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(lines, start=1):
+        if _is_comment_only(line):
+            continue
+        for pattern, api_name in BACKEND_FRAME_API_PATTERNS:
+            if pattern.search(line):
+                violations.append(
+                    Violation(
+                        rel,
+                        line_no,
+                        line.strip(),
+                        f"product code must use EditorUiFrameSession instead of calling ImGuiBackend::{api_name} directly",
+                    )
+                )
+    return violations
+
+
 def _check_project_manager_surface_internal_includes(path: Path, root: Path) -> list[Violation]:
     rel = path.relative_to(root).as_posix()
     if not (
@@ -403,6 +506,8 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_native_ui_source(path, root))
         violations.extend(_check_native_ui_cmake(path, root))
         violations.extend(_check_public_ui_draw_context(path, root))
+        violations.extend(_check_dgui_internal_includes(path, root))
+        violations.extend(_check_backend_frame_api_bypass(path, root))
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
     violations.extend(_check_literal_patterns(root))

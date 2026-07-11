@@ -232,3 +232,65 @@ def test_widget_and_surface_public_headers_must_not_expose_ui_draw_context(
     violations = module.check_root(tmp_path)
 
     assert sum("must use DGUI frame/context" in violation.description for violation in violations) == 3
+
+
+def test_upper_layer_dgui_internal_header_include_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_widgets/illegal_dgui_internal.cpp",
+        '#include "engine/ui/dgui/internal/dgui_native_window.h"\n',
+    )
+    _write(
+        tmp_path / "editor-app/app/workbench/illegal_dgui_internal.cpp",
+        '#include "engine/ui/dgui/internal/dgui_context_internal.h"\n',
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("must not include DGUI internal" in violation.description for violation in violations) == 2
+
+
+def test_dgui_internal_implementation_and_tests_are_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_frame.cpp",
+        '#include "engine/ui/dgui/internal/dgui_context_internal.h"\n',
+    )
+    _write(
+        tmp_path / "tests/unit/dgui/test_dgui_native_boundary.cpp",
+        '#include "engine/ui/dgui/internal/dgui_native_window.h"\n',
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
+def test_product_imgui_backend_frame_api_bypass_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/render/illegal_backend_frame.cpp",
+        '#include "engine/ui/imgui_backend/imgui_backend.h"\n'
+        "void Draw(duct::imgui_backend::ImGuiBackend& backend, duct::platform::Window& window) {\n"
+        "    auto token = backend.BeginFrame(window, 0.016F);\n"
+        "    (void)backend.EndFrame(window, token.Unwrap());\n"
+        "    (void)backend.AbortFrame(token.Unwrap());\n"
+        "}\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("must use EditorUiFrameSession" in violation.description for violation in violations) == 3
+
+
+def test_editor_ui_frame_session_may_call_backend_frame_api(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/render/editor_ui_frame_session.cpp",
+        '#include "engine/ui/imgui_backend/imgui_backend.h"\n'
+        "void Draw(duct::imgui_backend::ImGuiBackend& backend, duct::platform::Window& window) {\n"
+        "    auto token = backend.BeginFrame(window, 0.016F);\n"
+        "    (void)backend.EndFrame(window, token.Unwrap());\n"
+        "    (void)backend.AbortFrame(token.Unwrap());\n"
+        "}\n",
+    )
+
+    assert module.check_root(tmp_path) == []
