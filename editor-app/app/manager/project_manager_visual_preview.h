@@ -2,7 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_frame.h"
-#include "engine/ui/ui_theme/ui_theme.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_runtime.h"
 
 namespace duct::editor {
 
@@ -46,16 +46,6 @@ struct ProjectManagerVisualPreviewState {
     char saveTemplateName[128]{};
     char saveTemplateDescription[256]{};
 };
-
-struct ProjectManagerVisualPreviewFonts {
-    ui_theme::UiFontBinding heading{};
-    ui_theme::UiFontBinding ui{};
-    ui_theme::UiFontBinding small{};
-};
-
-[[nodiscard]] auto
-ResolveProjectManagerVisualPreviewFonts(ui_theme::IUiFontResolver& resolver, float dpiScale)
-    -> Result<ProjectManagerVisualPreviewFonts>;
 
 [[nodiscard]] auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                                                    const ProjectManagerVisualPreviewFonts& fonts,

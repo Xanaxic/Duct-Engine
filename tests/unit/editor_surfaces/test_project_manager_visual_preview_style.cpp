@@ -1,4 +1,5 @@
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_runtime.h"
 
 #include <gtest/gtest.h>
 
@@ -58,4 +59,27 @@ TEST(ProjectManagerVisualPreviewStyle, ResolvesPreviewGraphiteSemanticColors) {
     EXPECT_NE(colors.Unwrap().tagSuccessText, 0U);
     EXPECT_NE(colors.Unwrap().scrollbarGrab, 0U);
     EXPECT_NE(colors.Unwrap().toggleOnFill, 0U);
+}
+
+TEST(ProjectManagerVisualPreviewRuntime, RejectsInvalidDpiScale) {
+    FontResolver fonts;
+
+    auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(fonts, 0.0F);
+
+    ASSERT_TRUE(resolved.IsErr());
+    EXPECT_EQ(resolved.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ProjectManagerVisualPreviewRuntime, ResolvesScaledFontBindings) {
+    FontResolver fonts;
+
+    auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(fonts, 1.5F);
+
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetMessage();
+    EXPECT_TRUE(resolved.Unwrap().heading.handle.IsValid());
+    EXPECT_TRUE(resolved.Unwrap().ui.handle.IsValid());
+    EXPECT_TRUE(resolved.Unwrap().small.handle.IsValid());
+    EXPECT_FLOAT_EQ(resolved.Unwrap().heading.sizePx, 36.0F);
+    EXPECT_FLOAT_EQ(resolved.Unwrap().ui.sizePx, 28.5F);
+    EXPECT_FLOAT_EQ(resolved.Unwrap().small.sizePx, 21.0F);
 }
