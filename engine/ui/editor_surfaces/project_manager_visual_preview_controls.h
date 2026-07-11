@@ -248,6 +248,14 @@ struct ProjectManagerVisualTemplateDetailResult {
 [[nodiscard]] auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& context,
                                                   std::string_view label) noexcept -> float;
 
+void DrawProjectManagerVisualPanelFrame(const ProjectManagerVisualCanvasContext& context,
+                                        dgui::DguiVec2 min, dgui::DguiVec2 max,
+                                        bool border = true) noexcept;
+
+void DrawProjectManagerVisualCenteredMessage(const ProjectManagerVisualCanvasContext& context,
+                                             std::string_view label, dgui::DguiVec2 min,
+                                             dgui::DguiVec2 max) noexcept;
+
 void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& context,
                                    std::string_view label, ProjectManagerVisualTagTone tone,
                                    dgui::DguiVec2 min) noexcept;

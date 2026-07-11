@@ -96,6 +96,24 @@ auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& con
     return TextSize(context.fonts.small, label).x + 20.0F;
 }
 
+void DrawProjectManagerVisualPanelFrame(const ProjectManagerVisualCanvasContext& context,
+                                        dgui::DguiVec2 min, dgui::DguiVec2 max,
+                                        bool border) noexcept {
+    context.canvas.AddRectFilled(min, max, context.colors.panel, 5.0F).Unwrap();
+    if (border) {
+        context.canvas.AddRect(min, max, context.colors.border, 5.0F).Unwrap();
+    }
+}
+
+void DrawProjectManagerVisualCenteredMessage(const ProjectManagerVisualCanvasContext& context,
+                                             std::string_view label, dgui::DguiVec2 min,
+                                             dgui::DguiVec2 max) noexcept {
+    const dgui::DguiVec2 messageSize = TextSize(context.fonts.ui, label);
+    DrawText(context.canvas, context.fonts.ui,
+             dgui::DguiVec2{min.x + (max.x - min.x - messageSize.x) * 0.5F, min.y},
+             context.colors.secondary, label);
+}
+
 void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& context,
                                    std::string_view label, ProjectManagerVisualTagTone tone,
                                    dgui::DguiVec2 min) noexcept {

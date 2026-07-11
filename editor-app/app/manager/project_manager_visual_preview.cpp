@@ -1629,7 +1629,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                    ProjectManagerVisualPreviewState& state) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.projectList);
     const dgui::DguiVec2 max = Max(origin, layout.projectList);
-    context.canvas.AddRectFilled(min, max, context.colors.panel, 5.0F).Unwrap();
+    DrawProjectManagerVisualPanelFrame(Controls(context), min, max, false);
     auto cursor = SetCanvasCursor(context, min);
     if (cursor.IsErr()) {
         return cursor;
@@ -1778,8 +1778,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                     std::span<const std::size_t> visible) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.projectList);
     const dgui::DguiVec2 max = Max(origin, layout.projectList);
-    context.canvas.AddRectFilled(min, max, context.colors.panel, 5.0F).Unwrap();
-    context.canvas.AddRect(min, max, context.colors.border, 5.0F).Unwrap();
+    DrawProjectManagerVisualPanelFrame(Controls(context), min, max);
 
     auto cursor = SetCanvasCursor(context, min);
     if (cursor.IsErr()) {
@@ -1841,12 +1840,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 }
             }
             if (visible.empty()) {
-                const dgui::DguiVec2 messageSize =
-                    TextSize(context.fonts.ui, "No matching templates");
-                Text(child.canvas, context.fonts.ui,
-                     dgui::DguiVec2{gridOrigin.x + (availableWidth - messageSize.x) * 0.5F,
-                                    gridOrigin.y + 48.0F},
-                     context.colors.secondary, "No matching templates");
+                DrawProjectManagerVisualCenteredMessage(
+                    Controls(child), "No matching templates",
+                    dgui::DguiVec2{gridOrigin.x, gridOrigin.y + 48.0F},
+                    dgui::DguiVec2{gridOrigin.x + availableWidth, gridOrigin.y + 48.0F});
             }
             const std::size_t rowCount = (visible.size() + static_cast<std::size_t>(columns) - 1U) /
                                          static_cast<std::size_t>(columns);
