@@ -134,6 +134,75 @@ struct ProjectManagerVisualModalHeaderResult {
     bool closeClicked = false;
 };
 
+struct ProjectManagerVisualNavigationTabDesc {
+    const char* stableId = nullptr;
+    std::string_view label{};
+    float width = 0.0F;
+    int index = 0;
+};
+
+struct ProjectManagerVisualNavigationDesc {
+    dgui::DguiVec2 min{};
+    dgui::DguiVec2 max{};
+    std::span<const ProjectManagerVisualNavigationTabDesc> tabs{};
+    float outerMargin = 0.0F;
+    int activeTab = 0;
+};
+
+struct ProjectManagerVisualNavigationResult {
+    int activeTab = 0;
+    bool settingsClicked = false;
+};
+
+struct ProjectManagerVisualToolbarActionDesc {
+    const char* stableId = nullptr;
+    std::string_view label{};
+    ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
+    float width = 0.0F;
+    ProjectManagerVisualButtonIconTone iconTone = ProjectManagerVisualButtonIconTone::Inherit;
+};
+
+struct ProjectManagerVisualProjectToolbarDesc {
+    dgui::DguiVec2 min{};
+    dgui::DguiVec2 max{};
+    std::span<const ProjectManagerVisualToolbarActionDesc> actions{};
+    ui::ProjectManagerResponsiveClass responsiveClass = ui::ProjectManagerResponsiveClass::Wide;
+    float outerMargin = 0.0F;
+    char* searchBuffer = nullptr;
+    std::size_t searchBufferSize = 0;
+    int sortPreset = 0;
+};
+
+struct ProjectManagerVisualProjectToolbarResult {
+    bool firstActionClicked = false;
+    int sortPreset = 0;
+};
+
+struct ProjectManagerVisualTemplateToolbarDesc {
+    dgui::DguiVec2 min{};
+    dgui::DguiVec2 max{};
+    ui::ProjectManagerResponsiveClass responsiveClass = ui::ProjectManagerResponsiveClass::Wide;
+    char* searchBuffer = nullptr;
+    std::size_t searchBufferSize = 0;
+    int filter = 0;
+};
+
+struct ProjectManagerVisualTemplateToolbarResult {
+    int filter = 0;
+};
+
+struct ProjectManagerVisualStatusBarDesc {
+    dgui::DguiVec2 min{};
+    dgui::DguiVec2 max{};
+    ui::ProjectManagerResponsiveClass responsiveClass = ui::ProjectManagerResponsiveClass::Wide;
+    float outerMargin = 0.0F;
+    int activeTab = 0;
+};
+
+struct ProjectManagerVisualStatusBarResult {
+    bool updateClicked = false;
+};
+
 [[nodiscard]] auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& context,
                                                   std::string_view label) noexcept -> float;
 
@@ -171,6 +240,26 @@ DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext& con
 
 void DrawProjectManagerVisualModalFooter(const ProjectManagerVisualCanvasContext& context,
                                          dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept;
+
+[[nodiscard]] auto
+DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext& context,
+                                   const ProjectManagerVisualNavigationDesc& desc)
+    -> Result<ProjectManagerVisualNavigationResult>;
+
+[[nodiscard]] auto
+DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasContext& context,
+                                       const ProjectManagerVisualProjectToolbarDesc& desc)
+    -> Result<ProjectManagerVisualProjectToolbarResult>;
+
+[[nodiscard]] auto
+DrawProjectManagerVisualTemplateToolbar(const ProjectManagerVisualCanvasContext& context,
+                                        const ProjectManagerVisualTemplateToolbarDesc& desc)
+    -> Result<ProjectManagerVisualTemplateToolbarResult>;
+
+[[nodiscard]] auto
+DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& context,
+                                  const ProjectManagerVisualStatusBarDesc& desc)
+    -> Result<ProjectManagerVisualStatusBarResult>;
 
 [[nodiscard]] auto DrawProjectManagerVisualSearchField(
     const ProjectManagerVisualCanvasContext& context, const char* stableId, const char* hint,
