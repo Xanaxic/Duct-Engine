@@ -256,9 +256,9 @@ class DguiCanvas final {
 
     [[nodiscard]] auto IsKeyPressedEscape() const noexcept -> bool;
 
-    void OpenPopup(std::string_view id);
-    void CloseCurrentPopup();
-    [[nodiscard]] auto IsPopupOpen(std::string_view id) const noexcept -> bool;
+    [[nodiscard]] auto OpenPopup(std::string_view id) -> Result<void>;
+    [[nodiscard]] auto CloseCurrentPopup() -> Result<void>;
+    [[nodiscard]] auto IsPopupOpen(std::string_view id) const -> Result<bool>;
     void Dummy(DguiVec2 size);
 
   private:

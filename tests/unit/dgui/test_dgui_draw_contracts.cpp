@@ -376,10 +376,14 @@ TEST(DguiDrawContracts, CanvasScopesRejectMissingStableId) {
     auto modal = canvas.BeginModalPopupScope(duct::dgui::DguiCanvasPopupDesc{});
     auto child = canvas.BeginChildScope(
         duct::dgui::DguiCanvasChildDesc{.size = duct::dgui::DguiVec2{40.0F, 40.0F}});
+    auto open = canvas.OpenPopup({});
+    auto query = canvas.IsPopupOpen({});
 
     EXPECT_TRUE(popup.IsErr());
     EXPECT_TRUE(modal.IsErr());
     EXPECT_TRUE(child.IsErr());
+    EXPECT_TRUE(open.IsErr());
+    EXPECT_TRUE(query.IsErr());
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();

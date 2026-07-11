@@ -311,6 +311,30 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
     canvas.AddTextClipped(font, SnapTextPosition(canvas, pos), color, text, clipMin, clipMax);
 }
 
+[[nodiscard]] auto OpenPopup(const DrawContext& context, std::string_view id) -> Result<void> {
+    auto opened = context.canvas.OpenPopup(id);
+    if (opened.IsErr()) {
+        return Result<void>::Err(opened.GetError(), std::string(opened.GetMessage()));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto CloseCurrentPopup(const DrawContext& context) -> Result<void> {
+    auto closed = context.canvas.CloseCurrentPopup();
+    if (closed.IsErr()) {
+        return Result<void>::Err(closed.GetError(), std::string(closed.GetMessage()));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto IsPopupOpen(const DrawContext& context, std::string_view id) -> Result<bool> {
+    auto open = context.canvas.IsPopupOpen(id);
+    if (open.IsErr()) {
+        return Result<bool>::Err(open.GetError(), std::string(open.GetMessage()));
+    }
+    return open;
+}
+
 [[nodiscard]] auto Icon(const DrawContext& context, ui_theme::EditorIconRole role,
                         const dgui::DguiVec2& min, const dgui::DguiVec2& max, dgui::DguiColor tint)
     -> Result<void> {
@@ -825,9 +849,16 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
     }
     const std::string popupId = std::string(id) + ".popup";
     const bool hovered = hit.Unwrap().hovered;
-    const bool active = hit.Unwrap().active || context.canvas.IsPopupOpen(popupId);
+    auto popupOpen = IsPopupOpen(context, popupId);
+    if (popupOpen.IsErr()) {
+        return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
+    }
+    const bool active = hit.Unwrap().active || popupOpen.Unwrap();
     if (hit.Unwrap().pressed) {
-        context.canvas.OpenPopup(popupId);
+        auto opened = OpenPopup(context, popupId);
+        if (opened.IsErr()) {
+            return opened;
+        }
     }
 
     DrawSettingsControlFrame(context, min, max, hovered, active);
@@ -1134,7 +1165,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     }
     auto modalStyle = std::move(modalStyleResult).Unwrap();
     if (state.settingsOpen) {
-        context.canvas.OpenPopup(kSettingsModalId);
+        auto opened = OpenPopup(context, kSettingsModalId);
+        if (opened.IsErr()) {
+            return opened;
+        }
     }
     auto result = Result<void>::Ok();
     auto modalScopeResult = context.canvas.BeginModalPopupScope(dgui::DguiCanvasPopupDesc{
@@ -1191,7 +1225,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         }
         if (closeHeader || context.canvas.IsKeyPressedEscape()) {
             state.settingsOpen = false;
-            context.canvas.CloseCurrentPopup();
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                return closed;
+            }
         }
 
         const dgui::DguiVec2 contentMin{min.x, headerMax.y};
@@ -1327,12 +1364,19 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 Result<void>::Err(closeButton.GetError(), std::string(closeButton.GetMessage()));
         } else if (closeButton.IsOk() && closeButton.Unwrap()) {
             state.settingsOpen = false;
-            context.canvas.CloseCurrentPopup();
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                result = closed;
+            }
         }
     }
     modalScope.Reset();
     modalStyle.Reset();
-    if (!context.canvas.IsPopupOpen(kSettingsModalId)) {
+    auto popupOpen = IsPopupOpen(context, kSettingsModalId);
+    if (popupOpen.IsErr()) {
+        return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
+    }
+    if (!popupOpen.Unwrap()) {
         state.settingsOpen = false;
     }
     return result;
@@ -1364,7 +1408,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     }
     auto modalStyle = std::move(modalStyleResult).Unwrap();
     if (state.newProjectOpen) {
-        context.canvas.OpenPopup(kNewProjectModalId);
+        auto opened = OpenPopup(context, kNewProjectModalId);
+        if (opened.IsErr()) {
+            return opened;
+        }
     }
     auto result = Result<void>::Ok();
     auto modalScopeResult = context.canvas.BeginModalPopupScope(dgui::DguiCanvasPopupDesc{
@@ -1421,7 +1468,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         }
         if (closeHeader || context.canvas.IsKeyPressedEscape()) {
             state.newProjectOpen = false;
-            context.canvas.CloseCurrentPopup();
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                return closed;
+            }
         }
 
         const dgui::DguiVec2 contentMin{min.x, headerMax.y};
@@ -1606,12 +1656,19 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         }
         if (cancel.Unwrap() || create.Unwrap()) {
             state.newProjectOpen = false;
-            context.canvas.CloseCurrentPopup();
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                return closed;
+            }
         }
     }
     modalScope.Reset();
     modalStyle.Reset();
-    if (!context.canvas.IsPopupOpen(kNewProjectModalId)) {
+    auto popupOpen = IsPopupOpen(context, kNewProjectModalId);
+    if (popupOpen.IsErr()) {
+        return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
+    }
+    if (!popupOpen.Unwrap()) {
         state.newProjectOpen = false;
     }
     return result;
@@ -1644,7 +1701,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     }
     auto modalStyle = std::move(modalStyleResult).Unwrap();
     if (state.saveTemplateOpen) {
-        context.canvas.OpenPopup(kSaveTemplateModalId);
+        auto opened = OpenPopup(context, kSaveTemplateModalId);
+        if (opened.IsErr()) {
+            return opened;
+        }
     }
     auto result = Result<void>::Ok();
     auto modalScopeResult = context.canvas.BeginModalPopupScope(dgui::DguiCanvasPopupDesc{
@@ -1700,7 +1760,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         }
         if (closeHeader || context.canvas.IsKeyPressedEscape()) {
             state.saveTemplateOpen = false;
-            context.canvas.CloseCurrentPopup();
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                return closed;
+            }
         }
 
         const dgui::DguiVec2 contentMin{min.x, headerMax.y};
@@ -1870,12 +1933,19 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         }
         if (cancel.Unwrap() || save.Unwrap()) {
             state.saveTemplateOpen = false;
-            context.canvas.CloseCurrentPopup();
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                return closed;
+            }
         }
     }
     modalScope.Reset();
     modalStyle.Reset();
-    if (!context.canvas.IsPopupOpen(kSaveTemplateModalId)) {
+    auto popupOpen = IsPopupOpen(context, kSaveTemplateModalId);
+    if (popupOpen.IsErr()) {
+        return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
+    }
+    if (!popupOpen.Unwrap()) {
         state.saveTemplateOpen = false;
     }
     return result;
@@ -1912,7 +1982,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     }
     auto modalStyle = std::move(modalStyleResult).Unwrap();
     if (state.confirmationOpen) {
-        context.canvas.OpenPopup(kConfirmationModalId);
+        auto opened = OpenPopup(context, kConfirmationModalId);
+        if (opened.IsErr()) {
+            return opened;
+        }
     }
     auto result = Result<void>::Ok();
     auto modalScopeResult = context.canvas.BeginModalPopupScope(dgui::DguiCanvasPopupDesc{
@@ -2017,12 +2090,19 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         if (closeHeader || context.canvas.IsKeyPressedEscape() || cancel.Unwrap() ||
             confirm.Unwrap()) {
             ClearConfirmation(state);
-            context.canvas.CloseCurrentPopup();
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                return closed;
+            }
         }
     }
     modalScope.Reset();
     modalStyle.Reset();
-    if (!context.canvas.IsPopupOpen(kConfirmationModalId)) {
+    auto popupOpen = IsPopupOpen(context, kConfirmationModalId);
+    if (popupOpen.IsErr()) {
+        return Result<void>::Err(popupOpen.GetError(), std::string(popupOpen.GetMessage()));
+    }
+    if (!popupOpen.Unwrap()) {
         state.confirmationOpen = false;
     }
     return result;
@@ -2220,7 +2300,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         return Result<void>::Err(sort.GetError(), std::string(sort.GetMessage()));
     }
     if (sort.Unwrap().pressed) {
-        context.canvas.OpenPopup("pm_visual_sort_popup");
+        auto opened = OpenPopup(context, "pm_visual_sort_popup");
+        if (opened.IsErr()) {
+            return opened;
+        }
     }
     const bool sortHovered = sort.Unwrap().hovered;
     context.canvas.AddRectFilled(

@@ -510,16 +510,38 @@ auto DguiCanvas::IsKeyPressedEscape() const noexcept -> bool {
     return ImGui::IsKeyPressed(ImGuiKey_Escape);
 }
 
-void DguiCanvas::OpenPopup(std::string_view id) {
+auto DguiCanvas::OpenPopup(std::string_view id) -> Result<void> {
+    auto valid = ValidateStableScopeId(id, "DGUI popup");
+    if (valid.IsErr()) {
+        return valid;
+    }
+    auto active = ValidateActiveCanvas("DGUI open popup");
+    if (active.IsErr()) {
+        return active;
+    }
     ImGui::OpenPopup(std::string(id).c_str());
+    return Result<void>::Ok();
 }
 
-void DguiCanvas::CloseCurrentPopup() {
+auto DguiCanvas::CloseCurrentPopup() -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI close current popup");
+    if (active.IsErr()) {
+        return active;
+    }
     ImGui::CloseCurrentPopup();
+    return Result<void>::Ok();
 }
 
-auto DguiCanvas::IsPopupOpen(std::string_view id) const noexcept -> bool {
-    return ImGui::IsPopupOpen(std::string(id).c_str());
+auto DguiCanvas::IsPopupOpen(std::string_view id) const -> Result<bool> {
+    auto valid = ValidateStableScopeId(id, "DGUI popup");
+    if (valid.IsErr()) {
+        return Result<bool>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    auto active = ValidateActiveCanvas("DGUI popup query");
+    if (active.IsErr()) {
+        return Result<bool>::Err(active.GetError(), std::string(active.GetMessage()));
+    }
+    return Result<bool>::Ok(ImGui::IsPopupOpen(std::string(id).c_str()));
 }
 
 auto DguiCanvas::BeginPopupNative(std::string_view id) -> bool {
