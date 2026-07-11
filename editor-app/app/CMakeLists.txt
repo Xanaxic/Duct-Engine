@@ -13,7 +13,6 @@ set(DUCT_EDITOR_APP_SOURCES
     manager/project_manager_surface_adapter.cpp
     manager/project_manager_render_path.h
     manager/project_manager_render_path.cpp
-    manager/project_manager_visual_preview.h
     render/editor_product_ui_backend.h
     render/editor_product_ui_backend.cpp
     render/editor_ui_frame_session.h
