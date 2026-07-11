@@ -7,6 +7,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -91,5 +92,9 @@ void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& cont
 [[nodiscard]] auto DrawProjectManagerVisualFilterButton(
     const ProjectManagerVisualCanvasContext& context,
     const ProjectManagerVisualFilterButtonDesc& desc) -> Result<bool>;
+
+[[nodiscard]] auto DrawProjectManagerVisualSearchField(
+    const ProjectManagerVisualCanvasContext& context, const char* stableId, const char* hint,
+    char* buffer, std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
 } // namespace duct::editor

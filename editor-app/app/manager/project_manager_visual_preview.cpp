@@ -513,49 +513,8 @@ auto Badge(const DrawContext& context, std::string_view label, TagTone tone,
 [[nodiscard]] auto DrawSearchField(const DrawContext& context, const char* id, const char* hint,
                                    char* buffer, std::size_t bufferSize, const dgui::DguiVec2& min,
                                    const dgui::DguiVec2& max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.search, 4.0F);
-    context.canvas.AddRect(min, max, context.colors.border, 4.0F);
-    const float height = max.y - min.y;
-    constexpr float kIconSize = 24.0F;
-    const dgui::DguiVec2 searchIconMin{min.x + 12.0F, min.y + (height - kIconSize) * 0.5F};
-    auto searchIcon = Icon(context, ui_theme::EditorIconRole::ProjectManagerSearch, searchIconMin,
-                           dgui::DguiVec2{searchIconMin.x + kIconSize, searchIconMin.y + kIconSize},
-                           context.colors.muted);
-    if (searchIcon.IsErr()) {
-        return searchIcon;
-    }
-
-    auto cursor = SetCanvasCursor(context, dgui::DguiVec2{min.x + 42.0F, min.y});
-    if (cursor.IsErr()) {
-        return cursor;
-    }
-    auto itemWidth = SetCanvasItemWidth(context, max.x - min.x - 50.0F);
-    if (itemWidth.IsErr()) {
-        return itemWidth;
-    }
-    const dgui::DguiVec2 inputPadding{0.0F,
-                                      std::max(0.0F, (height - context.fonts.ui.sizePx) * 0.5F)};
-    auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
-        .preset = dgui::DguiCanvasStylePreset::TransparentInput,
-        .padding = inputPadding,
-        .firstColor = context.colors.transparentOverlay,
-    });
-    if (inputStyleResult.IsErr()) {
-        return Result<void>::Err(inputStyleResult.GetError(),
-                                 std::string(inputStyleResult.GetMessage()));
-    }
-    auto inputStyle = std::move(inputStyleResult).Unwrap();
-    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
-        .stableId = id,
-        .placeholder = hint,
-        .buffer = buffer,
-        .bufferSize = bufferSize,
-        .width = max.x - min.x - 50.0F,
-    });
-    if (input.IsErr()) {
-        return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
-    }
-    return Result<void>::Ok();
+    return DrawProjectManagerVisualSearchField(Controls(context), id, hint, buffer, bufferSize, min,
+                                               max);
 }
 
 void DrawSettingsControlFrame(const DrawContext& context, const dgui::DguiVec2& min,
