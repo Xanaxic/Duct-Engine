@@ -41,6 +41,94 @@ enum class DguiCanvasStylePreset : std::uint8_t {
     ChildList,
 };
 
+struct DguiCanvasStyleScopeDesc {
+    DguiCanvasStylePreset preset = DguiCanvasStylePreset::TransparentInput;
+    DguiVec2 padding{};
+    DguiColor firstColor = 0;
+    DguiColor secondColor = 0;
+    DguiColor thirdColor = 0;
+    DguiColor fourthColor = 0;
+};
+
+struct DguiCanvasPopupDesc {
+    std::string_view stableId{};
+    bool noCollapse = true;
+    bool autoResize = false;
+};
+
+struct DguiCanvasChildDesc {
+    std::string_view stableId{};
+    DguiVec2 size{};
+    bool border = false;
+    bool noScrollbar = false;
+};
+
+class DguiCanvasStyleScope final {
+  public:
+    DguiCanvasStyleScope() = default;
+    ~DguiCanvasStyleScope();
+
+    DguiCanvasStyleScope(const DguiCanvasStyleScope&) = delete;
+    auto operator=(const DguiCanvasStyleScope&) -> DguiCanvasStyleScope& = delete;
+    DguiCanvasStyleScope(DguiCanvasStyleScope&& other) noexcept;
+    auto operator=(DguiCanvasStyleScope&& other) noexcept -> DguiCanvasStyleScope&;
+
+    [[nodiscard]] auto IsActive() const noexcept -> bool { return canvas_ != nullptr; }
+    void Reset() noexcept;
+
+  private:
+    friend class DguiCanvas;
+
+    DguiCanvasStyleScope(class DguiCanvas& canvas, DguiCanvasStylePreset preset) noexcept;
+
+    class DguiCanvas* canvas_ = nullptr;
+    DguiCanvasStylePreset preset_ = DguiCanvasStylePreset::TransparentInput;
+};
+
+class DguiCanvasPopupScope final {
+  public:
+    DguiCanvasPopupScope() = default;
+    ~DguiCanvasPopupScope();
+
+    DguiCanvasPopupScope(const DguiCanvasPopupScope&) = delete;
+    auto operator=(const DguiCanvasPopupScope&) -> DguiCanvasPopupScope& = delete;
+    DguiCanvasPopupScope(DguiCanvasPopupScope&& other) noexcept;
+    auto operator=(DguiCanvasPopupScope&& other) noexcept -> DguiCanvasPopupScope&;
+
+    [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
+    void Reset() noexcept;
+
+  private:
+    friend class DguiCanvas;
+
+    DguiCanvasPopupScope(class DguiCanvas& canvas, bool visible) noexcept;
+
+    class DguiCanvas* canvas_ = nullptr;
+    bool visible_ = false;
+};
+
+class DguiCanvasChildScope final {
+  public:
+    DguiCanvasChildScope() = default;
+    ~DguiCanvasChildScope();
+
+    DguiCanvasChildScope(const DguiCanvasChildScope&) = delete;
+    auto operator=(const DguiCanvasChildScope&) -> DguiCanvasChildScope& = delete;
+    DguiCanvasChildScope(DguiCanvasChildScope&& other) noexcept;
+    auto operator=(DguiCanvasChildScope&& other) noexcept -> DguiCanvasChildScope&;
+
+    [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
+    void Reset() noexcept;
+
+  private:
+    friend class DguiCanvas;
+
+    DguiCanvasChildScope(class DguiCanvas& canvas, bool visible) noexcept;
+
+    class DguiCanvas* canvas_ = nullptr;
+    bool visible_ = false;
+};
+
 /// DGUI's bounded canvas adapter for bespoke product surfaces.
 ///
 /// The adapter deliberately exposes Duct-owned geometry, colors, font
@@ -64,8 +152,8 @@ class DguiCanvas final {
         return hostFrameSerial_;
     }
 
-    [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font,
-                                   std::string_view text) const -> DguiVec2;
+    [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
+        -> DguiVec2;
     [[nodiscard]] auto FramebufferScale() const noexcept -> float;
     [[nodiscard]] auto CursorScreenPosition() const noexcept -> DguiVec2;
     [[nodiscard]] auto ContentRegionAvailable() const noexcept -> DguiVec2;
@@ -74,6 +162,14 @@ class DguiCanvas final {
     [[nodiscard]] auto ItemSpacingX() const noexcept -> float;
 
     [[nodiscard]] auto HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult>;
+    [[nodiscard]] auto BeginStyleScope(const DguiCanvasStyleScopeDesc& desc)
+        -> Result<DguiCanvasStyleScope>;
+    [[nodiscard]] auto BeginPopupScope(const DguiCanvasPopupDesc& desc)
+        -> Result<DguiCanvasPopupScope>;
+    [[nodiscard]] auto BeginModalPopupScope(const DguiCanvasPopupDesc& desc)
+        -> Result<DguiCanvasPopupScope>;
+    [[nodiscard]] auto BeginChildScope(const DguiCanvasChildDesc& desc)
+        -> Result<DguiCanvasChildScope>;
 
     void AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F);
     void AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
@@ -84,10 +180,10 @@ class DguiCanvas final {
                  std::string_view text);
     void AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position, DguiColor color,
                         std::string_view text, DguiVec2 clipMin, DguiVec2 clipMax);
-    void AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max,
-                  DguiUvRect uv, DguiColor tint);
-    void AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1,
-                      DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint);
+    void AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max, DguiUvRect uv,
+                  DguiColor tint);
+    void AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1, DguiVec2 p2,
+                      DguiVec2 p3, DguiUvRect uv, DguiColor tint);
     void PushClipRect(DguiVec2 min, DguiVec2 max, bool intersect);
     void PopClipRect();
 
@@ -96,12 +192,7 @@ class DguiCanvas final {
     void SetNextWindowPosition(DguiVec2 position);
     void SetNextWindowSize(DguiVec2 size);
     void Spacing();
-    void PushId(std::string_view id);
-    void PushId(int id);
-    void PopId();
 
-    [[nodiscard]] auto InvisibleButton(std::string_view id, DguiVec2 size) -> bool;
-    [[nodiscard]] auto Button(std::string_view label, DguiVec2 size) -> bool;
     [[nodiscard]] auto IsItemHovered() const noexcept -> bool;
     [[nodiscard]] auto IsItemActive() const noexcept -> bool;
     [[nodiscard]] auto IsItemEdited() const noexcept -> bool;
@@ -110,28 +201,31 @@ class DguiCanvas final {
     [[nodiscard]] auto InputText(std::string_view id, char* buffer, std::size_t bufferSize) -> bool;
     [[nodiscard]] auto InputTextWithHint(std::string_view id, std::string_view hint, char* buffer,
                                          std::size_t bufferSize) -> bool;
-    [[nodiscard]] auto InputTextMultiline(std::string_view id, char* buffer,
-                                           std::size_t bufferSize, DguiVec2 size) -> bool;
+    [[nodiscard]] auto InputTextMultiline(std::string_view id, char* buffer, std::size_t bufferSize,
+                                          DguiVec2 size) -> bool;
     [[nodiscard]] auto Selectable(std::string_view label, bool selected) -> bool;
 
     void OpenPopup(std::string_view id);
     void CloseCurrentPopup();
     [[nodiscard]] auto IsPopupOpen(std::string_view id) const noexcept -> bool;
-    [[nodiscard]] auto BeginPopup(std::string_view id) -> bool;
-    [[nodiscard]] auto BeginPopupModal(std::string_view id, bool noCollapse, bool autoResize)
-        -> bool;
-    void EndPopup();
-    [[nodiscard]] auto BeginChild(std::string_view id, DguiVec2 size, bool border,
-                                  bool noScrollbar = false) -> bool;
-    void EndChild();
     void Dummy(DguiVec2 size);
 
-    void PushStylePreset(DguiCanvasStylePreset preset, DguiVec2 padding = {},
-                         DguiColor firstColor = 0, DguiColor secondColor = 0,
-                         DguiColor thirdColor = 0, DguiColor fourthColor = 0);
-    void PopStylePreset(DguiCanvasStylePreset preset);
-
   private:
+    friend class DguiCanvasStyleScope;
+    friend class DguiCanvasPopupScope;
+    friend class DguiCanvasChildScope;
+
+    [[nodiscard]] auto ValidateActiveCanvas(std::string_view operation) const -> Result<void>;
+    void PushStylePresetNative(const DguiCanvasStyleScopeDesc& desc);
+    void PopStylePresetNative(DguiCanvasStylePreset preset);
+    [[nodiscard]] auto BeginPopupNative(std::string_view id) -> bool;
+    [[nodiscard]] auto BeginPopupModalNative(std::string_view id, bool noCollapse, bool autoResize)
+        -> bool;
+    void EndPopupNative();
+    [[nodiscard]] auto BeginChildNative(std::string_view id, DguiVec2 size, bool border,
+                                        bool noScrollbar) -> bool;
+    void EndChildNative();
+
     DguiFrame* frame_ = nullptr;
     std::uint64_t hostFrameSerial_ = 0;
 };

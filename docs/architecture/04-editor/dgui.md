@@ -21,8 +21,8 @@ standards:
 
 `duct_dgui` 是 editor UI 的唯一 native drawing facade。它把 Dear ImGui/native substrate
 封装为 Duct-owned frame/window/context、geometry、style、canvas 和 semantic widgets。
-产品代码只看 DGUI 类型和 `UiDrawContext`，不看 ImGui context、draw list、font pointer、raw
-texture id 或 native flags。
+产品代码只看 DGUI frame/context/canvas/scope 类型，不看 `UiDrawContext`、ImGui context、draw
+list、font pointer、raw texture id 或 native flags。
 
 ## 分层
 
@@ -44,8 +44,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   behavior 以 Duct-owned descriptor 表达。
 - `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动
   `DguiFrame` 创建并绑定其 serial。Canvas 负责 bespoke surface 所需的 geometry draw、font
-  binding、opaque texture 和受控 hit-target；容器、popup、child、input 和 style scope 正在迁移为
-  DGUI-owned typed control 与 RAII scope，而不是保留 raw forwarding API。
+  binding、opaque texture、受控 hit-target、style/popup/modal/child RAII scope；上层不得手动
+  Push/Pop 或 Begin/End 这些 native scope。
 - `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
   `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。
 - `dgui_native.*`、`dgui_canvas.cpp`、`dgui_gizmo.cpp` 是唯一可以包含 `<imgui.h>` / ImGuizmo 的

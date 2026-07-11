@@ -16,7 +16,9 @@ namespace duct::dgui {
 
 namespace {
 
-[[nodiscard]] auto ToImVec2(DguiVec2 value) noexcept -> ImVec2 { return ImVec2{value.x, value.y}; }
+[[nodiscard]] auto ToImVec2(DguiVec2 value) noexcept -> ImVec2 {
+    return ImVec2{value.x, value.y};
+}
 
 [[nodiscard]] auto ToDguiVec2(ImVec2 value) noexcept -> DguiVec2 {
     return DguiVec2{.x = value.x, .y = value.y};
@@ -40,8 +42,7 @@ namespace {
 
 [[nodiscard]] auto ValidateHitTarget(const DguiHitTargetDesc& desc) -> Result<void> {
     if (desc.stableId.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI hit target requires a stable ID");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI hit target requires a stable ID");
     }
     if (!std::isfinite(desc.rect.min.x) || !std::isfinite(desc.rect.min.y) ||
         !std::isfinite(desc.rect.max.x) || !std::isfinite(desc.rect.max.y) ||
@@ -52,7 +53,102 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateStableScopeId(std::string_view stableId, std::string_view operation)
+    -> Result<void> {
+    if (stableId.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) + " requires a stable ID");
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
+
+DguiCanvasStyleScope::DguiCanvasStyleScope(DguiCanvas& canvas,
+                                           DguiCanvasStylePreset preset) noexcept
+    : canvas_(&canvas), preset_(preset) {}
+
+DguiCanvasStyleScope::~DguiCanvasStyleScope() {
+    Reset();
+}
+
+DguiCanvasStyleScope::DguiCanvasStyleScope(DguiCanvasStyleScope&& other) noexcept
+    : canvas_(std::exchange(other.canvas_, nullptr)), preset_(other.preset_) {}
+
+auto DguiCanvasStyleScope::operator=(DguiCanvasStyleScope&& other) noexcept
+    -> DguiCanvasStyleScope& {
+    if (this != &other) {
+        Reset();
+        canvas_ = std::exchange(other.canvas_, nullptr);
+        preset_ = other.preset_;
+    }
+    return *this;
+}
+
+void DguiCanvasStyleScope::Reset() noexcept {
+    if (canvas_ != nullptr) {
+        canvas_->PopStylePresetNative(preset_);
+        canvas_ = nullptr;
+    }
+}
+
+DguiCanvasPopupScope::DguiCanvasPopupScope(DguiCanvas& canvas, bool visible) noexcept
+    : canvas_(visible ? &canvas : nullptr), visible_(visible) {}
+
+DguiCanvasPopupScope::~DguiCanvasPopupScope() {
+    Reset();
+}
+
+DguiCanvasPopupScope::DguiCanvasPopupScope(DguiCanvasPopupScope&& other) noexcept
+    : canvas_(std::exchange(other.canvas_, nullptr)),
+      visible_(std::exchange(other.visible_, false)) {}
+
+auto DguiCanvasPopupScope::operator=(DguiCanvasPopupScope&& other) noexcept
+    -> DguiCanvasPopupScope& {
+    if (this != &other) {
+        Reset();
+        canvas_ = std::exchange(other.canvas_, nullptr);
+        visible_ = std::exchange(other.visible_, false);
+    }
+    return *this;
+}
+
+void DguiCanvasPopupScope::Reset() noexcept {
+    if (canvas_ != nullptr && visible_) {
+        canvas_->EndPopupNative();
+    }
+    canvas_ = nullptr;
+    visible_ = false;
+}
+
+DguiCanvasChildScope::DguiCanvasChildScope(DguiCanvas& canvas, bool visible) noexcept
+    : canvas_(&canvas), visible_(visible) {}
+
+DguiCanvasChildScope::~DguiCanvasChildScope() {
+    Reset();
+}
+
+DguiCanvasChildScope::DguiCanvasChildScope(DguiCanvasChildScope&& other) noexcept
+    : canvas_(std::exchange(other.canvas_, nullptr)),
+      visible_(std::exchange(other.visible_, false)) {}
+
+auto DguiCanvasChildScope::operator=(DguiCanvasChildScope&& other) noexcept
+    -> DguiCanvasChildScope& {
+    if (this != &other) {
+        Reset();
+        canvas_ = std::exchange(other.canvas_, nullptr);
+        visible_ = std::exchange(other.visible_, false);
+    }
+    return *this;
+}
+
+void DguiCanvasChildScope::Reset() noexcept {
+    if (canvas_ != nullptr) {
+        canvas_->EndChildNative();
+    }
+    canvas_ = nullptr;
+    visible_ = false;
+}
 
 auto DguiCanvas::Create(DguiFrame& frame) -> Result<DguiCanvas> {
     const DguiContext& context = frame.Context();
@@ -70,14 +166,24 @@ auto DguiCanvas::Create(DguiFrame& frame) -> Result<DguiCanvas> {
     return Result<DguiCanvas>::Ok(std::move(canvas));
 }
 
-auto DguiCanvas::MeasureText(const ui_theme::UiFontBinding& font,
-                             std::string_view text) const -> DguiVec2 {
+auto DguiCanvas::ValidateActiveCanvas(std::string_view operation) const -> Result<void> {
+    if (frame_ == nullptr || !frame_->IsActive() || ImGui::GetCurrentContext() == nullptr ||
+        !detail::HasActiveNativeWindow()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) +
+                                     " requires an active DGUI frame and window");
+    }
+    return Result<void>::Ok();
+}
+
+auto DguiCanvas::MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
+    -> DguiVec2 {
     ImFont* nativeFont = ResolveFont(font);
     if (nativeFont == nullptr) {
         return {};
     }
     return ToDguiVec2(nativeFont->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, text.data(),
-                                               text.data() + text.size()));
+                                                text.data() + text.size()));
 }
 
 auto DguiCanvas::FramebufferScale() const noexcept -> float {
@@ -101,7 +207,9 @@ auto DguiCanvas::WindowSize() const noexcept -> DguiVec2 {
     return ToDguiVec2(ImGui::GetWindowSize());
 }
 
-auto DguiCanvas::ItemSpacingX() const noexcept -> float { return ImGui::GetStyle().ItemSpacing.x; }
+auto DguiCanvas::ItemSpacingX() const noexcept -> float {
+    return ImGui::GetStyle().ItemSpacing.x;
+}
 
 auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult> {
     auto valid = ValidateHitTarget(desc);
@@ -118,9 +226,9 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
     if (desc.disabled) {
         ImGui::BeginDisabled();
     }
-    const bool pressed = ImGui::InvisibleButton(
-        std::string(desc.stableId).c_str(), ToImVec2(DguiVec2{.x = desc.rect.Width(),
-                                                               .y = desc.rect.Height()}));
+    const bool pressed =
+        ImGui::InvisibleButton(std::string(desc.stableId).c_str(),
+                               ToImVec2(DguiVec2{.x = desc.rect.Width(), .y = desc.rect.Height()}));
     const bool hovered = ImGui::IsItemHovered();
     const bool active = ImGui::IsItemActive();
     if (desc.disabled) {
@@ -131,6 +239,65 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
         .hovered = hovered,
         .active = active,
     });
+}
+
+auto DguiCanvas::BeginStyleScope(const DguiCanvasStyleScopeDesc& desc)
+    -> Result<DguiCanvasStyleScope> {
+    auto active = ValidateActiveCanvas("DGUI style scope");
+    if (active.IsErr()) {
+        return Result<DguiCanvasStyleScope>::Err(active.GetError(),
+                                                 std::string(active.GetMessage()));
+    }
+    PushStylePresetNative(desc);
+    return Result<DguiCanvasStyleScope>::Ok(DguiCanvasStyleScope(*this, desc.preset));
+}
+
+auto DguiCanvas::BeginPopupScope(const DguiCanvasPopupDesc& desc) -> Result<DguiCanvasPopupScope> {
+    auto valid = ValidateStableScopeId(desc.stableId, "DGUI popup scope");
+    if (valid.IsErr()) {
+        return Result<DguiCanvasPopupScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    auto active = ValidateActiveCanvas("DGUI popup scope");
+    if (active.IsErr()) {
+        return Result<DguiCanvasPopupScope>::Err(active.GetError(),
+                                                 std::string(active.GetMessage()));
+    }
+    return Result<DguiCanvasPopupScope>::Ok(
+        DguiCanvasPopupScope(*this, BeginPopupNative(desc.stableId)));
+}
+
+auto DguiCanvas::BeginModalPopupScope(const DguiCanvasPopupDesc& desc)
+    -> Result<DguiCanvasPopupScope> {
+    auto valid = ValidateStableScopeId(desc.stableId, "DGUI modal popup scope");
+    if (valid.IsErr()) {
+        return Result<DguiCanvasPopupScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    auto active = ValidateActiveCanvas("DGUI modal popup scope");
+    if (active.IsErr()) {
+        return Result<DguiCanvasPopupScope>::Err(active.GetError(),
+                                                 std::string(active.GetMessage()));
+    }
+    return Result<DguiCanvasPopupScope>::Ok(DguiCanvasPopupScope(
+        *this, BeginPopupModalNative(desc.stableId, desc.noCollapse, desc.autoResize)));
+}
+
+auto DguiCanvas::BeginChildScope(const DguiCanvasChildDesc& desc) -> Result<DguiCanvasChildScope> {
+    auto valid = ValidateStableScopeId(desc.stableId, "DGUI child scope");
+    if (valid.IsErr()) {
+        return Result<DguiCanvasChildScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    if (!std::isfinite(desc.size.x) || !std::isfinite(desc.size.y) || desc.size.x <= 0.0F ||
+        desc.size.y <= 0.0F) {
+        return Result<DguiCanvasChildScope>::Err(
+            ErrorCode::InvalidData, "DGUI child scope requires a finite non-empty size");
+    }
+    auto active = ValidateActiveCanvas("DGUI child scope");
+    if (active.IsErr()) {
+        return Result<DguiCanvasChildScope>::Err(active.GetError(),
+                                                 std::string(active.GetMessage()));
+    }
+    return Result<DguiCanvasChildScope>::Ok(DguiCanvasChildScope(
+        *this, BeginChildNative(desc.stableId, desc.size, desc.border, desc.noScrollbar)));
 }
 
 void DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding) {
@@ -174,23 +341,27 @@ void DguiCanvas::AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, Dgu
 
 void DguiCanvas::AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1,
                               DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint) {
-    ImGui::GetWindowDrawList()->AddImageQuad(
-        NativeTexture(texture), ToImVec2(p0), ToImVec2(p1), ToImVec2(p2), ToImVec2(p3),
-        ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v0}, ImVec2{uv.u1, uv.v1}, ImVec2{uv.u0, uv.v1},
-        tint);
+    ImGui::GetWindowDrawList()->AddImageQuad(NativeTexture(texture), ToImVec2(p0), ToImVec2(p1),
+                                             ToImVec2(p2), ToImVec2(p3), ImVec2{uv.u0, uv.v0},
+                                             ImVec2{uv.u1, uv.v0}, ImVec2{uv.u1, uv.v1},
+                                             ImVec2{uv.u0, uv.v1}, tint);
 }
 
 void DguiCanvas::PushClipRect(DguiVec2 min, DguiVec2 max, bool intersect) {
     ImGui::GetWindowDrawList()->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
 }
 
-void DguiCanvas::PopClipRect() { ImGui::GetWindowDrawList()->PopClipRect(); }
+void DguiCanvas::PopClipRect() {
+    ImGui::GetWindowDrawList()->PopClipRect();
+}
 
 void DguiCanvas::SetCursorScreenPosition(DguiVec2 position) {
     ImGui::SetCursorScreenPos(ToImVec2(position));
 }
 
-void DguiCanvas::SetNextItemWidth(float width) { ImGui::SetNextItemWidth(width); }
+void DguiCanvas::SetNextItemWidth(float width) {
+    ImGui::SetNextItemWidth(width);
+}
 
 void DguiCanvas::SetNextWindowPosition(DguiVec2 position) {
     ImGui::SetNextWindowPos(ToImVec2(position), ImGuiCond_Always);
@@ -200,25 +371,19 @@ void DguiCanvas::SetNextWindowSize(DguiVec2 size) {
     ImGui::SetNextWindowSize(ToImVec2(size), ImGuiCond_Always);
 }
 
-void DguiCanvas::Spacing() { ImGui::Spacing(); }
-
-void DguiCanvas::PushId(std::string_view id) { ImGui::PushID(std::string(id).c_str()); }
-
-void DguiCanvas::PushId(int id) { ImGui::PushID(id); }
-
-void DguiCanvas::PopId() { ImGui::PopID(); }
-
-auto DguiCanvas::InvisibleButton(std::string_view id, DguiVec2 size) -> bool {
-    return ImGui::InvisibleButton(std::string(id).c_str(), ToImVec2(size));
+void DguiCanvas::Spacing() {
+    ImGui::Spacing();
 }
 
-auto DguiCanvas::Button(std::string_view label, DguiVec2 size) -> bool {
-    return ImGui::Button(std::string(label).c_str(), ToImVec2(size));
+auto DguiCanvas::IsItemHovered() const noexcept -> bool {
+    return ImGui::IsItemHovered();
 }
-
-auto DguiCanvas::IsItemHovered() const noexcept -> bool { return ImGui::IsItemHovered(); }
-auto DguiCanvas::IsItemActive() const noexcept -> bool { return ImGui::IsItemActive(); }
-auto DguiCanvas::IsItemEdited() const noexcept -> bool { return ImGui::IsItemEdited(); }
+auto DguiCanvas::IsItemActive() const noexcept -> bool {
+    return ImGui::IsItemActive();
+}
+auto DguiCanvas::IsItemEdited() const noexcept -> bool {
+    return ImGui::IsItemEdited();
+}
 auto DguiCanvas::IsKeyPressedEscape() const noexcept -> bool {
     return ImGui::IsKeyPressed(ImGuiKey_Escape);
 }
@@ -242,19 +407,24 @@ auto DguiCanvas::Selectable(std::string_view label, bool selected) -> bool {
     return ImGui::Selectable(std::string(label).c_str(), selected);
 }
 
-void DguiCanvas::OpenPopup(std::string_view id) { ImGui::OpenPopup(std::string(id).c_str()); }
+void DguiCanvas::OpenPopup(std::string_view id) {
+    ImGui::OpenPopup(std::string(id).c_str());
+}
 
-void DguiCanvas::CloseCurrentPopup() { ImGui::CloseCurrentPopup(); }
+void DguiCanvas::CloseCurrentPopup() {
+    ImGui::CloseCurrentPopup();
+}
 
 auto DguiCanvas::IsPopupOpen(std::string_view id) const noexcept -> bool {
     return ImGui::IsPopupOpen(std::string(id).c_str());
 }
 
-auto DguiCanvas::BeginPopup(std::string_view id) -> bool {
+auto DguiCanvas::BeginPopupNative(std::string_view id) -> bool {
     return ImGui::BeginPopup(std::string(id).c_str());
 }
 
-auto DguiCanvas::BeginPopupModal(std::string_view id, bool noCollapse, bool autoResize) -> bool {
+auto DguiCanvas::BeginPopupModalNative(std::string_view id, bool noCollapse, bool autoResize)
+    -> bool {
     ImGuiWindowFlags flags = ImGuiWindowFlags_None;
     if (noCollapse) {
         flags |= ImGuiWindowFlags_NoCollapse;
@@ -265,53 +435,58 @@ auto DguiCanvas::BeginPopupModal(std::string_view id, bool noCollapse, bool auto
     return ImGui::BeginPopupModal(std::string(id).c_str(), nullptr, flags);
 }
 
-void DguiCanvas::EndPopup() { ImGui::EndPopup(); }
+void DguiCanvas::EndPopupNative() {
+    ImGui::EndPopup();
+}
 
-auto DguiCanvas::BeginChild(std::string_view id, DguiVec2 size, bool border, bool noScrollbar)
+auto DguiCanvas::BeginChildNative(std::string_view id, DguiVec2 size, bool border, bool noScrollbar)
     -> bool {
     ImGuiWindowFlags flags = noScrollbar ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
     return ImGui::BeginChild(std::string(id).c_str(), ToImVec2(size), border, flags);
 }
 
-void DguiCanvas::EndChild() { ImGui::EndChild(); }
+void DguiCanvas::EndChildNative() {
+    ImGui::EndChild();
+}
 
-void DguiCanvas::Dummy(DguiVec2 size) { ImGui::Dummy(ToImVec2(size)); }
+void DguiCanvas::Dummy(DguiVec2 size) {
+    ImGui::Dummy(ToImVec2(size));
+}
 
-void DguiCanvas::PushStylePreset(DguiCanvasStylePreset preset, DguiVec2 padding,
-                                 DguiColor firstColor, DguiColor secondColor,
-                                 DguiColor thirdColor, DguiColor fourthColor) {
-    switch (preset) {
+void DguiCanvas::PushStylePresetNative(const DguiCanvasStyleScopeDesc& desc) {
+    switch (desc.preset) {
     case DguiCanvasStylePreset::TransparentInput:
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ToImVec2(padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ToImVec2(desc.padding));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0F);
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, ToImVec4(firstColor));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ToImVec4(firstColor));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ToImVec4(firstColor));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ToImVec4(desc.firstColor));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ToImVec4(desc.firstColor));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ToImVec4(desc.firstColor));
         break;
     case DguiCanvasStylePreset::Popup:
     case DguiCanvasStylePreset::ModalPopup:
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(desc.padding));
         ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 4.0F);
-        ImGui::PushStyleColor(ImGuiCol_PopupBg, ToImVec4(firstColor));
-        ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(secondColor));
-        if (preset == DguiCanvasStylePreset::ModalPopup) {
-            ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ToImVec4(thirdColor));
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, ToImVec4(desc.firstColor));
+        ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(desc.secondColor));
+        if (desc.preset == DguiCanvasStylePreset::ModalPopup) {
+            ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ToImVec4(desc.thirdColor));
         }
         break;
     case DguiCanvasStylePreset::ChildList:
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(desc.padding));
         ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10.0F);
         ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 6.0F);
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{ImGui::GetStyle().ItemSpacing.x, 0.0F});
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ToImVec4(firstColor));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ToImVec4(secondColor));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ToImVec4(thirdColor));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ToImVec4(fourthColor));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                            ImVec2{ImGui::GetStyle().ItemSpacing.x, 0.0F});
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ToImVec4(desc.firstColor));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ToImVec4(desc.secondColor));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ToImVec4(desc.thirdColor));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ToImVec4(desc.fourthColor));
         break;
     }
 }
 
-void DguiCanvas::PopStylePreset(DguiCanvasStylePreset preset) {
+void DguiCanvas::PopStylePresetNative(DguiCanvasStylePreset preset) {
     switch (preset) {
     case DguiCanvasStylePreset::TransparentInput:
         ImGui::PopStyleColor(3);
