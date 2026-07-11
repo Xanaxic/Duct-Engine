@@ -21,13 +21,12 @@ namespace duct::dgui {
 [[nodiscard]] auto ItemId(const DguiContext& context) noexcept -> std::uint32_t;
 
 [[nodiscard]] auto Dummy(const DguiContext& context, DguiVec2 size) -> Result<void>;
-[[nodiscard]] auto SameLine(const DguiContext& context) -> Result<void>;
+[[nodiscard]] auto NextInlineItem(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto SetItemDefaultFocus(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position)
     -> Result<void>;
 
-[[nodiscard]] auto TextUnformatted(const DguiContext& context, std::string_view text)
-    -> Result<void>;
+[[nodiscard]] auto TextLabel(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextDisabled(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextWrapped(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto Separator(const DguiContext& context) -> Result<void>;

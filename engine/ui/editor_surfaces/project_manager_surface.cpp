@@ -205,7 +205,7 @@ struct DialogTextFieldDesc {
 
 [[nodiscard]] auto DrawDialogTextField(const dgui::DguiContext& context,
                                        const DialogTextFieldDesc& desc) -> Result<void> {
-    auto label = dgui::TextUnformatted(context, SafeText(desc.label));
+    auto label = dgui::TextLabel(context, SafeText(desc.label));
     if (label.IsErr()) {
         return Result<void>::Err(label.GetError(), std::string(label.GetMessage()));
     }

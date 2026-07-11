@@ -66,7 +66,7 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
                                                           std::string(drawn.GetMessage()));
         }
         if (i + 1 < desc.badges.size()) {
-            auto sameLine = dgui::SameLine(context);
+            auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
                 return Result<DuctViewportOverlayResult>::Err(sameLine.GetError(),
                                                               std::string(sameLine.GetMessage()));
@@ -97,7 +97,7 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
             clicked = action.actionId;
         }
         if (i + 1 < desc.actions.size()) {
-            auto sameLine = dgui::SameLine(context);
+            auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
                 return Result<DuctViewportOverlayResult>::Err(sameLine.GetError(),
                                                               std::string(sameLine.GetMessage()));

@@ -294,3 +294,31 @@ def test_editor_ui_frame_session_may_call_backend_frame_api(tmp_path: Path) -> N
     )
 
     assert module.check_root(tmp_path) == []
+
+
+def test_upper_layers_must_not_use_low_level_dgui_helpers(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_widgets/illegal_low_level_dgui.cpp",
+        '#include "engine/ui/dgui/dgui_controls.h"\n'
+        "void Draw(duct::dgui::DguiContext& context) {\n"
+        "    (void)duct::dgui::SameLine(context);\n"
+        "    (void)duct::dgui::TextUnformatted(context, \"raw\");\n"
+        "}\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("semantic DGUI layout" in violation.description for violation in violations)
+    assert any("semantic DGUI text" in violation.description for violation in violations)
+
+
+def test_dgui_implementation_may_use_native_line_and_text_helpers(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_controls.cpp",
+        '#include <imgui.h>\n'
+        "void Draw() { ImGui::SameLine(); ImGui::TextUnformatted(\"raw\"); }\n",
+    )
+
+    assert module.check_root(tmp_path) == []

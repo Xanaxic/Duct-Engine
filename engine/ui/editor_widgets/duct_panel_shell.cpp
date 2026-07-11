@@ -93,7 +93,7 @@ namespace {
     bool needsSameLine = hasPreviousItem;
     for (const DuctWidgetActionDesc& action : actions) {
         if (needsSameLine) {
-            auto sameLine = dgui::SameLine(context);
+            auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
                 return Result<DuctWidgetActionId>::Err(sameLine.GetError(),
                                                        std::string(sameLine.GetMessage()));
@@ -134,7 +134,7 @@ namespace {
     if (dummy.IsErr()) {
         return dummy;
     }
-    auto sameLine = dgui::SameLine(context);
+    auto sameLine = dgui::NextInlineItem(context);
     if (sameLine.IsErr()) {
         return sameLine;
     }
@@ -220,7 +220,7 @@ auto DuctPanelHeader(const dgui::DguiContext& context, const DuctPanelHeaderDesc
     }
 
     if (desc.state != DuctPanelHeaderState::Normal) {
-        auto sameLine = dgui::SameLine(context);
+        auto sameLine = dgui::NextInlineItem(context);
         if (sameLine.IsErr()) {
             return Result<DuctPanelHeaderResult>::Err(sameLine.GetError(),
                                                       std::string(sameLine.GetMessage()));
@@ -322,7 +322,7 @@ auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& 
     }
     if (desc.secondaryAction != nullptr) {
         if (desc.primaryAction != nullptr) {
-            auto sameLine = dgui::SameLine(context);
+            auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
                 return Result<DuctEmptyStateResult>::Err(sameLine.GetError(),
                                                          std::string(sameLine.GetMessage()));

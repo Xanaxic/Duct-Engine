@@ -135,6 +135,26 @@ BACKEND_FRAME_API_SCAN_PREFIXES = (
     "editor-app/",
 )
 
+LOW_LEVEL_DGUI_HELPER_PATTERNS = (
+    (
+        re.compile(r"\bdgui::SameLine\s*\("),
+        "upper UI layers must use semantic DGUI layout APIs instead of SameLine helper",
+    ),
+    (
+        re.compile(r"\bdgui::TextUnformatted\s*\("),
+        "upper UI layers must use semantic DGUI text APIs instead of TextUnformatted helper",
+    ),
+)
+
+LOW_LEVEL_DGUI_HELPER_SCAN_PREFIXES = (
+    "engine/ui/editor_framework/",
+    "engine/ui/editor_panels/",
+    "engine/ui/editor_surfaces/",
+    "engine/ui/editor_tools/",
+    "engine/ui/editor_widgets/",
+    "editor-app/",
+)
+
 
 @dataclass(frozen=True)
 class Violation:
@@ -386,6 +406,23 @@ def _check_backend_frame_api_bypass(path: Path, root: Path) -> list[Violation]:
     return violations
 
 
+def _check_low_level_dgui_helpers(path: Path, root: Path) -> list[Violation]:
+    if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+        return []
+    rel = path.relative_to(root).as_posix()
+    if not any(rel.startswith(prefix) for prefix in LOW_LEVEL_DGUI_HELPER_SCAN_PREFIXES):
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if _is_comment_only(line):
+            continue
+        for pattern, description in LOW_LEVEL_DGUI_HELPER_PATTERNS:
+            if pattern.search(line):
+                violations.append(Violation(rel, line_no, line.strip(), description))
+    return violations
+
+
 def _check_project_manager_surface_internal_includes(path: Path, root: Path) -> list[Violation]:
     rel = path.relative_to(root).as_posix()
     if not (
@@ -508,6 +545,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_public_ui_draw_context(path, root))
         violations.extend(_check_dgui_internal_includes(path, root))
         violations.extend(_check_backend_frame_api_bypass(path, root))
+        violations.extend(_check_low_level_dgui_helpers(path, root))
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
     violations.extend(_check_literal_patterns(root))

@@ -104,7 +104,7 @@ DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc
             continue;
         }
         if (drewAction) {
-            auto sameLine = dgui::SameLine(context);
+            auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
                 return Result<DuctWidgetActionId>::Err(sameLine.GetError(),
                                                        std::string(sameLine.GetMessage()));
@@ -227,7 +227,7 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBann
     if (row.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(row.GetError(), std::string(row.GetMessage()));
     }
-    auto sameLine = dgui::SameLine(context);
+    auto sameLine = dgui::NextInlineItem(context);
     if (sameLine.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(sameLine.GetError(),
                                                      std::string(sameLine.GetMessage()));
@@ -243,7 +243,7 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBann
 
     DuctWidgetActionId clicked{};
     if (desc.action != nullptr) {
-        auto actionSameLine = dgui::SameLine(context);
+        auto actionSameLine = dgui::NextInlineItem(context);
         if (actionSameLine.IsErr()) {
             return Result<DuctFeedbackBannerResult>::Err(actionSameLine.GetError(),
                                                          std::string(actionSameLine.GetMessage()));

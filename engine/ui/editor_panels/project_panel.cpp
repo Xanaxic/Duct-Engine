@@ -52,8 +52,7 @@ auto ProjectPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<voi
     const editor::EditorProjectSession* session = ctx.services->projectSession;
     const editor_framework::EditorDocumentRegistry* docs = ctx.services->documents;
     if (session == nullptr || !session->HasProject()) {
-        auto empty = dgui::TextUnformatted(ctx.services->dguiFrame->Context(),
-                                           "No project loaded.");
+        auto empty = dgui::TextLabel(ctx.services->dguiFrame->Context(), "No project loaded.");
         if (empty.IsErr()) {
             return empty;
         }

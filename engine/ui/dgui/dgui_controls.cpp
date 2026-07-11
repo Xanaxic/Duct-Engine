@@ -141,7 +141,7 @@ auto Dummy(const DguiContext& context, DguiVec2 size) -> Result<void> {
     ImGui::Dummy(ImVec2{size.x, size.y});
     return Result<void>::Ok();
 }
-auto SameLine(const DguiContext& context) -> Result<void> {
+auto NextInlineItem(const DguiContext& context) -> Result<void> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())
         return valid;
@@ -166,7 +166,7 @@ auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position) -> R
     return Result<void>::Ok();
 }
 
-auto TextUnformatted(const DguiContext& context, std::string_view text) -> Result<void> {
+auto TextLabel(const DguiContext& context, std::string_view text) -> Result<void> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())
         return valid;

@@ -205,7 +205,7 @@ auto DuctToolbar(const dgui::DguiContext& context, DuctToolbarState& state,
         }
 
         if (desc.horizontal && i + 1U < desc.items.size()) {
-            auto sameLine = dgui::SameLine(context);
+            auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
                 return Result<DuctToolbarResult>::Err(sameLine.GetError(),
                                                       std::string(sameLine.GetMessage()));

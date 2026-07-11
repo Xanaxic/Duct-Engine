@@ -82,7 +82,7 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
 
     DuctWidgetActionId clickedAction{};
     if (IsValid(desc.favoriteActionId)) {
-        auto sameLine = dgui::SameLine(context);
+        auto sameLine = dgui::NextInlineItem(context);
         if (sameLine.IsErr()) {
             return Result<DuctProjectRowResult>::Err(sameLine.GetError(),
                                                      std::string(sameLine.GetMessage()));

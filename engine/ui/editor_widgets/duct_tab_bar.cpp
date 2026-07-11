@@ -162,7 +162,7 @@ auto DuctTabBar(const dgui::DguiContext& context, DuctTabBarState& state,
         }
 
         if (i + 1U < desc.items.size()) {
-            auto sameLine = dgui::SameLine(context);
+            auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
                 return Result<DuctTabBarResult>::Err(sameLine.GetError(),
                                                      std::string(sameLine.GetMessage()));
