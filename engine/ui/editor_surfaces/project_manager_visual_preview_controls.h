@@ -203,6 +203,26 @@ struct ProjectManagerVisualStatusBarResult {
     bool updateClicked = false;
 };
 
+struct ProjectManagerVisualProjectDetailDesc {
+    std::string_view name{};
+    std::string_view path{};
+    std::string_view engineVersion{};
+    std::string_view created{};
+    std::string_view lastEdited{};
+    std::string_view projectType{};
+    dgui::DguiVec2 min{};
+    dgui::DguiVec2 max{};
+    dgui::DguiVec2 drawerMaskMin{};
+    dgui::DguiVec2 drawerMaskMax{};
+    bool drawer = false;
+};
+
+struct ProjectManagerVisualProjectDetailResult {
+    bool closeDrawer = false;
+    bool saveTemplateClicked = false;
+    bool removeProjectClicked = false;
+};
+
 [[nodiscard]] auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& context,
                                                   std::string_view label) noexcept -> float;
 
@@ -260,6 +280,11 @@ DrawProjectManagerVisualTemplateToolbar(const ProjectManagerVisualCanvasContext&
 DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& context,
                                   const ProjectManagerVisualStatusBarDesc& desc)
     -> Result<ProjectManagerVisualStatusBarResult>;
+
+[[nodiscard]] auto
+DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasContext& context,
+                                      const ProjectManagerVisualProjectDetailDesc& desc)
+    -> Result<ProjectManagerVisualProjectDetailResult>;
 
 [[nodiscard]] auto DrawProjectManagerVisualSearchField(
     const ProjectManagerVisualCanvasContext& context, const char* stableId, const char* hint,
