@@ -615,45 +615,29 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        modalContext.canvas.AddRectFilled(min, headerMax, context.colors.modalHeader, 6.0F);
-        modalContext.canvas.AddLine(dgui::DguiVec2{min.x, headerMax.y - 1.0F},
-                                    dgui::DguiVec2{max.x, headerMax.y - 1.0F},
-                                    context.colors.border);
         const dgui::DguiVec2 titleSize = TextSize(context.fonts.heading, "Settings");
-        Text(modalContext.canvas, context.fonts.heading,
-             dgui::DguiVec2{min.x + 20.0F,
-                            min.y + (layout.header.height - titleSize.y) * 0.5F - 1.0F},
-             context.colors.text, "Settings");
-
-        const dgui::DguiVec2 closeMin{max.x - 48.0F, min.y + 11.0F};
-        const dgui::DguiVec2 closeMax{max.x - 12.0F, closeMin.y + 36.0F};
-        auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.settings.close_header",
-            .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
-        });
-        if (closeHit.IsErr()) {
-            return Result<void>::Err(closeHit.GetError(), std::string(closeHit.GetMessage()));
-        }
-        const bool closeHeader = closeHit.Unwrap().pressed;
-        const bool closeHovered = closeHit.Unwrap().hovered;
-        if (closeHovered) {
-            modalContext.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover,
-                                              4.0F);
-        }
-        constexpr float kCloseIconSize = 20.0F;
-        const dgui::DguiVec2 closeIconMin{closeMin.x + 8.0F, closeMin.y + 8.0F};
-        auto closeIcon =
-            Icon(modalContext, ui_theme::EditorIconRole::ChromeClose, closeIconMin,
-                 dgui::DguiVec2{closeIconMin.x + kCloseIconSize, closeIconMin.y + kCloseIconSize},
-                 closeHovered ? context.colors.text : context.colors.secondary);
-        if (closeIcon.IsErr()) {
-            result = closeIcon;
+        auto header = DrawProjectManagerVisualModalHeader(
+            Controls(modalContext),
+            ProjectManagerVisualModalHeaderDesc{
+                .closeStableId = "pm.settings.close_header",
+                .title = "Settings",
+                .min = min,
+                .max = max,
+                .headerMax = headerMax,
+                .titlePos =
+                    dgui::DguiVec2{min.x + 20.0F,
+                                   min.y + (layout.header.height - titleSize.y) * 0.5F - 1.0F},
+                .headerLineY = headerMax.y - 1.0F,
+                .fillBody = false,
+            });
+        if (header.IsErr()) {
+            return Result<void>::Err(header.GetError(), std::string(header.GetMessage()));
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
             return Result<void>::Err(escape.GetError(), std::string(escape.GetMessage()));
         }
-        if (closeHeader || escape.Unwrap().pressed) {
+        if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.settingsOpen = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -790,9 +774,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         childScope.Reset();
         childStyle.Reset();
 
-        modalContext.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
-        modalContext.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y},
-                                    context.colors.border);
+        DrawProjectManagerVisualModalFooter(Controls(modalContext), footerMin, max);
         const dgui::DguiVec2 closeButtonMax{max.x - 20.0F, max.y - 11.0F};
         const dgui::DguiVec2 closeButtonMin{closeButtonMax.x - 116.0F, closeButtonMax.y - 42.0F};
         auto closeButton = Button(modalContext, "pm_settings_close_footer", "Close",
@@ -878,42 +860,23 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        modalContext.canvas.AddRectFilled(min, max, context.colors.modal, 6.0F);
-        modalContext.canvas.AddRectFilled(min, headerMax, context.colors.modalHeader, 6.0F);
-        modalContext.canvas.AddLine(dgui::DguiVec2{min.x, headerMax.y}, headerMax,
-                                    context.colors.border);
-        Text(modalContext.canvas, context.fonts.heading,
-             dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F}, context.colors.text, "New Project");
-
-        const dgui::DguiVec2 closeMin{max.x - 48.0F, min.y + 11.0F};
-        const dgui::DguiVec2 closeMax{max.x - 12.0F, closeMin.y + 36.0F};
-        auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.new_project.close_header",
-            .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
-        });
-        if (closeHit.IsErr()) {
-            return Result<void>::Err(closeHit.GetError(), std::string(closeHit.GetMessage()));
-        }
-        const bool closeHeader = closeHit.Unwrap().pressed;
-        const bool closeHovered = closeHit.Unwrap().hovered;
-        if (closeHovered) {
-            modalContext.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover,
-                                              4.0F);
-        }
-        constexpr float kCloseIconSize = 20.0F;
-        const dgui::DguiVec2 closeIconMin{closeMin.x + 8.0F, closeMin.y + 8.0F};
-        auto closeIcon =
-            Icon(modalContext, ui_theme::EditorIconRole::ChromeClose, closeIconMin,
-                 dgui::DguiVec2{closeIconMin.x + kCloseIconSize, closeIconMin.y + kCloseIconSize},
-                 closeHovered ? context.colors.text : context.colors.secondary);
-        if (closeIcon.IsErr()) {
-            result = closeIcon;
+        auto header = DrawProjectManagerVisualModalHeader(
+            Controls(modalContext), ProjectManagerVisualModalHeaderDesc{
+                                        .closeStableId = "pm.new_project.close_header",
+                                        .title = "New Project",
+                                        .min = min,
+                                        .max = max,
+                                        .headerMax = headerMax,
+                                        .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
+                                    });
+        if (header.IsErr()) {
+            return Result<void>::Err(header.GetError(), std::string(header.GetMessage()));
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
             return Result<void>::Err(escape.GetError(), std::string(escape.GetMessage()));
         }
-        if (closeHeader || escape.Unwrap().pressed) {
+        if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.newProjectOpen = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -1087,9 +1050,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         childScope.Reset();
         childStyle.Reset();
 
-        modalContext.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
-        modalContext.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y},
-                                    context.colors.border);
+        DrawProjectManagerVisualModalFooter(Controls(modalContext), footerMin, max);
         const FakeTemplate& footerTemplate =
             Templates()[static_cast<std::size_t>(state.newProjectTemplateIndex)];
         const std::string footerSummary = std::string("Duct 0.1.0-dev  ·  ") + footerTemplate.name;
@@ -1187,42 +1148,23 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        modalContext.canvas.AddRectFilled(min, max, context.colors.modal, 6.0F);
-        modalContext.canvas.AddRectFilled(min, headerMax, context.colors.modalHeader, 6.0F);
-        modalContext.canvas.AddLine(dgui::DguiVec2{min.x, headerMax.y}, headerMax,
-                                    context.colors.border);
-        Text(modalContext.canvas, context.fonts.heading,
-             dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F}, context.colors.text, "Save as Template");
-
-        const dgui::DguiVec2 closeMin{max.x - 48.0F, min.y + 11.0F};
-        const dgui::DguiVec2 closeMax{max.x - 12.0F, closeMin.y + 36.0F};
-        auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.save_template.close_header",
-            .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
-        });
-        if (closeHit.IsErr()) {
-            return Result<void>::Err(closeHit.GetError(), std::string(closeHit.GetMessage()));
-        }
-        const bool closeHeader = closeHit.Unwrap().pressed;
-        const bool closeHovered = closeHit.Unwrap().hovered;
-        if (closeHovered) {
-            modalContext.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover,
-                                              4.0F);
-        }
-        constexpr float kCloseIconSize = 20.0F;
-        const dgui::DguiVec2 closeIconMin{closeMin.x + 8.0F, closeMin.y + 8.0F};
-        auto closeIcon =
-            Icon(modalContext, ui_theme::EditorIconRole::ChromeClose, closeIconMin,
-                 dgui::DguiVec2{closeIconMin.x + kCloseIconSize, closeIconMin.y + kCloseIconSize},
-                 closeHovered ? context.colors.text : context.colors.secondary);
-        if (closeIcon.IsErr()) {
-            result = closeIcon;
+        auto header = DrawProjectManagerVisualModalHeader(
+            Controls(modalContext), ProjectManagerVisualModalHeaderDesc{
+                                        .closeStableId = "pm.save_template.close_header",
+                                        .title = "Save as Template",
+                                        .min = min,
+                                        .max = max,
+                                        .headerMax = headerMax,
+                                        .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
+                                    });
+        if (header.IsErr()) {
+            return Result<void>::Err(header.GetError(), std::string(header.GetMessage()));
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
             return Result<void>::Err(escape.GetError(), std::string(escape.GetMessage()));
         }
-        if (closeHeader || escape.Unwrap().pressed) {
+        if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.saveTemplateOpen = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -1384,9 +1326,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         childScope.Reset();
         childStyle.Reset();
 
-        modalContext.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
-        modalContext.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y},
-                                    context.colors.border);
+        DrawProjectManagerVisualModalFooter(Controls(modalContext), footerMin, max);
         ClippedText(modalContext.canvas, context.fonts.small,
                     dgui::DguiVec2{min.x + 20.0F, footerMin.y + 24.0F}, context.colors.secondary,
                     "Custom Template  ·  Duct 0.1+", dgui::DguiVec2{min.x + 20.0F, footerMin.y},
@@ -1483,36 +1423,17 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        modalContext.canvas.AddRectFilled(min, max, context.colors.modal, 6.0F);
-        modalContext.canvas.AddRectFilled(min, headerMax, context.colors.modalHeader, 6.0F);
-        modalContext.canvas.AddLine(dgui::DguiVec2{min.x, headerMax.y}, headerMax,
-                                    context.colors.border);
-        Text(modalContext.canvas, context.fonts.heading,
-             dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F}, context.colors.text, title);
-
-        const dgui::DguiVec2 closeMin{max.x - 48.0F, min.y + 11.0F};
-        const dgui::DguiVec2 closeMax{max.x - 12.0F, closeMin.y + 36.0F};
-        auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.confirmation.close_header",
-            .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
-        });
-        if (closeHit.IsErr()) {
-            return Result<void>::Err(closeHit.GetError(), std::string(closeHit.GetMessage()));
-        }
-        const bool closeHeader = closeHit.Unwrap().pressed;
-        const bool closeHovered = closeHit.Unwrap().hovered;
-        if (closeHovered) {
-            modalContext.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover,
-                                              4.0F);
-        }
-        constexpr float kCloseIconSize = 20.0F;
-        const dgui::DguiVec2 closeIconMin{closeMin.x + 8.0F, closeMin.y + 8.0F};
-        auto closeIcon =
-            Icon(modalContext, ui_theme::EditorIconRole::ChromeClose, closeIconMin,
-                 dgui::DguiVec2{closeIconMin.x + kCloseIconSize, closeIconMin.y + kCloseIconSize},
-                 closeHovered ? context.colors.text : context.colors.secondary);
-        if (closeIcon.IsErr()) {
-            result = closeIcon;
+        auto header = DrawProjectManagerVisualModalHeader(
+            Controls(modalContext), ProjectManagerVisualModalHeaderDesc{
+                                        .closeStableId = "pm.confirmation.close_header",
+                                        .title = title,
+                                        .min = min,
+                                        .max = max,
+                                        .headerMax = headerMax,
+                                        .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
+                                    });
+        if (header.IsErr()) {
+            return Result<void>::Err(header.GetError(), std::string(header.GetMessage()));
         }
 
         std::string question;
@@ -1548,9 +1469,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                  "will not be affected.");
         }
 
-        modalContext.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
-        modalContext.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y},
-                                    context.colors.border);
+        DrawProjectManagerVisualModalFooter(Controls(modalContext), footerMin, max);
         const float dangerWidth = removeProject ? 96.0F : 132.0F;
         const dgui::DguiVec2 dangerMax{max.x - 20.0F, max.y - 11.0F};
         const dgui::DguiVec2 dangerMin{dangerMax.x - dangerWidth, dangerMax.y - 42.0F};
@@ -1568,7 +1487,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         if (escape.IsErr()) {
             return Result<void>::Err(escape.GetError(), std::string(escape.GetMessage()));
         }
-        if (closeHeader || escape.Unwrap().pressed || cancel.Unwrap() || confirm.Unwrap()) {
+        if (header.Unwrap().closeClicked || escape.Unwrap().pressed || cancel.Unwrap() ||
+            confirm.Unwrap()) {
             ClearConfirmation(state);
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {

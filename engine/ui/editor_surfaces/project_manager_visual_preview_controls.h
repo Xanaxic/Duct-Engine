@@ -119,6 +119,21 @@ struct ProjectManagerVisualTemplateCardResult {
     bool clicked = false;
 };
 
+struct ProjectManagerVisualModalHeaderDesc {
+    const char* closeStableId = nullptr;
+    std::string_view title{};
+    dgui::DguiVec2 min{};
+    dgui::DguiVec2 max{};
+    dgui::DguiVec2 headerMax{};
+    dgui::DguiVec2 titlePos{};
+    float headerLineY = 0.0F;
+    bool fillBody = true;
+};
+
+struct ProjectManagerVisualModalHeaderResult {
+    bool closeClicked = false;
+};
+
 [[nodiscard]] auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& context,
                                                   std::string_view label) noexcept -> float;
 
@@ -148,6 +163,14 @@ DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext& cont
 DrawProjectManagerVisualTemplateCard(const ProjectManagerVisualCanvasContext& context,
                                      const ProjectManagerVisualTemplateCardDesc& desc)
     -> Result<ProjectManagerVisualTemplateCardResult>;
+
+[[nodiscard]] auto
+DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext& context,
+                                    const ProjectManagerVisualModalHeaderDesc& desc)
+    -> Result<ProjectManagerVisualModalHeaderResult>;
+
+void DrawProjectManagerVisualModalFooter(const ProjectManagerVisualCanvasContext& context,
+                                         dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept;
 
 [[nodiscard]] auto DrawProjectManagerVisualSearchField(
     const ProjectManagerVisualCanvasContext& context, const char* stableId, const char* hint,

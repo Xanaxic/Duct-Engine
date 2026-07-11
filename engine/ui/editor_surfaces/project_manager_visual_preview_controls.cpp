@@ -400,6 +400,53 @@ auto DrawProjectManagerVisualTemplateCard(const ProjectManagerVisualCanvasContex
         ProjectManagerVisualTemplateCardResult{.clicked = clicked});
 }
 
+auto DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext& context,
+                                         const ProjectManagerVisualModalHeaderDesc& desc)
+    -> Result<ProjectManagerVisualModalHeaderResult> {
+    if (desc.fillBody) {
+        context.canvas.AddRectFilled(desc.min, desc.max, context.colors.modal, 6.0F);
+    }
+    context.canvas.AddRectFilled(desc.min, desc.headerMax, context.colors.modalHeader, 6.0F);
+    const float headerLineY = desc.headerLineY > 0.0F ? desc.headerLineY : desc.headerMax.y;
+    context.canvas.AddLine(dgui::DguiVec2{desc.min.x, headerLineY},
+                           dgui::DguiVec2{desc.max.x, headerLineY}, context.colors.border);
+    DrawText(context.canvas, context.fonts.heading, desc.titlePos, context.colors.text, desc.title);
+
+    const dgui::DguiVec2 closeMin{desc.max.x - 48.0F, desc.min.y + 11.0F};
+    const dgui::DguiVec2 closeMax{desc.max.x - 12.0F, closeMin.y + 36.0F};
+    auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = desc.closeStableId,
+        .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
+    });
+    if (closeHit.IsErr()) {
+        return Result<ProjectManagerVisualModalHeaderResult>::Err(
+            closeHit.GetError(), std::string(closeHit.GetMessage()));
+    }
+    const bool closeHovered = closeHit.Unwrap().hovered;
+    if (closeHovered) {
+        context.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover, 4.0F);
+    }
+    constexpr float kCloseIconSize = 20.0F;
+    const dgui::DguiVec2 closeIconMin{closeMin.x + 8.0F, closeMin.y + 8.0F};
+    auto closeIcon =
+        DrawIcon(context, ui_theme::EditorIconRole::ChromeClose, closeIconMin,
+                 dgui::DguiVec2{closeIconMin.x + kCloseIconSize, closeIconMin.y + kCloseIconSize},
+                 closeHovered ? context.colors.text : context.colors.secondary);
+    if (closeIcon.IsErr()) {
+        return Result<ProjectManagerVisualModalHeaderResult>::Err(
+            closeIcon.GetError(), std::string(closeIcon.GetMessage()));
+    }
+
+    return Result<ProjectManagerVisualModalHeaderResult>::Ok(
+        ProjectManagerVisualModalHeaderResult{.closeClicked = closeHit.Unwrap().pressed});
+}
+
+void DrawProjectManagerVisualModalFooter(const ProjectManagerVisualCanvasContext& context,
+                                         dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept {
+    context.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
+    context.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y}, context.colors.border);
+}
+
 auto DrawProjectManagerVisualSearchField(const ProjectManagerVisualCanvasContext& context,
                                          const char* stableId, const char* hint, char* buffer,
                                          std::size_t bufferSize, dgui::DguiVec2 min,
