@@ -1,15 +1,18 @@
 #include "engine/ui/editor_panels/hierarchy_panel.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/identity/typed_guid.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace duct::editor {
@@ -24,34 +27,41 @@ constexpr editor_framework::EditorPanelDesc kHierarchyPanelDesc{
 };
 
 auto DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entity,
-                   editor_framework::EditorSelection& selection, const dgui::DguiContext& dgui,
-                   std::size_t depth) -> Result<void> {
+                    editor_framework::EditorSelection& selection, const dgui::DguiContext& dgui,
+                    std::size_t depth) -> Result<void> {
+    const auto sceneId = sceneWorld.GetSceneId(entity);
+    if (!sceneId.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "HierarchyPanel: entity missing SceneEntityId");
+    }
     std::string name = sceneWorld.GetName(entity);
     if (name.empty()) {
         name = "Entity " + std::to_string(entity.index);
     }
-    if (depth > 0) {
-        name.insert(0, depth * 2, ' ');
-    }
     const auto children = sceneWorld.GetChildren(entity);
-    auto row = dgui::DenseRow(dgui, dgui::DguiDenseRowDesc{
-                                       .label = name.c_str(),
-                                       .detail = children.empty() ? nullptr : "Group",
-                                       .selected = selection.Contains(entity),
-    });
-    if (row.IsErr()) {
-        return Result<void>::Err(row.GetError(), std::string(row.GetMessage()));
+    const std::string stableId = "scene.entity." + core::FormatGuid(sceneId.value());
+    auto node = dgui::DguiTreeNodeScope::Begin(
+        dgui, dgui::DguiTreeNodeDesc{.stableId = stableId,
+                                     .label = name,
+                                     .leaf = children.empty(),
+                                     .selected = selection.Contains(entity),
+                                     .defaultOpen = depth == 0});
+    if (node.IsErr()) {
+        return Result<void>::Err(node.GetError(), std::string(node.GetMessage()));
     }
-    if (row.Unwrap().clicked) {
+    auto nodeScope = std::move(node).Unwrap();
+    if (nodeScope.WasClicked()) {
         selection.SelectSingle(entity);
     }
-    for (const auto child : children) {
-        auto result = DrawEntityNode(sceneWorld, child, selection, dgui, depth + 1);
-        if (result.IsErr()) {
-            return result;
+    if (nodeScope.IsOpen()) {
+        for (const auto child : children) {
+            auto result = DrawEntityNode(sceneWorld, child, selection, dgui, depth + 1);
+            if (result.IsErr()) {
+                return result;
+            }
         }
     }
-    return Result<void>::Ok();
+    return nodeScope.End();
 }
 
 } // namespace
@@ -104,7 +114,8 @@ auto HierarchyPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<v
         std::vector<ecs::EntityHandle> roots;
         sceneWorld.GetWorld().ForEachEntityWith<scene::SceneId>(
             [&](ecs::EntityHandle entity, const scene::SceneId&) {
-                if (!sceneWorld.GetParent(entity).has_value()) roots.push_back(entity);
+                if (!sceneWorld.GetParent(entity).has_value())
+                    roots.push_back(entity);
             });
         for (const auto root : roots) {
             auto result = DrawEntityNode(sceneWorld, root, context.selection, dguiContext, 0);

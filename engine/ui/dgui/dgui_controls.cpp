@@ -32,6 +32,16 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateTreeNodeDesc(const DguiTreeNodeDesc& desc) -> Result<void> {
+    if (desc.stableId.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires a stable ID");
+    }
+    if (desc.label.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires a label");
+    }
+    return Result<void>::Ok();
+}
+
 [[noreturn]] void TerminateScopeViolation() noexcept {
     std::terminate();
 }
@@ -368,6 +378,94 @@ auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     return Result<DguiMenuItemResult>::Ok(DguiMenuItemResult{
         .activated = !desc.disabled && activated,
     });
+}
+
+DguiTreeNodeScope::~DguiTreeNodeScope() {
+    if (!active_)
+        return;
+    auto ended = End();
+    if (ended.IsErr())
+        TerminateScopeViolation();
+}
+
+DguiTreeNodeScope::DguiTreeNodeScope(DguiTreeNodeScope&& other) noexcept
+    : context_(other.context_), active_(other.active_), open_(other.open_),
+      clicked_(other.clicked_), popRequired_(other.popRequired_) {
+    other.context_ = nullptr;
+    other.active_ = false;
+    other.open_ = false;
+    other.clicked_ = false;
+    other.popRequired_ = false;
+}
+
+auto DguiTreeNodeScope::operator=(DguiTreeNodeScope&& other) noexcept -> DguiTreeNodeScope& {
+    if (this == &other)
+        return *this;
+    if (active_) {
+        auto ended = End();
+        if (ended.IsErr())
+            TerminateScopeViolation();
+    }
+    context_ = other.context_;
+    active_ = other.active_;
+    open_ = other.open_;
+    clicked_ = other.clicked_;
+    popRequired_ = other.popRequired_;
+    other.context_ = nullptr;
+    other.active_ = false;
+    other.open_ = false;
+    other.clicked_ = false;
+    other.popRequired_ = false;
+    return *this;
+}
+
+auto DguiTreeNodeScope::Begin(const DguiContext& context, const DguiTreeNodeDesc& desc)
+    -> Result<DguiTreeNodeScope> {
+    auto validDesc = ValidateTreeNodeDesc(desc);
+    if (validDesc.IsErr()) {
+        return Result<DguiTreeNodeScope>::Err(validDesc.GetError(),
+                                              std::string(validDesc.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiTreeNodeScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (desc.leaf)
+        flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+    if (desc.selected)
+        flags |= ImGuiTreeNodeFlags_Selected;
+    if (desc.defaultOpen)
+        flags |= ImGuiTreeNodeFlags_DefaultOpen;
+
+    const std::string nativeLabel = std::string(desc.label) + "###" + std::string(desc.stableId);
+    DguiTreeNodeScope scope;
+    scope.context_ = &context;
+    scope.open_ = ImGui::TreeNodeEx(nativeLabel.c_str(), flags);
+    scope.clicked_ = ImGui::IsItemClicked();
+    scope.popRequired_ = scope.open_ && !desc.leaf;
+    scope.active_ = true;
+    return Result<DguiTreeNodeScope>::Ok(std::move(scope));
+}
+
+auto DguiTreeNodeScope::End() -> Result<void> {
+    if (!active_ || context_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiTreeNodeScope::End called without an active scope");
+    }
+    auto valid = ValidateContext(*context_, true);
+    if (valid.IsErr())
+        return valid;
+    if (popRequired_) {
+        ImGui::TreePop();
+    }
+    context_ = nullptr;
+    active_ = false;
+    open_ = false;
+    clicked_ = false;
+    popRequired_ = false;
+    return Result<void>::Ok();
 }
 
 auto PackColor(const math::float4& color) noexcept -> std::uint32_t {

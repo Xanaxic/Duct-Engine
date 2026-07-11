@@ -45,6 +45,14 @@ struct DguiMenuItemResult {
     bool activated = false;
 };
 
+struct DguiTreeNodeDesc {
+    std::string_view stableId{};
+    std::string_view label{};
+    bool leaf = false;
+    bool selected = false;
+    bool defaultOpen = false;
+};
+
 class DguiGroupScope final {
   public:
     DguiGroupScope() = default;
@@ -103,6 +111,29 @@ class DguiMenuScope final {
 
 [[nodiscard]] auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     -> Result<DguiMenuItemResult>;
+
+class DguiTreeNodeScope final {
+  public:
+    DguiTreeNodeScope() = default;
+    ~DguiTreeNodeScope();
+    DguiTreeNodeScope(const DguiTreeNodeScope&) = delete;
+    auto operator=(const DguiTreeNodeScope&) -> DguiTreeNodeScope& = delete;
+    DguiTreeNodeScope(DguiTreeNodeScope&& other) noexcept;
+    auto operator=(DguiTreeNodeScope&& other) noexcept -> DguiTreeNodeScope&;
+
+    [[nodiscard]] static auto Begin(const DguiContext& context, const DguiTreeNodeDesc& desc)
+        -> Result<DguiTreeNodeScope>;
+    [[nodiscard]] auto IsOpen() const noexcept -> bool { return open_; }
+    [[nodiscard]] auto WasClicked() const noexcept -> bool { return clicked_; }
+    [[nodiscard]] auto End() -> Result<void>;
+
+  private:
+    const DguiContext* context_ = nullptr;
+    bool active_ = false;
+    bool open_ = false;
+    bool clicked_ = false;
+    bool popRequired_ = false;
+};
 
 [[nodiscard]] auto PackColor(const math::float4& color) noexcept -> std::uint32_t;
 

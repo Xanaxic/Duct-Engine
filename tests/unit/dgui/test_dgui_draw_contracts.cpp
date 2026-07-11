@@ -474,3 +474,39 @@ TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
     ImGui::Render();
 }
+
+TEST(DguiDrawContracts, TreeNodeScopeRequiresStableIdentityAndUsesRaii) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+
+    auto missingId = duct::dgui::DguiTreeNodeScope::Begin(
+        frame.Context(), duct::dgui::DguiTreeNodeDesc{.label = "Entity"});
+    auto missingLabel = duct::dgui::DguiTreeNodeScope::Begin(
+        frame.Context(), duct::dgui::DguiTreeNodeDesc{.stableId = "scene.entity.test"});
+    auto valid = duct::dgui::DguiTreeNodeScope::Begin(
+        frame.Context(), duct::dgui::DguiTreeNodeDesc{.stableId = "scene.entity.test",
+                                                      .label = "Entity",
+                                                      .defaultOpen = true});
+
+    EXPECT_TRUE(missingId.IsErr());
+    EXPECT_TRUE(missingLabel.IsErr());
+    ASSERT_TRUE(valid.IsOk()) << valid.GetMessage();
+    auto scope = std::move(valid).Unwrap();
+    EXPECT_TRUE(scope.IsOpen());
+    EXPECT_FALSE(scope.WasClicked());
+    EXPECT_TRUE(scope.End().IsOk());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
