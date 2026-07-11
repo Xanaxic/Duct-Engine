@@ -539,4 +539,101 @@ auto DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasCont
     return Result<void>::Ok();
 }
 
+auto DrawProjectManagerVisualCheckboxRow(const ProjectManagerVisualCanvasContext& context,
+                                         const char* stableId, std::string_view label, bool& value,
+                                         bool required, dgui::DguiVec2 min, dgui::DguiVec2 max)
+    -> Result<void> {
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = stableId,
+        .rect = dgui::DguiRect{.min = min, .max = max},
+        .disabled = required,
+    });
+    if (hit.IsErr()) {
+        return Result<void>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    if (hit.Unwrap().pressed) {
+        value = !value;
+    }
+    const bool hovered = hit.Unwrap().hovered;
+    if (hovered) {
+        context.canvas.AddRectFilled(min, max, context.colors.popup, 3.0F);
+    }
+    context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F},
+                           dgui::DguiVec2{max.x, max.y - 1.0F}, context.colors.divider);
+
+    constexpr float kBoxSize = 18.0F;
+    const dgui::DguiVec2 boxMin{min.x, min.y + (max.y - min.y - kBoxSize) * 0.5F};
+    const dgui::DguiVec2 boxMax{boxMin.x + kBoxSize, boxMin.y + kBoxSize};
+    context.canvas.AddRectFilled(boxMin, boxMax,
+                                 value ? context.colors.checkboxOnFill : context.colors.control,
+                                 3.0F);
+    context.canvas.AddRect(boxMin, boxMax,
+                           value ? context.colors.accent : context.colors.borderStrong, 3.0F);
+    if (value) {
+        context.canvas.AddLine(dgui::DguiVec2{boxMin.x + 4.0F, boxMin.y + 9.0F},
+                               dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F},
+                               context.colors.textOnAccent, 2.0F);
+        context.canvas.AddLine(dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F},
+                               dgui::DguiVec2{boxMin.x + 14.0F, boxMin.y + 5.5F},
+                               context.colors.textOnAccent, 2.0F);
+    }
+    const dgui::DguiVec2 labelSize = TextSize(context.fonts.small, label);
+    DrawText(context.canvas, context.fonts.small,
+             dgui::DguiVec2{boxMax.x + 10.0F,
+                            min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
+             required ? context.colors.secondary : context.colors.text, label);
+    if (required) {
+        constexpr std::string_view kRequired = "Required";
+        const dgui::DguiVec2 requiredSize = TextSize(context.fonts.small, kRequired);
+        DrawText(context.canvas, context.fonts.small,
+                 dgui::DguiVec2{max.x - requiredSize.x,
+                                min.y + (max.y - min.y - requiredSize.y) * 0.5F - 1.0F},
+                 context.colors.muted, kRequired);
+    }
+    return Result<void>::Ok();
+}
+
+auto DrawProjectManagerVisualToggle(const ProjectManagerVisualCanvasContext& context,
+                                    const char* stableId, bool& value, dgui::DguiVec2 min,
+                                    dgui::DguiVec2 max) -> Result<void> {
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = stableId,
+        .rect = dgui::DguiRect{.min = min, .max = max},
+    });
+    if (hit.IsErr()) {
+        return Result<void>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    if (hit.Unwrap().pressed) {
+        value = !value;
+    }
+    const bool hovered = hit.Unwrap().hovered;
+    const bool active = hit.Unwrap().active;
+    DrawControlFrame(context, min, max, hovered, active);
+
+    const char* stateLabel = value ? "On" : "Off";
+    const dgui::DguiVec2 stateSize = TextSize(context.fonts.ui, stateLabel);
+    DrawText(context.canvas, context.fonts.ui,
+             dgui::DguiVec2{min.x + 14.0F,
+                            min.y + (max.y - min.y - stateSize.y) * 0.5F - 1.0F},
+             value ? context.colors.text : context.colors.secondary, stateLabel);
+
+    constexpr float kTrackWidth = 46.0F;
+    constexpr float kTrackHeight = 24.0F;
+    const dgui::DguiVec2 trackMin{max.x - 14.0F - kTrackWidth,
+                                  min.y + (max.y - min.y - kTrackHeight) * 0.5F};
+    const dgui::DguiVec2 trackMax{trackMin.x + kTrackWidth, trackMin.y + kTrackHeight};
+    context.canvas.AddRectFilled(
+        trackMin, trackMax, value ? context.colors.toggleOnFill : context.colors.toggleOffFill,
+        kTrackHeight * 0.5F);
+    context.canvas.AddRect(trackMin, trackMax,
+                           value ? context.colors.accent : context.colors.borderStrong,
+                           kTrackHeight * 0.5F);
+    constexpr float kKnobRadius = 8.0F;
+    const float knobX = value ? trackMax.x - 12.0F : trackMin.x + 12.0F;
+    context.canvas.AddCircleFilled(dgui::DguiVec2{knobX, (trackMin.y + trackMax.y) * 0.5F},
+                                   kKnobRadius,
+                                   value ? context.colors.accent : context.colors.secondary);
+    return Result<void>::Ok();
+}
+
 } // namespace duct::editor

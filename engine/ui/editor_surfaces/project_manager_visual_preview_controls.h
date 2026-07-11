@@ -115,4 +115,12 @@ void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& cont
     const ProjectManagerVisualCanvasContext& context, const char* stableId, char* buffer,
     std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
+[[nodiscard]] auto DrawProjectManagerVisualCheckboxRow(
+    const ProjectManagerVisualCanvasContext& context, const char* stableId, std::string_view label,
+    bool& value, bool required, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+
+[[nodiscard]] auto DrawProjectManagerVisualToggle(
+    const ProjectManagerVisualCanvasContext& context, const char* stableId, bool& value,
+    dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+
 } // namespace duct::editor
