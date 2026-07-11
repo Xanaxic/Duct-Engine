@@ -27,13 +27,14 @@ namespace {
 
 void DrawText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
               const dgui::DguiVec2& pos, dgui::DguiColor color, std::string_view text) noexcept {
-    canvas.AddText(font, SnapTextPosition(canvas, pos), color, text);
+    canvas.AddText(font, SnapTextPosition(canvas, pos), color, text).Unwrap();
 }
 
 void DrawClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                      const dgui::DguiVec2& pos, dgui::DguiColor color, std::string_view text,
                      const dgui::DguiVec2& clipMin, const dgui::DguiVec2& clipMax) noexcept {
-    canvas.AddTextClipped(font, SnapTextPosition(canvas, pos), color, text, clipMin, clipMax);
+    canvas.AddTextClipped(font, SnapTextPosition(canvas, pos), color, text, clipMin, clipMax)
+        .Unwrap();
 }
 
 [[nodiscard]] auto BadgeColors(const ProjectManagerVisualCanvasContext& context,
@@ -66,10 +67,12 @@ void DrawClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& fo
                                                       std::string(icon.GetMessage()));
     }
     const auto desc = icon.Unwrap();
-    context.canvas.AddImage(
-        desc.texture, min, max,
-        dgui::DguiUvRect{.u0 = desc.uv.u0, .v0 = desc.uv.v0, .u1 = desc.uv.u1, .v1 = desc.uv.v1},
-        tint);
+    context.canvas
+        .AddImage(desc.texture, min, max,
+                  dgui::DguiUvRect{
+                      .u0 = desc.uv.u0, .v0 = desc.uv.v0, .u1 = desc.uv.u1, .v1 = desc.uv.v1},
+                  tint)
+        .Unwrap();
     return Result<void>::Ok();
 }
 
@@ -81,8 +84,8 @@ void DrawControlFrame(const ProjectManagerVisualCanvasContext& context, const dg
     const dgui::DguiColor border =
         active ? context.colors.accent
                : (hovered ? context.colors.borderStrong : context.colors.border);
-    context.canvas.AddRectFilled(min, max, fill, 4.0F);
-    context.canvas.AddRect(min, max, border, 4.0F, active ? 1.5F : 1.0F);
+    context.canvas.AddRectFilled(min, max, fill, 4.0F).Unwrap();
+    context.canvas.AddRect(min, max, border, 4.0F, active ? 1.5F : 1.0F).Unwrap();
 }
 
 } // namespace
@@ -98,8 +101,8 @@ void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& cont
     const auto colors = BadgeColors(context, tone);
     const float width = ProjectManagerVisualBadgeWidth(context, label);
     const dgui::DguiVec2 max{min.x + width, min.y + 28.0F};
-    context.canvas.AddRectFilled(min, max, colors[0], 4.0F);
-    context.canvas.AddRect(min, max, colors[1], 4.0F);
+    context.canvas.AddRectFilled(min, max, colors[0], 4.0F).Unwrap();
+    context.canvas.AddRect(min, max, colors[1], 4.0F).Unwrap();
     const dgui::DguiVec2 size = TextSize(context.fonts.small, label);
     DrawText(
         context.canvas, context.fonts.small,
@@ -134,8 +137,8 @@ auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& con
     if (active && desc.tone != ProjectManagerVisualButtonTone::Primary) {
         fill = context.colors.popup;
     }
-    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F);
-    context.canvas.AddRect(desc.min, desc.max, border, 4.0F);
+    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
+    context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
 
     constexpr float kIconSize = 24.0F;
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
@@ -213,8 +216,8 @@ auto DrawProjectManagerVisualTextButton(const ProjectManagerVisualCanvasContext&
     if (active && desc.tone == ProjectManagerVisualButtonTone::Secondary) {
         fill = context.colors.popup;
     }
-    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F);
-    context.canvas.AddRect(desc.min, desc.max, border, 4.0F);
+    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
+    context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
     DrawText(context.canvas, context.fonts.ui,
              dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
@@ -240,8 +243,8 @@ auto DrawProjectManagerVisualFilterButton(const ProjectManagerVisualCanvasContex
         desc.selected ? context.colors.surfaceSelected
                       : (hovered ? context.colors.controlHover : context.colors.control);
     const dgui::DguiColor border = desc.selected ? context.colors.accent : context.colors.border;
-    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F);
-    context.canvas.AddRect(desc.min, desc.max, border, 4.0F);
+    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
+    context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
     DrawText(context.canvas, context.fonts.ui,
              dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
@@ -264,11 +267,14 @@ auto DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext&
     const bool clicked = hit.Unwrap().pressed;
     const bool hovered = hit.Unwrap().hovered;
 
-    context.canvas.AddRectFilled(desc.min, desc.max,
-                                 hovered ? context.colors.cardHover : context.colors.card, 5.0F);
-    context.canvas.AddRect(desc.min, desc.max,
-                           desc.selected ? context.colors.accent : context.colors.border, 5.0F,
-                           desc.selected ? 1.5F : 1.0F);
+    context.canvas
+        .AddRectFilled(desc.min, desc.max, hovered ? context.colors.cardHover : context.colors.card,
+                       5.0F)
+        .Unwrap();
+    context.canvas
+        .AddRect(desc.min, desc.max, desc.selected ? context.colors.accent : context.colors.border,
+                 5.0F, desc.selected ? 1.5F : 1.0F)
+        .Unwrap();
 
     constexpr float kStarSize = 26.0F;
     const dgui::DguiVec2 starMin{desc.min.x + 16.0F,
@@ -286,8 +292,8 @@ auto DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext&
     const dgui::DguiVec2 thumbMin{
         desc.min.x + 64.0F, desc.min.y + (desc.max.y - desc.min.y - desc.thumbnailSize) * 0.5F};
     const dgui::DguiVec2 thumbMax{thumbMin.x + desc.thumbnailSize, thumbMin.y + desc.thumbnailSize};
-    context.canvas.AddRectFilled(thumbMin, thumbMax, context.colors.thumbnail, 4.0F);
-    context.canvas.AddRect(thumbMin, thumbMax, context.colors.border, 4.0F);
+    context.canvas.AddRectFilled(thumbMin, thumbMax, context.colors.thumbnail, 4.0F).Unwrap();
+    context.canvas.AddRect(thumbMin, thumbMax, context.colors.border, 4.0F).Unwrap();
     if (desc.missingPath) {
         const dgui::DguiVec2 folderMin{thumbMin.x + 38.0F, thumbMin.y + 38.0F};
         auto folder = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerOpenFolder,
@@ -365,16 +371,19 @@ auto DrawProjectManagerVisualTemplateCard(const ProjectManagerVisualCanvasContex
     const bool clicked = hit.Unwrap().pressed;
     const bool hovered = hit.Unwrap().hovered;
 
-    context.canvas.AddRectFilled(desc.min, desc.max,
-                                 hovered ? context.colors.cardHover : context.colors.card, 5.0F);
-    context.canvas.AddRect(desc.min, desc.max,
-                           desc.selected ? context.colors.accent : context.colors.border, 5.0F,
-                           desc.selected ? 1.5F : 1.0F);
+    context.canvas
+        .AddRectFilled(desc.min, desc.max, hovered ? context.colors.cardHover : context.colors.card,
+                       5.0F)
+        .Unwrap();
+    context.canvas
+        .AddRect(desc.min, desc.max, desc.selected ? context.colors.accent : context.colors.border,
+                 5.0F, desc.selected ? 1.5F : 1.0F)
+        .Unwrap();
 
     const dgui::DguiVec2 previewMin{desc.min.x + 10.0F, desc.min.y + 10.0F};
     const dgui::DguiVec2 previewMax{desc.max.x - 10.0F, previewMin.y + desc.previewHeight};
-    context.canvas.AddRectFilled(previewMin, previewMax, context.colors.metadata, 4.0F);
-    context.canvas.AddRect(previewMin, previewMax, context.colors.border, 4.0F);
+    context.canvas.AddRectFilled(previewMin, previewMax, context.colors.metadata, 4.0F).Unwrap();
+    context.canvas.AddRect(previewMin, previewMax, context.colors.border, 4.0F).Unwrap();
 
     const float textLeft = desc.min.x + 14.0F;
     const float textRight = desc.max.x - 14.0F;
@@ -404,12 +413,15 @@ auto DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext
                                          const ProjectManagerVisualModalHeaderDesc& desc)
     -> Result<ProjectManagerVisualModalHeaderResult> {
     if (desc.fillBody) {
-        context.canvas.AddRectFilled(desc.min, desc.max, context.colors.modal, 6.0F);
+        context.canvas.AddRectFilled(desc.min, desc.max, context.colors.modal, 6.0F).Unwrap();
     }
-    context.canvas.AddRectFilled(desc.min, desc.headerMax, context.colors.modalHeader, 6.0F);
+    context.canvas.AddRectFilled(desc.min, desc.headerMax, context.colors.modalHeader, 6.0F)
+        .Unwrap();
     const float headerLineY = desc.headerLineY > 0.0F ? desc.headerLineY : desc.headerMax.y;
-    context.canvas.AddLine(dgui::DguiVec2{desc.min.x, headerLineY},
-                           dgui::DguiVec2{desc.max.x, headerLineY}, context.colors.border);
+    context.canvas
+        .AddLine(dgui::DguiVec2{desc.min.x, headerLineY}, dgui::DguiVec2{desc.max.x, headerLineY},
+                 context.colors.border)
+        .Unwrap();
     DrawText(context.canvas, context.fonts.heading, desc.titlePos, context.colors.text, desc.title);
 
     const dgui::DguiVec2 closeMin{desc.max.x - 48.0F, desc.min.y + 11.0F};
@@ -424,7 +436,8 @@ auto DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext
     }
     const bool closeHovered = closeHit.Unwrap().hovered;
     if (closeHovered) {
-        context.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover, 4.0F);
+        context.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover, 4.0F)
+            .Unwrap();
     }
     constexpr float kCloseIconSize = 20.0F;
     const dgui::DguiVec2 closeIconMin{closeMin.x + 8.0F, closeMin.y + 8.0F};
@@ -443,16 +456,17 @@ auto DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext
 
 void DrawProjectManagerVisualModalFooter(const ProjectManagerVisualCanvasContext& context,
                                          dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept {
-    context.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F);
-    context.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y}, context.colors.border);
+    context.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F).Unwrap();
+    context.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y}, context.colors.border)
+        .Unwrap();
 }
 
 auto DrawProjectManagerVisualSearchField(const ProjectManagerVisualCanvasContext& context,
                                          const char* stableId, const char* hint, char* buffer,
                                          std::size_t bufferSize, dgui::DguiVec2 min,
                                          dgui::DguiVec2 max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.search, 4.0F);
-    context.canvas.AddRect(min, max, context.colors.border, 4.0F);
+    context.canvas.AddRectFilled(min, max, context.colors.search, 4.0F).Unwrap();
+    context.canvas.AddRect(min, max, context.colors.border, 4.0F).Unwrap();
     const float height = max.y - min.y;
     constexpr float kIconSize = 24.0F;
     const dgui::DguiVec2 searchIconMin{min.x + 12.0F, min.y + (height - kIconSize) * 0.5F};
@@ -596,7 +610,7 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
     constexpr float kControlGap = 8.0F;
     const dgui::DguiVec2 fieldMax{max.x - kBrowseWidth - kControlGap, max.y};
 
-    context.canvas.AddRectFilled(min, fieldMax, context.colors.control, 4.0F);
+    context.canvas.AddRectFilled(min, fieldMax, context.colors.control, 4.0F).Unwrap();
     auto cursor = context.canvas.SetCursorScreenPosition(min);
     if (cursor.IsErr()) {
         return cursor;
@@ -630,11 +644,12 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
     const bool fieldHovered = input.Unwrap().hovered;
     const bool fieldActive = input.Unwrap().active;
     inputStyle.Reset();
-    context.canvas.AddRect(
-        min, fieldMax,
-        fieldActive ? context.colors.accent
-                    : (fieldHovered ? context.colors.borderStrong : context.colors.border),
-        4.0F, fieldActive ? 1.5F : 1.0F);
+    context.canvas
+        .AddRect(min, fieldMax,
+                 fieldActive ? context.colors.accent
+                             : (fieldHovered ? context.colors.borderStrong : context.colors.border),
+                 4.0F, fieldActive ? 1.5F : 1.0F)
+        .Unwrap();
 
     const dgui::DguiVec2 browseMin{max.x - kBrowseWidth, min.y};
     const std::string browseId = std::string(stableId) + ".browse";
@@ -659,7 +674,7 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
 auto DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& context,
                                        const char* stableId, char* buffer, std::size_t bufferSize,
                                        dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F);
+    context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F).Unwrap();
     auto cursor = context.canvas.SetCursorScreenPosition(min);
     if (cursor.IsErr()) {
         return cursor;
@@ -691,10 +706,12 @@ auto DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& 
     const bool hovered = input.Unwrap().hovered;
     const bool active = input.Unwrap().active;
     inputStyle.Reset();
-    context.canvas.AddRect(min, max,
-                           active ? context.colors.accent
-                                  : (hovered ? context.colors.borderStrong : context.colors.border),
-                           4.0F, active ? 1.5F : 1.0F);
+    context.canvas
+        .AddRect(min, max,
+                 active ? context.colors.accent
+                        : (hovered ? context.colors.borderStrong : context.colors.border),
+                 4.0F, active ? 1.5F : 1.0F)
+        .Unwrap();
     return Result<void>::Ok();
 }
 
@@ -702,7 +719,7 @@ auto DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasCont
                                             const char* stableId, char* buffer,
                                             std::size_t bufferSize, dgui::DguiVec2 min,
                                             dgui::DguiVec2 max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F);
+    context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F).Unwrap();
     auto cursor = context.canvas.SetCursorScreenPosition(min);
     if (cursor.IsErr()) {
         return cursor;
@@ -730,10 +747,12 @@ auto DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasCont
     const bool hovered = input.Unwrap().hovered;
     const bool active = input.Unwrap().active;
     inputStyle.Reset();
-    context.canvas.AddRect(min, max,
-                           active ? context.colors.accent
-                                  : (hovered ? context.colors.borderStrong : context.colors.border),
-                           4.0F, active ? 1.5F : 1.0F);
+    context.canvas
+        .AddRect(min, max,
+                 active ? context.colors.accent
+                        : (hovered ? context.colors.borderStrong : context.colors.border),
+                 4.0F, active ? 1.5F : 1.0F)
+        .Unwrap();
     return Result<void>::Ok();
 }
 
@@ -754,25 +773,34 @@ auto DrawProjectManagerVisualCheckboxRow(const ProjectManagerVisualCanvasContext
     }
     const bool hovered = hit.Unwrap().hovered;
     if (hovered) {
-        context.canvas.AddRectFilled(min, max, context.colors.popup, 3.0F);
+        context.canvas.AddRectFilled(min, max, context.colors.popup, 3.0F).Unwrap();
     }
-    context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F}, dgui::DguiVec2{max.x, max.y - 1.0F},
-                           context.colors.divider);
+    context.canvas
+        .AddLine(dgui::DguiVec2{min.x, max.y - 1.0F}, dgui::DguiVec2{max.x, max.y - 1.0F},
+                 context.colors.divider)
+        .Unwrap();
 
     constexpr float kBoxSize = 18.0F;
     const dgui::DguiVec2 boxMin{min.x, min.y + (max.y - min.y - kBoxSize) * 0.5F};
     const dgui::DguiVec2 boxMax{boxMin.x + kBoxSize, boxMin.y + kBoxSize};
-    context.canvas.AddRectFilled(
-        boxMin, boxMax, value ? context.colors.checkboxOnFill : context.colors.control, 3.0F);
-    context.canvas.AddRect(boxMin, boxMax,
-                           value ? context.colors.accent : context.colors.borderStrong, 3.0F);
+    context.canvas
+        .AddRectFilled(boxMin, boxMax,
+                       value ? context.colors.checkboxOnFill : context.colors.control, 3.0F)
+        .Unwrap();
+    context.canvas
+        .AddRect(boxMin, boxMax, value ? context.colors.accent : context.colors.borderStrong, 3.0F)
+        .Unwrap();
     if (value) {
-        context.canvas.AddLine(dgui::DguiVec2{boxMin.x + 4.0F, boxMin.y + 9.0F},
-                               dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F},
-                               context.colors.textOnAccent, 2.0F);
-        context.canvas.AddLine(dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F},
-                               dgui::DguiVec2{boxMin.x + 14.0F, boxMin.y + 5.5F},
-                               context.colors.textOnAccent, 2.0F);
+        context.canvas
+            .AddLine(dgui::DguiVec2{boxMin.x + 4.0F, boxMin.y + 9.0F},
+                     dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F}, context.colors.textOnAccent,
+                     2.0F)
+            .Unwrap();
+        context.canvas
+            .AddLine(dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F},
+                     dgui::DguiVec2{boxMin.x + 14.0F, boxMin.y + 5.5F}, context.colors.textOnAccent,
+                     2.0F)
+            .Unwrap();
     }
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.small, label);
     DrawText(context.canvas, context.fonts.small,
@@ -817,17 +845,21 @@ auto DrawProjectManagerVisualToggle(const ProjectManagerVisualCanvasContext& con
     const dgui::DguiVec2 trackMin{max.x - 14.0F - kTrackWidth,
                                   min.y + (max.y - min.y - kTrackHeight) * 0.5F};
     const dgui::DguiVec2 trackMax{trackMin.x + kTrackWidth, trackMin.y + kTrackHeight};
-    context.canvas.AddRectFilled(trackMin, trackMax,
-                                 value ? context.colors.toggleOnFill : context.colors.toggleOffFill,
-                                 kTrackHeight * 0.5F);
-    context.canvas.AddRect(trackMin, trackMax,
-                           value ? context.colors.accent : context.colors.borderStrong,
-                           kTrackHeight * 0.5F);
+    context.canvas
+        .AddRectFilled(trackMin, trackMax,
+                       value ? context.colors.toggleOnFill : context.colors.toggleOffFill,
+                       kTrackHeight * 0.5F)
+        .Unwrap();
+    context.canvas
+        .AddRect(trackMin, trackMax, value ? context.colors.accent : context.colors.borderStrong,
+                 kTrackHeight * 0.5F)
+        .Unwrap();
     constexpr float kKnobRadius = 8.0F;
     const float knobX = value ? trackMax.x - 12.0F : trackMin.x + 12.0F;
-    context.canvas.AddCircleFilled(dgui::DguiVec2{knobX, (trackMin.y + trackMax.y) * 0.5F},
-                                   kKnobRadius,
-                                   value ? context.colors.accent : context.colors.secondary);
+    context.canvas
+        .AddCircleFilled(dgui::DguiVec2{knobX, (trackMin.y + trackMax.y) * 0.5F}, kKnobRadius,
+                         value ? context.colors.accent : context.colors.secondary)
+        .Unwrap();
     return Result<void>::Ok();
 }
 
@@ -836,14 +868,18 @@ void DrawProjectManagerVisualSectionHeader(const ProjectManagerVisualCanvasConte
                                            float width) noexcept {
     constexpr float kAccentWidth = 3.0F;
     constexpr float kAccentHeight = 18.0F;
-    context.canvas.AddRectFilled(dgui::DguiVec2{min.x, min.y + 6.0F},
-                                 dgui::DguiVec2{min.x + kAccentWidth, min.y + 6.0F + kAccentHeight},
-                                 context.colors.accent, 1.0F);
+    context.canvas
+        .AddRectFilled(dgui::DguiVec2{min.x, min.y + 6.0F},
+                       dgui::DguiVec2{min.x + kAccentWidth, min.y + 6.0F + kAccentHeight},
+                       context.colors.accent, 1.0F)
+        .Unwrap();
     DrawText(context.canvas, context.fonts.ui, dgui::DguiVec2{min.x + 12.0F, min.y + 5.0F},
              context.colors.text, label);
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
-    context.canvas.AddLine(dgui::DguiVec2{min.x + 24.0F + labelSize.x, min.y + 15.0F},
-                           dgui::DguiVec2{min.x + width, min.y + 15.0F}, context.colors.border);
+    context.canvas
+        .AddLine(dgui::DguiVec2{min.x + 24.0F + labelSize.x, min.y + 15.0F},
+                 dgui::DguiVec2{min.x + width, min.y + 15.0F}, context.colors.border)
+        .Unwrap();
 }
 
 void DrawProjectManagerVisualRowLabel(const ProjectManagerVisualCanvasContext& context,
@@ -853,9 +889,10 @@ void DrawProjectManagerVisualRowLabel(const ProjectManagerVisualCanvasContext& c
     DrawText(context.canvas, context.fonts.ui,
              dgui::DguiVec2{min.x, min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
              context.colors.secondary, label);
-    context.canvas.AddLine(dgui::DguiVec2{min.x, max.y - 1.0F},
-                           dgui::DguiVec2{controlLeft - 16.0F, max.y - 1.0F},
-                           context.colors.divider);
+    context.canvas
+        .AddLine(dgui::DguiVec2{min.x, max.y - 1.0F},
+                 dgui::DguiVec2{controlLeft - 16.0F, max.y - 1.0F}, context.colors.divider)
+        .Unwrap();
 }
 
 } // namespace duct::editor

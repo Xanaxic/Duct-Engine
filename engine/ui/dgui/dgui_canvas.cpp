@@ -102,11 +102,9 @@ namespace {
 
 [[nodiscard]] auto ValidateFiniteNonNegativeVec2(DguiVec2 value, std::string_view operation)
     -> Result<void> {
-    if (!std::isfinite(value.x) || !std::isfinite(value.y) || value.x < 0.0F ||
-        value.y < 0.0F) {
+    if (!std::isfinite(value.x) || !std::isfinite(value.y) || value.x < 0.0F || value.y < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) +
-                                     " requires a finite non-negative size");
+                                 std::string(operation) + " requires a finite non-negative size");
     }
     return Result<void>::Ok();
 }
@@ -459,51 +457,106 @@ auto DguiCanvas::BeginClipScope(const DguiCanvasClipScopeDesc& desc)
     return Result<DguiCanvasClipScope>::Ok(DguiCanvasClipScope(*this));
 }
 
-void DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding) {
+auto DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding)
+    -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI canvas filled rectangle");
+    if (active.IsErr()) {
+        return active;
+    }
     ImGui::GetWindowDrawList()->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding);
+    return Result<void>::Ok();
 }
 
-void DguiCanvas::AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding,
-                         float thickness) {
+auto DguiCanvas::AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding,
+                         float thickness) -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI canvas rectangle");
+    if (active.IsErr()) {
+        return active;
+    }
     ImGui::GetWindowDrawList()->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0,
                                         thickness);
+    return Result<void>::Ok();
 }
 
-void DguiCanvas::AddLine(DguiVec2 start, DguiVec2 end, DguiColor color, float thickness) {
+auto DguiCanvas::AddLine(DguiVec2 start, DguiVec2 end, DguiColor color, float thickness)
+    -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI canvas line");
+    if (active.IsErr()) {
+        return active;
+    }
     ImGui::GetWindowDrawList()->AddLine(ToImVec2(start), ToImVec2(end), color, thickness);
+    return Result<void>::Ok();
 }
 
-void DguiCanvas::AddCircleFilled(DguiVec2 center, float radius, DguiColor color) {
+auto DguiCanvas::AddCircleFilled(DguiVec2 center, float radius, DguiColor color) -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI canvas filled circle");
+    if (active.IsErr()) {
+        return active;
+    }
     ImGui::GetWindowDrawList()->AddCircleFilled(ToImVec2(center), radius, color);
+    return Result<void>::Ok();
 }
 
-void DguiCanvas::AddText(const ui_theme::UiFontBinding& font, DguiVec2 position, DguiColor color,
-                         std::string_view text) {
-    ImGui::GetWindowDrawList()->AddText(ResolveFont(font), font.sizePx, ToImVec2(position), color,
+auto DguiCanvas::AddText(const ui_theme::UiFontBinding& font, DguiVec2 position, DguiColor color,
+                         std::string_view text) -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI canvas text");
+    if (active.IsErr()) {
+        return active;
+    }
+    ImFont* resolved = ResolveFont(font);
+    if (resolved == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI canvas text font binding is invalid");
+    }
+    ImGui::GetWindowDrawList()->AddText(resolved, font.sizePx, ToImVec2(position), color,
                                         text.data(), text.data() + text.size());
+    return Result<void>::Ok();
 }
 
-void DguiCanvas::AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position,
+auto DguiCanvas::AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position,
                                 DguiColor color, std::string_view text, DguiVec2 clipMin,
-                                DguiVec2 clipMax) {
+                                DguiVec2 clipMax) -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI canvas clipped text");
+    if (active.IsErr()) {
+        return active;
+    }
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(ToImVec2(clipMin), ToImVec2(clipMax), true);
-    AddText(font, position, color, text);
+    auto result = AddText(font, position, color, text);
     drawList->PopClipRect();
+    return result;
 }
 
-void DguiCanvas::AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max,
-                          DguiUvRect uv, DguiColor tint) {
+auto DguiCanvas::AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max,
+                          DguiUvRect uv, DguiColor tint) -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI canvas image");
+    if (active.IsErr()) {
+        return active;
+    }
+    if (!texture.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas image texture is invalid");
+    }
     ImGui::GetWindowDrawList()->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
                                          ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v1}, tint);
+    return Result<void>::Ok();
 }
 
-void DguiCanvas::AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1,
-                              DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint) {
+auto DguiCanvas::AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1,
+                              DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint)
+    -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI canvas image quad");
+    if (active.IsErr()) {
+        return active;
+    }
+    if (!texture.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI canvas image quad texture is invalid");
+    }
     ImGui::GetWindowDrawList()->AddImageQuad(NativeTexture(texture), ToImVec2(p0), ToImVec2(p1),
                                              ToImVec2(p2), ToImVec2(p3), ImVec2{uv.u0, uv.v0},
                                              ImVec2{uv.u1, uv.v0}, ImVec2{uv.u1, uv.v1},
                                              ImVec2{uv.u0, uv.v1}, tint);
+    return Result<void>::Ok();
 }
 
 void DguiCanvas::PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect) {

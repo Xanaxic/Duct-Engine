@@ -242,19 +242,24 @@ class DguiCanvas final {
     [[nodiscard]] auto BeginClipScope(const DguiCanvasClipScopeDesc& desc)
         -> Result<DguiCanvasClipScope>;
 
-    void AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F);
-    void AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
-                 float thickness = 1.0F);
-    void AddLine(DguiVec2 start, DguiVec2 end, DguiColor color, float thickness = 1.0F);
-    void AddCircleFilled(DguiVec2 center, float radius, DguiColor color);
-    void AddText(const ui_theme::UiFontBinding& font, DguiVec2 position, DguiColor color,
-                 std::string_view text);
-    void AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position, DguiColor color,
-                        std::string_view text, DguiVec2 clipMin, DguiVec2 clipMax);
-    void AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max, DguiUvRect uv,
-                  DguiColor tint);
-    void AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1, DguiVec2 p2,
-                      DguiVec2 p3, DguiUvRect uv, DguiColor tint);
+    [[nodiscard]] auto AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color,
+                                     float rounding = 0.0F) -> Result<void>;
+    [[nodiscard]] auto AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
+                               float thickness = 1.0F) -> Result<void>;
+    [[nodiscard]] auto AddLine(DguiVec2 start, DguiVec2 end, DguiColor color,
+                               float thickness = 1.0F) -> Result<void>;
+    [[nodiscard]] auto AddCircleFilled(DguiVec2 center, float radius, DguiColor color)
+        -> Result<void>;
+    [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
+                               DguiColor color, std::string_view text) -> Result<void>;
+    [[nodiscard]] auto AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position,
+                                      DguiColor color, std::string_view text, DguiVec2 clipMin,
+                                      DguiVec2 clipMax) -> Result<void>;
+    [[nodiscard]] auto AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max,
+                                DguiUvRect uv, DguiColor tint) -> Result<void>;
+    [[nodiscard]] auto AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1,
+                                    DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint)
+        -> Result<void>;
 
     [[nodiscard]] auto SetCursorScreenPosition(DguiVec2 position) -> Result<void>;
     [[nodiscard]] auto SetNextItemWidth(float width) -> Result<void>;

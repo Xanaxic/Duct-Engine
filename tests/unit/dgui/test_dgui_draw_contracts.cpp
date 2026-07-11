@@ -328,6 +328,49 @@ TEST(DguiDrawContracts, CanvasRejectsInactiveFrame) {
     EXPECT_NE(canvas.GetMessage().find("active DguiFrame"), std::string_view::npos);
 }
 
+TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+
+    EXPECT_TRUE(inactiveCanvas
+                    .AddRectFilled(duct::dgui::DguiVec2{1.0F, 1.0F},
+                                   duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU)
+                    .IsErr());
+
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    EXPECT_TRUE(canvas
+                    .AddRectFilled(duct::dgui::DguiVec2{1.0F, 1.0F},
+                                   duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU)
+                    .IsOk());
+    EXPECT_TRUE(canvas
+                    .AddText(duct::ui_theme::UiFontBinding{}, duct::dgui::DguiVec2{1.0F, 1.0F},
+                             0xFFFFFFFFU, "bad font")
+                    .IsErr());
+    EXPECT_TRUE(canvas
+                    .AddImage(duct::ui_runtime::UiTextureHandle{}, duct::dgui::DguiVec2{1.0F, 1.0F},
+                              duct::dgui::DguiVec2{10.0F, 10.0F}, duct::dgui::DguiUvRect{},
+                              0xFFFFFFFFU)
+                    .IsErr());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, CanvasHitTargetRejectsMissingStableId) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;

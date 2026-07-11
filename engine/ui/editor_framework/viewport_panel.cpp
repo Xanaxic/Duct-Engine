@@ -1,10 +1,10 @@
 #include "engine/ui/editor_framework/viewport_panel.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_canvas.h"
-#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_services.h"
 
 #include <algorithm>
@@ -30,8 +30,7 @@ void ResetViewportContentState(std::uint32_t& width, std::uint32_t& height,
 }
 } // namespace
 
-auto ViewportPanel::Draw(ui_runtime::UiTextureHandle viewportTexture)
-    -> Result<void> {
+auto ViewportPanel::Draw(ui_runtime::UiTextureHandle viewportTexture) -> Result<void> {
     if (!viewportTexture.IsValid()) {
         ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, mouseInside_);
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -41,7 +40,9 @@ auto ViewportPanel::Draw(ui_runtime::UiTextureHandle viewportTexture)
                              "ViewportPanel::Draw requires an EditorPanelContext DGUI frame");
 }
 
-auto ViewportPanel::Desc() const noexcept -> const EditorPanelDesc& { return kViewportPanelDesc; }
+auto ViewportPanel::Desc() const noexcept -> const EditorPanelDesc& {
+    return kViewportPanelDesc;
+}
 
 auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
     if (!ctx.viewportTextureAvailable || !ctx.viewportTexture.IsValid()) {
@@ -72,8 +73,10 @@ auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
             const auto& error = available.IsErr() ? available : cursor;
             return Result<void>::Err(error.GetError(), std::string(error.GetMessage()));
         }
-        contentWidth_ = static_cast<std::uint32_t>(std::max(0.0F, std::floor(available.Unwrap().x)));
-        contentHeight_ = static_cast<std::uint32_t>(std::max(0.0F, std::floor(available.Unwrap().y)));
+        contentWidth_ =
+            static_cast<std::uint32_t>(std::max(0.0F, std::floor(available.Unwrap().x)));
+        contentHeight_ =
+            static_cast<std::uint32_t>(std::max(0.0F, std::floor(available.Unwrap().y)));
         contentRect_ = editor_widgets::EditorViewportRect{
             .x = cursor.Unwrap().x,
             .y = cursor.Unwrap().y,
@@ -82,26 +85,29 @@ auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
         };
         auto surface = dgui::DrawSurface(
             dguiContext,
-            dgui::DguiSurfaceDesc{.rect = dgui::DguiRect{
-                                      .min = dgui::DguiVec2{.x = contentRect_.x, .y = contentRect_.y},
-                                      .max = dgui::DguiVec2{.x = contentRect_.x + contentRect_.width,
-                                                            .y = contentRect_.y + contentRect_.height}},
-                                  .surface = dgui::DguiSurfaceRole::AppBg});
-        if (surface.IsErr()) return surface;
+            dgui::DguiSurfaceDesc{
+                .rect =
+                    dgui::DguiRect{.min = dgui::DguiVec2{.x = contentRect_.x, .y = contentRect_.y},
+                                   .max =
+                                       dgui::DguiVec2{.x = contentRect_.x + contentRect_.width,
+                                                      .y = contentRect_.y + contentRect_.height}},
+                .surface = dgui::DguiSurfaceRole::AppBg});
+        if (surface.IsErr())
+            return surface;
         auto canvas = dgui::DguiCanvas::Create(*ctx.services->dguiFrame);
         if (canvas.IsErr()) {
             return Result<void>::Err(canvas.GetError(), std::string(canvas.GetMessage()));
         }
-        canvas.Unwrap().AddImage(
-            ctx.viewportTexture,
-            dgui::DguiVec2{.x = contentRect_.x, .y = contentRect_.y},
-            dgui::DguiVec2{.x = contentRect_.x + contentRect_.width,
-                           .y = contentRect_.y + contentRect_.height},
-            dgui::DguiUvRect{}, 0xFFFFFFFFU);
+        canvas.Unwrap()
+            .AddImage(ctx.viewportTexture, dgui::DguiVec2{.x = contentRect_.x, .y = contentRect_.y},
+                      dgui::DguiVec2{.x = contentRect_.x + contentRect_.width,
+                                     .y = contentRect_.y + contentRect_.height},
+                      dgui::DguiUvRect{}, 0xFFFFFFFFU)
+            .Unwrap();
         auto dummy = dgui::Dummy(dguiContext,
-                                 dgui::DguiVec2{.x = contentRect_.width,
-                                               .y = contentRect_.height});
-        if (dummy.IsErr()) return dummy;
+                                 dgui::DguiVec2{.x = contentRect_.width, .y = contentRect_.height});
+        if (dummy.IsErr())
+            return dummy;
     }
     return window.End();
 }
