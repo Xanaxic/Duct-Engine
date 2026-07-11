@@ -48,6 +48,43 @@ void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired) {
     }
 }
 
+void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
+                            std::uint8_t variant) {
+    if (!nativeEndRequired) {
+        return;
+    }
+    switch (kind) {
+    case DguiSemanticScopeKind::Style:
+        switch (variant) {
+        case 0:
+            ImGui::PopStyleColor(3);
+            ImGui::PopStyleVar(2);
+            break;
+        case 1:
+            ImGui::PopStyleColor(2);
+            ImGui::PopStyleVar(2);
+            break;
+        case 2:
+            ImGui::PopStyleColor(3);
+            ImGui::PopStyleVar(2);
+            break;
+        case 3:
+            ImGui::PopStyleColor(4);
+            ImGui::PopStyleVar(4);
+            break;
+        default:
+            TerminateDguiContractViolation();
+        }
+        break;
+    case DguiSemanticScopeKind::Popup:
+        ImGui::EndPopup();
+        break;
+    case DguiSemanticScopeKind::Child:
+        ImGui::EndChild();
+        break;
+    }
+}
+
 } // namespace
 
 auto DguiRuntime::BeginFrame(ui_runtime::UiHostFrameToken hostToken,
@@ -87,12 +124,67 @@ auto DguiRuntime::CompleteFrame(std::uint64_t serial) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DguiRuntime token does not match the active frame");
     }
+    if (!semanticScopes_.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiRuntime frame completed with open semantic scopes");
+    }
     activeSerial_ = 0;
     return Result<void>::Ok();
 }
 
 auto DguiRuntime::AbortFrame(std::uint64_t serial) -> Result<void> {
     return CompleteFrame(serial);
+}
+
+auto DguiRuntime::RegisterSemanticScope(std::uint64_t serial, DguiSemanticScopeKind kind,
+                                        bool nativeEndRequired, std::uint8_t variant)
+    -> Result<std::uint64_t> {
+    if (!IsFrameActive(serial)) {
+        return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                          "DGUI semantic scope requires the active frame");
+    }
+    const std::uint64_t id = nextScopeId_++;
+    semanticScopes_.push_back(SemanticScopeRecord{
+        .id = id,
+        .kind = kind,
+        .nativeEndRequired = nativeEndRequired,
+        .variant = variant,
+    });
+    return Result<std::uint64_t>::Ok(id);
+}
+
+auto DguiRuntime::CloseSemanticScope(std::uint64_t serial, std::uint64_t id,
+                                     DguiSemanticScopeKind kind, bool nativeEndRequired,
+                                     std::uint8_t variant) -> Result<void> {
+    if (!IsFrameActive(serial) || semanticScopes_.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI semantic scope stack is empty");
+    }
+    const SemanticScopeRecord record = semanticScopes_.back();
+    if (record.id != id || record.kind != kind || record.nativeEndRequired != nativeEndRequired ||
+        record.variant != variant) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI semantic scopes must close in reverse order");
+    }
+    NativeEndSemanticScope(kind, nativeEndRequired, variant);
+    semanticScopes_.pop_back();
+    return Result<void>::Ok();
+}
+
+auto DguiRuntime::HasSemanticScopes(std::uint64_t serial) const noexcept -> bool {
+    return IsFrameActive(serial) && !semanticScopes_.empty();
+}
+
+auto DguiRuntime::AbortSemanticScopes(std::uint64_t serial) -> Result<void> {
+    if (!IsFrameActive(serial)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI semantic scope abort requires the active frame");
+    }
+    while (!semanticScopes_.empty()) {
+        const SemanticScopeRecord record = semanticScopes_.back();
+        NativeEndSemanticScope(record.kind, record.nativeEndRequired, record.variant);
+        semanticScopes_.pop_back();
+    }
+    return Result<void>::Ok();
 }
 
 DguiFrame::~DguiFrame() {
@@ -142,6 +234,10 @@ auto DguiFrame::End() -> Result<ui_runtime::UiSemanticFrameToken> {
         return Result<ui_runtime::UiSemanticFrameToken>::Err(
             ErrorCode::InvalidData, "DguiFrame::End called with open window scopes");
     }
+    if (runtime_->HasSemanticScopes(hostToken_.Serial())) {
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+            ErrorCode::InvalidData, "DguiFrame::End called with open semantic scopes");
+    }
     auto completed = runtime_->CompleteFrame(hostToken_.Serial());
     if (completed.IsErr()) {
         return Result<ui_runtime::UiSemanticFrameToken>::Err(completed.GetError(),
@@ -163,6 +259,10 @@ auto DguiFrame::Abort() -> Result<void> {
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DguiFrame::Abort requires a live native context");
+    }
+    auto semanticAborted = runtime_->AbortSemanticScopes(hostToken_.Serial());
+    if (semanticAborted.IsErr()) {
+        return semanticAborted;
     }
     while (!windowScopes_.empty()) {
         const WindowScopeRecord record = windowScopes_.back();

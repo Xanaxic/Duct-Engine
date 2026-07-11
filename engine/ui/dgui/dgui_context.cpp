@@ -13,6 +13,26 @@ auto DguiContext::IsActive() const noexcept -> bool {
     return runtime_ != nullptr && runtime_->IsFrameActive(hostFrameSerial_);
 }
 
+auto DguiContext::RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
+                                        std::uint8_t variant) const -> Result<std::uint64_t> {
+    if (runtime_ == nullptr || hostFrameSerial_ == 0) {
+        return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                          "DGUI semantic scope requires an active context");
+    }
+    return runtime_->RegisterSemanticScope(hostFrameSerial_, kind, nativeEndRequired, variant);
+}
+
+auto DguiContext::CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKind kind,
+                                     bool nativeEndRequired, std::uint8_t variant) const
+    -> Result<void> {
+    if (runtime_ == nullptr || hostFrameSerial_ == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI semantic scope close requires an active context");
+    }
+    return runtime_->CloseSemanticScope(hostFrameSerial_, scopeId, kind, nativeEndRequired,
+                                        variant);
+}
+
 namespace detail {
 
 auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,

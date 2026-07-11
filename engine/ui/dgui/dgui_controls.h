@@ -198,6 +198,7 @@ class DguiStyleScope final {
   private:
     const DguiContext* context_ = nullptr;
     DguiStylePreset preset_ = DguiStylePreset::TransparentInput;
+    std::uint64_t scopeId_ = 0;
     bool active_ = false;
 };
 
@@ -219,6 +220,7 @@ class DguiPopupScope final {
 
   private:
     const DguiContext* context_ = nullptr;
+    std::uint64_t scopeId_ = 0;
     bool active_ = false;
     bool visible_ = false;
 };
@@ -239,6 +241,7 @@ class DguiChildScope final {
 
   private:
     const DguiContext* context_ = nullptr;
+    std::uint64_t scopeId_ = 0;
     bool active_ = false;
     bool visible_ = false;
 };

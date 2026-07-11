@@ -155,27 +155,6 @@ void PushStylePresetNative(const DguiStyleScopeDesc& desc) {
     }
 }
 
-void PopStylePresetNative(DguiStylePreset preset) {
-    switch (preset) {
-    case DguiStylePreset::TransparentInput:
-        ImGui::PopStyleColor(3);
-        ImGui::PopStyleVar(2);
-        break;
-    case DguiStylePreset::Popup:
-        ImGui::PopStyleColor(2);
-        ImGui::PopStyleVar(2);
-        break;
-    case DguiStylePreset::ModalPopup:
-        ImGui::PopStyleColor(3);
-        ImGui::PopStyleVar(2);
-        break;
-    case DguiStylePreset::ChildList:
-        ImGui::PopStyleColor(4);
-        ImGui::PopStyleVar(4);
-        break;
-    }
-}
-
 [[noreturn]] void TerminateScopeViolation() noexcept {
     std::terminate();
 }
@@ -403,13 +382,21 @@ auto DguiGroupScope::End() -> Result<void> {
 DguiStyleScope::~DguiStyleScope() {
     if (!active_)
         return;
+    if (context_ != nullptr && !context_->IsActive()) {
+        context_ = nullptr;
+        scopeId_ = 0;
+        active_ = false;
+        return;
+    }
     auto ended = End();
     if (ended.IsErr())
         TerminateScopeViolation();
 }
 DguiStyleScope::DguiStyleScope(DguiStyleScope&& other) noexcept
-    : context_(other.context_), preset_(other.preset_), active_(other.active_) {
+    : context_(other.context_), preset_(other.preset_), scopeId_(other.scopeId_),
+      active_(other.active_) {
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
 }
 auto DguiStyleScope::operator=(DguiStyleScope&& other) noexcept -> DguiStyleScope& {
@@ -422,8 +409,10 @@ auto DguiStyleScope::operator=(DguiStyleScope&& other) noexcept -> DguiStyleScop
     }
     context_ = other.context_;
     preset_ = other.preset_;
+    scopeId_ = other.scopeId_;
     active_ = other.active_;
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     return *this;
 }
@@ -433,10 +422,16 @@ auto DguiStyleScope::Begin(const DguiContext& context, const DguiStyleScopeDesc&
     if (valid.IsErr()) {
         return Result<DguiStyleScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
     }
+    const auto variant = static_cast<std::uint8_t>(desc.preset);
+    auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Style, true, variant);
+    if (scopeId.IsErr()) {
+        return Result<DguiStyleScope>::Err(scopeId.GetError(), std::string(scopeId.GetMessage()));
+    }
     PushStylePresetNative(desc);
     DguiStyleScope scope;
     scope.context_ = &context;
     scope.preset_ = desc.preset;
+    scope.scopeId_ = scopeId.Unwrap();
     scope.active_ = true;
     return Result<DguiStyleScope>::Ok(std::move(scope));
 }
@@ -448,9 +443,13 @@ auto DguiStyleScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    PopStylePresetNative(preset_);
+    auto closed = context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Style, true,
+                                               static_cast<std::uint8_t>(preset_));
+    if (closed.IsErr())
+        return closed;
     context_ = nullptr;
     preset_ = DguiStylePreset::TransparentInput;
+    scopeId_ = 0;
     active_ = false;
     return Result<void>::Ok();
 }
@@ -458,13 +457,22 @@ auto DguiStyleScope::End() -> Result<void> {
 DguiPopupScope::~DguiPopupScope() {
     if (!active_)
         return;
+    if (context_ != nullptr && !context_->IsActive()) {
+        context_ = nullptr;
+        scopeId_ = 0;
+        active_ = false;
+        visible_ = false;
+        return;
+    }
     auto ended = End();
     if (ended.IsErr())
         TerminateScopeViolation();
 }
 DguiPopupScope::DguiPopupScope(DguiPopupScope&& other) noexcept
-    : context_(other.context_), active_(other.active_), visible_(other.visible_) {
+    : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_),
+      visible_(other.visible_) {
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.visible_ = false;
 }
@@ -477,9 +485,11 @@ auto DguiPopupScope::operator=(DguiPopupScope&& other) noexcept -> DguiPopupScop
             TerminateScopeViolation();
     }
     context_ = other.context_;
+    scopeId_ = other.scopeId_;
     active_ = other.active_;
     visible_ = other.visible_;
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.visible_ = false;
     return *this;
@@ -497,7 +507,16 @@ auto DguiPopupScope::Begin(const DguiContext& context, const DguiPopupDesc& desc
     DguiPopupScope scope;
     scope.context_ = &context;
     scope.visible_ = ImGui::BeginPopup(std::string(desc.stableId).c_str());
-    scope.active_ = scope.visible_;
+    if (scope.visible_) {
+        auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Popup, true);
+        if (scopeId.IsErr()) {
+            ImGui::EndPopup();
+            return Result<DguiPopupScope>::Err(scopeId.GetError(),
+                                               std::string(scopeId.GetMessage()));
+        }
+        scope.scopeId_ = scopeId.Unwrap();
+        scope.active_ = true;
+    }
     return Result<DguiPopupScope>::Ok(std::move(scope));
 }
 auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc& desc)
@@ -520,7 +539,16 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
     DguiPopupScope scope;
     scope.context_ = &context;
     scope.visible_ = ImGui::BeginPopupModal(std::string(desc.stableId).c_str(), nullptr, flags);
-    scope.active_ = scope.visible_;
+    if (scope.visible_) {
+        auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Popup, true);
+        if (scopeId.IsErr()) {
+            ImGui::EndPopup();
+            return Result<DguiPopupScope>::Err(scopeId.GetError(),
+                                               std::string(scopeId.GetMessage()));
+        }
+        scope.scopeId_ = scopeId.Unwrap();
+        scope.active_ = true;
+    }
     return Result<DguiPopupScope>::Ok(std::move(scope));
 }
 auto DguiPopupScope::End() -> Result<void> {
@@ -531,8 +559,11 @@ auto DguiPopupScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    ImGui::EndPopup();
+    auto closed = context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Popup, true);
+    if (closed.IsErr())
+        return closed;
     context_ = nullptr;
+    scopeId_ = 0;
     active_ = false;
     visible_ = false;
     return Result<void>::Ok();
@@ -541,13 +572,22 @@ auto DguiPopupScope::End() -> Result<void> {
 DguiChildScope::~DguiChildScope() {
     if (!active_)
         return;
+    if (context_ != nullptr && !context_->IsActive()) {
+        context_ = nullptr;
+        scopeId_ = 0;
+        active_ = false;
+        visible_ = false;
+        return;
+    }
     auto ended = End();
     if (ended.IsErr())
         TerminateScopeViolation();
 }
 DguiChildScope::DguiChildScope(DguiChildScope&& other) noexcept
-    : context_(other.context_), active_(other.active_), visible_(other.visible_) {
+    : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_),
+      visible_(other.visible_) {
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.visible_ = false;
 }
@@ -560,9 +600,11 @@ auto DguiChildScope::operator=(DguiChildScope&& other) noexcept -> DguiChildScop
             TerminateScopeViolation();
     }
     context_ = other.context_;
+    scopeId_ = other.scopeId_;
     active_ = other.active_;
     visible_ = other.visible_;
     other.context_ = nullptr;
+    other.scopeId_ = 0;
     other.active_ = false;
     other.visible_ = false;
     return *this;
@@ -578,10 +620,15 @@ auto DguiChildScope::Begin(const DguiContext& context, const DguiChildDesc& desc
     if (valid.IsErr()) {
         return Result<DguiChildScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
     }
+    auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Child, true);
+    if (scopeId.IsErr()) {
+        return Result<DguiChildScope>::Err(scopeId.GetError(), std::string(scopeId.GetMessage()));
+    }
     ImGuiWindowFlags flags =
         desc.noScrollbar ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
     DguiChildScope scope;
     scope.context_ = &context;
+    scope.scopeId_ = scopeId.Unwrap();
     scope.visible_ = ImGui::BeginChild(std::string(desc.stableId).c_str(), ToImVec2(desc.size),
                                        desc.border, flags);
     scope.active_ = true;
@@ -595,8 +642,11 @@ auto DguiChildScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    ImGui::EndChild();
+    auto closed = context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Child, true);
+    if (closed.IsErr())
+        return closed;
     context_ = nullptr;
+    scopeId_ = 0;
     active_ = false;
     visible_ = false;
     return Result<void>::Ok();

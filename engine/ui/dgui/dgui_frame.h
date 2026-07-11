@@ -72,12 +72,30 @@ class DguiRuntime final {
     [[nodiscard]] auto IsFrameActive(std::uint64_t serial) const noexcept -> bool;
 
   private:
+    struct SemanticScopeRecord {
+        std::uint64_t id = 0;
+        DguiSemanticScopeKind kind = DguiSemanticScopeKind::Style;
+        bool nativeEndRequired = false;
+        std::uint8_t variant = 0;
+    };
+
     [[nodiscard]] auto CompleteFrame(std::uint64_t serial) -> Result<void>;
     [[nodiscard]] auto AbortFrame(std::uint64_t serial) -> Result<void>;
+    [[nodiscard]] auto RegisterSemanticScope(std::uint64_t serial, DguiSemanticScopeKind kind,
+                                             bool nativeEndRequired, std::uint8_t variant)
+        -> Result<std::uint64_t>;
+    [[nodiscard]] auto CloseSemanticScope(std::uint64_t serial, std::uint64_t id,
+                                          DguiSemanticScopeKind kind, bool nativeEndRequired,
+                                          std::uint8_t variant) -> Result<void>;
+    [[nodiscard]] auto HasSemanticScopes(std::uint64_t serial) const noexcept -> bool;
+    [[nodiscard]] auto AbortSemanticScopes(std::uint64_t serial) -> Result<void>;
 
     std::uint64_t activeSerial_ = 0;
+    std::uint64_t nextScopeId_ = 1;
+    std::vector<SemanticScopeRecord> semanticScopes_{};
 
     friend class DguiFrame;
+    friend class DguiContext;
 };
 
 enum class DguiWindowKind : std::uint8_t {

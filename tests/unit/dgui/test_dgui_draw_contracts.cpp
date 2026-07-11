@@ -471,6 +471,74 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, FrameEndRejectsOpenSemanticScope) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+
+    auto styleResult = duct::dgui::DguiStyleScope::Begin(
+        frame.Context(), duct::dgui::DguiStyleScopeDesc{
+                             .preset = duct::dgui::DguiStylePreset::TransparentInput,
+                             .padding = duct::dgui::DguiVec2{2.0F, 2.0F},
+                         });
+    ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetMessage();
+    auto style = std::move(styleResult).Unwrap();
+
+    auto blocked = frame.End();
+    EXPECT_TRUE(blocked.IsErr());
+    EXPECT_TRUE(style.End().IsOk());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, FrameAbortUnwindsSemanticScopes) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+
+    {
+        auto styleResult = duct::dgui::DguiStyleScope::Begin(
+            frame.Context(), duct::dgui::DguiStyleScopeDesc{
+                                 .preset = duct::dgui::DguiStylePreset::ChildList,
+                                 .padding = duct::dgui::DguiVec2{2.0F, 2.0F},
+                             });
+        ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetMessage();
+        auto style = std::move(styleResult).Unwrap();
+        auto childResult = duct::dgui::DguiChildScope::Begin(
+            frame.Context(), duct::dgui::DguiChildDesc{
+                                 .stableId = "duct.test.abort.child",
+                                 .size = duct::dgui::DguiVec2{48.0F, 48.0F},
+                             });
+        ASSERT_TRUE(childResult.IsOk()) << childResult.GetMessage();
+        auto child = std::move(childResult).Unwrap();
+
+        auto aborted = frame.Abort();
+        EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    }
+
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;

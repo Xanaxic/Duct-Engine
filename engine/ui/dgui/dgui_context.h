@@ -30,6 +30,12 @@ struct DguiRect {
     [[nodiscard]] constexpr auto Height() const noexcept -> float { return max.y - min.y; }
 };
 
+enum class DguiSemanticScopeKind : std::uint8_t {
+    Style,
+    Popup,
+    Child,
+};
+
 class DguiContext final {
   public:
     [[nodiscard]] auto IsActive() const noexcept -> bool;
@@ -40,6 +46,12 @@ class DguiContext final {
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;
     }
+    [[nodiscard]] auto RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
+                                             std::uint8_t variant = 0) const
+        -> Result<std::uint64_t>;
+    [[nodiscard]] auto CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKind kind,
+                                          bool nativeEndRequired, std::uint8_t variant = 0) const
+        -> Result<void>;
 
   private:
     DguiContext() = default;
