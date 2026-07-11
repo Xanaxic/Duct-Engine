@@ -14,9 +14,9 @@ namespace duct::editor {
 /// mutates scene components; edits go through command-stack paths elsewhere.
 class HierarchyPanel final : public editor_framework::IEditorPanel {
   public:
-    /// Draw the "Scene Hierarchy" window. Must be called inside an active ImGui
-    /// frame. Returns Err only on a contract violation; an empty scene simply
-    /// renders an empty tree.
+    /// Draw the "Scene Hierarchy" window. Must be called inside an active DGUI
+    /// frame/window. Returns Err only on a contract violation; an empty scene
+    /// simply renders an empty tree.
     auto Draw(editor_framework::EditContext& context) -> Result<void>;
 
     [[nodiscard]] auto Desc() const noexcept -> const editor_framework::EditorPanelDesc& override;

@@ -1,6 +1,6 @@
 #pragma once
 
-// Reusable stateless ImGui widget helpers. Pure presentation — no engine state, no ECS.
+// Reusable stateless DGUI widget helpers. Pure presentation — no engine state, no ECS.
 //
 // Layer: ~L8 (depends on theme/runtime services; backend ownership stays above).
 // Namespace: duct::editor_widgets

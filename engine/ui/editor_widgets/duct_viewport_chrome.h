@@ -29,7 +29,7 @@ struct DuctViewportOverlayResult {
     DuctWidgetActionId clickedActionId{};
 };
 
-// Draws a grouped overlay strip and does not leave ImGui SameLine state active for the caller.
+// Draws a grouped overlay strip and does not leave DGUI inline layout state active for the caller.
 [[nodiscard]] auto DuctViewportOverlay(const dgui::DguiContext& context,
                                        const DuctViewportOverlayDesc& desc)
     -> Result<DuctViewportOverlayResult>;

@@ -44,7 +44,7 @@ class EditorMenuRegistry {
     /// copies path/label/shortcut into its own storage.
     [[nodiscard]] auto RegisterMenuItem(EditorMenuItemDesc desc) -> Result<void>;
 
-    /// Draw registered top-level menus into an already-open ImGui menu bar.
+    /// Draw registered top-level menus into an already-open DGUI menu bar.
     /// Used by EditorShell to place the app title and menus in one caption row.
     [[nodiscard]] auto DrawMenuItems(EditorMenuContext& ctx) -> Result<void>;
 
