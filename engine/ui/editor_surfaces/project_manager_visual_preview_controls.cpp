@@ -389,4 +389,154 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
     return Result<void>::Ok();
 }
 
+auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& context,
+                                       const char* stableId, char* buffer,
+                                       std::size_t bufferSize, dgui::DguiVec2 min,
+                                       dgui::DguiVec2 max) -> Result<void> {
+    constexpr float kBrowseWidth = 44.0F;
+    constexpr float kControlGap = 8.0F;
+    const dgui::DguiVec2 fieldMax{max.x - kBrowseWidth - kControlGap, max.y};
+
+    context.canvas.AddRectFilled(min, fieldMax, context.colors.control, 4.0F);
+    auto cursor = context.canvas.SetCursorScreenPosition(min);
+    if (cursor.IsErr()) {
+        return cursor;
+    }
+    auto itemWidth = context.canvas.SetNextItemWidth(fieldMax.x - min.x);
+    if (itemWidth.IsErr()) {
+        return itemWidth;
+    }
+    auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
+        .preset = dgui::DguiCanvasStylePreset::TransparentInput,
+        .padding =
+            dgui::DguiVec2{12.0F,
+                           std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
+        .firstColor = context.colors.transparentOverlay,
+    });
+    if (inputStyleResult.IsErr()) {
+        return Result<void>::Err(inputStyleResult.GetError(),
+                                 std::string(inputStyleResult.GetMessage()));
+    }
+    auto inputStyle = std::move(inputStyleResult).Unwrap();
+    const std::string fieldId = std::string(stableId) + ".location";
+    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
+        .stableId = fieldId,
+        .buffer = buffer,
+        .bufferSize = bufferSize,
+        .width = fieldMax.x - min.x,
+    });
+    if (input.IsErr()) {
+        return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
+    }
+    const bool fieldHovered = input.Unwrap().hovered;
+    const bool fieldActive = input.Unwrap().active;
+    inputStyle.Reset();
+    context.canvas.AddRect(
+        min, fieldMax,
+        fieldActive ? context.colors.accent
+                    : (fieldHovered ? context.colors.borderStrong : context.colors.border),
+        4.0F, fieldActive ? 1.5F : 1.0F);
+
+    const dgui::DguiVec2 browseMin{max.x - kBrowseWidth, min.y};
+    const std::string browseId = std::string(stableId) + ".browse";
+    auto browse = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = browseId,
+        .rect = dgui::DguiRect{.min = browseMin, .max = max},
+    });
+    if (browse.IsErr()) {
+        return Result<void>::Err(browse.GetError(), std::string(browse.GetMessage()));
+    }
+    const bool browseHovered = browse.Unwrap().hovered;
+    const bool browseActive = browse.Unwrap().active;
+    DrawControlFrame(context, browseMin, max, browseHovered, browseActive);
+    constexpr float kIconSize = 20.0F;
+    const dgui::DguiVec2 iconMin{browseMin.x + (kBrowseWidth - kIconSize) * 0.5F,
+                                 browseMin.y + (max.y - min.y - kIconSize) * 0.5F};
+    return DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerOpenFolder, iconMin,
+                    dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize},
+                    browseHovered ? context.colors.text : context.colors.secondary);
+}
+
+auto DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& context,
+                                       const char* stableId, char* buffer,
+                                       std::size_t bufferSize, dgui::DguiVec2 min,
+                                       dgui::DguiVec2 max) -> Result<void> {
+    context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F);
+    auto cursor = context.canvas.SetCursorScreenPosition(min);
+    if (cursor.IsErr()) {
+        return cursor;
+    }
+    auto itemWidth = context.canvas.SetNextItemWidth(max.x - min.x);
+    if (itemWidth.IsErr()) {
+        return itemWidth;
+    }
+    auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
+        .preset = dgui::DguiCanvasStylePreset::TransparentInput,
+        .padding =
+            dgui::DguiVec2{12.0F, std::max(0.0F, (max.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
+        .firstColor = context.colors.transparentOverlay,
+    });
+    if (inputStyleResult.IsErr()) {
+        return Result<void>::Err(inputStyleResult.GetError(),
+                                 std::string(inputStyleResult.GetMessage()));
+    }
+    auto inputStyle = std::move(inputStyleResult).Unwrap();
+    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
+        .stableId = stableId,
+        .buffer = buffer,
+        .bufferSize = bufferSize,
+        .width = max.x - min.x,
+    });
+    if (input.IsErr()) {
+        return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
+    }
+    const bool hovered = input.Unwrap().hovered;
+    const bool active = input.Unwrap().active;
+    inputStyle.Reset();
+    context.canvas.AddRect(min, max,
+                           active ? context.colors.accent
+                                  : (hovered ? context.colors.borderStrong : context.colors.border),
+                           4.0F, active ? 1.5F : 1.0F);
+    return Result<void>::Ok();
+}
+
+auto DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasContext& context,
+                                            const char* stableId, char* buffer,
+                                            std::size_t bufferSize, dgui::DguiVec2 min,
+                                            dgui::DguiVec2 max) -> Result<void> {
+    context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F);
+    auto cursor = context.canvas.SetCursorScreenPosition(min);
+    if (cursor.IsErr()) {
+        return cursor;
+    }
+    auto inputStyleResult = context.canvas.BeginStyleScope(dgui::DguiCanvasStyleScopeDesc{
+        .preset = dgui::DguiCanvasStylePreset::TransparentInput,
+        .padding = dgui::DguiVec2{12.0F, 10.0F},
+        .firstColor = context.colors.transparentOverlay,
+    });
+    if (inputStyleResult.IsErr()) {
+        return Result<void>::Err(inputStyleResult.GetError(),
+                                 std::string(inputStyleResult.GetMessage()));
+    }
+    auto inputStyle = std::move(inputStyleResult).Unwrap();
+    auto input = context.canvas.TextInput(dgui::DguiCanvasTextInputDesc{
+        .stableId = stableId,
+        .buffer = buffer,
+        .bufferSize = bufferSize,
+        .multilineSize = dgui::DguiVec2{max.x - min.x, max.y - min.y},
+        .multiline = true,
+    });
+    if (input.IsErr()) {
+        return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
+    }
+    const bool hovered = input.Unwrap().hovered;
+    const bool active = input.Unwrap().active;
+    inputStyle.Reset();
+    context.canvas.AddRect(min, max,
+                           active ? context.colors.accent
+                                  : (hovered ? context.colors.borderStrong : context.colors.border),
+                           4.0F, active ? 1.5F : 1.0F);
+    return Result<void>::Ok();
+}
+
 } // namespace duct::editor

@@ -103,4 +103,16 @@ void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& cont
     std::span<const char* const> items, int& selectedIndex, dgui::DguiVec2 min,
     dgui::DguiVec2 max) -> Result<void>;
 
+[[nodiscard]] auto DrawProjectManagerVisualPathField(
+    const ProjectManagerVisualCanvasContext& context, const char* stableId, char* buffer,
+    std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+
+[[nodiscard]] auto DrawProjectManagerVisualTextField(
+    const ProjectManagerVisualCanvasContext& context, const char* stableId, char* buffer,
+    std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+
+[[nodiscard]] auto DrawProjectManagerVisualMultilineField(
+    const ProjectManagerVisualCanvasContext& context, const char* stableId, char* buffer,
+    std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+
 } // namespace duct::editor
