@@ -1,4 +1,4 @@
-#include "editor-app/app/manager/project_manager_visual_preview.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h"
 
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_controls.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
