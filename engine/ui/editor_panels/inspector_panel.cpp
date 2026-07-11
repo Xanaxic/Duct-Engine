@@ -1,15 +1,22 @@
 #include "engine/ui/editor_panels/inspector_panel.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/math/vec3.h"
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
+#include <sstream>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 namespace duct::editor {
 
@@ -35,6 +42,132 @@ void SanitizeSelection(editor_framework::EditorSelection& selection,
                                 ? std::optional<ecs::EntityHandle>{}
                                 : std::optional<ecs::EntityHandle>{selection.selected.front()};
     }
+}
+
+template <typename T>
+[[nodiscard]] auto FormatScalarProperty(const core::PropertyInfo& property, const void* instance)
+    -> Result<std::string> {
+    auto value = property.GetValue<T>(instance);
+    if (value.IsErr()) {
+        return Result<std::string>::Err(value.GetError(), std::string(value.GetMessage()));
+    }
+    if constexpr (std::is_same_v<T, bool>) {
+        return Result<std::string>::Ok(value.Unwrap() ? "true" : "false");
+    } else {
+        return Result<std::string>::Ok(std::to_string(value.Unwrap()));
+    }
+}
+
+[[nodiscard]] auto FormatFloat3Property(const core::PropertyInfo& property, const void* instance)
+    -> Result<std::string> {
+    auto value = property.GetValue<math::float3>(instance);
+    if (value.IsErr()) {
+        return Result<std::string>::Err(value.GetError(), std::string(value.GetMessage()));
+    }
+    const auto vector = value.Unwrap();
+    std::ostringstream out;
+    out << vector.x << ", " << vector.y << ", " << vector.z;
+    return Result<std::string>::Ok(out.str());
+}
+
+[[nodiscard]] auto FormatEnumProperty(const core::TypeRegistry& types,
+                                      const core::PropertyInfo& property, const void* instance)
+    -> Result<std::string> {
+    std::uint64_t rawValue = 0;
+    auto copied = property.CopyValue(instance, &rawValue);
+    if (copied.IsErr()) {
+        return Result<std::string>::Err(copied.GetError(), std::string(copied.GetMessage()));
+    }
+    auto enumType = types.GetEnumType(property.enumHash);
+    if (enumType.IsErr()) {
+        return Result<std::string>::Err(enumType.GetError(), std::string(enumType.GetMessage()));
+    }
+    const std::uint64_t raw = core::CanonicalizeEnumRawValue(rawValue, property.size);
+    auto name = enumType.Unwrap().get().GetName(raw);
+    if (name.IsErr()) {
+        return Result<std::string>::Err(name.GetError(), std::string(name.GetMessage()));
+    }
+    return Result<std::string>::Ok(std::string{name.Unwrap()});
+}
+
+[[nodiscard]] auto FormatPropertyValue(const core::TypeRegistry& types,
+                                       const core::PropertyInfo& property, const void* instance)
+    -> Result<std::string> {
+    switch (property.type) {
+    case core::PropertyType::Bool:
+        return FormatScalarProperty<bool>(property, instance);
+    case core::PropertyType::Int32:
+        return FormatScalarProperty<std::int32_t>(property, instance);
+    case core::PropertyType::Float32:
+        return FormatScalarProperty<float>(property, instance);
+    case core::PropertyType::Float3:
+        return FormatFloat3Property(property, instance);
+    case core::PropertyType::Enum:
+        return FormatEnumProperty(types, property, instance);
+    default:
+        return Result<std::string>::Ok("(read-only unsupported type)");
+    }
+}
+
+[[nodiscard]] auto DrawInspectorProperties(
+    const dgui::DguiContext& dguiContext, const editor_framework::EditContext& context,
+    const editor_framework::EditorReflectionContext& reflection) -> Result<void> {
+    if (!context.selection.HasSelection()) {
+        return dgui::TextDisabled(dguiContext, "No entity selected.");
+    }
+
+    const ecs::EntityHandle entity = context.selection.primary.value();
+    const auto& sceneWorld = *context.sceneWorld;
+    const auto selectedSceneId = sceneWorld.GetSceneId(entity);
+    if (!selectedSceneId.has_value()) {
+        return Result<void>::Err(ErrorCode::EntityNotFound,
+                                 "InspectorPanel: selected entity has no SceneId");
+    }
+
+    const auto& world = sceneWorld.GetWorld();
+    const auto& typeRegistry = reflection.Types();
+    const auto& inspector = reflection.Inspector();
+    Result<void> drawResult = Result<void>::Ok();
+
+    typeRegistry.ForEachComponent([&](const core::ComponentTypeDesc& desc) {
+        if (drawResult.IsErr()) {
+            return;
+        }
+        auto view = inspector.GetInstance(world, entity, desc.typeHash);
+        if (view.IsErr()) {
+            drawResult = Result<void>::Err(view.GetError(),
+                                           "InspectorPanel: " + std::string(view.GetMessage()));
+            return;
+        }
+        auto heading = dgui::SeparatorText(dguiContext, desc.typeName);
+        if (heading.IsErr()) {
+            drawResult = heading;
+            return;
+        }
+        const auto componentView = view.Unwrap();
+        if (!componentView.IsPresent()) {
+            return;
+        }
+        const void* instance = componentView.instance;
+        for (const auto& property : desc.properties) {
+            if (!property.IsVisible()) {
+                continue;
+            }
+            auto formatted = FormatPropertyValue(typeRegistry, property, instance);
+            if (formatted.IsErr()) {
+                drawResult = Result<void>::Err(formatted.GetError(),
+                                               "InspectorPanel property '" + property.name +
+                                                   "': " + std::string(formatted.GetMessage()));
+                return;
+            }
+            auto row = dgui::LabelValue(dguiContext, property.name, formatted.Unwrap());
+            if (row.IsErr()) {
+                drawResult = row;
+                return;
+            }
+        }
+    });
+    return drawResult;
 }
 
 } // namespace
@@ -85,11 +218,31 @@ auto InspectorPanel::Desc() const noexcept -> const editor_framework::EditorPane
 
 auto InspectorPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> {
     if (ctx.services == nullptr || ctx.services->editContext == nullptr ||
-        ctx.services->reflection == nullptr) {
+        ctx.services->reflection == nullptr || ctx.services->dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "InspectorPanel::Draw: editor services are required");
     }
-    return Draw(*ctx.services->editContext, *ctx.services->reflection);
+    auto model = Draw(*ctx.services->editContext, *ctx.services->reflection);
+    if (model.IsErr()) {
+        return model;
+    }
+
+    auto windowResult = dgui::DguiWindowScope::Begin(
+        *ctx.services->dguiFrame,
+        dgui::DguiWindowDesc{.stableId = kInspectorPanelDesc.stableName.data(),
+                             .title = kInspectorPanelDesc.displayTitle.data()});
+    if (windowResult.IsErr()) {
+        return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
+    }
+    auto window = std::move(windowResult).Unwrap();
+    if (window.IsVisible()) {
+        auto drawn = DrawInspectorProperties(ctx.services->dguiFrame->Context(),
+                                             *ctx.services->editContext, *ctx.services->reflection);
+        if (drawn.IsErr()) {
+            return drawn;
+        }
+    }
+    return window.End();
 }
 
 } // namespace duct::editor
