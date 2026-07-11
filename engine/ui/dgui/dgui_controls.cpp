@@ -42,6 +42,22 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateEditIdentity(std::string_view stableId, std::string_view label,
+                                        std::string_view owner) -> Result<void> {
+    if (stableId.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(owner) + " requires a stable ID");
+    }
+    if (label.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires a label");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto NativeLabel(std::string_view label, std::string_view stableId) -> std::string {
+    return std::string(label) + "###" + std::string(stableId);
+}
+
 [[noreturn]] void TerminateScopeViolation() noexcept {
     std::terminate();
 }
@@ -377,6 +393,89 @@ auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
                         !desc.disabled);
     return Result<DguiMenuItemResult>::Ok(DguiMenuItemResult{
         .activated = !desc.disabled && activated,
+    });
+}
+
+auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)
+    -> Result<DguiEditResult<bool>> {
+    auto identity = ValidateEditIdentity(desc.stableId, desc.label, "DGUI bool edit");
+    if (identity.IsErr()) {
+        return Result<DguiEditResult<bool>>::Err(identity.GetError(),
+                                                 std::string(identity.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiEditResult<bool>>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    bool value = desc.value;
+    const bool changed = ImGui::Checkbox(NativeLabel(desc.label, desc.stableId).c_str(), &value);
+    return Result<DguiEditResult<bool>>::Ok(DguiEditResult<bool>{
+        .changed = changed,
+        .active = ImGui::IsItemActive(),
+        .value = value,
+    });
+}
+
+auto Int32Edit(const DguiContext& context, const DguiInt32EditDesc& desc)
+    -> Result<DguiEditResult<std::int32_t>> {
+    auto identity = ValidateEditIdentity(desc.stableId, desc.label, "DGUI int32 edit");
+    if (identity.IsErr()) {
+        return Result<DguiEditResult<std::int32_t>>::Err(identity.GetError(),
+                                                         std::string(identity.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiEditResult<std::int32_t>>::Err(valid.GetError(),
+                                                         std::string(valid.GetMessage()));
+    }
+    int value = desc.value;
+    const bool changed = ImGui::InputInt(NativeLabel(desc.label, desc.stableId).c_str(), &value);
+    return Result<DguiEditResult<std::int32_t>>::Ok(DguiEditResult<std::int32_t>{
+        .changed = changed,
+        .active = ImGui::IsItemActive(),
+        .value = static_cast<std::int32_t>(value),
+    });
+}
+
+auto FloatEdit(const DguiContext& context, const DguiFloatEditDesc& desc)
+    -> Result<DguiEditResult<float>> {
+    auto identity = ValidateEditIdentity(desc.stableId, desc.label, "DGUI float edit");
+    if (identity.IsErr()) {
+        return Result<DguiEditResult<float>>::Err(identity.GetError(),
+                                                  std::string(identity.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiEditResult<float>>::Err(valid.GetError(),
+                                                  std::string(valid.GetMessage()));
+    }
+    float value = desc.value;
+    const bool changed = ImGui::InputFloat(NativeLabel(desc.label, desc.stableId).c_str(), &value);
+    return Result<DguiEditResult<float>>::Ok(DguiEditResult<float>{
+        .changed = changed,
+        .active = ImGui::IsItemActive(),
+        .value = value,
+    });
+}
+
+auto Float3Edit(const DguiContext& context, const DguiFloat3EditDesc& desc)
+    -> Result<DguiEditResult<math::float3>> {
+    auto identity = ValidateEditIdentity(desc.stableId, desc.label, "DGUI float3 edit");
+    if (identity.IsErr()) {
+        return Result<DguiEditResult<math::float3>>::Err(identity.GetError(),
+                                                         std::string(identity.GetMessage()));
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiEditResult<math::float3>>::Err(valid.GetError(),
+                                                         std::string(valid.GetMessage()));
+    }
+    float value[3] = {desc.value.x, desc.value.y, desc.value.z};
+    const bool changed = ImGui::InputFloat3(NativeLabel(desc.label, desc.stableId).c_str(), value);
+    return Result<DguiEditResult<math::float3>>::Ok(DguiEditResult<math::float3>{
+        .changed = changed,
+        .active = ImGui::IsItemActive(),
+        .value = math::float3{value[0], value[1], value[2]},
     });
 }
 

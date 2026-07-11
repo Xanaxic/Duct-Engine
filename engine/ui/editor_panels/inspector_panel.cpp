@@ -6,6 +6,8 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
+#include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
@@ -109,8 +111,127 @@ template <typename T>
     }
 }
 
+[[nodiscard]] auto InspectorPropertyStableId(core::SceneEntityId sceneId,
+                                             std::uint64_t componentTypeHash,
+                                             const core::PropertyInfo& property) -> std::string {
+    return "inspector." + core::FormatGuid(sceneId) + "." + std::to_string(componentTypeHash) +
+           "." + property.name;
+}
+
+template <typename T>
+[[nodiscard]] auto ExecuteInspectorEdit(editor_framework::EditContext& context,
+                                        const editor_framework::EditorReflectionContext& reflection,
+                                        core::SceneEntityId sceneId,
+                                        std::uint64_t componentTypeHash,
+                                        const core::PropertyInfo& property, const T& value,
+                                        editor_framework::EditorCommandMergeKey mergeKey = {})
+    -> Result<void> {
+    auto command = editor_documents::SetTrivialReflectedPropertyCommand::Create(
+        *context.sceneWorld, reflection.Editors(), sceneId, componentTypeHash, property, &value);
+    if (command.IsErr()) {
+        return Result<void>::Err(command.GetError(), std::string(command.GetMessage()));
+    }
+    editor_documents::SceneCommandContext commandContext(*context.sceneWorld);
+    return context.commandStack.Execute(std::move(command).Unwrap(), commandContext, mergeKey);
+}
+
+template <typename T, typename DrawFn>
+[[nodiscard]] auto DrawEditableProperty(editor_framework::EditContext& context,
+                                        const editor_framework::EditorReflectionContext& reflection,
+                                        core::SceneEntityId sceneId,
+                                        std::uint64_t componentTypeHash,
+                                        const core::PropertyInfo& property, const void* instance,
+                                        const std::string& stableId, DrawFn&& draw)
+    -> Result<void> {
+    auto value = property.GetValue<T>(instance);
+    if (value.IsErr()) {
+        return Result<void>::Err(value.GetError(), std::string(value.GetMessage()));
+    }
+    auto drawn = draw(value.Unwrap());
+    if (drawn.IsErr()) {
+        return Result<void>::Err(drawn.GetError(), std::string(drawn.GetMessage()));
+    }
+    auto edit = drawn.Unwrap();
+    if (!edit.changed) {
+        return Result<void>::Ok();
+    }
+
+    editor_framework::EditorCommandMergeKey mergeKey{};
+    if (edit.active && (property.type == core::PropertyType::Float32 ||
+                        property.type == core::PropertyType::Float3)) {
+        mergeKey.gestureId = dgui::HashStableId(stableId);
+    }
+    return ExecuteInspectorEdit(context, reflection, sceneId, componentTypeHash, property,
+                                edit.value, mergeKey);
+}
+
+[[nodiscard]] auto
+DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::EditContext& context,
+                      const editor_framework::EditorReflectionContext& reflection,
+                      core::SceneEntityId sceneId, const core::ComponentTypeDesc& component,
+                      const core::PropertyInfo& property, const void* instance) -> Result<void> {
+    const std::string stableId = InspectorPropertyStableId(sceneId, component.typeHash, property);
+    if (!property.CanWrite()) {
+        auto formatted = FormatPropertyValue(reflection.Types(), property, instance);
+        if (formatted.IsErr()) {
+            return Result<void>::Err(formatted.GetError(), std::string(formatted.GetMessage()));
+        }
+        return dgui::LabelValue(dguiContext, property.name, formatted.Unwrap());
+    }
+
+    switch (property.type) {
+    case core::PropertyType::Bool:
+        return DrawEditableProperty<bool>(context, reflection, sceneId, component.typeHash,
+                                          property, instance, stableId, [&](bool value) {
+                                              return dgui::BoolEdit(dguiContext,
+                                                                    dgui::DguiBoolEditDesc{
+                                                                        .stableId = stableId,
+                                                                        .label = property.name,
+                                                                        .value = value,
+                                                                    });
+                                          });
+    case core::PropertyType::Int32:
+        return DrawEditableProperty<std::int32_t>(
+            context, reflection, sceneId, component.typeHash, property, instance, stableId,
+            [&](std::int32_t value) {
+                return dgui::Int32Edit(dguiContext, dgui::DguiInt32EditDesc{
+                                                        .stableId = stableId,
+                                                        .label = property.name,
+                                                        .value = value,
+                                                    });
+            });
+    case core::PropertyType::Float32:
+        return DrawEditableProperty<float>(context, reflection, sceneId, component.typeHash,
+                                           property, instance, stableId, [&](float value) {
+                                               return dgui::FloatEdit(dguiContext,
+                                                                      dgui::DguiFloatEditDesc{
+                                                                          .stableId = stableId,
+                                                                          .label = property.name,
+                                                                          .value = value,
+                                                                      });
+                                           });
+    case core::PropertyType::Float3:
+        return DrawEditableProperty<math::float3>(
+            context, reflection, sceneId, component.typeHash, property, instance, stableId,
+            [&](math::float3 value) {
+                return dgui::Float3Edit(dguiContext, dgui::DguiFloat3EditDesc{
+                                                         .stableId = stableId,
+                                                         .label = property.name,
+                                                         .value = value,
+                                                     });
+            });
+    default: {
+        auto formatted = FormatPropertyValue(reflection.Types(), property, instance);
+        if (formatted.IsErr()) {
+            return Result<void>::Err(formatted.GetError(), std::string(formatted.GetMessage()));
+        }
+        return dgui::LabelValue(dguiContext, property.name, formatted.Unwrap());
+    }
+    }
+}
+
 [[nodiscard]] auto DrawInspectorProperties(
-    const dgui::DguiContext& dguiContext, const editor_framework::EditContext& context,
+    const dgui::DguiContext& dguiContext, editor_framework::EditContext& context,
     const editor_framework::EditorReflectionContext& reflection) -> Result<void> {
     if (!context.selection.HasSelection()) {
         return dgui::TextDisabled(dguiContext, "No entity selected.");
@@ -153,16 +274,12 @@ template <typename T>
             if (!property.IsVisible()) {
                 continue;
             }
-            auto formatted = FormatPropertyValue(typeRegistry, property, instance);
-            if (formatted.IsErr()) {
-                drawResult = Result<void>::Err(formatted.GetError(),
-                                               "InspectorPanel property '" + property.name +
-                                                   "': " + std::string(formatted.GetMessage()));
-                return;
-            }
-            auto row = dgui::LabelValue(dguiContext, property.name, formatted.Unwrap());
+            auto row = DrawInspectorProperty(dguiContext, context, reflection,
+                                             selectedSceneId.value(), desc, property, instance);
             if (row.IsErr()) {
-                drawResult = row;
+                drawResult =
+                    Result<void>::Err(row.GetError(), "InspectorPanel property '" + property.name +
+                                                          "': " + std::string(row.GetMessage()));
                 return;
             }
         }

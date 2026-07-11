@@ -510,3 +510,42 @@ TEST(DguiDrawContracts, TreeNodeScopeRequiresStableIdentityAndUsesRaii) {
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
     EndTestWindow();
 }
+
+TEST(DguiDrawContracts, PropertyEditControlsRequireStableIdentity) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    auto frame = std::move(frameResult).Unwrap();
+
+    auto missingBool = duct::dgui::BoolEdit(
+        frame.Context(), duct::dgui::DguiBoolEditDesc{.label = "Enabled", .value = true});
+    auto missingInt = duct::dgui::Int32Edit(
+        frame.Context(), duct::dgui::DguiInt32EditDesc{.label = "Count", .value = 1});
+    auto missingFloat = duct::dgui::FloatEdit(
+        frame.Context(), duct::dgui::DguiFloatEditDesc{.label = "Speed", .value = 1.0F});
+    auto missingFloat3 = duct::dgui::Float3Edit(
+        frame.Context(), duct::dgui::DguiFloat3EditDesc{.label = "Position"});
+
+    EXPECT_TRUE(missingBool.IsErr());
+    EXPECT_TRUE(missingInt.IsErr());
+    EXPECT_TRUE(missingFloat.IsErr());
+    EXPECT_TRUE(missingFloat3.IsErr());
+
+    auto valid = duct::dgui::FloatEdit(
+        frame.Context(), duct::dgui::DguiFloatEditDesc{
+                             .stableId = "inspector.speed", .label = "Speed", .value = 1.0F});
+    ASSERT_TRUE(valid.IsOk()) << valid.GetMessage();
+    EXPECT_FALSE(valid.Unwrap().changed);
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EndTestWindow();
+}

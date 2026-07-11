@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_context.h"
 
 #include <cstdint>
@@ -51,6 +52,36 @@ struct DguiTreeNodeDesc {
     bool leaf = false;
     bool selected = false;
     bool defaultOpen = false;
+};
+
+struct DguiBoolEditDesc {
+    std::string_view stableId{};
+    std::string_view label{};
+    bool value = false;
+};
+
+struct DguiInt32EditDesc {
+    std::string_view stableId{};
+    std::string_view label{};
+    std::int32_t value = 0;
+};
+
+struct DguiFloatEditDesc {
+    std::string_view stableId{};
+    std::string_view label{};
+    float value = 0.0F;
+};
+
+struct DguiFloat3EditDesc {
+    std::string_view stableId{};
+    std::string_view label{};
+    math::float3 value{};
+};
+
+template <typename T> struct DguiEditResult {
+    bool changed = false;
+    bool active = false;
+    T value{};
 };
 
 class DguiGroupScope final {
@@ -111,6 +142,14 @@ class DguiMenuScope final {
 
 [[nodiscard]] auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     -> Result<DguiMenuItemResult>;
+[[nodiscard]] auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)
+    -> Result<DguiEditResult<bool>>;
+[[nodiscard]] auto Int32Edit(const DguiContext& context, const DguiInt32EditDesc& desc)
+    -> Result<DguiEditResult<std::int32_t>>;
+[[nodiscard]] auto FloatEdit(const DguiContext& context, const DguiFloatEditDesc& desc)
+    -> Result<DguiEditResult<float>>;
+[[nodiscard]] auto Float3Edit(const DguiContext& context, const DguiFloat3EditDesc& desc)
+    -> Result<DguiEditResult<math::float3>>;
 
 class DguiTreeNodeScope final {
   public:
