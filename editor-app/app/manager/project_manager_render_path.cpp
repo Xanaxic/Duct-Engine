@@ -1,17 +1,13 @@
 #include "project_manager_render_path.h"
 
-#include "editor-app/app/manager/project_manager/preview/project_manager_mock_data_source.h"
-#include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h"
-#include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "project_manager_dialogs.h"
 #include "project_manager_surface_adapter.h"
+#include "project_manager_visual_preview_route.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -196,10 +192,7 @@ struct ProjectManagerRenderPath::Impl {
     bool haveLastTime = false;
 
     ProjectManagerController controller;
-    std::optional<ProjectManagerMockDataSource> mockDataSource;
-    ProjectManagerVisualPreviewState visualPreviewState{};
-    ProjectManagerVisualPreviewFonts visualPreviewFonts{};
-    std::uint64_t visualPreviewFontsGeneration = 0;
+    std::unique_ptr<ProjectManagerVisualPreviewRoute> visualPreviewRoute;
     ProjectManagerResult* result = nullptr;
     std::optional<float> pendingDpiScale;
     EditorChromeController chromeController;
@@ -227,22 +220,25 @@ struct ProjectManagerRenderPath::Impl {
 
     void ResetProductUiState() noexcept {
         haveLastTime = false;
-        visualPreviewFonts = ProjectManagerVisualPreviewFonts{};
-        visualPreviewFontsGeneration = 0;
+        if (visualPreviewRoute != nullptr) {
+            visualPreviewRoute->ResetGeneration();
+        }
     }
 
-    [[nodiscard]] auto IsPreviewMode() const noexcept -> bool { return mockDataSource.has_value(); }
+    [[nodiscard]] auto IsPreviewMode() const noexcept -> bool {
+        return visualPreviewRoute != nullptr;
+    }
 
     [[nodiscard]] auto CurrentIndexState() const noexcept -> ProjectManagerIndexState {
-        return IsPreviewMode() ? mockDataSource->IndexState() : controller.IndexState();
+        return controller.IndexState();
     }
 
     [[nodiscard]] auto CurrentIndex() const noexcept -> const editor_project::EditorProjectIndex& {
-        return IsPreviewMode() ? mockDataSource->Index() : controller.Index();
+        return controller.Index();
     }
 
     [[nodiscard]] auto CurrentLastError() const noexcept -> const std::string& {
-        return IsPreviewMode() ? mockDataSource->LastError() : controller.LastError();
+        return controller.LastError();
     }
 
     [[nodiscard]] auto EnsureVisualPreviewFonts() -> Result<void> {
@@ -254,20 +250,7 @@ struct ProjectManagerRenderPath::Impl {
                 ErrorCode::InvalidData,
                 "ProjectManager visual preview requires an initialized Product UI Host");
         }
-        const std::uint64_t generation = uiHost->Generation();
-        if (visualPreviewFontsGeneration == generation) {
-            return Result<void>::Ok();
-        }
-        auto fonts = ResolveProjectManagerVisualPreviewFonts(uiHost->FontResolver(),
-                                                             uiHost->DpiScale());
-        if (fonts.IsErr()) {
-            return Result<void>::Err(
-                fonts.GetError(), "ProjectManager visual preview fonts: " +
-                                      std::string(fonts.GetMessage()));
-        }
-        visualPreviewFonts = std::move(fonts).Unwrap();
-        visualPreviewFontsGeneration = generation;
-        return Result<void>::Ok();
+        return visualPreviewRoute->EnsureGeneration(*uiHost);
     }
 
     [[nodiscard]] auto EnsureProductUiHostInitialized(app::EngineContext& engine) -> Result<void> {
@@ -456,84 +439,6 @@ struct ProjectManagerRenderPath::Impl {
             return Result<void>::Ok();
         }
         return chromeController.SubmitCustomChromeFrame(dguiFrame, *engine.window);
-    }
-
-    [[nodiscard]] auto DrawVisualPreviewChrome(app::EngineContext& engine,
-                                               dgui::DguiFrame& dguiFrame, float chromeHeight)
-        -> Result<void> {
-        if (engine.window == nullptr || !chromeController.IsInitialized() ||
-            chromeController.ChromeMode() != platform::WindowChromeMode::CustomEditorChrome) {
-            return Result<void>::Ok();
-        }
-
-        auto logicalSize = engine.window->GetLogicalSize();
-        if (logicalSize.IsErr()) {
-            return Result<void>::Err(
-                logicalSize.GetError(), "ProjectManager visual chrome logical size: " +
-                                            std::string(logicalSize.GetMessage()));
-        }
-        const auto [width, height] = logicalSize.Unwrap();
-        if (width == 0 || height == 0) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager visual chrome requires a non-zero window");
-        }
-        auto maximized = engine.window->IsMaximized();
-        if (maximized.IsErr()) {
-            return Result<void>::Err(
-                maximized.GetError(), "ProjectManager visual chrome maximized state: " +
-                                          std::string(maximized.GetMessage()));
-        }
-
-        const auto& tokens = chromeController.LayoutTokens();
-        auto strip = editor_widgets::DuctWindowChromeButtonStrip(
-            editor_widgets::DuctWindowChromeButtonStripDesc{
-                .logicalWidth = width,
-                .titleBarHeight = tokens.titleBarHeight,
-                .buttonWidth = tokens.buttonWidth,
-                .isMaximized = maximized.Unwrap(),
-            });
-        if (strip.IsErr()) {
-            return Result<void>::Err(strip.GetError(), "ProjectManager visual chrome button strip: " +
-                                                           std::string(strip.GetMessage()));
-        }
-        auto provider = chromeController.BuildHitTestProvider(width, strip.Unwrap());
-        if (provider.IsErr()) {
-            return Result<void>::Err(provider.GetError(),
-                                     "ProjectManager visual chrome hit testing: " +
-                                         std::string(provider.GetMessage()));
-        }
-        auto hitTestProvider = std::move(provider).Unwrap();
-        // The approved preview owns every caption button visually and behaviorally.
-        // Do not expose the native maximize hit target, which would surface the
-        // Windows Snap Layout overlay over the custom control.
-        for (auto& region : hitTestProvider.regions) {
-            if (region.region == platform::WindowHitTestRegion::MaximizeButton) {
-                region.region = platform::WindowHitTestRegion::Client;
-            }
-        }
-        auto submitted = chromeController.SubmitHitTestProvider(*engine.window,
-                                                                std::move(hitTestProvider));
-        if (submitted.IsErr()) {
-            return submitted;
-        }
-
-        auto chrome = DrawProjectManagerVisualChrome(
-            dguiFrame, visualPreviewFonts,
-            ProjectManagerVisualChromeDesc{.height = chromeHeight, .maximized = maximized.Unwrap()});
-        if (chrome.IsErr()) {
-            return Result<void>::Err(chrome.GetError(), std::string(chrome.GetMessage()));
-        }
-        const auto actions = chrome.Unwrap();
-        if (actions.minimize) {
-            return chromeController.Minimize(*engine.window);
-        }
-        if (actions.maximizeOrRestore) {
-            return chromeController.MaximizeOrRestore(*engine.window);
-        }
-        if (actions.close) {
-            return chromeController.RequestClose(*engine.window);
-        }
-        return Result<void>::Ok();
     }
 
     [[nodiscard]] auto EnsureUiHostRetirementSubscription() -> Result<void> {
@@ -774,8 +679,11 @@ struct ProjectManagerRenderPath::Impl {
         case AK::ToggleFavorite: {
             const auto* entry = FindEntryByGuid(action.stableId);
             if (entry != nullptr) {
-                const auto fav = IsPreviewMode() ? mockDataSource->ToggleFavorite(entry->projectId)
-                                                 : controller.ToggleFavorite(entry->projectId);
+                if (IsPreviewMode()) {
+                    actionError = "Preview mode does not mutate project data.";
+                    return Result<void>::Ok();
+                }
+                const auto fav = controller.ToggleFavorite(entry->projectId);
                 if (fav.IsErr()) {
                     return Result<void>::Err(fav.GetError(), std::string(fav.GetMessage()));
                 }
@@ -953,8 +861,11 @@ struct ProjectManagerRenderPath::Impl {
                 ReportUnknownRecentAction("remove selected", action.stableId);
                 return Result<void>::Ok();
             }
-            const auto removed = IsPreviewMode() ? mockDataSource->RemoveRecent(entry->projectId)
-                                                 : controller.RemoveRecent(entry->projectId);
+            if (IsPreviewMode()) {
+                actionError = "Preview mode does not mutate project data.";
+                return Result<void>::Ok();
+            }
+            const auto removed = controller.RemoveRecent(entry->projectId);
             if (removed.IsErr()) {
                 return Result<void>::Err(removed.GetError(), std::string(removed.GetMessage()));
             }
@@ -965,10 +876,7 @@ struct ProjectManagerRenderPath::Impl {
         }
         case AK::ResetIndex:
             if (IsPreviewMode()) {
-                mockDataSource->Reset();
-                selectedProjectGuid.clear();
-                actionError.clear();
-                actionMessage = "Preview projects restored.";
+                actionError = "Preview mode does not mutate project data.";
             } else if (auto reset = controller.ResetRecentIndex(); reset.IsErr()) {
                 actionError = std::string(reset.GetMessage());
             } else {
@@ -1030,14 +938,8 @@ struct ProjectManagerRenderPath::Impl {
 
         Result<void> contentResult = Result<void>::Ok();
         if (visualPreview) {
-            auto chrome = DrawVisualPreviewChrome(engine, dguiFrame, chromeInset);
-            if (chrome.IsErr()) {
-                contentResult = Result<void>::Err(chrome.GetError(),
-                                                  std::string(chrome.GetMessage()));
-            } else {
-                contentResult = DrawProjectManagerVisualPreview(dguiFrame, visualPreviewFonts,
-                                                                 visualPreviewState, chromeInset);
-            }
+            contentResult =
+                visualPreviewRoute->Draw(engine, dguiFrame, chromeController, chromeInset);
         } else {
             auto model = BuildSurfaceViewModel();
             auto surfaceResult = editor::ui::DrawProjectManagerSurface(dguiFrame.Context(), model);
@@ -1110,8 +1012,9 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
 
     auto chromeTokens = path->impl_->chromeController.LayoutTokens();
     chromeTokens.titleBarHeight =
-        desc.visualPreview ? static_cast<std::int32_t>(kProjectManagerVisualPreviewChromeHeight)
-                           : 52;
+        desc.visualPreview
+            ? static_cast<std::int32_t>(ProjectManagerVisualPreviewRoute::ChromeHeight())
+            : 52;
     chromeTokens.buttonWidth = 46;
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
@@ -1148,17 +1051,13 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
     if (desc.visualPreview) {
-        path->impl_->mockDataSource = ProjectManagerMockDataSource::CreateDefault();
-        auto scenario = MakeDefaultProjectManagerPreviewScenario(*path->impl_->mockDataSource);
-        if (scenario.IsErr()) {
+        auto route = ProjectManagerVisualPreviewRoute::Create(desc.visualPreviewScenario);
+        if (route.IsErr()) {
             return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-                scenario.GetError(), std::string(scenario.GetMessage()));
+                route.GetError(), std::string(route.GetMessage()));
         }
-        auto previewScenario = std::move(scenario).Unwrap();
-        path->impl_->selectedProjectGuid = std::move(previewScenario.selectedProjectGuid);
-        path->impl_->detailDrawerOpen = previewScenario.detailDrawerOpen;
-        path->impl_->searchText = std::move(previewScenario.searchText);
-        CopyTextToBuffer(path->impl_->searchText, path->impl_->searchBuffer);
+        path->impl_->visualPreviewRoute =
+            std::make_unique<ProjectManagerVisualPreviewRoute>(std::move(route).Unwrap());
     } else {
         auto init = path->impl_->controller.Initialize(std::move(desc.manager));
         if (init.IsErr()) {
@@ -1168,7 +1067,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
 
     DUCT_LOG_INFO(kLogCategory, desc.visualPreview
-                                    ? "Project Manager mock-preview data source created"
+                                    ? "Project Manager protected visual preview route created"
                                     : "Project Manager real data source created");
     return Result<std::unique_ptr<ProjectManagerRenderPath>>::Ok(std::move(path));
 }
@@ -1492,13 +1391,9 @@ auto ProjectManagerRenderPath::AbortRenderFrame(render::RenderFrameAbortReason r
     }
     auto abort = impl_->lifecycle->Abort(*impl_->activeToken, reason);
     impl_->activeToken.reset();
-    const auto frameResource = impl_->activeFrameResource;
     impl_->activeFrameResource.reset();
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto fence =
-        frameResource.has_value()
-            ? impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, *frameResource)
-            : impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    auto cancellation = impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
     if (discard.IsErr()) {
         return discard;
     }
@@ -1508,7 +1403,7 @@ auto ProjectManagerRenderPath::AbortRenderFrame(render::RenderFrameAbortReason r
     if (retire.IsErr()) {
         return retire;
     }
-    return fence;
+    return cancellation;
 }
 
 auto ProjectManagerRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
@@ -1530,7 +1425,7 @@ auto ProjectManagerRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
     if (discard.IsErr()) {
         return discard;
     }
-    return impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    return impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
 }
 
 auto ProjectManagerRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)

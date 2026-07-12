@@ -82,6 +82,7 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
             .initialError = std::move(plan.managerInitialError),
             .engineResourceRoot = desc.engineResourceRoot,
             .visualPreview = visualPreview,
+            .visualPreviewScenario = desc.pmVisualPreviewScenario,
         });
         if (manager.IsErr()) {
             return Result<void>::Err(manager.GetError(), std::string(manager.GetMessage()));

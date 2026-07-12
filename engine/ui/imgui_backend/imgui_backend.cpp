@@ -48,13 +48,14 @@ constexpr log::Category kLogCategory{"ImGuiBackend"};
     auto loadResult = asset.LoadPngRgba8(device, path, debugName, format);
     if (loadResult.IsErr()) {
         return Result<UiTextureHandle>::Err(loadResult.GetError(),
-                                        std::string(loadResult.GetMessage()));
+                                            std::string(loadResult.GetMessage()));
     }
 
     auto idResult = registry.Register(asset.GetTexture(), asset.GetSampler());
     if (idResult.IsErr()) {
         asset.Shutdown();
-        return Result<UiTextureHandle>::Err(idResult.GetError(), std::string(idResult.GetMessage()));
+        return Result<UiTextureHandle>::Err(idResult.GetError(),
+                                            std::string(idResult.GetMessage()));
     }
     return idResult;
 }
@@ -105,7 +106,8 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     // 3. Optional asset-backed fonts. Backend-only tests may omit this and keep
     // ImGui's default atlas behavior; product/lab paths must provide real fonts.
     if (!desc.fontAssets.empty()) {
-        auto fontResult = impl_->fontRegistry_.AddFontAssets(impl_->context_.Get(), desc.fontAssets);
+        auto fontResult =
+            impl_->fontRegistry_.AddFontAssets(impl_->context_.Get(), desc.fontAssets);
         if (fontResult.IsErr()) {
             impl_->fontRegistry_.Clear();
             impl_->input_.Shutdown();
@@ -116,8 +118,8 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
 
     // 4. Texture registry (bind group layout + per-frame bind groups).
     //    The registry validates zero and overflow.
-    auto registryResult =
-        impl_->registry_.Initialize(*desc.device, desc.framesInFlight, desc.textureBudget.maxTextures);
+    auto registryResult = impl_->registry_.Initialize(*desc.device, desc.framesInFlight,
+                                                      desc.textureBudget.maxTextures);
     if (registryResult.IsErr()) {
         impl_->fontRegistry_.Clear();
         impl_->input_.Shutdown();
@@ -136,7 +138,8 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     }
 
     // 6. Register the font atlas as the first Duct texture handle and bind it internally.
-    auto fontIdResult = impl_->registry_.Register(impl_->fontAtlas_.GetTexture(), impl_->fontAtlas_.GetSampler());
+    auto fontIdResult =
+        impl_->registry_.Register(impl_->fontAtlas_.GetTexture(), impl_->fontAtlas_.GetSampler());
     if (fontIdResult.IsErr()) {
         impl_->fontAtlas_.Shutdown();
         impl_->registry_.Shutdown();
@@ -176,8 +179,8 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     }
 
     // 8. Renderer (pipeline + per-frame buffers).
-    auto rendererResult = impl_->renderer_.Initialize(*desc.device, impl_->registry_, desc.shaderDir,
-                                               desc.colorFormat, desc.framesInFlight);
+    auto rendererResult = impl_->renderer_.Initialize(
+        *desc.device, impl_->registry_, desc.shaderDir, desc.colorFormat, desc.framesInFlight);
     if (rendererResult.IsErr()) {
         ShutdownTextureAssets(impl_->iconAtlases_);
         impl_->iconAtlasTextureIds_.clear();
@@ -338,8 +341,7 @@ auto ImGuiBackend::Render(rhi::RHICommandList& commandList, std::uint32_t frameS
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
     impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
-    return impl_->renderer_.Render(commandList, ImGui::GetDrawData(), frameSlot,
-                                   renderFrameSerial);
+    return impl_->renderer_.Render(commandList, ImGui::GetDrawData(), frameSlot, renderFrameSerial);
 }
 
 auto ImGuiBackend::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
@@ -364,8 +366,7 @@ auto ImGuiBackend::ReplaceTextureAfterDrain(UiTextureHandle id, rhi::TextureHand
     if (!impl_->initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
     }
-    if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() ||
-        impl_->finalizedFrame_.IsValid()) {
+    if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() || impl_->finalizedFrame_.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "ImGuiBackend::ReplaceTextureAfterDrain requires no active or finalized UI frame");
@@ -377,8 +378,7 @@ auto ImGuiBackend::RequestUnregisterTexture(UiTextureHandle id) -> Result<void> 
     if (!impl_->initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
     }
-    if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() ||
-        impl_->finalizedFrame_.IsValid()) {
+    if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() || impl_->finalizedFrame_.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "ImGuiBackend::RequestUnregisterTexture requires no active or finalized UI frame");
@@ -403,12 +403,20 @@ void ImGuiBackend::NotifyRenderFrameRetired(std::uint64_t renderFrameSerial) noe
     impl_->registry_.NotifyRenderFrameRetired(renderFrameSerial);
 }
 
+void ImGuiBackend::NotifyRenderFrameCanceled(std::uint64_t renderFrameSerial) noexcept {
+    if (!impl_->initialized_) {
+        std::terminate();
+    }
+    impl_->registry_.NotifyRenderFrameCanceled(renderFrameSerial);
+}
+
 auto ImGuiBackend::GetIconAtlasInfos() const -> Result<std::vector<UiIconAtlasInfo>> {
     if (!impl_->initialized_) {
         return Result<std::vector<UiIconAtlasInfo>>::Err(ErrorCode::InvalidData,
                                                          "ImGuiBackend not initialized");
     }
-    if (impl_->iconAtlases_.empty() || impl_->iconAtlases_.size() != impl_->iconAtlasTextureIds_.size()) {
+    if (impl_->iconAtlases_.empty() ||
+        impl_->iconAtlases_.size() != impl_->iconAtlasTextureIds_.size()) {
         return Result<std::vector<UiIconAtlasInfo>>::Err(
             ErrorCode::InvalidData, "ImGuiBackend icon atlases are not loaded");
     }

@@ -469,6 +469,60 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     (void)pool->Destroy(*device, sink, CompletedToken());
 }
 
+TEST(TransientResourcePool, CancelingNewerSubmittedSlotDoesNotRetireOlderGpuSlot) {
+    auto device = std::make_unique<MockDevice>();
+    device->SetPlacedResourceCompatibilityMask(0x1);
+    FakeLedgerSink sink;
+    auto pool = MakePool(2);
+    auto built = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
+    PhysicalizePolicy policy;
+
+    duct::render::RenderFrameLifecycleDesc lifecycleDesc{
+        .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 2},
+        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::ExplicitRenderThread,
+        .ownerToken{1},
+    };
+    auto lifecycleResult = duct::render::RenderFrameLifecycle::Create(lifecycleDesc);
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+    ASSERT_TRUE(pool->SubscribeTo(lifecycle).IsOk());
+
+    auto firstPhysical = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
+                                     RenderFrameSlot{0}, CompletedToken(), policy);
+    ASSERT_TRUE(firstPhysical.IsOk()) << firstPhysical.GetMessage();
+    ASSERT_TRUE(pool->Submit(RenderFrameSlot{0}, sink, CompletedToken()).IsOk());
+    auto first = lifecycle.BeginFrame(MakeLifecycleBeginDesc());
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(first.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(first.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(first.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(duct::render::RenderFrameSerial{1}).IsOk());
+
+    auto secondPhysical = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
+                                      RenderFrameSlot{1}, CompletedToken(), policy);
+    ASSERT_TRUE(secondPhysical.IsOk()) << secondPhysical.GetMessage();
+    ASSERT_TRUE(pool->Submit(RenderFrameSlot{1}, sink, CompletedToken()).IsOk());
+    auto second = lifecycle.BeginFrame(MakeLifecycleBeginDesc());
+    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(second.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(second.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(second.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(duct::render::RenderFrameSerial{2}).IsOk());
+
+    ASSERT_TRUE(lifecycle.CancelUnsubmittedFrame(duct::render::RenderFrameSerial{2}).IsOk());
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
+    EXPECT_TRUE(pool->SlotState(RenderFrameSlot{0}).Unwrap().first);
+    EXPECT_FALSE(pool->SlotState(RenderFrameSlot{1}).Unwrap().first);
+
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{1}).IsOk());
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 1U);
+    EXPECT_FALSE(pool->SlotState(RenderFrameSlot{0}).Unwrap().first);
+
+    ASSERT_TRUE(pool->UnsubscribeFrom(lifecycle).IsOk());
+    pool->Destroy(*device, sink, CompletedToken());
+}
+
 TEST(FrameGraphPhysicalization, PoolHitStillEmitsAliasingBarrier) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();

@@ -9,14 +9,14 @@ set(DUCT_EDITOR_APP_SOURCES
     manager/project_manager_controller.cpp
     manager/project_manager_dialogs.h
     manager/project_manager_dialogs.cpp
-    manager/project_manager/preview/project_manager_mock_data_source.h
-    manager/project_manager/preview/project_manager_mock_data_source.cpp
     manager/project_manager/preview/project_manager_preview_scenarios.h
     manager/project_manager/preview/project_manager_preview_scenarios.cpp
     manager/project_manager_surface_adapter.h
     manager/project_manager_surface_adapter.cpp
     manager/project_manager_render_path.h
     manager/project_manager_render_path.cpp
+    manager/project_manager_visual_preview_route.h
+    manager/project_manager_visual_preview_route.cpp
     render/editor_product_ui_backend.h
     render/editor_product_ui_backend.cpp
     render/editor_product_ui_host.h

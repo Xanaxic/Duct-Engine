@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
+
 // duct_editor_app — editor application entry point.
 //
 // Application-layer boundary for the editor.  This library wraps
@@ -34,6 +36,8 @@ struct EditorProjectManagerLaunchDesc {
     std::string initialError;
     const char* engineResourceRoot = nullptr;
     bool visualPreview = false;
+    ProjectManagerVisualPreviewScenario visualPreviewScenario =
+        ProjectManagerVisualPreviewScenario::Projects;
 };
 
 struct EditorProjectManagerLaunchResult {

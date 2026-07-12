@@ -202,6 +202,8 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // cached for reuse; ledger records are released by Submit or by explicit teardown/abort.
     void OnFrameSlotRetired(render::RenderFrameSlot slot,
                             render::RenderFrameSerial serial) override;
+    void OnFrameSlotCanceled(render::RenderFrameSlot slot,
+                             render::RenderFrameSerial serial) override;
 
     [[nodiscard]] auto ValidateSlot(render::RenderFrameSlot slot) const noexcept -> bool;
     [[nodiscard]] static auto IsActiveState(TransientSlotState state) noexcept -> bool;

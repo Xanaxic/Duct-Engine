@@ -248,12 +248,17 @@ ALLOWED_PROJECT_MANAGER_SURFACE_PATHS = {
     "editor-app/app/manager/project_manager_surface_adapter.cpp",
 }
 
-PROJECT_MANAGER_PREVIEW_RENDERER_PATH = "editor-app/app/manager/project_manager_visual_preview.cpp"
 PROJECT_MANAGER_PREVIEW_RENDERER_TOKENS = (
     "DrawProjectManagerVisualPreview",
-    "ProjectManagerVisualPreview",
     "ProjectManagerVisualChrome",
     "ResolveProjectManagerVisualPreview",
+)
+PROJECT_MANAGER_PREVIEW_ALLOWED_PATHS = {
+    "editor-app/app/manager/project_manager_visual_preview_route.h",
+    "editor-app/app/manager/project_manager_visual_preview_route.cpp",
+}
+PROJECT_MANAGER_PREVIEW_ALLOWED_PREFIX = (
+    "engine/ui/editor_surfaces/project_manager_visual_preview_"
 )
 APP_OWNED_PM_MOCK_TOKENS = (
     "ProjectManagerMockDataSource",
@@ -607,16 +612,6 @@ def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
     lines = _read_lines(path)
     violations: list[Violation] = []
 
-    if rel == PROJECT_MANAGER_PREVIEW_RENDERER_PATH:
-        violations.append(
-            Violation(
-                rel,
-                1,
-                path.name,
-                "Project Manager preview must select app-owned mock data, not restore a parallel renderer",
-            )
-        )
-
     for line_no, line in enumerate(lines, start=1):
         if _is_comment_only(line):
             continue
@@ -631,16 +626,22 @@ def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
                 )
             )
 
-        if rel in RENDER_PATH_IMPLEMENTATION_PATHS:
-            if any(token in line for token in PROJECT_MANAGER_PREVIEW_RENDERER_TOKENS):
-                violations.append(
-                    Violation(
-                        rel,
-                        line_no,
-                        line.strip(),
-                        "production Project Manager render paths must not call the deleted preview renderer",
-                    )
+        if (
+            any(rel.startswith(prefix) for prefix in ("engine/", "editor-app/", "runtime-app/", "labs/"))
+            and rel not in PROJECT_MANAGER_PREVIEW_ALLOWED_PATHS
+            and not rel.startswith(PROJECT_MANAGER_PREVIEW_ALLOWED_PREFIX)
+            and any(token in line for token in PROJECT_MANAGER_PREVIEW_RENDERER_TOKENS)
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "Project Manager preview rendering is confined to the dedicated preview route",
                 )
+            )
+
+        if rel in RENDER_PATH_IMPLEMENTATION_PATHS:
             if "ImGuiBackend" in line or "UiBackendFinalizedFrameToken" in line:
                 violations.append(
                     Violation(

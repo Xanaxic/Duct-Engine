@@ -67,16 +67,16 @@ def test_project_manager_render_path_widget_family_duplication_is_rejected(
     assert any("modal UI" in violation.description for violation in violations)
 
 
-def test_parallel_visual_preview_renderer_is_rejected(tmp_path: Path) -> None:
+def test_legacy_app_preview_renderer_owner_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_visual_preview.cpp",
-        'void DrawSettingsPreview() { BeginPopupModal("Settings##preview"); }\n',
+        "void DrawSettingsPreview() { DrawProjectManagerVisualPreview(); }\n",
     )
 
     violations = module.check_root(tmp_path)
 
-    assert any("parallel renderer" in violation.description for violation in violations)
+    assert any("dedicated preview route" in violation.description for violation in violations)
 
 
 def test_duplicate_project_manager_surface_file_is_rejected(tmp_path: Path) -> None:
@@ -404,7 +404,31 @@ def test_render_paths_cannot_reclaim_backend_or_preview_ownership(tmp_path: Path
     violations = module.check_root(tmp_path)
 
     assert sum("finalized-frame ownership" in violation.description for violation in violations) == 2
-    assert any("deleted preview renderer" in violation.description for violation in violations)
+    assert any("dedicated preview route" in violation.description for violation in violations)
+
+
+def test_preview_renderer_symbols_are_confined_to_dedicated_route(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/manager/project_manager_visual_preview_route.cpp",
+        "DrawProjectManagerVisualPreview();\nProjectManagerVisualPreviewState state;\n",
+    )
+    _write(
+        tmp_path / "editor-app/app/manager/illegal_preview_owner.cpp",
+        "DrawProjectManagerVisualPreview();\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert not any(
+        violation.file.endswith("project_manager_visual_preview_route.cpp")
+        for violation in violations
+    )
+    assert any(
+        violation.file.endswith("illegal_preview_owner.cpp")
+        and "dedicated preview route" in violation.description
+        for violation in violations
+    )
 
 
 def test_r9_compatibility_symbols_and_unregister_serial_are_rejected(tmp_path: Path) -> None:

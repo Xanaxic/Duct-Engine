@@ -5,6 +5,7 @@
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
+#include <algorithm>
 #include <array>
 #include <exception>
 #include <string>
@@ -111,8 +112,7 @@ void ImGuiTextureRegistry::ReleaseEntry(std::uint32_t index) noexcept {
 void ImGuiTextureRegistry::CollectRetiredEntries() noexcept {
     for (std::size_t index = 1; index < entries_.size(); ++index) {
         Entry& entry = entries_[index];
-        if (!entry.retirementPending ||
-            entry.lastReferencedRenderSerial > retiredThroughRenderSerial_) {
+        if (!entry.retirementPending || !entry.inFlightRenderSerials.empty()) {
             continue;
         }
         ReleaseEntry(static_cast<std::uint32_t>(index));
@@ -123,11 +123,11 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
     -> Result<UiTextureHandle> {
     if (device_ == nullptr) {
         return Result<UiTextureHandle>::Err(ErrorCode::InvalidData,
-                                        "ImGuiTextureRegistry not initialized");
+                                            "ImGuiTextureRegistry not initialized");
     }
     if (!texture.IsValid() || !sampler.IsValid()) {
         return Result<UiTextureHandle>::Err(ErrorCode::InvalidData,
-                                        "Register: invalid texture or sampler handle");
+                                            "Register: invalid texture or sampler handle");
     }
 
     // A logically unregistered texture still owns descriptors until the
@@ -136,9 +136,9 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
     const bool reusingFreeSlot = !freeSlots_.empty();
     if (!reusingFreeSlot && OccupiedEntryCount() >= maxTextures_) {
         return Result<UiTextureHandle>::Err(ErrorCode::DescriptorPoolExhausted,
-                                             "ImGuiTextureRegistry budget exceeded (max " +
-                                                 std::to_string(maxTextures_) +
-                                                 " textures: E7 = font + viewport + icon atlas)");
+                                            "ImGuiTextureRegistry budget exceeded (max " +
+                                                std::to_string(maxTextures_) +
+                                                " textures: E7 = font + viewport + icon atlas)");
     }
 
     Entry entry{};
@@ -159,7 +159,7 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
                 device_->FreeBindGroup(entry.bindGroups[freed]);
             }
             return Result<UiTextureHandle>::Err(bindGroupResult.GetError(),
-                                            std::string(bindGroupResult.GetMessage()));
+                                                std::string(bindGroupResult.GetMessage()));
         }
         entry.bindGroups[slot] = bindGroupResult.Unwrap();
         auto writeResult = WriteSlot(entry, slot);
@@ -168,12 +168,12 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
                 device_->FreeBindGroup(entry.bindGroups[freed]);
             }
             return Result<UiTextureHandle>::Err(writeResult.GetError(),
-                                            std::string(writeResult.GetMessage()));
+                                                std::string(writeResult.GetMessage()));
         }
     }
 
-    const std::uint32_t index = reusingFreeSlot ? freeSlots_.back()
-                                                : static_cast<std::uint32_t>(entries_.size());
+    const std::uint32_t index =
+        reusingFreeSlot ? freeSlots_.back() : static_cast<std::uint32_t>(entries_.size());
     UiTextureHandle id{index, entry.generation};
     if (reusingFreeSlot) {
         entries_[index] = std::move(entry);
@@ -236,9 +236,8 @@ auto ImGuiTextureRegistry::Update(UiTextureHandle id, rhi::TextureHandle texture
     return WriteSlot(entry, currentFrameSlot);
 }
 
-auto ImGuiTextureRegistry::ReplaceAllSlotsAfterDrain(UiTextureHandle id,
-                                                      rhi::TextureHandle texture,
-                                                      rhi::SamplerHandle sampler) -> Result<void> {
+auto ImGuiTextureRegistry::ReplaceAllSlotsAfterDrain(UiTextureHandle id, rhi::TextureHandle texture,
+                                                     rhi::SamplerHandle sampler) -> Result<void> {
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {
         return Result<void>::Err(indexResult.GetError(), std::string(indexResult.GetMessage()));
@@ -290,8 +289,15 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t cur
         }
     }
 
-    if (renderFrameSerial > entry.lastReferencedRenderSerial) {
-        entry.lastReferencedRenderSerial = renderFrameSerial;
+    const auto insertAt = std::lower_bound(entry.inFlightRenderSerials.begin(),
+                                           entry.inFlightRenderSerials.end(), renderFrameSerial);
+    if (insertAt == entry.inFlightRenderSerials.end() || *insertAt != renderFrameSerial) {
+        if (entry.inFlightRenderSerials.size() >= framesInFlight_) {
+            return Result<rhi::BindGroupHandle>::Err(
+                ErrorCode::InvalidData,
+                "ResolveForFrame exceeded the bounded in-flight serial set");
+        }
+        entry.inFlightRenderSerials.insert(insertAt, renderFrameSerial);
     }
 
     return Result<rhi::BindGroupHandle>::Ok(entry.bindGroups[currentFrameSlot]);
@@ -307,8 +313,7 @@ auto ImGuiTextureRegistry::RequestUnregister(UiTextureHandle id) -> Result<void>
     Entry& entry = entries_[index];
     entry.live = false;
     entry.generation = AllocateGeneration();
-    if (entry.lastReferencedRenderSerial == 0 ||
-        entry.lastReferencedRenderSerial <= retiredThroughRenderSerial_) {
+    if (entry.inFlightRenderSerials.empty()) {
         ReleaseEntry(index);
     } else {
         entry.retirementPending = true;
@@ -325,6 +330,26 @@ void ImGuiTextureRegistry::NotifyRenderFrameRetired(std::uint64_t renderFrameSer
         std::terminate();
     }
     retiredThroughRenderSerial_ = renderFrameSerial;
+    for (std::size_t index = 1; index < entries_.size(); ++index) {
+        auto& serials = entries_[index].inFlightRenderSerials;
+        const auto firstLive = std::upper_bound(serials.begin(), serials.end(), renderFrameSerial);
+        serials.erase(serials.begin(), firstLive);
+    }
+    CollectRetiredEntries();
+}
+
+void ImGuiTextureRegistry::NotifyRenderFrameCanceled(std::uint64_t renderFrameSerial) noexcept {
+    if (renderFrameSerial == 0) {
+        DUCT_LOG_ERROR(kLogCategory, "Invalid zero render cancellation serial");
+        std::terminate();
+    }
+    for (std::size_t index = 1; index < entries_.size(); ++index) {
+        auto& serials = entries_[index].inFlightRenderSerials;
+        const auto canceled = std::lower_bound(serials.begin(), serials.end(), renderFrameSerial);
+        if (canceled != serials.end() && *canceled == renderFrameSerial) {
+            serials.erase(canceled);
+        }
+    }
     CollectRetiredEntries();
 }
 

@@ -86,19 +86,20 @@ class ImGuiBackend {
     [[nodiscard]] auto AbortFrame(ui_runtime::UiHostFrameToken token) -> Result<void>;
     [[nodiscard]] auto DiscardFinalizedFrame(UiBackendFinalizedFrameToken token) -> Result<void>;
     [[nodiscard]] auto Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot,
-                              UiBackendFinalizedFrameToken token,
-                              std::uint64_t renderFrameSerial) -> Result<void>;
+                              UiBackendFinalizedFrameToken token, std::uint64_t renderFrameSerial)
+        -> Result<void>;
 
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
         -> Result<ui_runtime::UiTextureHandle>;
     [[nodiscard]] auto UpdateTexture(ui_runtime::UiTextureHandle id, rhi::TextureHandle texture,
-                                     rhi::SamplerHandle sampler,
-                                     std::uint32_t currentFrameSlot) -> Result<void>;
+                                     rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
+        -> Result<void>;
     [[nodiscard]] auto ReplaceTextureAfterDrain(ui_runtime::UiTextureHandle id,
                                                 rhi::TextureHandle texture,
                                                 rhi::SamplerHandle sampler) -> Result<void>;
     [[nodiscard]] auto RequestUnregisterTexture(ui_runtime::UiTextureHandle id) -> Result<void>;
     void NotifyRenderFrameRetired(std::uint64_t renderFrameSerial) noexcept;
+    void NotifyRenderFrameCanceled(std::uint64_t renderFrameSerial) noexcept;
 
     [[nodiscard]] auto InputCaptureState() const -> Result<UiInputCaptureState>;
 

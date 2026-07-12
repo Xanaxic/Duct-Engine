@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
+
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/result.h"
 
@@ -34,8 +36,10 @@ struct EditorBootstrapDesc {
     const char* projectPath = nullptr;
     const char* engineResourceRoot = nullptr;
     const char* projectIndexPath = nullptr;
-    // Dev-only Project Manager oracle: the production surface receives app-owned mock data.
+    // Dev-only protected Project Manager visual oracle. It never reads production project IO.
     bool pmVisualPreview = false;
+    ProjectManagerVisualPreviewScenario pmVisualPreviewScenario =
+        ProjectManagerVisualPreviewScenario::Projects;
     EditorBuildKind buildKind = DefaultEditorBuildKind();
 };
 

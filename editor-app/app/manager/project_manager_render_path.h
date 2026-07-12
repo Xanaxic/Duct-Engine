@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 #include "editor-app/app/manager/project_manager_controller.h"
 
 #include "engine/application/render_path.h"
@@ -13,10 +14,12 @@ struct ProjectManagerRenderPathDesc {
     ProjectManagerDesc manager;
     ProjectManagerResult* result = nullptr;
     bool visualPreview = false;
+    ProjectManagerVisualPreviewScenario visualPreviewScenario =
+        ProjectManagerVisualPreviewScenario::Projects;
 };
 
 class ProjectManagerRenderPath final : public app::IRenderPath,
-                                        public app::IRenderFrameLifecyclePath {
+                                       public app::IRenderFrameLifecyclePath {
   public:
     [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir,
                                      ProjectManagerRenderPathDesc desc)

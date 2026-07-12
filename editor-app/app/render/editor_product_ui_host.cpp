@@ -42,13 +42,14 @@ namespace {
 } // namespace
 
 EditorProductUiHost::~EditorProductUiHost() {
-    if (state_ != EditorUiHostState::Cold && state_ != EditorUiHostState::Destroyed) {
+    if (generationLive_ || state_ == EditorUiHostState::FrameActive ||
+        finalizedFrame_.has_value()) {
         std::terminate();
     }
 }
 
-auto EditorProductUiHost::Initialize(app::EngineContext& engine, const EditorProductUiHostDesc& desc)
-    -> Result<void> {
+auto EditorProductUiHost::Initialize(app::EngineContext& engine,
+                                     const EditorProductUiHostDesc& desc) -> Result<void> {
     if (state_ != EditorUiHostState::Cold) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorProductUiHost::Initialize requires Cold state, got " +
@@ -63,7 +64,11 @@ auto EditorProductUiHost::Initialize(app::EngineContext& engine, const EditorPro
     desc_ = desc;
     auto initialized = InitializeGeneration(engine);
     if (initialized.IsErr()) {
-        TransitionToFailed();
+        RollbackPartialGeneration(engine);
+        desc_ = EditorProductUiHostDesc{};
+        generation_ = 0;
+        requestedDpiScale_ = 0.0F;
+        state_ = EditorUiHostState::Cold;
         return initialized;
     }
     generation_ = 1;
@@ -90,18 +95,18 @@ auto EditorProductUiHost::ProcessEvent(const platform::Event& event)
     auto backend = RequireBackend("ProcessEvent");
     if (backend.IsErr()) {
         return Result<EditorProductUiEventResult>::Err(backend.GetError(),
-                                                        std::string(backend.GetMessage()));
+                                                       std::string(backend.GetMessage()));
     }
     resizeController_.HandleEvent(event);
     auto processed = backend.Unwrap()->ProcessEvent(event);
     if (processed.IsErr()) {
         return Result<EditorProductUiEventResult>::Err(processed.GetError(),
-                                                        std::string(processed.GetMessage()));
+                                                       std::string(processed.GetMessage()));
     }
     auto capture = backend.Unwrap()->InputCaptureState();
     if (capture.IsErr()) {
         return Result<EditorProductUiEventResult>::Err(capture.GetError(),
-                                                        std::string(capture.GetMessage()));
+                                                       std::string(capture.GetMessage()));
     }
     return Result<EditorProductUiEventResult>::Ok(EditorProductUiEventResult{
         .initialized = true,
@@ -119,33 +124,39 @@ auto EditorProductUiHost::BeginFrame(platform::Window& window, float deltaSecond
     }
     auto backend = RequireBackend("BeginFrame");
     if (backend.IsErr()) {
-        return Result<EditorUiFrameSession>::Err(backend.GetError(), std::string(backend.GetMessage()));
+        return Result<EditorUiFrameSession>::Err(backend.GetError(),
+                                                 std::string(backend.GetMessage()));
     }
     auto session = EditorUiFrameSession::Begin(*this, *backend.Unwrap(), window, dguiRuntime_,
                                                uiRuntime_, deltaSeconds);
     if (session.IsErr()) {
-        return Result<EditorUiFrameSession>::Err(session.GetError(), std::string(session.GetMessage()));
+        TransitionToFailed();
+        return Result<EditorUiFrameSession>::Err(session.GetError(),
+                                                 std::string(session.GetMessage()));
     }
     state_ = EditorUiHostState::FrameActive;
     return session;
 }
 
 auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Result<void> {
-    if (state_ != EditorUiHostState::FrameActive || !session.IsActive() || !session.BelongsTo(*this)) {
+    if (state_ != EditorUiHostState::FrameActive || !session.IsActive() ||
+        !session.BelongsTo(*this)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorProductUiHost::FinalizeFrame requires its active session");
     }
     auto finalized = session.End();
-    state_ = EditorUiHostState::Ready;
     if (finalized.IsErr()) {
+        TransitionToFailed();
         return Result<void>::Err(finalized.GetError(), std::string(finalized.GetMessage()));
     }
+    state_ = EditorUiHostState::Ready;
     finalizedFrame_ = finalized.Unwrap();
     return Result<void>::Ok();
 }
 
 auto EditorProductUiHost::AbortFrame(EditorUiFrameSession&& session) -> Result<void> {
-    if (state_ != EditorUiHostState::FrameActive || !session.IsActive() || !session.BelongsTo(*this)) {
+    if (state_ != EditorUiHostState::FrameActive || !session.IsActive() ||
+        !session.BelongsTo(*this)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorProductUiHost::AbortFrame requires its active session");
     }
@@ -188,12 +199,12 @@ auto EditorProductUiHost::PrepareFrameGraph(frame_graph::FrameGraphBuilder& buil
     auto backend = RequireBackend("PrepareFrameGraph");
     if (backend.IsErr()) {
         return Result<EditorProductUiFrameGraphResources>::Err(backend.GetError(),
-                                                                std::string(backend.GetMessage()));
+                                                               std::string(backend.GetMessage()));
     }
     auto prepared = resizeController_.PrepareFrameGraph(builder, *backend.Unwrap(), frameSlot);
     if (prepared.IsErr()) {
-        return Result<EditorProductUiFrameGraphResources>::Err(
-            prepared.GetError(), std::string(prepared.GetMessage()));
+        return Result<EditorProductUiFrameGraphResources>::Err(prepared.GetError(),
+                                                               std::string(prepared.GetMessage()));
     }
     return Result<EditorProductUiFrameGraphResources>::Ok(EditorProductUiFrameGraphResources{
         .sampledResizeSnapshot = prepared.Unwrap().sampledSnapshot,
@@ -202,15 +213,17 @@ auto EditorProductUiHost::PrepareFrameGraph(frame_graph::FrameGraphBuilder& buil
 
 auto EditorProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
                                                std::uint32_t frameSlot,
-                                               render::RenderFrameSerial renderSerial) -> Result<void> {
+                                               render::RenderFrameSerial renderSerial)
+    -> Result<void> {
     if (state_ != EditorUiHostState::Ready || !finalizedFrame_.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "EditorProductUiHost::RenderFinalizedFrame requires a pending finalized frame");
     }
     if (renderSerial.value == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorProductUiHost::RenderFinalizedFrame requires render serial");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorProductUiHost::RenderFinalizedFrame requires render serial");
     }
     auto backend = RequireBackend("RenderFinalizedFrame");
     if (backend.IsErr()) {
@@ -227,15 +240,15 @@ auto EditorProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
 }
 
 auto EditorProductUiHost::AppendResizeCapturePass(frame_graph::FrameGraphBuilder& builder,
-                                                   frame_graph::ResourceHandle backbuffer,
-                                                   std::uint32_t width, std::uint32_t height)
+                                                  frame_graph::ResourceHandle backbuffer,
+                                                  std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     return resizeController_.AppendCapturePass(builder, backbuffer, width, height);
 }
 
 auto EditorProductUiHost::HandleFramebufferResized(rhi::RHIDevice& device, platform::Window& window,
-                                                    std::uint32_t width, std::uint32_t height,
-                                                    rhi::Format format) -> Result<void> {
+                                                   std::uint32_t width, std::uint32_t height,
+                                                   rhi::Format format) -> Result<void> {
     if (!IsUsableState(state_)) {
         return Result<void>::Ok();
     }
@@ -251,15 +264,15 @@ auto EditorProductUiHost::RegisterTexture(rhi::TextureHandle texture, rhi::Sampl
     auto backend = RequireBackend("RegisterTexture");
     if (backend.IsErr()) {
         return Result<ui_runtime::UiTextureHandle>::Err(backend.GetError(),
-                                                         std::string(backend.GetMessage()));
+                                                        std::string(backend.GetMessage()));
     }
     return backend.Unwrap()->RegisterTexture(texture, sampler);
 }
 
 auto EditorProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle handle,
-                                                        rhi::TextureHandle texture,
-                                                        rhi::SamplerHandle sampler,
-                                                        std::uint32_t frameSlot) -> Result<void> {
+                                                       rhi::TextureHandle texture,
+                                                       rhi::SamplerHandle sampler,
+                                                       std::uint32_t frameSlot) -> Result<void> {
     auto backend = RequireBackend("UpdateTextureForCurrentFrame");
     if (backend.IsErr()) {
         return Result<void>::Err(backend.GetError(), std::string(backend.GetMessage()));
@@ -270,9 +283,9 @@ auto EditorProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHand
 auto EditorProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle)
     -> Result<void> {
     if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorProductUiHost::RequestUnregisterTexture requires Ready state without finalized frame");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorProductUiHost::RequestUnregisterTexture requires Ready "
+                                 "state without finalized frame");
     }
     auto backend = RequireBackend("RequestUnregisterTexture");
     if (backend.IsErr()) {
@@ -285,7 +298,7 @@ auto EditorProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiI
     auto backend = RequireBackend("InputCaptureState");
     if (backend.IsErr()) {
         return Result<imgui_backend::UiInputCaptureState>::Err(backend.GetError(),
-                                                                 std::string(backend.GetMessage()));
+                                                               std::string(backend.GetMessage()));
     }
     return backend.Unwrap()->InputCaptureState();
 }
@@ -312,22 +325,24 @@ auto EditorProductUiHost::RequestDpiRebuild(float newDpiScale) -> Result<void> {
 auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine, float dpiScale)
     -> Result<void> {
     if (state_ != EditorUiHostState::RebuildPending || finalizedFrame_.has_value()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorProductUiHost::RebuildAfterDrain requires RebuildPending without finalized frame");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorProductUiHost::RebuildAfterDrain requires RebuildPending "
+                                 "without finalized frame");
     }
     if (!std::isfinite(dpiScale) || dpiScale <= 0.0F ||
         (requestedDpiScale_ > 0.0F && std::abs(requestedDpiScale_ - dpiScale) > 0.01F)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorProductUiHost::RebuildAfterDrain DPI does not match request");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorProductUiHost::RebuildAfterDrain DPI does not match request");
     }
     auto destroyed = DestroyGenerationAfterDrain(engine);
     if (destroyed.IsErr()) {
-        TransitionToFailed();
         return destroyed;
     }
     auto initialized = InitializeGeneration(engine);
     if (initialized.IsErr()) {
+        RollbackPartialGeneration(engine);
+        requestedDpiScale_ = 0.0F;
         TransitionToFailed();
         return initialized;
     }
@@ -346,9 +361,9 @@ auto EditorProductUiHost::HasPendingResizeCommit() const noexcept -> bool {
 
 auto EditorProductUiHost::CommitPendingResizeAfterDrain() -> Result<void> {
     if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorProductUiHost::CommitPendingResizeAfterDrain requires Ready state without finalized frame");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorProductUiHost::CommitPendingResizeAfterDrain requires "
+                                 "Ready state without finalized frame");
     }
     auto backend = RequireBackend("CommitPendingResizeAfterDrain");
     if (backend.IsErr()) {
@@ -366,7 +381,7 @@ auto EditorProductUiHost::ShutdownAfterDrain(app::EngineContext& engine) -> Resu
             ErrorCode::InvalidData,
             "EditorProductUiHost::ShutdownAfterDrain requires no active or finalized UI frame");
     }
-    if (state_ != EditorUiHostState::Cold) {
+    if (generationLive_) {
         auto destroyed = DestroyGenerationAfterDrain(engine);
         if (destroyed.IsErr()) {
             return destroyed;
@@ -390,6 +405,10 @@ auto EditorProductUiHost::DpiScale() const noexcept -> float {
 
 auto EditorProductUiHost::Generation() const noexcept -> std::uint64_t {
     return generation_;
+}
+
+auto EditorProductUiHost::HasLiveGeneration() const noexcept -> bool {
+    return generationLive_;
 }
 
 auto EditorProductUiHost::UiRuntime() noexcept -> ui_runtime::EditorUiRuntime& {
@@ -426,9 +445,8 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
     auto runtime = uiRuntime_.Initialize(runtimeDesc);
     if (runtime.IsErr()) {
         backend_->Shutdown();
-        return Result<void>::Err(runtime.GetError(),
-                                 "EditorProductUiHost UI runtime: " +
-                                     std::string(runtime.GetMessage()));
+        return Result<void>::Err(runtime.GetError(), "EditorProductUiHost UI runtime: " +
+                                                         std::string(runtime.GetMessage()));
     }
 
     auto swapchain = engine.rhiDevice->GetSwapchain();
@@ -442,14 +460,18 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
     if (resize.IsErr()) {
         uiRuntime_.Reset();
         backend_->Shutdown();
-        return Result<void>::Err(resize.GetError(), "EditorProductUiHost resize: " +
-                                                     std::string(resize.GetMessage()));
+        return Result<void>::Err(resize.GetError(),
+                                 "EditorProductUiHost resize: " + std::string(resize.GetMessage()));
     }
     dpiScale_ = info.dpiScale;
+    generationLive_ = true;
     return Result<void>::Ok();
 }
 
 auto EditorProductUiHost::DestroyGenerationAfterDrain(app::EngineContext& engine) -> Result<void> {
+    if (!generationLive_) {
+        return Result<void>::Ok();
+    }
     if (engine.rhiDevice == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorProductUiHost destroy requires RHI device");
@@ -462,7 +484,22 @@ auto EditorProductUiHost::DestroyGenerationAfterDrain(app::EngineContext& engine
     uiRuntime_.Reset();
     finalizedFrame_.reset();
     dpiScale_ = 1.0F;
+    generationLive_ = false;
     return Result<void>::Ok();
+}
+
+void EditorProductUiHost::RollbackPartialGeneration(app::EngineContext& engine) noexcept {
+    if (engine.rhiDevice != nullptr) {
+        resizeController_.ShutdownAfterDrain(*engine.rhiDevice);
+    }
+    if (backend_) {
+        backend_->Shutdown();
+    }
+    dguiRuntime_.Reset();
+    uiRuntime_.Reset();
+    finalizedFrame_.reset();
+    dpiScale_ = 1.0F;
+    generationLive_ = false;
 }
 
 void EditorProductUiHost::OnFrameSlotRetired(render::RenderFrameSlot,
@@ -471,6 +508,14 @@ void EditorProductUiHost::OnFrameSlotRetired(render::RenderFrameSlot,
         std::terminate();
     }
     backend_->NotifyRenderFrameRetired(serial.value);
+}
+
+void EditorProductUiHost::OnFrameSlotCanceled(render::RenderFrameSlot,
+                                              render::RenderFrameSerial serial) {
+    if (backend_ == nullptr || serial.value == 0) {
+        std::terminate();
+    }
+    backend_->NotifyRenderFrameCanceled(serial.value);
 }
 
 auto EditorProductUiHost::RequireBackend(std::string_view operation) const
@@ -484,7 +529,6 @@ auto EditorProductUiHost::RequireBackend(std::string_view operation) const
 }
 
 void EditorProductUiHost::TransitionToFailed() noexcept {
-    finalizedFrame_.reset();
     state_ = EditorUiHostState::Failed;
 }
 

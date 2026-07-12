@@ -278,6 +278,43 @@ auto RenderFrameLifecycle::MarkGpuFenceRetired(RenderFrameSerial completedSerial
     return Result<void>::Ok();
 }
 
+auto RenderFrameLifecycle::CancelUnsubmittedFrame(RenderFrameSerial canceledSerial)
+    -> Result<void> {
+    if (state_ != RenderFrameLifecycleState::Idle) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RenderFrameLifecycle: cancellation requires Idle state after frame retirement");
+    }
+    if (canceledSerial.value == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderFrameLifecycle: canceled serial must be non-zero");
+    }
+
+    RenderFrameSlot canceledSlot{};
+    bool found = false;
+    for (std::size_t i = 0; i < slotSerials_.size(); ++i) {
+        if (!slotInUse_[i] || slotSerials_[i].value != canceledSerial.value) {
+            continue;
+        }
+        canceledSlot = RenderFrameSlot{static_cast<std::uint32_t>(i)};
+        slotInUse_[i] = false;
+        slotSerials_[i] = RenderFrameSerial{};
+        --inFlightCount_;
+        found = true;
+        break;
+    }
+    if (!found) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderFrameLifecycle: no unsubmitted frame for canceled serial " +
+                                     std::to_string(canceledSerial.value));
+    }
+
+    for (auto* subscriber : retirementSubscribers_) {
+        subscriber->OnFrameSlotCanceled(canceledSlot, canceledSerial);
+    }
+    return Result<void>::Ok();
+}
+
 auto RenderFrameLifecycle::DrainInFlightFrames() -> Result<void> {
     if (state_ != RenderFrameLifecycleState::Idle) {
         return Result<void>::Err(ErrorCode::InvalidData,

@@ -375,7 +375,7 @@ auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason 
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
     auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto fenceResult = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    auto cancellationResult = impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
     impl_->activeFrameResource.reset();
     if (abortResult.IsErr()) {
         return abortResult;
@@ -386,7 +386,7 @@ auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason 
     if (retireResult.IsErr()) {
         return retireResult;
     }
-    return fenceResult;
+    return cancellationResult;
 }
 
 auto AppSceneRenderPathAdapter::AbortSubmittedRenderFrameWithoutGpuWork(
@@ -402,7 +402,7 @@ auto AppSceneRenderPathAdapter::AbortSubmittedRenderFrameWithoutGpuWork(
     if (retireResult.IsErr()) {
         return retireResult;
     }
-    return impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    return impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
 }
 
 auto AppSceneRenderPathAdapter::NotifySubmittedRenderFrameDeviceLost(std::string_view message)

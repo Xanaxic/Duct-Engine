@@ -85,7 +85,7 @@ class ImGuiTextureRegistry {
     // frames. This is the only replacement API suitable for destroying the
     // previous texture immediately after a successful call.
     [[nodiscard]] auto ReplaceAllSlotsAfterDrain(UiTextureHandle id, rhi::TextureHandle texture,
-                                                  rhi::SamplerHandle sampler) -> Result<void>;
+                                                 rhi::SamplerHandle sampler) -> Result<void>;
 
     // Resolve an id to the bind group to bind for `currentFrameSlot`.  If
     // that slot is dirty (its resources changed while it was in flight), it is
@@ -104,6 +104,9 @@ class ImGuiTextureRegistry {
     // zero, duplicate, or regression serial is a lifecycle contract violation
     // and terminates rather than risking premature descriptor reuse.
     void NotifyRenderFrameRetired(std::uint64_t renderFrameSerial) noexcept;
+    // Remove references recorded by one frame that never reached GPU submission.
+    // This is exact and does not change the GPU retirement frontier.
+    void NotifyRenderFrameCanceled(std::uint64_t renderFrameSerial) noexcept;
 
     // The bind group layout used for all UI textures (for pipeline layout creation).
     [[nodiscard]] auto GetBindGroupLayout() const noexcept -> rhi::BindGroupLayoutHandle {
@@ -124,7 +127,9 @@ class ImGuiTextureRegistry {
         std::uint32_t generation = 0;
         bool live = false;
         bool retirementPending = false;
-        std::uint64_t lastReferencedRenderSerial = 0;
+        // Unique serials that may still be referenced by submitted or not-yet-canceled frames.
+        // The set is bounded by framesInFlight_ and kept sorted for deterministic retirement.
+        std::vector<std::uint64_t> inFlightRenderSerials{};
         // One bind group per frame slot.
         std::vector<rhi::BindGroupHandle> bindGroups{};
         // Per-slot dirty flag: true when the slot's descriptor still points at an

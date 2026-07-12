@@ -16,8 +16,8 @@
 namespace {
 
 using duct::imgui_backend::ImGuiTextureRegistry;
-using duct::ui_runtime::UiTextureHandle;
 using duct::tests::rendering::MockDevice;
+using duct::ui_runtime::UiTextureHandle;
 
 // Helper: create a valid texture + sampler pair on the mock device.
 struct TexPair {
@@ -177,7 +177,7 @@ TEST(ImGuiTextureRegistry, OutOfRangeIdReturnsError) {
     ImGuiTextureRegistry registry;
     ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
-    EXPECT_TRUE(registry.ResolveForFrame(UiTextureHandle{}, 0, 1).IsErr());      // invalid (index 0)
+    EXPECT_TRUE(registry.ResolveForFrame(UiTextureHandle{}, 0, 1).IsErr()); // invalid (index 0)
     EXPECT_TRUE(registry.ResolveForFrame(UiTextureHandle{99, 1}, 0, 1).IsErr()); // out of range
 }
 
@@ -269,8 +269,9 @@ TEST(ImGuiTextureRegistry, UnregisterWaitsForLastRealDrawRetirement) {
 
     const auto pair = MakeTexPair(device);
     const UiTextureHandle id = registry.Register(pair.texture, pair.sampler).Unwrap();
-    const auto bindGroup = registry.ResolveForFrame(id, /*currentFrameSlot=*/0,
-                                                    /*renderFrameSerial=*/7)
+    const auto bindGroup = registry
+                               .ResolveForFrame(id, /*currentFrameSlot=*/0,
+                                                /*renderFrameSerial=*/7)
                                .Unwrap();
 
     ASSERT_TRUE(registry.RequestUnregister(id).IsOk());
@@ -288,8 +289,9 @@ TEST(ImGuiTextureRegistry, RetiredBeforeUnregisterReclaimsImmediatelyAndReusesSl
 
     const auto first = MakeTexPair(device);
     const UiTextureHandle firstId = registry.Register(first.texture, first.sampler).Unwrap();
-    const auto firstBindGroup = registry.ResolveForFrame(firstId, /*currentFrameSlot=*/0,
-                                                         /*renderFrameSerial=*/3)
+    const auto firstBindGroup = registry
+                                    .ResolveForFrame(firstId, /*currentFrameSlot=*/0,
+                                                     /*renderFrameSerial=*/3)
                                     .Unwrap();
     registry.NotifyRenderFrameRetired(3);
 
@@ -325,6 +327,24 @@ TEST(ImGuiTextureRegistry, RetirementFrontierCollectsEveryEligiblePendingEntry) 
     EXPECT_TRUE(device.GetBindGroupFreed(secondBindGroup.index));
 }
 
+TEST(ImGuiTextureRegistry, CancellationRemovesOnlyExactSerialReference) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/1).IsOk());
+
+    const auto pair = MakeTexPair(device);
+    const UiTextureHandle id = registry.Register(pair.texture, pair.sampler).Unwrap();
+    const auto bindGroup = registry.ResolveForFrame(id, 0, 1).Unwrap();
+    ASSERT_TRUE(registry.ResolveForFrame(id, 1, 2).IsOk());
+    ASSERT_TRUE(registry.RequestUnregister(id).IsOk());
+
+    registry.NotifyRenderFrameCanceled(2);
+    EXPECT_FALSE(device.GetBindGroupFreed(bindGroup.index));
+
+    registry.NotifyRenderFrameRetired(1);
+    EXPECT_TRUE(device.GetBindGroupFreed(bindGroup.index));
+}
+
 TEST(ImGuiTextureRegistry, ReplaceAllSlotsAfterDrainRefreshesEveryDescriptor) {
     MockDevice device;
     ImGuiTextureRegistry registry;
@@ -337,8 +357,10 @@ TEST(ImGuiTextureRegistry, ReplaceAllSlotsAfterDrainRefreshesEveryDescriptor) {
     const auto second = MakeTexPair(device);
 
     ASSERT_TRUE(registry.ReplaceAllSlotsAfterDrain(id, second.texture, second.sampler).IsOk());
-    EXPECT_EQ(device.GetBindGroupWrites(bindGroup0).back().image.texture.index, second.texture.index);
-    EXPECT_EQ(device.GetBindGroupWrites(bindGroup1).back().image.texture.index, second.texture.index);
+    EXPECT_EQ(device.GetBindGroupWrites(bindGroup0).back().image.texture.index,
+              second.texture.index);
+    EXPECT_EQ(device.GetBindGroupWrites(bindGroup1).back().image.texture.index,
+              second.texture.index);
 }
 
 } // namespace

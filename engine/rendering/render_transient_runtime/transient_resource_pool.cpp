@@ -440,4 +440,24 @@ void TransientResourcePool::OnFrameSlotRetired(render::RenderFrameSlot slot,
     }
 }
 
+void TransientResourcePool::OnFrameSlotCanceled(render::RenderFrameSlot slot,
+                                                render::RenderFrameSerial serial) {
+    if (!ValidateSlot(slot)) {
+        return;
+    }
+    for (auto& entry : slots_[slot.value].entries) {
+        if (entry.state == TransientSlotState::SubmittedPending) {
+            entry.state = TransientSlotState::CachedRetired;
+        } else if (entry.state == TransientSlotState::ActiveFresh ||
+                   entry.state == TransientSlotState::ActiveReused) {
+            DUCT_LOG_ERROR(
+                kLogCategory,
+                "Cancellation notification for slot %u serial %llu reached active transient "
+                "resources; poisoning entry instead of treating cancellation as retirement",
+                slot.value, static_cast<unsigned long long>(serial.value));
+            entry.state = TransientSlotState::Poisoned;
+        }
+    }
+}
+
 } // namespace duct::render_transient_runtime

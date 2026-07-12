@@ -7,7 +7,11 @@
 // submit/present.  This is a no-crash / Result-Ok smoke only; it does not assert
 // pixel output or require a larger custom texture budget.
 
+#include "editor-app/app/render/editor_product_ui_host.h"
 #include "engine/core/error/result.h"
+
+#include "engine/application/engine_context.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
@@ -30,8 +34,14 @@
 #include <string>
 #include <string_view>
 
+#include <filesystem>
+
 #ifndef DUCT_SHADER_DIR
 #define DUCT_SHADER_DIR "../../../../shaders"
+#endif
+
+#ifndef DUCT_REPO_ROOT
+#define DUCT_REPO_ROOT "../../../.."
 #endif
 
 namespace {
@@ -165,6 +175,26 @@ auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
     }
 
     return duct::Result<UploadedTexture>::Ok(UploadedTexture{texture, samplerResult.Unwrap()});
+}
+
+auto MakeHostEngineContext(duct::tests::rendering::GpuWindowTestContext& gpu, duct::io::VFS& vfs)
+    -> duct::app::EngineContext {
+    return duct::app::EngineContext{
+        .window = &*gpu.window,
+        .rhiDevice = gpu.device.get(),
+        .vfs = &vfs,
+        .gpuRuntime = gpu.gpuRuntime.get(),
+    };
+}
+
+void DrawEmptyHostWindow(duct::editor::EditorUiFrameSession& session) {
+    auto frame = session.ActiveDguiFrame();
+    ASSERT_TRUE(frame.IsOk()) << frame.GetMessage();
+    auto window = duct::dgui::DguiWindowScope::Begin(
+        frame.Unwrap().get(),
+        duct::dgui::DguiWindowDesc{.stableId = "host.gpu.test", .title = "Host GPU Test"});
+    ASSERT_TRUE(window.IsOk()) << window.GetMessage();
+    ASSERT_TRUE(std::move(window).Unwrap().End().IsOk());
 }
 
 } // namespace
@@ -373,4 +403,146 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     device.WaitIdle();
 
     std::printf("[OK] ImGui backend GPU smoke rendered one frame with a registered texture.\n");
+}
+
+TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifecycle) {
+    duct::tests::rendering::InstallGpuTestCrashHandler();
+    duct::tests::rendering::GpuWindowTestContextDesc contextDesc{};
+    contextDesc.appName = "Duct Test - Product UI Host GPU";
+    contextDesc.probeAppName = "Duct Test - Product UI Host GPU Probe";
+    contextDesc.windowTitle = "Product UI Host GPU Test";
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(contextDesc);
+    if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        GTEST_SKIP() << setup.step << ": " << setup.message;
+    }
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready)
+        << setup.step << ": " << setup.message;
+
+    duct::io::VFS vfs;
+    ASSERT_TRUE(
+        vfs.Mount({"/engine", std::filesystem::path{DUCT_REPO_ROOT} / "resources/engine", 0})
+            .IsOk());
+    auto engine = MakeHostEngineContext(setup.context, vfs);
+    auto& device = *setup.context.device;
+    auto& window = *setup.context.window;
+
+    duct::editor::EditorProductUiHost host;
+    auto initialized = host.Initialize(engine, duct::editor::EditorProductUiHostDesc{
+                                                   .shaderDir = DUCT_SHADER_DIR,
+                                                   .framesInFlight = contextDesc.maxFramesInFlight,
+                                                   .ownerName = "ProductUiHostGpuTest",
+                                               });
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    ASSERT_TRUE(host.HasLiveGeneration());
+    EXPECT_EQ(host.Generation(), 1U);
+
+    auto abortedSession = host.BeginFrame(window, 1.0F / 60.0F);
+    ASSERT_TRUE(abortedSession.IsOk()) << abortedSession.GetMessage();
+    DrawEmptyHostWindow(abortedSession.Unwrap());
+    ASSERT_TRUE(host.AbortFrame(std::move(abortedSession).Unwrap()).IsOk());
+
+    auto discardedSession = host.BeginFrame(window, 1.0F / 60.0F);
+    ASSERT_TRUE(discardedSession.IsOk()) << discardedSession.GetMessage();
+    DrawEmptyHostWindow(discardedSession.Unwrap());
+    ASSERT_TRUE(host.FinalizeFrame(std::move(discardedSession).Unwrap()).IsOk());
+    ASSERT_TRUE(host.DiscardFinalizedFrame().IsOk());
+
+    auto dpiScale = window.GetDisplayScale();
+    ASSERT_TRUE(dpiScale.IsOk()) << dpiScale.GetMessage();
+    ASSERT_TRUE(host.RequestDpiRebuild(dpiScale.Unwrap()).IsOk());
+    auto missingDevice = engine;
+    missingDevice.rhiDevice = nullptr;
+    auto rejectedDestroy = host.RebuildAfterDrain(missingDevice, dpiScale.Unwrap());
+    ASSERT_TRUE(rejectedDestroy.IsErr());
+    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::RebuildPending);
+    EXPECT_TRUE(host.HasLiveGeneration());
+    ASSERT_TRUE(host.RebuildAfterDrain(engine, dpiScale.Unwrap()).IsOk());
+    EXPECT_EQ(host.Generation(), 2U);
+
+    auto renderedSession = host.BeginFrame(window, 1.0F / 60.0F);
+    ASSERT_TRUE(renderedSession.IsOk()) << renderedSession.GetMessage();
+    DrawEmptyHostWindow(renderedSession.Unwrap());
+    ASSERT_TRUE(host.FinalizeFrame(std::move(renderedSession).Unwrap()).IsOk());
+
+    ASSERT_TRUE(device.BeginFrame().IsOk());
+    ActiveFrameGuard activeFrame{device};
+    auto frameContext = device.GetFrameResourceContext();
+    ASSERT_TRUE(frameContext.IsOk()) << frameContext.GetMessage();
+    auto commandList = device.BeginCommandList();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.Unwrap()->Begin().IsOk());
+    auto swapchain = device.GetSwapchain();
+    ASSERT_TRUE(swapchain.IsOk()) << swapchain.GetMessage();
+    duct::rhi::RenderingInfo renderingInfo{};
+    renderingInfo.colorAttachment.format = swapchain.Unwrap().get().GetFormat();
+    renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
+    renderingInfo.renderWidth = swapchain.Unwrap().get().GetWidth();
+    renderingInfo.renderHeight = swapchain.Unwrap().get().GetHeight();
+    ASSERT_TRUE(commandList.Unwrap()->BeginRendering(renderingInfo).IsOk());
+    ASSERT_TRUE(host.RenderFinalizedFrame(*commandList.Unwrap(), frameContext.Unwrap().frameSlot,
+                                          duct::render::RenderFrameSerial{1})
+                    .IsOk());
+    ASSERT_TRUE(commandList.Unwrap()->EndRendering().IsOk());
+    ASSERT_TRUE(commandList.Unwrap()->End().IsOk());
+    activeFrame.Disarm();
+    ASSERT_TRUE(device.SubmitAndPresent(*commandList.Unwrap()).IsOk());
+    device.WaitIdle();
+    host.OnFrameSlotRetired(duct::render::RenderFrameSlot{frameContext.Unwrap().frameSlot},
+                            duct::render::RenderFrameSerial{1});
+
+    ASSERT_TRUE(host.ShutdownAfterDrain(engine).IsOk());
+    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Destroyed);
+    EXPECT_FALSE(host.HasLiveGeneration());
+}
+
+TEST(EditorProductUiHostGpuIntegration, RenderFailureKeepsGenerationUntilExplicitShutdown) {
+    duct::tests::rendering::GpuWindowTestContextDesc contextDesc{};
+    contextDesc.appName = "Duct Test - Product UI Host Failure";
+    contextDesc.probeAppName = "Duct Test - Product UI Host Failure Probe";
+    contextDesc.windowTitle = "Product UI Host Failure Test";
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(contextDesc);
+    if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        GTEST_SKIP() << setup.step << ": " << setup.message;
+    }
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready)
+        << setup.step << ": " << setup.message;
+
+    duct::io::VFS vfs;
+    ASSERT_TRUE(
+        vfs.Mount({"/engine", std::filesystem::path{DUCT_REPO_ROOT} / "resources/engine", 0})
+            .IsOk());
+    auto engine = MakeHostEngineContext(setup.context, vfs);
+    auto& device = *setup.context.device;
+    auto& window = *setup.context.window;
+    duct::editor::EditorProductUiHost host;
+    ASSERT_TRUE(host.Initialize(engine,
+                                duct::editor::EditorProductUiHostDesc{
+                                    .shaderDir = DUCT_SHADER_DIR,
+                                    .framesInFlight = contextDesc.maxFramesInFlight,
+                                    .ownerName = "ProductUiHostFailureTest",
+                                })
+                    .IsOk());
+
+    auto session = host.BeginFrame(window, 1.0F / 60.0F);
+    ASSERT_TRUE(session.IsOk()) << session.GetMessage();
+    DrawEmptyHostWindow(session.Unwrap());
+    ASSERT_TRUE(host.FinalizeFrame(std::move(session).Unwrap()).IsOk());
+    ASSERT_TRUE(device.BeginFrame().IsOk());
+    ActiveFrameGuard activeFrame{device};
+    auto commandList = device.BeginCommandList();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.Unwrap()->Begin().IsOk());
+
+    auto failed =
+        host.RenderFinalizedFrame(*commandList.Unwrap(), 999, duct::render::RenderFrameSerial{1});
+    ASSERT_TRUE(failed.IsErr());
+    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Failed);
+    EXPECT_TRUE(host.HasLiveGeneration());
+    EXPECT_FALSE(host.HasFinalizedFrame());
+
+    device.AbortFrame();
+    activeFrame.Disarm();
+    device.WaitIdle();
+    ASSERT_TRUE(host.ShutdownAfterDrain(engine).IsOk());
+    EXPECT_FALSE(host.HasLiveGeneration());
 }

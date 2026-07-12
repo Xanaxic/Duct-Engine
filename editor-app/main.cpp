@@ -29,6 +29,20 @@ auto ParseLaunchArgs(int argc, char** argv, duct::editor::EditorBootstrapDesc& o
             outArgs.pmVisualPreview = true;
             continue;
         }
+        if (arg == "--pm-visual-preview-scenario") {
+            if (i + 1 >= argc) {
+                std::cerr << "--pm-visual-preview-scenario requires an id\n";
+                return false;
+            }
+            auto scenario = duct::editor::ParseProjectManagerVisualPreviewScenario(argv[++i]);
+            if (scenario.IsErr()) {
+                std::cerr << scenario.GetMessage() << '\n';
+                return false;
+            }
+            outArgs.pmVisualPreview = true;
+            outArgs.pmVisualPreviewScenario = scenario.Unwrap();
+            continue;
+        }
         std::cerr << "Unknown argument: " << arg << '\n';
         return false;
     }

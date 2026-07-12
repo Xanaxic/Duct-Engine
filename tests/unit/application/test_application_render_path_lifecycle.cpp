@@ -145,18 +145,16 @@ class TestLifecyclePath final : public IRenderFrameLifecyclePath {
     auto AbortRenderFrame(RenderFrameAbortReason reason) -> Result<void> override {
         auto aborted = lifecycle_->Abort(*activeToken_, reason);
         activeToken_.reset();
-        const bool hadRhiFrame = activeFrameResource_.has_value();
         activeFrameResource_.reset();
         auto retired = lifecycle_->RetireFrame(activeSerial_);
-        auto fence =
-            hadRhiFrame ? Result<void>::Ok() : lifecycle_->MarkGpuFenceRetired(activeSerial_);
+        auto canceled = lifecycle_->CancelUnsubmittedFrame(activeSerial_);
         if (aborted.IsErr()) {
             return aborted;
         }
         if (retired.IsErr()) {
             return retired;
         }
-        return fence;
+        return canceled;
     }
 
     auto AbortSubmittedRenderFrameWithoutGpuWork(RenderFrameAbortReason reason)
@@ -165,11 +163,11 @@ class TestLifecyclePath final : public IRenderFrameLifecyclePath {
         auto retired = lifecycle_->RetireFrame(activeSerial_);
         activeToken_.reset();
         activeFrameResource_.reset();
-        auto fence = lifecycle_->MarkGpuFenceRetired(activeSerial_);
+        auto canceled = lifecycle_->CancelUnsubmittedFrame(activeSerial_);
         if (retired.IsErr()) {
             return retired;
         }
-        return fence;
+        return canceled;
     }
 
     auto NotifySubmittedRenderFrameDeviceLost(std::string_view message) -> Result<void> override {
@@ -242,7 +240,7 @@ TEST(ApplicationRenderPathLifecycle, AbortBeforeRhiFrameBindingRetiresTokenAndSl
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
 }
 
-TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingWaitsForGpuCompletion) {
+TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingCancelsWithoutGpuRetirement) {
     TestLifecyclePath path;
     EngineContext context{};
 
@@ -259,12 +257,9 @@ TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingWaitsForGpuComplet
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
     EXPECT_TRUE(path.CurrentRenderFrameSlot().IsErr());
 
-    ASSERT_TRUE(path.BeginRenderFrame(context).IsErr())
-        << "A bound RHI frame must not release lifecycle backpressure before GPU completion";
-    path.CompleteGpuFrame(RenderFrameSerial{1});
     ASSERT_TRUE(path.BeginRenderFrame(context).IsOk())
-        << "GPU completion waiter is the only path that retires a bound RHI frame";
-    EXPECT_EQ(path.WaitCount(), 2U);
+        << "Binding a frame slot does not imply that GPU work was submitted";
+    EXPECT_EQ(path.WaitCount(), 0U);
     ASSERT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
                                                   .frameSlot = 1,
                                                   .framesInFlight = 2,

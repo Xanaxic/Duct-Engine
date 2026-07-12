@@ -190,6 +190,7 @@ duct_add_gtest(duct_test_imgui_backend_gpu
     duct_render_runtime
     duct_gpu_runtime
     duct_imgui_backend
+    duct_editor_app
     duct_test_shared
     LABELS "integration;vulkan;gpu;window;editor;imgui"
     PROPERTIES
@@ -198,6 +199,7 @@ duct_add_gtest(duct_test_imgui_backend_gpu
 
 target_compile_definitions(duct_test_imgui_backend_gpu PRIVATE
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+    DUCT_REPO_ROOT="${PROJECT_SOURCE_DIR}"
 )
 
 duct_add_gtest(duct_test_gpu_mesh_upload_integration

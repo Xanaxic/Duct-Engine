@@ -294,9 +294,9 @@ struct EditorRenderPath::Impl {
             auto shutdown = uiHost->ShutdownAfterDrain(engine);
             if (shutdown.IsErr()) {
                 return Result<void>::Err(
-                    sampler.GetError(), std::string(sampler.GetMessage()) +
-                                            "; Product UI Host shutdown: " +
-                                            std::string(shutdown.GetMessage()));
+                    sampler.GetError(),
+                    std::string(sampler.GetMessage()) +
+                        "; Product UI Host shutdown: " + std::string(shutdown.GetMessage()));
             }
             return sampler;
         }
@@ -307,7 +307,7 @@ struct EditorRenderPath::Impl {
         }
 
         DUCT_LOG_INFO(kLogCategory, "Editor Product UI Host initialized (%u frames in flight)",
-                       setupDesc.framesInFlight.maxFramesInFlight);
+                      setupDesc.framesInFlight.maxFramesInFlight);
 
         return Result<void>::Ok();
     }
@@ -323,17 +323,17 @@ struct EditorRenderPath::Impl {
         }
         auto registered = lifecycle->RegisterRetirementSubscriber(uiHost.get());
         if (registered.IsErr()) {
-            return Result<void>::Err(
-                registered.GetError(),
-                "EditorRenderPath UI retirement subscription: " +
-                    std::string(registered.GetMessage()));
+            return Result<void>::Err(registered.GetError(),
+                                     "EditorRenderPath UI retirement subscription: " +
+                                         std::string(registered.GetMessage()));
         }
         uiHostRetirementSubscriberRegistered = true;
         return Result<void>::Ok();
     }
 
     [[nodiscard]] auto DrainUiFramesForTransition(app::EngineContext& engine) -> Result<void> {
-        if (!lifecycle.has_value() || lifecycle->State() != render::RenderFrameLifecycleState::Idle) {
+        if (!lifecycle.has_value() ||
+            lifecycle->State() != render::RenderFrameLifecycleState::Idle) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "EditorRenderPath UI transition requires an idle render lifecycle");
@@ -359,7 +359,7 @@ struct EditorRenderPath::Impl {
         auto dpiScale = engine.window->GetDisplayScale();
         if (dpiScale.IsErr()) {
             return Result<void>::Err(dpiScale.GetError(), "EditorRenderPath dpi scale: " +
-                                                            std::string(dpiScale.GetMessage()));
+                                                              std::string(dpiScale.GetMessage()));
         }
 
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
@@ -372,15 +372,15 @@ struct EditorRenderPath::Impl {
                 }
                 auto snapshot = workbench->CaptureLayoutSnapshot();
                 if (snapshot.IsErr()) {
-                    return Result<void>::Err(
-                        snapshot.GetError(), "EditorRenderPath DPI layout snapshot: " +
+                    return Result<void>::Err(snapshot.GetError(),
+                                             "EditorRenderPath DPI layout snapshot: " +
                                                  std::string(snapshot.GetMessage()));
                 }
                 auto requested = uiHost->RequestDpiRebuild(dpiScale.Unwrap());
                 if (requested.IsErr()) {
-                    return Result<void>::Err(
-                        requested.GetError(), "EditorRenderPath DPI rebuild request: " +
-                                                  std::string(requested.GetMessage()));
+                    return Result<void>::Err(requested.GetError(),
+                                             "EditorRenderPath DPI rebuild request: " +
+                                                 std::string(requested.GetMessage()));
                 }
                 pendingDpiLayoutSnapshot = std::move(snapshot).Unwrap();
                 pendingDpiScale = dpiScale.Unwrap();
@@ -393,12 +393,12 @@ struct EditorRenderPath::Impl {
             auto drained = DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
                 return Result<void>::Err(drained.GetError(), "EditorRenderPath DPI drain: " +
-                                                               std::string(drained.GetMessage()));
+                                                                 std::string(drained.GetMessage()));
             }
             auto rebuilt = uiHost->RebuildAfterDrain(engine, *pendingDpiScale);
             if (rebuilt.IsErr()) {
                 return Result<void>::Err(rebuilt.GetError(), "EditorRenderPath DPI rebuild: " +
-                                                               std::string(rebuilt.GetMessage()));
+                                                                 std::string(rebuilt.GetMessage()));
             }
             if (viewportSampler.IsValid()) {
                 engine.rhiDevice->DestroySampler(viewportSampler);
@@ -409,7 +409,7 @@ struct EditorRenderPath::Impl {
             auto sampler = EnsureViewportSampler(engine);
             if (sampler.IsErr()) {
                 return Result<void>::Err(sampler.GetError(), "EditorRenderPath DPI sampler: " +
-                                                              std::string(sampler.GetMessage()));
+                                                                 std::string(sampler.GetMessage()));
             }
             if (workbench == nullptr) {
                 return Result<void>::Err(ErrorCode::InvalidData,
@@ -417,8 +417,9 @@ struct EditorRenderPath::Impl {
             }
             auto restored = workbench->RestoreLayoutSnapshot(*pendingDpiLayoutSnapshot);
             if (restored.IsErr()) {
-                return Result<void>::Err(restored.GetError(), "EditorRenderPath DPI layout restore: " +
-                                                                std::string(restored.GetMessage()));
+                return Result<void>::Err(restored.GetError(),
+                                         "EditorRenderPath DPI layout restore: " +
+                                             std::string(restored.GetMessage()));
             }
             pendingDpiLayoutSnapshot.reset();
             pendingDpiScale.reset();
@@ -431,12 +432,12 @@ struct EditorRenderPath::Impl {
         auto drained = DrainUiFramesForTransition(engine);
         if (drained.IsErr()) {
             return Result<void>::Err(drained.GetError(), "EditorRenderPath resize drain: " +
-                                                           std::string(drained.GetMessage()));
+                                                             std::string(drained.GetMessage()));
         }
         auto committed = uiHost->CommitPendingResizeAfterDrain();
         if (committed.IsErr()) {
             return Result<void>::Err(committed.GetError(), "EditorRenderPath resize commit: " +
-                                                             std::string(committed.GetMessage()));
+                                                               std::string(committed.GetMessage()));
         }
         return Result<void>::Ok();
     }
@@ -657,8 +658,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
     auto sessionResult = impl_->uiHost->BeginFrame(*engine.window, dt);
     if (sessionResult.IsErr()) {
-        return Result<void>::Err(sessionResult.GetError(),
-                                 std::string(sessionResult.GetMessage()));
+        return Result<void>::Err(sessionResult.GetError(), std::string(sessionResult.GetMessage()));
     }
     auto uiSession = std::move(sessionResult).Unwrap();
     bool workbenchFrameActive = false;
@@ -695,15 +695,15 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         if (impl_->gridOverlay) {
             auto gridConfig = impl_->workbench->BuildAnalyticGridOverlayConfig();
             if (gridConfig.IsErr()) {
-                return Result<void>::Err(
-                    gridConfig.GetError(), "EditorRenderPath analytic grid config: " +
-                                               std::string(gridConfig.GetMessage()));
+                return Result<void>::Err(gridConfig.GetError(),
+                                         "EditorRenderPath analytic grid config: " +
+                                             std::string(gridConfig.GetMessage()));
             }
             auto gridApply = impl_->gridOverlay->SetConfig(gridConfig.Unwrap());
             if (gridApply.IsErr()) {
-                return Result<void>::Err(
-                    gridApply.GetError(), "EditorRenderPath analytic grid apply: " +
-                                              std::string(gridApply.GetMessage()));
+                return Result<void>::Err(gridApply.GetError(),
+                                         "EditorRenderPath analytic grid apply: " +
+                                             std::string(gridApply.GetMessage()));
             }
         }
 
@@ -713,8 +713,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         }
         auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
         if (sceneResult.IsErr()) {
-            return Result<void>::Err(sceneResult.GetError(),
-                                     std::string(sceneResult.GetMessage()));
+            return Result<void>::Err(sceneResult.GetError(), std::string(sceneResult.GetMessage()));
         }
         auto regResult = impl_->EnsureViewportTextureRegistered();
         if (regResult.IsErr()) {
@@ -774,7 +773,8 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorRenderPath requires a finalized UI frame token");
     }
-    const auto discardFinalizedUiFrame = [this](ErrorCode error, std::string message) -> Result<void> {
+    const auto discardFinalizedUiFrame = [this](ErrorCode error,
+                                                std::string message) -> Result<void> {
         auto discarded = impl_->uiHost->DiscardFinalizedFrame();
         if (discarded.IsErr()) {
             message += "; Editor UI finalized frame discard failed: " +
@@ -811,7 +811,8 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     const auto viewportColorResource = impl_->scene->GetViewportColorFrameGraphResource();
     if (viewportColorResource == frame_graph::kInvalidResourceHandle) {
         return discardFinalizedUiFrame(
-            ErrorCode::InvalidData, "EditorRenderPath: scene viewport frame graph resource missing");
+            ErrorCode::InvalidData,
+            "EditorRenderPath: scene viewport frame graph resource missing");
     }
     auto& builder = context.frameGraph.GetBuilder();
     if (!context.renderFrameResource.has_value()) {
@@ -847,8 +848,8 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     auto passResult = builder.BeginPass(
         "editor_swapchain", frame_graph::PassType::Graphics,
         [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
-            const auto discardFinalizedUiFrame =
-                [this](ErrorCode error, std::string message) -> Result<void> {
+            const auto discardFinalizedUiFrame = [this](ErrorCode error,
+                                                        std::string message) -> Result<void> {
                 auto discarded = impl_->uiHost->DiscardFinalizedFrame();
                 if (discarded.IsErr()) {
                     message += "; Editor UI finalized frame discard failed: " +
@@ -873,8 +874,8 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
             // disturbed. Skipped until the texture has been registered.
             if (impl_->viewportTextureRegistered) {
                 auto updateResult = impl_->uiHost->UpdateTextureForCurrentFrame(
-                    impl_->viewportTextureId, impl_->scene->GetViewportColor(), impl_->viewportSampler,
-                    renderFrameSlot);
+                    impl_->viewportTextureId, impl_->scene->GetViewportColor(),
+                    impl_->viewportSampler, renderFrameSlot);
                 if (updateResult.IsErr()) {
                     return discardFinalizedUiFrame(updateResult.GetError(),
                                                    "Editor viewport texture update: " +
@@ -920,7 +921,8 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                                      frame_graph::FrameAccessStage::FragmentShader,
                                      frame_graph::FrameQueueIntent::Graphics);
     if (viewportRead.IsErr()) {
-        return discardFinalizedUiFrame(viewportRead.GetError(), std::string(viewportRead.GetMessage()));
+        return discardFinalizedUiFrame(viewportRead.GetError(),
+                                       std::string(viewportRead.GetMessage()));
     }
     if (resizeResources.Unwrap().sampledResizeSnapshot.has_value()) {
         auto snapshotRead = builder.Read(
@@ -952,7 +954,8 @@ void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uin
         auto swapchain = engine.rhiDevice->GetSwapchain();
         if (swapchain.IsOk()) {
             auto resize = impl_->uiHost->HandleFramebufferResized(
-                *engine.rhiDevice, *engine.window, width, height, swapchain.Unwrap().get().GetFormat());
+                *engine.rhiDevice, *engine.window, width, height,
+                swapchain.Unwrap().get().GetFormat());
             if (resize.IsErr()) {
                 DUCT_LOG_ERROR(kLogCategory, "Editor resize snapshot failed: %s",
                                std::string(resize.GetMessage()).c_str());
@@ -968,9 +971,10 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
         if (impl_->uiHost->HasFinalizedFrame()) {
             auto discarded = impl_->uiHost->DiscardFinalizedFrame();
             if (discarded.IsErr()) {
-                DUCT_LOG_FATAL(kLogCategory,
-                               "Editor Product UI Host finalized frame discard during shutdown failed: %s",
-                               std::string(discarded.GetMessage()).c_str());
+                DUCT_LOG_FATAL(
+                    kLogCategory,
+                    "Editor Product UI Host finalized frame discard during shutdown failed: %s",
+                    std::string(discarded.GetMessage()).c_str());
                 std::terminate();
             }
         }
@@ -1165,13 +1169,9 @@ auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -
     auto pipelineEnd = impl_->scene->EndFrame(impl_->activeSerial, false);
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
-    const auto frameResource = impl_->activeFrameResource;
     impl_->activeFrameResource.reset();
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto fence =
-        frameResource.has_value()
-            ? impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, *frameResource)
-            : impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    auto cancellation = impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
     if (discard.IsErr()) {
         return discard;
     }
@@ -1184,7 +1184,7 @@ auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -
     if (retire.IsErr()) {
         return retire;
     }
-    return fence;
+    return cancellation;
 }
 
 auto EditorRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
@@ -1207,7 +1207,7 @@ auto EditorRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
     if (discard.IsErr()) {
         return discard;
     }
-    return impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    return impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
 }
 
 auto EditorRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)

@@ -1,53 +1,56 @@
-#include "editor-app/app/manager/project_manager/preview/project_manager_mock_data_source.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
-
-#include "engine/core/identity/project_id.h"
 
 #include <gtest/gtest.h>
 
-#include <string>
+namespace {
 
-TEST(ProjectManagerMockDataSource, DefaultPreviewUsesStableRelativeMockRecords) {
-    auto source = duct::editor::ProjectManagerMockDataSource::CreateDefault();
+using namespace duct::editor;
 
-    ASSERT_EQ(source.IndexState(), duct::editor::ProjectManagerIndexState::ReadyList);
-    ASSERT_EQ(source.Index().entries.size(), 5U);
-    EXPECT_EQ(source.Index().entries[0].displayName, "Ocean Study");
-    EXPECT_EQ(source.Index().entries[2].displayName, "Ocean Study");
-    for (const auto& entry : source.Index().entries) {
-        EXPECT_FALSE(entry.projectId.IsNull());
-        EXPECT_FALSE(entry.projectFilePath.is_absolute());
-        EXPECT_FALSE(entry.projectRootPath.is_absolute());
-        EXPECT_GT(entry.lastOpenedUnixSeconds, 0U);
+TEST(ProjectManagerVisualPreviewScenario, ParsesEverySupportedScenario) {
+    constexpr const char* kScenarioIds[] = {
+        "projects",
+        "templates-all",
+        "templates-built-in",
+        "templates-custom",
+        "settings",
+        "new-project",
+        "save-template",
+        "remove-project-confirmation",
+        "delete-template-confirmation",
+    };
+
+    for (const char* id : kScenarioIds) {
+        auto parsed = ParseProjectManagerVisualPreviewScenario(id);
+        EXPECT_TRUE(parsed.IsOk()) << id << ": " << parsed.GetMessage();
     }
+    EXPECT_TRUE(ParseProjectManagerVisualPreviewScenario("unknown").IsErr());
 }
 
-TEST(ProjectManagerMockDataSource, PreviewScenarioReferencesTheMockSource) {
-    auto source = duct::editor::ProjectManagerMockDataSource::CreateDefault();
+TEST(ProjectManagerVisualPreviewScenario, InitializesDeterministicVisualStateOnly) {
+    ProjectManagerVisualPreviewState state;
+    auto initialized = InitializeProjectManagerVisualPreviewScenario(
+        ProjectManagerVisualPreviewScenario::DeleteTemplateConfirmation, state);
 
-    auto scenario = duct::editor::MakeDefaultProjectManagerPreviewScenario(source);
-
-    ASSERT_TRUE(scenario.IsOk()) << scenario.GetMessage();
-    EXPECT_TRUE(scenario.Unwrap().detailDrawerOpen);
-    EXPECT_EQ(scenario.Unwrap().selectedProjectGuid,
-              duct::core::FormatGuid(source.Index().entries.front().projectId));
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    EXPECT_EQ(state.activeTab, 1);
+    EXPECT_EQ(state.templateFilter, 2);
+    EXPECT_TRUE(state.confirmationOpen);
+    EXPECT_EQ(state.pendingConfirmation, ProjectManagerVisualConfirmation::DeleteCustomTemplate);
 }
 
-TEST(ProjectManagerMockDataSource, MutablePreviewActionsStayInsideMockData) {
-    auto source = duct::editor::ProjectManagerMockDataSource::CreateDefault();
-    const auto favoriteId = source.Index().entries.front().projectId;
-    const bool initialFavorite = source.Index().entries.front().favorite;
+TEST(ProjectManagerVisualPreviewScenario, ProjectsPreservesApprovedDefaultState) {
+    ProjectManagerVisualPreviewState state;
+    state.activeTab = 1;
+    state.settingsOpen = true;
 
-    auto toggled = source.ToggleFavorite(favoriteId);
+    auto initialized = InitializeProjectManagerVisualPreviewScenario(
+        ProjectManagerVisualPreviewScenario::Projects, state);
 
-    ASSERT_TRUE(toggled.IsOk()) << toggled.GetMessage();
-    EXPECT_EQ(source.Index().entries.front().favorite, !initialFavorite);
-
-    auto removed = source.RemoveRecent(favoriteId);
-    ASSERT_TRUE(removed.IsOk()) << removed.GetMessage();
-    EXPECT_EQ(source.Index().entries.size(), 4U);
-
-    source.Reset();
-    ASSERT_EQ(source.Index().entries.size(), 5U);
-    EXPECT_EQ(source.Index().entries.front().favorite, initialFavorite);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    EXPECT_EQ(state.activeTab, 0);
+    EXPECT_FALSE(state.settingsOpen);
+    EXPECT_FALSE(state.confirmationOpen);
+    EXPECT_EQ(state.selectedIndex, 0);
 }
+
+} // namespace

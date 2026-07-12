@@ -28,7 +28,7 @@ class Window;
 namespace duct::rhi {
 class RHICommandList;
 class RHIDevice;
-}
+} // namespace duct::rhi
 
 namespace duct::editor {
 
@@ -87,11 +87,10 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
         -> Result<EditorProductUiFrameGraphResources>;
     [[nodiscard]] auto RenderFinalizedFrame(rhi::RHICommandList& commandList,
                                             std::uint32_t frameSlot,
-                                            render::RenderFrameSerial renderSerial)
-        -> Result<void>;
+                                            render::RenderFrameSerial renderSerial) -> Result<void>;
     [[nodiscard]] auto AppendResizeCapturePass(frame_graph::FrameGraphBuilder& builder,
-                                                frame_graph::ResourceHandle backbuffer,
-                                                std::uint32_t width, std::uint32_t height)
+                                               frame_graph::ResourceHandle backbuffer,
+                                               std::uint32_t width, std::uint32_t height)
         -> Result<void>;
     [[nodiscard]] auto HandleFramebufferResized(rhi::RHIDevice& device, platform::Window& window,
                                                 std::uint32_t width, std::uint32_t height,
@@ -101,9 +100,9 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
         -> Result<ui_runtime::UiTextureHandle>;
     [[nodiscard]] auto UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle handle,
-                                                     rhi::TextureHandle texture,
-                                                     rhi::SamplerHandle sampler,
-                                                     std::uint32_t frameSlot) -> Result<void>;
+                                                    rhi::TextureHandle texture,
+                                                    rhi::SamplerHandle sampler,
+                                                    std::uint32_t frameSlot) -> Result<void>;
     [[nodiscard]] auto RequestUnregisterTexture(ui_runtime::UiTextureHandle handle) -> Result<void>;
 
     [[nodiscard]] auto InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState>;
@@ -118,17 +117,21 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
 
     void OnFrameSlotRetired(render::RenderFrameSlot slot,
                             render::RenderFrameSerial serial) override;
+    void OnFrameSlotCanceled(render::RenderFrameSlot slot,
+                             render::RenderFrameSerial serial) override;
 
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto State() const noexcept -> EditorUiHostState;
     [[nodiscard]] auto DpiScale() const noexcept -> float;
     [[nodiscard]] auto Generation() const noexcept -> std::uint64_t;
+    [[nodiscard]] auto HasLiveGeneration() const noexcept -> bool;
     [[nodiscard]] auto UiRuntime() noexcept -> ui_runtime::EditorUiRuntime&;
     [[nodiscard]] auto DguiRuntime() noexcept -> dgui::DguiRuntime&;
 
   private:
     [[nodiscard]] auto InitializeGeneration(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto DestroyGenerationAfterDrain(app::EngineContext& engine) -> Result<void>;
+    void RollbackPartialGeneration(app::EngineContext& engine) noexcept;
     [[nodiscard]] auto RequireBackend(std::string_view operation) const
         -> Result<imgui_backend::ImGuiBackend*>;
     void TransitionToFailed() noexcept;
@@ -143,6 +146,7 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
     float dpiScale_ = 1.0F;
     float requestedDpiScale_ = 0.0F;
     std::uint64_t generation_ = 0;
+    bool generationLive_ = false;
 };
 
 } // namespace duct::editor

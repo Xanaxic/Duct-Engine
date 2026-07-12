@@ -18,15 +18,17 @@ class IFrameRetirementWaiter {
 };
 
 // Push notification seam: the lifecycle (timing authority) emits this whenever
-// RenderFrameLifecycle::MarkGpuFenceRetired transitions a slot from in-flight to retired.
+// RenderFrameLifecycle::MarkGpuFenceRetired transitions a slot from in-flight to retired, or
+// CancelUnsubmittedFrame releases a frame that never reached GPU submission.
 // Subscribers (e.g. TransientResourcePool) use it to mark pool slots reusable without inventing
 // a second retirement tracker. The lifecycle remains the sole owner of slot/serial state;
 // subscribers must not mutate lifecycle state from within the callback. Notifications are
-// delivered on the same thread that called MarkGpuFenceRetired.
+// delivered on the same thread that called the lifecycle operation.
 class IFrameRetirementSubscriber {
   public:
     virtual ~IFrameRetirementSubscriber() = default;
     virtual void OnFrameSlotRetired(RenderFrameSlot slot, RenderFrameSerial serial) = 0;
+    virtual void OnFrameSlotCanceled(RenderFrameSlot slot, RenderFrameSerial serial) = 0;
 };
 
 class FrameToken {
@@ -85,6 +87,9 @@ class RenderFrameLifecycle {
         -> Result<void>;
     [[nodiscard]] auto RetireFrame(RenderFrameSerial completedSerial) -> Result<void>;
     [[nodiscard]] auto MarkGpuFenceRetired(RenderFrameSerial completedSerial) -> Result<void>;
+    /// Release one frame that did not submit GPU work. Cancellation is exact and may be
+    /// out-of-order; it never advances LastRetiredSerial().
+    [[nodiscard]] auto CancelUnsubmittedFrame(RenderFrameSerial canceledSerial) -> Result<void>;
     /// Explicitly wait for and retire every submitted frame. This is the only
     /// safe precondition for destroying generation-owned GPU resources.
     [[nodiscard]] auto DrainInFlightFrames() -> Result<void>;

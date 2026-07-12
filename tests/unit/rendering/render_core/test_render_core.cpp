@@ -87,9 +87,20 @@ class FrontierRecordingSubscriber final : public IFrameRetirementSubscriber {
         observedInFlightCounts.push_back(lifecycle_.InFlightCount());
     }
 
+    void OnFrameSlotCanceled(RenderFrameSlot slot, RenderFrameSerial serial) override {
+        canceledSlots.push_back(slot.value);
+        canceledSerials.push_back(serial.value);
+        cancellationFrontiers.push_back(lifecycle_.LastRetiredSerial().value);
+        cancellationInFlightCounts.push_back(lifecycle_.InFlightCount());
+    }
+
     std::vector<std::uint64_t> observedSerials;
     std::vector<std::uint64_t> observedFrontiers;
     std::vector<std::uint32_t> observedInFlightCounts;
+    std::vector<std::uint32_t> canceledSlots;
+    std::vector<std::uint64_t> canceledSerials;
+    std::vector<std::uint64_t> cancellationFrontiers;
+    std::vector<std::uint32_t> cancellationInFlightCounts;
 
   private:
     const RenderFrameLifecycle& lifecycle_;
@@ -363,6 +374,31 @@ TEST(RenderCoreLifecycle, SubscriberObservesCommittedRetirementFrontier) {
     EXPECT_EQ(subscriber.observedFrontiers, (std::vector<std::uint64_t>{1U, 2U}));
     EXPECT_EQ(subscriber.observedInFlightCounts, (std::vector<std::uint32_t>{1U, 0U}));
     EXPECT_TRUE(lifecycle.UnregisterRetirementSubscriber(&subscriber).IsOk());
+}
+
+TEST(RenderCoreLifecycle, CancelUnsubmittedFrameReleasesExactSlotWithoutAdvancingGpuFrontier) {
+    auto lifecycle = MakeLifecycle(2, 2);
+    FrontierRecordingSubscriber subscriber(lifecycle);
+    ASSERT_TRUE(lifecycle.RegisterRetirementSubscriber(&subscriber).IsOk());
+
+    SubmitIdleFrame(lifecycle);
+    SubmitIdleFrame(lifecycle);
+    ASSERT_EQ(lifecycle.InFlightCount(), 2U);
+
+    auto canceled = lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{2});
+    ASSERT_TRUE(canceled.IsOk()) << canceled.GetMessage();
+    EXPECT_EQ(lifecycle.InFlightCount(), 1U);
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
+    EXPECT_EQ(subscriber.canceledSlots, (std::vector<std::uint32_t>{1U}));
+    EXPECT_EQ(subscriber.canceledSerials, (std::vector<std::uint64_t>{2U}));
+    EXPECT_EQ(subscriber.cancellationFrontiers, (std::vector<std::uint64_t>{0U}));
+    EXPECT_EQ(subscriber.cancellationInFlightCounts, (std::vector<std::uint32_t>{1U}));
+    EXPECT_TRUE(subscriber.observedSerials.empty());
+
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+    EXPECT_EQ(lifecycle.InFlightCount(), 0U);
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 1U);
+    EXPECT_EQ(subscriber.observedSerials, (std::vector<std::uint64_t>{1U}));
 }
 
 TEST(RenderCoreRegistry, RejectsDuplicatesVersionMismatchAndMissingPluginIdentity) {
