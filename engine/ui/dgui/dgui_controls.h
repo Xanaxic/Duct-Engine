@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -56,6 +57,7 @@ struct DguiTextInputDesc {
     std::string_view placeholder{};
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
+    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
     float width = 0.0F;
     DguiVec2 multilineSize{};
     bool multiline = false;
@@ -237,6 +239,7 @@ class DguiPopupScope final {
     [[nodiscard]] static auto BeginModal(const DguiContext& context, const DguiPopupDesc& desc)
         -> Result<DguiPopupScope>;
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
+    [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
     [[nodiscard]] auto End() -> Result<void>;
 
   private:

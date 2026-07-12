@@ -10,6 +10,7 @@ namespace duct::editor {
 using ProjectManagerVisualColor = std::uint32_t;
 
 struct ProjectManagerVisualPreviewColors {
+    ProjectManagerVisualColor chrome = 0;
     ProjectManagerVisualColor canvas = 0;
     ProjectManagerVisualColor navigation = 0;
     ProjectManagerVisualColor toolbar = 0;

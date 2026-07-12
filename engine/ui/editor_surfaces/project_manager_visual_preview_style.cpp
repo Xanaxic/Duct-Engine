@@ -36,7 +36,8 @@ auto ResolveProjectManagerVisualPreviewColors(const ui_theme::UiThemeRuntimeStor
         return AssignColor(target, theme, role);
     };
 
-    const std::array<Result<void>, 62> colorResults = {
+    const std::array<Result<void>, 63> colorResults = {
+        assign(colors.chrome, ui_theme::UiColorRole::SurfaceChrome),
         assign(colors.canvas, ui_theme::UiColorRole::SurfaceCanvas),
         assign(colors.navigation, ui_theme::UiColorRole::SurfacePanel),
         assign(colors.toolbar, ui_theme::UiColorRole::SurfaceToolbar),

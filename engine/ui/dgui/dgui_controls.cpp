@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <imgui.h>
 
@@ -70,8 +71,55 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI multiline text input size is invalid");
     }
+    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI text input font role is out of range");
+    }
     return Result<void>::Ok();
 }
+
+[[nodiscard]] auto ResolveControlFont(const DguiContext& context, ui_theme::UiFontRole role,
+                                      std::string_view owner) -> Result<ui_theme::UiFontBinding> {
+    if (context.Ui() == nullptr || context.Ui()->theme == nullptr) {
+        return Result<ui_theme::UiFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + " requires a theme store");
+    }
+    auto font = ui_theme::TryFont(*context.Ui()->theme, role);
+    if (font.IsErr()) {
+        return Result<ui_theme::UiFontBinding>::Err(font.GetError(),
+                                                    std::string(font.GetMessage()));
+    }
+    const ui_theme::UiFontBinding binding = font.Unwrap();
+    if (!binding.handle.IsValid() || binding.sizePx <= 0.0F || !std::isfinite(binding.sizePx)) {
+        return Result<ui_theme::UiFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + " resolved an invalid font binding");
+    }
+    if (ImGui::GetIO().Fonts == nullptr || binding.handle.value == 0 ||
+        binding.handle.value > static_cast<std::uint64_t>(ImGui::GetIO().Fonts->Fonts.Size)) {
+        return Result<ui_theme::UiFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + " font handle is not in the atlas");
+    }
+    const auto atlasIndex = static_cast<int>(binding.handle.value - 1);
+    if (ImGui::GetIO().Fonts->Fonts[atlasIndex] == nullptr) {
+        return Result<ui_theme::UiFontBinding>::Err(
+            ErrorCode::InvalidData, std::string(owner) + " font atlas entry is null");
+    }
+    return Result<ui_theme::UiFontBinding>::Ok(binding);
+}
+
+class ScopedControlFont final {
+  public:
+    explicit ScopedControlFont(const ui_theme::UiFontBinding& binding) {
+        const auto atlasIndex = static_cast<int>(binding.handle.value - 1);
+        ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[atlasIndex], binding.sizePx);
+    }
+    ~ScopedControlFont() { ImGui::PopFont(); }
+
+    ScopedControlFont(const ScopedControlFont&) = delete;
+    auto operator=(const ScopedControlFont&) -> ScopedControlFont& = delete;
+    ScopedControlFont(ScopedControlFont&&) = delete;
+    auto operator=(ScopedControlFont&&) -> ScopedControlFont& = delete;
+};
 
 [[nodiscard]] auto ValidateChildDesc(const DguiChildDesc& desc) -> Result<void> {
     auto id = ValidateStableId(desc.stableId, "DGUI child scope");
@@ -640,6 +688,7 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
     if (desc.autoResize) {
         flags |= ImGuiWindowFlags_AlwaysAutoResize;
     }
+    flags |= ImGuiWindowFlags_NoTitleBar;
     DguiPopupScope scope;
     scope.context_ = &context;
     scope.visible_ = ImGui::BeginPopupModal(std::string(desc.stableId).c_str(), nullptr, flags);
@@ -963,6 +1012,11 @@ auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
     if (desc.width > 0.0F) {
         ImGui::SetNextItemWidth(desc.width);
     }
+    auto font = ResolveControlFont(context, desc.fontRole, "DGUI text input");
+    if (font.IsErr()) {
+        return Result<DguiTextInputResult>::Err(font.GetError(), std::string(font.GetMessage()));
+    }
+    ScopedControlFont scopedFont(font.Unwrap());
 
     const std::string nativeId = std::string("##") + std::string(desc.stableId);
     bool changed = false;

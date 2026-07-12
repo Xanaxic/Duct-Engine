@@ -47,9 +47,26 @@ struct ProjectManagerVisualPreviewState {
     char saveTemplateDescription[256]{};
 };
 
+struct ProjectManagerVisualChromeDesc {
+    float height = 0.0F;
+    bool maximized = false;
+};
+
+struct ProjectManagerVisualChromeResult {
+    bool minimize = false;
+    bool maximizeOrRestore = false;
+    bool close = false;
+};
+
+[[nodiscard]] auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
+                                                  const ProjectManagerVisualPreviewFonts& fonts,
+                                                  const ProjectManagerVisualChromeDesc& desc)
+    -> Result<ProjectManagerVisualChromeResult>;
+
 [[nodiscard]] auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                                                    const ProjectManagerVisualPreviewFonts& fonts,
-                                                   ProjectManagerVisualPreviewState& state)
+                                                   ProjectManagerVisualPreviewState& state,
+                                                   float contentTopInset = 0.0F)
     -> Result<void>;
 
 } // namespace duct::editor

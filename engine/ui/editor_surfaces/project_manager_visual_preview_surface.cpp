@@ -38,6 +38,11 @@ constexpr char kSettingsModalId[] = "Settings##pm_visual_settings_modal";
 constexpr char kNewProjectModalId[] = "New Project##pm_visual_new_project_modal";
 constexpr char kSaveTemplateModalId[] = "Save as Template##pm_visual_save_template_modal";
 constexpr char kConfirmationModalId[] = "Confirm##pm_visual_confirmation_modal";
+constexpr float kProjectManagerChromeLogoSize = 48.0F;
+constexpr float kProjectManagerChromeWordmarkWidth = 112.0F;
+constexpr float kProjectManagerChromeWordmarkHeight = 20.0F;
+constexpr float kProjectManagerChromeButtonWidth = 46.0F;
+constexpr float kProjectManagerChromeIconSize = 20.0F;
 
 struct FakeTag {
     const char* label = nullptr;
@@ -219,6 +224,30 @@ template <typename Scope> void CloseDguiScope(Scope& scope, Result<void>& result
     }
 }
 
+[[nodiscard]] auto ValidateChromeDesc(const ProjectManagerVisualChromeDesc& desc,
+                                      dgui::DguiVec2 windowSize) -> Result<void> {
+    if (!std::isfinite(desc.height) || desc.height <= 0.0F || desc.height > windowSize.y) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager visual chrome height must fit the window");
+    }
+    if (windowSize.x <= kProjectManagerChromeButtonWidth * 3.0F ||
+        windowSize.y <= desc.height) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager visual chrome requires a non-empty window");
+    }
+    return Result<void>::Ok();
+}
+
+void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
+    if (!scope.IsActive()) {
+        return;
+    }
+    auto ended = scope.End();
+    if (result.IsOk() && ended.IsErr()) {
+        result = Result<void>::Err(ended.GetError(), std::string(ended.GetMessage()));
+    }
+}
+
 [[nodiscard]] auto EscapePressed(const DrawContext& context) -> Result<dgui::DguiKeyPressResult> {
     return dgui::KeyPressed(*context.dgui, dgui::DguiKey::Escape);
 }
@@ -239,6 +268,35 @@ template <typename Scope> void CloseDguiScope(Scope& scope, Result<void>& result
                   tint)
         .Unwrap();
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawChromeButton(const DrawContext& context, const char* stableId,
+                                    ui_theme::EditorIconRole icon, const dgui::DguiVec2& min,
+                                    float height, dgui::DguiColor hoverColor)
+    -> Result<bool> {
+    const dgui::DguiVec2 max{min.x + kProjectManagerChromeButtonWidth, min.y + height};
+    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+        .stableId = stableId,
+        .rect = dgui::DguiRect{.min = min, .max = max},
+    });
+    if (hit.IsErr()) {
+        return Result<bool>::Err(hit.GetError(), std::string(hit.GetMessage()));
+    }
+    const auto hitResult = hit.Unwrap();
+    if (hitResult.hovered) {
+        context.canvas.AddRectFilled(min, max, hoverColor).Unwrap();
+    }
+    const dgui::DguiVec2 iconMin{
+        min.x + (kProjectManagerChromeButtonWidth - kProjectManagerChromeIconSize) * 0.5F,
+        min.y + (height - kProjectManagerChromeIconSize) * 0.5F};
+    auto drawn = Icon(context, icon, iconMin,
+                      dgui::DguiVec2{iconMin.x + kProjectManagerChromeIconSize,
+                                     iconMin.y + kProjectManagerChromeIconSize},
+                      hitResult.hovered ? context.colors.text : context.colors.secondary);
+    if (drawn.IsErr()) {
+        return Result<bool>::Err(drawn.GetError(), std::string(drawn.GetMessage()));
+    }
+    return Result<bool>::Ok(hitResult.pressed);
 }
 
 [[nodiscard]] auto Button(const DrawContext& context, const char* id, std::string_view label,
@@ -2003,16 +2061,110 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 } // namespace
 
+auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
+                                    const ProjectManagerVisualPreviewFonts& fonts,
+                                    const ProjectManagerVisualChromeDesc& desc)
+    -> Result<ProjectManagerVisualChromeResult> {
+    auto contextResult = MakeDrawContext(frame, fonts);
+    if (contextResult.IsErr()) {
+        return Result<ProjectManagerVisualChromeResult>::Err(
+            contextResult.GetError(), std::string(contextResult.GetMessage()));
+    }
+    const DrawContext context = std::move(contextResult).Unwrap();
+    const dgui::DguiVec2 windowOrigin = context.canvas.WindowPosition();
+    const dgui::DguiVec2 windowSize = context.canvas.WindowSize();
+    auto valid = ValidateChromeDesc(desc, windowSize);
+    if (valid.IsErr()) {
+        return Result<ProjectManagerVisualChromeResult>::Err(valid.GetError(),
+                                                             std::string(valid.GetMessage()));
+    }
+
+    const dgui::DguiVec2 chromeMax{windowOrigin.x + windowSize.x, windowOrigin.y + desc.height};
+    context.canvas.AddRectFilled(windowOrigin, chromeMax, context.colors.chrome).Unwrap();
+    context.canvas
+        .AddLine(dgui::DguiVec2{windowOrigin.x, chromeMax.y},
+                 dgui::DguiVec2{chromeMax.x, chromeMax.y}, context.colors.border)
+        .Unwrap();
+
+    auto logo = Icon(context, ui_theme::EditorIconRole::DuctLogo,
+                     dgui::DguiVec2{windowOrigin.x, windowOrigin.y + 8.0F},
+                     dgui::DguiVec2{windowOrigin.x + kProjectManagerChromeLogoSize,
+                                    windowOrigin.y + 8.0F + kProjectManagerChromeLogoSize},
+                     0xFFFFFFFFU);
+    if (logo.IsErr()) {
+        return Result<ProjectManagerVisualChromeResult>::Err(logo.GetError(),
+                                                             std::string(logo.GetMessage()));
+    }
+    const dgui::DguiVec2 wordmarkMin{windowOrigin.x + 58.0F, windowOrigin.y + 22.0F};
+    auto wordmark =
+        Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
+             dgui::DguiVec2{wordmarkMin.x + kProjectManagerChromeWordmarkWidth,
+                            wordmarkMin.y + kProjectManagerChromeWordmarkHeight},
+             0xFFFFFFFFU);
+    if (wordmark.IsErr()) {
+        return Result<ProjectManagerVisualChromeResult>::Err(wordmark.GetError(),
+                                                             std::string(wordmark.GetMessage()));
+    }
+    Text(context.canvas, context.fonts.ui, dgui::DguiVec2{windowOrigin.x + 192.0F,
+                                                          windowOrigin.y + 22.0F},
+         context.colors.secondary, "Project Manager");
+
+    const float buttonY = windowOrigin.y;
+    const float closeX = windowOrigin.x + windowSize.x - kProjectManagerChromeButtonWidth;
+    const float maximizeX = closeX - kProjectManagerChromeButtonWidth;
+    const float minimizeX = maximizeX - kProjectManagerChromeButtonWidth;
+
+    ProjectManagerVisualChromeResult result{};
+    auto minimize = DrawChromeButton(
+        context, "pm.chrome.minimize", ui_theme::EditorIconRole::ChromeMinimize,
+        dgui::DguiVec2{minimizeX, buttonY}, desc.height, context.colors.controlHover);
+    if (minimize.IsErr()) {
+        return Result<ProjectManagerVisualChromeResult>::Err(minimize.GetError(),
+                                                             std::string(minimize.GetMessage()));
+    }
+    result.minimize = minimize.Unwrap();
+
+    auto maximize = DrawChromeButton(
+        context, "pm.chrome.maximize",
+        desc.maximized ? ui_theme::EditorIconRole::ChromeUnmaximize
+                       : ui_theme::EditorIconRole::ChromeMaximize,
+        dgui::DguiVec2{maximizeX, buttonY}, desc.height, context.colors.controlHover);
+    if (maximize.IsErr()) {
+        return Result<ProjectManagerVisualChromeResult>::Err(maximize.GetError(),
+                                                             std::string(maximize.GetMessage()));
+    }
+    result.maximizeOrRestore = maximize.Unwrap();
+
+    auto close = DrawChromeButton(context, "pm.chrome.close",
+                                  ui_theme::EditorIconRole::ChromeClose,
+                                  dgui::DguiVec2{closeX, buttonY}, desc.height,
+                                  context.colors.dangerHover);
+    if (close.IsErr()) {
+        return Result<ProjectManagerVisualChromeResult>::Err(close.GetError(),
+                                                             std::string(close.GetMessage()));
+    }
+    result.close = close.Unwrap();
+    return Result<ProjectManagerVisualChromeResult>::Ok(result);
+}
+
 auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                                      const ProjectManagerVisualPreviewFonts& fonts,
-                                     ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                     ProjectManagerVisualPreviewState& state, float contentTopInset)
+    -> Result<void> {
     auto contextResult = MakeDrawContext(frame, fonts);
     if (contextResult.IsErr()) {
         return Result<void>::Err(contextResult.GetError(), std::string(contextResult.GetMessage()));
     }
     const DrawContext context = std::move(contextResult).Unwrap();
-    const dgui::DguiVec2 origin = context.canvas.WindowPosition();
-    const dgui::DguiVec2 size = context.canvas.WindowSize();
+    const dgui::DguiVec2 windowOrigin = context.canvas.WindowPosition();
+    const dgui::DguiVec2 windowSize = context.canvas.WindowSize();
+    if (!std::isfinite(contentTopInset) || contentTopInset < 0.0F ||
+        contentTopInset >= windowSize.y) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager visual preview content inset is invalid");
+    }
+    const dgui::DguiVec2 origin{windowOrigin.x, windowOrigin.y + contentTopInset};
+    const dgui::DguiVec2 size{windowSize.x, windowSize.y - contentTopInset};
     auto layoutResult = ResolveProjectManagerVisualPreviewLayout(size.x, size.y);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(layoutResult.GetError(), std::string(layoutResult.GetMessage()));

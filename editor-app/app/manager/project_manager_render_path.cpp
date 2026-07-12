@@ -453,6 +453,39 @@ struct ProjectManagerRenderPath::Impl {
         return chromeController.SubmitCustomChromeFrame(*engine.window);
     }
 
+    [[nodiscard]] auto DrawVisualPreviewChrome(app::EngineContext& engine,
+                                               dgui::DguiFrame& dguiFrame, float chromeHeight)
+        -> Result<void> {
+        if (engine.window == nullptr ||
+            chromeController.ChromeMode() != platform::WindowChromeMode::CustomEditorChrome) {
+            return Result<void>::Ok();
+        }
+        auto maximized = engine.window->IsMaximized();
+        if (maximized.IsErr()) {
+            return Result<void>::Err(maximized.GetError(),
+                                     "ProjectManager chrome maximized state: " +
+                                         std::string(maximized.GetMessage()));
+        }
+        auto chrome = DrawProjectManagerVisualChrome(
+            dguiFrame, visualPreviewFonts,
+            ProjectManagerVisualChromeDesc{.height = chromeHeight,
+                                           .maximized = maximized.Unwrap()});
+        if (chrome.IsErr()) {
+            return Result<void>::Err(chrome.GetError(), std::string(chrome.GetMessage()));
+        }
+        const auto chromeResult = chrome.Unwrap();
+        if (chromeResult.minimize) {
+            return chromeController.Minimize(*engine.window);
+        }
+        if (chromeResult.maximizeOrRestore) {
+            return chromeController.MaximizeOrRestore(*engine.window);
+        }
+        if (chromeResult.close) {
+            return chromeController.RequestClose(*engine.window);
+        }
+        return Result<void>::Ok();
+    }
+
     // Open a recent project and launch the editor. On failure the error is recorded against the
     // recent entry (so its row can surface the failure) instead of being thrown away.
     [[nodiscard]] auto OpenRecentEntry(app::EngineContext& engine,
@@ -746,6 +779,7 @@ struct ProjectManagerRenderPath::Impl {
         const float chromeInset =
             customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
                          : 0.0F;
+        const float windowTopInset = visualPreview ? 0.0F : chromeInset;
         auto dguiFrameResult = uiSession.ActiveDguiFrame();
         if (dguiFrameResult.IsErr()) {
             return Result<void>::Err(
@@ -758,7 +792,7 @@ struct ProjectManagerRenderPath::Impl {
                 .stableId = "duct.project_manager",
                 .title = "Duct Project Manager",
                 .placement = dgui::DguiWindowPlacement::MainWorkArea,
-                .topInset = chromeInset,
+                .topInset = windowTopInset,
                 .noSavedState = true,
                 .noTitleBar = true,
                 .noCollapse = true,
@@ -776,8 +810,14 @@ struct ProjectManagerRenderPath::Impl {
 
         Result<void> contentResult = Result<void>::Ok();
         if (visualPreview) {
-            contentResult = DrawProjectManagerVisualPreview(dguiFrame, visualPreviewFonts,
-                                                            visualPreviewState);
+            auto chrome = DrawVisualPreviewChrome(engine, dguiFrame, chromeInset);
+            if (chrome.IsErr()) {
+                contentResult = Result<void>::Err(chrome.GetError(),
+                                                  std::string(chrome.GetMessage()));
+            } else {
+                contentResult = DrawProjectManagerVisualPreview(
+                    dguiFrame, visualPreviewFonts, visualPreviewState, chromeInset);
+            }
         } else {
             auto model = BuildSurfaceViewModel();
             auto surfaceResult = editor::ui::DrawProjectManagerSurface(dguiFrame.Context(), model);

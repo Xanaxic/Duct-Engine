@@ -54,7 +54,13 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
     }
 
     std::vector<UiFontAssetDesc> fonts;
-    fonts.reserve(7);
+    fonts.reserve(8);
+    fonts.push_back(UiFontAssetDesc{
+        .family = "Inter",
+        .style = "SemiBold",
+        .path = interSemiBold.Unwrap(),
+        .sizePx = 28.0F * dpiScale,
+    });
     fonts.push_back(UiFontAssetDesc{
         .family = "Inter",
         .style = "SemiBold",
