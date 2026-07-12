@@ -113,7 +113,9 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
         state = state | DuctButtonStateFlags::Disabled;
     }
 
+    const std::string buttonId = "duct.action." + std::to_string(action.actionId.value);
     const DuctButtonDesc button{
+        .id = dgui::DguiId{.value = buttonId},
         .label = action.label,
         .variant = action.variant,
         .state = state,

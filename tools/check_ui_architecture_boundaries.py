@@ -47,7 +47,7 @@ NATIVE_UI_PATTERNS = (
     (re.compile(r'^\s*#\s*include\s*[<"](?:imgui(?:_internal)?|ImGuizmo)\.h'),
      "production UI code must not include Dear ImGui or ImGuizmo headers"),
     (re.compile(r'\bImGui::'), "production UI code must not call Dear ImGui directly"),
-    (re.compile(r'\b(?:ImGuiContext|ImGuiIO|ImGuiID|ImDrawList|ImDrawData|ImTextureID|ImFont|ImVec[234])\b'),
+    (re.compile(r'\b(?:ImGuiContext|ImGuiIO|ImGuiID|ImDrawList|ImDrawData|ImTextureID|ImFont|ImVec[234]|ImGuiDockNode|ImGuiWindowClass)\b'),
      "production UI code must not expose Dear ImGui native types"),
     (re.compile(r'\bImGuizmo(?:::|\b)'), "production UI code must not depend on ImGuizmo directly"),
 )
@@ -57,6 +57,10 @@ NATIVE_UI_ALLOWED_PREFIXES = (
     "engine/ui/imgui_backend/",
     "tests/unit/dgui/",
     "tests/unit/imgui_backend/",
+    # These tests deliberately drive real ImGui input to verify public DGUI
+    # widgets/panels; production code remains forbidden from doing so.
+    "tests/unit/editor_widgets/",
+    "tests/unit/editor_panels/",
 )
 
 NATIVE_UI_ALLOWED_PATHS = {
@@ -210,11 +214,7 @@ DIRECTORY_PATTERN_RULES = (
     ),
 )
 
-PROJECT_MANAGER_VISUAL_PATTERN_EXCEPTIONS = {
-    "editor-app/app/manager/project_manager_visual_preview.cpp": {
-        "BeginPopupModal",
-    },
-}
+PROJECT_MANAGER_VISUAL_PATTERN_EXCEPTIONS: dict[str, set[str]] = {}
 
 FILE_PATTERN_RULES = (
     FilePatternRule(
@@ -247,6 +247,38 @@ ALLOWED_PROJECT_MANAGER_SURFACE_PATHS = {
     "editor-app/app/manager/project_manager_surface_adapter.h",
     "editor-app/app/manager/project_manager_surface_adapter.cpp",
 }
+
+PROJECT_MANAGER_PREVIEW_RENDERER_PATH = "editor-app/app/manager/project_manager_visual_preview.cpp"
+PROJECT_MANAGER_PREVIEW_RENDERER_TOKENS = (
+    "DrawProjectManagerVisualPreview",
+    "ProjectManagerVisualPreview",
+    "ProjectManagerVisualChrome",
+    "ResolveProjectManagerVisualPreview",
+)
+APP_OWNED_PM_MOCK_TOKENS = (
+    "ProjectManagerMockDataSource",
+    "ProjectManagerPreviewScenario",
+    "project_manager/preview",
+)
+R9_LEGACY_SYMBOL_RULES = {
+    "engine/ui/editor_panels/inspector_panel.h": ("Draw(editor_framework::EditContext",),
+    "engine/ui/editor_panels/inspector_panel.cpp": ("InspectorPanel::Draw(editor_framework::EditContext",),
+    "engine/ui/editor_panels/hierarchy_panel.h": ("Draw(editor_framework::EditContext",),
+    "engine/ui/editor_panels/hierarchy_panel.cpp": ("HierarchyPanel::Draw(editor_framework::EditContext",),
+    "engine/ui/editor_framework/viewport_panel.h": ("Draw(ui_runtime::UiTextureHandle", "MouseInside("),
+    "engine/ui/editor_framework/viewport_panel.cpp": ("ViewportPanel::Draw(ui_runtime::UiTextureHandle",),
+}
+RENDER_PATH_IMPLEMENTATION_PATHS = {
+    "editor-app/app/render/editor_render_path.cpp",
+    "editor-app/app/render/editor_render_path.h",
+    "editor-app/app/manager/project_manager_render_path.cpp",
+    "editor-app/app/manager/project_manager_render_path.h",
+}
+NATIVE_FONT_ATLAS_ALLOWED_PREFIXES = (
+    "engine/ui/dgui/",
+    "engine/ui/imgui_backend/",
+)
+NATIVE_FONT_ATLAS_TOKENS = ("ImFontAtlas", "Fonts->", "GetTexDataAs")
 
 
 def _repo_files(root: Path) -> Iterable[Path]:
@@ -567,6 +599,98 @@ def _check_project_manager_empty_state_icon_placeholder(root: Path) -> list[Viol
     return violations
 
 
+def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
+    if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+        return []
+
+    rel = path.relative_to(root).as_posix()
+    lines = _read_lines(path)
+    violations: list[Violation] = []
+
+    if rel == PROJECT_MANAGER_PREVIEW_RENDERER_PATH:
+        violations.append(
+            Violation(
+                rel,
+                1,
+                path.name,
+                "Project Manager preview must select app-owned mock data, not restore a parallel renderer",
+            )
+        )
+
+    for line_no, line in enumerate(lines, start=1):
+        if _is_comment_only(line):
+            continue
+
+        if rel.startswith("engine/") and any(token in line for token in APP_OWNED_PM_MOCK_TOKENS):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "app-owned Project Manager preview data and scenarios must not enter engine targets",
+                )
+            )
+
+        if rel in RENDER_PATH_IMPLEMENTATION_PATHS:
+            if any(token in line for token in PROJECT_MANAGER_PREVIEW_RENDERER_TOKENS):
+                violations.append(
+                    Violation(
+                        rel,
+                        line_no,
+                        line.strip(),
+                        "production Project Manager render paths must not call the deleted preview renderer",
+                    )
+                )
+            if "ImGuiBackend" in line or "UiBackendFinalizedFrameToken" in line:
+                violations.append(
+                    Violation(
+                        rel,
+                        line_no,
+                        line.strip(),
+                        "render paths must delegate backend and finalized-frame ownership to EditorProductUiHost",
+                    )
+                )
+
+        for legacy_symbol in R9_LEGACY_SYMBOL_RULES.get(rel, ()):
+            if legacy_symbol in line:
+                violations.append(
+                    Violation(
+                        rel,
+                        line_no,
+                        legacy_symbol,
+                        "UI migration compatibility overloads must not be reintroduced",
+                    )
+                )
+
+        if (
+            (rel.startswith("engine/") or rel.startswith("editor-app/") or rel.startswith("runtime-app/"))
+            and not any(rel.startswith(prefix) for prefix in NATIVE_FONT_ATLAS_ALLOWED_PREFIXES)
+            and any(token in line for token in NATIVE_FONT_ATLAS_TOKENS)
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "native font-atlas access is private to DGUI and the ImGui backend",
+                )
+            )
+
+        if "RequestUnregister" in line and re.search(
+            r"RequestUnregister\w*\s*\([^)]*(?:serial|frameSerial|RenderFrameSerial)", line
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "texture unregister APIs must not accept caller-supplied frame serials",
+                )
+            )
+
+    return violations
+
+
 def check_root(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in _repo_files(root):
@@ -580,6 +704,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_dgui_canvas_public_contract(path, root))
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
+        violations.extend(_check_ui_remediation_contracts(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_empty_state_icon_placeholder(root))
     return violations

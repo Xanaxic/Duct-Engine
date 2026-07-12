@@ -182,7 +182,8 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
                            duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
 
-    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto compile = graph.Compile();
+    ASSERT_TRUE(compile.IsOk()) << compile.GetMessage();
     const auto plan = graph.GetCompilePlan();
     ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
     bool hasTextureBarrier = false;

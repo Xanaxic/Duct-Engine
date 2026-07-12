@@ -14,7 +14,9 @@
 //     are refreshed lazily the next time they become current.
 //   - v0 descriptor budget is fixed and enforced: the registry is created with a
 //     hard `maxTextures` ceiling (default E7 = 3: font + viewport + icon atlas),
-//     so at most `framesInFlight * maxTextures` bind groups ever exist.
+//     so at most `framesInFlight * maxTextures` bind groups ever exist. A
+//     logically unregistered texture continues to consume that budget until
+//     the render lifecycle retires its final real draw.
 //     Register() returns DescriptorPoolExhausted past the ceiling rather than
 //     silently growing the pool.  Callers raise the ceiling explicitly through
 //     ImGuiBackendDesc::textureBudget before initialization.
@@ -25,6 +27,7 @@
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -68,7 +71,8 @@ class ImGuiTextureRegistry {
     [[nodiscard]] auto Register(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
         -> Result<UiTextureHandle>;
 
-    // Point an existing id at a new texture+sampler (e.g. after a resize).
+    // Point an existing id at a new texture+sampler while retaining the
+    // per-current-slot update policy used by dynamic content.
     // Updates ONLY the bind group for `currentFrameSlot`; all other slots are
     // marked dirty and refreshed lazily when they next become current via
     // ResolveForFrame.  Never touches a bind group that an in-flight command
@@ -77,12 +81,29 @@ class ImGuiTextureRegistry {
                               rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
         -> Result<void>;
 
+    // Replace every descriptor slot after the caller has drained all submitted
+    // frames. This is the only replacement API suitable for destroying the
+    // previous texture immediately after a successful call.
+    [[nodiscard]] auto ReplaceAllSlotsAfterDrain(UiTextureHandle id, rhi::TextureHandle texture,
+                                                  rhi::SamplerHandle sampler) -> Result<void>;
+
     // Resolve an id to the bind group to bind for `currentFrameSlot`.  If
     // that slot is dirty (its resources changed while it was in flight), it is
     // refreshed here before being returned.  Returns Err on stale id /
     // generation mismatch / out-of-range slot.
-    [[nodiscard]] auto ResolveForFrame(UiTextureHandle id, std::uint32_t currentFrameSlot)
+    [[nodiscard]] auto ResolveForFrame(UiTextureHandle id, std::uint32_t currentFrameSlot,
+                                       std::uint64_t renderFrameSerial)
         -> Result<rhi::BindGroupHandle>;
+
+    // Invalidate a public handle immediately, then retain its physical
+    // descriptors until the lifecycle-published retirement frontier proves its
+    // last real draw is no longer in flight. Callers never provide a serial.
+    [[nodiscard]] auto RequestUnregister(UiTextureHandle id) -> Result<void>;
+
+    // Consume the monotonic frontier published by RenderFrameLifecycle. A
+    // zero, duplicate, or regression serial is a lifecycle contract violation
+    // and terminates rather than risking premature descriptor reuse.
+    void NotifyRenderFrameRetired(std::uint64_t renderFrameSerial) noexcept;
 
     // The bind group layout used for all UI textures (for pipeline layout creation).
     [[nodiscard]] auto GetBindGroupLayout() const noexcept -> rhi::BindGroupLayoutHandle {
@@ -102,6 +123,8 @@ class ImGuiTextureRegistry {
         rhi::SamplerHandle sampler{};
         std::uint32_t generation = 0;
         bool live = false;
+        bool retirementPending = false;
+        std::uint64_t lastReferencedRenderSerial = 0;
         // One bind group per frame slot.
         std::vector<rhi::BindGroupHandle> bindGroups{};
         // Per-slot dirty flag: true when the slot's descriptor still points at an
@@ -115,11 +138,18 @@ class ImGuiTextureRegistry {
     // Validate `id` against the stored entry; returns the entry index on success.
     [[nodiscard]] auto Validate(UiTextureHandle id) const -> Result<std::size_t>;
 
+    [[nodiscard]] auto AllocateGeneration() noexcept -> std::uint32_t;
+    [[nodiscard]] auto OccupiedEntryCount() const noexcept -> std::uint32_t;
+    void ReleaseEntry(std::uint32_t index) noexcept;
+    void CollectRetiredEntries() noexcept;
+
     rhi::RHIDevice* device_ = nullptr;
     rhi::BindGroupLayoutHandle layout_{};
     std::uint32_t framesInFlight_ = 0;
-    std::uint32_t maxTextures_ = 0; // fixed budget on live UiTextureIds.
+    std::uint32_t maxTextures_ = 0; // fixed budget on live + retirement-pending ids.
     std::vector<Entry> entries_{};  // index 0 unused so UiTextureId::index is 1-based.
+    std::vector<std::uint32_t> freeSlots_{};
+    std::uint64_t retiredThroughRenderSerial_ = 0;
     std::uint32_t nextGeneration_ = 1;
 };
 

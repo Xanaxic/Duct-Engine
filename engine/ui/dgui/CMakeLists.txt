@@ -4,6 +4,10 @@ add_library(duct_dgui STATIC
     dgui_context.h
     dgui_context.cpp
     internal/dgui_context_internal.h
+    internal/dgui_native_font.h
+    internal/dgui_native_font.cpp
+    dgui_id.h
+    dgui_id.cpp
     dgui_frame.h
     dgui_frame.cpp
     dgui_gizmo.h
@@ -12,6 +16,8 @@ add_library(duct_dgui STATIC
     dgui_canvas.cpp
     dgui_controls.h
     dgui_controls.cpp
+    dgui_dock_layout_service.h
+    dgui_dock_layout_service.cpp
     dgui_draw.h
     dgui_draw.cpp
     dgui_frame_stats.h
@@ -56,6 +62,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_context.h
     dgui_context.cpp
     internal/dgui_context_internal.h
+    internal/dgui_native_font.h
+    internal/dgui_native_font.cpp
+    dgui_id.h
+    dgui_id.cpp
     dgui_frame.h
     dgui_frame.cpp
     dgui_gizmo.h
@@ -64,6 +74,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_canvas.cpp
     dgui_controls.h
     dgui_controls.cpp
+    dgui_dock_layout_service.h
+    dgui_dock_layout_service.cpp
     dgui_draw.h
     dgui_draw.cpp
     dgui_frame_stats.h

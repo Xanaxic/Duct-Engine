@@ -22,51 +22,57 @@ constexpr EditorPanelDesc kViewportPanelDesc{
 };
 
 void ResetViewportContentState(std::uint32_t& width, std::uint32_t& height,
-                               editor_widgets::EditorViewportRect& rect, bool& mouseInside) {
+                               editor_widgets::EditorViewportRect& rect,
+                               dgui::DguiViewportImageResult& interaction) {
     width = 0;
     height = 0;
     rect = {};
-    mouseInside = false;
+    interaction = {};
+}
+
+[[nodiscard]] auto ToDguiRect(const editor_widgets::EditorViewportRect& rect) noexcept
+    -> dgui::DguiRect {
+    return dgui::DguiRect{
+        .min = dgui::DguiVec2{.x = rect.x, .y = rect.y},
+        .max = dgui::DguiVec2{.x = rect.x + rect.width, .y = rect.y + rect.height},
+    };
 }
 } // namespace
-
-auto ViewportPanel::Draw(ui_runtime::UiTextureHandle viewportTexture) -> Result<void> {
-    if (!viewportTexture.IsValid()) {
-        ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, mouseInside_);
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ViewportPanel::Draw: viewport texture id is invalid");
-    }
-    return Result<void>::Err(ErrorCode::InvalidData,
-                             "ViewportPanel::Draw requires an EditorPanelContext DGUI frame");
-}
 
 auto ViewportPanel::Desc() const noexcept -> const EditorPanelDesc& {
     return kViewportPanelDesc;
 }
 
 auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
-    if (!ctx.viewportTextureAvailable || !ctx.viewportTexture.IsValid()) {
-        ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, mouseInside_);
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ViewportPanel::Draw: viewport texture is not available");
-    }
     if (ctx.services == nullptr || ctx.services->dguiFrame == nullptr ||
         ctx.services->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ViewportPanel::Draw: DGUI/editor services are required");
     }
 
-    ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, mouseInside_);
+    ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, imageInteraction_);
+    if (ctx.viewportTextureAvailable && !ctx.viewportTexture.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ViewportPanel::Draw: viewport texture handle is invalid");
+    }
     auto windowResult = dgui::DguiWindowScope::Begin(
         *ctx.services->dguiFrame,
         dgui::DguiWindowDesc{.stableId = kViewportPanelDesc.stableName.data(),
-                             .title = kViewportPanelDesc.displayTitle.data()});
+                             .title = kViewportPanelDesc.displayTitle.data(),
+                             .open = ctx.panelOpen});
     if (windowResult.IsErr()) {
         return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
     }
     auto window = std::move(windowResult).Unwrap();
     if (window.IsVisible()) {
         const dgui::DguiContext& dguiContext = ctx.services->dguiFrame->Context();
+        if (!ctx.viewportTextureAvailable) {
+            auto unavailable = dgui::TextDisabled(dguiContext, "Viewport output is unavailable.");
+            if (unavailable.IsErr()) {
+                return unavailable;
+            }
+            return window.End();
+        }
         auto available = dgui::ContentRegionAvailable(dguiContext);
         auto cursor = dgui::CursorScreenPosition(dguiContext);
         if (available.IsErr() || cursor.IsErr()) {
@@ -84,30 +90,23 @@ auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
             .height = static_cast<float>(contentHeight_),
         };
         auto surface = dgui::DrawSurface(
-            dguiContext,
-            dgui::DguiSurfaceDesc{
-                .rect =
-                    dgui::DguiRect{.min = dgui::DguiVec2{.x = contentRect_.x, .y = contentRect_.y},
-                                   .max =
-                                       dgui::DguiVec2{.x = contentRect_.x + contentRect_.width,
-                                                      .y = contentRect_.y + contentRect_.height}},
-                .surface = dgui::DguiSurfaceRole::AppBg});
+            dguiContext, dgui::DguiSurfaceDesc{.rect = ToDguiRect(contentRect_),
+                                               .surface = dgui::DguiSurfaceRole::AppBg});
         if (surface.IsErr())
             return surface;
         auto canvas = dgui::DguiCanvas::Create(*ctx.services->dguiFrame);
         if (canvas.IsErr()) {
             return Result<void>::Err(canvas.GetError(), std::string(canvas.GetMessage()));
         }
-        canvas.Unwrap()
-            .AddImage(ctx.viewportTexture, dgui::DguiVec2{.x = contentRect_.x, .y = contentRect_.y},
-                      dgui::DguiVec2{.x = contentRect_.x + contentRect_.width,
-                                     .y = contentRect_.y + contentRect_.height},
-                      dgui::DguiUvRect{}, 0xFFFFFFFFU)
-            .Unwrap();
-        auto dummy = dgui::Dummy(dguiContext,
-                                 dgui::DguiVec2{.x = contentRect_.width, .y = contentRect_.height});
-        if (dummy.IsErr())
-            return dummy;
+        auto image = canvas.Unwrap().ViewportImage(dgui::DguiViewportImageDesc{
+            .id = dgui::DguiId{.value = "duct.editor.viewport.image"},
+            .texture = ctx.viewportTexture,
+            .rect = ToDguiRect(contentRect_),
+        });
+        if (image.IsErr()) {
+            return Result<void>::Err(image.GetError(), std::string(image.GetMessage()));
+        }
+        imageInteraction_ = image.Unwrap();
     }
     return window.End();
 }

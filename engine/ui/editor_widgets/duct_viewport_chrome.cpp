@@ -11,6 +11,10 @@ namespace duct::editor_widgets {
 
 auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOverlayDesc& desc)
     -> Result<DuctViewportOverlayResult> {
+    if (!desc.id.IsValid()) {
+        return Result<DuctViewportOverlayResult>::Err(
+            ErrorCode::InvalidData, "DuctViewportOverlay requires a stable DGUI id");
+    }
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctViewportOverlay");
     if (size.IsErr()) {
         return Result<DuctViewportOverlayResult>::Err(size.GetError(),
@@ -24,6 +28,10 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
         }
     }
     for (const DuctViewportOverlayStatDesc& stat : desc.stats) {
+        if (!stat.id.IsValid()) {
+            return Result<DuctViewportOverlayResult>::Err(
+                ErrorCode::InvalidData, "DuctViewportOverlay stat requires a stable DGUI id");
+        }
         auto label = detail::ValidateStableLabel(stat.label, "DuctViewportOverlay stat");
         if (label.IsErr()) {
             return Result<DuctViewportOverlayResult>::Err(label.GetError(),
@@ -48,6 +56,12 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
         return Result<DuctViewportOverlayResult>::Err(validContext.GetError(),
                                                       std::string(validContext.GetMessage()));
     }
+    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DuctViewportOverlayResult>::Err(idScope.GetError(),
+                                                      std::string(idScope.GetMessage()));
+    }
+    auto scope = std::move(idScope).Unwrap();
 
     auto groupResult = dgui::DguiGroupScope::Begin(context);
     if (groupResult.IsErr()) {
@@ -75,6 +89,7 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
     }
     for (const DuctViewportOverlayStatDesc& stat : desc.stats) {
         auto drawn = dgui::DenseRow(context, dgui::DguiDenseRowDesc{
+                                                          .id = stat.id,
                                                           .label = stat.label,
                                                           .status = stat.value,
                                                           .width = desc.width,
@@ -108,6 +123,11 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
     if (endGroup.IsErr()) {
         return Result<DuctViewportOverlayResult>::Err(endGroup.GetError(),
                                                       std::string(endGroup.GetMessage()));
+    }
+    auto endScope = scope.End();
+    if (endScope.IsErr()) {
+        return Result<DuctViewportOverlayResult>::Err(endScope.GetError(),
+                                                      std::string(endScope.GetMessage()));
     }
     return Result<DuctViewportOverlayResult>::Ok(DuctViewportOverlayResult{
         .clickedActionId = clicked,

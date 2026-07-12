@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_id.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
@@ -45,6 +46,7 @@ enum class DuctButtonInteractionState : std::uint8_t {
 };
 
 struct DuctButtonDesc {
+    dgui::DguiId id{};
     const char* label = nullptr;
     DuctButtonVariant variant = DuctButtonVariant::Secondary;
     DuctButtonStateFlags state = DuctButtonStateFlags::None;

@@ -3,8 +3,13 @@
 #include "engine/ui/dgui/dgui_frame.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <atomic>
+#include <cstdio>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace duct::ui_runtime::detail {
 
@@ -20,13 +25,22 @@ class UiFrameContractTestAccess final {
 
 namespace duct::dgui::test {
 
+inline void AddLogicalTestFont() {
+    ImFontConfig config{};
+    const std::string key =
+        ui_theme::UiFontHandleKey(ui_theme::UiFontHandle{.slot = 1, .generation = 1});
+    const int written = std::snprintf(config.Name, sizeof(config.Name), "%s", key.c_str());
+    IM_ASSERT(written >= 0 && static_cast<std::size_t>(written) < sizeof(config.Name));
+    ImGui::GetIO().Fonts->AddFontDefault(&config);
+}
+
 class ImGuiContextGuard {
   public:
     ImGuiContextGuard() {
         IMGUI_CHECKVERSION();
         context_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(context_);
-        ImGui::GetIO().Fonts->AddFontDefault();
+        AddLogicalTestFont();
         unsigned char* pixels = nullptr;
         int width = 0;
         int height = 0;
@@ -69,14 +83,42 @@ class ImGuiWindowScope {
     int sentinel_ = 0;
 };
 
-[[nodiscard]] inline auto BeginFrame(DguiRuntime& runtime,
-                                     const ui_runtime::UiDrawContext& ui)
+[[nodiscard]] inline auto BeginFrame(DguiRuntime& runtime, const ui_runtime::UiDrawContext& ui)
     -> Result<DguiFrame> {
     static std::atomic<std::uint64_t> nextSerial{1};
-    return runtime.BeginFrame(
-        ui_runtime::detail::UiFrameContractTestAccess::MakeHost(
-            nextSerial.fetch_add(1, std::memory_order_relaxed)),
-        ui);
+    return runtime.BeginFrame(ui_runtime::detail::UiFrameContractTestAccess::MakeHost(
+                                  nextSerial.fetch_add(1, std::memory_order_relaxed)),
+                              ui);
+}
+
+inline void QueueMousePosition(float x, float y) {
+    ImGui::GetIO().AddMousePosEvent(x, y);
+}
+
+inline void QueuePrimaryMouseButton(bool down) {
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+}
+
+inline void BeginNativeFrame() {
+    ImGui::NewFrame();
+}
+
+inline void EndNativeFrame() {
+    ImGui::Render();
+}
+
+[[nodiscard]] inline auto FirstContentLineRect(std::string_view nativeWindowTitle)
+    -> std::optional<DguiRect> {
+    const std::string title{nativeWindowTitle};
+    const ImGuiWindow* window = ImGui::FindWindowByName(title.c_str());
+    if (window == nullptr) {
+        return std::nullopt;
+    }
+    return DguiRect{
+        .min = DguiVec2{.x = window->DC.CursorStartPos.x, .y = window->DC.CursorStartPos.y},
+        .max = DguiVec2{.x = window->WorkRect.Max.x,
+                        .y = window->DC.CursorStartPos.y + GImGui->FontSize},
+    };
 }
 
 } // namespace duct::dgui::test

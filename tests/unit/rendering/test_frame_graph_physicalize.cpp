@@ -24,10 +24,7 @@
 
 namespace {
 
-using duct::frame_graph::FrameGraphAliasGroup;
 using duct::frame_graph::FrameGraphPhysicalizationPlan;
-using duct::frame_graph::FrameGraphResourceKind;
-using duct::frame_graph::FrameGraphTransientAllocation;
 using duct::frame_graph::ResourceHandle;
 using duct::render::RenderFrameSlot;
 using duct::render_transient_runtime::PhysicalizePolicy;
@@ -118,49 +115,6 @@ class FakeLedgerSink final : public duct::render_transient_runtime::ITransientLe
     std::size_t trackCount_ = 0;
     std::size_t releaseCount_ = 0;
 };
-
-[[nodiscard]] auto MakeAliasGroup(std::uint32_t groupIndex, std::vector<ResourceHandle> members,
-                                  std::uint64_t size, std::uint64_t alignment,
-                                  std::uint32_t compatKey) -> FrameGraphAliasGroup {
-    return FrameGraphAliasGroup{
-        .groupIndex = groupIndex,
-        .members = std::move(members),
-        .mergedBackingSize = size,
-        .mergedBackingAlignment = alignment,
-        .mergedCompatibilityKey = compatKey,
-        .budgetClass = duct::rhi::GpuMemoryBudgetClass::Transient,
-    };
-}
-
-[[nodiscard]] auto MakeAllocation(ResourceHandle resource, std::uint32_t groupIndex,
-                                  std::uint64_t size, std::uint64_t alignment, std::uint64_t offset,
-                                  std::uint32_t compatKey, FrameGraphResourceKind kind)
-    -> FrameGraphTransientAllocation {
-    return FrameGraphTransientAllocation{
-        .resource = resource,
-        .allocationIndex = 0,
-        .lifetimeInterval{},
-        .aliasesPhysicalMemory = false,
-        .aliasGroupIndex = groupIndex,
-        .backingBlockSize = size,
-        .backingBlockAlignment = alignment,
-        .backingBlockOffset = offset,
-        .placedResourceKind = kind,
-        .budgetClass = duct::rhi::GpuMemoryBudgetClass::Transient,
-        .initializationPolicy = duct::frame_graph::FrameGraphTransientInitializationPolicy::Discard,
-        .compatibilityKey = compatKey,
-    };
-}
-
-[[nodiscard]] auto MakePhysicalizationPlan(std::vector<FrameGraphAliasGroup> groups,
-                                           std::vector<FrameGraphTransientAllocation> allocations)
-    -> FrameGraphPhysicalizationPlan {
-    FrameGraphPhysicalizationPlan plan;
-    plan.policy = duct::frame_graph::FrameGraphAliasPolicy::PhysicalAliasingEnabled;
-    plan.aliasGroups = std::move(groups);
-    plan.allocations = std::move(allocations);
-    return plan;
-}
 
 [[nodiscard]] auto MakePool(std::uint32_t framesInFlight, TransientPoolPolicy policy = {})
     -> std::unique_ptr<TransientResourcePool> {

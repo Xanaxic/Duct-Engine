@@ -61,6 +61,7 @@ target_compile_features(duct_editor_framework PUBLIC cxx_std_20)
 
 target_link_libraries(duct_editor_framework
     PUBLIC  duct_editor_widgets
+            duct_dgui
             duct_ecs
             duct_core
             duct_scene
@@ -69,7 +70,6 @@ target_link_libraries(duct_editor_framework
             duct_camera
             duct_serialization
             duct_resource
-            duct_dgui
 )
 
 duct_set_target_warnings(duct_editor_framework)

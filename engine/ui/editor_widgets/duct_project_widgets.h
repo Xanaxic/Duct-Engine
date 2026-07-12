@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_id.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
@@ -14,6 +15,7 @@ enum class DuctProjectRowState {
 };
 
 struct DuctProjectRowDesc {
+    dgui::DguiId id{};
     const char* displayName = nullptr;
     const char* path = nullptr;
     DuctProjectRowState state = DuctProjectRowState::Valid;
@@ -27,6 +29,7 @@ struct DuctProjectRowDesc {
 
 struct DuctProjectRowResult {
     bool clicked = false;
+    bool doublePressed = false;
     bool hovered = false;
     bool active = false;
     DuctWidgetActionId clickedActionId{};

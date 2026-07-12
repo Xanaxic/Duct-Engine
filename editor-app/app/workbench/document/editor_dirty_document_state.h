@@ -19,7 +19,7 @@ enum class EditorPendingCloseAction : std::uint8_t {
 struct EditorPendingCloseState {
     EditorCloseRequestSource source = EditorCloseRequestSource::PlatformClose;
     std::uint64_t requestedAtFrame = 0;
-    std::string errorMessage;
+    std::string errorMessage{};
 };
 
 enum class EditorPendingDocumentActionKind : std::uint8_t {
@@ -29,7 +29,7 @@ enum class EditorPendingDocumentActionKind : std::uint8_t {
 struct EditorPendingDocumentActionState {
     EditorPendingDocumentActionKind kind = EditorPendingDocumentActionKind::OpenScene;
     std::uint64_t requestedAtFrame = 0;
-    std::string errorMessage;
+    std::string errorMessage{};
 };
 
 enum class EditorDirtyDecisionAction : std::uint8_t {

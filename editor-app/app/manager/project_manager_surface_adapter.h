@@ -16,6 +16,7 @@ struct ProjectManagerSurfaceAdapterStorage {
         std::string displayName;
         std::string path;
         std::string lastOpenedText;
+        std::string searchableText;
     };
 
     struct BannerText {
@@ -25,6 +26,7 @@ struct ProjectManagerSurfaceAdapterStorage {
 
     std::vector<RowText> rowText;
     std::vector<editor::ui::ProjectManagerRowView> rows;
+    std::vector<std::size_t> filteredRowIndices;
     std::vector<BannerText> bannerText;
     std::vector<editor::ui::ProjectManagerBannerView> banners;
 };
@@ -32,10 +34,10 @@ struct ProjectManagerSurfaceAdapterStorage {
 struct ProjectManagerSurfaceAdapterDesc {
     ProjectManagerIndexState indexState = ProjectManagerIndexState::ReadyEmpty;
     const editor_project::EditorProjectIndex& index;
-    std::string_view lastError;
-    std::string_view actionError;
-    std::string_view actionMessage;
-    std::string_view selectedProjectGuid;
+    std::string_view lastError{};
+    std::string_view actionError{};
+    std::string_view actionMessage{};
+    std::string_view selectedProjectGuid{};
     editor::ui::ProjectManagerDialogKind pendingModalKind =
         editor::ui::ProjectManagerDialogKind::None;
     const char* searchText = "";

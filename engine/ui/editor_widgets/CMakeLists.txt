@@ -44,8 +44,8 @@ target_compile_features(duct_editor_widgets PUBLIC cxx_std_20)
 target_link_libraries(duct_editor_widgets
     PUBLIC  duct_ui_runtime
             duct_ui_theme
-    PRIVATE duct_core
             duct_dgui
+    PRIVATE duct_core
 )
 
 duct_set_target_warnings(duct_editor_widgets)

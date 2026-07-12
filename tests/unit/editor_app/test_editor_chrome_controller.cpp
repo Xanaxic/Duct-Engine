@@ -67,8 +67,11 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
     EXPECT_EQ(provider.fallbackResizeBorder, 6);
     EXPECT_TRUE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::Caption));
     EXPECT_FALSE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::MinimizeButton));
-    EXPECT_FALSE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::MaximizeButton));
+    EXPECT_TRUE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::MaximizeButton));
     EXPECT_FALSE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::CloseButton));
+    const auto* maximize = FindRegionRect(provider, duct::platform::WindowHitTestRegion::MaximizeButton,
+                                          1188, 6, 46, 26);
+    ASSERT_NE(maximize, nullptr);
     const auto* close =
         FindRegionRect(provider, duct::platform::WindowHitTestRegion::Client, 1234, 6, 46, 26);
     ASSERT_NE(close, nullptr);

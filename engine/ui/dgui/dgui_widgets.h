@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstddef>
@@ -25,6 +26,7 @@ enum class DguiButtonInteractionState : std::uint8_t {
 };
 
 struct DguiButtonDesc {
+    DguiId id{};
     const char* label = nullptr;
     DguiButtonVariant variant = DguiButtonVariant::Secondary;
     DguiButtonInteractionState forcedState = DguiButtonInteractionState::Idle;
@@ -37,7 +39,7 @@ struct DguiButtonDesc {
 };
 
 struct DguiButtonResult {
-    bool clicked = false;
+    DguiInteractionResult interaction{};
     DguiButtonInteractionState interactionState = DguiButtonInteractionState::Idle;
 };
 
@@ -54,6 +56,7 @@ struct DguiStatusBadgeDesc {
 };
 
 struct DguiDenseRowDesc {
+    DguiId id{};
     const char* label = nullptr;
     const char* detail = nullptr;
     const char* status = nullptr;
@@ -64,6 +67,7 @@ struct DguiDenseRowDesc {
 };
 
 struct DguiCardDesc {
+    DguiId id{};
     const char* label = nullptr;
     const char* detail = nullptr;
     bool selected = false;
@@ -72,6 +76,7 @@ struct DguiCardDesc {
 };
 
 struct DguiSidebarItemDesc {
+    DguiId id{};
     const char* label = nullptr;
     bool selected = false;
     bool disabled = false;
@@ -79,13 +84,10 @@ struct DguiSidebarItemDesc {
     float height = 0.0F;
 };
 
-struct DguiShellResult {
-    bool clicked = false;
-    bool hovered = false;
-    bool active = false;
-};
+using DguiShellResult = DguiInteractionResult;
 
 struct DguiSearchBoxDesc {
+    DguiId id{};
     const char* label = nullptr;
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
@@ -94,8 +96,7 @@ struct DguiSearchBoxDesc {
 };
 
 struct DguiSearchBoxResult {
-    bool changed = false;
-    bool active = false;
+    DguiInteractionResult interaction{};
 };
 
 [[nodiscard]] auto Button(const DguiContext& ctx, const DguiButtonDesc& desc)

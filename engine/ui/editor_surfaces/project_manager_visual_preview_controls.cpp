@@ -132,7 +132,7 @@ void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& cont
 auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& context,
                                     const ProjectManagerVisualButtonDesc& desc) -> Result<bool> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = desc.stableId,
+        .id = dgui::DguiId{.value = desc.stableId},
         .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
     });
     if (hit.IsErr()) {
@@ -209,7 +209,7 @@ auto DrawProjectManagerVisualTextButton(const ProjectManagerVisualCanvasContext&
                                         const ProjectManagerVisualTextButtonDesc& desc)
     -> Result<bool> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = desc.stableId,
+        .id = dgui::DguiId{.value = desc.stableId},
         .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
         .disabled = !desc.enabled,
     });
@@ -249,7 +249,7 @@ auto DrawProjectManagerVisualFilterButton(const ProjectManagerVisualCanvasContex
                                           const ProjectManagerVisualFilterButtonDesc& desc)
     -> Result<bool> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = desc.stableId,
+        .id = dgui::DguiId{.value = desc.stableId},
         .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
     });
     if (hit.IsErr()) {
@@ -276,7 +276,7 @@ auto DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext&
                                         const ProjectManagerVisualProjectRowDesc& desc)
     -> Result<ProjectManagerVisualProjectRowResult> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = desc.stableId,
+        .id = dgui::DguiId{.value = desc.stableId},
         .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
     });
     if (hit.IsErr()) {
@@ -380,7 +380,7 @@ auto DrawProjectManagerVisualTemplateCard(const ProjectManagerVisualCanvasContex
                                           const ProjectManagerVisualTemplateCardDesc& desc)
     -> Result<ProjectManagerVisualTemplateCardResult> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = desc.stableId,
+        .id = dgui::DguiId{.value = desc.stableId},
         .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
     });
     if (hit.IsErr()) {
@@ -446,7 +446,7 @@ auto DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext
     const dgui::DguiVec2 closeMin{desc.max.x - 48.0F, desc.min.y + 11.0F};
     const dgui::DguiVec2 closeMax{desc.max.x - 12.0F, closeMin.y + 36.0F};
     auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = desc.closeStableId,
+        .id = dgui::DguiId{.value = desc.closeStableId},
         .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
     });
     if (closeHit.IsErr()) {
@@ -504,7 +504,7 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
         const dgui::DguiVec2 tabMin{x, desc.min.y};
         const dgui::DguiVec2 tabMax{x + tab.width, desc.max.y};
         auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = tab.stableId,
+            .id = dgui::DguiId{.value = tab.stableId},
             .rect = dgui::DguiRect{.min = tabMin, .max = tabMax},
         });
         if (hit.IsErr()) {
@@ -540,7 +540,7 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
     const dgui::DguiVec2 settingsMin{desc.max.x - desc.outerMargin - kSettingsWidth, desc.min.y};
     const dgui::DguiVec2 settingsMax{settingsMin.x + kSettingsWidth, desc.max.y};
     auto settings = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = "pm_visual_settings",
+        .id = dgui::DguiId{.value = "pm_visual_settings"},
         .rect = dgui::DguiRect{.min = settingsMin, .max = settingsMax},
     });
     if (settings.IsErr()) {
@@ -623,7 +623,7 @@ auto DrawProjectManagerVisualSearchField(const ProjectManagerVisualCanvasContext
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
     auto input = dgui::TextInput(*context.dgui, dgui::DguiTextInputDesc{
-                                                    .stableId = stableId,
+                                                    .id = dgui::DguiId{.value = stableId},
                                                     .placeholder = hint,
                                                     .buffer = buffer,
                                                     .bufferSize = bufferSize,
@@ -699,7 +699,7 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
              context.colors.secondary, kSortLabel);
 
     auto sort = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = "pm_visual_sort",
+        .id = dgui::DguiId{.value = "pm_visual_sort"},
         .rect = dgui::DguiRect{.min = sortMin, .max = sortMax},
     });
     if (sort.IsErr()) {
@@ -766,7 +766,8 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
             auto option = dgui::SelectOption(
                 *context.dgui,
                 dgui::DguiSelectOptionDesc{
-                    .stableId = std::string("pm.projects.sort.") + std::to_string(index),
+                    .id = dgui::DguiId{.value = std::string("pm.projects.sort.") +
+                                                   std::to_string(index)},
                     .label = kSortItems[static_cast<std::size_t>(index)],
                     .selected = result.sortPreset == index,
                 });
@@ -774,7 +775,7 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
                 return Result<ProjectManagerVisualProjectToolbarResult>::Err(
                     option.GetError(), std::string(option.GetMessage()));
             }
-            if (option.Unwrap().pressed) {
+            if (option.Unwrap().interaction.pressed) {
                 result.sortPreset = index;
             }
         }
@@ -895,7 +896,7 @@ auto DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& 
     const float groupWidth = kIconSize + 10.0F + updateSize.x;
     const dgui::DguiVec2 hitMin{desc.max.x - desc.outerMargin - groupWidth, desc.min.y};
     auto updateHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = "pm.status.update",
+        .id = dgui::DguiId{.value = "pm.status.update"},
         .rect =
             dgui::DguiRect{
                 .min = hitMin,
@@ -933,7 +934,7 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
             .AddRectFilled(desc.drawerMaskMin, desc.drawerMaskMax, context.colors.dimOverlay)
             .Unwrap();
         auto maskHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.project_detail.drawer_mask",
+            .id = dgui::DguiId{.value = "pm.project_detail.drawer_mask"},
             .rect = dgui::DguiRect{.min = desc.drawerMaskMin, .max = desc.drawerMaskMax},
         });
         if (maskHit.IsErr()) {
@@ -952,7 +953,7 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
         const dgui::DguiVec2 closeMin{desc.max.x - 44.0F, desc.min.y + 12.0F};
         const dgui::DguiVec2 closeMax{closeMin.x + 28.0F, closeMin.y + 28.0F};
         auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.project_detail.close_drawer",
+            .id = dgui::DguiId{.value = "pm.project_detail.close_drawer"},
             .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
         });
         if (closeHit.IsErr()) {
@@ -1088,7 +1089,7 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
             .AddRectFilled(desc.drawerMaskMin, desc.drawerMaskMax, context.colors.dimOverlay)
             .Unwrap();
         auto maskHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.template_detail.drawer_mask",
+            .id = dgui::DguiId{.value = "pm.template_detail.drawer_mask"},
             .rect = dgui::DguiRect{.min = desc.drawerMaskMin, .max = desc.drawerMaskMax},
         });
         if (maskHit.IsErr()) {
@@ -1106,7 +1107,7 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
         const dgui::DguiVec2 closeMin{desc.max.x - 44.0F, desc.min.y + 12.0F};
         const dgui::DguiVec2 closeMax{closeMin.x + 28.0F, closeMin.y + 28.0F};
         auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .stableId = "pm.template_detail.close_drawer",
+            .id = dgui::DguiId{.value = "pm.template_detail.close_drawer"},
             .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
         });
         if (closeHit.IsErr()) {
@@ -1347,7 +1348,7 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
     selectedIndex = std::clamp(selectedIndex, 0, static_cast<int>(items.size()) - 1);
 
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = stableId,
+        .id = dgui::DguiId{.value = stableId},
         .rect = dgui::DguiRect{.min = min, .max = max},
     });
     if (hit.IsErr()) {
@@ -1412,14 +1413,16 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
         for (int index = 0; index < static_cast<int>(items.size()); ++index) {
             auto option = dgui::SelectOption(*context.dgui,
                                              dgui::DguiSelectOptionDesc{
-                                                 .stableId = popupId + "." + std::to_string(index),
+                                                 .id = dgui::DguiId{.value =
+                                                                         popupId + "." +
+                                                                         std::to_string(index)},
                                                  .label = items[static_cast<std::size_t>(index)],
                                                  .selected = selectedIndex == index,
                                              });
             if (option.IsErr()) {
                 return Result<void>::Err(option.GetError(), std::string(option.GetMessage()));
             }
-            if (option.Unwrap().pressed) {
+            if (option.Unwrap().interaction.pressed) {
                 selectedIndex = index;
             }
         }
@@ -1463,7 +1466,7 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
     auto inputStyle = std::move(inputStyleResult).Unwrap();
     const std::string fieldId = std::string(stableId) + ".location";
     auto input = dgui::TextInput(*context.dgui, dgui::DguiTextInputDesc{
-                                                    .stableId = fieldId,
+                                                    .id = dgui::DguiId{.value = fieldId},
                                                     .buffer = buffer,
                                                     .bufferSize = bufferSize,
                                                     .width = fieldMax.x - min.x,
@@ -1487,7 +1490,7 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
     const dgui::DguiVec2 browseMin{max.x - kBrowseWidth, min.y};
     const std::string browseId = std::string(stableId) + ".browse";
     auto browse = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = browseId,
+        .id = dgui::DguiId{.value = browseId},
         .rect = dgui::DguiRect{.min = browseMin, .max = max},
     });
     if (browse.IsErr()) {
@@ -1531,7 +1534,7 @@ auto DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& 
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
     auto input = dgui::TextInput(*context.dgui, dgui::DguiTextInputDesc{
-                                                    .stableId = stableId,
+                                                    .id = dgui::DguiId{.value = stableId},
                                                     .buffer = buffer,
                                                     .bufferSize = bufferSize,
                                                     .width = max.x - min.x,
@@ -1576,7 +1579,7 @@ auto DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasCont
     auto inputStyle = std::move(inputStyleResult).Unwrap();
     auto input = dgui::TextInput(*context.dgui,
                                  dgui::DguiTextInputDesc{
-                                     .stableId = stableId,
+                                     .id = dgui::DguiId{.value = stableId},
                                      .buffer = buffer,
                                      .bufferSize = bufferSize,
                                      .multilineSize = dgui::DguiVec2{max.x - min.x, max.y - min.y},
@@ -1605,7 +1608,7 @@ auto DrawProjectManagerVisualCheckboxRow(const ProjectManagerVisualCanvasContext
                                          bool required, dgui::DguiVec2 min, dgui::DguiVec2 max)
     -> Result<void> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = stableId,
+        .id = dgui::DguiId{.value = stableId},
         .rect = dgui::DguiRect{.min = min, .max = max},
         .disabled = required,
     });
@@ -1665,7 +1668,7 @@ auto DrawProjectManagerVisualToggle(const ProjectManagerVisualCanvasContext& con
                                     const char* stableId, bool& value, dgui::DguiVec2 min,
                                     dgui::DguiVec2 max) -> Result<void> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = stableId,
+        .id = dgui::DguiId{.value = stableId},
         .rect = dgui::DguiRect{.min = min, .max = max},
     });
     if (hit.IsErr()) {

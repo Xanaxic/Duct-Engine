@@ -14,6 +14,7 @@ set_tests_properties(duct_py_tools_tests PROPERTIES
 )
 
 add_subdirectory(shared)
+add_subdirectory(compile/ui_public_consumers)
 add_subdirectory(unit)
 add_subdirectory(benchmark)
 add_subdirectory(integration)

@@ -23,8 +23,8 @@ enum class EditorSceneDocumentSourceKind : std::uint8_t {
 struct EditorSceneDocumentSource {
     EditorSceneDocumentSourceKind kind = EditorSceneDocumentSourceKind::Unsaved;
     std::string suggestedName = "Untitled.ductscene";
-    std::filesystem::path absolutePath;
-    std::filesystem::path projectRelativePath;
+    std::filesystem::path absolutePath{};
+    std::filesystem::path projectRelativePath{};
 
     [[nodiscard]] static auto Unsaved(std::string suggestedName) -> EditorSceneDocumentSource;
 
@@ -51,7 +51,7 @@ enum class SaveSceneDocumentStatus : std::uint8_t {
 
 struct SaveSceneDocumentResult {
     SaveSceneDocumentStatus status = SaveSceneDocumentStatus::Saved;
-    EditorSceneDocumentSource source;
+    EditorSceneDocumentSource source{};
 };
 
 [[nodiscard]] auto

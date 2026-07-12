@@ -6,6 +6,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <array>
+#include <exception>
 #include <string>
 #include <utility>
 
@@ -54,6 +55,8 @@ auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t fram
     maxTextures_ = maxTextures;
     entries_.clear();
     entries_.emplace_back(); // index 0 is reserved; handles use 1-based slots.
+    freeSlots_.clear();
+    retiredThroughRenderSerial_ = 0;
     nextGeneration_ = 1;
     return Result<void>::Ok();
 }
@@ -75,6 +78,47 @@ auto ImGuiTextureRegistry::WriteSlot(Entry& entry, std::uint32_t slot) -> Result
     return Result<void>::Ok();
 }
 
+auto ImGuiTextureRegistry::AllocateGeneration() noexcept -> std::uint32_t {
+    const std::uint32_t generation = nextGeneration_++;
+    if (generation != 0) {
+        return generation;
+    }
+    return nextGeneration_++;
+}
+
+auto ImGuiTextureRegistry::OccupiedEntryCount() const noexcept -> std::uint32_t {
+    std::uint32_t count = 0;
+    for (std::size_t index = 1; index < entries_.size(); ++index) {
+        const Entry& entry = entries_[index];
+        if (entry.live || entry.retirementPending) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void ImGuiTextureRegistry::ReleaseEntry(std::uint32_t index) noexcept {
+    Entry& entry = entries_[index];
+    for (const rhi::BindGroupHandle bindGroup : entry.bindGroups) {
+        if (bindGroup.IsValid()) {
+            device_->FreeBindGroup(bindGroup);
+        }
+    }
+    entry = Entry{};
+    freeSlots_.push_back(index);
+}
+
+void ImGuiTextureRegistry::CollectRetiredEntries() noexcept {
+    for (std::size_t index = 1; index < entries_.size(); ++index) {
+        Entry& entry = entries_[index];
+        if (!entry.retirementPending ||
+            entry.lastReferencedRenderSerial > retiredThroughRenderSerial_) {
+            continue;
+        }
+        ReleaseEntry(static_cast<std::uint32_t>(index));
+    }
+}
+
 auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
     -> Result<UiTextureHandle> {
     if (device_ == nullptr) {
@@ -86,19 +130,21 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
                                         "Register: invalid texture or sampler handle");
     }
 
-    // Enforce the fixed descriptor budget.  entries_[0] is the reserved
-    // 1-based sentinel, so the number of live textures is entries_.size() - 1.
-    if (entries_.size() - 1 >= maxTextures_) {
+    // A logically unregistered texture still owns descriptors until the
+    // lifecycle retires its last actual draw. Only recycled free-list slots
+    // may bypass the live + pending budget check.
+    const bool reusingFreeSlot = !freeSlots_.empty();
+    if (!reusingFreeSlot && OccupiedEntryCount() >= maxTextures_) {
         return Result<UiTextureHandle>::Err(ErrorCode::DescriptorPoolExhausted,
-                                        "ImGuiTextureRegistry budget exceeded (max " +
-                                            std::to_string(maxTextures_) +
-                                            " textures: E7 = font + viewport + icon atlas)");
+                                             "ImGuiTextureRegistry budget exceeded (max " +
+                                                 std::to_string(maxTextures_) +
+                                                 " textures: E7 = font + viewport + icon atlas)");
     }
 
     Entry entry{};
     entry.texture = texture;
     entry.sampler = sampler;
-    entry.generation = nextGeneration_++;
+    entry.generation = AllocateGeneration();
     entry.live = true;
     entry.bindGroups.resize(framesInFlight_);
     entry.slotDirty.assign(framesInFlight_, true);
@@ -126,9 +172,15 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
         }
     }
 
-    const auto index = static_cast<std::uint32_t>(entries_.size());
+    const std::uint32_t index = reusingFreeSlot ? freeSlots_.back()
+                                                : static_cast<std::uint32_t>(entries_.size());
     UiTextureHandle id{index, entry.generation};
-    entries_.push_back(std::move(entry));
+    if (reusingFreeSlot) {
+        entries_[index] = std::move(entry);
+        freeSlots_.pop_back();
+    } else {
+        entries_.push_back(std::move(entry));
+    }
 
     DUCT_LOG_INFO(kLogCategory, "Registered UI texture id=%u gen=%u (%u bind groups)", id.index,
                   id.generation, framesInFlight_);
@@ -184,8 +236,38 @@ auto ImGuiTextureRegistry::Update(UiTextureHandle id, rhi::TextureHandle texture
     return WriteSlot(entry, currentFrameSlot);
 }
 
-auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t currentFrameSlot)
+auto ImGuiTextureRegistry::ReplaceAllSlotsAfterDrain(UiTextureHandle id,
+                                                      rhi::TextureHandle texture,
+                                                      rhi::SamplerHandle sampler) -> Result<void> {
+    auto indexResult = Validate(id);
+    if (indexResult.IsErr()) {
+        return Result<void>::Err(indexResult.GetError(), std::string(indexResult.GetMessage()));
+    }
+    if (!texture.IsValid() || !sampler.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ReplaceAllSlotsAfterDrain: invalid texture or sampler handle");
+    }
+
+    Entry& entry = entries_[indexResult.Unwrap()];
+    entry.texture = texture;
+    entry.sampler = sampler;
+    entry.slotDirty.assign(framesInFlight_, true);
+    for (std::uint32_t slot = 0; slot < framesInFlight_; ++slot) {
+        auto write = WriteSlot(entry, slot);
+        if (write.IsErr()) {
+            return write;
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t currentFrameSlot,
+                                           std::uint64_t renderFrameSerial)
     -> Result<rhi::BindGroupHandle> {
+    if (renderFrameSerial == 0) {
+        return Result<rhi::BindGroupHandle>::Err(
+            ErrorCode::InvalidData, "ResolveForFrame requires a non-zero render frame serial");
+    }
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {
         return Result<rhi::BindGroupHandle>::Err(indexResult.GetError(),
@@ -208,7 +290,42 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t cur
         }
     }
 
+    if (renderFrameSerial > entry.lastReferencedRenderSerial) {
+        entry.lastReferencedRenderSerial = renderFrameSerial;
+    }
+
     return Result<rhi::BindGroupHandle>::Ok(entry.bindGroups[currentFrameSlot]);
+}
+
+auto ImGuiTextureRegistry::RequestUnregister(UiTextureHandle id) -> Result<void> {
+    auto indexResult = Validate(id);
+    if (indexResult.IsErr()) {
+        return Result<void>::Err(indexResult.GetError(), std::string(indexResult.GetMessage()));
+    }
+
+    const std::uint32_t index = static_cast<std::uint32_t>(indexResult.Unwrap());
+    Entry& entry = entries_[index];
+    entry.live = false;
+    entry.generation = AllocateGeneration();
+    if (entry.lastReferencedRenderSerial == 0 ||
+        entry.lastReferencedRenderSerial <= retiredThroughRenderSerial_) {
+        ReleaseEntry(index);
+    } else {
+        entry.retirementPending = true;
+    }
+    return Result<void>::Ok();
+}
+
+void ImGuiTextureRegistry::NotifyRenderFrameRetired(std::uint64_t renderFrameSerial) noexcept {
+    if (renderFrameSerial == 0 || renderFrameSerial <= retiredThroughRenderSerial_) {
+        DUCT_LOG_ERROR(kLogCategory,
+                       "Invalid render retirement frontier: previous=%llu, incoming=%llu",
+                       static_cast<unsigned long long>(retiredThroughRenderSerial_),
+                       static_cast<unsigned long long>(renderFrameSerial));
+        std::terminate();
+    }
+    retiredThroughRenderSerial_ = renderFrameSerial;
+    CollectRetiredEntries();
 }
 
 void ImGuiTextureRegistry::Shutdown() noexcept {
@@ -217,22 +334,21 @@ void ImGuiTextureRegistry::Shutdown() noexcept {
     }
     for (std::size_t i = 1; i < entries_.size(); ++i) {
         auto& entry = entries_[i];
-        if (!entry.live) {
-            continue;
-        }
         for (auto set : entry.bindGroups) {
             if (set.IsValid()) {
                 device_->FreeBindGroup(set);
             }
         }
-        entry.live = false;
     }
     if (layout_.IsValid()) {
         device_->DestroyBindGroupLayout(layout_);
         layout_.Reset();
     }
     entries_.clear();
+    freeSlots_.clear();
     framesInFlight_ = 0;
+    maxTextures_ = 0;
+    retiredThroughRenderSerial_ = 0;
     device_ = nullptr;
 }
 

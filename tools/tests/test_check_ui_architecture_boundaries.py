@@ -67,14 +67,16 @@ def test_project_manager_render_path_widget_family_duplication_is_rejected(
     assert any("modal UI" in violation.description for violation in violations)
 
 
-def test_visual_preview_settings_modal_is_allowed(tmp_path: Path) -> None:
+def test_parallel_visual_preview_renderer_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_visual_preview.cpp",
         'void DrawSettingsPreview() { BeginPopupModal("Settings##preview"); }\n',
     )
 
-    assert module.check_root(tmp_path) == []
+    violations = module.check_root(tmp_path)
+
+    assert any("parallel renderer" in violation.description for violation in violations)
 
 
 def test_duplicate_project_manager_surface_file_is_rejected(tmp_path: Path) -> None:
@@ -377,3 +379,46 @@ def test_dgui_canvas_draw_only_public_api_is_allowed(tmp_path: Path) -> None:
     )
 
     assert module.check_root(tmp_path) == []
+
+
+def test_engine_cannot_own_project_manager_preview_mock_data(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/illegal_preview_data.cpp",
+        "ProjectManagerMockDataSource source;\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("app-owned Project Manager preview" in violation.description for violation in violations)
+
+
+def test_render_paths_cannot_reclaim_backend_or_preview_ownership(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
+        "ImGuiBackend backend;\nDrawProjectManagerVisualPreview();\n"
+        "UiBackendFinalizedFrameToken finalized;\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("finalized-frame ownership" in violation.description for violation in violations) == 2
+    assert any("deleted preview renderer" in violation.description for violation in violations)
+
+
+def test_r9_compatibility_symbols_and_unregister_serial_are_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_framework/viewport_panel.h",
+        "auto Draw(ui_runtime::UiTextureHandle texture);\nbool MouseInside();\n",
+    )
+    _write(
+        tmp_path / "engine/ui/imgui_backend/illegal_unregister.h",
+        "auto RequestUnregister(UiTextureHandle id, std::uint64_t frameSerial);\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("compatibility overloads" in violation.description for violation in violations) == 2
+    assert any("caller-supplied frame serials" in violation.description for violation in violations)

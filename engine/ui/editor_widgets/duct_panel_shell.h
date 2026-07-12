@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_id.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
@@ -18,6 +19,7 @@ enum class DuctPanelHeaderState {
 };
 
 struct DuctPanelHeaderDesc {
+    dgui::DguiId id{};
     const char* title = nullptr;
     const char* subtitle = nullptr;
     DuctPanelHeaderState state = DuctPanelHeaderState::Normal;
@@ -39,6 +41,7 @@ struct DuctPanelHeaderResult {
     -> Result<DuctPanelHeaderResult>;
 
 struct DuctEmptyStateDesc {
+    dgui::DguiId id{};
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     bool hasIcon = false;
     const char* title = nullptr;

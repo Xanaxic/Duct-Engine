@@ -8,7 +8,6 @@ struct PropertyInfo;
 } // namespace duct::core
 
 namespace duct::editor_framework {
-struct EditContext;
 class EditorReflectionContext;
 } // namespace duct::editor_framework
 
@@ -23,10 +22,6 @@ namespace duct::editor {
 /// only within Draw().
 class InspectorPanel final : public editor_framework::IEditorPanel {
   public:
-    /// Validate the reflected inspector model for the current selection.
-    auto Draw(editor_framework::EditContext& context,
-              const editor_framework::EditorReflectionContext& reflection) -> Result<void>;
-
     [[nodiscard]] auto Desc() const noexcept -> const editor_framework::EditorPanelDesc& override;
     auto Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> override;
 };

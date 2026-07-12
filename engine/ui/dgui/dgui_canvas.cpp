@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
@@ -26,12 +27,13 @@ namespace {
     return DguiVec2{.x = value.x, .y = value.y};
 }
 
-[[nodiscard]] auto ResolveFont(const ui_theme::UiFontBinding& binding) -> ImFont* {
-    if (!binding.handle.IsValid() || ImGui::GetIO().Fonts == nullptr || binding.handle.value == 0 ||
-        binding.handle.value > static_cast<std::uint64_t>(ImGui::GetIO().Fonts->Fonts.Size)) {
-        return nullptr;
+[[nodiscard]] auto ResolveFont(const ui_theme::UiFontBinding& binding, std::string_view owner)
+    -> Result<ImFont*> {
+    if (!binding.handle.IsValid() || !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F) {
+        return Result<ImFont*>::Err(ErrorCode::InvalidData,
+                                    std::string(owner) + ": font binding is invalid");
     }
-    return ImGui::GetIO().Fonts->Fonts[static_cast<int>(binding.handle.value - 1)];
+    return detail::ResolveNativeFont(binding.handle, owner);
 }
 
 [[nodiscard]] auto NativeTexture(ui_runtime::UiTextureHandle texture) noexcept -> ImTextureID {
@@ -39,8 +41,8 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateHitTarget(const DguiHitTargetDesc& desc) -> Result<void> {
-    if (desc.stableId.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI hit target requires a stable ID");
+    if (!desc.id.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI hit target requires an ID");
     }
     if (!std::isfinite(desc.rect.min.x) || !std::isfinite(desc.rect.min.y) ||
         !std::isfinite(desc.rect.max.x) || !std::isfinite(desc.rect.max.y) ||
@@ -141,13 +143,17 @@ auto DguiCanvas::ValidateActiveCanvas(std::string_view operation) const -> Resul
 }
 
 auto DguiCanvas::MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
-    -> DguiVec2 {
-    ImFont* nativeFont = ResolveFont(font);
-    if (nativeFont == nullptr) {
-        return {};
+    -> Result<DguiVec2> {
+    auto active = ValidateActiveCanvas("DGUI canvas text measurement");
+    if (active.IsErr()) {
+        return Result<DguiVec2>::Err(active.GetError(), std::string(active.GetMessage()));
     }
-    return ToDguiVec2(nativeFont->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, text.data(),
-                                                text.data() + text.size()));
+    auto nativeFont = ResolveFont(font, "DGUI canvas text measurement");
+    if (nativeFont.IsErr()) {
+        return Result<DguiVec2>::Err(nativeFont.GetError(), std::string(nativeFont.GetMessage()));
+    }
+    return Result<DguiVec2>::Ok(ToDguiVec2(nativeFont.Unwrap()->CalcTextSizeA(
+        font.sizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));
 }
 
 auto DguiCanvas::FramebufferScale() const noexcept -> float {
@@ -196,11 +202,28 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
         }
         disabledScope = std::move(disabled).Unwrap();
     }
-    const bool pressed =
-        ImGui::InvisibleButton(std::string(desc.stableId).c_str(),
-                               ToImVec2(DguiVec2{.x = desc.rect.Width(), .y = desc.rect.Height()}));
-    const bool hovered = ImGui::IsItemHovered();
-    const bool active = ImGui::IsItemActive();
+    auto idScope = DguiIdScope::Begin(frame_->Context(), desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiHitTargetResult>::Err(idScope.GetError(),
+                                                std::string(idScope.GetMessage()));
+    }
+    auto activeIdScope = std::move(idScope).Unwrap();
+    const bool pressed = ImGui::InvisibleButton(
+        "##dgui.hit_target", ToImVec2(DguiVec2{.x = desc.rect.Width(), .y = desc.rect.Height()}));
+    const DguiInteractionResult interaction{
+        .pressed = !desc.disabled && pressed,
+        .doublePressed = !desc.disabled && ImGui::IsItemHovered() &&
+                         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
+        .hovered = !desc.disabled && ImGui::IsItemHovered(),
+        .active = !desc.disabled && ImGui::IsItemActive(),
+        .focused = !desc.disabled && ImGui::IsItemFocused(),
+        .edited = !desc.disabled && ImGui::IsItemEdited(),
+    };
+    auto closedId = activeIdScope.End();
+    if (closedId.IsErr()) {
+        return Result<DguiHitTargetResult>::Err(closedId.GetError(),
+                                                std::string(closedId.GetMessage()));
+    }
     if (disabledScope.IsActive()) {
         auto enabled = disabledScope.End();
         if (enabled.IsErr()) {
@@ -208,10 +231,35 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
                                                     std::string(enabled.GetMessage()));
         }
     }
-    return Result<DguiHitTargetResult>::Ok(DguiHitTargetResult{
-        .pressed = !desc.disabled && pressed,
-        .hovered = hovered,
-        .active = active,
+    return Result<DguiHitTargetResult>::Ok(interaction);
+}
+
+auto DguiCanvas::ViewportImage(const DguiViewportImageDesc& desc)
+    -> Result<DguiViewportImageResult> {
+    if (!desc.texture.IsValid()) {
+        return Result<DguiViewportImageResult>::Err(ErrorCode::InvalidData,
+                                                     "DGUI viewport image texture is invalid");
+    }
+    auto hitValidation = ValidateHitTarget(DguiHitTargetDesc{.id = desc.id, .rect = desc.rect});
+    if (hitValidation.IsErr()) {
+        return Result<DguiViewportImageResult>::Err(hitValidation.GetError(),
+                                                     std::string(hitValidation.GetMessage()));
+    }
+    auto image = AddImage(desc.texture, desc.rect.min, desc.rect.max, desc.uv, desc.tint);
+    if (image.IsErr()) {
+        return Result<DguiViewportImageResult>::Err(image.GetError(),
+                                                     std::string(image.GetMessage()));
+    }
+    auto interaction = HitTarget(DguiHitTargetDesc{.id = desc.id, .rect = desc.rect});
+    if (interaction.IsErr()) {
+        return Result<DguiViewportImageResult>::Err(interaction.GetError(),
+                                                     std::string(interaction.GetMessage()));
+    }
+    return Result<DguiViewportImageResult>::Ok(DguiViewportImageResult{
+        .rect = desc.rect,
+        .hovered = interaction.Unwrap().hovered,
+        .active = interaction.Unwrap().active,
+        .focused = interaction.Unwrap().focused,
     });
 }
 
@@ -281,12 +329,11 @@ auto DguiCanvas::AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
     if (active.IsErr()) {
         return active;
     }
-    ImFont* resolved = ResolveFont(font);
-    if (resolved == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI canvas text font binding is invalid");
+    auto resolved = ResolveFont(font, "DGUI canvas text");
+    if (resolved.IsErr()) {
+        return Result<void>::Err(resolved.GetError(), std::string(resolved.GetMessage()));
     }
-    ImGui::GetWindowDrawList()->AddText(resolved, font.sizePx, ToImVec2(position), color,
+    ImGui::GetWindowDrawList()->AddText(resolved.Unwrap(), font.sizePx, ToImVec2(position), color,
                                         text.data(), text.data() + text.size());
     return Result<void>::Ok();
 }
@@ -346,12 +393,11 @@ auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) -> 
         return Result<DguiVec2>::Err(ErrorCode::InvalidData,
                                      "DGUI text measurement requires an active window");
     }
-    ImFont* resolved = ResolveFont(font);
-    if (resolved == nullptr) {
-        return Result<DguiVec2>::Err(ErrorCode::InvalidData,
-                                     "DGUI text measurement font binding is invalid");
+    auto resolved = ResolveFont(font, "DGUI text measurement");
+    if (resolved.IsErr()) {
+        return Result<DguiVec2>::Err(resolved.GetError(), std::string(resolved.GetMessage()));
     }
-    return Result<DguiVec2>::Ok(ToDguiVec2(resolved->CalcTextSizeA(
+    return Result<DguiVec2>::Ok(ToDguiVec2(resolved.Unwrap()->CalcTextSizeA(
         font.sizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));
 }
 

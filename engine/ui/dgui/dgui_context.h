@@ -6,6 +6,7 @@
 #include "engine/ui/ui_runtime/ui_frame_contract.h"
 
 #include <cstdint>
+#include <string_view>
 
 namespace duct::dgui {
 
@@ -34,12 +35,14 @@ enum class DguiSemanticScopeKind : std::uint8_t {
     Group,
     Style,
     Popup,
+    ModalPopup,
     Child,
     MenuBar,
     Menu,
     TreeNode,
     Clip,
     Disabled,
+    Id,
 };
 
 class DguiContext final {
@@ -58,6 +61,12 @@ class DguiContext final {
     [[nodiscard]] auto CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKind kind,
                                           bool nativeEndRequired, std::uint8_t variant = 0) const
         -> Result<void>;
+    // Internal modal-policy bridge used by DGUI popup controls. Product code
+    // must enter modals through DguiPopupScope and OpenPopup.
+    [[nodiscard]] auto ValidatePopupOpenRequest(std::string_view stableId) const -> Result<void>;
+    [[nodiscard]] auto RegisterVisibleModal(std::string_view stableId, std::uint32_t nativeId) const
+        -> Result<void>;
+    [[nodiscard]] auto CloseActiveModal() const -> Result<void>;
 
   private:
     DguiContext() = default;

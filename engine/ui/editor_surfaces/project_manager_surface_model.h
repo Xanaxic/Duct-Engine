@@ -22,6 +22,9 @@ struct ProjectManagerRowView {
     const char* displayName = "";
     const char* path = "";
     const char* lastOpenedText = "";
+    // Normalized by the app-owned adapter. The surface must never create a
+    // per-frame lowercase copy for search matching.
+    const char* searchableText = "";
     ProjectManagerRowState state = ProjectManagerRowState::Valid;
     bool favorite = false;
     bool selected = false;
@@ -48,6 +51,7 @@ enum class ProjectManagerDialogKind : std::uint8_t {
 
 struct ProjectManagerDialogView {
     ProjectManagerDialogKind kind = ProjectManagerDialogKind::None;
+    const char* errorMessage = "";
     char* projectNameBuffer = nullptr;
     std::size_t projectNameBufferSize = 0;
     char* parentFolderBuffer = nullptr;
@@ -66,9 +70,13 @@ struct ProjectManagerSurfaceViewModel {
     const char* searchText = "";
     char* searchBuffer = nullptr;
     std::size_t searchBufferSize = 0;
-    std::span<const ProjectManagerRowView> rows;
-    std::span<const ProjectManagerBannerView> banners;
-    ProjectManagerDialogView dialog;
+    std::span<const ProjectManagerRowView> rows{};
+    // Indices into rows, precomputed by app-owned UI state/adapter. Keeping
+    // the filtered projection outside the draw layer makes the surface
+    // virtualization-only and preserves a single data-flow owner.
+    std::span<const std::size_t> filteredRowIndices{};
+    std::span<const ProjectManagerBannerView> banners{};
+    ProjectManagerDialogView dialog{};
     bool indexRepairAvailable = false;
     bool* detailDrawerOpen = nullptr;
 };

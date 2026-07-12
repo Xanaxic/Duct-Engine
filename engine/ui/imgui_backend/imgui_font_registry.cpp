@@ -6,7 +6,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -104,16 +106,44 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontRegistry: missing font atlas");
     }
 
+    std::vector<ui_theme::UiFontHandle> handles;
+    handles.reserve(fonts.size());
+    for (std::size_t i = 0; i < fonts.size(); ++i) {
+        auto handle = AcquireSlot();
+        if (handle.IsErr()) {
+            for (const auto allocated : handles) {
+                ReleaseSlot(allocated);
+            }
+            return Result<void>::Err(handle.GetError(), std::string(handle.GetMessage()));
+        }
+        handles.push_back(handle.Unwrap());
+    }
+
     std::vector<ImGuiFontRegistryEntry> newEntries;
     newEntries.reserve(fonts.size());
-    for (const auto& desc : fonts) {
+    for (std::size_t i = 0; i < fonts.size(); ++i) {
+        const auto& desc = fonts[i];
         const std::string path = desc.path.string();
         ImFontConfig config{};
+        const std::string fontKey = ui_theme::UiFontHandleKey(handles[i]);
+        const int nameLength =
+            std::snprintf(config.Name, sizeof(config.Name), "%s", fontKey.c_str());
+        if (nameLength < 0 || static_cast<std::size_t>(nameLength) >= sizeof(config.Name)) {
+            for (const auto allocated : handles) {
+                ReleaseSlot(allocated);
+            }
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ImGuiFontRegistry: logical font key does not fit native config");
+        }
         // FreeType hinting remains enabled. A small coverage lift keeps Inter's 12-17 px
         // strokes crisp on dark editor surfaces without changing metrics or layout.
         config.RasterizerMultiply = 1.10F;
         ImFont* font = io.Fonts->AddFontFromFileTTF(path.c_str(), desc.sizePx, &config);
         if (font == nullptr) {
+            for (const auto allocated : handles) {
+                ReleaseSlot(allocated);
+            }
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ImGuiFontRegistry: AddFontFromFileTTF failed for " + path);
         }
@@ -121,6 +151,7 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
             .family = desc.family,
             .style = desc.style,
             .sizePx = desc.sizePx,
+            .handle = handles[i],
             .font = font,
         });
     }
@@ -139,22 +170,8 @@ auto ImGuiFontRegistry::ResolveFont(const ui_theme::UiFontSpec& spec)
                 return Result<ui_theme::UiFontBinding>::Err(
                     ErrorCode::InvalidData, "ImGuiFontRegistry: matched font has null font");
             }
-            if (ImGui::GetCurrentContext() == nullptr || ImGui::GetIO().Fonts == nullptr) {
-                return Result<ui_theme::UiFontBinding>::Err(
-                    ErrorCode::InvalidData, "ImGuiFontRegistry: font atlas is unavailable");
-            }
-            ImGuiIO& io = ImGui::GetIO();
-            std::size_t atlasIndex = 0;
-            while (atlasIndex < static_cast<std::size_t>(io.Fonts->Fonts.Size) &&
-                   io.Fonts->Fonts[static_cast<int>(atlasIndex)] != entry.font) {
-                ++atlasIndex;
-            }
-            if (atlasIndex >= static_cast<std::size_t>(io.Fonts->Fonts.Size)) {
-                return Result<ui_theme::UiFontBinding>::Err(
-                    ErrorCode::InvalidData, "ImGuiFontRegistry: matched font is not in the atlas");
-            }
             return Result<ui_theme::UiFontBinding>::Ok(ui_theme::UiFontBinding{
-                .handle = ui_theme::UiFontHandle{.value = atlasIndex + 1},
+                .handle = entry.handle,
                 .sizePx = spec.sizePx,
             });
         }
@@ -165,7 +182,48 @@ auto ImGuiFontRegistry::ResolveFont(const ui_theme::UiFontSpec& spec)
 }
 
 void ImGuiFontRegistry::Clear() noexcept {
+    for (const auto& entry : entries_) {
+        ReleaseSlot(entry.handle);
+    }
     entries_.clear();
+}
+
+auto ImGuiFontRegistry::AcquireSlot() -> Result<ui_theme::UiFontHandle> {
+    for (std::size_t index = 0; index < slots_.size(); ++index) {
+        auto& slot = slots_[index];
+        if (!slot.occupied && slot.generation != std::numeric_limits<std::uint32_t>::max()) {
+            slot.occupied = true;
+            return Result<ui_theme::UiFontHandle>::Ok(ui_theme::UiFontHandle{
+                .slot = static_cast<std::uint32_t>(index + 1),
+                .generation = slot.generation,
+            });
+        }
+    }
+    if (slots_.size() >= std::numeric_limits<std::uint32_t>::max()) {
+        return Result<ui_theme::UiFontHandle>::Err(
+            ErrorCode::InvalidData, "ImGuiFontRegistry: logical font slot space exhausted");
+    }
+    slots_.push_back(SlotState{});
+    const auto slot = static_cast<std::uint32_t>(slots_.size());
+    slots_.back().occupied = true;
+    return Result<ui_theme::UiFontHandle>::Ok(ui_theme::UiFontHandle{
+        .slot = slot,
+        .generation = slots_.back().generation,
+    });
+}
+
+void ImGuiFontRegistry::ReleaseSlot(ui_theme::UiFontHandle handle) noexcept {
+    if (!handle.IsValid() || handle.slot > slots_.size()) {
+        return;
+    }
+    auto& slot = slots_[handle.slot - 1];
+    if (!slot.occupied || slot.generation != handle.generation) {
+        return;
+    }
+    slot.occupied = false;
+    if (slot.generation < std::numeric_limits<std::uint32_t>::max()) {
+        ++slot.generation;
+    }
 }
 
 } // namespace duct::imgui_backend

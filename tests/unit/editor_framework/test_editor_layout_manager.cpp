@@ -43,6 +43,19 @@ void WriteText(const std::filesystem::path& path, const std::string& content) {
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
+[[nodiscard]] auto MakeSnapshot() -> duct::editor_framework::EditorLayoutSnapshot {
+    return duct::editor_framework::EditorLayoutSnapshot{
+        .dockLayout =
+            duct::dgui::DguiDockLayoutBlob{
+                .nativePayload = "[Docking][Data]\nDockSpace ID=0x00000001 Window=0x00000002\n"},
+        .panelStates =
+            {
+                {.stablePanelId = "duct.viewport", .open = true},
+                {.stablePanelId = "duct.inspector", .open = false},
+            },
+    };
+}
+
 [[nodiscard]] auto MakePanels() -> duct::editor_framework::EditorPanelRegistry {
     duct::editor_framework::EditorPanelRegistry panels;
     auto viewport =
@@ -71,26 +84,35 @@ void WriteText(const std::filesystem::path& path, const std::string& content) {
 
 } // namespace
 
-TEST(EditorLayoutManager, BuiltInDefaultProducesVersionedDuctBlob) {
-    auto panels = MakePanels();
+TEST(EditorLayoutManager, SaveWritesVersionTwoDuctEnvelope) {
+    const auto root = TestRoot();
+    std::filesystem::remove_all(root);
+    const auto global = root / "global" / "layout.ini";
+
     duct::editor_framework::EditorLayoutManager layout;
+    auto saved = layout.Save(
+        duct::editor_framework::EditorLayoutSaveDesc{
+            .globalUserLayoutPath = global,
+            .target = duct::editor_framework::EditorLayoutSaveDesc::Target::GlobalUser},
+        MakeSnapshot());
+    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
 
-    auto applied = layout.ApplyBuiltInDefaultLayout(
-        duct::editor_framework::EditorBuiltInDefaultLayoutDesc{.dockspaceId = 42,
-                                                               .dockspaceWidth = 1280.0F,
-                                                               .dockspaceHeight = 720.0F,
-                                                               .panels = &panels});
-    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+    const auto savedText = ReadText(global);
+    EXPECT_NE(savedText.find("duct.editor.layout\nversion=2\n"), std::string::npos);
+    EXPECT_NE(savedText.find("backend=dear-imgui-docking\n"), std::string::npos);
+    EXPECT_NE(savedText.find("panel=duct.viewport|open=1\n"), std::string::npos);
+    EXPECT_NE(savedText.find("panel=duct.inspector|open=0\n"), std::string::npos);
+    EXPECT_NE(savedText.find("payload_begin\n[Docking][Data]\n"), std::string::npos);
+    EXPECT_NE(savedText.find("payload_end\n"), std::string::npos);
 
-    auto blob = layout.BuildDefaultLayoutIni();
-    ASSERT_TRUE(blob.IsOk()) << blob.GetMessage();
-    EXPECT_NE(blob.Unwrap().find("duct.editor.layout\nversion=1\n"), std::string::npos);
-    EXPECT_NE(blob.Unwrap().find("dockspace=42\n"), std::string::npos);
-    EXPECT_NE(blob.Unwrap().find("dockspace_width=1280"), std::string::npos);
-    EXPECT_NE(blob.Unwrap().find("dockspace_height=720"), std::string::npos);
-    EXPECT_NE(blob.Unwrap().find("panel=duct.viewport|slot=center|open=1\n"), std::string::npos);
-    EXPECT_NE(blob.Unwrap().find("panel=duct.inspector|slot=right|open=1\n"), std::string::npos);
-    EXPECT_NE(blob.Unwrap().find("panel=duct.project|slot=bottom|open=0\n"), std::string::npos);
+    duct::editor_framework::EditorLayoutManager reloaded;
+    auto report =
+        reloaded.Load(duct::editor_framework::EditorLayoutLoadDesc{.globalUserLayoutPath = global});
+    ASSERT_TRUE(report.IsOk()) << report.GetMessage();
+    EXPECT_TRUE(report.Unwrap().loaded);
+    EXPECT_EQ(report.Unwrap().source,
+              duct::editor_framework::EditorLayoutLoadReport::Source::GlobalUser);
+    EXPECT_FALSE(reloaded.NeedsBuiltInDefaultLayout());
 }
 
 TEST(EditorLayoutManager, LegacyNativeLayoutReportsRecoveryWithoutOverwritingFile) {
@@ -121,12 +143,14 @@ TEST(EditorLayoutManager, InvalidUserLayoutFallsBackToProjectRecommendedLayout) 
     const auto userProject = root / "user" / "layout.ini";
     const auto recommended = root / "project" / ".duct" / "editor" / "default_layout.ini";
     WriteText(userProject, "duct.editor.layout\nversion=99\n");
-    WriteText(recommended, "duct.editor.layout\n"
-                           "version=1\n"
-                           "dockspace=7\n"
-                           "dockspace_width=800\n"
-                           "dockspace_height=600\n"
-                           "panel=duct.viewport|slot=center|open=1\n");
+
+    duct::editor_framework::EditorLayoutManager writer;
+    auto wrote = writer.Save(
+        duct::editor_framework::EditorLayoutSaveDesc{
+            .globalUserLayoutPath = recommended,
+            .target = duct::editor_framework::EditorLayoutSaveDesc::Target::GlobalUser},
+        MakeSnapshot());
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
 
     duct::editor_framework::EditorLayoutManager layout;
     auto report = layout.Load(duct::editor_framework::EditorLayoutLoadDesc{
@@ -146,26 +170,15 @@ TEST(EditorLayoutManager, InvalidUserLayoutFallsBackToProjectRecommendedLayout) 
     EXPECT_FALSE(layout.NeedsBuiltInDefaultLayout());
 }
 
-TEST(EditorLayoutManager, SaveWritesVersionedBlobOnlyAfterExplicitSave) {
-    const auto root = TestRoot();
-    std::filesystem::remove_all(root);
+TEST(EditorPanelRegistry, OpenStateResetsToDescriptorDefault) {
     auto panels = MakePanels();
-    const auto global = root / "global" / "layout.ini";
+    auto inspector = panels.Find("duct.inspector");
+    ASSERT_TRUE(inspector.IsOk()) << inspector.GetMessage();
 
-    duct::editor_framework::EditorLayoutManager layout;
-    auto applied = layout.ApplyBuiltInDefaultLayout(
-        duct::editor_framework::EditorBuiltInDefaultLayoutDesc{.dockspaceId = 11,
-                                                               .dockspaceWidth = 1024.0F,
-                                                               .dockspaceHeight = 768.0F,
-                                                               .panels = &panels});
-    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+    ASSERT_TRUE(panels.IsOpen(inspector.Unwrap()).Unwrap());
+    ASSERT_TRUE(panels.SetOpen(inspector.Unwrap(), false).IsOk());
+    EXPECT_FALSE(panels.IsOpen(inspector.Unwrap()).Unwrap());
 
-    auto saved = layout.Save(duct::editor_framework::EditorLayoutSaveDesc{
-        .globalUserLayoutPath = global,
-        .target = duct::editor_framework::EditorLayoutSaveDesc::Target::GlobalUser});
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
-
-    const auto savedText = ReadText(global);
-    EXPECT_NE(savedText.find("duct.editor.layout\nversion=1\n"), std::string::npos);
-    EXPECT_NE(savedText.find("dockspace=11\n"), std::string::npos);
+    ASSERT_TRUE(panels.ResetOpenStates().IsOk());
+    EXPECT_TRUE(panels.IsOpen(inspector.Unwrap()).Unwrap());
 }

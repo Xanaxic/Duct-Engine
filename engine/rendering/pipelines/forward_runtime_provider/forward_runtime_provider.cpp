@@ -191,6 +191,7 @@ class ForwardRenderRuntimeProvider final : public render_runtime::RenderRuntimeP
               .declaringModuleId = "duct_render_pipeline_forward",
               .declaringPluginId = "duct.builtin.forward",
               .lifecycle = render::RenderRegistryLifecycleCompatibility::RuntimeAndEditor,
+              .capabilityRequirements = {},
           }) {}
 
     [[nodiscard]] auto PipelineId() const noexcept -> render::RenderPipelineId override {

@@ -100,7 +100,9 @@ auto DuctTabBarItem(const dgui::DguiContext& context, DuctTabBarState& state,
     }
 
     const bool selected = (state.activeItemId == item.itemId);
-    const DuctButtonDesc button = ButtonDescFor(state, item);
+    std::string buttonId = "duct.tab." + std::to_string(item.itemId.value);
+    DuctButtonDesc button = ButtonDescFor(state, item);
+    button.id = dgui::DguiId{.value = buttonId};
     auto drawn = DuctTextButton(context, button);
     if (drawn.IsErr()) {
         return Result<DuctTabBarItemResult>::Err(

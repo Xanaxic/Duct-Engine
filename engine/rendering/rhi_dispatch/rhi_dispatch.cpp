@@ -12,6 +12,7 @@ namespace duct::rhi {
 
 namespace {
 
+#if !defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED) || !defined(DUCT_RHI_D3D12_PRESENT_READY)
 [[nodiscard]] auto D3D12UnavailableMessage() noexcept -> const char* {
 #if defined(DUCT_RHI_D3D12_DISABLED)
     return "D3D12 backend is disabled in this build";
@@ -21,6 +22,7 @@ namespace {
     return "D3D12 backend is not implemented in this build";
 #endif
 }
+#endif
 
 } // namespace
 
@@ -77,8 +79,8 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     -> Result<std::unique_ptr<RHIDevice>> {
     auto adaptersResult = EnumerateAdapters(config.preferredBackend);
     if (adaptersResult.IsErr()) {
-        return Result<std::unique_ptr<RHIDevice>>::Err(
-            adaptersResult.GetError(), std::string(adaptersResult.GetMessage()));
+        return Result<std::unique_ptr<RHIDevice>>::Err(adaptersResult.GetError(),
+                                                       std::string(adaptersResult.GetMessage()));
     }
 
     const auto& adapters = adaptersResult.Unwrap();
@@ -91,8 +93,8 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
 
         auto presentResult = AdapterSupportsPresentation(adapter, window);
         if (presentResult.IsErr()) {
-            return Result<std::unique_ptr<RHIDevice>>::Err(
-                presentResult.GetError(), std::string(presentResult.GetMessage()));
+            return Result<std::unique_ptr<RHIDevice>>::Err(presentResult.GetError(),
+                                                           std::string(presentResult.GetMessage()));
         }
         if (presentResult.Unwrap()) {
             presentCapableAdapters.push_back(adapter);

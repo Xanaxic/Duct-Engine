@@ -41,7 +41,8 @@ class EditorChromeController {
                          const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
         -> Result<platform::WindowHitTestProvider>;
 
-    [[nodiscard]] auto SubmitCustomChromeFrame(platform::Window& window) -> Result<void>;
+    [[nodiscard]] auto SubmitCustomChromeFrame(dgui::DguiFrame& frame, platform::Window& window)
+        -> Result<void>;
 
     [[nodiscard]] auto Minimize(platform::Window& window) -> Result<void>;
     [[nodiscard]] auto MaximizeOrRestore(platform::Window& window) -> Result<void>;

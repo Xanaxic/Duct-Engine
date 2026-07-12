@@ -618,7 +618,8 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
                                  "CopyTextureRegion: region exceeds a 2D texture subresource");
     }
 
-    VkImageCopy2 copy{.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2};
+    VkImageCopy2 copy{};
+    copy.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
     copy.srcSubresource = VkImageSubresourceLayers{
         .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
         .mipLevel = region.sourceSubresource.mipLevel,
@@ -637,7 +638,8 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
                                 static_cast<std::int32_t>(region.destinationOffsetY), 0};
     copy.extent = VkExtent3D{region.width, region.height, 1};
 
-    VkCopyImageInfo2 info{.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2};
+    VkCopyImageInfo2 info{};
+    info.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
     info.srcImage = sourceImage;
     info.srcImageLayout = sourceLayout;
     info.dstImage = destinationTextureResult.Unwrap().get().GetVkImage();

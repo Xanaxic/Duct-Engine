@@ -16,7 +16,8 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
                 duct::ErrorCode::InvalidData, "FontResolver: invalid font spec");
         }
         return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
-            .handle = duct::ui_theme::UiFontHandle{1}, .sizePx = spec.sizePx});
+            .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+            .sizePx = spec.sizePx});
     }
 };
 

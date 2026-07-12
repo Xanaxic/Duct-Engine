@@ -18,6 +18,10 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctButton requires a stable label");
     }
+    if (!desc.id.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctButton requires a stable DGUI id");
+    }
     switch (desc.variant) {
     case DuctButtonVariant::Primary:
     case DuctButtonVariant::Secondary:
@@ -59,6 +63,7 @@ namespace {
 [[nodiscard]] auto MakeDguiDesc(const DuctButtonDesc& desc, bool hasIcon)
     -> dgui::DguiButtonDesc {
     return dgui::DguiButtonDesc{
+        .id = desc.id,
         .label = desc.label,
         .variant = ToDguiVariant(desc.variant),
         .selected = HasFlag(desc.state, DuctButtonStateFlags::Selected),
@@ -84,7 +89,7 @@ namespace {
                                               std::string(drawn.GetMessage()));
     }
     return Result<DuctButtonResult>::Ok(DuctButtonResult{
-        .clicked = drawn.Unwrap().clicked,
+        .clicked = drawn.Unwrap().interaction.pressed,
         .interactionState = ToDuctInteraction(drawn.Unwrap().interactionState),
     });
 }

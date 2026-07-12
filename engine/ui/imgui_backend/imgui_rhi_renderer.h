@@ -64,7 +64,8 @@ class ImGuiRhiRenderer {
     // slot.  Repacks vertices/indices into the current slot's buffers, growing
     // them if needed (growth replaces only the current safe slot's allocation).
     [[nodiscard]] auto Render(rhi::RHICommandList& commandList, const ImDrawData* drawData,
-                              std::uint32_t frameSlot) -> Result<void>;
+                              std::uint32_t frameSlot,
+                              std::uint64_t renderFrameSerial) -> Result<void>;
 
     void Shutdown() noexcept;
 

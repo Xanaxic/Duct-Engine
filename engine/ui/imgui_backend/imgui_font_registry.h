@@ -4,6 +4,7 @@
 #include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -18,6 +19,7 @@ struct ImGuiFontRegistryEntry {
     std::string family;
     std::string style;
     float sizePx = 13.0F;
+    ui_theme::UiFontHandle handle{};
     ImFont* font = nullptr;
 };
 
@@ -31,7 +33,16 @@ class ImGuiFontRegistry final : public ui_theme::IUiFontResolver {
     void Clear() noexcept;
 
   private:
+    struct SlotState {
+        std::uint32_t generation = 1;
+        bool occupied = false;
+    };
+
+    [[nodiscard]] auto AcquireSlot() -> Result<ui_theme::UiFontHandle>;
+    void ReleaseSlot(ui_theme::UiFontHandle handle) noexcept;
+
     std::vector<ImGuiFontRegistryEntry> entries_;
+    std::vector<SlotState> slots_;
 };
 
 } // namespace duct::imgui_backend

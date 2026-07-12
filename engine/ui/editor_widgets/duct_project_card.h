@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_id.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_badge.h"
@@ -50,6 +51,7 @@ struct DuctProjectCardStyle {
 };
 
 struct DuctProjectCardDesc {
+    dgui::DguiId id{};
     const char* displayName = nullptr;
     const char* path = nullptr;
     // Optional trailing meta line (e.g. "Last opened 2 days ago"); empty hides it.

@@ -109,7 +109,7 @@ TEST_F(RendererRenderTest, RepacksAndEmitsDrawStream) {
     ASSERT_GT(drawData->TotalVtxCount, 0);
 
     RecordingCommandList cmd;
-    auto result = renderer_.Render(cmd, drawData, /*frameSlot=*/0);
+    auto result = renderer_.Render(cmd, drawData, /*frameSlot=*/0, /*renderFrameSerial=*/1);
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 
     // Pipeline + viewport + both buffers bound once; at least one indexed draw.
@@ -155,7 +155,7 @@ TEST_F(RendererRenderTest, RepackedVertexContentMatchesSource) {
     ASSERT_GT(vtxCount, 0);
 
     RecordingCommandList cmd;
-    ASSERT_TRUE(renderer_.Render(cmd, drawData, /*frameSlot=*/0).IsOk());
+    ASSERT_TRUE(renderer_.Render(cmd, drawData, /*frameSlot=*/0, /*renderFrameSerial=*/1).IsOk());
 
     // Read the repacked vertices back out of the mock vertex buffer storage and
     // compare against ImGui's source ImDrawVert: pos copied verbatim, uv copied,
@@ -217,7 +217,8 @@ TEST_F(RendererRenderTest, StaleTextureIdInDrawPropagatesError) {
     ImGui::Render();
 
     RecordingCommandList cmd;
-    auto result = renderer_.Render(cmd, ImGui::GetDrawData(), /*frameSlot=*/0);
+    auto result =
+        renderer_.Render(cmd, ImGui::GetDrawData(), /*frameSlot=*/0, /*renderFrameSerial=*/1);
     EXPECT_TRUE(result.IsErr()); // stale id must not be silently skipped
 
     ImGui::DestroyContext(ctx);

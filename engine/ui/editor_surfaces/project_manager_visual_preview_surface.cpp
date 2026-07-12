@@ -276,7 +276,7 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
     -> Result<bool> {
     const dgui::DguiVec2 max{min.x + kProjectManagerChromeButtonWidth, min.y + height};
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .stableId = stableId,
+        .id = dgui::DguiId{.value = stableId},
         .rect = dgui::DguiRect{.min = min, .max = max},
     });
     if (hit.IsErr()) {
@@ -650,6 +650,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                             .stableId = kSettingsModalId,
                                                             .noCollapse = true,
                                                             .autoResize = false,
+                                                            .applyDefaultModalStyle = false,
                                                         });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(modalScopeResult.GetError(),
@@ -896,6 +897,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                             .stableId = kNewProjectModalId,
                                                             .noCollapse = true,
                                                             .autoResize = false,
+                                                            .applyDefaultModalStyle = false,
                                                         });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(modalScopeResult.GetError(),
@@ -1193,6 +1195,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                             .stableId = kSaveTemplateModalId,
                                                             .noCollapse = true,
                                                             .autoResize = false,
+                                                            .applyDefaultModalStyle = false,
                                                         });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(modalScopeResult.GetError(),
@@ -1475,6 +1478,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                             .stableId = kConfirmationModalId,
                                                             .noCollapse = true,
                                                             .autoResize = false,
+                                                            .applyDefaultModalStyle = false,
                                                         });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(modalScopeResult.GetError(),
@@ -2206,19 +2210,32 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
     if (status.IsErr()) {
         return status;
     }
-    auto settings = DrawSettingsModal(context, origin, size, state);
-    if (settings.IsErr()) {
-        return settings;
+    // The DGUI modal contract deliberately allows one active modal at a time.
+    // Do not probe inactive modal IDs while another one is visible: that would
+    // look like a replacement request to the runtime even though no visual
+    // replacement is intended.
+    if (state.settingsOpen) {
+        auto settings = DrawSettingsModal(context, origin, size, state);
+        if (settings.IsErr()) {
+            return settings;
+        }
     }
-    auto newProject = DrawNewProjectModal(context, origin, size, state);
-    if (newProject.IsErr()) {
-        return newProject;
+    if (state.newProjectOpen) {
+        auto newProject = DrawNewProjectModal(context, origin, size, state);
+        if (newProject.IsErr()) {
+            return newProject;
+        }
     }
-    auto saveTemplate = DrawSaveTemplateModal(context, origin, size, state);
-    if (saveTemplate.IsErr()) {
-        return saveTemplate;
+    if (state.saveTemplateOpen) {
+        auto saveTemplate = DrawSaveTemplateModal(context, origin, size, state);
+        if (saveTemplate.IsErr()) {
+            return saveTemplate;
+        }
     }
-    return DrawConfirmationModal(context, origin, size, state);
+    if (state.confirmationOpen) {
+        return DrawConfirmationModal(context, origin, size, state);
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor

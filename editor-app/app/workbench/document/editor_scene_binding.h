@@ -16,7 +16,7 @@ class SceneWorld;
 namespace duct::editor {
 
 struct EditorSceneBinding {
-    std::filesystem::path scenePath;
+    std::filesystem::path scenePath{};
     bool loadedFromDisk = false;
     bool requiresInitialSave = false;
 };

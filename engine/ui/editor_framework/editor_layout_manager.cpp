@@ -3,16 +3,16 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/log/log.h"
-#include "engine/ui/editor_framework/editor_panel_registry.h"
 
-#include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace duct::editor_framework {
@@ -21,13 +21,17 @@ namespace {
 
 constexpr log::Category kLogCategory{"EditorLayoutManager"};
 constexpr std::string_view kLayoutMagic = "duct.editor.layout";
-constexpr std::uint32_t kLayoutVersion = 1;
+constexpr std::string_view kLayoutVersion = "version=2";
+constexpr std::string_view kLayoutBackend = "backend=dear-imgui-docking";
+constexpr std::string_view kPayloadBegin = "payload_begin";
+constexpr std::string_view kPayloadEnd = "payload_end";
+constexpr std::string_view kPanelPrefix = "panel=";
 
 [[nodiscard]] auto ReadTextFile(const std::filesystem::path& path) -> Result<std::string> {
     std::ifstream file(path, std::ios::binary);
     if (!file.is_open()) {
         return Result<std::string>::Err(ErrorCode::FileNotFound,
-                                        "ReadTextFile: cannot open " + path.string());
+                                        "Editor layout: cannot open " + path.string());
     }
     std::ostringstream content;
     content << file.rdbuf();
@@ -35,39 +39,12 @@ constexpr std::uint32_t kLayoutVersion = 1;
 }
 
 [[nodiscard]] auto FileExistsAndNonEmpty(const std::filesystem::path& path) -> bool {
-    std::error_code ec;
-    return std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 0;
-}
-
-[[nodiscard]] auto DockSlotName(EditorDockSlot slot) noexcept -> std::string_view {
-    switch (slot) {
-    case EditorDockSlot::Center:
-        return "center";
-    case EditorDockSlot::Left:
-        return "left";
-    case EditorDockSlot::Right:
-        return "right";
-    case EditorDockSlot::Bottom:
-        return "bottom";
-    case EditorDockSlot::Floating:
-        return "floating";
+    std::error_code error;
+    if (path.empty() || !std::filesystem::exists(path, error) || error) {
+        return false;
     }
-    return "center";
-}
-
-[[nodiscard]] auto ParseDockSlot(std::string_view value) -> Result<EditorDockSlot> {
-    if (value == "center")
-        return Result<EditorDockSlot>::Ok(EditorDockSlot::Center);
-    if (value == "left")
-        return Result<EditorDockSlot>::Ok(EditorDockSlot::Left);
-    if (value == "right")
-        return Result<EditorDockSlot>::Ok(EditorDockSlot::Right);
-    if (value == "bottom")
-        return Result<EditorDockSlot>::Ok(EditorDockSlot::Bottom);
-    if (value == "floating")
-        return Result<EditorDockSlot>::Ok(EditorDockSlot::Floating);
-    return Result<EditorDockSlot>::Err(ErrorCode::InvalidData,
-                                       "Editor layout blob has an unknown panel slot");
+    const auto size = std::filesystem::file_size(path, error);
+    return !error && size > 0;
 }
 
 [[nodiscard]] auto TrimCarriageReturn(std::string line) -> std::string {
@@ -81,159 +58,204 @@ constexpr std::uint32_t kLayoutVersion = 1;
     return value.size() >= prefix.size() && value.substr(0, prefix.size()) == prefix;
 }
 
-[[nodiscard]] auto ParseUint32(std::string_view text, std::string_view field)
-    -> Result<std::uint32_t> {
-    if (text.empty()) {
-        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                          "Editor layout blob has empty " + std::string(field));
-    }
-    std::uint64_t value = 0;
-    for (const char ch : text) {
-        if (ch < '0' || ch > '9') {
-            return Result<std::uint32_t>::Err(
-                ErrorCode::InvalidData, "Editor layout blob has non-numeric " + std::string(field));
-        }
-        value = value * 10ULL + static_cast<std::uint64_t>(ch - '0');
-        if (value > std::numeric_limits<std::uint32_t>::max()) {
-            return Result<std::uint32_t>::Err(ErrorCode::InvalidData, "Editor layout blob " +
-                                                                          std::string(field) +
-                                                                          " exceeds uint32");
-        }
-    }
-    return Result<std::uint32_t>::Ok(static_cast<std::uint32_t>(value));
-}
-
-[[nodiscard]] auto ParseFloat(std::string_view text, std::string_view field) -> Result<float> {
-    std::string owned{text};
-    char* end = nullptr;
-    const float value = std::strtof(owned.c_str(), &end);
-    if (end == owned.c_str() || end == nullptr || *end != '\0' || !std::isfinite(value) ||
-        value <= 0.0F) {
-        return Result<float>::Err(ErrorCode::InvalidData,
-                                  "Editor layout blob has invalid " + std::string(field));
-    }
-    return Result<float>::Ok(value);
-}
-
-[[nodiscard]] auto BuildLayoutBlob(std::uint32_t dockspaceId, float width, float height,
-                                   const std::vector<EditorPanelDesc>& panels)
-    -> Result<std::string> {
-    if (dockspaceId == 0 || !std::isfinite(width) || !std::isfinite(height) || width <= 0.0F ||
-        height <= 0.0F) {
-        return Result<std::string>::Err(ErrorCode::InvalidData,
-                                        "Editor layout blob requires a valid dockspace");
-    }
-
-    std::ostringstream blob;
-    blob << kLayoutMagic << "\n";
-    blob << "version=" << kLayoutVersion << "\n";
-    blob << "dockspace=" << dockspaceId << "\n";
-    blob << "dockspace_width=" << width << "\n";
-    blob << "dockspace_height=" << height << "\n";
-    for (const auto& panel : panels) {
-        if (panel.stableName.empty()) {
-            return Result<std::string>::Err(ErrorCode::InvalidData,
-                                            "Editor layout blob panel requires a stable name");
-        }
-        blob << "panel=" << panel.stableName << "|slot=" << DockSlotName(panel.defaultDockSlot)
-             << "|open=" << (panel.openByDefault ? "1" : "0") << "\n";
-    }
-    return Result<std::string>::Ok(blob.str());
-}
-
-[[nodiscard]] auto ValidateLayoutBlob(std::string_view content) -> Result<void> {
-    std::istringstream stream{std::string(content)};
-    std::string line;
-    if (!std::getline(stream, line)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Editor layout blob is empty");
-    }
-    line = TrimCarriageReturn(std::move(line));
-    if (line != kLayoutMagic) {
-        return Result<void>::Err(ErrorCode::SchemaVersionMismatch,
-                                 "Editor layout blob is not a versioned Duct layout; legacy/native "
-                                 "layout requires recovery");
-    }
-
-    bool sawVersion = false;
-    bool sawDockspace = false;
-    bool sawWidth = false;
-    bool sawHeight = false;
-    while (std::getline(stream, line)) {
-        line = TrimCarriageReturn(std::move(line));
-        if (line.empty())
-            continue;
-        if (StartsWith(line, "version=")) {
-            auto version = ParseUint32(std::string_view(line).substr(8), "version");
-            if (version.IsErr())
-                return Result<void>::Err(version.GetError(), std::string(version.GetMessage()));
-            if (version.Unwrap() != kLayoutVersion) {
-                return Result<void>::Err(ErrorCode::SchemaVersionMismatch,
-                                         "Editor layout blob version is unsupported");
-            }
-            sawVersion = true;
-            continue;
-        }
-        if (StartsWith(line, "dockspace=")) {
-            auto dockspace = ParseUint32(std::string_view(line).substr(10), "dockspace");
-            if (dockspace.IsErr())
-                return Result<void>::Err(dockspace.GetError(), std::string(dockspace.GetMessage()));
-            if (dockspace.Unwrap() == 0) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Editor layout blob dockspace must be non-zero");
-            }
-            sawDockspace = true;
-            continue;
-        }
-        if (StartsWith(line, "dockspace_width=")) {
-            auto width = ParseFloat(std::string_view(line).substr(16), "dockspace_width");
-            if (width.IsErr())
-                return Result<void>::Err(width.GetError(), std::string(width.GetMessage()));
-            sawWidth = true;
-            continue;
-        }
-        if (StartsWith(line, "dockspace_height=")) {
-            auto height = ParseFloat(std::string_view(line).substr(17), "dockspace_height");
-            if (height.IsErr())
-                return Result<void>::Err(height.GetError(), std::string(height.GetMessage()));
-            sawHeight = true;
-            continue;
-        }
-        if (StartsWith(line, "panel=")) {
-            const std::string_view panelLine{line};
-            const auto slotPos = panelLine.find("|slot=");
-            const auto openPos = panelLine.find("|open=");
-            if (slotPos == std::string_view::npos || openPos == std::string_view::npos ||
-                slotPos <= 6 || openPos <= slotPos + 6) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Editor layout blob has malformed panel entry");
-            }
-            auto slot = ParseDockSlot(panelLine.substr(slotPos + 6, openPos - (slotPos + 6)));
-            if (slot.IsErr())
-                return Result<void>::Err(slot.GetError(), std::string(slot.GetMessage()));
-            const auto openValue = panelLine.substr(openPos + 6);
-            if (openValue != "0" && openValue != "1") {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Editor layout blob panel open flag must be 0 or 1");
-            }
-            continue;
-        }
-        return Result<void>::Err(ErrorCode::InvalidData, "Editor layout blob has an unknown field");
-    }
-
-    if (!sawVersion || !sawDockspace || !sawWidth || !sawHeight) {
+[[nodiscard]] auto ValidateSnapshotForEnvelope(const EditorLayoutSnapshot& snapshot)
+    -> Result<void> {
+    if (snapshot.dockLayout.nativePayload.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor layout blob is missing required header fields");
+                                 "Editor layout envelope has an empty DGUI payload");
+    }
+    if (snapshot.dockLayout.nativePayload.find('\0') != std::string::npos) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor layout envelope has an embedded NUL byte");
+    }
+    if (snapshot.dockLayout.nativePayload.find("[Docking][Data]") == std::string::npos) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor layout envelope is missing DGUI docking data");
+    }
+
+    std::unordered_set<std::string_view> panelIds;
+    panelIds.reserve(snapshot.panelStates.size());
+    for (const auto& panel : snapshot.panelStates) {
+        if (panel.stablePanelId.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Editor layout envelope has a panel with no stable ID");
+        }
+        if (panel.stablePanelId.find('|') != std::string::npos ||
+            panel.stablePanelId.find('\n') != std::string::npos ||
+            panel.stablePanelId.find('\r') != std::string::npos) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Editor layout envelope panel ID has reserved characters");
+        }
+        if (!panelIds.insert(panel.stablePanelId).second) {
+            return Result<void>::Err(ErrorCode::AlreadyExists,
+                                     "Editor layout envelope has duplicate panel state");
+        }
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto SerializeLayoutEnvelope(const EditorLayoutSnapshot& snapshot)
+    -> Result<std::string> {
+    auto valid = ValidateSnapshotForEnvelope(snapshot);
+    if (valid.IsErr()) {
+        return Result<std::string>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+
+    std::ostringstream envelope;
+    envelope << kLayoutMagic << '\n';
+    envelope << kLayoutVersion << '\n';
+    envelope << kLayoutBackend << '\n';
+    for (const auto& panel : snapshot.panelStates) {
+        envelope << kPanelPrefix << panel.stablePanelId << "|open=" << (panel.open ? "1" : "0")
+                 << '\n';
+    }
+    envelope << kPayloadBegin << '\n';
+    envelope << snapshot.dockLayout.nativePayload;
+    if (!snapshot.dockLayout.nativePayload.empty() &&
+        snapshot.dockLayout.nativePayload.back() != '\n') {
+        envelope << '\n';
+    }
+    envelope << kPayloadEnd << '\n';
+    return Result<std::string>::Ok(envelope.str());
+}
+
+[[nodiscard]] auto ParseLayoutEnvelope(std::string_view content) -> Result<EditorLayoutSnapshot> {
+    std::istringstream input{std::string(content)};
+    std::string line;
+    const auto nextLine = [&input, &line]() -> bool {
+        if (!std::getline(input, line)) {
+            return false;
+        }
+        line = TrimCarriageReturn(std::move(line));
+        return true;
+    };
+
+    if (!nextLine() || line != kLayoutMagic) {
+        return Result<EditorLayoutSnapshot>::Err(
+            ErrorCode::SchemaVersionMismatch,
+            "Editor layout is not a versioned Duct layout; native layout requires recovery");
+    }
+    if (!nextLine() || line != kLayoutVersion) {
+        return Result<EditorLayoutSnapshot>::Err(ErrorCode::SchemaVersionMismatch,
+                                                 "Editor layout version is unsupported");
+    }
+    if (!nextLine() || line != kLayoutBackend) {
+        return Result<EditorLayoutSnapshot>::Err(ErrorCode::SchemaVersionMismatch,
+                                                 "Editor layout backend is unsupported");
+    }
+
+    EditorLayoutSnapshot snapshot;
+    std::unordered_set<std::string> panelIds;
+    bool sawPayloadBegin = false;
+    while (nextLine()) {
+        if (line == kPayloadBegin) {
+            sawPayloadBegin = true;
+            break;
+        }
+        if (!StartsWith(line, kPanelPrefix)) {
+            return Result<EditorLayoutSnapshot>::Err(
+                ErrorCode::InvalidData, "Editor layout envelope has an unknown header");
+        }
+        const std::string_view panelLine{line};
+        const auto openSeparator = panelLine.find("|open=");
+        if (openSeparator == std::string_view::npos || openSeparator == kPanelPrefix.size()) {
+            return Result<EditorLayoutSnapshot>::Err(
+                ErrorCode::InvalidData, "Editor layout envelope has a malformed panel state");
+        }
+        const auto stablePanelId =
+            panelLine.substr(kPanelPrefix.size(), openSeparator - kPanelPrefix.size());
+        const auto openValue = panelLine.substr(openSeparator + 6);
+        if (stablePanelId.find('|') != std::string_view::npos ||
+            (openValue != "0" && openValue != "1")) {
+            return Result<EditorLayoutSnapshot>::Err(
+                ErrorCode::InvalidData, "Editor layout envelope has an invalid panel state");
+        }
+        std::string ownedId{stablePanelId};
+        if (!panelIds.insert(ownedId).second) {
+            return Result<EditorLayoutSnapshot>::Err(
+                ErrorCode::AlreadyExists, "Editor layout envelope has duplicate panel state");
+        }
+        snapshot.panelStates.push_back(EditorPanelOpenStateSnapshot{
+            .stablePanelId = std::move(ownedId), .open = openValue == "1"});
+    }
+    if (!sawPayloadBegin) {
+        return Result<EditorLayoutSnapshot>::Err(ErrorCode::InvalidData,
+                                                 "Editor layout envelope is missing payload_begin");
+    }
+
+    std::ostringstream payload;
+    bool sawPayloadEnd = false;
+    while (nextLine()) {
+        if (line == kPayloadEnd) {
+            sawPayloadEnd = true;
+            break;
+        }
+        payload << line << '\n';
+    }
+    if (!sawPayloadEnd) {
+        return Result<EditorLayoutSnapshot>::Err(ErrorCode::InvalidData,
+                                                 "Editor layout envelope is missing payload_end");
+    }
+    while (nextLine()) {
+        if (!line.empty()) {
+            return Result<EditorLayoutSnapshot>::Err(
+                ErrorCode::InvalidData, "Editor layout envelope has content after payload_end");
+        }
+    }
+    snapshot.dockLayout.nativePayload = payload.str();
+    auto valid = ValidateSnapshotForEnvelope(snapshot);
+    if (valid.IsErr()) {
+        return Result<EditorLayoutSnapshot>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    return Result<EditorLayoutSnapshot>::Ok(std::move(snapshot));
+}
+
+[[nodiscard]] auto ResolveSavePath(const EditorLayoutSaveDesc& desc)
+    -> Result<std::filesystem::path> {
+    if (desc.target == EditorLayoutSaveDesc::Target::UserProject) {
+        if (!desc.projectScope.has_value()) {
+            return Result<std::filesystem::path>::Err(
+                ErrorCode::InvalidData,
+                "EditorLayoutManager::Save: UserProject target requires projectScope");
+        }
+        if (desc.projectScope->userProjectLayoutPath.empty()) {
+            return Result<std::filesystem::path>::Err(
+                ErrorCode::InvalidPath,
+                "EditorLayoutManager::Save: UserProject target has an empty layout path");
+        }
+        return Result<std::filesystem::path>::Ok(desc.projectScope->userProjectLayoutPath);
+    }
+    if (desc.globalUserLayoutPath.empty()) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, "EditorLayoutManager::Save: empty global layout path");
+    }
+    return Result<std::filesystem::path>::Ok(desc.globalUserLayoutPath);
 }
 
 } // namespace
 
 struct EditorLayoutManager::Impl {
-    bool hasLayoutState = false;
+    bool needsBuiltInDefaultLayout = true;
     bool hasBuiltInDefaultLayout = false;
-    std::string layoutBlob;
+    std::optional<EditorLayoutSnapshot> loadedSnapshot;
+    std::optional<EditorLayoutSnapshot> lastSnapshot;
 };
+
+auto ToDguiDockPlacement(EditorDockSlot slot) -> dgui::DguiDockPlacement {
+    switch (slot) {
+    case EditorDockSlot::Center:
+        return dgui::DguiDockPlacement::Center;
+    case EditorDockSlot::Left:
+        return dgui::DguiDockPlacement::Left;
+    case EditorDockSlot::Right:
+        return dgui::DguiDockPlacement::Right;
+    case EditorDockSlot::Bottom:
+        return dgui::DguiDockPlacement::Bottom;
+    case EditorDockSlot::Floating:
+        return dgui::DguiDockPlacement::Floating;
+    }
+    return dgui::DguiDockPlacement::Center;
+}
 
 EditorLayoutManager::EditorLayoutManager() = default;
 EditorLayoutManager::~EditorLayoutManager() = default;
@@ -242,14 +264,20 @@ auto EditorLayoutManager::operator=(EditorLayoutManager&&) noexcept
     -> EditorLayoutManager& = default;
 
 auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayoutLoadReport> {
-    if (!impl_)
+    if (!impl_) {
         impl_ = std::make_unique<Impl>();
-    EditorLayoutLoadReport report{};
+    }
+    impl_->loadedSnapshot.reset();
+    impl_->lastSnapshot.reset();
+    impl_->needsBuiltInDefaultLayout = true;
+    impl_->hasBuiltInDefaultLayout = false;
 
+    EditorLayoutLoadReport report{};
     const auto tryPath = [&](const std::filesystem::path& path,
                              EditorLayoutLoadReport::Source source) -> bool {
-        if (path.empty() || !FileExistsAndNonEmpty(path))
+        if (!FileExistsAndNonEmpty(path)) {
             return false;
+        }
         auto content = ReadTextFile(path);
         if (content.IsErr()) {
             report.message = std::string(content.GetMessage());
@@ -257,20 +285,18 @@ auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayout
             report.recoveryReason = EditorLayoutLoadReport::RecoveryReason::IoError;
             return false;
         }
-        auto blob = content.Unwrap();
-        auto validated = ValidateLayoutBlob(blob);
-        if (validated.IsErr()) {
-            report.message = path.string() + ": " + std::string(validated.GetMessage());
+        auto snapshot = ParseLayoutEnvelope(content.Unwrap());
+        if (snapshot.IsErr()) {
+            report.message = path.string() + ": " + std::string(snapshot.GetMessage());
             report.recovered = true;
             report.recoveryReason =
-                validated.GetError() == ErrorCode::SchemaVersionMismatch
+                snapshot.GetError() == ErrorCode::SchemaVersionMismatch
                     ? EditorLayoutLoadReport::RecoveryReason::UnsupportedOrNativeLayout
                     : EditorLayoutLoadReport::RecoveryReason::InvalidDuctLayout;
             return false;
         }
-        impl_->layoutBlob = std::move(blob);
-        impl_->hasLayoutState = true;
-        impl_->hasBuiltInDefaultLayout = false;
+        impl_->loadedSnapshot = std::move(snapshot).Unwrap();
+        impl_->needsBuiltInDefaultLayout = false;
         report.loaded = true;
         report.source = source;
         return true;
@@ -292,105 +318,218 @@ auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayout
     }
 
     report.source = EditorLayoutLoadReport::Source::BuiltInDefault;
-    report.message =
-        report.message.empty() ? "No saved layout found — using DGUI default" : report.message;
-    report.recovered = !report.message.empty() && !desc.forceBuiltInDefault;
-    if (report.recoveryReason == EditorLayoutLoadReport::RecoveryReason::None &&
-        !desc.forceBuiltInDefault) {
+    if (desc.forceBuiltInDefault) {
+        report.message = "Built-in layout reset requested";
+    } else if (report.message.empty()) {
+        report.message = "No saved layout found — using DGUI default";
         report.recoveryReason = EditorLayoutLoadReport::RecoveryReason::Missing;
     }
-    impl_->hasLayoutState = false;
-    impl_->hasBuiltInDefaultLayout = false;
     DUCT_LOG_INFO(kLogCategory, "%s", report.message.c_str());
     return Result<EditorLayoutLoadReport>::Ok(std::move(report));
 }
 
-auto EditorLayoutManager::Save(EditorLayoutSaveDesc desc) -> Result<void> {
-    if (!impl_)
-        impl_ = std::make_unique<Impl>();
-    std::filesystem::path targetPath;
-    if (desc.target == EditorLayoutSaveDesc::Target::UserProject) {
-        if (!desc.projectScope.has_value()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "EditorLayoutManager::Save: UserProject target requires projectScope");
+auto EditorLayoutManager::RestoreLoadedLayout(dgui::DguiDockLayoutService& dockService,
+                                              EditorPanelRegistry& panels) -> Result<void> {
+    if (!impl_ || !impl_->loadedSnapshot.has_value()) {
+        return Result<void>::Ok();
+    }
+    auto restored = RestoreSnapshot(*impl_->loadedSnapshot, dockService, panels);
+    if (restored.IsErr()) {
+        return restored;
+    }
+    impl_->loadedSnapshot.reset();
+    return Result<void>::Ok();
+}
+
+auto EditorLayoutManager::CaptureSnapshot(dgui::DguiDockLayoutService& dockService,
+                                          const EditorPanelRegistry& panels) const
+    -> Result<EditorLayoutSnapshot> {
+    auto dockLayout = dockService.SaveLayout();
+    if (dockLayout.IsErr()) {
+        return Result<EditorLayoutSnapshot>::Err(dockLayout.GetError(),
+                                                 std::string(dockLayout.GetMessage()));
+    }
+
+    EditorLayoutSnapshot snapshot{
+        .dockLayout = std::move(dockLayout).Unwrap(),
+        .panelStates = {},
+    };
+    for (const auto& desc : panels.Descriptors()) {
+        auto panel = panels.Find(desc.stableName);
+        if (panel.IsErr()) {
+            return Result<EditorLayoutSnapshot>::Err(panel.GetError(),
+                                                     std::string(panel.GetMessage()));
         }
-        targetPath = desc.projectScope->userProjectLayoutPath;
-    } else {
-        targetPath = desc.globalUserLayoutPath;
+        auto open = panels.IsOpen(panel.Unwrap());
+        if (open.IsErr()) {
+            return Result<EditorLayoutSnapshot>::Err(open.GetError(),
+                                                     std::string(open.GetMessage()));
+        }
+        snapshot.panelStates.push_back(EditorPanelOpenStateSnapshot{
+            .stablePanelId = std::string(desc.stableName),
+            .open = open.Unwrap(),
+        });
     }
-    if (targetPath.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "EditorLayoutManager::Save: empty target path");
+    auto valid = ValidateSnapshotForEnvelope(snapshot);
+    if (valid.IsErr()) {
+        return Result<EditorLayoutSnapshot>::Err(valid.GetError(), std::string(valid.GetMessage()));
     }
-    if (impl_->layoutBlob.empty()) {
-        auto defaults = BuildDefaultLayoutIni();
-        if (defaults.IsErr())
-            return Result<void>::Err(defaults.GetError(), std::string(defaults.GetMessage()));
-        impl_->layoutBlob = defaults.Unwrap();
+    return Result<EditorLayoutSnapshot>::Ok(std::move(snapshot));
+}
+
+auto EditorLayoutManager::RestoreSnapshot(const EditorLayoutSnapshot& snapshot,
+                                          dgui::DguiDockLayoutService& dockService,
+                                          EditorPanelRegistry& panels) -> Result<void> {
+    auto valid = ValidateSnapshotForEnvelope(snapshot);
+    if (valid.IsErr()) {
+        return valid;
     }
-    auto written =
-        io::WriteTextFileAtomic(targetPath, impl_->layoutBlob, "EditorLayoutManager::Save");
+    auto restoredDockLayout = dockService.LoadLayout(snapshot.dockLayout);
+    if (restoredDockLayout.IsErr()) {
+        return Result<void>::Err(restoredDockLayout.GetError(),
+                                 std::string(restoredDockLayout.GetMessage()));
+    }
+    auto resetOpenStates = panels.ResetOpenStates();
+    if (resetOpenStates.IsErr()) {
+        return resetOpenStates;
+    }
+    for (const auto& panelState : snapshot.panelStates) {
+        auto panel = panels.Find(panelState.stablePanelId);
+        if (panel.IsErr()) {
+            DUCT_LOG_WARN(
+                kLogCategory,
+                "Skipping persisted state for unknown editor panel '%s' during layout restore",
+                panelState.stablePanelId.c_str());
+            continue;
+        }
+        auto setOpen = panels.SetOpen(panel.Unwrap(), panelState.open);
+        if (setOpen.IsErr()) {
+            return setOpen;
+        }
+    }
+    if (!impl_) {
+        impl_ = std::make_unique<Impl>();
+    }
+    impl_->lastSnapshot = snapshot;
+    impl_->needsBuiltInDefaultLayout = false;
+    impl_->hasBuiltInDefaultLayout = false;
+    return Result<void>::Ok();
+}
+
+auto EditorLayoutManager::Save(EditorLayoutSaveDesc desc, const EditorLayoutSnapshot& snapshot)
+    -> Result<void> {
+    auto targetPath = ResolveSavePath(desc);
+    if (targetPath.IsErr()) {
+        return Result<void>::Err(targetPath.GetError(), std::string(targetPath.GetMessage()));
+    }
+    auto envelope = SerializeLayoutEnvelope(snapshot);
+    if (envelope.IsErr()) {
+        return Result<void>::Err(envelope.GetError(), std::string(envelope.GetMessage()));
+    }
+    auto written = io::WriteTextFileAtomic(targetPath.Unwrap(), envelope.Unwrap(),
+                                           "EditorLayoutManager::Save");
     if (written.IsErr()) {
         return Result<void>::Err(written.GetError(), std::string(written.GetMessage()));
     }
+    if (!impl_) {
+        impl_ = std::make_unique<Impl>();
+    }
+    impl_->lastSnapshot = snapshot;
     return Result<void>::Ok();
 }
 
 auto EditorLayoutManager::ResetToBuiltInDefault() -> Result<void> {
-    if (!impl_)
+    if (!impl_) {
         impl_ = std::make_unique<Impl>();
-    impl_->hasLayoutState = false;
+    }
+    impl_->loadedSnapshot.reset();
+    impl_->lastSnapshot.reset();
+    impl_->needsBuiltInDefaultLayout = true;
     impl_->hasBuiltInDefaultLayout = false;
-    impl_->layoutBlob.clear();
     return Result<void>::Ok();
 }
 
 auto EditorLayoutManager::ApplyBuiltInDefaultLayout(const EditorBuiltInDefaultLayoutDesc& desc)
     -> Result<void> {
-    if (desc.dockspaceId == 0 || desc.dockspaceWidth <= 0.0F || desc.dockspaceHeight <= 0.0F ||
-        desc.panels == nullptr) {
+    if (!desc.dockspace.IsValid() || desc.dockService == nullptr || desc.panels == nullptr) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "EditorLayoutManager::ApplyBuiltInDefaultLayout: invalid DGUI layout descriptor");
     }
-    if (!impl_)
-        impl_ = std::make_unique<Impl>();
-    auto blob = BuildLayoutBlob(desc.dockspaceId, desc.dockspaceWidth, desc.dockspaceHeight,
-                                desc.panels->Descriptors());
-    if (blob.IsErr()) {
-        return Result<void>::Err(blob.GetError(), std::string(blob.GetMessage()));
+    auto resetOpenStates = desc.panels->ResetOpenStates();
+    if (resetOpenStates.IsErr()) {
+        return resetOpenStates;
     }
-    impl_->layoutBlob = blob.Unwrap();
-    impl_->hasLayoutState = true;
+
+    std::vector<dgui::DguiDockPanelPlacement> placements;
+    for (const auto& panel : desc.panels->Descriptors()) {
+        auto panelId = desc.panels->Find(panel.stableName);
+        if (panelId.IsErr()) {
+            return Result<void>::Err(panelId.GetError(), std::string(panelId.GetMessage()));
+        }
+        auto open = desc.panels->IsOpen(panelId.Unwrap());
+        if (open.IsErr()) {
+            return Result<void>::Err(open.GetError(), std::string(open.GetMessage()));
+        }
+        auto nativeWindowName = desc.panels->StableLabel(panel.stableName);
+        if (nativeWindowName.IsErr()) {
+            return Result<void>::Err(nativeWindowName.GetError(),
+                                     std::string(nativeWindowName.GetMessage()));
+        }
+        placements.push_back(dgui::DguiDockPanelPlacement{
+            .stablePanelId = std::move(nativeWindowName).Unwrap(),
+            .placement = ToDguiDockPlacement(panel.defaultDockSlot),
+            .open = open.Unwrap(),
+        });
+    }
+
+    auto applied = desc.dockService->ApplyBuiltInLayout(desc.dockspace, placements);
+    if (applied.IsErr()) {
+        return Result<void>::Err(applied.GetError(), std::string(applied.GetMessage()));
+    }
+    auto snapshot = CaptureSnapshot(*desc.dockService, *desc.panels);
+    if (snapshot.IsErr()) {
+        return Result<void>::Err(snapshot.GetError(), std::string(snapshot.GetMessage()));
+    }
+    if (!impl_) {
+        impl_ = std::make_unique<Impl>();
+    }
+    impl_->lastSnapshot = std::move(snapshot).Unwrap();
+    impl_->loadedSnapshot.reset();
+    impl_->needsBuiltInDefaultLayout = false;
     impl_->hasBuiltInDefaultLayout = true;
     return Result<void>::Ok();
 }
 
 auto EditorLayoutManager::NeedsBuiltInDefaultLayout() const noexcept -> bool {
-    return !impl_ || !impl_->hasLayoutState;
+    return !impl_ || impl_->needsBuiltInDefaultLayout;
 }
 
 auto EditorLayoutManager::BuildDefaultLayoutIni() const -> Result<std::string> {
-    if (!impl_ || !impl_->hasBuiltInDefaultLayout || impl_->layoutBlob.empty()) {
+    if (!impl_ || !impl_->hasBuiltInDefaultLayout || !impl_->lastSnapshot.has_value()) {
         return Result<std::string>::Err(ErrorCode::InvalidData,
                                         "EditorLayoutManager::BuildDefaultLayoutIni: built-in DGUI "
                                         "layout has not been applied");
     }
-    return Result<std::string>::Ok(impl_->layoutBlob);
+    return SerializeLayoutEnvelope(*impl_->lastSnapshot);
 }
 
 auto EditorLayoutManager::WriteProjectRecommendedDefaultLayout(
     const std::filesystem::path& projectRoot) -> Result<void> {
-    auto ini = BuildDefaultLayoutIni();
-    if (ini.IsErr()) {
-        return Result<void>::Err(ini.GetError(), std::string(ini.GetMessage()));
+    if (projectRoot.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "WriteProjectRecommendedDefaultLayout: empty project root");
+    }
+    auto envelope = BuildDefaultLayoutIni();
+    if (envelope.IsErr()) {
+        return Result<void>::Err(envelope.GetError(), std::string(envelope.GetMessage()));
     }
     const auto path = projectRoot / ".duct" / "editor" / "default_layout.ini";
     auto written =
-        io::WriteTextFileAtomic(path, ini.Unwrap(), "WriteProjectRecommendedDefaultLayout");
-    if (written.IsErr())
+        io::WriteTextFileAtomic(path, envelope.Unwrap(), "WriteProjectRecommendedDefaultLayout");
+    if (written.IsErr()) {
         return written;
+    }
     return Result<void>::Ok();
 }
 

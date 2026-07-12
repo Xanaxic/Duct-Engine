@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_id.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
@@ -19,6 +20,7 @@ enum class DuctFeedbackKind {
 };
 
 struct DuctFeedbackBannerDesc {
+    dgui::DguiId id{};
     DuctFeedbackKind kind = DuctFeedbackKind::Info;
     const char* message = nullptr;
     // Optional short badge text; defaults to the severity name instead of duplicating message.
@@ -37,6 +39,7 @@ struct DuctFeedbackBannerResult {
     -> Result<DuctFeedbackBannerResult>;
 
 struct DuctToastDesc {
+    dgui::DguiId id{};
     DuctFeedbackKind kind = DuctFeedbackKind::Info;
     const char* message = nullptr;
 };
@@ -57,6 +60,7 @@ enum class DuctModalSurfaceActionSlot : std::uint8_t {
 };
 
 struct DuctModalSurfaceDesc {
+    dgui::DguiId id{};
     const char* title = nullptr;
     const char* message = nullptr;
     const DuctWidgetActionDesc* primaryAction = nullptr;

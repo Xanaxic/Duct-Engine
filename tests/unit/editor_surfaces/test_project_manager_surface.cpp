@@ -94,6 +94,26 @@ TEST(ProjectManagerSurface, ModelRejectsDuplicateOrMissingIdentity) {
                     .IsErr());
 }
 
+TEST(ProjectManagerSurface, ModelRejectsInvalidOrDuplicateFilteredRowIndices) {
+    const std::array<ProjectManagerRowView, 2> rows{{
+        ProjectManagerRowView{.stableId = "project-a"},
+        ProjectManagerRowView{.stableId = "project-b"},
+    }};
+    const std::array<std::size_t, 1> invalidIndices{{2}};
+    EXPECT_TRUE(detail::ValidateProjectManagerSurfaceModel(
+                    ProjectManagerSurfaceViewModel{
+                        .rows = std::span<const ProjectManagerRowView>{rows},
+                        .filteredRowIndices = std::span<const std::size_t>{invalidIndices}})
+                    .IsErr());
+
+    const std::array<std::size_t, 2> duplicateIndices{{1, 1}};
+    EXPECT_TRUE(detail::ValidateProjectManagerSurfaceModel(
+                    ProjectManagerSurfaceViewModel{
+                        .rows = std::span<const ProjectManagerRowView>{rows},
+                        .filteredRowIndices = std::span<const std::size_t>{duplicateIndices}})
+                    .IsErr());
+}
+
 TEST(ProjectManagerSurface, InvalidSelectionDoesNotEmitEdit) {
     const std::array<ProjectManagerRowView, 1> rows{{
         ProjectManagerRowView{.stableId = "missing-project",

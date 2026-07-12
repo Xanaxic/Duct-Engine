@@ -21,12 +21,12 @@ struct EditorProjectIndexEntry {
     std::string displayName;
     std::filesystem::path projectFilePath;
     std::filesystem::path projectRootPath;
-    std::string engineVersion;
+    std::string engineVersion{};
     std::uint64_t lastOpenedUnixSeconds = 0;
     std::uint64_t lastSeenUnixSeconds = 0;
     bool favorite = false;
     EditorProjectIndexEntryState state = EditorProjectIndexEntryState::Valid;
-    std::string diagnostic;
+    std::string diagnostic{};
 };
 
 struct EditorProjectIndex {

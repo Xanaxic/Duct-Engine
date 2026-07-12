@@ -145,6 +145,10 @@ namespace {
 
 auto DuctPanelHeader(const dgui::DguiContext& context, const DuctPanelHeaderDesc& desc)
     -> Result<DuctPanelHeaderResult> {
+    if (!desc.id.IsValid()) {
+        return Result<DuctPanelHeaderResult>::Err(ErrorCode::InvalidData,
+                                                  "DuctPanelHeader requires a stable DGUI id");
+    }
     auto label = detail::ValidateStableLabel(desc.title, "DuctPanelHeader");
     if (label.IsErr()) {
         return Result<DuctPanelHeaderResult>::Err(label.GetError(),
@@ -179,6 +183,12 @@ auto DuctPanelHeader(const dgui::DguiContext& context, const DuctPanelHeaderDesc
         return Result<DuctPanelHeaderResult>::Err(validContext.GetError(),
                                                   std::string(validContext.GetMessage()));
     }
+    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DuctPanelHeaderResult>::Err(idScope.GetError(),
+                                                  std::string(idScope.GetMessage()));
+    }
+    auto scope = std::move(idScope).Unwrap();
     auto content = dgui::ContentRegionAvailable(context);
     if (content.IsErr()) {
         return Result<DuctPanelHeaderResult>::Err(content.GetError(),
@@ -210,6 +220,7 @@ auto DuctPanelHeader(const dgui::DguiContext& context, const DuctPanelHeaderDesc
     }
     auto row =
         dgui::DenseRow(context, dgui::DguiDenseRowDesc{
+                                        .id = dgui::DguiId{.value = "row"},
                                         .label = desc.title,
                                         .detail = desc.subtitle,
                                         .selected = desc.state == DuctPanelHeaderState::Active,
@@ -246,6 +257,11 @@ auto DuctPanelHeader(const dgui::DguiContext& context, const DuctPanelHeaderDesc
         return Result<DuctPanelHeaderResult>::Err(endGroup.GetError(),
                                                   std::string(endGroup.GetMessage()));
     }
+    auto endScope = scope.End();
+    if (endScope.IsErr()) {
+        return Result<DuctPanelHeaderResult>::Err(endScope.GetError(),
+                                                  std::string(endScope.GetMessage()));
+    }
     return Result<DuctPanelHeaderResult>::Ok(DuctPanelHeaderResult{
         .hovered = row.Unwrap().hovered,
         .clickedActionId = actions.Unwrap(),
@@ -254,6 +270,10 @@ auto DuctPanelHeader(const dgui::DguiContext& context, const DuctPanelHeaderDesc
 
 auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& desc)
     -> Result<DuctEmptyStateResult> {
+    if (!desc.id.IsValid()) {
+        return Result<DuctEmptyStateResult>::Err(ErrorCode::InvalidData,
+                                                 "DuctEmptyState requires a stable DGUI id");
+    }
     auto title = detail::ValidateStableLabel(desc.title, "DuctEmptyState");
     if (title.IsErr()) {
         return Result<DuctEmptyStateResult>::Err(title.GetError(), std::string(title.GetMessage()));
@@ -289,6 +309,12 @@ auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& 
         return Result<DuctEmptyStateResult>::Err(validContext.GetError(),
                                                  std::string(validContext.GetMessage()));
     }
+    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DuctEmptyStateResult>::Err(idScope.GetError(),
+                                                 std::string(idScope.GetMessage()));
+    }
+    auto scope = std::move(idScope).Unwrap();
 
     if (desc.hasIcon) {
         auto drawnIcon = DrawLeadingIcon(context, desc.iconRole, "DuctEmptyState");
@@ -300,6 +326,7 @@ auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& 
 
     auto card =
         dgui::Card(context, dgui::DguiCardDesc{
+                                         .id = dgui::DguiId{.value = "card"},
                                          .label = desc.title,
                                          .detail = desc.detail,
                                          .width = desc.width,
@@ -338,6 +365,11 @@ auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& 
         }
     }
 
+    auto endScope = scope.End();
+    if (endScope.IsErr()) {
+        return Result<DuctEmptyStateResult>::Err(endScope.GetError(),
+                                                 std::string(endScope.GetMessage()));
+    }
     return Result<DuctEmptyStateResult>::Ok(DuctEmptyStateResult{.clickedActionId = clicked});
 }
 

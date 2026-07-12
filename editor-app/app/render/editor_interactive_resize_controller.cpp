@@ -1,5 +1,6 @@
 #include "editor_interactive_resize_controller.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
@@ -78,11 +79,12 @@ auto EditorInteractiveResizeController::Initialize(rhi::RHIDevice& device,
     sampler_ = sampler.Unwrap();
     textureId_ = textureId.Unwrap();
     device_ = &device;
+    window_ = &window;
     initialized_ = true;
     return Result<void>::Ok();
 }
 
-void EditorInteractiveResizeController::Shutdown(rhi::RHIDevice& device) noexcept {
+void EditorInteractiveResizeController::ShutdownAfterDrain(rhi::RHIDevice& device) noexcept {
     if (pending_.has_value() && pending_->texture.IsValid()) {
         device.DestroyTexture(pending_->texture);
     }
@@ -97,6 +99,10 @@ void EditorInteractiveResizeController::Shutdown(rhi::RHIDevice& device) noexcep
 
 void EditorInteractiveResizeController::HandleEvent(const platform::Event& event) noexcept {
     if (event.type == platform::EventType::WindowInteractiveResizeBegin) {
+        if (state_ == EditorInteractiveResizeState::QuiescentCommitPending ||
+            capturePendingSnapshot_) {
+            return;
+        }
         state_ = EditorInteractiveResizeState::InteractiveResize;
     } else if (event.type == platform::EventType::WindowInteractiveResizeEnd &&
                state_ == EditorInteractiveResizeState::InteractiveResize) {
@@ -113,6 +119,15 @@ auto EditorInteractiveResizeController::OnFramebufferResized(rhi::RHIDevice& dev
                                                              std::uint32_t height,
                                                              rhi::Format format) -> Result<void> {
     if (!initialized_ || width == 0 || height == 0) {
+        return Result<void>::Ok();
+    }
+    if ((state_ == EditorInteractiveResizeState::QuiescentCommitPending ||
+         capturePendingSnapshot_) &&
+        pending_.has_value()) {
+        // This pending snapshot has already been submitted for capture. Retain
+        // it until the next pre-frame drain commits it, then capture only the
+        // latest observed resize request.
+        deferredResize_ = DeferredResize{.width = width, .height = height, .format = format};
         return Result<void>::Ok();
     }
     if (pending_.has_value() && pending_->texture.IsValid()) {
@@ -151,22 +166,13 @@ auto EditorInteractiveResizeController::ImportSnapshot(frame_graph::FrameGraphBu
 }
 
 auto EditorInteractiveResizeController::PrepareFrameGraph(frame_graph::FrameGraphBuilder& builder,
-                                                          imgui_backend::ImGuiBackend& imgui,
-                                                          std::uint32_t frameSlot)
+                                                          imgui_backend::ImGuiBackend&,
+                                                          std::uint32_t)
     -> Result<FrameGraphResources> {
     frameCaptureTarget_ = nullptr;
     if (!initialized_) {
         return Result<FrameGraphResources>::Ok({});
     }
-    if (bindingNeedsUpdate_) {
-        auto update = imgui.UpdateTexture(textureId_, current_.texture, sampler_, frameSlot);
-        if (update.IsErr()) {
-            return Result<FrameGraphResources>::Err(update.GetError(),
-                                                    std::string(update.GetMessage()));
-        }
-        bindingNeedsUpdate_ = false;
-    }
-
     FrameGraphResources resources;
     if (FreezesInteraction() && current_.valid) {
         resources.sampledSnapshot = ImportSnapshot(builder, "resize_snapshot_display", current_);
@@ -230,6 +236,7 @@ auto EditorInteractiveResizeController::AppendCapturePass(frame_graph::FrameGrap
     // Offscreen FrameGraph outputs are finalized to ShaderRead after the copy pass.
     target.state = rhi::ResourceState::ShaderRead;
     captureScheduled_ = true;
+    capturePendingSnapshot_ = pending_.has_value() && &target == &*pending_;
     return Result<void>::Ok();
 }
 
@@ -241,16 +248,13 @@ void EditorInteractiveResizeController::NotifyPresentSucceeded() noexcept {
         return;
     }
     captureScheduled_ = false;
-    if (state_ == EditorInteractiveResizeState::CapturePending && pending_.has_value()) {
-        const auto old = current_.texture;
-        current_ = *pending_;
-        current_.valid = true;
-        pending_.reset();
-        bindingNeedsUpdate_ = true;
-        if (old.IsValid() && device_ != nullptr) {
-            device_->DestroyTexture(old);
+    frameCaptureTarget_ = nullptr;
+    if (capturePendingSnapshot_) {
+        capturePendingSnapshot_ = false;
+        if (pending_.has_value()) {
+            pending_->valid = true;
+            state_ = EditorInteractiveResizeState::QuiescentCommitPending;
         }
-        state_ = EditorInteractiveResizeState::Idle;
     } else if (state_ == EditorInteractiveResizeState::Idle) {
         current_.valid = true;
     } else if (state_ == EditorInteractiveResizeState::CapturePending) {
@@ -259,9 +263,56 @@ void EditorInteractiveResizeController::NotifyPresentSucceeded() noexcept {
     }
 }
 
+auto EditorInteractiveResizeController::HasPendingQuiescentCommit() const noexcept -> bool {
+    return state_ == EditorInteractiveResizeState::QuiescentCommitPending;
+}
+
+auto EditorInteractiveResizeController::CommitPendingAfterDrain(imgui_backend::ImGuiBackend& imgui)
+    -> Result<void> {
+    if (!initialized_ || state_ != EditorInteractiveResizeState::QuiescentCommitPending ||
+        !pending_.has_value() || device_ == nullptr || window_ == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorInteractiveResizeController has no pending quiescent resize commit");
+    }
+
+    auto replaced = imgui.ReplaceTextureAfterDrain(textureId_, pending_->texture, sampler_);
+    if (replaced.IsErr()) {
+        return Result<void>::Err(replaced.GetError(), std::string(replaced.GetMessage()));
+    }
+
+    const rhi::TextureHandle oldTexture = current_.texture;
+    current_ = *pending_;
+    current_.valid = true;
+    pending_.reset();
+    if (oldTexture.IsValid()) {
+        device_->DestroyTexture(oldTexture);
+    }
+    state_ = EditorInteractiveResizeState::Idle;
+
+    if (!deferredResize_.has_value()) {
+        return Result<void>::Ok();
+    }
+    const DeferredResize deferred = *deferredResize_;
+    deferredResize_.reset();
+    auto replacement = CreateSnapshot(*device_, *window_, deferred.width, deferred.height,
+                                      deferred.format);
+    if (replacement.IsErr()) {
+        return Result<void>::Err(replacement.GetError(), std::string(replacement.GetMessage()));
+    }
+    pending_ = replacement.Unwrap();
+    state_ = EditorInteractiveResizeState::CapturePending;
+    return Result<void>::Ok();
+}
+
 void EditorInteractiveResizeController::Cancel() noexcept {
+    if (state_ == EditorInteractiveResizeState::QuiescentCommitPending ||
+        capturePendingSnapshot_) {
+        return;
+    }
     state_ = EditorInteractiveResizeState::Idle;
     captureScheduled_ = false;
+    capturePendingSnapshot_ = false;
     frameCaptureTarget_ = nullptr;
 }
 

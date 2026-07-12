@@ -62,12 +62,24 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
         return Result<DuctProjectRowResult>::Err(validContext.GetError(),
                                                  std::string(validContext.GetMessage()));
     }
+    if (!desc.id.IsValid()) {
+        return Result<DuctProjectRowResult>::Err(ErrorCode::InvalidData,
+                                                 "DuctProjectRow requires a stable DGUI id");
+    }
+
+    auto rowScope = dgui::DguiIdScope::Begin(context, desc.id);
+    if (rowScope.IsErr()) {
+        return Result<DuctProjectRowResult>::Err(rowScope.GetError(),
+                                                 std::string(rowScope.GetMessage()));
+    }
+    auto scope = std::move(rowScope).Unwrap();
 
     const char* detailText = desc.lastOpenedText != nullptr && desc.lastOpenedText[0] != '\0'
                                  ? desc.lastOpenedText
                                  : desc.path;
     auto row = dgui::DenseRow(context,
                               dgui::DguiDenseRowDesc{
+                                  .id = dgui::DguiId{.value = "row"},
                                   .label = desc.displayName,
                                   .detail = detailText,
                                   .status = ProjectStatusText(desc.state),
@@ -102,8 +114,14 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
         }
     }
 
+    auto closed = scope.End();
+    if (closed.IsErr()) {
+        return Result<DuctProjectRowResult>::Err(closed.GetError(), std::string(closed.GetMessage()));
+    }
+
     return Result<DuctProjectRowResult>::Ok(DuctProjectRowResult{
-        .clicked = row.Unwrap().clicked,
+        .clicked = row.Unwrap().pressed,
+        .doublePressed = row.Unwrap().doublePressed,
         .hovered = row.Unwrap().hovered,
         .active = row.Unwrap().active,
         .clickedActionId = clickedAction,

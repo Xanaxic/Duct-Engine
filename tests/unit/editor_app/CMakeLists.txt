@@ -118,6 +118,24 @@ duct_add_gtest(duct_test_editor_interactive_resize_controller
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_project_manager_preview_data_source
+    SOURCES test_project_manager_preview_data_source.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_project
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_product_ui_host
+    SOURCES test_editor_product_ui_host.cpp
+    LIBS
+        duct_editor_app
+        duct_platform
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_project_session
     SOURCES test_editor_project_session.cpp
     LIBS

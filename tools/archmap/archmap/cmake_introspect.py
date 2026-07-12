@@ -26,11 +26,13 @@ def _contains_sequence(parts: tuple[str, ...], marker: tuple[str, ...]) -> bool:
 
 
 def _iter_cmake_files(cmake_root: Path):
-    root_parts = tuple(part.lower() for part in cmake_root.resolve().parts)
+    resolved_root = cmake_root.resolve()
+    root_parts = tuple(part.lower() for part in resolved_root.parts)
     root_is_archmap_fixture = _contains_sequence(root_parts, ARCHMAP_FIXTURE_MARKER)
-    for cmake_file in sorted(cmake_root.rglob("CMakeLists.txt")):
+    for cmake_file in sorted(resolved_root.rglob("CMakeLists.txt")):
+        relative_parts = tuple(part.lower() for part in cmake_file.relative_to(resolved_root).parts)
         parts = tuple(part.lower() for part in cmake_file.resolve().parts)
-        if any(part in EXCLUDED_DIR_NAMES for part in parts):
+        if any(part in EXCLUDED_DIR_NAMES for part in relative_parts):
             continue
         if not root_is_archmap_fixture and _contains_sequence(parts, ARCHMAP_FIXTURE_MARKER):
             continue

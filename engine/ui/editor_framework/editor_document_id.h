@@ -72,7 +72,13 @@ struct EditorDocumentId {
     /// Create a persistent document identity from an AssetId (form A).
     [[nodiscard]] static auto FromAsset(EditorDocumentType docType, core::AssetId assetId)
         -> EditorDocumentId {
-        return EditorDocumentId{.type = docType, .asset = assetId};
+        return EditorDocumentId{
+            .type = docType,
+            .asset = assetId,
+            .projectRelativeSourcePath = {},
+            .externalSourcePath = {},
+            .transientHandle = 0,
+        };
     }
 
     /// Create a persistent document identity from a project-relative path (form B).
@@ -80,20 +86,38 @@ struct EditorDocumentId {
     /// no ".." segments). Use ValidateRelativePath() to check before calling.
     [[nodiscard]] static auto FromRelativePath(EditorDocumentType docType, std::string path)
         -> EditorDocumentId {
-        return EditorDocumentId{.type = docType, .projectRelativeSourcePath = std::move(path)};
+        return EditorDocumentId{
+            .type = docType,
+            .asset = core::AssetId::Null(),
+            .projectRelativeSourcePath = std::move(path),
+            .externalSourcePath = {},
+            .transientHandle = 0,
+        };
     }
 
     /// Create a persistent document identity from an absolute external source path
     /// (form C). The caller should pass a canonical absolute path string.
     [[nodiscard]] static auto FromExternalPath(EditorDocumentType docType, std::string path)
         -> EditorDocumentId {
-        return EditorDocumentId{.type = docType, .externalSourcePath = std::move(path)};
+        return EditorDocumentId{
+            .type = docType,
+            .asset = core::AssetId::Null(),
+            .projectRelativeSourcePath = {},
+            .externalSourcePath = std::move(path),
+            .transientHandle = 0,
+        };
     }
 
     /// Create a transient document identity (form D).
     [[nodiscard]] static auto FromTransient(EditorDocumentType docType, std::uint64_t handle)
         -> EditorDocumentId {
-        return EditorDocumentId{.type = docType, .transientHandle = handle};
+        return EditorDocumentId{
+            .type = docType,
+            .asset = core::AssetId::Null(),
+            .projectRelativeSourcePath = {},
+            .externalSourcePath = {},
+            .transientHandle = handle,
+        };
     }
 
     // -------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <vector>
 
 namespace {
@@ -64,11 +65,47 @@ class RecordingRetirementWaiter final : public IFrameRetirementWaiter {
   public:
     [[nodiscard]] auto WaitForFrameRetirement(RenderFrameSerial serial) -> Result<void> override {
         waitedSerials.push_back(serial.value);
+        if (failSerial.has_value() && failSerial->value == serial.value) {
+            return Result<void>::Err(ErrorCode::Unknown,
+                                     "RecordingRetirementWaiter configured failure");
+        }
         return Result<void>::Ok();
     }
 
     std::vector<std::uint64_t> waitedSerials;
+    std::optional<RenderFrameSerial> failSerial;
 };
+
+class FrontierRecordingSubscriber final : public IFrameRetirementSubscriber {
+  public:
+    explicit FrontierRecordingSubscriber(const RenderFrameLifecycle& lifecycle)
+        : lifecycle_(lifecycle) {}
+
+    void OnFrameSlotRetired(RenderFrameSlot, RenderFrameSerial serial) override {
+        observedSerials.push_back(serial.value);
+        observedFrontiers.push_back(lifecycle_.LastRetiredSerial().value);
+        observedInFlightCounts.push_back(lifecycle_.InFlightCount());
+    }
+
+    std::vector<std::uint64_t> observedSerials;
+    std::vector<std::uint64_t> observedFrontiers;
+    std::vector<std::uint32_t> observedInFlightCounts;
+
+  private:
+    const RenderFrameLifecycle& lifecycle_;
+};
+
+void SubmitIdleFrame(RenderFrameLifecycle& lifecycle) {
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    auto token = begin.Unwrap();
+    auto serial = token.GetFrameSerial();
+    ASSERT_TRUE(serial.IsOk()) << serial.GetMessage();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(serial.Unwrap()).IsOk());
+}
 
 } // namespace
 
@@ -236,6 +273,96 @@ TEST(RenderCoreLifecycle, WaitBackPressurePolicyRequiresAndUsesExplicitRetiremen
     ASSERT_EQ(waiter.waitedSerials.size(), 1U);
     EXPECT_EQ(waiter.waitedSerials[0], 1U);
     EXPECT_EQ(secondBegin.Unwrap().GetFrameSerial().Unwrap().value, 2U);
+}
+
+TEST(RenderCoreLifecycle, ExplicitDrainWaitsForEveryInFlightFrameInOrder) {
+    RecordingRetirementWaiter waiter;
+    RenderFrameLifecycleDesc desc{};
+    desc.framesInFlight = FramesInFlightConfig{2, 2};
+    desc.backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement;
+    desc.ownerToken = OwnerThreadToken{42};
+    desc.retirementWaiter = &waiter;
+    auto lifecycleResult = RenderFrameLifecycle::Create(desc);
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+
+    SubmitIdleFrame(lifecycle);
+    SubmitIdleFrame(lifecycle);
+    ASSERT_EQ(lifecycle.InFlightCount(), 2U);
+    ASSERT_EQ(lifecycle.LastRetiredSerial().value, 0U);
+
+    auto drained = lifecycle.DrainInFlightFrames();
+    ASSERT_TRUE(drained.IsOk()) << drained.GetMessage();
+    EXPECT_EQ(waiter.waitedSerials, (std::vector<std::uint64_t>{1U, 2U}));
+    EXPECT_EQ(lifecycle.InFlightCount(), 0U);
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 2U);
+}
+
+TEST(RenderCoreLifecycle, ExplicitDrainRejectsNonIdleState) {
+    auto lifecycle = MakeLifecycle();
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+
+    auto drained = lifecycle.DrainInFlightFrames();
+    EXPECT_TRUE(drained.IsErr());
+    EXPECT_EQ(drained.GetError(), ErrorCode::InvalidData);
+}
+
+TEST(RenderCoreLifecycle, DrainWaitFailureLeavesRemainingFramesAndFrontierUntouched) {
+    RecordingRetirementWaiter waiter;
+    waiter.failSerial = RenderFrameSerial{1};
+    RenderFrameLifecycleDesc desc{};
+    desc.framesInFlight = FramesInFlightConfig{2, 2};
+    desc.backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement;
+    desc.ownerToken = OwnerThreadToken{42};
+    desc.retirementWaiter = &waiter;
+    auto lifecycleResult = RenderFrameLifecycle::Create(desc);
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+
+    SubmitIdleFrame(lifecycle);
+    SubmitIdleFrame(lifecycle);
+    auto drained = lifecycle.DrainInFlightFrames();
+
+    EXPECT_TRUE(drained.IsErr());
+    EXPECT_EQ(waiter.waitedSerials, (std::vector<std::uint64_t>{1U}));
+    EXPECT_EQ(lifecycle.InFlightCount(), 2U);
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
+}
+
+TEST(RenderCoreLifecycle, OutOfOrderFenceRetirementDoesNotAdvanceFrontier) {
+    auto lifecycle = MakeLifecycle(2, 2);
+    SubmitIdleFrame(lifecycle);
+    SubmitIdleFrame(lifecycle);
+
+    auto outOfOrder = lifecycle.MarkGpuFenceRetired(RenderFrameSerial{2});
+    EXPECT_TRUE(outOfOrder.IsErr());
+    EXPECT_EQ(outOfOrder.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(lifecycle.InFlightCount(), 2U);
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
+
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+    EXPECT_EQ(lifecycle.InFlightCount(), 1U);
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 1U);
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{2}).IsOk());
+    EXPECT_EQ(lifecycle.InFlightCount(), 0U);
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 2U);
+}
+
+TEST(RenderCoreLifecycle, SubscriberObservesCommittedRetirementFrontier) {
+    auto lifecycle = MakeLifecycle(2, 2);
+    FrontierRecordingSubscriber subscriber(lifecycle);
+    ASSERT_TRUE(lifecycle.RegisterRetirementSubscriber(&subscriber).IsOk());
+
+    SubmitIdleFrame(lifecycle);
+    SubmitIdleFrame(lifecycle);
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{2}).IsOk());
+
+    EXPECT_EQ(subscriber.observedSerials, (std::vector<std::uint64_t>{1U, 2U}));
+    EXPECT_EQ(subscriber.observedFrontiers, (std::vector<std::uint64_t>{1U, 2U}));
+    EXPECT_EQ(subscriber.observedInFlightCounts, (std::vector<std::uint32_t>{1U, 0U}));
+    EXPECT_TRUE(lifecycle.UnregisterRetirementSubscriber(&subscriber).IsOk());
 }
 
 TEST(RenderCoreRegistry, RejectsDuplicatesVersionMismatchAndMissingPluginIdentity) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_id.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
@@ -14,11 +15,13 @@ struct DuctViewportOverlayBadgeDesc {
 };
 
 struct DuctViewportOverlayStatDesc {
+    dgui::DguiId id{};
     const char* label = nullptr;
     const char* value = nullptr;
 };
 
 struct DuctViewportOverlayDesc {
+    dgui::DguiId id{};
     std::span<const DuctViewportOverlayBadgeDesc> badges{};
     std::span<const DuctViewportOverlayStatDesc> stats{};
     std::span<const DuctWidgetActionDesc> actions{};

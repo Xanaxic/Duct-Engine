@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -152,17 +153,88 @@ template <typename T, typename DrawFn>
         return Result<void>::Err(drawn.GetError(), std::string(drawn.GetMessage()));
     }
     auto edit = drawn.Unwrap();
-    if (!edit.changed) {
+    if (!edit.interaction.edited) {
         return Result<void>::Ok();
     }
 
     editor_framework::EditorCommandMergeKey mergeKey{};
-    if (edit.active && (property.type == core::PropertyType::Float32 ||
-                        property.type == core::PropertyType::Float3)) {
+    if (edit.interaction.active && (property.type == core::PropertyType::Float32 ||
+                                    property.type == core::PropertyType::Float3)) {
         mergeKey.gestureId = dgui::HashStableId(stableId);
     }
     return ExecuteInspectorEdit(context, reflection, sceneId, componentTypeHash, property,
                                 edit.value, mergeKey);
+}
+
+template <typename T>
+[[nodiscard]] auto
+ExecuteInspectorEnumEdit(editor_framework::EditContext& context,
+                         const editor_framework::EditorReflectionContext& reflection,
+                         core::SceneEntityId sceneId, std::uint64_t componentTypeHash,
+                         const core::PropertyInfo& property, std::uint64_t rawValue)
+    -> Result<void> {
+    static_assert(sizeof(T) <= sizeof(rawValue));
+    T value{};
+    const std::uint64_t canonical = core::CanonicalizeEnumRawValue(rawValue, sizeof(T));
+    std::memcpy(&value, &canonical, sizeof(value));
+    return ExecuteInspectorEdit(context, reflection, sceneId, componentTypeHash, property, value);
+}
+
+[[nodiscard]] auto DrawEditableEnumProperty(
+    const dgui::DguiContext& dguiContext, editor_framework::EditContext& context,
+    const editor_framework::EditorReflectionContext& reflection, core::SceneEntityId sceneId,
+    const core::ComponentTypeDesc& component, const core::PropertyInfo& property,
+    const void* instance, const std::string& stableId) -> Result<void> {
+    std::uint64_t currentRaw = 0;
+    auto copied = property.CopyValue(instance, &currentRaw);
+    if (copied.IsErr()) {
+        return Result<void>::Err(copied.GetError(), std::string(copied.GetMessage()));
+    }
+    const std::uint64_t canonicalCurrent =
+        core::CanonicalizeEnumRawValue(currentRaw, property.size);
+    auto enumType = reflection.Types().GetEnumType(property.enumHash);
+    if (enumType.IsErr()) {
+        return Result<void>::Err(enumType.GetError(), std::string(enumType.GetMessage()));
+    }
+
+    auto label = dgui::SeparatorText(dguiContext, property.name);
+    if (label.IsErr()) {
+        return label;
+    }
+    for (const auto& option : enumType.Unwrap().get().values) {
+        const std::string optionId = stableId + ".enum." + std::to_string(option.rawValue);
+        auto selected =
+            dgui::SelectOption(dguiContext, dgui::DguiSelectOptionDesc{
+                                                .id = dgui::DguiId{.value = optionId},
+                                                .label = option.name,
+                                                .selected = option.rawValue == canonicalCurrent,
+                                            });
+        if (selected.IsErr()) {
+            return Result<void>::Err(selected.GetError(), std::string(selected.GetMessage()));
+        }
+        if (!selected.Unwrap().interaction.pressed) {
+            continue;
+        }
+
+        switch (property.size) {
+        case sizeof(std::uint8_t):
+            return ExecuteInspectorEnumEdit<std::uint8_t>(
+                context, reflection, sceneId, component.typeHash, property, option.rawValue);
+        case sizeof(std::uint16_t):
+            return ExecuteInspectorEnumEdit<std::uint16_t>(
+                context, reflection, sceneId, component.typeHash, property, option.rawValue);
+        case sizeof(std::uint32_t):
+            return ExecuteInspectorEnumEdit<std::uint32_t>(
+                context, reflection, sceneId, component.typeHash, property, option.rawValue);
+        case sizeof(std::uint64_t):
+            return ExecuteInspectorEnumEdit<std::uint64_t>(
+                context, reflection, sceneId, component.typeHash, property, option.rawValue);
+        default:
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "InspectorPanel enum property has unsupported storage size");
+        }
+    }
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto
@@ -180,42 +252,45 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
     }
 
     switch (property.type) {
+    case core::PropertyType::Enum:
+        return DrawEditableEnumProperty(dguiContext, context, reflection, sceneId, component,
+                                        property, instance, stableId);
     case core::PropertyType::Bool:
-        return DrawEditableProperty<bool>(context, reflection, sceneId, component.typeHash,
-                                          property, instance, stableId, [&](bool value) {
-                                              return dgui::BoolEdit(dguiContext,
-                                                                    dgui::DguiBoolEditDesc{
-                                                                        .stableId = stableId,
-                                                                        .label = property.name,
-                                                                        .value = value,
-                                                                    });
-                                          });
+        return DrawEditableProperty<bool>(
+            context, reflection, sceneId, component.typeHash, property, instance, stableId,
+            [&](bool value) {
+                return dgui::BoolEdit(dguiContext, dgui::DguiBoolEditDesc{
+                                                       .id = dgui::DguiId{.value = stableId},
+                                                       .label = property.name,
+                                                       .value = value,
+                                                   });
+            });
     case core::PropertyType::Int32:
         return DrawEditableProperty<std::int32_t>(
             context, reflection, sceneId, component.typeHash, property, instance, stableId,
             [&](std::int32_t value) {
                 return dgui::Int32Edit(dguiContext, dgui::DguiInt32EditDesc{
-                                                        .stableId = stableId,
+                                                        .id = dgui::DguiId{.value = stableId},
                                                         .label = property.name,
                                                         .value = value,
                                                     });
             });
     case core::PropertyType::Float32:
-        return DrawEditableProperty<float>(context, reflection, sceneId, component.typeHash,
-                                           property, instance, stableId, [&](float value) {
-                                               return dgui::FloatEdit(dguiContext,
-                                                                      dgui::DguiFloatEditDesc{
-                                                                          .stableId = stableId,
-                                                                          .label = property.name,
-                                                                          .value = value,
-                                                                      });
-                                           });
+        return DrawEditableProperty<float>(
+            context, reflection, sceneId, component.typeHash, property, instance, stableId,
+            [&](float value) {
+                return dgui::FloatEdit(dguiContext, dgui::DguiFloatEditDesc{
+                                                        .id = dgui::DguiId{.value = stableId},
+                                                        .label = property.name,
+                                                        .value = value,
+                                                    });
+            });
     case core::PropertyType::Float3:
         return DrawEditableProperty<math::float3>(
             context, reflection, sceneId, component.typeHash, property, instance, stableId,
             [&](math::float3 value) {
                 return dgui::Float3Edit(dguiContext, dgui::DguiFloat3EditDesc{
-                                                         .stableId = stableId,
+                                                         .id = dgui::DguiId{.value = stableId},
                                                          .label = property.name,
                                                          .value = value,
                                                      });
@@ -245,10 +320,28 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
                                  "InspectorPanel: selected entity has no SceneId");
     }
 
+    const std::string entityName = sceneWorld.GetName(entity).empty()
+                                       ? "Entity " + std::to_string(entity.index)
+                                       : sceneWorld.GetName(entity);
+    auto entityHeading = dgui::SeparatorText(dguiContext, "Entity");
+    if (entityHeading.IsErr()) {
+        return Result<void>::Err(entityHeading.GetError(), std::string(entityHeading.GetMessage()));
+    }
+    auto entityNameRow = dgui::LabelValue(dguiContext, "Name", entityName);
+    if (entityNameRow.IsErr()) {
+        return Result<void>::Err(entityNameRow.GetError(), std::string(entityNameRow.GetMessage()));
+    }
+    auto entityIdRow =
+        dgui::LabelValue(dguiContext, "Scene ID", core::FormatGuid(selectedSceneId.value()));
+    if (entityIdRow.IsErr()) {
+        return Result<void>::Err(entityIdRow.GetError(), std::string(entityIdRow.GetMessage()));
+    }
+
     const auto& world = sceneWorld.GetWorld();
     const auto& typeRegistry = reflection.Types();
     const auto& inspector = reflection.Inspector();
     Result<void> drawResult = Result<void>::Ok();
+    bool hasComponents = false;
 
     typeRegistry.ForEachComponent([&](const core::ComponentTypeDesc& desc) {
         if (drawResult.IsErr()) {
@@ -260,13 +353,14 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
                                            "InspectorPanel: " + std::string(view.GetMessage()));
             return;
         }
+        const auto componentView = view.Unwrap();
+        if (!componentView.IsPresent()) {
+            return;
+        }
+        hasComponents = true;
         auto heading = dgui::SeparatorText(dguiContext, desc.typeName);
         if (heading.IsErr()) {
             drawResult = heading;
-            return;
-        }
-        const auto componentView = view.Unwrap();
-        if (!componentView.IsPresent()) {
             return;
         }
         const void* instance = componentView.instance;
@@ -284,50 +378,13 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
             }
         }
     });
+    if (drawResult.IsOk() && !hasComponents) {
+        return dgui::TextDisabled(dguiContext, "Selected entity has no inspectable components.");
+    }
     return drawResult;
 }
 
 } // namespace
-
-auto InspectorPanel::Draw(editor_framework::EditContext& context,
-                          const editor_framework::EditorReflectionContext& reflection)
-    -> Result<void> {
-    if (context.sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "InspectorPanel::Draw: EditContext has no SceneWorld");
-    }
-    auto& sceneWorld = *context.sceneWorld;
-    SanitizeSelection(context.selection, sceneWorld);
-    if (!context.selection.HasSelection()) {
-        return Result<void>::Ok();
-    }
-
-    const ecs::EntityHandle entity = context.selection.primary.value();
-    const auto selectedSceneId = sceneWorld.GetSceneId(entity);
-    if (!selectedSceneId.has_value()) {
-        return Result<void>::Err(ErrorCode::EntityNotFound,
-                                 "InspectorPanel: selected entity has no SceneId");
-    }
-
-    // The reflection/access contract remains active while the native property
-    // renderer is being rebuilt on DGUI.  We deliberately fail the frame on a
-    // missing accessor instead of silently drawing an incomplete inspector.
-    auto& world = sceneWorld.GetWorld();
-    const auto& typeRegistry = reflection.Types();
-    const auto& inspector = reflection.Inspector();
-    Result<void> accessResult = Result<void>::Ok();
-    typeRegistry.ForEachComponent([&](const core::ComponentTypeDesc& desc) {
-        if (accessResult.IsErr()) {
-            return;
-        }
-        auto view = inspector.GetInstance(world, entity, desc.typeHash);
-        if (view.IsErr()) {
-            accessResult = Result<void>::Err(view.GetError(),
-                                             "InspectorPanel: " + std::string(view.GetMessage()));
-        }
-    });
-    return accessResult;
-}
 
 auto InspectorPanel::Desc() const noexcept -> const editor_framework::EditorPanelDesc& {
     return kInspectorPanelDesc;
@@ -339,15 +396,17 @@ auto InspectorPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<v
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "InspectorPanel::Draw: editor services are required");
     }
-    auto model = Draw(*ctx.services->editContext, *ctx.services->reflection);
-    if (model.IsErr()) {
-        return model;
+    if (ctx.services->editContext->sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "InspectorPanel::Draw: EditContext has no SceneWorld");
     }
+    SanitizeSelection(ctx.services->editContext->selection, *ctx.services->editContext->sceneWorld);
 
     auto windowResult = dgui::DguiWindowScope::Begin(
         *ctx.services->dguiFrame,
         dgui::DguiWindowDesc{.stableId = kInspectorPanelDesc.stableName.data(),
-                             .title = kInspectorPanelDesc.displayTitle.data()});
+                             .title = kInspectorPanelDesc.displayTitle.data(),
+                             .open = ctx.panelOpen});
     if (windowResult.IsErr()) {
         return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
     }

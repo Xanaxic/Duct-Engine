@@ -38,7 +38,7 @@ enum class OpenSceneDirtyPolicy : std::uint8_t {
 
 struct OpenSceneDocumentResult {
     OpenSceneDocumentStatus status = OpenSceneDocumentStatus::Cancelled;
-    EditorSceneDocumentSource source;
+    EditorSceneDocumentSource source{};
 };
 
 struct EditorSceneDocumentControllerDesc {

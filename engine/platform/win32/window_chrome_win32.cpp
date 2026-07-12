@@ -119,25 +119,16 @@ auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& 
     (void)DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, &nonClientRendering,
                                 sizeof(nonClientRendering));
 
-#if defined(DWMWA_BORDER_COLOR)
     const COLORREF borderColor = RGB(0x24, 0x24, 0x24);
     (void)DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor));
-#endif
-#if defined(DWMWA_CAPTION_COLOR)
     const COLORREF captionColor = RGB(0x11, 0x11, 0x11);
     (void)DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &captionColor, sizeof(captionColor));
-#endif
-#if defined(DWMWA_TEXT_COLOR)
     const COLORREF textColor = RGB(0xD6, 0xD6, 0xDB);
     (void)DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &textColor, sizeof(textColor));
-#endif
 
-    bool cornerPreferenceApplied = false;
-#if defined(DWMWA_WINDOW_CORNER_PREFERENCE) && defined(DWMWCP_ROUND)
     const DWM_WINDOW_CORNER_PREFERENCE cornerPreference = DWMWCP_ROUND;
-    cornerPreferenceApplied = SUCCEEDED(DwmSetWindowAttribute(
+    const bool cornerPreferenceApplied = SUCCEEDED(DwmSetWindowAttribute(
         hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPreference, sizeof(cornerPreference)));
-#endif
 
     const int sideMargin = static_cast<int>(capabilities.visibleFrameBorderThicknessPx);
 

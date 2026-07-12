@@ -126,9 +126,10 @@ auto MakeCallbackAccessDesc() -> core::ComponentTypeDesc {
     desc.hasStableTypeName = true;
     desc.size = sizeof(CallbackAccessData);
     desc.alignment = alignof(CallbackAccessData);
+    // Callback accessors do not address object storage through PropertyInfo::offset.
     desc.properties.push_back({
         .name = "value",
-        .offset = offsetof(CallbackAccessData, value),
+        .offset = 0,
         .size = sizeof(std::int32_t),
         .type = core::PropertyType::Int32,
         .hints = core::PropertyHints::None,
@@ -142,7 +143,7 @@ auto MakeCallbackAccessDesc() -> core::ComponentTypeDesc {
     });
     desc.properties.push_back({
         .name = "text",
-        .offset = offsetof(CallbackAccessData, text),
+        .offset = 0,
         .size = sizeof(std::string),
         .type = core::PropertyType::String,
         .hints = core::PropertyHints::None,
@@ -172,9 +173,10 @@ auto MakeIntAndStringDesc() -> core::ComponentTypeDesc {
     desc.hasStableTypeName = true;
     desc.size = sizeof(IntAndStringData);
     desc.alignment = alignof(IntAndStringData);
+    // Both accessors are callback-based because the owner is not standard-layout.
     desc.properties.push_back({
         .name = "prefix",
-        .offset = offsetof(IntAndStringData, prefix),
+        .offset = 0,
         .size = sizeof(std::int32_t),
         .type = core::PropertyType::Int32,
         .hints = core::PropertyHints::None,
@@ -184,7 +186,7 @@ auto MakeIntAndStringDesc() -> core::ComponentTypeDesc {
     });
     desc.properties.push_back({
         .name = "text",
-        .offset = offsetof(IntAndStringData, text),
+        .offset = 0,
         .size = sizeof(std::string),
         .type = core::PropertyType::String,
         .hints = core::PropertyHints::None,

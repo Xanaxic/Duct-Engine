@@ -24,6 +24,8 @@
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_dock_layout_service.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_action_registry.h"
 #include "engine/ui/editor_framework/editor_binding_registry.h"
@@ -169,12 +171,11 @@ struct EditorWorkbench::Impl {
     bool initialized = false;
     std::uint64_t frameSerial = 0;
 
-    ui_runtime::EditorUiRuntime uiRuntime{};
-    dgui::DguiRuntime dguiRuntime{};
     std::optional<editor_framework::EditorReflectionContext> reflection;
     editor_framework::EditContext editContext{};
     editor_framework::EditorPanelRegistry panelRegistry{};
     editor_framework::EditorLayoutManager layoutManager{};
+    dgui::DguiDockLayoutService dockLayoutService{};
     editor_framework::EditorShell shell{};
     editor_framework::ViewportPanel* viewportPanel = nullptr;
 
@@ -212,6 +213,7 @@ struct EditorWorkbench::Impl {
     bool layoutLoaded = false;
 
     dgui::DguiFrame* dguiFrame = nullptr;
+    ui_theme::UiThemeRuntimeStore* theme = nullptr;
     std::optional<editor_framework::EditorServices> frameServices;
 
     /// Persist editor_settings.toml (atomic). No-op when no settings path was
@@ -237,7 +239,8 @@ struct EditorWorkbench::Impl {
             return Result<void>::Ok();
         }
 
-        const bool viewportHovered = viewportPanel != nullptr && viewportPanel->MouseInside();
+        const bool viewportHovered =
+            viewportPanel != nullptr && viewportPanel->ViewportImageInteraction().hovered;
 
         std::array<editor_framework::EditorInputContext, 3> contexts{
             editor_framework::EditorInputContext::Viewport,
@@ -313,21 +316,30 @@ struct EditorWorkbench::Impl {
 
     [[nodiscard]] auto BuildServices(platform::Window* ownerWindow = nullptr)
         -> Result<editor_framework::EditorServices> {
+        if (theme == nullptr) {
+            return Result<editor_framework::EditorServices>::Err(
+                ErrorCode::InvalidData, "EditorWorkbench services require an active UI theme");
+        }
         return Result<editor_framework::EditorServices>::Ok(editor_framework::EditorServices{
             .dguiFrame = dguiFrame,
-            .theme = &uiRuntime.ThemeStore(),
+            .theme = theme,
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
             .panels = &panelRegistry,
             .menus = &menuRegistry,
             .commands = &commandRegistry,
             .layout = &layoutManager,
+            .dockLayout = &dockLayoutService,
             .input = inputSystem.has_value() ? &*inputSystem : nullptr,
             .tools = &toolManager,
             .activeToolName = toolManager.ActiveToolName(),
             .documents = &documentRegistry,
             .projectSession = &projectSession,
             .ownerWindow = ownerWindow,
+            .chromeTopInset =
+                chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome
+                    ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
+                    : 0.0F,
         });
     }
 
@@ -359,6 +371,12 @@ struct EditorWorkbench::Impl {
                                                             std::string(loaded.GetMessage()));
         }
 
+        auto restored = layoutManager.RestoreLoadedLayout(dockLayoutService, panelRegistry);
+        if (restored.IsErr()) {
+            return Result<void>::Err(restored.GetError(), "EditorWorkbench layout restore: " +
+                                                              std::string(restored.GetMessage()));
+        }
+
         const auto report = loaded.Unwrap();
         if (report.recovered) {
             DUCT_LOG_INFO(kLogCategory, "Editor layout source: %s (recovered: %s)",
@@ -371,38 +389,15 @@ struct EditorWorkbench::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto InitializeUiRuntimeIfNeeded(const EditorFrameDesc& frame) -> Result<void> {
-        if (uiRuntime.IsInitialized()) {
-            return Result<void>::Ok();
-        }
-        if (frame.fontResolver == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorWorkbench UI runtime requires a font resolver");
-        }
-
-        const float dpiScale = frame.dpiScale > 0.0F ? frame.dpiScale : desc.dpiScale;
-        ui_runtime::EditorUiRuntimeDesc runtimeDesc{
-            .themeId = desc.themeId,
-            .fontResolver = frame.fontResolver,
-            .iconAtlases = frame.iconAtlases,
-            .iconManifest = frame.iconManifest,
-            .texturePolicy = frame.texturePolicy,
-            .dpiScale = dpiScale,
-        };
-        auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
-        if (runtimeResult.IsErr()) {
-            return Result<void>::Err(runtimeResult.GetError(),
-                                     "EditorWorkbench UI runtime: " +
-                                         std::string(runtimeResult.GetMessage()));
-        }
-        return runtimeResult;
-    }
-
     [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine) -> Result<void> {
         if (!chromeController.IsInitialized() || engine.window == nullptr) {
             return Result<void>::Ok();
         }
-        return chromeController.SubmitCustomChromeFrame(*engine.window);
+        if (dguiFrame == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Editor custom chrome requires an active DGUI frame");
+        }
+        return chromeController.SubmitCustomChromeFrame(*dguiFrame, *engine.window);
     }
 
     [[nodiscard]] auto RegisterPanels() -> Result<void> {
@@ -733,6 +728,30 @@ auto EditorWorkbench::LoadLayoutIfNeeded() -> Result<void> {
     return impl_->LoadLayoutIfNeeded();
 }
 
+auto EditorWorkbench::CaptureLayoutSnapshot() const
+    -> Result<editor_framework::EditorLayoutSnapshot> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<editor_framework::EditorLayoutSnapshot>::Err(
+            ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+    }
+    return impl_->layoutManager.CaptureSnapshot(impl_->dockLayoutService, impl_->panelRegistry);
+}
+
+auto EditorWorkbench::RestoreLayoutSnapshot(const editor_framework::EditorLayoutSnapshot& snapshot)
+    -> Result<void> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+    }
+    auto restored = impl_->layoutManager.RestoreSnapshot(snapshot, impl_->dockLayoutService,
+                                                         impl_->panelRegistry);
+    if (restored.IsErr()) {
+        return Result<void>::Err(restored.GetError(), "EditorWorkbench layout snapshot restore: " +
+                                                          std::string(restored.GetMessage()));
+    }
+    impl_->layoutLoaded = true;
+    return Result<void>::Ok();
+}
+
 auto EditorWorkbench::PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
                                                std::uint32_t fallbackViewportWidth,
                                                std::uint32_t fallbackViewportHeight)
@@ -759,10 +778,6 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
                                  "EditorWorkbench BeginEditorFrame: scene preview is required");
     }
 
-    auto themeResult = impl_->InitializeUiRuntimeIfNeeded(frame);
-    if (themeResult.IsErr()) {
-        return themeResult;
-    }
     if (frame.dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorWorkbench requires an active DGUI frame");
@@ -771,11 +786,17 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorWorkbench already has an active DGUI frame");
     }
+    if (frame.theme == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorWorkbench requires an active UI theme");
+    }
     impl_->dguiFrame = frame.dguiFrame;
+    impl_->theme = frame.theme;
 
     const auto abortFrame = [&]() -> Result<void> {
         impl_->frameServices.reset();
         impl_->dguiFrame = nullptr;
+        impl_->theme = nullptr;
         return Result<void>::Ok();
     };
 
@@ -862,16 +883,40 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         return drawResult;
     }
 
-    if (!impl_->documentController.HasPendingNativeDialog()) {
+    const auto& pendingClose = impl_->documentController.PendingClose();
+    const auto& pendingDocumentAction = impl_->documentController.PendingDocumentAction();
+    if (!impl_->documentController.HasPendingNativeDialog() &&
+        (pendingClose.has_value() || pendingDocumentAction.has_value())) {
+        if (servicesValue.dguiFrame == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorWorkbench pending-close modal requires a DGUI frame");
+        }
+        auto anchorResult = dgui::DguiWindowScope::Begin(
+            *servicesValue.dguiFrame,
+            dgui::DguiWindowDesc{.stableId = "duct.editor.pending_close.modal_anchor",
+                                 .title = "Pending Close Modal Anchor",
+                                 .placement = dgui::DguiWindowPlacement::MainWorkArea,
+                                 .noSavedState = true,
+                                 .noBackground = true,
+                                 .noTitleBar = true,
+                                 .noCollapse = true,
+                                 .noResize = true,
+                                 .noMove = true,
+                                 .noBringToFront = true,
+                                 .noScrollbar = true,
+                                 .noScrollWithMouse = true,
+                                 .noWindowPadding = true});
+        if (anchorResult.IsErr()) {
+            return Result<void>::Err(anchorResult.GetError(),
+                                     "EditorWorkbench pending-close modal anchor: " +
+                                         std::string(anchorResult.GetMessage()));
+        }
+        auto anchor = std::move(anchorResult).Unwrap();
         auto pendingSurface = DrawEditorPendingCloseSurface(EditorPendingCloseSurfaceDesc{
-            .dgui =
-                servicesValue.dguiFrame != nullptr ? &servicesValue.dguiFrame->Context() : nullptr,
-            .pendingClose = impl_->documentController.PendingClose().has_value()
-                                ? &*impl_->documentController.PendingClose()
-                                : nullptr,
-            .pendingDocumentAction = impl_->documentController.PendingDocumentAction().has_value()
-                                         ? &*impl_->documentController.PendingDocumentAction()
-                                         : nullptr,
+            .dgui = &servicesValue.dguiFrame->Context(),
+            .pendingClose = pendingClose.has_value() ? &*pendingClose : nullptr,
+            .pendingDocumentAction =
+                pendingDocumentAction.has_value() ? &*pendingDocumentAction : nullptr,
         });
         if (pendingSurface.IsErr()) {
             return Result<void>::Err(pendingSurface.GetError(),
@@ -884,7 +929,20 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
             if (completed.IsErr()) {
                 DUCT_LOG_WARN(kLogCategory, "Pending dirty decision failed: %s",
                               std::string(completed.GetMessage()).c_str());
+            } else {
+                auto closed = dgui::CloseCurrentPopup(servicesValue.dguiFrame->Context());
+                if (closed.IsErr()) {
+                    return Result<void>::Err(closed.GetError(),
+                                             "EditorWorkbench pending-close modal close: " +
+                                                 std::string(closed.GetMessage()));
+                }
             }
+        }
+        auto anchorEnd = anchor.End();
+        if (anchorEnd.IsErr()) {
+            return Result<void>::Err(anchorEnd.GetError(),
+                                     "EditorWorkbench pending-close modal anchor: " +
+                                         std::string(anchorEnd.GetMessage()));
         }
     }
 
@@ -914,6 +972,7 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<v
     }
     impl_->frameServices.reset();
     impl_->dguiFrame = nullptr;
+    impl_->theme = nullptr;
     return Result<void>::Ok();
 }
 
@@ -928,6 +987,7 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result
     }
     impl_->frameServices.reset();
     impl_->dguiFrame = nullptr;
+    impl_->theme = nullptr;
     return Result<void>::Ok();
 }
 
@@ -965,7 +1025,8 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
         if (impl_->inputCapture.wantCaptureMouse) {
             return Result<ER>::Ok(ER::Consumed);
         }
-        if (impl_->viewportPanel != nullptr && impl_->viewportPanel->MouseInside()) {
+        if (impl_->viewportPanel != nullptr &&
+            impl_->viewportPanel->ViewportImageInteraction().hovered) {
             return Result<ER>::Ok(ER::PassThrough);
         }
         return Result<ER>::Ok(ER::PassThrough);
@@ -1058,6 +1119,7 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine) noexcept {
         }
     }
     impl_->editContext.sceneWorld = nullptr;
+    impl_->theme = nullptr;
     // Tear down input borrowers before the registries they point at.
     impl_->inputSystem.reset();
     impl_->bindingRegistry.reset();
@@ -1073,14 +1135,6 @@ void EditorWorkbench::SetInputCaptureState(EditorInputCaptureState state) noexce
         return;
     }
     impl_->inputCapture = state;
-}
-
-auto EditorWorkbench::DguiRuntime() noexcept -> dgui::DguiRuntime* {
-    return impl_ != nullptr ? &impl_->dguiRuntime : nullptr;
-}
-
-auto EditorWorkbench::UiRuntime() noexcept -> ui_runtime::EditorUiRuntime* {
-    return impl_ != nullptr ? &impl_->uiRuntime : nullptr;
 }
 
 auto EditorWorkbench::Services() -> Result<editor_framework::EditorServices> {
@@ -1101,7 +1155,11 @@ auto EditorWorkbench::BuildAnalyticGridOverlayConfig() const
             ErrorCode::InvalidData, "EditorWorkbench is not initialized");
     }
 
-    return impl_->viewportController.BuildAnalyticGridOverlayConfig(impl_->uiRuntime.ThemeStore());
+    if (impl_->theme == nullptr) {
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            ErrorCode::InvalidData, "EditorWorkbench grid config requires an active UI theme");
+    }
+    return impl_->viewportController.BuildAnalyticGridOverlayConfig(*impl_->theme);
 }
 
 void EditorWorkbench::RecordPreviewDeviceLost(std::string_view message) noexcept {

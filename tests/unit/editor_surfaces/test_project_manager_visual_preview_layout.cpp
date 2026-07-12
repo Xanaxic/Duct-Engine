@@ -19,7 +19,6 @@ TEST(ProjectManagerVisualPreviewLayout, ResolvesReferenceBaseline) {
     EXPECT_FLOAT_EQ(layout.detailPanel.height, 716.0F);
     EXPECT_FLOAT_EQ(layout.statusBar.y - (layout.projectList.y + layout.projectList.height), 20.0F);
 }
-
 TEST(ProjectManagerVisualPreviewLayout, RejectsCanvasThatCannotPreserveInspector) {
     auto result = duct::editor::ResolveProjectManagerVisualPreviewLayout(759.0F, 916.0F);
 

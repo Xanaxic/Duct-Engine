@@ -52,6 +52,14 @@ struct ButtonRoles {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateId(DguiId id, const char* owner) -> Result<void> {
+    if (!id.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(owner) + " requires a stable DguiId");
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ValidateSize(float width, float height, const char* owner) -> Result<void> {
     if (!IsFinite(width) || !IsFinite(height) || width < 0.0F || height < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -250,6 +258,10 @@ struct ButtonRoles {
         return Result<DguiButtonResult>::Err(validLabel.GetError(),
                                              std::string(validLabel.GetMessage()));
     }
+    auto validId = ValidateId(desc.id, "DGUI button");
+    if (validId.IsErr()) {
+        return Result<DguiButtonResult>::Err(validId.GetError(), std::string(validId.GetMessage()));
+    }
     auto validSize = ValidateSize(desc.width, desc.height, "DGUI button");
     if (validSize.IsErr()) {
         return Result<DguiButtonResult>::Err(validSize.GetError(),
@@ -294,8 +306,26 @@ struct ButtonRoles {
         }
         disabledScope = std::move(disabled).Unwrap();
     }
-    const bool clicked = ImGui::InvisibleButton(desc.label, size);
+    auto idScope = DguiIdScope::Begin(ctx, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiButtonResult>::Err(idScope.GetError(), std::string(idScope.GetMessage()));
+    }
+    auto scope = std::move(idScope).Unwrap();
+    const bool clicked = ImGui::InvisibleButton("##dgui.button", size);
     const DguiButtonInteractionState interaction = ResolveInteraction(desc);
+    const DguiInteractionResult item{
+        .pressed = !desc.disabled && clicked,
+        .doublePressed = !desc.disabled && ImGui::IsItemHovered() &&
+                         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
+        .hovered = !desc.disabled && ImGui::IsItemHovered(),
+        .active = !desc.disabled && ImGui::IsItemActive(),
+        .focused = !desc.disabled && ImGui::IsItemFocused(),
+        .edited = !desc.disabled && ImGui::IsItemEdited(),
+    };
+    auto closed = scope.End();
+    if (closed.IsErr()) {
+        return Result<DguiButtonResult>::Err(closed.GetError(), std::string(closed.GetMessage()));
+    }
     if (disabledScope.IsActive()) {
         auto enabled = disabledScope.End();
         if (enabled.IsErr()) {
@@ -336,7 +366,7 @@ struct ButtonRoles {
     }
 
     return Result<DguiButtonResult>::Ok(DguiButtonResult{
-        .clicked = !desc.disabled && clicked,
+        .interaction = item,
         .interactionState = interaction,
     });
 }
@@ -369,13 +399,18 @@ struct ButtonRoles {
     return DguiTextRole::Secondary;
 }
 
-[[nodiscard]] auto DrawShellFrame(const DguiContext& ctx, const char* owner, const char* label,
-                                  float width, float height, bool selected, bool disabled)
+[[nodiscard]] auto DrawShellFrame(const DguiContext& ctx, const char* owner, DguiId id,
+                                  const char* label, float width, float height, bool selected,
+                                  bool disabled)
     -> Result<DguiShellResult> {
     auto validLabel = ValidateLabel(label, owner);
     if (validLabel.IsErr()) {
         return Result<DguiShellResult>::Err(validLabel.GetError(),
                                             std::string(validLabel.GetMessage()));
+    }
+    auto validId = ValidateId(id, owner);
+    if (validId.IsErr()) {
+        return Result<DguiShellResult>::Err(validId.GetError(), std::string(validId.GetMessage()));
     }
     auto validSize = ValidateSize(width, height, owner);
     if (validSize.IsErr()) {
@@ -401,9 +436,26 @@ struct ButtonRoles {
         }
         disabledScope = std::move(disabledScopeResult).Unwrap();
     }
-    const bool clicked = ImGui::InvisibleButton(label, size);
+    auto idScope = DguiIdScope::Begin(ctx, id);
+    if (idScope.IsErr()) {
+        return Result<DguiShellResult>::Err(idScope.GetError(), std::string(idScope.GetMessage()));
+    }
+    auto scope = std::move(idScope).Unwrap();
+    const bool clicked = ImGui::InvisibleButton("##dgui.shell", size);
     const bool hovered = ImGui::IsItemHovered();
     const bool active = ImGui::IsItemActive();
+    const DguiInteractionResult item{
+        .pressed = !disabled && clicked,
+        .doublePressed = !disabled && hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
+        .hovered = !disabled && hovered,
+        .active = !disabled && active,
+        .focused = !disabled && ImGui::IsItemFocused(),
+        .edited = !disabled && ImGui::IsItemEdited(),
+    };
+    auto closed = scope.End();
+    if (closed.IsErr()) {
+        return Result<DguiShellResult>::Err(closed.GetError(), std::string(closed.GetMessage()));
+    }
     if (disabledScope.IsActive()) {
         auto enabled = disabledScope.End();
         if (enabled.IsErr()) {
@@ -426,9 +478,12 @@ struct ButtonRoles {
     }
 
     return Result<DguiShellResult>::Ok(DguiShellResult{
-        .clicked = !disabled && clicked,
-        .hovered = !disabled && hovered,
-        .active = !disabled && active,
+        .pressed = item.pressed,
+        .doublePressed = item.doublePressed,
+        .hovered = item.hovered,
+        .active = item.active,
+        .focused = item.focused,
+        .edited = item.edited,
     });
 }
 
@@ -478,8 +533,8 @@ auto StatusBadge(const DguiContext& ctx, const DguiStatusBadgeDesc& desc) -> Res
 }
 
 auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<DguiShellResult> {
-    auto frame = DrawShellFrame(ctx, "DGUI dense row", desc.label, desc.width, desc.height,
-                                desc.selected, desc.disabled);
+    auto frame = DrawShellFrame(ctx, "DGUI dense row", desc.id, desc.label, desc.width,
+                                desc.height, desc.selected, desc.disabled);
     if (frame.IsErr()) {
         return frame;
     }
@@ -538,8 +593,8 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
 
 auto Card(const DguiContext& ctx, const DguiCardDesc& desc) -> Result<DguiShellResult> {
     const float height = desc.height > 0.0F ? desc.height : ctx.Style().metrics.rowHeight * 1.6F;
-    auto frame =
-        DrawShellFrame(ctx, "DGUI card", desc.label, desc.width, height, desc.selected, false);
+    auto frame = DrawShellFrame(ctx, "DGUI card", desc.id, desc.label, desc.width, height,
+                                desc.selected, false);
     if (frame.IsErr()) {
         return frame;
     }
@@ -566,8 +621,8 @@ auto Card(const DguiContext& ctx, const DguiCardDesc& desc) -> Result<DguiShellR
 
 auto SidebarItem(const DguiContext& ctx, const DguiSidebarItemDesc& desc)
     -> Result<DguiShellResult> {
-    auto frame = DrawShellFrame(ctx, "DGUI sidebar item", desc.label, desc.width, desc.height,
-                                desc.selected, desc.disabled);
+    auto frame = DrawShellFrame(ctx, "DGUI sidebar item", desc.id, desc.label, desc.width,
+                                desc.height, desc.selected, desc.disabled);
     if (frame.IsErr()) {
         return frame;
     }
@@ -598,6 +653,11 @@ auto SearchBox(const DguiContext& ctx, const DguiSearchBoxDesc& desc)
         return Result<DguiSearchBoxResult>::Err(validLabel.GetError(),
                                                 std::string(validLabel.GetMessage()));
     }
+    auto validId = ValidateId(desc.id, "DGUI search box");
+    if (validId.IsErr()) {
+        return Result<DguiSearchBoxResult>::Err(validId.GetError(),
+                                                std::string(validId.GetMessage()));
+    }
     if (desc.buffer == nullptr || desc.bufferSize == 0U) {
         return Result<DguiSearchBoxResult>::Err(ErrorCode::InvalidData,
                                                 "DGUI search box requires a writable buffer");
@@ -617,10 +677,29 @@ auto SearchBox(const DguiContext& ctx, const DguiSearchBoxDesc& desc)
         ImGui::SetNextItemWidth(desc.width);
     }
     const char* hint = desc.placeholder != nullptr ? desc.placeholder : "Search";
-    const bool changed = ImGui::InputTextWithHint(desc.label, hint, desc.buffer, desc.bufferSize);
-    return Result<DguiSearchBoxResult>::Ok(DguiSearchBoxResult{
-        .changed = changed,
+    auto idScope = DguiIdScope::Begin(ctx, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiSearchBoxResult>::Err(idScope.GetError(),
+                                                std::string(idScope.GetMessage()));
+    }
+    auto scope = std::move(idScope).Unwrap();
+    const bool changed =
+        ImGui::InputTextWithHint("##dgui.search_box", hint, desc.buffer, desc.bufferSize);
+    const DguiInteractionResult interaction{
+        .pressed = ImGui::IsItemActivated(),
+        .doublePressed = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
+        .hovered = ImGui::IsItemHovered(),
         .active = ImGui::IsItemActive(),
+        .focused = ImGui::IsItemFocused(),
+        .edited = changed || ImGui::IsItemEdited(),
+    };
+    auto closed = scope.End();
+    if (closed.IsErr()) {
+        return Result<DguiSearchBoxResult>::Err(closed.GetError(),
+                                                std::string(closed.GetMessage()));
+    }
+    return Result<DguiSearchBoxResult>::Ok(DguiSearchBoxResult{
+        .interaction = interaction,
     });
 }
 

@@ -17,6 +17,7 @@
 #undef GetMessage
 #endif
 
+#include <bit>
 #include <string>
 
 namespace duct::rhi::d3d12 {
@@ -27,24 +28,23 @@ using Microsoft::WRL::ComPtr;
 
 [[nodiscard]] auto ConfigureDXGIDebugInfoQueue() -> Result<void> {
     using DXGIGetDebugInterface1Proc = HRESULT(WINAPI*)(UINT, REFIID, void**);
+    static_assert(sizeof(DXGIGetDebugInterface1Proc) == sizeof(FARPROC));
 
     HMODULE dxgiDebug = LoadLibraryA("dxgidebug.dll");
     if (dxgiDebug == nullptr) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 validation requested but dxgidebug.dll is unavailable");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 validation requested but dxgidebug.dll is unavailable");
     }
 
     auto freeLibrary = [&]() noexcept { FreeLibrary(dxgiDebug); };
 
-    auto* proc = reinterpret_cast<DXGIGetDebugInterface1Proc>(
-        GetProcAddress(dxgiDebug, "DXGIGetDebugInterface1"));
-    if (proc == nullptr) {
+    const FARPROC rawProc = GetProcAddress(dxgiDebug, "DXGIGetDebugInterface1");
+    if (rawProc == nullptr) {
         freeLibrary();
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "dxgidebug.dll does not export DXGIGetDebugInterface1");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "dxgidebug.dll does not export DXGIGetDebugInterface1");
     }
+    const auto proc = std::bit_cast<DXGIGetDebugInterface1Proc>(rawProc);
 
     ComPtr<IDXGIInfoQueue> infoQueue;
     HRESULT result =
@@ -66,8 +66,8 @@ using Microsoft::WRL::ComPtr;
             D3D12HResultMessage("IDXGIInfoQueue::SetBreakOnSeverity(CORRUPTION)", result));
     }
 
-    result = infoQueue->SetBreakOnSeverity(DXGI_DEBUG_ALL,
-                                           DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, TRUE);
+    result =
+        infoQueue->SetBreakOnSeverity(DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, TRUE);
     if (FAILED(result)) {
         infoQueue.Reset();
         freeLibrary();
@@ -146,8 +146,7 @@ auto ConfigureD3D12InfoQueue(ID3D12Device& device, const RHIConfig& config) -> R
     return Result<void>::Ok();
 }
 
-void SetD3D12ObjectName(ID3D12Object& object, const char* name,
-                        bool enableDebugLabels) noexcept {
+void SetD3D12ObjectName(ID3D12Object& object, const char* name, bool enableDebugLabels) noexcept {
     if (!enableDebugLabels || name == nullptr || name[0] == '\0') {
         return;
     }

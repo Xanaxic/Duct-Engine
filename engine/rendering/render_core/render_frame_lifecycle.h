@@ -14,8 +14,7 @@ class RenderFrameLifecycle;
 class IFrameRetirementWaiter {
   public:
     virtual ~IFrameRetirementWaiter() = default;
-    [[nodiscard]] virtual auto WaitForFrameRetirement(RenderFrameSerial serial)
-        -> Result<void> = 0;
+    [[nodiscard]] virtual auto WaitForFrameRetirement(RenderFrameSerial serial) -> Result<void> = 0;
 };
 
 // Push notification seam: the lifecycle (timing authority) emits this whenever
@@ -86,6 +85,9 @@ class RenderFrameLifecycle {
         -> Result<void>;
     [[nodiscard]] auto RetireFrame(RenderFrameSerial completedSerial) -> Result<void>;
     [[nodiscard]] auto MarkGpuFenceRetired(RenderFrameSerial completedSerial) -> Result<void>;
+    /// Explicitly wait for and retire every submitted frame. This is the only
+    /// safe precondition for destroying generation-owned GPU resources.
+    [[nodiscard]] auto DrainInFlightFrames() -> Result<void>;
     [[nodiscard]] auto NotifyDeviceLost(std::string message) -> Result<void>;
     [[nodiscard]] auto ValidateOwner(OwnerThreadToken token) const -> Result<void>;
     [[nodiscard]] auto ValidateToken(const FrameToken& token) const -> Result<void>;
@@ -101,6 +103,10 @@ class RenderFrameLifecycle {
         -> Result<void>;
 
     [[nodiscard]] auto State() const noexcept -> RenderFrameLifecycleState { return state_; }
+    [[nodiscard]] auto InFlightCount() const noexcept -> std::uint32_t { return inFlightCount_; }
+    [[nodiscard]] auto LastRetiredSerial() const noexcept -> RenderFrameSerial {
+        return lastRetiredSerial_;
+    }
     [[nodiscard]] auto Diagnostics() const noexcept -> const RenderDiagnostics& {
         return diagnostics_;
     }
@@ -109,10 +115,9 @@ class RenderFrameLifecycle {
     explicit RenderFrameLifecycle(RenderFrameLifecycleDesc desc);
 
     [[nodiscard]] auto FailTransition(const char* transition) const -> Result<void>;
-    [[nodiscard]] auto ResolveBackPressureBeforeFrame(RenderFrameSlot nextSlot)
+    [[nodiscard]] auto ResolveBackPressureBeforeFrame(RenderFrameSlot nextSlot) -> Result<void>;
+    [[nodiscard]] auto RejectBackPressure(const char* diagnosticCode, std::string message)
         -> Result<void>;
-    [[nodiscard]] auto RejectBackPressure(const char* diagnosticCode,
-                                          std::string message) -> Result<void>;
     [[nodiscard]] auto WaitAndRetire(RenderFrameSerial serial, const char* diagnosticCode,
                                      std::string failureContext) -> Result<void>;
     [[nodiscard]] auto OldestInFlightSerial() const noexcept -> RenderFrameSerial;
@@ -126,6 +131,7 @@ class RenderFrameLifecycle {
     RenderFrameSlot activeSlot_{};
     std::uint64_t tokenGeneration_ = 1;
     std::uint32_t inFlightCount_ = 0;
+    RenderFrameSerial lastRetiredSerial_{};
     std::vector<RenderFrameSerial> slotSerials_;
     std::vector<bool> slotInUse_;
     std::vector<IFrameRetirementSubscriber*> retirementSubscribers_;

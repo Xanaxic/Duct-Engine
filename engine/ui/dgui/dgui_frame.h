@@ -5,6 +5,7 @@
 #include "engine/ui/ui_runtime/ui_frame_contract.h"
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -40,12 +41,13 @@ class DguiFrame final {
         std::uint64_t id = 0;
         std::uint8_t kind = 0;
         bool nativeEndRequired = false;
+        bool nativeWindowPaddingPushed = false;
     };
 
-    [[nodiscard]] auto RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired)
-        -> std::uint64_t;
-    [[nodiscard]] auto CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired)
-        -> Result<void>;
+    [[nodiscard]] auto RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
+                                           bool nativeWindowPaddingPushed) -> std::uint64_t;
+    [[nodiscard]] auto CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
+                                        bool nativeWindowPaddingPushed) -> Result<void>;
 
     DguiRuntime* runtime_ = nullptr;
     DguiContext context_{};
@@ -70,6 +72,9 @@ class DguiRuntime final {
     [[nodiscard]] auto BeginFrame(ui_runtime::UiHostFrameToken hostToken,
                                   const ui_runtime::UiDrawContext& ui) -> Result<DguiFrame>;
     [[nodiscard]] auto IsFrameActive(std::uint64_t serial) const noexcept -> bool;
+    // Clear generation-owned semantic state after the native backend has been
+    // quiesced. Reset during an active frame is a contract violation.
+    void Reset() noexcept;
 
   private:
     struct SemanticScopeRecord {
@@ -89,10 +94,18 @@ class DguiRuntime final {
                                           std::uint8_t variant) -> Result<void>;
     [[nodiscard]] auto HasSemanticScopes(std::uint64_t serial) const noexcept -> bool;
     [[nodiscard]] auto AbortSemanticScopes(std::uint64_t serial) -> Result<void>;
+    [[nodiscard]] auto ValidatePopupOpenRequest(std::uint64_t serial, std::string_view stableId)
+        -> Result<void>;
+    [[nodiscard]] auto RegisterVisibleModal(std::uint64_t serial, std::string_view stableId,
+                                            std::uint32_t nativeId) -> Result<void>;
+    [[nodiscard]] auto CloseActiveModal(std::uint64_t serial) -> Result<void>;
 
     std::uint64_t activeSerial_ = 0;
     std::uint64_t nextScopeId_ = 1;
     std::vector<SemanticScopeRecord> semanticScopes_{};
+    std::string activeModalStableId_{};
+    std::string visibleModalStableId_{};
+    std::uint32_t activeModalNativeId_ = 0;
 
     friend class DguiFrame;
     friend class DguiContext;
@@ -107,6 +120,7 @@ enum class DguiWindowKind : std::uint8_t {
 enum class DguiWindowPlacement : std::uint8_t {
     Default,
     MainWorkArea,
+    MainViewportOverlay,
 };
 
 struct DguiWindowDesc {
@@ -115,7 +129,9 @@ struct DguiWindowDesc {
     DguiWindowKind kind = DguiWindowKind::Normal;
     DguiWindowPlacement placement = DguiWindowPlacement::Default;
     float topInset = 0.0F;
+    float overlayHeight = 0.0F;
     bool noSavedState = false;
+    bool noBackground = false;
     bool noTitleBar = false;
     bool noCollapse = false;
     bool noResize = false;
@@ -123,8 +139,12 @@ struct DguiWindowDesc {
     bool noBringToFront = false;
     bool noScrollbar = false;
     bool noScrollWithMouse = false;
+    bool noWindowPadding = false;
     bool autoResize = false;
     bool menuBar = false;
+    /// Optional owned state for a closable normal/modal window. DGUI borrows
+    /// the pointer only for the native Begin call.
+    bool* open = nullptr;
 };
 
 class DguiWindowScope final {
@@ -150,6 +170,7 @@ class DguiWindowScope final {
     bool active_ = false;
     bool visible_ = false;
     bool nativeEndRequired_ = false;
+    bool nativeWindowPaddingPushed_ = false;
     std::uint64_t scopeId_ = 0;
 };
 

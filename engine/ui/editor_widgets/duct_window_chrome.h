@@ -1,6 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_id.h"
 
 #include <cstdint>
 
@@ -28,7 +30,27 @@ struct DuctWindowChromeButtonStripResult {
     DuctWindowChromeRect closeButtonRect{};
 };
 
+enum class DuctWindowChromeAction : std::uint8_t {
+    None,
+    Minimize,
+    MaximizeOrRestore,
+    Close,
+};
+
+struct DuctWindowChromeDesc {
+    dgui::DguiId id{};
+    DuctWindowChromeButtonStripDesc strip{};
+};
+
+struct DuctWindowChromeResult {
+    DuctWindowChromeAction action = DuctWindowChromeAction::None;
+    DuctWindowChromeButtonStripResult geometry{};
+};
+
 [[nodiscard]] auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
     -> Result<DuctWindowChromeButtonStripResult>;
+
+[[nodiscard]] auto DuctWindowChrome(dgui::DguiFrame& frame, const DuctWindowChromeDesc& desc)
+    -> Result<DuctWindowChromeResult>;
 
 } // namespace duct::editor_widgets

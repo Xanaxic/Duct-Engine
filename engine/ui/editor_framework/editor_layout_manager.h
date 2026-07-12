@@ -1,52 +1,35 @@
 #pragma once
 
-// Editor Layout Manager — sole owner of editor dock-layout state.
-//
-// Core contract (spec §9.7): native layout persistence is disabled outside
-// this manager. All dock-state load/save/reset timing is controlled here. This prevents "reset
-// layout" and "persisted user layout" from fighting each other.
-//
-// Load priority (high → low, spec §9.3):
-//   1. User project layout      (<UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini)
-//   2. Project-recommended      (<ProjectRoot>/.duct/editor/default_layout.ini)
-//   3. Global user layout        (<UserConfig>/Duct/Editor/layout.ini)
-//   4. Built-in default          (programmatic DGUI layout, spec §9.5)
-//
-// The built-in layout only runs when there is no saved user layout OR on
-// explicit reset — never every frame (would overwrite user-dragged layouts).
-//
-// Identity model: layout paths use core::ProjectId (persistent) for the
-// per-project user path. The LayoutManager itself is process-local and does
-// not persist its own state — it reads/writes Duct-owned layout blobs.
+// Editor Layout Manager owns Duct's versioned layout envelope, source
+// precedence, diagnostics, and atomic persistence. Dear ImGui docking state
+// remains opaque and is handled only through DGUI.
 
 #include "engine/core/error/result.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/ui/dgui/dgui_dock_layout_service.h"
+#include "engine/ui/editor_framework/editor_panel_registry.h"
 
-#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace duct::editor_framework {
-
-class EditorPanelRegistry;
 
 /// Session-independent project scope. Does not depend on EditorProjectSession;
 /// callers adapt their project session into this value struct.
 struct EditorLayoutProjectScope {
     core::ProjectId projectId = core::ProjectId::Null();
-    std::filesystem::path projectRoot;
-    std::filesystem::path
-        projectRecommendedLayoutPath; // <ProjectRoot>/.duct/editor/default_layout.ini
-    std::filesystem::path
-        userProjectLayoutPath; // <UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini
+    std::filesystem::path projectRoot{};
+    std::filesystem::path projectRecommendedLayoutPath{};
+    std::filesystem::path userProjectLayoutPath{};
 };
 
 struct EditorLayoutLoadDesc {
-    std::optional<EditorLayoutProjectScope> projectScope;
-    std::filesystem::path globalUserLayoutPath; // <UserConfig>/Duct/Editor/layout.ini
-    bool forceBuiltInDefault = false;           // reset: true
+    std::optional<EditorLayoutProjectScope> projectScope{};
+    std::filesystem::path globalUserLayoutPath{};
+    bool forceBuiltInDefault = false;
 };
 
 struct EditorLayoutLoadReport {
@@ -54,32 +37,51 @@ struct EditorLayoutLoadReport {
         BuiltInDefault,
         ProjectRecommended,
         UserProject,
-        GlobalUser
+        GlobalUser,
     } source = Source::BuiltInDefault;
+
     enum class RecoveryReason {
         None,
         Missing,
         InvalidDuctLayout,
         UnsupportedOrNativeLayout,
-        IoError
+        IoError,
     } recoveryReason = RecoveryReason::None;
+
     bool loaded = false;
-    std::string message; // diagnostic on failure/degradation
+    std::string message;
     bool recovered = false;
 };
 
 struct EditorLayoutSaveDesc {
-    std::optional<EditorLayoutProjectScope> projectScope;
-    std::filesystem::path globalUserLayoutPath;
-    enum class Target { UserProject, GlobalUser } target = Target::UserProject;
+    std::optional<EditorLayoutProjectScope> projectScope{};
+    std::filesystem::path globalUserLayoutPath{};
+
+    enum class Target {
+        UserProject,
+        GlobalUser,
+    } target = Target::UserProject;
+};
+
+struct EditorPanelOpenStateSnapshot {
+    std::string stablePanelId;
+    bool open = true;
+};
+
+/// Memory-only live layout value. It intentionally contains no native dock ID
+/// and can be restored only after a new DGUI generation has been initialized.
+struct EditorLayoutSnapshot {
+    dgui::DguiDockLayoutBlob dockLayout;
+    std::vector<EditorPanelOpenStateSnapshot> panelStates{};
 };
 
 struct EditorBuiltInDefaultLayoutDesc {
-    std::uint32_t dockspaceId = 0;
-    float dockspaceWidth = 0.0F;
-    float dockspaceHeight = 0.0F;
-    const EditorPanelRegistry* panels = nullptr;
+    dgui::DguiDockspaceHandle dockspace{};
+    dgui::DguiDockLayoutService* dockService = nullptr;
+    EditorPanelRegistry* panels = nullptr;
 };
+
+[[nodiscard]] auto ToDguiDockPlacement(EditorDockSlot slot) -> dgui::DguiDockPlacement;
 
 class EditorLayoutManager {
   public:
@@ -91,34 +93,44 @@ class EditorLayoutManager {
     EditorLayoutManager(EditorLayoutManager&&) noexcept;
     auto operator=(EditorLayoutManager&&) noexcept -> EditorLayoutManager&;
 
-    /// Load dock state by priority (spec §9.3). Requires the owning DGUI
-    /// layout context.
-    /// On failure at a given priority, records a diagnostic and falls through
-    /// to the next lower priority (recovered=true).
+    /// Select and parse a persisted layout according to the documented source
+    /// priority. This only stages a snapshot; native restore is explicit.
     [[nodiscard]] auto Load(EditorLayoutLoadDesc desc) -> Result<EditorLayoutLoadReport>;
 
-    /// Save current dock state to the target path (atomic write).
-    [[nodiscard]] auto Save(EditorLayoutSaveDesc desc) -> Result<void>;
+    /// Restore the snapshot selected by Load after the current DGUI generation
+    /// exists. Missing layouts leave the built-in-default request pending.
+    [[nodiscard]] auto RestoreLoadedLayout(dgui::DguiDockLayoutService& dockService,
+                                           EditorPanelRegistry& panels) -> Result<void>;
 
-    /// Discard current dock state and rebuild the built-in default layout via
-    /// DGUI (spec §9.5).
+    /// Capture the current live DGUI generation without writing to disk.
+    [[nodiscard]] auto CaptureSnapshot(dgui::DguiDockLayoutService& dockService,
+                                       const EditorPanelRegistry& panels) const
+        -> Result<EditorLayoutSnapshot>;
+
+    /// Restore a memory snapshot into the current DGUI generation. Unknown
+    /// panel names are diagnosed and skipped; current panels not represented in
+    /// the snapshot remain at their defaults.
+    [[nodiscard]] auto RestoreSnapshot(const EditorLayoutSnapshot& snapshot,
+                                       dgui::DguiDockLayoutService& dockService,
+                                       EditorPanelRegistry& panels) -> Result<void>;
+
+    /// Persist an explicitly captured layout snapshot by atomic replacement.
+    [[nodiscard]] auto Save(EditorLayoutSaveDesc desc, const EditorLayoutSnapshot& snapshot)
+        -> Result<void>;
+
+    /// Request an immediate built-in layout reset. EditorShell applies it after
+    /// it has created the current frame's opaque DGUI dockspace handle.
     [[nodiscard]] auto ResetToBuiltInDefault() -> Result<void>;
 
-    /// Build the Duct-owned default layout blob using panel stable names from
-    /// the registry. This does not call native DockBuilder/ini APIs.
     [[nodiscard]] auto ApplyBuiltInDefaultLayout(const EditorBuiltInDefaultLayoutDesc& desc)
         -> Result<void>;
 
     [[nodiscard]] auto NeedsBuiltInDefaultLayout() const noexcept -> bool;
 
-    /// Generate the default layout blob from the already-applied built-in
-    /// default. Returns Err if the current DGUI layout state
-    /// has not applied the built-in default layout; this prevents transient
-    /// empty contexts from being serialized as project defaults.
+    /// Serialize the most recently applied built-in layout as a Duct-owned v2
+    /// envelope. This never exposes the DGUI native payload format directly.
     [[nodiscard]] auto BuildDefaultLayoutIni() const -> Result<std::string>;
 
-    /// Convenience: write the already-applied default layout .ini to
-    /// <ProjectRoot>/.duct/editor/default_layout.ini (atomic write).
     [[nodiscard]] auto
     WriteProjectRecommendedDefaultLayout(const std::filesystem::path& projectRoot) -> Result<void>;
 

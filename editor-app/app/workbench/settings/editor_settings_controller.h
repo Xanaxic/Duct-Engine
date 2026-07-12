@@ -24,7 +24,7 @@ enum class EditorSettingsLoadStatus : std::uint8_t {
 
 struct EditorSettingsLoadReport {
     EditorSettingsLoadStatus status = EditorSettingsLoadStatus::DefaultsNoPath;
-    std::string message;
+    std::string message{};
 };
 
 class EditorSettingsController {

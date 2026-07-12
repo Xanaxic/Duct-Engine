@@ -1,8 +1,6 @@
 #include "engine/ui/editor_widgets/duct_toolbar.h"
 
-#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
-#include "engine/core/math/vec4.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -12,23 +10,6 @@
 namespace duct::editor_widgets {
 
 namespace {
-
-using duct::ui_theme::UiColorRole;
-using duct::ui_theme::UiThemeRuntimeTokens;
-
-[[nodiscard]] auto ThemeColor(const ui_theme::UiThemeRuntimeTokens& tokens, UiColorRole role)
-    -> duct::math::float4 {
-    const std::size_t index = static_cast<std::size_t>(role);
-    DUCT_ASSERT(index < tokens.colors.size(), "DuctToolbar theme color role out of range");
-    return tokens.colors[index];
-}
-
-[[nodiscard]] auto ThemeSpacing(const ui_theme::UiThemeRuntimeTokens& tokens,
-                                ui_theme::UiMetricRole role) -> float {
-    const std::size_t index = static_cast<std::size_t>(role);
-    DUCT_ASSERT(index < tokens.metrics.size(), "DuctToolbar theme metric role out of range");
-    return tokens.metrics[index];
-}
 
 [[nodiscard]] auto ValidateItem(const DuctToolbarItemDesc& item) -> Result<void> {
     if (!IsValid(item.itemId)) {
@@ -45,14 +26,14 @@ using duct::ui_theme::UiThemeRuntimeTokens;
 [[nodiscard]] auto ValidateTheme(const dgui::DguiContext& context)
     -> Result<const ui_theme::UiThemeRuntimeTokens*> {
     if (!context.IsActive() || context.Ui() == nullptr || context.Ui()->theme == nullptr) {
-        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
-                                                            "DuctToolbar requires theme store");
+        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(
+            ErrorCode::InvalidData, "DuctToolbar requires theme store");
     }
 
     const ui_theme::UiThemeRuntimeTokens* tokens = context.Ui()->theme->Current();
     if (tokens == nullptr) {
-        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
-                                                            "DuctToolbar theme store is empty");
+        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(
+            ErrorCode::InvalidData, "DuctToolbar theme store is empty");
     }
 
     return Result<const ui_theme::UiThemeRuntimeTokens*>::Ok(tokens);
@@ -87,7 +68,9 @@ using duct::ui_theme::UiThemeRuntimeTokens;
                                        const DuctToolbarState& state,
                                        const DuctToolbarItemDesc& item)
     -> Result<DuctButtonResult> {
-    const DuctButtonDesc button = ButtonDescFor(state, item);
+    std::string buttonId = "duct.toolbar." + std::to_string(item.itemId.value);
+    DuctButtonDesc button = ButtonDescFor(state, item);
+    button.id = dgui::DguiId{.value = buttonId};
     switch (item.visual) {
     case DuctToolbarItemVisual::Text:
         return DuctTextButton(context, button);

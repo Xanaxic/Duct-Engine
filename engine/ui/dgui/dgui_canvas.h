@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
@@ -22,15 +23,26 @@ struct DguiUvRect {
 };
 
 struct DguiHitTargetDesc {
-    std::string_view stableId{};
+    DguiId id{};
     DguiRect rect{};
     bool disabled = false;
 };
 
-struct DguiHitTargetResult {
-    bool pressed = false;
+using DguiHitTargetResult = DguiInteractionResult;
+
+struct DguiViewportImageDesc {
+    DguiId id{};
+    ui_runtime::UiTextureHandle texture{};
+    DguiRect rect{};
+    DguiUvRect uv{};
+    DguiColor tint = 0xFFFFFFFFU;
+};
+
+struct DguiViewportImageResult {
+    DguiRect rect{};
     bool hovered = false;
     bool active = false;
+    bool focused = false;
 };
 
 struct DguiCanvasClipScopeDesc {
@@ -86,7 +98,7 @@ class DguiCanvas final {
     }
 
     [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
-        -> DguiVec2;
+        -> Result<DguiVec2>;
     [[nodiscard]] auto FramebufferScale() const noexcept -> float;
     [[nodiscard]] auto CursorScreenPosition() const noexcept -> DguiVec2;
     [[nodiscard]] auto ContentRegionAvailable() const noexcept -> DguiVec2;
@@ -95,6 +107,8 @@ class DguiCanvas final {
     [[nodiscard]] auto ItemSpacingX() const noexcept -> float;
 
     [[nodiscard]] auto HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult>;
+    [[nodiscard]] auto ViewportImage(const DguiViewportImageDesc& desc)
+        -> Result<DguiViewportImageResult>;
     [[nodiscard]] auto BeginClipScope(const DguiCanvasClipScopeDesc& desc)
         -> Result<DguiCanvasClipScope>;
 

@@ -38,8 +38,9 @@ class RecordingFontResolver final : public IUiFontResolver {
             return duct::Result<UiFontBinding>::Err(duct::ErrorCode::ResourceNotFound,
                                                     "font is not registered");
         }
-        return duct::Result<UiFontBinding>::Ok(
-            UiFontBinding{UiFontHandle{static_cast<std::uint64_t>(requests.size())}, spec.sizePx});
+        return duct::Result<UiFontBinding>::Ok(UiFontBinding{
+            UiFontHandle{.slot = static_cast<std::uint32_t>(requests.size()), .generation = 1},
+            spec.sizePx});
     }
 };
 

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_dock_layout_service.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_menu_registry.h"
@@ -29,7 +30,7 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorShell: theme service is null");
     }
     if (services.panels == nullptr || services.menus == nullptr || services.commands == nullptr ||
-        services.layout == nullptr) {
+        services.layout == nullptr || services.dockLayout == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorShell: registry/layout service is null");
     }
@@ -152,9 +153,11 @@ template <typename DrawFn>
         [&services](const editor_widgets::DuctShellBarResult& bar) -> Result<void> {
             auto title = editor_widgets::DuctPanelHeader(
                 services.dguiFrame->Context(),
-                editor_widgets::DuctPanelHeaderDesc{.title = "Duct Engine",
-                                                    .subtitle = "Workspace",
-                                                    .width = std::min(220.0F, bar.contentWidth)});
+                editor_widgets::DuctPanelHeaderDesc{
+                    .id = dgui::DguiId{.value = "editor.shell.header"},
+                    .title = "Duct Engine",
+                    .subtitle = "Workspace",
+                    .width = std::min(220.0F, bar.contentWidth)});
             if (title.IsErr())
                 return Result<void>::Err(title.GetError(), std::string(title.GetMessage()));
             return Result<void>::Ok();
@@ -175,8 +178,16 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
     auto windowResult = dgui::DguiWindowScope::Begin(
         *services.dguiFrame, dgui::DguiWindowDesc{.stableId = "duct.editor.workspace",
                                                   .title = "Workspace",
+                                                  .placement = dgui::DguiWindowPlacement::MainWorkArea,
+                                                  .topInset = services.chromeTopInset,
                                                   .noSavedState = true,
+                                                  .noTitleBar = true,
                                                   .noCollapse = true,
+                                                  .noResize = true,
+                                                  .noMove = true,
+                                                  .noBringToFront = true,
+                                                  .noScrollbar = true,
+                                                  .noScrollWithMouse = true,
                                                   .menuBar = true});
     if (windowResult.IsErr()) {
         return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
@@ -213,33 +224,36 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
                 [&services](const auto&) { return DrawEditorToolbar(services); });
             result.IsErr())
             return result;
-        if (auto result = DrawCertifiedShellBar(
-                services.dguiFrame->Context(),
-                editor_widgets::DuctShellBarDesc{.stableLabel = "duct.editor.shell.status",
-                                                 .kind = editor_widgets::DuctShellBarKind::Status,
-                                                 .width = shellWidth},
-                [&services](const auto&) { return DrawEditorStatus(services); });
-            result.IsErr())
-            return result;
+        auto statusMetrics = editor_widgets::DuctShellBarMetricsFor(
+            services.dguiFrame->Context(),
+            editor_widgets::DuctShellBarMetricsDesc{.kind = editor_widgets::DuctShellBarKind::Status});
+        if (statusMetrics.IsErr()) {
+            return Result<void>::Err(statusMetrics.GetError(),
+                                     std::string(statusMetrics.GetMessage()));
+        }
         auto dockspaceSize = dgui::ContentRegionAvailable(services.dguiFrame->Context());
         if (dockspaceSize.IsErr()) {
             return Result<void>::Err(dockspaceSize.GetError(),
                                      std::string(dockspaceSize.GetMessage()));
         }
-        if (dockspaceSize.Unwrap().x > 0.0F && dockspaceSize.Unwrap().y > 0.0F) {
-            auto dockspace =
-                dgui::Dockspace(services.dguiFrame->Context(),
-                                dgui::DguiDockspaceDesc{.stableId = kEditorMainDockspaceName,
-                                                        .size = dockspaceSize.Unwrap()});
+        const dgui::DguiVec2 dockspaceExtent{
+            .x = dockspaceSize.Unwrap().x,
+            .y = std::max(0.0F, dockspaceSize.Unwrap().y - statusMetrics.Unwrap().height),
+        };
+        if (dockspaceExtent.x > 0.0F && dockspaceExtent.y > 0.0F) {
+            const bool needsBuiltInDefault = services.layout->NeedsBuiltInDefaultLayout();
+            auto dockspace = services.dockLayout->BeginDockspace(
+                services.dguiFrame->Context(),
+                dgui::DguiDockspaceDesc{.stableId = kEditorMainDockspaceName,
+                                        .size = dockspaceExtent,
+                                        .deferSubmissionForLayout = needsBuiltInDefault});
             if (dockspace.IsErr()) {
                 return Result<void>::Err(dockspace.GetError(), std::string(dockspace.GetMessage()));
             }
-            lastDockspaceId_ = dockspace.Unwrap().nativeId;
-            if (services.layout->NeedsBuiltInDefaultLayout()) {
+            if (needsBuiltInDefault) {
                 auto layout = services.layout->ApplyBuiltInDefaultLayout(
-                    EditorBuiltInDefaultLayoutDesc{.dockspaceId = lastDockspaceId_,
-                                                   .dockspaceWidth = dockspaceSize.Unwrap().x,
-                                                   .dockspaceHeight = dockspaceSize.Unwrap().y,
+                    EditorBuiltInDefaultLayoutDesc{.dockspace = dockspace.Unwrap(),
+                                                   .dockService = services.dockLayout,
                                                    .panels = services.panels});
                 if (layout.IsErr()) {
                     return Result<void>::Err(layout.GetError(),
@@ -248,6 +262,14 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
                 }
             }
         }
+        if (auto result = DrawCertifiedShellBar(
+                services.dguiFrame->Context(),
+                editor_widgets::DuctShellBarDesc{.stableLabel = "duct.editor.shell.status",
+                                                 .kind = editor_widgets::DuctShellBarKind::Status,
+                                                 .width = shellWidth},
+                [&services](const auto&) { return DrawEditorStatus(services); });
+            result.IsErr())
+            return result;
     }
     auto windowEnd = window.End();
     if (windowEnd.IsErr())

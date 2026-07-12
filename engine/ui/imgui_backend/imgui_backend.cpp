@@ -15,6 +15,7 @@
 
 #include <imgui.h>
 
+#include <exception>
 #include <memory>
 #include <string>
 
@@ -308,11 +309,28 @@ auto ImGuiBackend::AbortFrame(ui_runtime::UiHostFrameToken token) -> Result<void
     return Result<void>::Ok();
 }
 
+auto ImGuiBackend::DiscardFinalizedFrame(UiBackendFinalizedFrameToken token) -> Result<void> {
+    if (!impl_->initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    if (impl_->frameStarted_ || token != impl_->finalizedFrame_) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ImGuiBackend::DiscardFinalizedFrame token does not match finalized frame");
+    }
+    impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
+    return Result<void>::Ok();
+}
+
 auto ImGuiBackend::Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot,
-                          UiBackendFinalizedFrameToken token)
+                          UiBackendFinalizedFrameToken token, std::uint64_t renderFrameSerial)
     -> Result<void> {
     if (!impl_->initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    if (renderFrameSerial == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGuiBackend::Render requires a non-zero render frame serial");
     }
     if (impl_->frameStarted_ || token != impl_->finalizedFrame_) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -320,7 +338,8 @@ auto ImGuiBackend::Render(rhi::RHICommandList& commandList, std::uint32_t frameS
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
     impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
-    return impl_->renderer_.Render(commandList, ImGui::GetDrawData(), frameSlot);
+    return impl_->renderer_.Render(commandList, ImGui::GetDrawData(), frameSlot,
+                                   renderFrameSerial);
 }
 
 auto ImGuiBackend::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
@@ -338,6 +357,50 @@ auto ImGuiBackend::UpdateTexture(UiTextureHandle id, rhi::TextureHandle texture,
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
     }
     return impl_->registry_.Update(id, texture, sampler, currentFrameSlot);
+}
+
+auto ImGuiBackend::ReplaceTextureAfterDrain(UiTextureHandle id, rhi::TextureHandle texture,
+                                            rhi::SamplerHandle sampler) -> Result<void> {
+    if (!impl_->initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() ||
+        impl_->finalizedFrame_.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ImGuiBackend::ReplaceTextureAfterDrain requires no active or finalized UI frame");
+    }
+    return impl_->registry_.ReplaceAllSlotsAfterDrain(id, texture, sampler);
+}
+
+auto ImGuiBackend::RequestUnregisterTexture(UiTextureHandle id) -> Result<void> {
+    if (!impl_->initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() ||
+        impl_->finalizedFrame_.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ImGuiBackend::RequestUnregisterTexture requires no active or finalized UI frame");
+    }
+    if (id == impl_->fontTextureId_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGuiBackend cannot unregister the font atlas texture");
+    }
+    for (const UiTextureHandle iconId : impl_->iconAtlasTextureIds_) {
+        if (id == iconId) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ImGuiBackend cannot unregister an icon atlas texture");
+        }
+    }
+    return impl_->registry_.RequestUnregister(id);
+}
+
+void ImGuiBackend::NotifyRenderFrameRetired(std::uint64_t renderFrameSerial) noexcept {
+    if (!impl_->initialized_) {
+        std::terminate();
+    }
+    impl_->registry_.NotifyRenderFrameRetired(renderFrameSerial);
 }
 
 auto ImGuiBackend::GetIconAtlasInfos() const -> Result<std::vector<UiIconAtlasInfo>> {

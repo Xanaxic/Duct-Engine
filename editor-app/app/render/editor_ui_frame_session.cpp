@@ -21,9 +21,10 @@ EditorUiFrameSession::~EditorUiFrameSession() {
 }
 
 EditorUiFrameSession::EditorUiFrameSession(EditorUiFrameSession&& other) noexcept
-    : backend_(other.backend_), window_(other.window_), dguiRuntime_(other.dguiRuntime_),
+    : owner_(other.owner_), backend_(other.backend_), window_(other.window_), dguiRuntime_(other.dguiRuntime_),
       hostToken_(other.hostToken_), dguiFrame_(std::move(other.dguiFrame_)),
       active_(other.active_) {
+    other.owner_ = nullptr;
     other.backend_ = nullptr;
     other.window_ = nullptr;
     other.dguiRuntime_ = nullptr;
@@ -40,12 +41,14 @@ auto EditorUiFrameSession::operator=(EditorUiFrameSession&& other) noexcept
     if (active_) {
         TerminateActiveUiSession();
     }
+    owner_ = other.owner_;
     backend_ = other.backend_;
     window_ = other.window_;
     dguiRuntime_ = other.dguiRuntime_;
     hostToken_ = other.hostToken_;
     dguiFrame_ = std::move(other.dguiFrame_);
     active_ = other.active_;
+    other.owner_ = nullptr;
     other.backend_ = nullptr;
     other.window_ = nullptr;
     other.dguiRuntime_ = nullptr;
@@ -55,8 +58,8 @@ auto EditorUiFrameSession::operator=(EditorUiFrameSession&& other) noexcept
     return *this;
 }
 
-auto EditorUiFrameSession::Begin(imgui_backend::ImGuiBackend& backend, platform::Window& window,
-                                 dgui::DguiRuntime& dguiRuntime,
+auto EditorUiFrameSession::Begin(EditorProductUiHost& owner, imgui_backend::ImGuiBackend& backend,
+                                 platform::Window& window, dgui::DguiRuntime& dguiRuntime,
                                  ui_runtime::EditorUiRuntime& uiRuntime, float deltaSeconds)
     -> Result<EditorUiFrameSession> {
     auto begun = backend.BeginFrame(window, deltaSeconds);
@@ -93,6 +96,7 @@ auto EditorUiFrameSession::Begin(imgui_backend::ImGuiBackend& backend, platform:
     }
 
     EditorUiFrameSession session;
+    session.owner_ = &owner;
     session.backend_ = &backend;
     session.window_ = &window;
     session.dguiRuntime_ = &dguiRuntime;
@@ -100,6 +104,10 @@ auto EditorUiFrameSession::Begin(imgui_backend::ImGuiBackend& backend, platform:
     session.dguiFrame_ = std::move(dguiFrame).Unwrap();
     session.active_ = true;
     return Result<EditorUiFrameSession>::Ok(std::move(session));
+}
+
+auto EditorUiFrameSession::BelongsTo(const EditorProductUiHost& owner) const noexcept -> bool {
+    return owner_ == &owner;
 }
 
 auto EditorUiFrameSession::ActiveDguiFrame() -> Result<std::reference_wrapper<dgui::DguiFrame>> {
@@ -143,6 +151,7 @@ auto EditorUiFrameSession::End()
     auto ended = backend_->EndFrame(*window_, hostToken_);
     if (ended.IsErr()) {
         active_ = false;
+        owner_ = nullptr;
         backend_ = nullptr;
         window_ = nullptr;
         dguiRuntime_ = nullptr;
@@ -152,6 +161,7 @@ auto EditorUiFrameSession::End()
             ended.GetError(), std::string(ended.GetMessage()));
     }
     active_ = false;
+    owner_ = nullptr;
     backend_ = nullptr;
     window_ = nullptr;
     dguiRuntime_ = nullptr;
@@ -177,6 +187,7 @@ auto EditorUiFrameSession::Abort() -> Result<void> {
         result = aborted;
     }
     active_ = false;
+    owner_ = nullptr;
     backend_ = nullptr;
     window_ = nullptr;
     dguiRuntime_ = nullptr;

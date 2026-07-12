@@ -1,6 +1,7 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_virtual_list.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -27,21 +28,16 @@ class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
         }
         if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().Fonts != nullptr &&
             !ImGui::GetIO().Fonts->Fonts.empty() && ImGui::GetIO().Fonts->Fonts[0] != nullptr) {
-            return duct::Result<duct::ui_theme::UiFontBinding>::Ok(
-                duct::ui_theme::UiFontBinding{
-                    .handle = duct::ui_theme::UiFontHandle{1},
-                    .sizePx = spec.sizePx,
-                });
-        }
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(
-            duct::ui_theme::UiFontBinding{
-                .handle = duct::ui_theme::UiFontHandle{1},
+            return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
+                .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
                 .sizePx = spec.sizePx,
             });
+        }
+        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
+            .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+            .sizePx = spec.sizePx,
+        });
     }
-
-  private:
-    int sentinel_ = 0;
 };
 
 class ImGuiContextGuard {
@@ -50,7 +46,7 @@ class ImGuiContextGuard {
         IMGUI_CHECKVERSION();
         context_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(context_);
-        ImGui::GetIO().Fonts->AddFontDefault();
+        duct::dgui::test::AddLogicalTestFont();
         unsigned char* pixels = nullptr;
         int width = 0;
         int height = 0;
@@ -75,8 +71,7 @@ class ImGuiContextGuard {
 [[nodiscard]] auto ApplyThemeStore(duct::ui_theme::UiThemeRuntimeStore& store)
     -> duct::Result<void> {
     StubFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(
-        duct::ui_theme::UiThemeId::PreviewGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
         return duct::Result<void>::Err(source.GetError(), "ApplyThemeStore: source failed");
     }
@@ -155,7 +150,167 @@ void EndWindow() {
     return duct::dgui::test::BeginFrame(runtime, fixture.ui);
 }
 
+struct DuplicateButtonResults {
+    duct::dgui::DguiButtonResult first{};
+    duct::dgui::DguiButtonResult second{};
+    duct::dgui::DguiRect firstRect{};
+    duct::dgui::DguiRect secondRect{};
+};
+
+[[nodiscard]] auto DrawDuplicateLabelButtons(const duct::dgui::DguiContext& context)
+    -> duct::Result<DuplicateButtonResults> {
+    ImGui::SetCursorScreenPos(ImVec2{24.0F, 40.0F});
+    auto first = duct::dgui::Button(
+        context, duct::dgui::DguiButtonDesc{
+                     .id = duct::dgui::DguiId{.value = "test.duplicate_label.first"},
+                     .label = "Open",
+                     .width = 100.0F,
+                     .height = 30.0F,
+                 });
+    if (first.IsErr()) {
+        return duct::Result<DuplicateButtonResults>::Err(first.GetError(),
+                                                         std::string(first.GetMessage()));
+    }
+    auto firstRect = duct::dgui::LastItemRect(context);
+    if (firstRect.IsErr()) {
+        return duct::Result<DuplicateButtonResults>::Err(firstRect.GetError(),
+                                                         std::string(firstRect.GetMessage()));
+    }
+
+    ImGui::SetCursorScreenPos(ImVec2{24.0F, 80.0F});
+    auto second = duct::dgui::Button(
+        context, duct::dgui::DguiButtonDesc{
+                     .id = duct::dgui::DguiId{.value = "test.duplicate_label.second"},
+                     .label = "Open",
+                     .width = 100.0F,
+                     .height = 30.0F,
+                 });
+    if (second.IsErr()) {
+        return duct::Result<DuplicateButtonResults>::Err(second.GetError(),
+                                                         std::string(second.GetMessage()));
+    }
+    auto secondRect = duct::dgui::LastItemRect(context);
+    if (secondRect.IsErr()) {
+        return duct::Result<DuplicateButtonResults>::Err(secondRect.GetError(),
+                                                         std::string(secondRect.GetMessage()));
+    }
+
+    return duct::Result<DuplicateButtonResults>::Ok(DuplicateButtonResults{
+        .first = first.Unwrap(),
+        .second = second.Unwrap(),
+        .firstRect = firstRect.Unwrap(),
+        .secondRect = secondRect.Unwrap(),
+    });
+}
+
+[[nodiscard]] auto DrawDoubleClickButton(const duct::dgui::DguiContext& context)
+    -> duct::Result<duct::dgui::DguiButtonResult> {
+    ImGui::SetCursorScreenPos(ImVec2{24.0F, 40.0F});
+    return duct::dgui::Button(context, duct::dgui::DguiButtonDesc{
+                                           .id = duct::dgui::DguiId{.value = "test.double_click"},
+                                           .label = "Open",
+                                           .width = 100.0F,
+                                           .height = 30.0F,
+                                       });
+}
+
 } // namespace
+
+TEST(DguiWidgets, DuplicateVisibleLabelsReactThroughTheirOwnIds) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+
+    duct::dgui::DguiRect secondRect{};
+    {
+        BeginWindow();
+        auto frameResult = BeginFrame(runtime, fixture);
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+        auto frame = std::move(frameResult).Unwrap();
+        auto drawn = DrawDuplicateLabelButtons(frame.Context());
+        auto ended = frame.End();
+
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetMessage();
+        EXPECT_FALSE(drawn.Unwrap().first.interaction.pressed);
+        EXPECT_FALSE(drawn.Unwrap().second.interaction.pressed);
+        secondRect = drawn.Unwrap().secondRect;
+        EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+        EndWindow();
+    }
+
+    const float clickX = (secondRect.min.x + secondRect.max.x) * 0.5F;
+    const float clickY = (secondRect.min.y + secondRect.max.y) * 0.5F;
+    ImGui::GetIO().AddMousePosEvent(clickX, clickY);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    {
+        BeginWindow();
+        auto frameResult = BeginFrame(runtime, fixture);
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+        auto frame = std::move(frameResult).Unwrap();
+        auto drawn = DrawDuplicateLabelButtons(frame.Context());
+        auto ended = frame.End();
+
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetMessage();
+        EXPECT_FALSE(drawn.Unwrap().first.interaction.pressed);
+        EXPECT_FALSE(drawn.Unwrap().second.interaction.pressed);
+        EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+        EndWindow();
+    }
+
+    ImGui::GetIO().AddMousePosEvent(clickX, clickY);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    {
+        BeginWindow();
+        auto frameResult = BeginFrame(runtime, fixture);
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+        auto frame = std::move(frameResult).Unwrap();
+        auto drawn = DrawDuplicateLabelButtons(frame.Context());
+        auto ended = frame.End();
+
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetMessage();
+        EXPECT_FALSE(drawn.Unwrap().first.interaction.pressed);
+        EXPECT_TRUE(drawn.Unwrap().second.interaction.pressed);
+        EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+        EndWindow();
+    }
+}
+
+TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+
+    const auto drawFrame = [&](bool down) -> duct::Result<duct::dgui::DguiButtonResult> {
+        ImGui::GetIO().AddMousePosEvent(60.0F, 55.0F);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+        BeginWindow();
+        auto frameResult = BeginFrame(runtime, fixture);
+        if (frameResult.IsErr()) {
+            EndWindow();
+            return duct::Result<duct::dgui::DguiButtonResult>::Err(
+                frameResult.GetError(), std::string(frameResult.GetMessage()));
+        }
+        auto frame = std::move(frameResult).Unwrap();
+        auto drawn = DrawDoubleClickButton(frame.Context());
+        auto ended = frame.End();
+        EndWindow();
+        if (drawn.IsErr()) {
+            return drawn;
+        }
+        if (ended.IsErr()) {
+            return duct::Result<duct::dgui::DguiButtonResult>::Err(ended.GetError(),
+                                                                   std::string(ended.GetMessage()));
+        }
+        return drawn;
+    };
+
+    ASSERT_TRUE(drawFrame(true).IsOk());
+    ASSERT_TRUE(drawFrame(false).IsOk());
+    auto secondPress = drawFrame(true);
+
+    ASSERT_TRUE(secondPress.IsOk()) << secondPress.GetMessage();
+    EXPECT_TRUE(secondPress.Unwrap().interaction.doublePressed);
+}
 
 TEST(DguiWidgets, InvalidButtonVariantReturnsErrBeforeDrawing) {
     ImGuiContextGuard guard;
@@ -165,12 +320,12 @@ TEST(DguiWidgets, InvalidButtonVariantReturnsErrBeforeDrawing) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
     auto frame = std::move(frameResult).Unwrap();
 
-    auto result =
-        duct::dgui::Button(frame.Context(),
-                           duct::dgui::DguiButtonDesc{
-                               .label = "Invalid",
-                               .variant = static_cast<duct::dgui::DguiButtonVariant>(255),
-                           });
+    auto result = duct::dgui::Button(frame.Context(),
+                                     duct::dgui::DguiButtonDesc{
+                                         .id = duct::dgui::DguiId{.value = "test.invalid_button"},
+                                         .label = "Invalid",
+                                         .variant = static_cast<duct::dgui::DguiButtonVariant>(255),
+                                     });
     auto aborted = frame.Abort();
 
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
@@ -187,12 +342,11 @@ TEST(DguiWidgets, InvalidStatusBadgeKindReturnsErr) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
     auto frame = std::move(frameResult).Unwrap();
 
-    auto result =
-        duct::dgui::StatusBadge(frame.Context(),
-                                duct::dgui::DguiStatusBadgeDesc{
-                                    .label = "Unknown",
-                                    .kind = static_cast<duct::dgui::DguiStatusKind>(255),
-                                });
+    auto result = duct::dgui::StatusBadge(frame.Context(),
+                                          duct::dgui::DguiStatusBadgeDesc{
+                                              .label = "Unknown",
+                                              .kind = static_cast<duct::dgui::DguiStatusKind>(255),
+                                          });
     auto aborted = frame.Abort();
 
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
@@ -205,6 +359,7 @@ TEST(DguiWidgets, IconButtonRequiresActiveDguiContext) {
     auto result =
         duct::dgui::IconButton(duct::dgui::DguiFrame{}.Context(),
                                duct::dgui::DguiButtonDesc{
+                                   .id = duct::dgui::DguiId{.value = "test.inactive_icon_button"},
                                    .label = "New",
                                    .iconRole = duct::ui_theme::EditorIconRole::DuctLogo,
                                });
@@ -224,6 +379,7 @@ TEST(DguiWidgets, InvalidIconRoleIsValidatedBeforeImGuiContext) {
 
     auto result = duct::dgui::IconButton(
         frame.Context(), duct::dgui::DguiButtonDesc{
+                             .id = duct::dgui::DguiId{.value = "test.invalid_icon_button"},
                              .label = "Invalid Icon",
                              .iconRole = static_cast<duct::ui_theme::EditorIconRole>(255),
                          });
@@ -244,8 +400,9 @@ TEST(DguiWidgets, MissingImGuiWindowReturnsErrAfterValidation) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
     auto frame = std::move(frameResult).Unwrap();
 
-    auto result =
-        duct::dgui::Button(frame.Context(), duct::dgui::DguiButtonDesc{.label = "Run"});
+    auto result = duct::dgui::Button(
+        frame.Context(), duct::dgui::DguiButtonDesc{
+                             .id = duct::dgui::DguiId{.value = "test.no_window"}, .label = "Run"});
     auto aborted = frame.Abort();
 
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
@@ -263,16 +420,18 @@ TEST(DguiWidgets, DisabledButtonCannotClick) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
     auto frame = std::move(frameResult).Unwrap();
 
-    auto result = duct::dgui::Button(frame.Context(), duct::dgui::DguiButtonDesc{
-                                                          .label = "Disabled",
-                                                          .disabled = true,
-                                                      });
+    auto result =
+        duct::dgui::Button(frame.Context(), duct::dgui::DguiButtonDesc{
+                                                .id = duct::dgui::DguiId{.value = "test.disabled"},
+                                                .label = "Disabled",
+                                                .disabled = true,
+                                            });
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
     EndWindow();
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
-    EXPECT_FALSE(result.Unwrap().clicked);
+    EXPECT_FALSE(result.Unwrap().interaction.pressed);
     EXPECT_EQ(result.Unwrap().interactionState, duct::dgui::DguiButtonInteractionState::Disabled);
 }
 
@@ -285,14 +444,18 @@ TEST(DguiWidgets, FoundationShellsValidateInputs) {
     auto frame = std::move(frameResult).Unwrap();
 
     EXPECT_TRUE(duct::dgui::DenseRow(frame.Context(), duct::dgui::DguiDenseRowDesc{}).IsErr());
-    EXPECT_TRUE(duct::dgui::Card(frame.Context(),
-                                 duct::dgui::DguiCardDesc{.label = "Card", .width = -1.0F})
+    EXPECT_TRUE(duct::dgui::Card(
+                    frame.Context(),
+                    duct::dgui::DguiCardDesc{.id = duct::dgui::DguiId{.value = "test.invalid_card"},
+                                             .label = "Card",
+                                             .width = -1.0F})
                     .IsErr());
-    EXPECT_TRUE(duct::dgui::SidebarItem(frame.Context(), duct::dgui::DguiSidebarItemDesc{})
-                    .IsErr());
+    EXPECT_TRUE(
+        duct::dgui::SidebarItem(frame.Context(), duct::dgui::DguiSidebarItemDesc{}).IsErr());
     std::array<char, 4> query{};
     EXPECT_TRUE(duct::dgui::SearchBox(frame.Context(),
                                       duct::dgui::DguiSearchBoxDesc{
+                                          .id = duct::dgui::DguiId{.value = "test.invalid_search"},
                                           .label = "Search",
                                           .buffer = query.data(),
                                           .bufferSize = 0,
@@ -312,24 +475,32 @@ TEST(DguiWidgets, ValidFoundationShellsDrawInImGuiFrame) {
     auto frame = std::move(frameResult).Unwrap();
     std::array<char, 16> query{};
 
-    auto row = duct::dgui::DenseRow(frame.Context(), duct::dgui::DguiDenseRowDesc{
-                                                         .label = "Scene",
-                                                         .detail = "default.ductscene",
-                                                         .status = "Ready",
-                                                     });
-    auto card = duct::dgui::Card(frame.Context(), duct::dgui::DguiCardDesc{
-                                                      .label = "Project",
-                                                      .detail = "Duct Engine",
-                                                  });
-    auto sidebar = duct::dgui::SidebarItem(frame.Context(), duct::dgui::DguiSidebarItemDesc{
-                                                                .label = "Assets",
-                                                                .selected = true,
-                                                            });
-    auto search = duct::dgui::SearchBox(frame.Context(), duct::dgui::DguiSearchBoxDesc{
-                                                             .label = "Search",
-                                                             .buffer = query.data(),
-                                                             .bufferSize = query.size(),
-                                                         });
+    auto row =
+        duct::dgui::DenseRow(frame.Context(), duct::dgui::DguiDenseRowDesc{
+                                                  .id = duct::dgui::DguiId{.value = "test.row"},
+                                                  .label = "Scene",
+                                                  .detail = "default.ductscene",
+                                                  .status = "Ready",
+                                              });
+    auto card =
+        duct::dgui::Card(frame.Context(), duct::dgui::DguiCardDesc{
+                                              .id = duct::dgui::DguiId{.value = "test.card"},
+                                              .label = "Project",
+                                              .detail = "Duct Engine",
+                                          });
+    auto sidebar = duct::dgui::SidebarItem(frame.Context(),
+                                           duct::dgui::DguiSidebarItemDesc{
+                                               .id = duct::dgui::DguiId{.value = "test.sidebar"},
+                                               .label = "Assets",
+                                               .selected = true,
+                                           });
+    auto search =
+        duct::dgui::SearchBox(frame.Context(), duct::dgui::DguiSearchBoxDesc{
+                                                   .id = duct::dgui::DguiId{.value = "test.search"},
+                                                   .label = "Search",
+                                                   .buffer = query.data(),
+                                                   .bufferSize = query.size(),
+                                               });
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
@@ -352,6 +523,7 @@ TEST(DguiWidgets, DenseRowClipsLongLabelAndDetailInNarrowWidth) {
     auto row = duct::dgui::DenseRow(
         frame.Context(),
         duct::dgui::DguiDenseRowDesc{
+            .id = duct::dgui::DguiId{.value = "test.long_row"},
             .label = "A very long label that must not turn clipped text into invalid geometry",
             .detail = "Additional detail that may have no remaining space",
             .status = "Ready",
@@ -396,6 +568,34 @@ TEST(DguiVirtualList, BasicStepContract) {
     auto ended = list.End();
     EndWindow();
     EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+}
+
+TEST(DguiVirtualList, LargeListReportsOnlyTheVisibleRanges) {
+    ImGuiContextGuard guard;
+    BeginWindow();
+    duct::dgui::DguiVirtualList list;
+
+    auto begin = list.Begin(duct::dgui::DguiVirtualListDesc{
+        .itemCount = 500,
+        .itemHeight = 24.0F,
+    });
+    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+
+    int visibleItemCount = 0;
+    while (true) {
+        auto step = list.Step();
+        ASSERT_TRUE(step.IsOk()) << step.GetMessage();
+        if (!step.Unwrap().visible) {
+            break;
+        }
+        visibleItemCount += step.Unwrap().range.end - step.Unwrap().range.start;
+    }
+
+    auto ended = list.End();
+    EndWindow();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_GT(visibleItemCount, 0);
+    EXPECT_LT(visibleItemCount, 500);
 }
 
 TEST(DguiVirtualList, MovedFromListReturnsErr) {

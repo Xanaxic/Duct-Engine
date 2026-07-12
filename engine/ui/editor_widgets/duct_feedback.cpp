@@ -165,6 +165,10 @@ DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc
 
 auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBannerDesc& desc)
     -> Result<DuctFeedbackBannerResult> {
+    if (!desc.id.IsValid()) {
+        return Result<DuctFeedbackBannerResult>::Err(
+            ErrorCode::InvalidData, "DuctFeedbackBanner requires a stable DGUI id");
+    }
     auto kind = ValidateFeedbackKind(desc.kind);
     if (kind.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(kind.GetError(),
@@ -200,6 +204,12 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBann
         return Result<DuctFeedbackBannerResult>::Err(validContext.GetError(),
                                                      std::string(validContext.GetMessage()));
     }
+    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(idScope.GetError(),
+                                                     std::string(idScope.GetMessage()));
+    }
+    auto scope = std::move(idScope).Unwrap();
     auto content = dgui::ContentRegionAvailable(context);
     if (content.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(content.GetError(),
@@ -220,10 +230,11 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBann
     }
     auto group = std::move(groupResult).Unwrap();
     auto row = dgui::DenseRow(context, dgui::DguiDenseRowDesc{
-                                               .label = desc.message,
-                                               .status = " ",
-                                               .width = rowWidth,
-                                           });
+                                           .id = dgui::DguiId{.value = "row"},
+                                           .label = desc.message,
+                                           .status = " ",
+                                           .width = rowWidth,
+                                       });
     if (row.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(row.GetError(), std::string(row.GetMessage()));
     }
@@ -233,9 +244,9 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBann
                                                      std::string(sameLine.GetMessage()));
     }
     auto badge = dgui::StatusBadge(context, dgui::DguiStatusBadgeDesc{
-                                                    .label = severityLabel,
-                                                    .kind = ToStatusKind(desc.kind),
-                                                });
+                                                .label = severityLabel,
+                                                .kind = ToStatusKind(desc.kind),
+                                            });
     if (badge.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(badge.GetError(),
                                                      std::string(badge.GetMessage()));
@@ -263,6 +274,11 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBann
         return Result<DuctFeedbackBannerResult>::Err(endGroup.GetError(),
                                                      std::string(endGroup.GetMessage()));
     }
+    auto endScope = scope.End();
+    if (endScope.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(endScope.GetError(),
+                                                     std::string(endScope.GetMessage()));
+    }
     return Result<DuctFeedbackBannerResult>::Ok(
         DuctFeedbackBannerResult{.clickedActionId = clicked});
 }
@@ -278,6 +294,10 @@ auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& 
         return validContext;
     }
     for (const DuctToastDesc& toast : desc.toasts) {
+        if (!toast.id.IsValid()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DuctToastStack toast requires a stable DGUI id");
+        }
         auto kind = ValidateFeedbackKind(toast.kind);
         if (kind.IsErr()) {
             return kind;
@@ -286,12 +306,12 @@ auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& 
         if (message.IsErr()) {
             return message;
         }
-        auto card =
-            dgui::Card(context, dgui::DguiCardDesc{
-                                             .label = toast.message,
-                                             .selected = toast.kind == DuctFeedbackKind::Error,
-                                             .width = desc.width,
-                                         });
+        auto card = dgui::Card(context, dgui::DguiCardDesc{
+                                            .id = toast.id,
+                                            .label = toast.message,
+                                            .selected = toast.kind == DuctFeedbackKind::Error,
+                                            .width = desc.width,
+                                        });
         if (card.IsErr()) {
             return Result<void>::Err(card.GetError(), std::string(card.GetMessage()));
         }
@@ -301,10 +321,19 @@ auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& 
 
 auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDesc& desc)
     -> Result<DuctModalSurfaceResult> {
+    if (!desc.id.IsValid()) {
+        return Result<DuctModalSurfaceResult>::Err(ErrorCode::InvalidData,
+                                                   "DuctModalSurface requires a stable DGUI id");
+    }
     auto title = detail::ValidateStableLabel(desc.title, "DuctModalSurface");
     if (title.IsErr()) {
         return Result<DuctModalSurfaceResult>::Err(title.GetError(),
                                                    std::string(title.GetMessage()));
+    }
+    auto message = detail::ValidateStableLabel(desc.message, "DuctModalSurface");
+    if (message.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(message.GetError(),
+                                                   std::string(message.GetMessage()));
     }
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctModalSurface");
     if (size.IsErr()) {
@@ -352,16 +381,34 @@ auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDe
         return Result<DuctModalSurfaceResult>::Err(validContext.GetError(),
                                                    std::string(validContext.GetMessage()));
     }
-    auto card =
-        dgui::Card(context, dgui::DguiCardDesc{
-                                         .label = desc.title,
-                                         .detail = desc.message,
-                                         .selected = desc.danger,
-                                         .width = desc.width,
-                                         .height = context.Style().metrics.rowHeight * 2.8F,
-                                     });
-    if (card.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(card.GetError(), std::string(card.GetMessage()));
+    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(idScope.GetError(),
+                                                   std::string(idScope.GetMessage()));
+    }
+    auto scope = std::move(idScope).Unwrap();
+    auto heading = dgui::SeparatorText(context, desc.title);
+    if (heading.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(heading.GetError(),
+                                                   std::string(heading.GetMessage()));
+    }
+    auto detail = dgui::TextWrapped(context, desc.message);
+    if (detail.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(detail.GetError(),
+                                                   std::string(detail.GetMessage()));
+    }
+    if (desc.danger) {
+        auto severity =
+            dgui::TextLabel(context, "Action failed. Review the details and try again.");
+        if (severity.IsErr()) {
+            return Result<DuctModalSurfaceResult>::Err(severity.GetError(),
+                                                       std::string(severity.GetMessage()));
+        }
+    }
+    auto spacing = dgui::Spacing(context);
+    if (spacing.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(spacing.GetError(),
+                                                   std::string(spacing.GetMessage()));
     }
 
     auto actions =
@@ -370,6 +417,11 @@ auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDe
     if (actions.IsErr()) {
         return Result<DuctModalSurfaceResult>::Err(actions.GetError(),
                                                    std::string(actions.GetMessage()));
+    }
+    auto endScope = scope.End();
+    if (endScope.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(endScope.GetError(),
+                                                   std::string(endScope.GetMessage()));
     }
     return Result<DuctModalSurfaceResult>::Ok(DuctModalSurfaceResult{
         .clickedActionId = actions.Unwrap(),

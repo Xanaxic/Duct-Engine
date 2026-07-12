@@ -42,12 +42,12 @@ struct RenderViewArrayDesc {
 
 struct RenderOutputDesc {
     RenderOutputId outputId;
-    RenderSurfaceId surfaceId;
+    RenderSurfaceId surfaceId{};
     RenderOutputKind kind = RenderOutputKind::Swapchain;
     rhi::Format format = rhi::Format::Undefined;
     RenderExtent2D extent{};
     RenderViewportExtentPolicy extentPolicy = RenderViewportExtentPolicy::SameFrameLayoutResolved;
-    RenderViewArrayDesc viewArray;
+    RenderViewArrayDesc viewArray{};
 };
 
 struct RenderOutputSetDesc {

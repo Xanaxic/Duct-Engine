@@ -85,6 +85,10 @@ class EditorPanelRegistry {
     [[nodiscard]] auto FindDesc(std::string_view stableName) const
         -> Result<const EditorPanelDesc*>;
 
+    [[nodiscard]] auto IsOpen(EditorPanelId id) const -> Result<bool>;
+    [[nodiscard]] auto SetOpen(EditorPanelId id, bool open) -> Result<void>;
+    [[nodiscard]] auto ResetOpenStates() -> Result<void>;
+
     /// Return registered panel descriptors in draw/registration order. The
     /// string_views in each descriptor point at registry-owned storage and
     /// remain valid until the registry is mutated or destroyed.

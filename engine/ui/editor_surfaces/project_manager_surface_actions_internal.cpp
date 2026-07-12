@@ -177,6 +177,23 @@ auto ValidateProjectManagerSurfaceModel(const ProjectManagerSurfaceViewModel& mo
         }
     }
 
+    for (std::size_t filteredIndex = 0; filteredIndex < model.filteredRowIndices.size();
+         ++filteredIndex) {
+        const std::size_t rowIndex = model.filteredRowIndices[filteredIndex];
+        if (rowIndex >= model.rows.size()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ProjectManagerSurface filtered row index is outside the rows collection");
+        }
+        for (std::size_t previousIndex = 0; previousIndex < filteredIndex; ++previousIndex) {
+            if (model.filteredRowIndices[previousIndex] == rowIndex) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ProjectManagerSurface filtered row indices must not contain duplicates");
+            }
+        }
+    }
+
     return ValidateDialogBuffers(model.dialog);
 }
 

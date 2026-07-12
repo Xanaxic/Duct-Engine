@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstddef>
@@ -53,7 +54,7 @@ struct DguiMenuItemResult {
 };
 
 struct DguiTextInputDesc {
-    std::string_view stableId{};
+    DguiId id{};
     std::string_view placeholder{};
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
@@ -63,23 +64,17 @@ struct DguiTextInputDesc {
     bool multiline = false;
 };
 
-struct DguiTextInputResult {
-    bool changed = false;
-    bool hovered = false;
-    bool active = false;
-    bool edited = false;
-};
+using DguiTextInputResult = DguiInteractionResult;
 
 struct DguiSelectOptionDesc {
-    std::string_view stableId{};
+    DguiId id{};
     std::string_view label{};
     bool selected = false;
+    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
 };
 
 struct DguiSelectOptionResult {
-    bool pressed = false;
-    bool hovered = false;
-    bool active = false;
+    DguiInteractionResult interaction{};
     bool selected = false;
 };
 
@@ -109,8 +104,21 @@ struct DguiStyleScopeDesc {
 
 struct DguiPopupDesc {
     std::string_view stableId{};
+    std::string_view title{};
+    DguiVec2 initialSize{};
     bool noCollapse = true;
     bool autoResize = false;
+    bool closeOnEscape = true;
+    bool activateDefaultActionOnEnter = false;
+    // Callers that already own the native modal style can opt out so a
+    // default padding/style layer does not change their fixed geometry.
+    bool applyDefaultModalStyle = true;
+};
+
+struct DguiPopupInteraction {
+    bool visible = false;
+    bool escapePressed = false;
+    bool enterPressed = false;
 };
 
 struct DguiChildDesc {
@@ -121,49 +129,39 @@ struct DguiChildDesc {
 };
 
 struct DguiTreeNodeDesc {
-    std::string_view stableId{};
+    DguiId id{};
     std::string_view label{};
     bool leaf = false;
     bool selected = false;
     bool defaultOpen = false;
 };
 
-struct DguiDockspaceDesc {
-    std::string_view stableId{};
-    DguiVec2 size{};
-};
-
-struct DguiDockspaceResult {
-    std::uint32_t nativeId = 0;
-};
-
 struct DguiBoolEditDesc {
-    std::string_view stableId{};
+    DguiId id{};
     std::string_view label{};
     bool value = false;
 };
 
 struct DguiInt32EditDesc {
-    std::string_view stableId{};
+    DguiId id{};
     std::string_view label{};
     std::int32_t value = 0;
 };
 
 struct DguiFloatEditDesc {
-    std::string_view stableId{};
+    DguiId id{};
     std::string_view label{};
     float value = 0.0F;
 };
 
 struct DguiFloat3EditDesc {
-    std::string_view stableId{};
+    DguiId id{};
     std::string_view label{};
     math::float3 value{};
 };
 
 template <typename T> struct DguiEditResult {
-    bool changed = false;
-    bool active = false;
+    DguiInteractionResult interaction{};
     T value{};
 };
 
@@ -238,15 +236,20 @@ class DguiPopupScope final {
         -> Result<DguiPopupScope>;
     [[nodiscard]] static auto BeginModal(const DguiContext& context, const DguiPopupDesc& desc)
         -> Result<DguiPopupScope>;
-    [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
+    [[nodiscard]] auto IsVisible() const noexcept -> bool { return interaction_.visible; }
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
+    [[nodiscard]] auto Interaction() const noexcept -> const DguiPopupInteraction& {
+        return interaction_;
+    }
     [[nodiscard]] auto End() -> Result<void>;
 
   private:
     const DguiContext* context_ = nullptr;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
-    bool visible_ = false;
+    DguiSemanticScopeKind scopeKind_ = DguiSemanticScopeKind::Popup;
+    std::uint8_t scopeVariant_ = 0;
+    DguiPopupInteraction interaction_{};
 };
 
 class DguiChildScope final {
@@ -322,8 +325,6 @@ class DguiMenuScope final {
 [[nodiscard]] auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void>;
 [[nodiscard]] auto CloseCurrentPopup(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool>;
-[[nodiscard]] auto Dockspace(const DguiContext& context, const DguiDockspaceDesc& desc)
-    -> Result<DguiDockspaceResult>;
 [[nodiscard]] auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)
     -> Result<DguiEditResult<bool>>;
 [[nodiscard]] auto Int32Edit(const DguiContext& context, const DguiInt32EditDesc& desc)
@@ -355,6 +356,7 @@ class DguiTreeNodeScope final {
     bool open_ = false;
     bool clicked_ = false;
     bool popRequired_ = false;
+    DguiIdScope idScope_{};
 };
 
 [[nodiscard]] auto PackColor(const math::float4& color) noexcept -> std::uint32_t;

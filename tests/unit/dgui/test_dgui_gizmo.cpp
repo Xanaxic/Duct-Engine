@@ -20,7 +20,7 @@ class ImGuiContextGuard {
         IMGUI_CHECKVERSION();
         context_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(context_);
-        ImGui::GetIO().Fonts->AddFontDefault();
+        duct::dgui::test::AddLogicalTestFont();
         unsigned char* pixels = nullptr;
         int width = 0;
         int height = 0;
@@ -52,7 +52,7 @@ class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
         }
         return duct::Result<duct::ui_theme::UiFontBinding>::Ok(
             duct::ui_theme::UiFontBinding{
-                .handle = duct::ui_theme::UiFontHandle{1},
+                .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
                 .sizePx = spec.sizePx,
             });
     }

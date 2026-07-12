@@ -21,7 +21,7 @@ namespace duct::editor {
 class ProjectPanel final : public editor_framework::IEditorPanel {
   public:
     [[nodiscard]] auto Desc() const noexcept -> const editor_framework::EditorPanelDesc& override;
-    auto Draw(editor_framework::EditorPanelContext& ctx) -> Result<void>;
+    auto Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> override;
 };
 
 } // namespace duct::editor

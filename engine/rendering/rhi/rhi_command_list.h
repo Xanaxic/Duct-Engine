@@ -169,6 +169,8 @@ namespace duct::rhi {
             return IsBufferBarrierState(state, allowUndefined);
         case ResourceBarrierKind::AccelerationStructure:
             return IsAccelerationStructureBarrierState(state, allowUndefined);
+        case ResourceBarrierKind::Aliasing:
+            return false;
         }
         return false;
     };

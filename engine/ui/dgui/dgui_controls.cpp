@@ -2,12 +2,15 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <cmath>
+#include <cstddef>
 #include <exception>
 #include <string>
 #include <utility>
@@ -15,6 +18,11 @@
 namespace duct::dgui {
 
 namespace {
+struct ResolvedControlFont {
+    ui_theme::UiFontBinding binding{};
+    ImFont* nativeFont = nullptr;
+};
+
 [[nodiscard]] auto ValidateContext(const DguiContext& context, bool requireWindow) -> Result<void> {
     if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -35,8 +43,8 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateTreeNodeDesc(const DguiTreeNodeDesc& desc) -> Result<void> {
-    if (desc.stableId.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires a stable ID");
+    if (!desc.id.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires an ID");
     }
     if (desc.label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires a label");
@@ -53,8 +61,15 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateDguiId(DguiId id, std::string_view owner) -> Result<void> {
+    if (!id.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires an ID");
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ValidateTextInputDesc(const DguiTextInputDesc& desc) -> Result<void> {
-    auto id = ValidateStableId(desc.stableId, "DGUI text input");
+    auto id = ValidateDguiId(desc.id, "DGUI text input");
     if (id.IsErr()) {
         return id;
     }
@@ -79,40 +94,34 @@ namespace {
 }
 
 [[nodiscard]] auto ResolveControlFont(const DguiContext& context, ui_theme::UiFontRole role,
-                                      std::string_view owner) -> Result<ui_theme::UiFontBinding> {
+                                      std::string_view owner) -> Result<ResolvedControlFont> {
     if (context.Ui() == nullptr || context.Ui()->theme == nullptr) {
-        return Result<ui_theme::UiFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + " requires a theme store");
+        return Result<ResolvedControlFont>::Err(ErrorCode::InvalidData,
+                                                std::string(owner) + " requires a theme store");
     }
     auto font = ui_theme::TryFont(*context.Ui()->theme, role);
     if (font.IsErr()) {
-        return Result<ui_theme::UiFontBinding>::Err(font.GetError(),
-                                                    std::string(font.GetMessage()));
+        return Result<ResolvedControlFont>::Err(font.GetError(), std::string(font.GetMessage()));
     }
     const ui_theme::UiFontBinding binding = font.Unwrap();
     if (!binding.handle.IsValid() || binding.sizePx <= 0.0F || !std::isfinite(binding.sizePx)) {
-        return Result<ui_theme::UiFontBinding>::Err(
+        return Result<ResolvedControlFont>::Err(
             ErrorCode::InvalidData, std::string(owner) + " resolved an invalid font binding");
     }
-    if (ImGui::GetIO().Fonts == nullptr || binding.handle.value == 0 ||
-        binding.handle.value > static_cast<std::uint64_t>(ImGui::GetIO().Fonts->Fonts.Size)) {
-        return Result<ui_theme::UiFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + " font handle is not in the atlas");
+    auto nativeFont = detail::ResolveNativeFont(binding.handle, owner);
+    if (nativeFont.IsErr()) {
+        return Result<ResolvedControlFont>::Err(nativeFont.GetError(),
+                                                std::string(nativeFont.GetMessage()));
     }
-    const auto atlasIndex = static_cast<int>(binding.handle.value - 1);
-    if (ImGui::GetIO().Fonts->Fonts[atlasIndex] == nullptr) {
-        return Result<ui_theme::UiFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + " font atlas entry is null");
-    }
-    return Result<ui_theme::UiFontBinding>::Ok(binding);
+    return Result<ResolvedControlFont>::Ok(ResolvedControlFont{
+        .binding = binding,
+        .nativeFont = nativeFont.Unwrap(),
+    });
 }
 
 class ScopedControlFont final {
   public:
-    explicit ScopedControlFont(const ui_theme::UiFontBinding& binding) {
-        const auto atlasIndex = static_cast<int>(binding.handle.value - 1);
-        ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[atlasIndex], binding.sizePx);
-    }
+    ScopedControlFont(ImFont* nativeFont, float sizePx) { ImGui::PushFont(nativeFont, sizePx); }
     ~ScopedControlFont() { ImGui::PopFont(); }
 
     ScopedControlFont(const ScopedControlFont&) = delete;
@@ -134,23 +143,11 @@ class ScopedControlFont final {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateDockspaceDesc(const DguiDockspaceDesc& desc) -> Result<void> {
-    if (desc.stableId.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI dockspace requires a stable ID");
-    }
-    if (!std::isfinite(desc.size.x) || !std::isfinite(desc.size.y) || desc.size.x <= 0.0F ||
-        desc.size.y <= 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dockspace size must be positive and finite");
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto ValidateEditIdentity(std::string_view stableId, std::string_view label,
-                                        std::string_view owner) -> Result<void> {
-    if (stableId.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a stable ID");
+[[nodiscard]] auto ValidateEditIdentity(DguiId id, std::string_view label, std::string_view owner)
+    -> Result<void> {
+    auto validId = ValidateDguiId(id, owner);
+    if (validId.IsErr()) {
+        return validId;
     }
     if (label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires a label");
@@ -158,8 +155,21 @@ class ScopedControlFont final {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto NativeLabel(std::string_view label, std::string_view stableId) -> std::string {
-    return std::string(label) + "###" + std::string(stableId);
+[[nodiscard]] auto NativeLabel(std::string_view label, std::string_view nativeId) -> std::string {
+    return std::string(label) + "###" + std::string(nativeId);
+}
+
+[[nodiscard]] auto CaptureInteraction(bool pressed, bool edited = false) noexcept
+    -> DguiInteractionResult {
+    return DguiInteractionResult{
+        .pressed = pressed,
+        .doublePressed =
+            ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
+        .hovered = ImGui::IsItemHovered(),
+        .active = ImGui::IsItemActive(),
+        .focused = ImGui::IsItemFocused(),
+        .edited = edited || ImGui::IsItemEdited(),
+    };
 }
 
 [[nodiscard]] auto ToImVec2(DguiVec2 value) noexcept -> ImVec2 {
@@ -177,6 +187,10 @@ class ScopedControlFont final {
 
 [[nodiscard]] auto ToImVec4(std::uint32_t color) noexcept -> ImVec4 {
     return ImGui::ColorConvertU32ToFloat4(color);
+}
+
+[[nodiscard]] auto ToImVec4(const math::float4& color) noexcept -> ImVec4 {
+    return ImVec4{color.x, color.y, color.z, color.w};
 }
 
 void PushStylePresetNative(const DguiStyleScopeDesc& desc) {
@@ -210,6 +224,53 @@ void PushStylePresetNative(const DguiStyleScopeDesc& desc) {
         ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ToImVec4(desc.fourthColor));
         break;
     }
+}
+
+[[nodiscard]] auto ValidateModalPopupDesc(const DguiPopupDesc& desc) -> Result<void> {
+    if (!std::isfinite(desc.initialSize.x) || !std::isfinite(desc.initialSize.y) ||
+        desc.initialSize.x < 0.0F || desc.initialSize.y < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI modal popup initial size must be finite and non-negative");
+    }
+    if ((desc.initialSize.x == 0.0F) != (desc.initialSize.y == 0.0F)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DGUI modal popup initial size must provide both dimensions or neither dimension");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto NativePopupLabel(const DguiPopupDesc& desc) -> std::string {
+    if (desc.title.empty()) {
+        return std::string(desc.stableId);
+    }
+    return std::string(desc.title) + "###" + std::string(desc.stableId);
+}
+
+[[nodiscard]] auto PushModalPopupStyleNative(const DguiContext& context) -> Result<void> {
+    const ui_runtime::UiDrawContext* ui = context.Ui();
+    if (ui == nullptr || ui->theme == nullptr || ui->theme->Current() == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI modal popup requires resolved theme tokens");
+    }
+    const auto& style = context.Style();
+    const auto& theme = *ui->theme->Current();
+    const math::float4 dim{0.0F, 0.0F, 0.0F, theme.modalDimOpacity};
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                        ImVec2{style.metrics.padLg, style.metrics.padLg});
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, style.metrics.radiusMd);
+    ImGui::PushStyleColor(
+        ImGuiCol_PopupBg,
+        ToImVec4(style.surfaces[static_cast<std::size_t>(DguiSurfaceRole::PanelRaised)]));
+    ImGui::PushStyleColor(
+        ImGuiCol_Border, ToImVec4(style.strokes[static_cast<std::size_t>(DguiStrokeRole::Strong)]));
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ToImVec4(dim));
+    return Result<void>::Ok();
+}
+
+void PopModalPopupStyleNative() {
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(2);
 }
 
 [[noreturn]] void TerminateScopeViolation() noexcept {
@@ -613,7 +674,7 @@ DguiPopupScope::~DguiPopupScope() {
         context_ = nullptr;
         scopeId_ = 0;
         active_ = false;
-        visible_ = false;
+        interaction_ = {};
         return;
     }
     auto ended = End();
@@ -622,11 +683,14 @@ DguiPopupScope::~DguiPopupScope() {
 }
 DguiPopupScope::DguiPopupScope(DguiPopupScope&& other) noexcept
     : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_),
-      visible_(other.visible_) {
+      scopeKind_(other.scopeKind_), scopeVariant_(other.scopeVariant_),
+      interaction_(other.interaction_) {
     other.context_ = nullptr;
     other.scopeId_ = 0;
     other.active_ = false;
-    other.visible_ = false;
+    other.scopeKind_ = DguiSemanticScopeKind::Popup;
+    other.scopeVariant_ = 0;
+    other.interaction_ = {};
 }
 auto DguiPopupScope::operator=(DguiPopupScope&& other) noexcept -> DguiPopupScope& {
     if (this == &other)
@@ -639,11 +703,15 @@ auto DguiPopupScope::operator=(DguiPopupScope&& other) noexcept -> DguiPopupScop
     context_ = other.context_;
     scopeId_ = other.scopeId_;
     active_ = other.active_;
-    visible_ = other.visible_;
+    scopeKind_ = other.scopeKind_;
+    scopeVariant_ = other.scopeVariant_;
+    interaction_ = other.interaction_;
     other.context_ = nullptr;
     other.scopeId_ = 0;
     other.active_ = false;
-    other.visible_ = false;
+    other.scopeKind_ = DguiSemanticScopeKind::Popup;
+    other.scopeVariant_ = 0;
+    other.interaction_ = {};
     return *this;
 }
 auto DguiPopupScope::Begin(const DguiContext& context, const DguiPopupDesc& desc)
@@ -658,8 +726,8 @@ auto DguiPopupScope::Begin(const DguiContext& context, const DguiPopupDesc& desc
     }
     DguiPopupScope scope;
     scope.context_ = &context;
-    scope.visible_ = ImGui::BeginPopup(std::string(desc.stableId).c_str());
-    if (scope.visible_) {
+    scope.interaction_.visible = ImGui::BeginPopup(std::string(desc.stableId).c_str());
+    if (scope.interaction_.visible) {
         auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Popup, true);
         if (scopeId.IsErr()) {
             ImGui::EndPopup();
@@ -677,9 +745,18 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
     if (validId.IsErr()) {
         return Result<DguiPopupScope>::Err(validId.GetError(), std::string(validId.GetMessage()));
     }
+    auto validDesc = ValidateModalPopupDesc(desc);
+    if (validDesc.IsErr()) {
+        return Result<DguiPopupScope>::Err(validDesc.GetError(),
+                                           std::string(validDesc.GetMessage()));
+    }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
         return Result<DguiPopupScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+    }
+    auto allowed = context.ValidatePopupOpenRequest(desc.stableId);
+    if (allowed.IsErr()) {
+        return Result<DguiPopupScope>::Err(allowed.GetError(), std::string(allowed.GetMessage()));
     }
     ImGuiWindowFlags flags = ImGuiWindowFlags_None;
     if (desc.noCollapse) {
@@ -689,18 +766,58 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
         flags |= ImGuiWindowFlags_AlwaysAutoResize;
     }
     flags |= ImGuiWindowFlags_NoTitleBar;
+    if (desc.initialSize.x > 0.0F) {
+        ImGui::SetNextWindowSize(ToImVec2(desc.initialSize), ImGuiCond_Appearing);
+    }
+    if (desc.applyDefaultModalStyle) {
+        auto pushedStyle = PushModalPopupStyleNative(context);
+        if (pushedStyle.IsErr()) {
+            return Result<DguiPopupScope>::Err(pushedStyle.GetError(),
+                                               std::string(pushedStyle.GetMessage()));
+        }
+    }
+    const std::string label = NativePopupLabel(desc);
+    const std::string stableId = std::string(desc.stableId);
     DguiPopupScope scope;
     scope.context_ = &context;
-    scope.visible_ = ImGui::BeginPopupModal(std::string(desc.stableId).c_str(), nullptr, flags);
-    if (scope.visible_) {
-        auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Popup, true);
+    scope.scopeKind_ = DguiSemanticScopeKind::ModalPopup;
+    scope.scopeVariant_ = desc.applyDefaultModalStyle ? 0U : 1U;
+    scope.interaction_.visible = ImGui::BeginPopupModal(label.c_str(), nullptr, flags);
+    if (scope.interaction_.visible) {
+        auto registered = context.RegisterVisibleModal(
+            desc.stableId, static_cast<std::uint32_t>(ImGui::GetID(stableId.c_str())));
+        if (registered.IsErr()) {
+            ImGui::EndPopup();
+            if (desc.applyDefaultModalStyle) {
+                PopModalPopupStyleNative();
+            }
+            return Result<DguiPopupScope>::Err(registered.GetError(),
+                                               std::string(registered.GetMessage()));
+        }
+        auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::ModalPopup, true,
+                                                     scope.scopeVariant_);
         if (scopeId.IsErr()) {
             ImGui::EndPopup();
+            if (desc.applyDefaultModalStyle) {
+                PopModalPopupStyleNative();
+            }
             return Result<DguiPopupScope>::Err(scopeId.GetError(),
                                                std::string(scopeId.GetMessage()));
         }
         scope.scopeId_ = scopeId.Unwrap();
         scope.active_ = true;
+        scope.interaction_.escapePressed =
+            desc.closeOnEscape && ImGui::IsKeyPressed(ImGuiKey_Escape);
+        scope.interaction_.enterPressed =
+            desc.activateDefaultActionOnEnter &&
+            (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
+        if (scope.interaction_.escapePressed) {
+            ImGui::CloseCurrentPopup();
+        }
+    } else {
+        if (desc.applyDefaultModalStyle) {
+            PopModalPopupStyleNative();
+        }
     }
     return Result<DguiPopupScope>::Ok(std::move(scope));
 }
@@ -712,13 +829,15 @@ auto DguiPopupScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    auto closed = context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Popup, true);
+    auto closed = context_->CloseSemanticScope(scopeId_, scopeKind_, true, scopeVariant_);
     if (closed.IsErr())
         return closed;
     context_ = nullptr;
     scopeId_ = 0;
     active_ = false;
-    visible_ = false;
+    scopeKind_ = DguiSemanticScopeKind::Popup;
+    scopeVariant_ = 0;
+    interaction_ = {};
     return Result<void>::Ok();
 }
 
@@ -1009,6 +1128,12 @@ auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
     if (valid.IsErr()) {
         return Result<DguiTextInputResult>::Err(valid.GetError(), std::string(valid.GetMessage()));
     }
+    auto idScope = DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiTextInputResult>::Err(idScope.GetError(),
+                                                std::string(idScope.GetMessage()));
+    }
+    auto activeIdScope = std::move(idScope).Unwrap();
     if (desc.width > 0.0F) {
         ImGui::SetNextItemWidth(desc.width);
     }
@@ -1016,30 +1141,32 @@ auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
     if (font.IsErr()) {
         return Result<DguiTextInputResult>::Err(font.GetError(), std::string(font.GetMessage()));
     }
-    ScopedControlFont scopedFont(font.Unwrap());
+    const auto resolvedFont = font.Unwrap();
+    ScopedControlFont scopedFont(resolvedFont.nativeFont, resolvedFont.binding.sizePx);
 
-    const std::string nativeId = std::string("##") + std::string(desc.stableId);
     bool changed = false;
     if (desc.multiline) {
-        changed = ImGui::InputTextMultiline(nativeId.c_str(), desc.buffer, desc.bufferSize,
+        changed = ImGui::InputTextMultiline("##dgui.text_input", desc.buffer, desc.bufferSize,
                                             ToImVec2(desc.multilineSize));
     } else if (!desc.placeholder.empty()) {
-        changed = ImGui::InputTextWithHint(nativeId.c_str(), std::string(desc.placeholder).c_str(),
-                                           desc.buffer, desc.bufferSize);
+        changed =
+            ImGui::InputTextWithHint("##dgui.text_input", std::string(desc.placeholder).c_str(),
+                                     desc.buffer, desc.bufferSize);
     } else {
-        changed = ImGui::InputText(nativeId.c_str(), desc.buffer, desc.bufferSize);
+        changed = ImGui::InputText("##dgui.text_input", desc.buffer, desc.bufferSize);
     }
-    return Result<DguiTextInputResult>::Ok(DguiTextInputResult{
-        .changed = changed,
-        .hovered = ImGui::IsItemHovered(),
-        .active = ImGui::IsItemActive(),
-        .edited = ImGui::IsItemEdited(),
-    });
+    const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
+    auto closed = activeIdScope.End();
+    if (closed.IsErr()) {
+        return Result<DguiTextInputResult>::Err(closed.GetError(),
+                                                std::string(closed.GetMessage()));
+    }
+    return Result<DguiTextInputResult>::Ok(interaction);
 }
 
 auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     -> Result<DguiSelectOptionResult> {
-    auto validId = ValidateStableId(desc.stableId, "DGUI select option");
+    auto validId = ValidateDguiId(desc.id, "DGUI select option");
     if (validId.IsErr()) {
         return Result<DguiSelectOptionResult>::Err(validId.GetError(),
                                                    std::string(validId.GetMessage()));
@@ -1048,17 +1175,38 @@ auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
         return Result<DguiSelectOptionResult>::Err(ErrorCode::InvalidData,
                                                    "DGUI select option requires a display label");
     }
+    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
+        return Result<DguiSelectOptionResult>::Err(
+            ErrorCode::InvalidData, "DGUI select option font role is out of range");
+    }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
         return Result<DguiSelectOptionResult>::Err(valid.GetError(),
                                                    std::string(valid.GetMessage()));
     }
-    const std::string nativeLabel = std::string(desc.label) + "##" + std::string(desc.stableId);
+    auto idScope = DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiSelectOptionResult>::Err(idScope.GetError(),
+                                                   std::string(idScope.GetMessage()));
+    }
+    auto activeIdScope = std::move(idScope).Unwrap();
+    auto font = ResolveControlFont(context, desc.fontRole, "DGUI select option");
+    if (font.IsErr()) {
+        return Result<DguiSelectOptionResult>::Err(font.GetError(),
+                                                   std::string(font.GetMessage()));
+    }
+    const auto resolvedFont = font.Unwrap();
+    ScopedControlFont scopedFont(resolvedFont.nativeFont, resolvedFont.binding.sizePx);
+    const std::string nativeLabel = NativeLabel(desc.label, "dgui.select_option");
     const bool pressed = ImGui::Selectable(nativeLabel.c_str(), desc.selected);
+    const DguiInteractionResult interaction = CaptureInteraction(pressed);
+    auto closed = activeIdScope.End();
+    if (closed.IsErr()) {
+        return Result<DguiSelectOptionResult>::Err(closed.GetError(),
+                                                   std::string(closed.GetMessage()));
+    }
     return Result<DguiSelectOptionResult>::Ok(DguiSelectOptionResult{
-        .pressed = pressed,
-        .hovered = ImGui::IsItemHovered(),
-        .active = ImGui::IsItemActive(),
+        .interaction = interaction,
         .selected = desc.selected,
     });
 }
@@ -1087,6 +1235,9 @@ auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void> 
     if (valid.IsErr()) {
         return valid;
     }
+    if (ImGui::IsPopupOpen(std::string(id).c_str())) {
+        return Result<void>::Ok();
+    }
     ImGui::OpenPopup(std::string(id).c_str());
     return Result<void>::Ok();
 }
@@ -1096,8 +1247,11 @@ auto CloseCurrentPopup(const DguiContext& context) -> Result<void> {
     if (valid.IsErr()) {
         return valid;
     }
-    ImGui::CloseCurrentPopup();
-    return Result<void>::Ok();
+    if (GImGui->BeginPopupStack.Size > 0) {
+        ImGui::CloseCurrentPopup();
+        return Result<void>::Ok();
+    }
+    return context.CloseActiveModal();
 }
 
 auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool> {
@@ -1112,28 +1266,9 @@ auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool
     return Result<bool>::Ok(ImGui::IsPopupOpen(std::string(id).c_str()));
 }
 
-auto Dockspace(const DguiContext& context, const DguiDockspaceDesc& desc)
-    -> Result<DguiDockspaceResult> {
-    auto validDesc = ValidateDockspaceDesc(desc);
-    if (validDesc.IsErr()) {
-        return Result<DguiDockspaceResult>::Err(validDesc.GetError(),
-                                                std::string(validDesc.GetMessage()));
-    }
-    auto valid = ValidateContext(context, true);
-    if (valid.IsErr()) {
-        return Result<DguiDockspaceResult>::Err(valid.GetError(), std::string(valid.GetMessage()));
-    }
-
-    const auto nativeId = static_cast<ImGuiID>(HashStableId(desc.stableId));
-    ImGui::DockSpace(nativeId, ImVec2{desc.size.x, desc.size.y});
-    return Result<DguiDockspaceResult>::Ok(DguiDockspaceResult{
-        .nativeId = static_cast<std::uint32_t>(nativeId),
-    });
-}
-
 auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)
     -> Result<DguiEditResult<bool>> {
-    auto identity = ValidateEditIdentity(desc.stableId, desc.label, "DGUI bool edit");
+    auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI bool edit");
     if (identity.IsErr()) {
         return Result<DguiEditResult<bool>>::Err(identity.GetError(),
                                                  std::string(identity.GetMessage()));
@@ -1142,18 +1277,29 @@ auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)
     if (valid.IsErr()) {
         return Result<DguiEditResult<bool>>::Err(valid.GetError(), std::string(valid.GetMessage()));
     }
+    auto idScope = DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiEditResult<bool>>::Err(idScope.GetError(),
+                                                 std::string(idScope.GetMessage()));
+    }
+    auto activeIdScope = std::move(idScope).Unwrap();
     bool value = desc.value;
-    const bool changed = ImGui::Checkbox(NativeLabel(desc.label, desc.stableId).c_str(), &value);
+    const bool changed = ImGui::Checkbox(NativeLabel(desc.label, "dgui.bool_edit").c_str(), &value);
+    const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
+    auto closed = activeIdScope.End();
+    if (closed.IsErr()) {
+        return Result<DguiEditResult<bool>>::Err(closed.GetError(),
+                                                 std::string(closed.GetMessage()));
+    }
     return Result<DguiEditResult<bool>>::Ok(DguiEditResult<bool>{
-        .changed = changed,
-        .active = ImGui::IsItemActive(),
+        .interaction = interaction,
         .value = value,
     });
 }
 
 auto Int32Edit(const DguiContext& context, const DguiInt32EditDesc& desc)
     -> Result<DguiEditResult<std::int32_t>> {
-    auto identity = ValidateEditIdentity(desc.stableId, desc.label, "DGUI int32 edit");
+    auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI int32 edit");
     if (identity.IsErr()) {
         return Result<DguiEditResult<std::int32_t>>::Err(identity.GetError(),
                                                          std::string(identity.GetMessage()));
@@ -1163,18 +1309,30 @@ auto Int32Edit(const DguiContext& context, const DguiInt32EditDesc& desc)
         return Result<DguiEditResult<std::int32_t>>::Err(valid.GetError(),
                                                          std::string(valid.GetMessage()));
     }
+    auto idScope = DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiEditResult<std::int32_t>>::Err(idScope.GetError(),
+                                                         std::string(idScope.GetMessage()));
+    }
+    auto activeIdScope = std::move(idScope).Unwrap();
     int value = desc.value;
-    const bool changed = ImGui::InputInt(NativeLabel(desc.label, desc.stableId).c_str(), &value);
+    const bool changed =
+        ImGui::InputInt(NativeLabel(desc.label, "dgui.int32_edit").c_str(), &value);
+    const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
+    auto closed = activeIdScope.End();
+    if (closed.IsErr()) {
+        return Result<DguiEditResult<std::int32_t>>::Err(closed.GetError(),
+                                                         std::string(closed.GetMessage()));
+    }
     return Result<DguiEditResult<std::int32_t>>::Ok(DguiEditResult<std::int32_t>{
-        .changed = changed,
-        .active = ImGui::IsItemActive(),
+        .interaction = interaction,
         .value = static_cast<std::int32_t>(value),
     });
 }
 
 auto FloatEdit(const DguiContext& context, const DguiFloatEditDesc& desc)
     -> Result<DguiEditResult<float>> {
-    auto identity = ValidateEditIdentity(desc.stableId, desc.label, "DGUI float edit");
+    auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI float edit");
     if (identity.IsErr()) {
         return Result<DguiEditResult<float>>::Err(identity.GetError(),
                                                   std::string(identity.GetMessage()));
@@ -1184,18 +1342,30 @@ auto FloatEdit(const DguiContext& context, const DguiFloatEditDesc& desc)
         return Result<DguiEditResult<float>>::Err(valid.GetError(),
                                                   std::string(valid.GetMessage()));
     }
+    auto idScope = DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiEditResult<float>>::Err(idScope.GetError(),
+                                                  std::string(idScope.GetMessage()));
+    }
+    auto activeIdScope = std::move(idScope).Unwrap();
     float value = desc.value;
-    const bool changed = ImGui::InputFloat(NativeLabel(desc.label, desc.stableId).c_str(), &value);
+    const bool changed =
+        ImGui::InputFloat(NativeLabel(desc.label, "dgui.float_edit").c_str(), &value);
+    const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
+    auto closed = activeIdScope.End();
+    if (closed.IsErr()) {
+        return Result<DguiEditResult<float>>::Err(closed.GetError(),
+                                                  std::string(closed.GetMessage()));
+    }
     return Result<DguiEditResult<float>>::Ok(DguiEditResult<float>{
-        .changed = changed,
-        .active = ImGui::IsItemActive(),
+        .interaction = interaction,
         .value = value,
     });
 }
 
 auto Float3Edit(const DguiContext& context, const DguiFloat3EditDesc& desc)
     -> Result<DguiEditResult<math::float3>> {
-    auto identity = ValidateEditIdentity(desc.stableId, desc.label, "DGUI float3 edit");
+    auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI float3 edit");
     if (identity.IsErr()) {
         return Result<DguiEditResult<math::float3>>::Err(identity.GetError(),
                                                          std::string(identity.GetMessage()));
@@ -1205,11 +1375,23 @@ auto Float3Edit(const DguiContext& context, const DguiFloat3EditDesc& desc)
         return Result<DguiEditResult<math::float3>>::Err(valid.GetError(),
                                                          std::string(valid.GetMessage()));
     }
+    auto idScope = DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiEditResult<math::float3>>::Err(idScope.GetError(),
+                                                         std::string(idScope.GetMessage()));
+    }
+    auto activeIdScope = std::move(idScope).Unwrap();
     float value[3] = {desc.value.x, desc.value.y, desc.value.z};
-    const bool changed = ImGui::InputFloat3(NativeLabel(desc.label, desc.stableId).c_str(), value);
+    const bool changed =
+        ImGui::InputFloat3(NativeLabel(desc.label, "dgui.float3_edit").c_str(), value);
+    const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
+    auto closed = activeIdScope.End();
+    if (closed.IsErr()) {
+        return Result<DguiEditResult<math::float3>>::Err(closed.GetError(),
+                                                         std::string(closed.GetMessage()));
+    }
     return Result<DguiEditResult<math::float3>>::Ok(DguiEditResult<math::float3>{
-        .changed = changed,
-        .active = ImGui::IsItemActive(),
+        .interaction = interaction,
         .value = math::float3{value[0], value[1], value[2]},
     });
 }
@@ -1233,7 +1415,8 @@ DguiTreeNodeScope::~DguiTreeNodeScope() {
 
 DguiTreeNodeScope::DguiTreeNodeScope(DguiTreeNodeScope&& other) noexcept
     : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_),
-      open_(other.open_), clicked_(other.clicked_), popRequired_(other.popRequired_) {
+      open_(other.open_), clicked_(other.clicked_), popRequired_(other.popRequired_),
+      idScope_(std::move(other.idScope_)) {
     other.context_ = nullptr;
     other.scopeId_ = 0;
     other.active_ = false;
@@ -1256,6 +1439,7 @@ auto DguiTreeNodeScope::operator=(DguiTreeNodeScope&& other) noexcept -> DguiTre
     open_ = other.open_;
     clicked_ = other.clicked_;
     popRequired_ = other.popRequired_;
+    idScope_ = std::move(other.idScope_);
     other.context_ = nullptr;
     other.scopeId_ = 0;
     other.active_ = false;
@@ -1285,9 +1469,16 @@ auto DguiTreeNodeScope::Begin(const DguiContext& context, const DguiTreeNodeDesc
     if (desc.defaultOpen)
         flags |= ImGuiTreeNodeFlags_DefaultOpen;
 
-    const std::string nativeLabel = std::string(desc.label) + "###" + std::string(desc.stableId);
+    auto idScope = DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiTreeNodeScope>::Err(idScope.GetError(),
+                                              std::string(idScope.GetMessage()));
+    }
+
+    const std::string nativeLabel = NativeLabel(desc.label, "dgui.tree_node");
     DguiTreeNodeScope scope;
     scope.context_ = &context;
+    scope.idScope_ = std::move(idScope).Unwrap();
     scope.open_ = ImGui::TreeNodeEx(nativeLabel.c_str(), flags);
     scope.clicked_ = ImGui::IsItemClicked();
     scope.popRequired_ = scope.open_ && !desc.leaf;
@@ -1296,6 +1487,11 @@ auto DguiTreeNodeScope::Begin(const DguiContext& context, const DguiTreeNodeDesc
     if (scopeId.IsErr()) {
         if (scope.popRequired_) {
             ImGui::TreePop();
+        }
+        auto closedId = scope.idScope_.End();
+        if (closedId.IsErr()) {
+            return Result<DguiTreeNodeScope>::Err(closedId.GetError(),
+                                                  std::string(closedId.GetMessage()));
         }
         return Result<DguiTreeNodeScope>::Err(scopeId.GetError(),
                                               std::string(scopeId.GetMessage()));
@@ -1317,12 +1513,16 @@ auto DguiTreeNodeScope::End() -> Result<void> {
         context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::TreeNode, popRequired_);
     if (closed.IsErr())
         return closed;
+    auto closedId = idScope_.End();
     context_ = nullptr;
     scopeId_ = 0;
     active_ = false;
     open_ = false;
     clicked_ = false;
     popRequired_ = false;
+    if (closedId.IsErr()) {
+        return closedId;
+    }
     return Result<void>::Ok();
 }
 

@@ -214,12 +214,17 @@ auto ImGuiRhiRenderer::EnsureBuffers(std::uint32_t frameSlot, std::uint64_t vert
 }
 
 auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData* drawData,
-                              std::uint32_t frameSlot) -> Result<void> {
+                              std::uint32_t frameSlot, std::uint64_t renderFrameSerial)
+    -> Result<void> {
     if (device_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiRhiRenderer not initialized");
     }
     if (frameSlot >= framesInFlight_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Render: frameSlot out of range");
+    }
+    if (renderFrameSerial == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Render: renderFrameSerial must be non-zero");
     }
     if (drawData == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "Render: null draw data");
@@ -388,7 +393,7 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
     }
 
     for (const auto& draw : draws) {
-        auto descResult = registry_->ResolveForFrame(draw.texture, frameSlot);
+        auto descResult = registry_->ResolveForFrame(draw.texture, frameSlot, renderFrameSerial);
         if (descResult.IsErr()) {
             // Stale id / generation mismatch — explicit error, no silent skip.
             return Result<void>::Err(descResult.GetError(), std::string(descResult.GetMessage()));

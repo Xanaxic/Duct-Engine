@@ -26,7 +26,7 @@ struct RenderRegistryDescriptor {
     std::string declaringPluginId;
     RenderRegistryLifecycleCompatibility lifecycle =
         RenderRegistryLifecycleCompatibility::RuntimeAndEditor;
-    RenderCapabilityRequest capabilityRequirements;
+    RenderCapabilityRequest capabilityRequirements{};
 };
 
 class RenderRegistry {

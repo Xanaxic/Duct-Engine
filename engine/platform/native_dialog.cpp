@@ -324,6 +324,7 @@ auto NativeDialogOperation::Poll() const -> Result<NativeDialogOperationResult> 
         if (!state_->done) {
             return Result<NativeDialogOperationResult>::Ok(NativeDialogOperationResult{
                 .status = NativeDialogOperationStatus::Pending,
+                .path = std::nullopt,
             });
         }
         result = state_->result;

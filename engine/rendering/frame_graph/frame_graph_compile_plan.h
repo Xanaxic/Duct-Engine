@@ -372,7 +372,7 @@ struct FrameGraphAliasGroup {
     rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Transient;
     // Non-empty when the group could not be merged (RHI rejected the union). The planner splits
     // such candidates into sole-occupant groups and records the reason here for diagnostics.
-    std::string rejectionReason;
+    std::string rejectionReason{};
 };
 
 enum class FrameGraphAliasPolicy : std::uint8_t {

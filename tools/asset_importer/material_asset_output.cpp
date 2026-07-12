@@ -95,6 +95,8 @@ constexpr std::array kTextureRoles{
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
     case duct::resource::ManifestAssetKind::EmissiveTexture:
         return Result<std::string_view>::Ok("ducttexture.v1");
+    case duct::resource::ManifestAssetKind::BuiltinTexture:
+    case duct::resource::ManifestAssetKind::EnvironmentMap:
     case duct::resource::ManifestAssetKind::Unknown:
         break;
     }

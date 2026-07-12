@@ -13,6 +13,7 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_settings.h"
+#include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/imgui_backend/imgui_font_assets.h"
 
@@ -185,6 +186,35 @@ struct NativeChromeLabRenderPath::Impl {
         }
         capabilities = std::move(capabilitiesResult).Unwrap();
         return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto SubmitCustomChromeHitTest(platform::Window& window) -> Result<void> {
+        auto logicalSize = window.GetLogicalSize();
+        if (logicalSize.IsErr()) {
+            return Result<void>::Err(logicalSize.GetError(),
+                                     "NativeChromeLab logical size: " +
+                                         std::string(logicalSize.GetMessage()));
+        }
+        const auto [width, height] = logicalSize.Unwrap();
+        if (width == 0 || height == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "NativeChromeLab requires a non-zero window size");
+        }
+        const auto& tokens = chromeController.LayoutTokens();
+        auto strip = editor_widgets::DuctWindowChromeButtonStrip(
+            editor_widgets::DuctWindowChromeButtonStripDesc{.logicalWidth = width,
+                                                            .titleBarHeight = tokens.titleBarHeight,
+                                                            .buttonWidth = tokens.buttonWidth});
+        if (strip.IsErr()) {
+            return Result<void>::Err(strip.GetError(), "NativeChromeLab chrome strip: " +
+                                                           std::string(strip.GetMessage()));
+        }
+        auto provider = chromeController.BuildHitTestProvider(width, strip.Unwrap());
+        if (provider.IsErr()) {
+            return Result<void>::Err(provider.GetError(), "NativeChromeLab chrome hit test: " +
+                                                              std::string(provider.GetMessage()));
+        }
+        return chromeController.SubmitHitTestProvider(window, std::move(provider).Unwrap());
     }
 
     void DrawCloseGuard(app::EngineContext& engine) {
@@ -370,7 +400,7 @@ auto NativeChromeLabRenderPath::Tick(app::EngineContext& engine) -> Result<void>
         impl_->diagnostic = std::string(diagnostics.GetMessage());
     }
     if (impl_->options.mode == NativeChromeLabMode::Custom) {
-        auto submitResult = impl_->chromeController.SubmitCustomChromeFrame(*engine.window);
+        auto submitResult = impl_->SubmitCustomChromeHitTest(*engine.window);
         if (submitResult.IsErr()) {
             impl_->diagnostic =
                 "Submit custom chrome frame: " + std::string(submitResult.GetMessage());
@@ -460,7 +490,8 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
                 return beginResult;
             }
 
-            auto renderResult = impl_->imgui.Render(ctx.commandList, renderFrameSlot, finalizedFrame);
+            auto renderResult =
+                impl_->imgui.Render(ctx.commandList, renderFrameSlot, finalizedFrame);
             if (renderResult.IsErr()) {
                 (void)ctx.commandList.EndRendering();
                 impl_->uiFinalizedFrame.reset();

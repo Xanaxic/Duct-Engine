@@ -82,8 +82,13 @@ auto DuctProjectCard(const dgui::DguiContext& context, const DuctProjectCardDesc
         return Result<DuctProjectCardResult>::Err(validContext.GetError(),
                                                   std::string(validContext.GetMessage()));
     }
+    if (!desc.id.IsValid()) {
+        return Result<DuctProjectCardResult>::Err(ErrorCode::InvalidData,
+                                                  "DuctProjectCard requires a stable DGUI id");
+    }
 
     auto card = dgui::Card(context, dgui::DguiCardDesc{
+                                               .id = desc.id,
                                                .label = desc.displayName,
                                                .detail = desc.path,
                                                .selected = desc.selected,
@@ -113,7 +118,7 @@ auto DuctProjectCard(const dgui::DguiContext& context, const DuctProjectCardDesc
     }
 
     return Result<DuctProjectCardResult>::Ok(DuctProjectCardResult{
-        .clicked = !desc.disabled && card.Unwrap().clicked,
+        .clicked = !desc.disabled && card.Unwrap().pressed,
         .hovered = !desc.disabled && card.Unwrap().hovered,
         .active = !desc.disabled && card.Unwrap().active,
     });

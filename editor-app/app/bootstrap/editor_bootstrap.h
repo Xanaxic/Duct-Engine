@@ -34,7 +34,7 @@ struct EditorBootstrapDesc {
     const char* projectPath = nullptr;
     const char* engineResourceRoot = nullptr;
     const char* projectIndexPath = nullptr;
-    // Dev-only Project Manager visual skeleton (fake data layout). Not a product path.
+    // Dev-only Project Manager oracle: the production surface receives app-owned mock data.
     bool pmVisualPreview = false;
     EditorBuildKind buildKind = DefaultEditorBuildKind();
 };

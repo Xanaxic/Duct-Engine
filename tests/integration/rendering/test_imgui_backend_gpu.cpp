@@ -336,7 +336,8 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
             if (renderBegin.IsErr()) {
                 return renderBegin;
             }
-            auto renderResult = backend.Render(ctx.commandList, frameSlot, finalizedFrame);
+            auto renderResult =
+                backend.Render(ctx.commandList, frameSlot, finalizedFrame, /*renderFrameSerial=*/1);
             auto renderEnd = ctx.commandList.EndRendering();
             if (renderResult.IsErr()) {
                 return renderResult;

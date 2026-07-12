@@ -12,7 +12,6 @@ using duct::editor_widgets::DuctToolbarItemId;
 using duct::editor_widgets::DuctToolbarState;
 using duct::editor_widgets::IsValid;
 
-constexpr DuctToolbarItemId kSelectItem{.value = 1U};
 constexpr DuctToolbarItemId kTranslateItem{.value = 2U};
 constexpr DuctToolbarItemId kRotateItem{.value = 3U};
 constexpr DuctToolbarItemId kScaleItem{.value = 4U};

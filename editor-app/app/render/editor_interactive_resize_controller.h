@@ -27,6 +27,7 @@ enum class EditorInteractiveResizeState : std::uint8_t {
     InteractiveResize,
     CommitPending,
     CapturePending,
+    QuiescentCommitPending,
 };
 
 class EditorInteractiveResizeController {
@@ -36,7 +37,7 @@ class EditorInteractiveResizeController {
 
     [[nodiscard]] auto Initialize(rhi::RHIDevice& device, imgui_backend::ImGuiBackend& imgui,
                                   platform::Window& window, rhi::Format format) -> Result<void>;
-    void Shutdown(rhi::RHIDevice& device) noexcept;
+    void ShutdownAfterDrain(rhi::RHIDevice& device) noexcept;
 
     void HandleEvent(const platform::Event& event) noexcept;
     [[nodiscard]] auto OnFramebufferResized(rhi::RHIDevice& device, platform::Window& window,
@@ -55,6 +56,9 @@ class EditorInteractiveResizeController {
     void NotifyPresentSucceeded() noexcept;
     void Cancel() noexcept;
 
+    [[nodiscard]] auto HasPendingQuiescentCommit() const noexcept -> bool;
+    [[nodiscard]] auto CommitPendingAfterDrain(imgui_backend::ImGuiBackend& imgui) -> Result<void>;
+
     [[nodiscard]] auto State() const noexcept -> EditorInteractiveResizeState { return state_; }
     [[nodiscard]] bool FreezesInteraction() const noexcept {
         return state_ != EditorInteractiveResizeState::Idle;
@@ -72,6 +76,12 @@ class EditorInteractiveResizeController {
         bool valid = false;
     };
 
+    struct DeferredResize {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        rhi::Format format = rhi::Format::Undefined;
+    };
+
     [[nodiscard]] auto CreateSnapshot(rhi::RHIDevice& device, platform::Window& window,
                                       std::uint32_t width, std::uint32_t height, rhi::Format format)
         -> Result<Snapshot>;
@@ -81,13 +91,15 @@ class EditorInteractiveResizeController {
     EditorInteractiveResizeState state_ = EditorInteractiveResizeState::Idle;
     Snapshot current_{};
     std::optional<Snapshot> pending_;
+    std::optional<DeferredResize> deferredResize_;
     rhi::SamplerHandle sampler_{};
     ui_runtime::UiTextureHandle textureId_{};
     bool initialized_ = false;
-    bool bindingNeedsUpdate_ = false;
     bool captureScheduled_ = false;
+    bool capturePendingSnapshot_ = false;
     Snapshot* frameCaptureTarget_ = nullptr;
     rhi::RHIDevice* device_ = nullptr;
+    platform::Window* window_ = nullptr;
 };
 
 } // namespace duct::editor

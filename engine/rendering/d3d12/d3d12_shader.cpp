@@ -17,6 +17,7 @@
 #undef GetMessage
 #endif
 
+#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -62,8 +63,7 @@ class DxcLibrary {
     auto operator=(const DxcLibrary&) -> DxcLibrary& = delete;
 
     DxcLibrary(DxcLibrary&& other) noexcept
-        : module_(other.module_),
-          createInstance_(other.createInstance_) {
+        : module_(other.module_), createInstance_(other.createInstance_) {
         other.module_ = nullptr;
         other.createInstance_ = nullptr;
     }
@@ -85,18 +85,17 @@ class DxcLibrary {
         DxcLibrary library;
         library.module_ = LoadLibraryA("dxcompiler.dll");
         if (library.module_ == nullptr) {
-            return Result<DxcLibrary>::Err(
-                ErrorCode::ShaderCompilationFailed,
-                "D3D12 DXIL reflection requires dxcompiler.dll on PATH");
+            return Result<DxcLibrary>::Err(ErrorCode::ShaderCompilationFailed,
+                                           "D3D12 DXIL reflection requires dxcompiler.dll on PATH");
         }
 
-        library.createInstance_ = reinterpret_cast<DxcCreateInstanceProc>(
-            GetProcAddress(library.module_, "DxcCreateInstance"));
-        if (library.createInstance_ == nullptr) {
-            return Result<DxcLibrary>::Err(
-                ErrorCode::ShaderCompilationFailed,
-                "dxcompiler.dll does not export DxcCreateInstance");
+        static_assert(sizeof(DxcCreateInstanceProc) == sizeof(FARPROC));
+        const FARPROC rawCreateInstance = GetProcAddress(library.module_, "DxcCreateInstance");
+        if (rawCreateInstance == nullptr) {
+            return Result<DxcLibrary>::Err(ErrorCode::ShaderCompilationFailed,
+                                           "dxcompiler.dll does not export DxcCreateInstance");
         }
+        library.createInstance_ = std::bit_cast<DxcCreateInstanceProc>(rawCreateInstance);
 
         return Result<DxcLibrary>::Ok(std::move(library));
     }
@@ -104,10 +103,7 @@ class DxcLibrary {
     [[nodiscard]] auto CreateContainerReflection() const
         -> Result<ComPtr<IDxcContainerReflection>> {
         const GUID clsidDxcContainerReflection = {
-            0xb9f54489,
-            0x55b8,
-            0x400c,
-            {0xba, 0x3a, 0x16, 0x75, 0xe4, 0x72, 0x8b, 0x91}};
+            0xb9f54489, 0x55b8, 0x400c, {0xba, 0x3a, 0x16, 0x75, 0xe4, 0x72, 0x8b, 0x91}};
 
         ComPtr<IDxcContainerReflection> reflection;
         const HRESULT result =
@@ -155,8 +151,7 @@ class DxcLibrary {
     return ShaderStageMask::None;
 }
 
-[[nodiscard]] auto ResourceKind(D3D_SHADER_INPUT_TYPE type)
-    -> Result<D3D12ShaderResourceKind> {
+[[nodiscard]] auto ResourceKind(D3D_SHADER_INPUT_TYPE type) -> Result<D3D12ShaderResourceKind> {
     switch (type) {
     case D3D_SIT_CBUFFER:
         return Result<D3D12ShaderResourceKind>::Ok(D3D12ShaderResourceKind::ConstantBuffer);
@@ -171,8 +166,7 @@ class DxcLibrary {
     }
 }
 
-[[nodiscard]] auto ReflectDxil(const ShaderModuleDesc& desc)
-    -> Result<D3D12ShaderReflection> {
+[[nodiscard]] auto ReflectDxil(const ShaderModuleDesc& desc) -> Result<D3D12ShaderReflection> {
     auto libraryResult = DxcLibrary::Load();
     if (libraryResult.IsErr()) {
         return Result<D3D12ShaderReflection>::Err(libraryResult.GetError(),
@@ -210,9 +204,9 @@ class DxcLibrary {
     }
 
     ComPtr<ID3D12ShaderReflection> shaderReflection;
-    result = container->GetPartReflection(
-        dxilPartIndex, __uuidof(ID3D12ShaderReflection),
-        reinterpret_cast<void**>(shaderReflection.GetAddressOf()));
+    result =
+        container->GetPartReflection(dxilPartIndex, __uuidof(ID3D12ShaderReflection),
+                                     reinterpret_cast<void**>(shaderReflection.GetAddressOf()));
     if (FAILED(result)) {
         return Result<D3D12ShaderReflection>::Err(
             ErrorCode::ShaderCompilationFailed,
@@ -223,8 +217,8 @@ class DxcLibrary {
     result = shaderReflection->GetDesc(&shaderDesc);
     if (FAILED(result)) {
         return Result<D3D12ShaderReflection>::Err(
-            ErrorCode::ShaderCompilationFailed, HResultMessage("ID3D12ShaderReflection::GetDesc",
-                                                               result));
+            ErrorCode::ShaderCompilationFailed,
+            HResultMessage("ID3D12ShaderReflection::GetDesc", result));
     }
 
     D3D12ShaderReflection reflection;
@@ -269,8 +263,8 @@ class DxcLibrary {
         }
 
         D3D12ShaderReflection::InputParameter input;
-        input.semanticName = parameterDesc.SemanticName != nullptr ? parameterDesc.SemanticName
-                                                                   : "";
+        input.semanticName =
+            parameterDesc.SemanticName != nullptr ? parameterDesc.SemanticName : "";
         input.semanticIndex = parameterDesc.SemanticIndex;
         input.registerIndex = parameterDesc.Register;
         input.isSystemValue = parameterDesc.SystemValueType != D3D_NAME_UNDEFINED;
@@ -284,8 +278,7 @@ class DxcLibrary {
 
 D3D12ShaderModule::D3D12ShaderModule(std::vector<std::byte> bytecode,
                                      D3D12ShaderReflection reflection)
-    : bytecode_(std::move(bytecode)),
-      reflection_(std::move(reflection)) {}
+    : bytecode_(std::move(bytecode)), reflection_(std::move(reflection)) {}
 
 auto D3D12ShaderModule::Create(const ShaderModuleDesc& desc) -> Result<D3D12ShaderModule> {
     auto validateResult = Validate(desc);

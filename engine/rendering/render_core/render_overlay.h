@@ -47,7 +47,7 @@ struct RenderOverlayPassDesc {
     RenderOverlayPhase phase = RenderOverlayPhase::SceneColorBeforeTonemap;
     bool readsSceneDepth = true;
     bool writesSceneColor = true;
-    std::shared_ptr<RenderOverlayPass> pass;
+    std::shared_ptr<RenderOverlayPass> pass{};
 };
 
 struct RenderOverlaySetDesc {

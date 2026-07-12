@@ -4,6 +4,7 @@
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cmath>
@@ -31,20 +32,22 @@ namespace {
     std::terminate();
 }
 
-void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired) {
-    if (!nativeEndRequired) {
-        return;
+void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, bool nativeWindowPaddingPushed) {
+    if (nativeEndRequired) {
+        switch (static_cast<DguiWindowKind>(kind)) {
+        case DguiWindowKind::Normal:
+            ImGui::End();
+            break;
+        case DguiWindowKind::Modal:
+            ImGui::EndPopup();
+            break;
+        case DguiWindowKind::Child:
+            ImGui::EndChild();
+            break;
+        }
     }
-    switch (static_cast<DguiWindowKind>(kind)) {
-    case DguiWindowKind::Normal:
-        ImGui::End();
-        break;
-    case DguiWindowKind::Modal:
-        ImGui::EndPopup();
-        break;
-    case DguiWindowKind::Child:
-        ImGui::EndChild();
-        break;
+    if (nativeWindowPaddingPushed) {
+        ImGui::PopStyleVar();
     }
 }
 
@@ -82,6 +85,13 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
     case DguiSemanticScopeKind::Popup:
         ImGui::EndPopup();
         break;
+    case DguiSemanticScopeKind::ModalPopup:
+        ImGui::EndPopup();
+        if (variant == 0) {
+            ImGui::PopStyleColor(3);
+            ImGui::PopStyleVar(2);
+        }
+        break;
     case DguiSemanticScopeKind::Child:
         ImGui::EndChild();
         break;
@@ -99,6 +109,9 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
         break;
     case DguiSemanticScopeKind::Disabled:
         ImGui::EndDisabled();
+        break;
+    case DguiSemanticScopeKind::Id:
+        ImGui::PopID();
         break;
     }
 }
@@ -119,6 +132,21 @@ auto DguiRuntime::BeginFrame(ui_runtime::UiHostFrameToken hostToken,
         return Result<DguiFrame>::Err(ErrorCode::InvalidData,
                                       "DguiRuntime::BeginFrame requires a native context");
     }
+    if (!activeModalStableId_.empty()) {
+        const ImGuiID activeModalId = static_cast<ImGuiID>(activeModalNativeId_);
+        bool activeModalIsOpen = false;
+        for (int index = 0; index < GImGui->OpenPopupStack.Size; ++index) {
+            if (GImGui->OpenPopupStack[index].PopupId == activeModalId) {
+                activeModalIsOpen = true;
+                break;
+            }
+        }
+        if (!activeModalIsOpen) {
+            activeModalStableId_.clear();
+            activeModalNativeId_ = 0;
+        }
+    }
+    visibleModalStableId_.clear();
     auto context = detail::BuildDguiContext(*this, hostToken, ui);
     if (context.IsErr()) {
         return Result<DguiFrame>::Err(context.GetError(), std::string(context.GetMessage()));
@@ -137,6 +165,17 @@ auto DguiRuntime::IsFrameActive(std::uint64_t serial) const noexcept -> bool {
     return serial != 0 && serial == activeSerial_;
 }
 
+void DguiRuntime::Reset() noexcept {
+    if (activeSerial_ != 0 || !semanticScopes_.empty()) {
+        TerminateDguiContractViolation();
+    }
+    nextScopeId_ = 1;
+    semanticScopes_.clear();
+    activeModalStableId_.clear();
+    visibleModalStableId_.clear();
+    activeModalNativeId_ = 0;
+}
+
 auto DguiRuntime::CompleteFrame(std::uint64_t serial) -> Result<void> {
     if (!IsFrameActive(serial)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -147,6 +186,7 @@ auto DguiRuntime::CompleteFrame(std::uint64_t serial) -> Result<void> {
                                  "DguiRuntime frame completed with open semantic scopes");
     }
     activeSerial_ = 0;
+    visibleModalStableId_.clear();
     return Result<void>::Ok();
 }
 
@@ -201,6 +241,66 @@ auto DguiRuntime::AbortSemanticScopes(std::uint64_t serial) -> Result<void> {
         const SemanticScopeRecord record = semanticScopes_.back();
         NativeEndSemanticScope(record.kind, record.nativeEndRequired, record.variant);
         semanticScopes_.pop_back();
+    }
+    return Result<void>::Ok();
+}
+
+auto DguiRuntime::ValidatePopupOpenRequest(std::uint64_t serial, std::string_view stableId)
+    -> Result<void> {
+    if (!IsFrameActive(serial)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI popup request requires the active frame");
+    }
+    if ((!activeModalStableId_.empty() && activeModalStableId_ != stableId) ||
+        (!visibleModalStableId_.empty() && visibleModalStableId_ != stableId)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DGUI modal replacement requires closing the active modal in a later frame");
+    }
+    return Result<void>::Ok();
+}
+
+auto DguiRuntime::RegisterVisibleModal(std::uint64_t serial, std::string_view stableId,
+                                       std::uint32_t nativeId) -> Result<void> {
+    auto allowed = ValidatePopupOpenRequest(serial, stableId);
+    if (allowed.IsErr()) {
+        return allowed;
+    }
+    if (nativeId == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI visible modal requires a native popup identity");
+    }
+    if (activeModalStableId_.empty()) {
+        activeModalStableId_ = stableId;
+        activeModalNativeId_ = nativeId;
+    } else if (activeModalNativeId_ != nativeId) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI active modal identity changed unexpectedly");
+    }
+    visibleModalStableId_ = stableId;
+    return Result<void>::Ok();
+}
+
+auto DguiRuntime::CloseActiveModal(std::uint64_t serial) -> Result<void> {
+    if (!IsFrameActive(serial)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI modal close requires the active frame");
+    }
+    if (activeModalStableId_.empty() || activeModalNativeId_ == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI has no active modal to close");
+    }
+    ImGuiContext* nativeContext = ImGui::GetCurrentContext();
+    if (nativeContext == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI modal close requires a native context");
+    }
+    ImGuiContext& native = *nativeContext;
+    const ImGuiID nativeId = static_cast<ImGuiID>(activeModalNativeId_);
+    for (int index = native.OpenPopupStack.Size - 1; index >= 0; --index) {
+        if (native.OpenPopupStack[index].PopupId == nativeId) {
+            ImGui::ClosePopupToLevel(index, true);
+            return Result<void>::Ok();
+        }
     }
     return Result<void>::Ok();
 }
@@ -284,7 +384,7 @@ auto DguiFrame::Abort() -> Result<void> {
     }
     while (!windowScopes_.empty()) {
         const WindowScopeRecord record = windowScopes_.back();
-        NativeEndWindow(record.kind, record.nativeEndRequired);
+        NativeEndWindow(record.kind, record.nativeEndRequired, record.nativeWindowPaddingPushed);
         windowScopes_.pop_back();
     }
     auto aborted = runtime_->AbortFrame(hostToken_.Serial());
@@ -297,24 +397,29 @@ auto DguiFrame::Abort() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto DguiFrame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired) -> std::uint64_t {
+auto DguiFrame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
+                                    bool nativeWindowPaddingPushed) -> std::uint64_t {
     const std::uint64_t id = nextScopeId_++;
     windowScopes_.push_back(
-        WindowScopeRecord{.id = id, .kind = kind, .nativeEndRequired = nativeEndRequired});
+        WindowScopeRecord{.id = id,
+                          .kind = kind,
+                          .nativeEndRequired = nativeEndRequired,
+                          .nativeWindowPaddingPushed = nativeWindowPaddingPushed});
     return id;
 }
 
-auto DguiFrame::CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired)
-    -> Result<void> {
+auto DguiFrame::CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
+                                 bool nativeWindowPaddingPushed) -> Result<void> {
     if (!active_ || windowScopes_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI window scope stack is empty");
     }
     const WindowScopeRecord record = windowScopes_.back();
-    if (record.id != id || record.kind != kind || record.nativeEndRequired != nativeEndRequired) {
+    if (record.id != id || record.kind != kind || record.nativeEndRequired != nativeEndRequired ||
+        record.nativeWindowPaddingPushed != nativeWindowPaddingPushed) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI window scopes must close in reverse order");
     }
-    NativeEndWindow(kind, nativeEndRequired);
+    NativeEndWindow(kind, nativeEndRequired, nativeWindowPaddingPushed);
     windowScopes_.pop_back();
     return Result<void>::Ok();
 }
@@ -331,12 +436,14 @@ DguiWindowScope::~DguiWindowScope() {
 
 DguiWindowScope::DguiWindowScope(DguiWindowScope&& other) noexcept
     : frame_(other.frame_), kind_(other.kind_), active_(other.active_), visible_(other.visible_),
-      nativeEndRequired_(other.nativeEndRequired_), scopeId_(other.scopeId_) {
+      nativeEndRequired_(other.nativeEndRequired_),
+      nativeWindowPaddingPushed_(other.nativeWindowPaddingPushed_), scopeId_(other.scopeId_) {
     other.frame_ = nullptr;
     other.kind_ = DguiWindowKind::Normal;
     other.active_ = false;
     other.visible_ = false;
     other.nativeEndRequired_ = false;
+    other.nativeWindowPaddingPushed_ = false;
     other.scopeId_ = 0;
 }
 
@@ -355,12 +462,14 @@ auto DguiWindowScope::operator=(DguiWindowScope&& other) noexcept -> DguiWindowS
     active_ = other.active_;
     visible_ = other.visible_;
     nativeEndRequired_ = other.nativeEndRequired_;
+    nativeWindowPaddingPushed_ = other.nativeWindowPaddingPushed_;
     scopeId_ = other.scopeId_;
     other.frame_ = nullptr;
     other.kind_ = DguiWindowKind::Normal;
     other.active_ = false;
     other.visible_ = false;
     other.nativeEndRequired_ = false;
+    other.nativeWindowPaddingPushed_ = false;
     other.scopeId_ = 0;
     return *this;
 }
@@ -380,6 +489,8 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
     ImGuiWindowFlags flags = ImGuiWindowFlags_None;
     if (desc.noSavedState)
         flags |= ImGuiWindowFlags_NoSavedSettings;
+    if (desc.noBackground)
+        flags |= ImGuiWindowFlags_NoBackground;
     if (desc.noTitleBar)
         flags |= ImGuiWindowFlags_NoTitleBar;
     if (desc.noCollapse)
@@ -399,22 +510,38 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
     if (desc.menuBar)
         flags |= ImGuiWindowFlags_MenuBar;
 
-    if (desc.placement == DguiWindowPlacement::MainWorkArea) {
+    if (desc.placement == DguiWindowPlacement::MainWorkArea ||
+        desc.placement == DguiWindowPlacement::MainViewportOverlay) {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         if (viewport == nullptr) {
             return Result<DguiWindowScope>::Err(
-                ErrorCode::InvalidData,
-                "DguiWindowScope MainWorkArea placement requires the main viewport");
+                ErrorCode::InvalidData, "DguiWindowScope placement requires the main viewport");
         }
-        if (!std::isfinite(desc.topInset) || desc.topInset < 0.0F ||
-            desc.topInset > viewport->WorkSize.y) {
-            return Result<DguiWindowScope>::Err(
-                ErrorCode::InvalidData,
-                "DguiWindowScope topInset must be finite and fit the main work area");
+        if (desc.placement == DguiWindowPlacement::MainWorkArea) {
+            if (!std::isfinite(desc.topInset) || desc.topInset < 0.0F ||
+                desc.topInset > viewport->WorkSize.y) {
+                return Result<DguiWindowScope>::Err(
+                    ErrorCode::InvalidData,
+                    "DguiWindowScope topInset must be finite and fit the main work area");
+            }
+            ImGui::SetNextWindowPos(
+                ImVec2{viewport->WorkPos.x, viewport->WorkPos.y + desc.topInset});
+            ImGui::SetNextWindowSize(
+                ImVec2{viewport->WorkSize.x, std::max(0.0F, viewport->WorkSize.y - desc.topInset)});
+        } else {
+            if (!std::isfinite(desc.overlayHeight) || desc.overlayHeight <= 0.0F ||
+                desc.overlayHeight > viewport->Size.y) {
+                return Result<DguiWindowScope>::Err(
+                    ErrorCode::InvalidData,
+                    "DguiWindowScope overlay height must be finite and fit the main viewport");
+            }
+            ImGui::SetNextWindowPos(viewport->Pos);
+            ImGui::SetNextWindowSize(ImVec2{viewport->Size.x, desc.overlayHeight});
         }
-        ImGui::SetNextWindowPos(ImVec2{viewport->WorkPos.x, viewport->WorkPos.y + desc.topInset});
-        ImGui::SetNextWindowSize(
-            ImVec2{viewport->WorkSize.x, std::max(0.0F, viewport->WorkSize.y - desc.topInset)});
+    }
+
+    if (desc.noWindowPadding) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});
     }
 
     DguiWindowScope scope;
@@ -422,17 +549,19 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
     scope.kind_ = desc.kind;
     scope.active_ = true;
     if (desc.kind == DguiWindowKind::Modal) {
-        scope.visible_ = ImGui::BeginPopupModal(label.c_str(), nullptr, flags);
+        scope.visible_ = ImGui::BeginPopupModal(label.c_str(), desc.open, flags);
         scope.nativeEndRequired_ = scope.visible_;
     } else if (desc.kind == DguiWindowKind::Child) {
         scope.visible_ = ImGui::BeginChild(label.c_str());
         scope.nativeEndRequired_ = true;
     } else {
-        scope.visible_ = ImGui::Begin(label.c_str(), nullptr, flags);
+        scope.visible_ = ImGui::Begin(label.c_str(), desc.open, flags);
         scope.nativeEndRequired_ = true;
     }
+    scope.nativeWindowPaddingPushed_ = desc.noWindowPadding;
     scope.scopeId_ =
-        frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_), scope.nativeEndRequired_);
+        frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_), scope.nativeEndRequired_,
+                                  scope.nativeWindowPaddingPushed_);
     return Result<DguiWindowScope>::Ok(std::move(scope));
 }
 
@@ -445,8 +574,8 @@ auto DguiWindowScope::End() -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DguiWindowScope::End requires a live native context");
     }
-    auto closed =
-        frame_->CloseWindowScope(scopeId_, static_cast<std::uint8_t>(kind_), nativeEndRequired_);
+    auto closed = frame_->CloseWindowScope(scopeId_, static_cast<std::uint8_t>(kind_),
+                                           nativeEndRequired_, nativeWindowPaddingPushed_);
     if (closed.IsErr()) {
         return closed;
     }
@@ -454,6 +583,7 @@ auto DguiWindowScope::End() -> Result<void> {
     visible_ = false;
     kind_ = DguiWindowKind::Normal;
     nativeEndRequired_ = false;
+    nativeWindowPaddingPushed_ = false;
     frame_ = nullptr;
     scopeId_ = 0;
     return Result<void>::Ok();

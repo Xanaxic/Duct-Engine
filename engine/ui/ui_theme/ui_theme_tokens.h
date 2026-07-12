@@ -115,8 +115,7 @@ enum class UiMetricRole {
     BorderRadius,
     BorderWidth,
 };
-constexpr std::size_t kUiMetricRoleCount =
-    static_cast<std::size_t>(UiMetricRole::BorderWidth) + 1;
+constexpr std::size_t kUiMetricRoleCount = static_cast<std::size_t>(UiMetricRole::BorderWidth) + 1;
 
 enum class UiFontRole {
     Title,
@@ -147,11 +146,21 @@ struct UiFontSpec {
 // A font handle is assigned by the backend/font-atlas owner.  The theme and
 // DGUI can carry it across layers without knowing the native font object.
 struct UiFontHandle {
-    std::uint64_t value = 0;
+    std::uint32_t slot = 0;
+    std::uint32_t generation = 0;
 
-    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0; }
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
+        return slot != 0 && generation != 0;
+    }
     friend constexpr auto operator==(UiFontHandle, UiFontHandle) noexcept -> bool = default;
 };
+
+// The key is an implementation bridge between the backend-owned font registry
+// and DGUI's private native-font lookup.  It deliberately identifies a
+// logical slot/generation pair, never an ImGui atlas index.
+[[nodiscard]] inline auto UiFontHandleKey(UiFontHandle handle) -> std::string {
+    return "duct.font:" + std::to_string(handle.slot) + ":" + std::to_string(handle.generation);
+}
 
 struct UiFontBinding {
     UiFontHandle handle{};

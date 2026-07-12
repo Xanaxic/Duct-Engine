@@ -32,7 +32,8 @@ constexpr COLORREF kInteractiveResizeLabelColor = RGB(214, 214, 210);
 
 [[nodiscard]] auto GetMonitorInfoForWindow(HWND hwnd, MONITORINFO& monitorInfo) noexcept -> bool {
     HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-    monitorInfo = MONITORINFO{.cbSize = sizeof(MONITORINFO)};
+    monitorInfo = {};
+    monitorInfo.cbSize = sizeof(MONITORINFO);
     return GetMonitorInfoW(monitor, &monitorInfo) != FALSE;
 }
 
@@ -423,7 +424,8 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
             if (IsZoomed(hwnd)) {
                 auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
                 HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-                MONITORINFO monitorInfo{.cbSize = sizeof(MONITORINFO)};
+                MONITORINFO monitorInfo{};
+                monitorInfo.cbSize = sizeof(MONITORINFO);
                 if (GetMonitorInfoW(monitor, &monitorInfo)) {
                     params->rgrc[0] = monitorInfo.rcWork;
                 }

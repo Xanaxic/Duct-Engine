@@ -7,12 +7,10 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_services.h"
-#include "engine/ui/ui_theme/ui_theme.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_frame_contract.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -36,17 +34,11 @@ class Input;
 
 namespace duct::editor_framework {
 class EditorReflectionContext;
-class EditorLayoutManager;
 } // namespace duct::editor_framework
 
 namespace duct::dgui {
 class DguiFrame;
-class DguiRuntime;
 } // namespace duct::dgui
-
-namespace duct::ui_runtime {
-class EditorUiRuntime;
-} // namespace duct::ui_runtime
 
 namespace duct::editor {
 
@@ -59,17 +51,13 @@ struct EditorWorkbenchDesc {
 
 struct EditorFrameDesc {
     dgui::DguiFrame* dguiFrame = nullptr;
+    ui_theme::UiThemeRuntimeStore* theme = nullptr;
     render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
-    ui_theme::IUiFontResolver* fontResolver = nullptr;
-    std::span<const ui_runtime::UiIconAtlasDesc> iconAtlases{};
-    ui_runtime::UiIconManifestDesc iconManifest{};
-    ui_runtime::UiTexturePolicyDesc texturePolicy{};
     /// Per-frame platform input snapshot (game-loop owned). When non-null and the
     /// viewport is hovered, drives the RMB fly camera via ViewportNavigationTool.
     const platform::Input* input = nullptr;
     /// Seconds elapsed since the previous frame; used for movement integration.
     float deltaSeconds = 1.0F / 60.0F;
-    float dpiScale = 1.0F;
 };
 
 struct EditorDrawContext {
@@ -100,6 +88,16 @@ class EditorWorkbench {
     /// Load persisted dock layout once after the ImGui backend has created and
     /// made its context current, but before the first frame draws windows.
     [[nodiscard]] auto LoadLayoutIfNeeded() -> Result<void>;
+
+    /// Capture live dock placement and panel visibility before the active DGUI
+    /// generation is destroyed. This is memory-only and never reloads disk.
+    [[nodiscard]] auto CaptureLayoutSnapshot() const
+        -> Result<editor_framework::EditorLayoutSnapshot>;
+
+    /// Restore a previously captured layout after a new DGUI generation has
+    /// been initialized and made current.
+    [[nodiscard]] auto RestoreLayoutSnapshot(const editor_framework::EditorLayoutSnapshot& snapshot)
+        -> Result<void>;
 
     [[nodiscard]] auto PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
                                                 std::uint32_t fallbackViewportWidth,
@@ -132,9 +130,6 @@ class EditorWorkbench {
     void Shutdown(app::EngineContext& engine) noexcept;
 
     void SetInputCaptureState(EditorInputCaptureState state) noexcept;
-
-    [[nodiscard]] auto DguiRuntime() noexcept -> dgui::DguiRuntime*;
-    [[nodiscard]] auto UiRuntime() noexcept -> ui_runtime::EditorUiRuntime*;
 
     [[nodiscard]] auto Services() -> Result<editor_framework::EditorServices>;
 

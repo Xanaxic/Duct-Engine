@@ -41,7 +41,7 @@ auto DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entit
     const auto children = sceneWorld.GetChildren(entity);
     const std::string stableId = "scene.entity." + core::FormatGuid(sceneId.value());
     auto node = dgui::DguiTreeNodeScope::Begin(
-        dgui, dgui::DguiTreeNodeDesc{.stableId = stableId,
+        dgui, dgui::DguiTreeNodeDesc{.id = dgui::DguiId{.value = stableId},
                                      .label = name,
                                      .leaf = children.empty(),
                                      .selected = selection.Contains(entity),
@@ -66,25 +66,6 @@ auto DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entit
 
 } // namespace
 
-auto HierarchyPanel::Draw(editor_framework::EditContext& context) -> Result<void> {
-    if (context.sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "HierarchyPanel::Draw: EditContext has no SceneWorld");
-    }
-    const scene::SceneWorld& sceneWorld = *context.sceneWorld;
-
-    // The panel receives a frame-owned DGUI context from EditorServices; it
-    // never constructs or touches the native host itself.
-    auto roots = std::vector<ecs::EntityHandle>{};
-    sceneWorld.GetWorld().ForEachEntityWith<scene::SceneId>(
-        [&](ecs::EntityHandle entity, const scene::SceneId&) {
-            if (!sceneWorld.GetParent(entity).has_value()) {
-                roots.push_back(entity);
-            }
-        });
-    return Result<void>::Ok();
-}
-
 auto HierarchyPanel::Desc() const noexcept -> const editor_framework::EditorPanelDesc& {
     return kHierarchyPanelDesc;
 }
@@ -103,7 +84,8 @@ auto HierarchyPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<v
     auto windowResult = dgui::DguiWindowScope::Begin(
         *ctx.services->dguiFrame,
         dgui::DguiWindowDesc{.stableId = kHierarchyPanelDesc.stableName.data(),
-                             .title = kHierarchyPanelDesc.displayTitle.data()});
+                             .title = kHierarchyPanelDesc.displayTitle.data(),
+                             .open = ctx.panelOpen});
     if (windowResult.IsErr()) {
         return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
     }
@@ -117,6 +99,12 @@ auto HierarchyPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<v
                 if (!sceneWorld.GetParent(entity).has_value())
                     roots.push_back(entity);
             });
+        if (roots.empty()) {
+            auto empty = dgui::TextDisabled(dguiContext, "No scene entities.");
+            if (empty.IsErr()) {
+                return empty;
+            }
+        }
         for (const auto root : roots) {
             auto result = DrawEntityNode(sceneWorld, root, context.selection, dguiContext, 0);
             if (result.IsErr()) {

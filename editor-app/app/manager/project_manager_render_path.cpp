@@ -1,14 +1,15 @@
 #include "project_manager_render_path.h"
 
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h"
-#include "editor-app/app/render/editor_ui_frame_session.h"
-#include "editor-app/app/render/editor_interactive_resize_controller.h"
-#include "editor-app/app/render/editor_product_ui_backend.h"
-#include "editor-app/app/render/editor_ui_runtime_assets.h"
+#include "editor-app/app/manager/project_manager/preview/project_manager_mock_data_source.h"
+#include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
+#include "editor-app/app/render/editor_product_ui_host.h"
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
-#include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h"
+#include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "project_manager_dialogs.h"
 #include "project_manager_surface_adapter.h"
 
@@ -29,9 +30,6 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
-#include "engine/ui/imgui_backend/imgui_backend.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_runtime.h"
 
 #include <algorithm>
 #include <array>
@@ -39,6 +37,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <limits>
 #include <memory>
@@ -185,31 +184,25 @@ struct ProjectManagerRenderPath::Impl {
     };
 
     std::string shaderDir;
-    std::unique_ptr<imgui_backend::ImGuiBackend> imgui;
+    std::unique_ptr<EditorProductUiHost> uiHost;
+    bool uiHostRetirementSubscriberRegistered = false;
     render::RenderSetupDesc setupDesc;
     app::RhiFrameRetirementWaiter retirementWaiter;
     std::optional<render::RenderFrameLifecycle> lifecycle;
     std::optional<render::FrameToken> activeToken;
     std::optional<app::RenderFrameResourceContext> activeFrameResource;
     render::RenderFrameSerial activeSerial{};
-    bool imguiInitialized = false;
-    std::optional<imgui_backend::UiBackendFinalizedFrameToken> uiFinalizedFrame;
-    float fontDpiScale = 1.0F;
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
 
-    std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
-    ui_runtime::UiTexturePolicyDesc texturePolicy{};
-    ui_runtime::EditorUiRuntime uiRuntime{};
-    dgui::DguiRuntime dguiRuntime{};
-
     ProjectManagerController controller;
-    ProjectManagerResult* result = nullptr;
-    bool visualPreview = false;
+    std::optional<ProjectManagerMockDataSource> mockDataSource;
     ProjectManagerVisualPreviewState visualPreviewState{};
     ProjectManagerVisualPreviewFonts visualPreviewFonts{};
+    std::uint64_t visualPreviewFontsGeneration = 0;
+    ProjectManagerResult* result = nullptr;
+    std::optional<float> pendingDpiScale;
     EditorChromeController chromeController;
-    EditorInteractiveResizeController resizeController;
     std::string openProjectPathText;
     std::string importProjectPathText;
     std::string scanFolderPathText;
@@ -232,87 +225,87 @@ struct ProjectManagerRenderPath::Impl {
     editor::ui::ProjectManagerDialogKind pendingModalKind =
         editor::ui::ProjectManagerDialogKind::None;
 
-    void ResetUiRuntimeState() noexcept {
-        imguiInitialized = false;
-        uiFinalizedFrame.reset();
-        fontDpiScale = 1.0F;
+    void ResetProductUiState() noexcept {
         haveLastTime = false;
-        iconAtlases.clear();
-        texturePolicy = ui_runtime::UiTexturePolicyDesc{};
-        uiRuntime.Reset();
         visualPreviewFonts = ProjectManagerVisualPreviewFonts{};
+        visualPreviewFontsGeneration = 0;
     }
 
-    [[nodiscard]] auto EnsureImGuiInitialized(app::EngineContext& engine) -> Result<void> {
-        if (imguiInitialized) {
+    [[nodiscard]] auto IsPreviewMode() const noexcept -> bool { return mockDataSource.has_value(); }
+
+    [[nodiscard]] auto CurrentIndexState() const noexcept -> ProjectManagerIndexState {
+        return IsPreviewMode() ? mockDataSource->IndexState() : controller.IndexState();
+    }
+
+    [[nodiscard]] auto CurrentIndex() const noexcept -> const editor_project::EditorProjectIndex& {
+        return IsPreviewMode() ? mockDataSource->Index() : controller.Index();
+    }
+
+    [[nodiscard]] auto CurrentLastError() const noexcept -> const std::string& {
+        return IsPreviewMode() ? mockDataSource->LastError() : controller.LastError();
+    }
+
+    [[nodiscard]] auto EnsureVisualPreviewFonts() -> Result<void> {
+        if (!IsPreviewMode()) {
             return Result<void>::Ok();
         }
-        if (!imgui) {
-            imgui = std::make_unique<imgui_backend::ImGuiBackend>();
+        if (uiHost == nullptr || !uiHost->IsInitialized()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ProjectManager visual preview requires an initialized Product UI Host");
+        }
+        const std::uint64_t generation = uiHost->Generation();
+        if (visualPreviewFontsGeneration == generation) {
+            return Result<void>::Ok();
+        }
+        auto fonts = ResolveProjectManagerVisualPreviewFonts(uiHost->FontResolver(),
+                                                             uiHost->DpiScale());
+        if (fonts.IsErr()) {
+            return Result<void>::Err(
+                fonts.GetError(), "ProjectManager visual preview fonts: " +
+                                      std::string(fonts.GetMessage()));
+        }
+        visualPreviewFonts = std::move(fonts).Unwrap();
+        visualPreviewFontsGeneration = generation;
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto EnsureProductUiHostInitialized(app::EngineContext& engine) -> Result<void> {
+        if (uiHost != nullptr && uiHost->IsInitialized()) {
+            return EnsureUiHostRetirementSubscription();
+        }
+        if (uiHost == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ProjectManager has no Product UI Host");
         }
 
-        auto uiBackend = InitializeEditorProductUiBackend(
-            *imgui, engine, setupDesc.framesInFlight.maxFramesInFlight, shaderDir,
-            "ProjectManager");
-        if (uiBackend.IsErr()) {
-            imgui.reset();
-            ResetUiRuntimeState();
-            return Result<void>::Err(uiBackend.GetError(), std::string(uiBackend.GetMessage()));
-        }
-        auto uiBackendInfo = uiBackend.Unwrap();
-        iconAtlases = std::move(uiBackendInfo.iconAtlases);
-        texturePolicy = uiBackendInfo.texturePolicy;
-
-        ui_runtime::EditorUiRuntimeDesc runtimeDesc{
-            .fontResolver = &imgui->GetFontResolver(),
-            .iconAtlases = iconAtlases,
-            .iconManifest = ui_runtime::GeneratedEditorIconManifest(),
-            .texturePolicy = texturePolicy,
-            .dpiScale = uiBackendInfo.dpiScale,
-        };
-        auto runtime = uiRuntime.Initialize(runtimeDesc);
-        if (runtime.IsErr()) {
-            imgui->Shutdown();
-            ResetUiRuntimeState();
-            return Result<void>::Err(runtime.GetError(), "ProjectManager UI runtime: " +
-                                                             std::string(runtime.GetMessage()));
+        auto initialized = uiHost->Initialize(
+            engine, EditorProductUiHostDesc{
+                        .shaderDir = shaderDir,
+                        .framesInFlight = setupDesc.framesInFlight.maxFramesInFlight,
+                        .ownerName = "ProjectManager",
+                    });
+        if (initialized.IsErr()) {
+            ResetProductUiState();
+            return initialized;
         }
 
-        if (visualPreview) {
-            auto fonts = ResolveProjectManagerVisualPreviewFonts(imgui->GetFontResolver(),
-                                                                 uiBackendInfo.dpiScale);
-            if (fonts.IsErr()) {
-                imgui->Shutdown();
-                ResetUiRuntimeState();
-                return Result<void>::Err(fonts.GetError(), std::string(fonts.GetMessage()));
-            }
-            visualPreviewFonts = fonts.Unwrap();
+        auto subscriber = EnsureUiHostRetirementSubscription();
+        if (subscriber.IsErr()) {
+            return subscriber;
         }
 
-        auto swapchain = engine.rhiDevice->GetSwapchain();
-        if (swapchain.IsErr()) {
-            imgui->Shutdown();
-            ResetUiRuntimeState();
-            return Result<void>::Err(swapchain.GetError(), std::string(swapchain.GetMessage()));
-        }
-        auto resize = resizeController.Initialize(*engine.rhiDevice, *imgui, *engine.window,
-                                                  swapchain.Unwrap().get().GetFormat());
-        if (resize.IsErr()) {
-            imgui->Shutdown();
-            ResetUiRuntimeState();
-            return Result<void>::Err(resize.GetError(), "ProjectManager resize snapshot: " +
-                                                            std::string(resize.GetMessage()));
-        }
-
-        fontDpiScale = uiBackendInfo.dpiScale;
-        imguiInitialized = true;
         DUCT_LOG_INFO(kLogCategory,
-                      "Project Manager ImGui backend initialized (%u frames in flight)",
-                      uiBackendInfo.framesInFlight);
+                      "Project Manager Product UI Host initialized (%u frames in flight)",
+                      setupDesc.framesInFlight.maxFramesInFlight);
         return Result<void>::Ok();
     }
 
     [[nodiscard]] auto BrowseOpenProject(app::EngineContext& engine) -> Result<void> {
+        if (IsPreviewMode()) {
+            actionError = "Preview mode does not open native file dialogs.";
+            return Result<void>::Ok();
+        }
         if (pendingDialog.has_value()) {
             actionError = "Another native dialog is already open.";
             return Result<void>::Ok();
@@ -332,6 +325,10 @@ struct ProjectManagerRenderPath::Impl {
     }
 
     [[nodiscard]] auto BrowseCreateParent(app::EngineContext& engine) -> Result<void> {
+        if (IsPreviewMode()) {
+            actionError = "Preview mode does not open native file dialogs.";
+            return Result<void>::Ok();
+        }
         if (pendingDialog.has_value()) {
             actionError = "Another native dialog is already open.";
             return Result<void>::Ok();
@@ -351,6 +348,10 @@ struct ProjectManagerRenderPath::Impl {
     }
 
     [[nodiscard]] auto BrowseImportProject(app::EngineContext& engine) -> Result<void> {
+        if (IsPreviewMode()) {
+            actionError = "Preview mode does not open native file dialogs.";
+            return Result<void>::Ok();
+        }
         if (pendingDialog.has_value()) {
             actionError = "Another native dialog is already open.";
             return Result<void>::Ok();
@@ -370,6 +371,10 @@ struct ProjectManagerRenderPath::Impl {
     }
 
     [[nodiscard]] auto BrowseScanFolder(app::EngineContext& engine) -> Result<void> {
+        if (IsPreviewMode()) {
+            actionError = "Preview mode does not open native file dialogs.";
+            return Result<void>::Ok();
+        }
         if (pendingDialog.has_value()) {
             actionError = "Another native dialog is already open.";
             return Result<void>::Ok();
@@ -445,43 +450,183 @@ struct ProjectManagerRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine)
+    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine, dgui::DguiFrame& dguiFrame)
         -> Result<void> {
         if (!chromeController.IsInitialized() || engine.window == nullptr) {
             return Result<void>::Ok();
         }
-        return chromeController.SubmitCustomChromeFrame(*engine.window);
+        return chromeController.SubmitCustomChromeFrame(dguiFrame, *engine.window);
     }
 
     [[nodiscard]] auto DrawVisualPreviewChrome(app::EngineContext& engine,
                                                dgui::DguiFrame& dguiFrame, float chromeHeight)
         -> Result<void> {
-        if (engine.window == nullptr ||
+        if (engine.window == nullptr || !chromeController.IsInitialized() ||
             chromeController.ChromeMode() != platform::WindowChromeMode::CustomEditorChrome) {
             return Result<void>::Ok();
         }
+
+        auto logicalSize = engine.window->GetLogicalSize();
+        if (logicalSize.IsErr()) {
+            return Result<void>::Err(
+                logicalSize.GetError(), "ProjectManager visual chrome logical size: " +
+                                            std::string(logicalSize.GetMessage()));
+        }
+        const auto [width, height] = logicalSize.Unwrap();
+        if (width == 0 || height == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ProjectManager visual chrome requires a non-zero window");
+        }
         auto maximized = engine.window->IsMaximized();
         if (maximized.IsErr()) {
-            return Result<void>::Err(maximized.GetError(),
-                                     "ProjectManager chrome maximized state: " +
-                                         std::string(maximized.GetMessage()));
+            return Result<void>::Err(
+                maximized.GetError(), "ProjectManager visual chrome maximized state: " +
+                                          std::string(maximized.GetMessage()));
         }
+
+        const auto& tokens = chromeController.LayoutTokens();
+        auto strip = editor_widgets::DuctWindowChromeButtonStrip(
+            editor_widgets::DuctWindowChromeButtonStripDesc{
+                .logicalWidth = width,
+                .titleBarHeight = tokens.titleBarHeight,
+                .buttonWidth = tokens.buttonWidth,
+                .isMaximized = maximized.Unwrap(),
+            });
+        if (strip.IsErr()) {
+            return Result<void>::Err(strip.GetError(), "ProjectManager visual chrome button strip: " +
+                                                           std::string(strip.GetMessage()));
+        }
+        auto provider = chromeController.BuildHitTestProvider(width, strip.Unwrap());
+        if (provider.IsErr()) {
+            return Result<void>::Err(provider.GetError(),
+                                     "ProjectManager visual chrome hit testing: " +
+                                         std::string(provider.GetMessage()));
+        }
+        auto hitTestProvider = std::move(provider).Unwrap();
+        // The approved preview owns every caption button visually and behaviorally.
+        // Do not expose the native maximize hit target, which would surface the
+        // Windows Snap Layout overlay over the custom control.
+        for (auto& region : hitTestProvider.regions) {
+            if (region.region == platform::WindowHitTestRegion::MaximizeButton) {
+                region.region = platform::WindowHitTestRegion::Client;
+            }
+        }
+        auto submitted = chromeController.SubmitHitTestProvider(*engine.window,
+                                                                std::move(hitTestProvider));
+        if (submitted.IsErr()) {
+            return submitted;
+        }
+
         auto chrome = DrawProjectManagerVisualChrome(
             dguiFrame, visualPreviewFonts,
-            ProjectManagerVisualChromeDesc{.height = chromeHeight,
-                                           .maximized = maximized.Unwrap()});
+            ProjectManagerVisualChromeDesc{.height = chromeHeight, .maximized = maximized.Unwrap()});
         if (chrome.IsErr()) {
             return Result<void>::Err(chrome.GetError(), std::string(chrome.GetMessage()));
         }
-        const auto chromeResult = chrome.Unwrap();
-        if (chromeResult.minimize) {
+        const auto actions = chrome.Unwrap();
+        if (actions.minimize) {
             return chromeController.Minimize(*engine.window);
         }
-        if (chromeResult.maximizeOrRestore) {
+        if (actions.maximizeOrRestore) {
             return chromeController.MaximizeOrRestore(*engine.window);
         }
-        if (chromeResult.close) {
+        if (actions.close) {
             return chromeController.RequestClose(*engine.window);
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto EnsureUiHostRetirementSubscription() -> Result<void> {
+        if (uiHost == nullptr || !uiHost->IsInitialized() || !lifecycle.has_value()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ProjectManager requires an initialized Product UI Host and render lifecycle");
+        }
+        if (uiHostRetirementSubscriberRegistered) {
+            return Result<void>::Ok();
+        }
+        auto registered = lifecycle->RegisterRetirementSubscriber(uiHost.get());
+        if (registered.IsErr()) {
+            return Result<void>::Err(registered.GetError(),
+                                     "ProjectManager UI retirement subscription: " +
+                                         std::string(registered.GetMessage()));
+        }
+        uiHostRetirementSubscriberRegistered = true;
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto DrainUiFramesForTransition(app::EngineContext& engine) -> Result<void> {
+        if (!lifecycle.has_value() ||
+            lifecycle->State() != render::RenderFrameLifecycleState::Idle) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ProjectManager UI transition requires an idle render lifecycle");
+        }
+        if (uiHost == nullptr || uiHost->HasFinalizedFrame()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ProjectManager UI transition requires no finalized UI frame");
+        }
+        if (engine.rhiDevice == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ProjectManager UI transition requires an RHI device");
+        }
+        retirementWaiter.SetDevice(engine.rhiDevice);
+        return lifecycle->DrainInFlightFrames();
+    }
+
+    [[nodiscard]] auto PrepareUiTransitionsBeforeRenderFrame(app::EngineContext& engine)
+        -> Result<void> {
+        if (uiHost == nullptr || !uiHost->IsInitialized()) {
+            return Result<void>::Ok();
+        }
+        auto dpiScale = engine.window->GetDisplayScale();
+        if (dpiScale.IsErr()) {
+            return Result<void>::Err(dpiScale.GetError(), "ProjectManager dpi scale: " +
+                                                              std::string(dpiScale.GetMessage()));
+        }
+        const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
+        const bool dpiChanged = std::abs(dpiScale.Unwrap() - uiHost->DpiScale()) > 0.01F;
+        if (rebuildPending || dpiChanged) {
+            if (!rebuildPending) {
+                auto requested = uiHost->RequestDpiRebuild(dpiScale.Unwrap());
+                if (requested.IsErr()) {
+                    return Result<void>::Err(requested.GetError(),
+                                             "ProjectManager DPI rebuild request: " +
+                                                 std::string(requested.GetMessage()));
+                }
+                pendingDpiScale = dpiScale.Unwrap();
+            }
+            if (!pendingDpiScale.has_value()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ProjectManager lost the requested scale for a pending DPI rebuild");
+            }
+            auto drained = DrainUiFramesForTransition(engine);
+            if (drained.IsErr()) {
+                return Result<void>::Err(drained.GetError(), "ProjectManager DPI drain: " +
+                                                                 std::string(drained.GetMessage()));
+            }
+            auto rebuilt = uiHost->RebuildAfterDrain(engine, *pendingDpiScale);
+            if (rebuilt.IsErr()) {
+                return Result<void>::Err(rebuilt.GetError(), "ProjectManager DPI rebuild: " +
+                                                                 std::string(rebuilt.GetMessage()));
+            }
+            pendingDpiScale.reset();
+            return Result<void>::Ok();
+        }
+
+        if (!uiHost->HasPendingResizeCommit()) {
+            return Result<void>::Ok();
+        }
+        auto drained = DrainUiFramesForTransition(engine);
+        if (drained.IsErr()) {
+            return Result<void>::Err(drained.GetError(), "ProjectManager resize drain: " +
+                                                             std::string(drained.GetMessage()));
+        }
+        auto committed = uiHost->CommitPendingResizeAfterDrain();
+        if (committed.IsErr()) {
+            return Result<void>::Err(committed.GetError(), "ProjectManager resize commit: " +
+                                                               std::string(committed.GetMessage()));
         }
         return Result<void>::Ok();
     }
@@ -493,6 +638,10 @@ struct ProjectManagerRenderPath::Impl {
         -> Result<void> {
         actionError.clear();
         actionMessage.clear();
+        if (IsPreviewMode()) {
+            actionError = "Preview mode does not open projects.";
+            return Result<void>::Ok();
+        }
         auto opened = controller.OpenProjectPath(entry.projectFilePath);
         if (opened.IsOk()) {
             auto action = std::move(opened).Unwrap();
@@ -516,7 +665,7 @@ struct ProjectManagerRenderPath::Impl {
         if (guid.empty()) {
             return nullptr;
         }
-        for (const auto& entry : controller.Index().entries) {
+        for (const auto& entry : CurrentIndex().entries) {
             if (core::FormatGuid(entry.projectId) == guid) {
                 return &entry;
             }
@@ -540,9 +689,9 @@ struct ProjectManagerRenderPath::Impl {
     [[nodiscard]] auto BuildSurfaceViewModel() -> editor::ui::ProjectManagerSurfaceViewModel {
         return BuildProjectManagerSurfaceViewModel(
             ProjectManagerSurfaceAdapterDesc{
-                .indexState = controller.IndexState(),
-                .index = controller.Index(),
-                .lastError = controller.LastError(),
+                .indexState = CurrentIndexState(),
+                .index = CurrentIndex(),
+                .lastError = CurrentLastError(),
                 .actionError = actionError,
                 .actionMessage = actionMessage,
                 .selectedProjectGuid = selectedProjectGuid,
@@ -565,7 +714,37 @@ struct ProjectManagerRenderPath::Impl {
             surfaceAdapterStorage);
     }
 
+    [[nodiscard]] auto RequestModal(editor::ui::ProjectManagerDialogKind kind) -> Result<void> {
+        if (kind == editor::ui::ProjectManagerDialogKind::None) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Project Manager cannot request an empty modal intent");
+        }
+        if (pendingModalKind == kind) {
+            return Result<void>::Ok();
+        }
+        if (pendingModalKind != editor::ui::ProjectManagerDialogKind::None) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Project Manager modal replacement requires closing the active modal first");
+        }
+        pendingModalKind = kind;
+        actionError.clear();
+        actionMessage.clear();
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto CloseModal(const dgui::DguiContext& context) -> Result<void> {
+        auto closed = dgui::CloseCurrentPopup(context);
+        if (closed.IsErr()) {
+            return Result<void>::Err(closed.GetError(), "Project Manager modal close: " +
+                                                            std::string(closed.GetMessage()));
+        }
+        pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
+        return Result<void>::Ok();
+    }
+
     [[nodiscard]] auto HandleSurfaceAction(app::EngineContext& engine,
+                                           const dgui::DguiContext& dguiContext,
                                            const editor::ui::ProjectManagerAction& action)
         -> Result<void> {
         using AK = editor::ui::ProjectManagerActionKind;
@@ -595,7 +774,9 @@ struct ProjectManagerRenderPath::Impl {
         case AK::ToggleFavorite: {
             const auto* entry = FindEntryByGuid(action.stableId);
             if (entry != nullptr) {
-                if (auto fav = controller.ToggleFavorite(entry->projectId); fav.IsErr()) {
+                const auto fav = IsPreviewMode() ? mockDataSource->ToggleFavorite(entry->projectId)
+                                                 : controller.ToggleFavorite(entry->projectId);
+                if (fav.IsErr()) {
                     return Result<void>::Err(fav.GetError(), std::string(fav.GetMessage()));
                 }
                 actionError.clear();
@@ -606,17 +787,13 @@ struct ProjectManagerRenderPath::Impl {
             return Result<void>::Ok();
         }
         case AK::NewProjectRequested:
-            pendingModalKind = editor::ui::ProjectManagerDialogKind::NewProject;
-            return Result<void>::Ok();
+            return RequestModal(editor::ui::ProjectManagerDialogKind::NewProject);
         case AK::ImportProjectRequested:
-            pendingModalKind = editor::ui::ProjectManagerDialogKind::ImportProject;
-            return Result<void>::Ok();
+            return RequestModal(editor::ui::ProjectManagerDialogKind::ImportProject);
         case AK::ScanFolderRequested:
-            pendingModalKind = editor::ui::ProjectManagerDialogKind::ScanFolder;
-            return Result<void>::Ok();
+            return RequestModal(editor::ui::ProjectManagerDialogKind::ScanFolder);
         case AK::OpenPathRequested:
-            pendingModalKind = editor::ui::ProjectManagerDialogKind::OpenProjectPath;
-            return Result<void>::Ok();
+            return RequestModal(editor::ui::ProjectManagerDialogKind::OpenProjectPath);
         case AK::BrowseCreateParent:
             return BrowseCreateParent(engine);
         case AK::BrowseImportProject:
@@ -630,23 +807,34 @@ struct ProjectManagerRenderPath::Impl {
             CopyBufferToText(createParentPath, createParentPathText);
             actionError.clear();
             actionMessage.clear();
+            if (IsPreviewMode()) {
+                actionError = "Preview mode cannot create a project.";
+                return Result<void>::Ok();
+            }
             auto created = controller.CreateProject(createProjectNameText,
                                                     std::filesystem::path{createParentPathText});
             if (created.IsOk()) {
                 auto createdAction = std::move(created).Unwrap();
                 LogProjectManagerIndexWarning("Project create", createdAction.indexWarning);
                 result->selectedProject = std::move(createdAction.project);
+                auto closed = CloseModal(dguiContext);
+                if (closed.IsErr()) {
+                    return closed;
+                }
                 engine.applicationControl->RequestQuit();
             } else {
                 actionError = std::string(created.GetMessage());
             }
-            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
             return Result<void>::Ok();
         }
         case AK::ImportProjectConfirmed: {
             CopyBufferToText(importProjectPath, importProjectPathText);
             actionError.clear();
             actionMessage.clear();
+            if (IsPreviewMode()) {
+                actionError = "Preview mode cannot import a project.";
+                return Result<void>::Ok();
+            }
             auto imported =
                 controller.ImportProjectPath(std::filesystem::path{importProjectPathText});
             if (imported.IsOk()) {
@@ -657,39 +845,56 @@ struct ProjectManagerRenderPath::Impl {
                     actionMessage += ". ";
                     actionMessage += importAction.indexWarning;
                 }
+                auto closed = CloseModal(dguiContext);
+                if (closed.IsErr()) {
+                    return closed;
+                }
             } else {
                 actionError = std::string(imported.GetMessage());
             }
-            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
             return Result<void>::Ok();
         }
         case AK::ScanFolderConfirmed: {
             CopyBufferToText(scanFolderPath, scanFolderPathText);
             actionError.clear();
             actionMessage.clear();
+            if (IsPreviewMode()) {
+                actionError = "Preview mode cannot scan folders.";
+                return Result<void>::Ok();
+            }
             auto scanned = controller.ScanProjectFolder(std::filesystem::path{scanFolderPathText});
             if (scanned.IsOk()) {
                 actionMessage = FormatScanResult(std::move(scanned).Unwrap());
+                auto closed = CloseModal(dguiContext);
+                if (closed.IsErr()) {
+                    return closed;
+                }
             } else {
                 actionError = std::string(scanned.GetMessage());
             }
-            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
             return Result<void>::Ok();
         }
         case AK::OpenPathConfirmed: {
             CopyBufferToText(openProjectPath, openProjectPathText);
             actionError.clear();
             actionMessage.clear();
+            if (IsPreviewMode()) {
+                actionError = "Preview mode cannot open a project path.";
+                return Result<void>::Ok();
+            }
             auto opened = controller.OpenProjectPath(std::filesystem::path{openProjectPathText});
             if (opened.IsOk()) {
                 auto openAction = std::move(opened).Unwrap();
                 LogProjectManagerIndexWarning("Project path open", openAction.indexWarning);
                 result->selectedProject = std::move(openAction.project);
+                auto closed = CloseModal(dguiContext);
+                if (closed.IsErr()) {
+                    return closed;
+                }
                 engine.applicationControl->RequestQuit();
             } else {
                 actionError = std::string(opened.GetMessage());
             }
-            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
             return Result<void>::Ok();
         }
         case AK::EditSelected: {
@@ -704,6 +909,10 @@ struct ProjectManagerRenderPath::Impl {
             const auto* entry = FindEntryByGuid(action.stableId);
             if (entry == nullptr) {
                 ReportUnknownRecentAction("reveal selected", action.stableId);
+                return Result<void>::Ok();
+            }
+            if (IsPreviewMode()) {
+                actionError = "Preview mode does not reveal filesystem paths.";
                 return Result<void>::Ok();
             }
             auto root = controller.ProjectRootForReveal(entry->projectId);
@@ -724,6 +933,11 @@ struct ProjectManagerRenderPath::Impl {
                 ReportUnknownRecentAction("refresh selected", action.stableId);
                 return Result<void>::Ok();
             }
+            if (IsPreviewMode()) {
+                actionError.clear();
+                actionMessage = "Preview project status is static.";
+                return Result<void>::Ok();
+            }
             if (auto refreshed = controller.RefreshProjectStatus(entry->projectId);
                 refreshed.IsErr()) {
                 actionError = std::string(refreshed.GetMessage());
@@ -739,7 +953,9 @@ struct ProjectManagerRenderPath::Impl {
                 ReportUnknownRecentAction("remove selected", action.stableId);
                 return Result<void>::Ok();
             }
-            if (auto removed = controller.RemoveRecent(entry->projectId); removed.IsErr()) {
+            const auto removed = IsPreviewMode() ? mockDataSource->RemoveRecent(entry->projectId)
+                                                 : controller.RemoveRecent(entry->projectId);
+            if (removed.IsErr()) {
                 return Result<void>::Err(removed.GetError(), std::string(removed.GetMessage()));
             }
             selectedProjectGuid.clear();
@@ -748,7 +964,12 @@ struct ProjectManagerRenderPath::Impl {
             return Result<void>::Ok();
         }
         case AK::ResetIndex:
-            if (auto reset = controller.ResetRecentIndex(); reset.IsErr()) {
+            if (IsPreviewMode()) {
+                mockDataSource->Reset();
+                selectedProjectGuid.clear();
+                actionError.clear();
+                actionMessage = "Preview projects restored.";
+            } else if (auto reset = controller.ResetRecentIndex(); reset.IsErr()) {
                 actionError = std::string(reset.GetMessage());
             } else {
                 actionError.clear();
@@ -756,8 +977,7 @@ struct ProjectManagerRenderPath::Impl {
             }
             return Result<void>::Ok();
         case AK::CloseDialog:
-            pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
-            return Result<void>::Ok();
+            return CloseModal(dguiContext);
         }
         return Result<void>::Ok();
     }
@@ -765,46 +985,46 @@ struct ProjectManagerRenderPath::Impl {
     [[nodiscard]] auto DrawManager(app::EngineContext& engine, EditorUiFrameSession& uiSession)
         -> Result<void> {
         if (engine.applicationControl == nullptr) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData, "ProjectManager frame requires application control");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ProjectManager frame requires application control");
         }
         auto advancedDialog = AdvancePendingDialog();
         if (advancedDialog.IsErr()) {
-            return Result<void>::Err(
-                advancedDialog.GetError(), std::string(advancedDialog.GetMessage()));
+            return Result<void>::Err(advancedDialog.GetError(),
+                                     std::string(advancedDialog.GetMessage()));
         }
 
         const bool customChrome =
             chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
+        const bool visualPreview = IsPreviewMode();
         const float chromeInset =
             customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
                          : 0.0F;
         const float windowTopInset = visualPreview ? 0.0F : chromeInset;
         auto dguiFrameResult = uiSession.ActiveDguiFrame();
         if (dguiFrameResult.IsErr()) {
-            return Result<void>::Err(
-                dguiFrameResult.GetError(), std::string(dguiFrameResult.GetMessage()));
+            return Result<void>::Err(dguiFrameResult.GetError(),
+                                     std::string(dguiFrameResult.GetMessage()));
         }
         auto& dguiFrame = dguiFrameResult.Unwrap().get();
         auto windowResult = dgui::DguiWindowScope::Begin(
-            dguiFrame,
-            dgui::DguiWindowDesc{
-                .stableId = "duct.project_manager",
-                .title = "Duct Project Manager",
-                .placement = dgui::DguiWindowPlacement::MainWorkArea,
-                .topInset = windowTopInset,
-                .noSavedState = true,
-                .noTitleBar = true,
-                .noCollapse = true,
-                .noResize = true,
-                .noMove = true,
-                .noBringToFront = true,
-                .noScrollbar = true,
-                .noScrollWithMouse = true,
-            });
+            dguiFrame, dgui::DguiWindowDesc{
+                           .stableId = "duct.project_manager",
+                           .title = "Duct Project Manager",
+                           .placement = dgui::DguiWindowPlacement::MainWorkArea,
+                           .topInset = windowTopInset,
+                           .noSavedState = true,
+                           .noTitleBar = true,
+                           .noCollapse = true,
+                           .noResize = true,
+                           .noMove = true,
+                           .noBringToFront = true,
+                           .noScrollbar = true,
+                           .noScrollWithMouse = true,
+                       });
         if (windowResult.IsErr()) {
-            return Result<void>::Err(
-                windowResult.GetError(), std::string(windowResult.GetMessage()));
+            return Result<void>::Err(windowResult.GetError(),
+                                     std::string(windowResult.GetMessage()));
         }
         auto window = std::move(windowResult).Unwrap();
 
@@ -815,8 +1035,8 @@ struct ProjectManagerRenderPath::Impl {
                 contentResult = Result<void>::Err(chrome.GetError(),
                                                   std::string(chrome.GetMessage()));
             } else {
-                contentResult = DrawProjectManagerVisualPreview(
-                    dguiFrame, visualPreviewFonts, visualPreviewState, chromeInset);
+                contentResult = DrawProjectManagerVisualPreview(dguiFrame, visualPreviewFonts,
+                                                                 visualPreviewState, chromeInset);
             }
         } else {
             auto model = BuildSurfaceViewModel();
@@ -827,7 +1047,7 @@ struct ProjectManagerRenderPath::Impl {
             } else {
                 auto surfaceData = std::move(surfaceResult).Unwrap();
                 for (const auto& action : surfaceData.actions) {
-                    auto handled = HandleSurfaceAction(engine, action);
+                    auto handled = HandleSurfaceAction(engine, dguiFrame.Context(), action);
                     if (handled.IsErr()) {
                         contentResult = handled;
                         break;
@@ -838,20 +1058,20 @@ struct ProjectManagerRenderPath::Impl {
         if (contentResult.IsErr()) {
             auto windowEnd = window.End();
             if (windowEnd.IsErr()) {
-                return Result<void>::Err(
-                    windowEnd.GetError(), std::string(windowEnd.GetMessage()));
+                return Result<void>::Err(windowEnd.GetError(), std::string(windowEnd.GetMessage()));
             }
-            return Result<void>::Err(
-                contentResult.GetError(), std::string(contentResult.GetMessage()));
+            return Result<void>::Err(contentResult.GetError(),
+                                     std::string(contentResult.GetMessage()));
         }
         auto windowEnd = window.End();
         if (windowEnd.IsErr()) {
-            return Result<void>::Err(
-                windowEnd.GetError(), std::string(windowEnd.GetMessage()));
+            return Result<void>::Err(windowEnd.GetError(), std::string(windowEnd.GetMessage()));
         }
-        auto chrome = DrawCustomChrome(engine);
-        if (chrome.IsErr()) {
-            return Result<void>::Err(chrome.GetError(), std::string(chrome.GetMessage()));
+        if (!visualPreview) {
+            auto chrome = DrawCustomChrome(engine, dguiFrame);
+            if (chrome.IsErr()) {
+                return Result<void>::Err(chrome.GetError(), std::string(chrome.GetMessage()));
+            }
         }
         return Result<void>::Ok();
     }
@@ -923,12 +1143,23 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
 
     path->impl_->shaderDir = shaderDir;
-    path->impl_->imgui = std::make_unique<imgui_backend::ImGuiBackend>();
+    path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->result = desc.result;
-    path->impl_->visualPreview = desc.visualPreview;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
-    if (!desc.visualPreview) {
+    if (desc.visualPreview) {
+        path->impl_->mockDataSource = ProjectManagerMockDataSource::CreateDefault();
+        auto scenario = MakeDefaultProjectManagerPreviewScenario(*path->impl_->mockDataSource);
+        if (scenario.IsErr()) {
+            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+                scenario.GetError(), std::string(scenario.GetMessage()));
+        }
+        auto previewScenario = std::move(scenario).Unwrap();
+        path->impl_->selectedProjectGuid = std::move(previewScenario.selectedProjectGuid);
+        path->impl_->detailDrawerOpen = previewScenario.detailDrawerOpen;
+        path->impl_->searchText = std::move(previewScenario.searchText);
+        CopyTextToBuffer(path->impl_->searchText, path->impl_->searchBuffer);
+    } else {
         auto init = path->impl_->controller.Initialize(std::move(desc.manager));
         if (init.IsErr()) {
             return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
@@ -937,8 +1168,8 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
 
     DUCT_LOG_INFO(kLogCategory, desc.visualPreview
-                                    ? "Project Manager visual preview render path created"
-                                    : "Project Manager render path created");
+                                    ? "Project Manager mock-preview data source created"
+                                    : "Project Manager real data source created");
     return Result<std::unique_ptr<ProjectManagerRenderPath>>::Ok(std::move(path));
 }
 
@@ -947,25 +1178,13 @@ auto ProjectManagerRenderPath::Name() const noexcept -> std::string_view {
 }
 
 auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
-    auto init = impl_->EnsureImGuiInitialized(engine);
+    auto init = impl_->EnsureProductUiHostInitialized(engine);
     if (init.IsErr()) {
         return init;
     }
-
-    auto dpiScale = engine.window->GetDisplayScale();
-    if (dpiScale.IsErr()) {
-        return Result<void>::Err(dpiScale.GetError(),
-                                 "ProjectManager dpi scale: " + std::string(dpiScale.GetMessage()));
-    }
-    if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
-        impl_->resizeController.Shutdown(*engine.rhiDevice);
-        impl_->imgui->Shutdown();
-        impl_->ResetUiRuntimeState();
-        auto rebuild = impl_->EnsureImGuiInitialized(engine);
-        if (rebuild.IsErr()) {
-            return Result<void>::Err(rebuild.GetError(), "ProjectManager DPI rebuild: " +
-                                                             std::string(rebuild.GetMessage()));
-        }
+    auto previewFonts = impl_->EnsureVisualPreviewFonts();
+    if (previewFonts.IsErr()) {
+        return previewFonts;
     }
 
     const auto now = std::chrono::steady_clock::now();
@@ -979,45 +1198,51 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    auto sessionResult = EditorUiFrameSession::Begin(*impl_->imgui, *engine.window,
-                                                     impl_->dguiRuntime, impl_->uiRuntime, dt);
+    auto sessionResult = impl_->uiHost->BeginFrame(*engine.window, dt);
     if (sessionResult.IsErr()) {
-        return Result<void>::Err(sessionResult.GetError(),
-                                 std::string(sessionResult.GetMessage()));
+        return Result<void>::Err(sessionResult.GetError(), std::string(sessionResult.GetMessage()));
     }
     auto uiSession = std::move(sessionResult).Unwrap();
 
     auto draw = impl_->DrawManager(engine, uiSession);
     if (draw.IsErr()) {
-        auto aborted = uiSession.Abort();
+        auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
         if (aborted.IsErr()) {
             return aborted;
         }
         return Result<void>::Err(draw.GetError(), std::string(draw.GetMessage()));
     }
 
-    auto end = uiSession.End();
+    auto end = impl_->uiHost->FinalizeFrame(std::move(uiSession));
     if (end.IsErr()) {
         return Result<void>::Err(end.GetError(), std::string(end.GetMessage()));
     }
-    impl_->uiFinalizedFrame = end.Unwrap();
     return Result<void>::Ok();
 }
 
 auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
     -> Result<void> {
-    if (!impl_->imguiInitialized || !impl_->imgui) {
+    if (!impl_->uiHost || !impl_->uiHost->IsInitialized()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager frame graph requested before ImGui init");
     }
-    if (!impl_->uiFinalizedFrame.has_value()) {
+    if (!impl_->uiHost->HasFinalizedFrame()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager requires a finalized UI frame token");
     }
+    const auto discardFinalizedUiFrame = [this](ErrorCode error,
+                                                std::string message) -> Result<void> {
+        auto discarded = impl_->uiHost->DiscardFinalizedFrame();
+        if (discarded.IsErr()) {
+            message += "; Project Manager UI finalized frame discard failed: " +
+                       std::string(discarded.GetMessage());
+        }
+        return Result<void>::Err(error, std::move(message));
+    };
 
     auto& builder = context.frameGraph.GetBuilder();
     if (!context.renderFrameResource.has_value()) {
-        return Result<void>::Err(
+        return discardFinalizedUiFrame(
             ErrorCode::InvalidData,
             "ProjectManager: requires frame resource context for UI descriptors");
     }
@@ -1037,21 +1262,29 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
                          .frameSlot = context.renderFrameResource->frameSlot,
                      });
 
-    auto resizeResources =
-        impl_->resizeController.PrepareFrameGraph(builder, *impl_->imgui, renderFrameSlot);
+    auto resizeResources = impl_->uiHost->PrepareFrameGraph(builder, renderFrameSlot);
     if (resizeResources.IsErr()) {
-        return Result<void>::Err(resizeResources.GetError(),
-                                 std::string(resizeResources.GetMessage()));
+        return discardFinalizedUiFrame(resizeResources.GetError(),
+                                       std::string(resizeResources.GetMessage()));
     }
 
     auto pass = builder.BeginPass(
         "project_manager_swapchain", frame_graph::PassType::Graphics,
         [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
+            const auto discardFinalizedUiFrame = [this](ErrorCode error,
+                                                        std::string message) -> Result<void> {
+                auto discarded = impl_->uiHost->DiscardFinalizedFrame();
+                if (discarded.IsErr()) {
+                    message += "; Project Manager UI finalized frame discard failed: " +
+                               std::string(discarded.GetMessage());
+                }
+                return Result<void>::Err(error, std::move(message));
+            };
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
-                return Result<void>::Err(swapchainResult.GetError(),
-                                         "ProjectManager swapchain pass: " +
-                                             std::string(swapchainResult.GetMessage()));
+                return discardFinalizedUiFrame(swapchainResult.GetError(),
+                                               "ProjectManager swapchain pass: " +
+                                                   std::string(swapchainResult.GetMessage()));
             }
             const auto& swapchain = swapchainResult.Unwrap().get();
 
@@ -1069,36 +1302,42 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
 
             auto begin = ctx.commandList.BeginRendering(renderingInfo);
             if (begin.IsErr()) {
-                return begin;
+                return discardFinalizedUiFrame(begin.GetError(),
+                                               "ProjectManager swapchain BeginRendering: " +
+                                                   std::string(begin.GetMessage()));
             }
-            auto render = impl_->imgui->Render(ctx.commandList, renderFrameSlot,
-                                               *impl_->uiFinalizedFrame);
+            auto render = impl_->uiHost->RenderFinalizedFrame(ctx.commandList, renderFrameSlot,
+                                                              impl_->activeSerial);
             if (render.IsErr()) {
                 (void)ctx.commandList.EndRendering();
                 return render;
             }
-            impl_->uiFinalizedFrame.reset();
             return ctx.commandList.EndRendering();
         });
     if (pass.IsErr()) {
-        return pass;
+        return discardFinalizedUiFrame(pass.GetError(), std::string(pass.GetMessage()));
     }
-    if (resizeResources.Unwrap().sampledSnapshot.has_value()) {
+    if (resizeResources.Unwrap().sampledResizeSnapshot.has_value()) {
         auto snapshotRead = builder.Read(
-            *resizeResources.Unwrap().sampledSnapshot, rhi::ResourceState::ShaderRead,
+            *resizeResources.Unwrap().sampledResizeSnapshot, rhi::ResourceState::ShaderRead,
             frame_graph::FrameAccessStage::FragmentShader, frame_graph::FrameQueueIntent::Graphics);
         if (snapshotRead.IsErr()) {
-            return snapshotRead;
+            return discardFinalizedUiFrame(snapshotRead.GetError(),
+                                           std::string(snapshotRead.GetMessage()));
         }
     }
     auto attachment =
         builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
     if (attachment.IsErr()) {
-        return attachment;
+        return discardFinalizedUiFrame(attachment.GetError(), std::string(attachment.GetMessage()));
     }
-    return impl_->resizeController.AppendCapturePass(
+    auto capture = impl_->uiHost->AppendResizeCapturePass(
         builder, backbuffer, impl_->setupDesc.outputSet.outputs[0].extent.width,
         impl_->setupDesc.outputSet.outputs[0].extent.height);
+    if (capture.IsErr()) {
+        return discardFinalizedUiFrame(capture.GetError(), std::string(capture.GetMessage()));
+    }
+    return Result<void>::Ok();
 }
 
 void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uint32_t width,
@@ -1110,7 +1349,10 @@ void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& engine, 
     if (swapchain.IsErr()) {
         return;
     }
-    auto resize = impl_->resizeController.OnFramebufferResized(
+    if (!impl_->uiHost) {
+        return;
+    }
+    auto resize = impl_->uiHost->HandleFramebufferResized(
         *engine.rhiDevice, *engine.window, width, height, swapchain.Unwrap().get().GetFormat());
     if (resize.IsErr()) {
         DUCT_LOG_ERROR(kLogCategory, "ProjectManager resize snapshot failed: %s",
@@ -1119,17 +1361,48 @@ void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& engine, 
 }
 
 void ProjectManagerRenderPath::Shutdown(app::EngineContext& engine) {
-    if (engine.rhiDevice != nullptr) {
-        impl_->resizeController.Shutdown(*engine.rhiDevice);
+    if (impl_->uiHost) {
+        if (impl_->uiHost->HasFinalizedFrame()) {
+            auto discarded = impl_->uiHost->DiscardFinalizedFrame();
+            if (discarded.IsErr()) {
+                DUCT_LOG_FATAL(kLogCategory,
+                               "Project Manager Product UI Host finalized frame discard during "
+                               "shutdown failed: %s",
+                               std::string(discarded.GetMessage()).c_str());
+                std::terminate();
+            }
+        }
+        auto drained = impl_->DrainUiFramesForTransition(engine);
+        if (drained.IsErr()) {
+            DUCT_LOG_FATAL(kLogCategory,
+                           "Project Manager Product UI Host drain during shutdown failed: %s",
+                           std::string(drained.GetMessage()).c_str());
+            std::terminate();
+        }
+        if (impl_->uiHostRetirementSubscriberRegistered) {
+            auto unregistered =
+                impl_->lifecycle->UnregisterRetirementSubscriber(impl_->uiHost.get());
+            if (unregistered.IsErr()) {
+                DUCT_LOG_FATAL(kLogCategory,
+                               "Project Manager Product UI Host retirement unsubscribe during "
+                               "shutdown failed: %s",
+                               std::string(unregistered.GetMessage()).c_str());
+                std::terminate();
+            }
+            impl_->uiHostRetirementSubscriberRegistered = false;
+        }
+        auto shutdown = impl_->uiHost->ShutdownAfterDrain(engine);
+        if (shutdown.IsErr()) {
+            DUCT_LOG_FATAL(kLogCategory, "Project Manager Product UI Host shutdown failed: %s",
+                           std::string(shutdown.GetMessage()).c_str());
+            std::terminate();
+        }
     }
-    if (impl_->imgui && impl_->imguiInitialized) {
-        impl_->imgui->Shutdown();
-    }
-    impl_->imgui.reset();
+    impl_->uiHost.reset();
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
     impl_->retirementWaiter.Reset();
-    impl_->ResetUiRuntimeState();
+    impl_->ResetProductUiState();
 }
 
 auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
@@ -1140,6 +1413,10 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
     if (impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager already has an active lifecycle frame");
+    }
+    auto transitions = impl_->PrepareUiTransitionsBeforeRenderFrame(engine);
+    if (transitions.IsErr()) {
+        return transitions;
     }
     impl_->retirementWaiter.SetDevice(engine.rhiDevice);
     impl_->activeFrameResource.reset();
@@ -1209,6 +1486,10 @@ auto ProjectManagerRenderPath::AbortRenderFrame(render::RenderFrameAbortReason r
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
+    Result<void> discard = Result<void>::Ok();
+    if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
+        discard = impl_->uiHost->DiscardFinalizedFrame();
+    }
     auto abort = impl_->lifecycle->Abort(*impl_->activeToken, reason);
     impl_->activeToken.reset();
     const auto frameResource = impl_->activeFrameResource;
@@ -1218,6 +1499,9 @@ auto ProjectManagerRenderPath::AbortRenderFrame(render::RenderFrameAbortReason r
         frameResource.has_value()
             ? impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, *frameResource)
             : impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    if (discard.IsErr()) {
+        return discard;
+    }
     if (abort.IsErr()) {
         return abort;
     }
@@ -1233,11 +1517,18 @@ auto ProjectManagerRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
+    Result<void> discard = Result<void>::Ok();
+    if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
+        discard = impl_->uiHost->DiscardFinalizedFrame();
+    }
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
     if (retire.IsErr()) {
         return retire;
+    }
+    if (discard.IsErr()) {
+        return discard;
     }
     return impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
 }
@@ -1247,9 +1538,16 @@ auto ProjectManagerRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
+    Result<void> discard = Result<void>::Ok();
+    if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
+        discard = impl_->uiHost->DiscardFinalizedFrame();
+    }
     auto notify = impl_->lifecycle->NotifyDeviceLost(std::string(message));
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
+    if (discard.IsErr()) {
+        return discard;
+    }
     return notify;
 }
 
@@ -1263,8 +1561,8 @@ auto ProjectManagerRenderPath::SubmitRenderFrame() -> Result<void> {
 
 auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
     auto present = impl_->lifecycle->Present();
-    if (present.IsOk()) {
-        impl_->resizeController.NotifyPresentSucceeded();
+    if (present.IsOk() && impl_->uiHost) {
+        impl_->uiHost->NotifyPresentSucceeded();
     }
     return present;
 }
@@ -1305,18 +1603,12 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
 
-    impl_->resizeController.HandleEvent(event);
-    if (!impl_->imguiInitialized) {
+    if (!impl_->uiHost) {
         return Result<ER>::Ok(ER::PassThrough);
     }
-    if (impl_->resizeController.FreezesInteraction() &&
-        event.type != ET::WindowInteractiveResizeBegin &&
-        event.type != ET::WindowInteractiveResizeEnd) {
-        return Result<ER>::Ok(ER::Consumed);
-    }
-    auto processed = impl_->imgui->ProcessEvent(event);
-    if (processed.IsErr()) {
-        return Result<ER>::Err(processed.GetError(), std::string(processed.GetMessage()));
+    auto eventResult = impl_->uiHost->ProcessEvent(event);
+    if (eventResult.IsErr()) {
+        return Result<ER>::Err(eventResult.GetError(), std::string(eventResult.GetMessage()));
     }
 
     switch (event.type) {
@@ -1328,11 +1620,8 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
         break;
     }
 
-    auto captureState = impl_->imgui->InputCaptureState();
-    if (captureState.IsErr()) {
-        return Result<ER>::Err(captureState.GetError(), std::string(captureState.GetMessage()));
-    }
-    if (captureState.Unwrap().wantCaptureMouse || captureState.Unwrap().wantCaptureKeyboard) {
+    if (eventResult.Unwrap().interactionFrozen || eventResult.Unwrap().capture.wantCaptureMouse ||
+        eventResult.Unwrap().capture.wantCaptureKeyboard) {
         return Result<ER>::Ok(ER::Consumed);
     }
     return Result<ER>::Ok(ER::PassThrough);

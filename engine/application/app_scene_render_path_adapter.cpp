@@ -59,6 +59,7 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
                 .height = swapchain.GetHeight(),
             },
         .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+        .viewArray = {},
     });
     return Result<render::RenderOutputSetDesc>::Ok(std::move(outputSet));
 }

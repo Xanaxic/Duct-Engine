@@ -27,10 +27,10 @@ class RenderFrameLifecycle;
 namespace duct::render_runtime {
 
 struct RenderRuntimeCreateDesc {
-    RenderRuntimeContext context;
+    RenderRuntimeContext context{};
     const shader::ShaderLibrary& shaderLibrary;
-    RenderRuntimeCreateOptions options;
-    render::RenderPipelineId pipelineId;
+    RenderRuntimeCreateOptions options{};
+    render::RenderPipelineId pipelineId{};
     const RenderRuntimePipelineRegistry* pipelineRegistry = nullptr;
 };
 

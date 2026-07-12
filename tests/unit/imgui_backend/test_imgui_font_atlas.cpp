@@ -23,10 +23,10 @@
 namespace {
 
 using duct::imgui_backend::ImGuiContextOwner;
-using duct::imgui_backend::UiFontAssetDesc;
 using duct::imgui_backend::ImGuiFontAtlas;
 using duct::imgui_backend::ImGuiFontRegistry;
 using duct::imgui_backend::ImGuiIconAtlas;
+using duct::imgui_backend::UiFontAssetDesc;
 using duct::tests::rendering::MockDevice;
 
 auto RepoRoot() -> std::filesystem::path {
@@ -112,8 +112,7 @@ TEST(ImGuiFontRegistry, MissingFontFileReturnsErr) {
         .sizePx = 14.0F,
     };
 
-    auto result =
-        registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1});
+    auto result = registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::FileNotFound);
@@ -185,6 +184,42 @@ TEST(ImGuiFontRegistry, ResolveUnknownFamilyStyleOrSizeReturnsErr) {
     owner.Destroy();
 }
 
+TEST(ImGuiFontRegistry, ClearReusesLogicalSlotWithNewGeneration) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+
+    ImGuiFontRegistry registry;
+    const UiFontAssetDesc font{
+        .family = "Inter",
+        .style = "Regular",
+        .path = RepoFontPath("Inter-Regular.ttf"),
+        .sizePx = 14.0F,
+    };
+    ASSERT_TRUE(
+        registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1}).IsOk());
+    auto first = registry.ResolveFont(duct::ui_theme::UiFontSpec{
+        .family = "Inter",
+        .style = "Regular",
+        .sizePx = 14.0F,
+    });
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+
+    registry.Clear();
+
+    ASSERT_TRUE(
+        registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1}).IsOk());
+    auto second = registry.ResolveFont(duct::ui_theme::UiFontSpec{
+        .family = "Inter",
+        .style = "Regular",
+        .sizePx = 14.0F,
+    });
+    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+
+    EXPECT_EQ(second.Unwrap().handle.slot, first.Unwrap().handle.slot);
+    EXPECT_EQ(second.Unwrap().handle.generation, first.Unwrap().handle.generation + 1U);
+    owner.Destroy();
+}
+
 TEST(BuildDuctGraphiteFontAssets, ResolvesRepoFontsThroughVfs) {
     duct::io::VFS vfs;
     ASSERT_TRUE(vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0}).IsOk());
@@ -192,16 +227,19 @@ TEST(BuildDuctGraphiteFontAssets, ResolvesRepoFontsThroughVfs) {
     auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 2.0F);
 
     ASSERT_TRUE(fonts.IsOk()) << fonts.GetMessage();
-    ASSERT_EQ(fonts.Unwrap().size(), 7u);
+    ASSERT_EQ(fonts.Unwrap().size(), 8u);
     EXPECT_EQ(fonts.Unwrap()[0].family, "Inter");
     EXPECT_EQ(fonts.Unwrap()[0].style, "SemiBold");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[0].sizePx, 44.0F);
-    EXPECT_EQ(fonts.Unwrap()[4].family, "Inter");
-    EXPECT_EQ(fonts.Unwrap()[4].style, "Medium");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[4].sizePx, 48.0F);
-    EXPECT_EQ(fonts.Unwrap()[6].family, "JetBrains Mono");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[0].sizePx, 56.0F);
+    EXPECT_EQ(fonts.Unwrap()[5].family, "Inter");
+    EXPECT_EQ(fonts.Unwrap()[5].style, "Medium");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[5].sizePx, 48.0F);
+    EXPECT_EQ(fonts.Unwrap()[6].family, "Inter");
     EXPECT_EQ(fonts.Unwrap()[6].style, "Regular");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[6].sizePx, 26.0F);
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[6].sizePx, 38.0F);
+    EXPECT_EQ(fonts.Unwrap()[7].family, "JetBrains Mono");
+    EXPECT_EQ(fonts.Unwrap()[7].style, "Regular");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[7].sizePx, 26.0F);
 }
 
 TEST(BuildDuctGraphiteFontAssets, InvalidDpiReturnsErr) {

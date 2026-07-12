@@ -55,31 +55,6 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
            std::isfinite(rect.height);
 }
 
-[[nodiscard]] auto IsMouseClickedInRect(const editor_widgets::DuctWindowChromeRect& rect,
-                                        std::int32_t topInset) noexcept -> bool {
-    (void)rect;
-    (void)topInset;
-    // Hit-test dispatch is owned by the platform/DGUI input bridge.  The old
-    // ImGui hover query was an upper-layer native leak and is retired.
-    return false;
-}
-
-[[nodiscard]] auto
-ProcessButtonClicks(platform::Window& window, const EditorChromeLayoutTokens& tokens,
-                    const editor_widgets::DuctWindowChromeButtonStripResult& strip)
-    -> Result<void> {
-    if (IsMouseClickedInRect(strip.minimizeButtonRect, tokens.resizeBorder)) {
-        return window.Minimize();
-    }
-    if (IsMouseClickedInRect(strip.maximizeButtonRect, tokens.resizeBorder)) {
-        return window.MaximizeOrRestore();
-    }
-    if (IsMouseClickedInRect(strip.closeButtonRect, tokens.resizeBorder)) {
-        return window.RequestClose();
-    }
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto ValidateRectBounds(std::string_view name,
                                       const editor_widgets::DuctWindowChromeRect& rect,
                                       float maxWidth, float maxHeight) -> Result<void> {
@@ -283,8 +258,8 @@ auto EditorChromeController::Initialize(platform::Window& window,
     return Result<void>::Ok();
 }
 
-auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window)
-    -> Result<void> {
+auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
+                                                     platform::Window& window) -> Result<void> {
     if (!initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController is not initialized");
@@ -322,19 +297,72 @@ auto EditorChromeController::SubmitCustomChromeFrame(platform::Window& window)
                                                              std::string(stripResult.GetMessage()));
     }
     const auto strip = stripResult.Unwrap();
-    auto clickResult = ProcessButtonClicks(window, layoutTokens_, strip);
-    if (clickResult.IsErr()) {
-        return Result<void>::Err(clickResult.GetError(),
-                                 "EditorChromeController button click: " +
-                                     std::string(clickResult.GetMessage()));
-    }
-
     auto provider = BuildHitTestProvider(width, strip);
     if (provider.IsErr()) {
         return Result<void>::Err(provider.GetError(), "EditorChromeController hit-test provider: " +
                                                           std::string(provider.GetMessage()));
     }
-    return SubmitHitTestProvider(window, std::move(provider).Unwrap());
+    auto submitted = SubmitHitTestProvider(window, std::move(provider).Unwrap());
+    if (submitted.IsErr()) {
+        return submitted;
+    }
+
+    auto chromeWindow = dgui::DguiWindowScope::Begin(
+        frame,
+        dgui::DguiWindowDesc{.stableId = "duct.editor.chrome.overlay",
+                             .title = "Window Controls",
+                             .placement = dgui::DguiWindowPlacement::MainViewportOverlay,
+                             .overlayHeight = static_cast<float>(layoutTokens_.titleBarHeight),
+                             .noSavedState = true,
+                             .noBackground = true,
+                             .noTitleBar = true,
+                             .noCollapse = true,
+                             .noResize = true,
+                             .noMove = true,
+                             .noBringToFront = true,
+                             .noScrollbar = true,
+                             .noScrollWithMouse = true,
+                             .noWindowPadding = true});
+    if (chromeWindow.IsErr()) {
+        return Result<void>::Err(chromeWindow.GetError(),
+                                 "EditorChromeController chrome overlay: " +
+                                     std::string(chromeWindow.GetMessage()));
+    }
+    auto overlay = std::move(chromeWindow).Unwrap();
+    if (overlay.IsVisible()) {
+        auto chrome = editor_widgets::DuctWindowChrome(
+            frame, editor_widgets::DuctWindowChromeDesc{
+                       .id = dgui::DguiId{.value = "duct.editor.chrome"},
+                       .strip = editor_widgets::DuctWindowChromeButtonStripDesc{
+                           .logicalWidth = width,
+                           .titleBarHeight = layoutTokens_.titleBarHeight,
+                           .buttonWidth = layoutTokens_.buttonWidth,
+                           .isMaximized = maximized.Unwrap(),
+                       }});
+        if (chrome.IsErr()) {
+            return Result<void>::Err(chrome.GetError(), "EditorChromeController chrome draw: " +
+                                                            std::string(chrome.GetMessage()));
+        }
+        Result<void> action = Result<void>::Ok();
+        switch (chrome.Unwrap().action) {
+        case editor_widgets::DuctWindowChromeAction::None:
+            break;
+        case editor_widgets::DuctWindowChromeAction::Minimize:
+            action = Minimize(window);
+            break;
+        case editor_widgets::DuctWindowChromeAction::MaximizeOrRestore:
+            action = MaximizeOrRestore(window);
+            break;
+        case editor_widgets::DuctWindowChromeAction::Close:
+            action = RequestClose(window);
+            break;
+        }
+        if (action.IsErr()) {
+            return Result<void>::Err(action.GetError(), "EditorChromeController action: " +
+                                                            std::string(action.GetMessage()));
+        }
+    }
+    return overlay.End();
 }
 
 auto EditorChromeController::BuildHitTestProvider(
@@ -365,9 +393,11 @@ auto EditorChromeController::BuildHitTestProvider(
     AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTop, tokens.resizeBorder, 0,
                    width - (tokens.resizeBorder * 2), tokens.resizeBorder);
 
+    // Minimize/close are client-owned DGUI actions. The Windows maximize
+    // rectangle deliberately remains native so HTMAXBUTTON preserves Snap Layout.
     AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
                    WithoutTopResizeBorder(strip.minimizeButtonRect, tokens.resizeBorder));
-    AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
+    AddHitTestRect(provider, platform::WindowHitTestRegion::MaximizeButton,
                    WithoutTopResizeBorder(strip.maximizeButtonRect, tokens.resizeBorder));
     AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
                    WithoutTopResizeBorder(strip.closeButtonRect, tokens.resizeBorder));

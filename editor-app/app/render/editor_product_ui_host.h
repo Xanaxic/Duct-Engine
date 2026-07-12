@@ -1,0 +1,148 @@
+#pragma once
+
+#include "editor_interactive_resize_controller.h"
+#include "editor_ui_frame_session.h"
+
+#include "engine/application/engine_context.h"
+#include "engine/core/error/result.h"
+#include "engine/platform/event.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_core/render_ids.h"
+#include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_types.h"
+#include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/imgui_backend/imgui_backend.h"
+#include "engine/ui/ui_runtime/ui_runtime.h"
+#include "engine/ui/ui_theme/ui_theme.h"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace duct::platform {
+class Window;
+}
+
+namespace duct::rhi {
+class RHICommandList;
+class RHIDevice;
+}
+
+namespace duct::editor {
+
+enum class EditorUiHostState : std::uint8_t {
+    Cold,
+    Ready,
+    FrameActive,
+    RebuildPending,
+    Failed,
+    Destroyed,
+};
+
+struct EditorProductUiHostDesc {
+    std::string shaderDir;
+    std::uint32_t framesInFlight = 0;
+    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::PreviewGraphite;
+    std::string ownerName;
+};
+
+struct EditorProductUiEventResult {
+    bool initialized = false;
+    bool interactionFrozen = false;
+    imgui_backend::UiInputCaptureState capture{};
+};
+
+struct EditorProductUiFrameGraphResources {
+    std::optional<frame_graph::ResourceHandle> sampledResizeSnapshot;
+};
+
+class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
+  public:
+    EditorProductUiHost() = default;
+    ~EditorProductUiHost();
+
+    EditorProductUiHost(const EditorProductUiHost&) = delete;
+    auto operator=(const EditorProductUiHost&) -> EditorProductUiHost& = delete;
+    EditorProductUiHost(EditorProductUiHost&&) = delete;
+    auto operator=(EditorProductUiHost&&) -> EditorProductUiHost& = delete;
+
+    [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorProductUiHostDesc& desc)
+        -> Result<void>;
+
+    [[nodiscard]] auto ProcessEvent(const platform::Event& event)
+        -> Result<EditorProductUiEventResult>;
+
+    [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds)
+        -> Result<EditorUiFrameSession>;
+    [[nodiscard]] auto FinalizeFrame(EditorUiFrameSession&& session) -> Result<void>;
+    [[nodiscard]] auto AbortFrame(EditorUiFrameSession&& session) -> Result<void>;
+
+    [[nodiscard]] auto HasFinalizedFrame() const noexcept -> bool;
+    [[nodiscard]] auto DiscardFinalizedFrame() -> Result<void>;
+
+    [[nodiscard]] auto PrepareFrameGraph(frame_graph::FrameGraphBuilder& builder,
+                                         std::uint32_t frameSlot)
+        -> Result<EditorProductUiFrameGraphResources>;
+    [[nodiscard]] auto RenderFinalizedFrame(rhi::RHICommandList& commandList,
+                                            std::uint32_t frameSlot,
+                                            render::RenderFrameSerial renderSerial)
+        -> Result<void>;
+    [[nodiscard]] auto AppendResizeCapturePass(frame_graph::FrameGraphBuilder& builder,
+                                                frame_graph::ResourceHandle backbuffer,
+                                                std::uint32_t width, std::uint32_t height)
+        -> Result<void>;
+    [[nodiscard]] auto HandleFramebufferResized(rhi::RHIDevice& device, platform::Window& window,
+                                                std::uint32_t width, std::uint32_t height,
+                                                rhi::Format format) -> Result<void>;
+    void NotifyPresentSucceeded() noexcept;
+
+    [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
+        -> Result<ui_runtime::UiTextureHandle>;
+    [[nodiscard]] auto UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle handle,
+                                                     rhi::TextureHandle texture,
+                                                     rhi::SamplerHandle sampler,
+                                                     std::uint32_t frameSlot) -> Result<void>;
+    [[nodiscard]] auto RequestUnregisterTexture(ui_runtime::UiTextureHandle handle) -> Result<void>;
+
+    [[nodiscard]] auto InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState>;
+    [[nodiscard]] auto FontResolver() noexcept -> ui_theme::IUiFontResolver&;
+
+    [[nodiscard]] auto RequestDpiRebuild(float newDpiScale) -> Result<void>;
+    [[nodiscard]] auto RebuildAfterDrain(app::EngineContext& engine, float dpiScale)
+        -> Result<void>;
+    [[nodiscard]] auto HasPendingResizeCommit() const noexcept -> bool;
+    [[nodiscard]] auto CommitPendingResizeAfterDrain() -> Result<void>;
+    [[nodiscard]] auto ShutdownAfterDrain(app::EngineContext& engine) -> Result<void>;
+
+    void OnFrameSlotRetired(render::RenderFrameSlot slot,
+                            render::RenderFrameSerial serial) override;
+
+    [[nodiscard]] auto IsInitialized() const noexcept -> bool;
+    [[nodiscard]] auto State() const noexcept -> EditorUiHostState;
+    [[nodiscard]] auto DpiScale() const noexcept -> float;
+    [[nodiscard]] auto Generation() const noexcept -> std::uint64_t;
+    [[nodiscard]] auto UiRuntime() noexcept -> ui_runtime::EditorUiRuntime&;
+    [[nodiscard]] auto DguiRuntime() noexcept -> dgui::DguiRuntime&;
+
+  private:
+    [[nodiscard]] auto InitializeGeneration(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto DestroyGenerationAfterDrain(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto RequireBackend(std::string_view operation) const
+        -> Result<imgui_backend::ImGuiBackend*>;
+    void TransitionToFailed() noexcept;
+
+    EditorProductUiHostDesc desc_{};
+    std::unique_ptr<imgui_backend::ImGuiBackend> backend_;
+    ui_runtime::EditorUiRuntime uiRuntime_{};
+    dgui::DguiRuntime dguiRuntime_{};
+    EditorInteractiveResizeController resizeController_{};
+    std::optional<imgui_backend::UiBackendFinalizedFrameToken> finalizedFrame_;
+    EditorUiHostState state_ = EditorUiHostState::Cold;
+    float dpiScale_ = 1.0F;
+    float requestedDpiScale_ = 0.0F;
+    std::uint64_t generation_ = 0;
+};
+
+} // namespace duct::editor

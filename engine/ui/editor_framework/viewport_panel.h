@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
@@ -14,10 +15,6 @@ namespace duct::editor_framework {
 /// contract.
 class ViewportPanel final : public IEditorPanel {
   public:
-    /// Legacy overload retained as an explicit migration guard. Hosts must use
-    /// the EditorPanelContext path so the product stays on the DGUI frame.
-    auto Draw(ui_runtime::UiTextureHandle viewportTexture) -> Result<void>;
-
     [[nodiscard]] auto Desc() const noexcept -> const EditorPanelDesc& override;
     auto Draw(EditorPanelContext& ctx) -> Result<void> override;
 
@@ -29,16 +26,16 @@ class ViewportPanel final : public IEditorPanel {
         return contentRect_;
     }
 
-    /// True when the mouse hovered the viewport image area during the last Draw().
-    /// Used by input routing (E5) to decide whether a pointer event targets the
-    /// viewport. v0 records it but does not yet drive a camera/picking route.
-    [[nodiscard]] auto MouseInside() const noexcept -> bool { return mouseInside_; }
+    [[nodiscard]] auto ViewportImageInteraction() const noexcept
+        -> const dgui::DguiViewportImageResult& {
+        return imageInteraction_;
+    }
 
   private:
     std::uint32_t contentWidth_ = 0;
     std::uint32_t contentHeight_ = 0;
     editor_widgets::EditorViewportRect contentRect_{};
-    bool mouseInside_ = false;
+    dgui::DguiViewportImageResult imageInteraction_{};
 };
 
 } // namespace duct::editor_framework

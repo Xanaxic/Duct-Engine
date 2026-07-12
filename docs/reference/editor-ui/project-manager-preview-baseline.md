@@ -66,10 +66,11 @@ confirmed from the approved screenshots before UI0-B freezes the final token tab
 
 ## Source ledger
 
-- Visual composition: `editor-app/app/manager/project_manager_visual_preview.cpp`
-- Pure layout resolver: `engine/ui/editor_surfaces/project_manager_visual_preview_layout.*`
+- Formal composition: `engine/ui/editor_surfaces/project_manager_surface.*`
+- Preview data and initial state: `editor-app/app/manager/project_manager/preview/*`
 - Existing approved visual-reference spec: `docs/plans/batch-pm1-fake-project-manager-visual-reference-spec.md`
 - UI0 architecture owner: `docs/plans/batch-ui0-editor-ui-foundation-reconstruction-spec.md`
 
-The preview remains fake-state-only. It is an oracle for DGUI/theme parity, not a production
-Project Manager data source.
+`--pm-visual-preview` remains fake-state-only, but it now uses the production Project Manager
+surface, DGUI runtime, formal theme, and chrome. It is an oracle for visual parity, not a second
+renderer or a production data source.

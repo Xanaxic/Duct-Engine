@@ -33,6 +33,31 @@ auto DguiContext::CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKin
                                         variant);
 }
 
+auto DguiContext::ValidatePopupOpenRequest(std::string_view stableId) const -> Result<void> {
+    if (runtime_ == nullptr || hostFrameSerial_ == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI popup request requires an active context");
+    }
+    return runtime_->ValidatePopupOpenRequest(hostFrameSerial_, stableId);
+}
+
+auto DguiContext::RegisterVisibleModal(std::string_view stableId, std::uint32_t nativeId) const
+    -> Result<void> {
+    if (runtime_ == nullptr || hostFrameSerial_ == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI visible modal requires an active context");
+    }
+    return runtime_->RegisterVisibleModal(hostFrameSerial_, stableId, nativeId);
+}
+
+auto DguiContext::CloseActiveModal() const -> Result<void> {
+    if (runtime_ == nullptr || hostFrameSerial_ == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI modal close requires an active context");
+    }
+    return runtime_->CloseActiveModal(hostFrameSerial_);
+}
+
 namespace detail {
 
 auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,

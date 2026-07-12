@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <type_traits>
 #include <vector>
 
 #ifndef DUCT_ENGINE_RESOURCE_DIR
@@ -15,6 +16,8 @@
 #endif
 
 namespace {
+
+static_assert(!std::is_move_assignable_v<duct::resource::EnvironmentResource>);
 
 [[nodiscard]] auto MipChainTexelCount(std::uint32_t size, std::uint32_t mipLevels) -> std::size_t {
     std::size_t total = 0;

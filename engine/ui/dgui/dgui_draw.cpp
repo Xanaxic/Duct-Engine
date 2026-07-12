@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 
@@ -53,6 +54,11 @@ namespace {
     return false;
 }
 
+struct ResolvedFontBinding {
+    ui_theme::UiFontBinding binding{};
+    ImFont* nativeFont = nullptr;
+};
+
 [[nodiscard]] auto ValidateContext(const DguiContext& ctx) -> Result<void> {
     if (!ctx.IsActive() || ctx.Ui() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI draw requires a DguiContext");
@@ -68,45 +74,43 @@ namespace {
 }
 
 [[nodiscard]] auto ResolveFontBinding(const DguiContext& ctx, ui_theme::UiFontRole role,
-                                      const char* owner) -> Result<ui_theme::UiFontBinding> {
+                                      const char* owner) -> Result<ResolvedFontBinding> {
     if (!ctx.IsActive() || ctx.Ui() == nullptr) {
-        return Result<ui_theme::UiFontBinding>::Err(
+        return Result<ResolvedFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": DguiContext is unavailable");
     }
     if (ctx.Ui()->theme == nullptr) {
-        return Result<ui_theme::UiFontBinding>::Err(
+        return Result<ResolvedFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": theme store is unavailable");
     }
     const ui_theme::UiThemeRuntimeTokens* theme = ctx.Ui()->theme->Current();
     if (theme == nullptr) {
-        return Result<ui_theme::UiFontBinding>::Err(
+        return Result<ResolvedFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": theme store is empty");
     }
     if (!IsFontRoleValid(role)) {
-        return Result<ui_theme::UiFontBinding>::Err(
+        return Result<ResolvedFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": font role out of range");
     }
 
     const ui_theme::UiFontBinding binding = theme->fonts[static_cast<std::size_t>(role)];
     if (!binding.handle.IsValid()) {
-        return Result<ui_theme::UiFontBinding>::Err(
+        return Result<ResolvedFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": font handle is invalid");
     }
     if (!IsFinite(binding.sizePx) || binding.sizePx <= 0.0F) {
-        return Result<ui_theme::UiFontBinding>::Err(
+        return Result<ResolvedFontBinding>::Err(
             ErrorCode::InvalidData, std::string(owner) + ": font size must be positive");
     }
-    if (ImGui::GetIO().Fonts == nullptr || binding.handle.value == 0 ||
-        binding.handle.value > static_cast<std::uint64_t>(ImGui::GetIO().Fonts->Fonts.Size)) {
-        return Result<ui_theme::UiFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + ": font handle is not in the atlas");
+    auto nativeFont = detail::ResolveNativeFont(binding.handle, owner);
+    if (nativeFont.IsErr()) {
+        return Result<ResolvedFontBinding>::Err(nativeFont.GetError(),
+                                                std::string(nativeFont.GetMessage()));
     }
-    const auto atlasIndex = static_cast<int>(binding.handle.value - 1);
-    if (ImGui::GetIO().Fonts->Fonts[atlasIndex] == nullptr) {
-        return Result<ui_theme::UiFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + ": font atlas entry is null");
-    }
-    return Result<ui_theme::UiFontBinding>::Ok(binding);
+    return Result<ResolvedFontBinding>::Ok(ResolvedFontBinding{
+        .binding = binding,
+        .nativeFont = nativeFont.Unwrap(),
+    });
 }
 
 [[nodiscard]] auto ValidateRect(DguiRect rect, const char* owner) -> Result<void> {
@@ -180,9 +184,8 @@ namespace {
 
 class ScopedFontBinding {
   public:
-    explicit ScopedFontBinding(const ui_theme::UiFontBinding& binding) {
-        const auto atlasIndex = static_cast<int>(binding.handle.value - 1);
-        ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[atlasIndex], binding.sizePx);
+    ScopedFontBinding(ImFont* nativeFont, float sizePx) {
+        ImGui::PushFont(nativeFont, sizePx);
     }
     ~ScopedFontBinding() { ImGui::PopFont(); }
 
@@ -335,7 +338,8 @@ auto MeasureText(const DguiContext& ctx, const char* text, ui_theme::UiFontRole 
         return Result<DguiVec2>::Err(binding.GetError(), std::string(binding.GetMessage()));
     }
 
-    const ScopedFontBinding scopedFont{binding.Unwrap()};
+    const auto resolved = binding.Unwrap();
+    const ScopedFontBinding scopedFont{resolved.nativeFont, resolved.binding.sizePx};
     return Result<DguiVec2>::Ok(ToDguiVec2(ImGui::CalcTextSize(text)));
 }
 
@@ -364,8 +368,9 @@ auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole 
         return Result<void>::Err(binding.GetError(), std::string(binding.GetMessage()));
     }
 
+    const auto resolved = binding.Unwrap();
     const DguiRect snapped = SnapRectToPixelGrid(rect);
-    const ScopedFontBinding scopedFont{binding.Unwrap()};
+    const ScopedFontBinding scopedFont{resolved.nativeFont, resolved.binding.sizePx};
     const ImVec2 textSize = ImGui::CalcTextSize(text);
     const float x = SnapToPixel(TextXForAlign(snapped, textSize, align));
     const float y = SnapToPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F);
@@ -401,7 +406,8 @@ auto DrawThemeTextClipped(const DguiContext& ctx, const DguiRect& rect,
         return Result<void>::Err(binding.GetError(), std::string(binding.GetMessage()));
     }
     const DguiRect snapped = SnapRectToPixelGrid(rect);
-    const ScopedFontBinding scopedFont{binding.Unwrap()};
+    const auto resolved = binding.Unwrap();
+    const ScopedFontBinding scopedFont{resolved.nativeFont, resolved.binding.sizePx};
     const ImVec2 textSize = ImGui::CalcTextSize(text);
     const float x = SnapToPixel(TextXForAlign(snapped, textSize, align));
     const float y = SnapToPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F);

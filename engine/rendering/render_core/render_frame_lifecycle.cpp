@@ -140,8 +140,7 @@ auto RenderFrameLifecycle::BeginFrame(const RenderFrameBeginDesc& desc) -> Resul
         static_cast<std::uint32_t>((nextSerial_.value - 1U) % slotInUse_.size());
     activeSlot_ = RenderFrameSlot{slotIndex};
 
-    if (auto pressureResult = ResolveBackPressureBeforeFrame(activeSlot_);
-        pressureResult.IsErr()) {
+    if (auto pressureResult = ResolveBackPressureBeforeFrame(activeSlot_); pressureResult.IsErr()) {
         return Result<FrameToken>::Err(pressureResult.GetError(),
                                        std::string(pressureResult.GetMessage()));
     }
@@ -238,7 +237,19 @@ auto RenderFrameLifecycle::RetireFrame(RenderFrameSerial completedSerial) -> Res
 }
 
 auto RenderFrameLifecycle::MarkGpuFenceRetired(RenderFrameSerial completedSerial) -> Result<void> {
-    bool found = false;
+    const RenderFrameSerial oldest = OldestInFlightSerial();
+    if (oldest.value == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderFrameLifecycle: no in-flight frame for retired serial " +
+                                     std::to_string(completedSerial.value));
+    }
+    if (completedSerial.value != oldest.value) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RenderFrameLifecycle: GPU retirement must advance the oldest in-flight serial " +
+                std::to_string(oldest.value) + ", got " + std::to_string(completedSerial.value));
+    }
+
     RenderFrameSlot retiredSlot{};
     RenderFrameSerial retiredSerial{};
     for (std::size_t i = 0; i < slotSerials_.size(); ++i) {
@@ -250,19 +261,40 @@ auto RenderFrameLifecycle::MarkGpuFenceRetired(RenderFrameSerial completedSerial
             if (inFlightCount_ > 0) {
                 --inFlightCount_;
             }
-            found = true;
             break;
         }
     }
-    if (!found) {
+    if (retiredSerial.value == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: no in-flight frame for retired serial " +
                                      std::to_string(completedSerial.value));
     }
+    lastRetiredSerial_ = retiredSerial;
     // Dispatch after lifecycle state is fully updated so subscribers observe the retired slot.
     // Subscribers must not call back into the lifecycle from within OnFrameSlotRetired.
     for (auto* subscriber : retirementSubscribers_) {
         subscriber->OnFrameSlotRetired(retiredSlot, retiredSerial);
+    }
+    return Result<void>::Ok();
+}
+
+auto RenderFrameLifecycle::DrainInFlightFrames() -> Result<void> {
+    if (state_ != RenderFrameLifecycleState::Idle) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderFrameLifecycle drain requires Idle state");
+    }
+    while (inFlightCount_ > 0) {
+        const RenderFrameSerial serial = OldestInFlightSerial();
+        if (serial.value == 0) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "RenderFrameLifecycle drain found no serial for non-zero in-flight count");
+        }
+        auto retired =
+            WaitAndRetire(serial, "render.explicit_drain_failed", "explicit lifecycle drain");
+        if (retired.IsErr()) {
+            return retired;
+        }
     }
     return Result<void>::Ok();
 }
@@ -356,7 +388,7 @@ auto RenderFrameLifecycle::ResolveBackPressureBeforeFrame(RenderFrameSlot nextSl
                 "RenderFrameLifecycle: in-flight counter has no matching frame serial");
         }
         if (auto waitResult = WaitAndRetire(serial, "render.back_pressure_wait_failed",
-                                           "frames-in-flight policy");
+                                            "frames-in-flight policy");
             waitResult.IsErr()) {
             return waitResult;
         }
@@ -374,8 +406,7 @@ auto RenderFrameLifecycle::ResolveBackPressureBeforeFrame(RenderFrameSlot nextSl
     }
 
     if (auto waitResult = WaitAndRetire(slotSerials_[nextSlot.value],
-                                       "render.slot_reuse_wait_failed",
-                                       "slot reuse policy");
+                                        "render.slot_reuse_wait_failed", "slot reuse policy");
         waitResult.IsErr()) {
         return waitResult;
     }
@@ -388,8 +419,8 @@ auto RenderFrameLifecycle::ResolveBackPressureBeforeFrame(RenderFrameSlot nextSl
                                        " is still unavailable after retirement wait");
 }
 
-auto RenderFrameLifecycle::RejectBackPressure(const char* diagnosticCode,
-                                              std::string message) -> Result<void> {
+auto RenderFrameLifecycle::RejectBackPressure(const char* diagnosticCode, std::string message)
+    -> Result<void> {
     diagnostics_.Add(RenderDiagnosticSeverity::Warning, diagnosticCode, message);
     return Result<void>::Err(ErrorCode::FrameAllocatorExhausted, std::move(message));
 }

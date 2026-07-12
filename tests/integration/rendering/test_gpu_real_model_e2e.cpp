@@ -783,7 +783,7 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
                                    std::string(step) + ": " + std::string(result.GetMessage()));
 }
 
-auto BuildRealModelDrawPayloads(
+[[maybe_unused]] auto BuildRealModelDrawPayloads(
     const duct::scene_renderer::SceneRenderer& sceneRenderer,
     duct::resource::ResourceRegistry& registry,
     duct::render_residency::RenderResidencyManager& residency,
@@ -951,7 +951,7 @@ auto BuildRealModelDrawPayloads(
     return maxDistance;
 }
 
-[[nodiscard]] auto ValidateRealModelEnvironmentGolden(
+[[nodiscard, maybe_unused]] auto ValidateRealModelEnvironmentGolden(
     const RealModelCaptureImage& environmentImage, const RealModelCaptureImage& directOnlyImage,
     const RealModelCaptureImage& lowRoughnessImage, const RealModelCaptureImage& highRoughnessImage)
     -> duct::Result<void> {
@@ -1046,7 +1046,7 @@ auto BuildRealModelDrawPayloads(
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto CreateRealModelMaterialOverride(
+[[nodiscard, maybe_unused]] auto CreateRealModelMaterialOverride(
     duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
     duct::rhi::BindGroupLayoutHandle materialBindGroupLayout,
     const duct::resource::MaterialResource& material,
@@ -1177,7 +1177,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
                                    "Real-model IBL validation environment status is inconsistent");
 }
 
-auto ResolveRealModelEnvironmentBinding(
+[[maybe_unused]] auto ResolveRealModelEnvironmentBinding(
     const duct::scene_renderer::RenderEnvironmentData& environmentData,
     const duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,
     duct::render_residency::RenderResidencyManager& residency,
@@ -1273,8 +1273,8 @@ auto ResolveRealModelEnvironmentBinding(
     return duct::Result<void>::Ok();
 }
 
-auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
-                                    SceneSwapchainRenderResources& resources)
+[[maybe_unused]] auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
+                                                     SceneSwapchainRenderResources& resources)
     -> duct::Result<void> {
     auto swapchainResult = device.GetSwapchain();
     if (swapchainResult.IsErr()) {
@@ -2011,7 +2011,7 @@ auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
     return duct::Result<RealModelCaptureImage>::Ok(std::move(image));
 }
 
-auto RenderRealModelCaptureFrame(
+[[maybe_unused]] auto RenderRealModelCaptureFrame(
     duct::rhi::RHIDevice& device, duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
     duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
     duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
@@ -2041,14 +2041,15 @@ auto RenderRealModelCaptureFrame(
     return ReadRealModelCaptureImage(device, resources);
 }
 
-auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
-                           duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
-                           duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
-                           duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
-                           duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
-                           duct::scene_renderer::SceneRenderer& sceneRenderer,
-                           std::span<const RealModelDrawPayload> drawPayloads,
-                           SceneSwapchainRenderResources& resources) -> duct::Result<void> {
+[[maybe_unused]] auto
+RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
+                      duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
+                      duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
+                      duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
+                      duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
+                      duct::scene_renderer::SceneRenderer& sceneRenderer,
+                      std::span<const RealModelDrawPayload> drawPayloads,
+                      SceneSwapchainRenderResources& resources) -> duct::Result<void> {
     const int targetFrames = ReadEnvInt("DUCT_REAL_MODEL_RENDER_FRAMES", 3, 1, 60000);
     const int holdMs = ReadEnvInt("DUCT_REAL_MODEL_HOLD_MS", 0, 0, 600000);
 
@@ -2110,7 +2111,7 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
     return duct::Result<void>::Ok();
 }
 
-auto RenderForwardRealModelGoldenFrames(
+[[maybe_unused]] auto RenderForwardRealModelGoldenFrames(
     duct::platform::Platform& platform, duct::platform::Window& window,
     duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime, duct::io::VFS& vfs,
     duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,

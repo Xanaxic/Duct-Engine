@@ -21,7 +21,7 @@ enum class ProjectManagerIndexState {
 
 struct ProjectManagerDesc {
     std::filesystem::path indexPath;
-    std::string initialError;
+    std::string initialError{};
 };
 
 struct ProjectManagerResult {
@@ -30,7 +30,7 @@ struct ProjectManagerResult {
 
 struct ProjectManagerActionResult {
     config::Project project;
-    std::string indexWarning;
+    std::string indexWarning{};
 };
 
 struct ProjectManagerScanDiagnostic {

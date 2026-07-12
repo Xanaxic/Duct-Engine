@@ -89,11 +89,11 @@ VulkanSwapchain::VulkanSwapchain(
     : physicalDevice_(physicalDevice), device_(device), surface_(surface),
       graphicsQueueFamily_(graphicsQueueFamily), presentQueueFamily_(presentQueueFamily),
       swapchain_(swapchain), format_(format), presentMode_(presentMode),
-      preferredPresentMode_(preferredPresentMode), extent_(extent), images_(std::move(images)),
-      imageViews_(std::move(imageViews)),
+      preferredPresentMode_(preferredPresentMode), requireTransferSrc_(requireTransferSrc),
+      extent_(extent), images_(std::move(images)), imageViews_(std::move(imageViews)),
       renderFinishedSemaphores_(std::move(renderFinishedSemaphores)), frames_(std::move(frames)),
       requestedMaxFramesInFlight_(requestedMaxFramesInFlight),
-      maxFramesInFlight_(maxFramesInFlight), requireTransferSrc_(requireTransferSrc) {
+      maxFramesInFlight_(maxFramesInFlight) {
     imageLayouts_.assign(images_.size(), VK_IMAGE_LAYOUT_UNDEFINED);
 }
 
@@ -102,16 +102,16 @@ VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
       graphicsQueueFamily_(other.graphicsQueueFamily_),
       presentQueueFamily_(other.presentQueueFamily_), swapchain_(other.swapchain_),
       format_(other.format_), presentMode_(other.presentMode_),
-      preferredPresentMode_(other.preferredPresentMode_), extent_(other.extent_),
+      preferredPresentMode_(other.preferredPresentMode_),
+      requireTransferSrc_(other.requireTransferSrc_), extent_(other.extent_),
       images_(std::move(other.images_)), imageViews_(std::move(other.imageViews_)),
       imageLayouts_(std::move(other.imageLayouts_)),
       renderFinishedSemaphores_(std::move(other.renderFinishedSemaphores_)),
       frames_(std::move(other.frames_)),
       requestedMaxFramesInFlight_(other.requestedMaxFramesInFlight_),
-      maxFramesInFlight_(other.maxFramesInFlight_), requireTransferSrc_(other.requireTransferSrc_),
-      currentFrame_(other.currentFrame_), currentImageIndex_(other.currentImageIndex_),
-      needsRecreation_(other.needsRecreation_), pendingWidth_(other.pendingWidth_),
-      pendingHeight_(other.pendingHeight_) {
+      maxFramesInFlight_(other.maxFramesInFlight_), currentFrame_(other.currentFrame_),
+      currentImageIndex_(other.currentImageIndex_), needsRecreation_(other.needsRecreation_),
+      pendingWidth_(other.pendingWidth_), pendingHeight_(other.pendingHeight_) {
     other.swapchain_ = VK_NULL_HANDLE;
 }
 

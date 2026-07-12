@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/hash/stable_type_hash.h"
+#include "engine/ui/editor_framework/editor_services.h"
 
 #include <string>
 #include <unordered_map>
@@ -16,6 +17,7 @@ struct PanelRecord {
     std::string stableName;
     std::string displayTitle;
     EditorDockSlot dockSlot = EditorDockSlot::Center;
+    bool open = true;
     bool openByDefault = true;
     EditorPanelDesc desc{};
     std::unique_ptr<IEditorPanel> panel;
@@ -82,6 +84,7 @@ auto EditorPanelRegistry::Register(std::unique_ptr<IEditorPanel> panel) -> Resul
     record->stableName = name;
     record->displayTitle = std::string(desc.displayTitle);
     record->dockSlot = desc.defaultDockSlot;
+    record->open = desc.openByDefault;
     record->openByDefault = desc.openByDefault;
     record->desc.stableName = record->stableName;
     record->desc.displayTitle = record->displayTitle;
@@ -134,6 +137,43 @@ auto EditorPanelRegistry::FindDesc(std::string_view stableName) const
     return Result<const EditorPanelDesc*>::Ok(&impl_->records[it->second]->desc);
 }
 
+auto EditorPanelRegistry::IsOpen(EditorPanelId id) const -> Result<bool> {
+    if (!impl_) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "EditorPanelRegistry::IsOpen: unknown panel ID");
+    }
+    const auto* record = impl_->FindByHandle(id);
+    if (record == nullptr) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "EditorPanelRegistry::IsOpen: unknown panel ID");
+    }
+    return Result<bool>::Ok(record->open);
+}
+
+auto EditorPanelRegistry::SetOpen(EditorPanelId id, bool open) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorPanelRegistry::SetOpen: unknown panel ID");
+    }
+    const auto handle = impl_->handleToIndex.find(id.value);
+    if (handle == impl_->handleToIndex.end()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorPanelRegistry::SetOpen: unknown panel ID");
+    }
+    impl_->records[handle->second]->open = open;
+    return Result<void>::Ok();
+}
+
+auto EditorPanelRegistry::ResetOpenStates() -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Ok();
+    }
+    for (auto& record : impl_->records) {
+        record->open = record->openByDefault;
+    }
+    return Result<void>::Ok();
+}
+
 auto EditorPanelRegistry::Descriptors() const -> std::vector<EditorPanelDesc> {
     std::vector<EditorPanelDesc> result;
     if (!impl_) {
@@ -160,14 +200,19 @@ auto EditorPanelRegistry::DrawAll(EditorPanelContext& ctx) -> Result<void> {
     if (!impl_) {
         return Result<void>::Ok();
     }
-    // Each panel owns its own DGUI window scope (using its stable label
-    // "Title###stableName"). The registry only iterates and delegates Draw.
+    bool* const previousPanelOpen = ctx.panelOpen;
     for (auto& record : impl_->records) {
+        if (!record->open) {
+            continue;
+        }
+        ctx.panelOpen = &record->open;
         auto drawResult = record->panel->Draw(ctx);
+        ctx.panelOpen = previousPanelOpen;
         if (drawResult.IsErr()) {
             return drawResult;
         }
     }
+    ctx.panelOpen = previousPanelOpen;
     return Result<void>::Ok();
 }
 

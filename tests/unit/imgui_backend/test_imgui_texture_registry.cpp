@@ -72,7 +72,7 @@ TEST(ImGuiTextureRegistry, RegisterReturnsStableId) {
 
     // Resolving for each frame slot returns a valid bind group.
     for (std::uint32_t slot = 0; slot < 2; ++slot) {
-        auto resolved = registry.ResolveForFrame(id, slot);
+        auto resolved = registry.ResolveForFrame(id, slot, slot + 1);
         ASSERT_TRUE(resolved.IsOk()) << "slot " << slot;
         EXPECT_TRUE(resolved.Unwrap().IsValid());
     }
@@ -88,9 +88,9 @@ TEST(ImGuiTextureRegistry, RegisterAllocatesOneDescriptorPerFrame) {
     ASSERT_TRUE(id.IsOk());
 
     // Three distinct bind groups, each written once at registration.
-    auto s0 = registry.ResolveForFrame(id.Unwrap(), 0);
-    auto s1 = registry.ResolveForFrame(id.Unwrap(), 1);
-    auto s2 = registry.ResolveForFrame(id.Unwrap(), 2);
+    auto s0 = registry.ResolveForFrame(id.Unwrap(), 0, 1);
+    auto s1 = registry.ResolveForFrame(id.Unwrap(), 1, 2);
+    auto s2 = registry.ResolveForFrame(id.Unwrap(), 2, 3);
     ASSERT_TRUE(s0.IsOk() && s1.IsOk() && s2.IsOk());
     EXPECT_NE(s0.Unwrap().index, s1.Unwrap().index);
     EXPECT_NE(s1.Unwrap().index, s2.Unwrap().index);
@@ -110,8 +110,8 @@ TEST(ImGuiTextureRegistry, UpdateRefreshesOnlyCurrentSlot) {
     ASSERT_TRUE(idResult.IsOk());
     const UiTextureHandle id = idResult.Unwrap();
 
-    const auto bindGroupSlot0 = registry.ResolveForFrame(id, 0).Unwrap();
-    const auto bindGroupSlot1 = registry.ResolveForFrame(id, 1).Unwrap();
+    const auto bindGroupSlot0 = registry.ResolveForFrame(id, 0, 1).Unwrap();
+    const auto bindGroupSlot1 = registry.ResolveForFrame(id, 1, 2).Unwrap();
 
     // Update while frame slot 0 is the current safe slot.  Slot 1's descriptor
     // may still be referenced by an in-flight command list, so it must NOT be
@@ -139,7 +139,7 @@ TEST(ImGuiTextureRegistry, InFlightSlotRefreshedLazilyOnNextResolve) {
 
     auto first = MakeTexPair(device);
     const UiTextureHandle id = registry.Register(first.texture, first.sampler).Unwrap();
-    const auto bindGroupSlot1 = registry.ResolveForFrame(id, 1).Unwrap();
+    const auto bindGroupSlot1 = registry.ResolveForFrame(id, 1, 1).Unwrap();
 
     auto second = MakeTexPair(device);
     ASSERT_TRUE(registry.Update(id, second.texture, second.sampler, /*currentFrameSlot=*/0).IsOk());
@@ -149,7 +149,7 @@ TEST(ImGuiTextureRegistry, InFlightSlotRefreshedLazilyOnNextResolve) {
               first.texture.index);
 
     // Now slot 1 becomes the current slot: resolving refreshes it lazily.
-    auto resolved = registry.ResolveForFrame(id, 1);
+    auto resolved = registry.ResolveForFrame(id, 1, 2);
     ASSERT_TRUE(resolved.IsOk());
     EXPECT_EQ(resolved.Unwrap().index,
               bindGroupSlot1.index); // same bind group, reused in place
@@ -168,7 +168,7 @@ TEST(ImGuiTextureRegistry, StaleGenerationReturnsError) {
 
     // Forge an id with a mismatched generation.
     const UiTextureHandle stale{id.index, id.generation + 100};
-    EXPECT_TRUE(registry.ResolveForFrame(stale, 0).IsErr());
+    EXPECT_TRUE(registry.ResolveForFrame(stale, 0, 1).IsErr());
     EXPECT_TRUE(registry.Update(stale, pair.texture, pair.sampler, 0).IsErr());
 }
 
@@ -177,8 +177,8 @@ TEST(ImGuiTextureRegistry, OutOfRangeIdReturnsError) {
     ImGuiTextureRegistry registry;
     ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
-    EXPECT_TRUE(registry.ResolveForFrame(UiTextureHandle{}, 0).IsErr());      // invalid (index 0)
-    EXPECT_TRUE(registry.ResolveForFrame(UiTextureHandle{99, 1}, 0).IsErr()); // out of range
+    EXPECT_TRUE(registry.ResolveForFrame(UiTextureHandle{}, 0, 1).IsErr());      // invalid (index 0)
+    EXPECT_TRUE(registry.ResolveForFrame(UiTextureHandle{99, 1}, 0, 1).IsErr()); // out of range
 }
 
 TEST(ImGuiTextureRegistry, ResolveRejectsOutOfRangeFrameSlot) {
@@ -188,7 +188,7 @@ TEST(ImGuiTextureRegistry, ResolveRejectsOutOfRangeFrameSlot) {
 
     auto pair = MakeTexPair(device);
     const UiTextureHandle id = registry.Register(pair.texture, pair.sampler).Unwrap();
-    EXPECT_TRUE(registry.ResolveForFrame(id, 2).IsErr()); // slot >= framesInFlight
+    EXPECT_TRUE(registry.ResolveForFrame(id, 2, 1).IsErr()); // slot >= framesInFlight
 }
 
 TEST(ImGuiTextureRegistry, RejectsInvalidHandlesOnRegister) {
@@ -247,6 +247,98 @@ TEST(ImGuiTextureRegistry, ZeroMaxTexturesRejected) {
     MockDevice device;
     ImGuiTextureRegistry registry;
     EXPECT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/0).IsErr());
+}
+
+TEST(ImGuiTextureRegistry, ResolveRejectsZeroRenderSerial) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
+
+    const auto pair = MakeTexPair(device);
+    const UiTextureHandle id = registry.Register(pair.texture, pair.sampler).Unwrap();
+
+    auto result = registry.ResolveForFrame(id, /*currentFrameSlot=*/0, /*renderFrameSerial=*/0);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ImGuiTextureRegistry, UnregisterWaitsForLastRealDrawRetirement) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
+
+    const auto pair = MakeTexPair(device);
+    const UiTextureHandle id = registry.Register(pair.texture, pair.sampler).Unwrap();
+    const auto bindGroup = registry.ResolveForFrame(id, /*currentFrameSlot=*/0,
+                                                    /*renderFrameSerial=*/7)
+                               .Unwrap();
+
+    ASSERT_TRUE(registry.RequestUnregister(id).IsOk());
+    EXPECT_TRUE(registry.ResolveForFrame(id, 0, 8).IsErr());
+    EXPECT_FALSE(device.GetBindGroupFreed(bindGroup.index));
+
+    registry.NotifyRenderFrameRetired(7);
+    EXPECT_TRUE(device.GetBindGroupFreed(bindGroup.index));
+}
+
+TEST(ImGuiTextureRegistry, RetiredBeforeUnregisterReclaimsImmediatelyAndReusesSlot) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/1).IsOk());
+
+    const auto first = MakeTexPair(device);
+    const UiTextureHandle firstId = registry.Register(first.texture, first.sampler).Unwrap();
+    const auto firstBindGroup = registry.ResolveForFrame(firstId, /*currentFrameSlot=*/0,
+                                                         /*renderFrameSerial=*/3)
+                                    .Unwrap();
+    registry.NotifyRenderFrameRetired(3);
+
+    ASSERT_TRUE(registry.RequestUnregister(firstId).IsOk());
+    EXPECT_TRUE(device.GetBindGroupFreed(firstBindGroup.index));
+    EXPECT_TRUE(registry.ResolveForFrame(firstId, 0, 4).IsErr());
+
+    const auto second = MakeTexPair(device);
+    const UiTextureHandle secondId = registry.Register(second.texture, second.sampler).Unwrap();
+    EXPECT_EQ(secondId.index, firstId.index);
+    EXPECT_NE(secondId.generation, firstId.generation);
+}
+
+TEST(ImGuiTextureRegistry, RetirementFrontierCollectsEveryEligiblePendingEntry) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
+
+    const auto first = MakeTexPair(device);
+    const auto second = MakeTexPair(device);
+    const UiTextureHandle firstId = registry.Register(first.texture, first.sampler).Unwrap();
+    const UiTextureHandle secondId = registry.Register(second.texture, second.sampler).Unwrap();
+    const auto firstBindGroup = registry.ResolveForFrame(firstId, 0, 4).Unwrap();
+    const auto secondBindGroup = registry.ResolveForFrame(secondId, 1, 5).Unwrap();
+
+    ASSERT_TRUE(registry.RequestUnregister(firstId).IsOk());
+    ASSERT_TRUE(registry.RequestUnregister(secondId).IsOk());
+    EXPECT_FALSE(device.GetBindGroupFreed(firstBindGroup.index));
+    EXPECT_FALSE(device.GetBindGroupFreed(secondBindGroup.index));
+
+    registry.NotifyRenderFrameRetired(5);
+    EXPECT_TRUE(device.GetBindGroupFreed(firstBindGroup.index));
+    EXPECT_TRUE(device.GetBindGroupFreed(secondBindGroup.index));
+}
+
+TEST(ImGuiTextureRegistry, ReplaceAllSlotsAfterDrainRefreshesEveryDescriptor) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
+
+    const auto first = MakeTexPair(device);
+    const UiTextureHandle id = registry.Register(first.texture, first.sampler).Unwrap();
+    const auto bindGroup0 = registry.ResolveForFrame(id, 0, 1).Unwrap();
+    const auto bindGroup1 = registry.ResolveForFrame(id, 1, 2).Unwrap();
+    const auto second = MakeTexPair(device);
+
+    ASSERT_TRUE(registry.ReplaceAllSlotsAfterDrain(id, second.texture, second.sampler).IsOk());
+    EXPECT_EQ(device.GetBindGroupWrites(bindGroup0).back().image.texture.index, second.texture.index);
+    EXPECT_EQ(device.GetBindGroupWrites(bindGroup1).back().image.texture.index, second.texture.index);
 }
 
 } // namespace

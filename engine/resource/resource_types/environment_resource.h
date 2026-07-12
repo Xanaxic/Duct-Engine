@@ -29,7 +29,7 @@ class EnvironmentResource : public ResourceBase {
   public:
     EnvironmentResource();
     EnvironmentResource(EnvironmentResource&&) noexcept = default;
-    auto operator=(EnvironmentResource&&) noexcept -> EnvironmentResource& = default;
+    auto operator=(EnvironmentResource&&) noexcept -> EnvironmentResource& = delete;
 
     [[nodiscard]] auto GetEnvCubemapSize() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetEnvCubemapMipLevels() const noexcept -> std::uint32_t;

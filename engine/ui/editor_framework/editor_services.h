@@ -21,6 +21,7 @@ class UiThemeRuntimeStore;
 
 namespace duct::dgui {
 class DguiFrame;
+class DguiDockLayoutService;
 } // namespace duct::dgui
 
 namespace duct::platform {
@@ -62,12 +63,14 @@ struct EditorServices {
     EditorCommandRegistry* commands = nullptr;
 
     EditorLayoutManager* layout = nullptr;
+    dgui::DguiDockLayoutService* dockLayout = nullptr;
     EditorInputSystem* input = nullptr;
     duct::editor::EditorToolManager* tools = nullptr;
     std::string_view activeToolName{};
     EditorDocumentRegistry* documents = nullptr;
     duct::editor::EditorProjectSession* projectSession = nullptr;
     duct::platform::Window* ownerWindow = nullptr;
+    float chromeTopInset = 0.0F;
 };
 
 /// Context passed to IEditorPanel::Draw. Carries borrowed services + the
@@ -77,6 +80,8 @@ struct EditorPanelContext {
     EditorServices* services = nullptr;
     ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
+    /// Borrowed registry-owned state for the panel currently being drawn.
+    bool* panelOpen = nullptr;
 };
 
 } // namespace duct::editor_framework

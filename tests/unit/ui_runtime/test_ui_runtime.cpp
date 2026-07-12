@@ -34,12 +34,13 @@ class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
                 duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
         }
         return duct::Result<duct::ui_theme::UiFontBinding>::Ok(
-            duct::ui_theme::UiFontBinding{.handle = duct::ui_theme::UiFontHandle{nextHandle_++},
-                                          .sizePx = spec.sizePx});
+            duct::ui_theme::UiFontBinding{
+                .handle = duct::ui_theme::UiFontHandle{.slot = nextHandle_++, .generation = 1},
+                .sizePx = spec.sizePx});
     }
 
   private:
-    std::uint64_t nextHandle_ = 1;
+    std::uint32_t nextHandle_ = 1;
 };
 
 } // namespace
