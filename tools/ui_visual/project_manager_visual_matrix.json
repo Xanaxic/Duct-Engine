@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "logicalClientSize": {
+    "width": 1360,
+    "height": 980
+  },
+  "dpiPercents": [100, 150],
+  "windowStates": ["restored", "maximized"],
+  "scenarios": [
+    "projects",
+    "templates-all",
+    "templates-built-in",
+    "templates-custom",
+    "settings",
+    "new-project",
+    "save-template",
+    "remove-project-confirmation",
+    "delete-template-confirmation"
+  ],
+  "interactionCases": [
+    {
+      "scenario": "projects",
+      "states": [
+        "chrome-minimize-hover",
+        "chrome-maximize-hover",
+        "chrome-close-hover",
+        "chrome-maximize-pressed"
+      ]
+    },
+    {
+      "scenario": "settings",
+      "states": ["language-dropdown-open"]
+    },
+    {
+      "scenario": "new-project",
+      "states": ["modal-scrollbar-hover"]
+    }
+  ],
+  "baselineRoot": "docs/reference/editor-ui/project-manager-preview"
+}

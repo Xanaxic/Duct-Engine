@@ -1,76 +1,90 @@
-# Project Manager Fake Preview Baseline
+# Project Manager Visual Preview Oracle
 
-Status: restored Projects baseline captured; remaining state matrix is a manual gate
+Status: protected renderer retained; full exact-RGBA matrix awaits explicit visual approval
 
-Baseline commit: `38fddeea139be2152ae9165e89b6b355340f31f7`
+The approved Project Manager preview is a protected visual truth. This batch does not graduate it
+into the normal Project Manager component tree and does not delete or restyle its renderer, fonts,
+layout, custom chrome, dialogs, or interactions.
 
-Baseline branch: `codex/project-manager-chrome-visual-pass`
+## Composition truth
 
-Launch command:
-
-```powershell
-build\debug\editor-app\duct_editor.exe --pm-visual-preview
+```text
+ProjectManagerRenderPath
+  -> normal route: DrawProjectManagerSurface
+  -> preview route: ProjectManagerVisualPreviewRoute
+       -> protected project_manager_visual_preview_* renderer
 ```
 
-## Capture record
+Both routes share the same `EditorProductUiHost`, DGUI runtime/native boundary, render-frame
+lifecycle, RHI device, and swapchain. They do not share a composition tree in this batch. Preview
+state is deterministic app-owned visual state, not a production data source, and it performs no
+project or filesystem IO.
 
-The existing `build\debug-msvc-ninja\editor-app\duct_editor.exe` was launched from the repository
-root with `--pm-visual-preview` and remained alive for a five-second smoke window. A restored Projects
-window was captured from the desktop at 1350x990 pixels:
+## Dev-only entry points
 
-- `project-manager-preview/baseline-projects-restored.png`
+```powershell
+build\debug-msvc-ninja\editor-app\duct_editor.exe --pm-visual-preview
+build\debug-msvc-ninja\editor-app\duct_editor.exe `
+  --pm-visual-preview-scenario settings
+```
 
-The capture includes the approved fake records, selected row, toolbar, search/sort controls, detail
-actions and footer. Maximized, Templates and modal states remain open manual gates.
+Supported scenario IDs:
 
-Before UI0-G closes the preview port, capture the remaining approved states in a desktop session and
-add the images under this directory. Record restored/maximized dimensions, DPI scale, RHI backend and
-the visible state name in each image filename or adjacent manifest.
+- `projects`
+- `templates-all`
+- `templates-built-in`
+- `templates-custom`
+- `settings`
+- `new-project`
+- `save-template`
+- `remove-project-confirmation`
+- `delete-template-confirmation`
 
-## Required state coverage
+## Exact visual gate
 
-- Projects: default, selected, hovered, missing-path and favorite rows.
-- Templates: All/Built-in/Custom filters, search, selected template and detail panel.
-- Settings modal.
-- New Project modal.
-- Save as Template modal.
-- Remove/delete confirmation modal.
-- Window chrome: restored, maximized, resize, close/minimize/maximize hover states.
-- DPI rebuild and scrollbar-visible states where the approved reference includes them.
+The matrix contract lives in
+`tools/ui_visual/project_manager_visual_matrix.json`. It covers 100%/150% DPI,
+restored/maximized windows, every page/modal, custom chrome hover/pressed states, an open dropdown,
+and scrollbar evidence.
 
-## Preview-derived palette ledger
+Capture one case:
 
-These values are sRGB authoring observations from the baseline preview source. The final theme
-contract must re-check them against approved screenshots; old `imgui_theme` structure is not a
-compatibility source.
+```powershell
+.\tools\ui_visual\capture_project_manager_visual_preview.ps1 `
+  -Scenario settings -DpiPercent 100 -WindowState restored `
+  -Interaction language-dropdown-open
+```
 
-| Semantic surface | sRGB |
-|---|---|
-| shared chrome black | `#131312` |
-| canvas | `#161616` |
-| navigation/panel | `#1B1B1B` |
-| toolbar/footer | `#181818` |
-| card | `#1F1F1F` |
-| card hover | `#252525` |
-| control | `#262626` |
-| control hover | `#2E2E2E` |
-| inset/search/status | `#141414` |
-| template/metadata preview | `#191919` |
-| thumbnail | `#272727` |
-| border | `#333333` |
-| strong border | `#424242` |
-| modal dim alpha | `0.68` black overlay |
+Run one DPI matrix after approved baselines exist:
 
-Additional status fills/strokes, scrollbar colors, typography, radius and geometry remain to be
-confirmed from the approved screenshots before UI0-B freezes the final token table.
+```powershell
+.\tools\ui_visual\run_project_manager_visual_matrix.ps1 -DpiPercent 100 -Capture
+```
 
-## Source ledger
+Capture the complete matrix as review evidence without reading, creating, or promoting baselines:
 
-- Formal composition: `engine/ui/editor_surfaces/project_manager_surface.*`
-- Preview data and initial state: `editor-app/app/manager/project_manager/preview/*`
-- Existing approved visual-reference spec: `docs/plans/batch-pm1-fake-project-manager-visual-reference-spec.md`
-- UI0 architecture owner: `docs/plans/batch-ui0-editor-ui-foundation-reconstruction-spec.md`
+```powershell
+.\tools\ui_visual\run_project_manager_visual_matrix.ps1 `
+  -DpiPercent 100 -Capture -CaptureOnly
+```
 
-`--pm-visual-preview` remains fake-state-only, but it now uses the production Project Manager
-surface, DGUI runtime, formal theme, and chrome. It is an oracle for visual parity, not a second
-renderer or a production data source.
+Client-area PNGs are decoded to 32-bit RGBA and compared byte-for-byte. There is no tolerance and
+no automatic baseline update option. Captures are written only to `build/ui-visual-captures/`.
+Promotion into this directory is always a separate manual action after explicit user approval.
+Full-window captures are retained as Win32/DWM frame evidence for manual review; client-drawn custom
+chrome remains part of the exact client-area comparison.
+
+## Existing evidence
+
+`baseline-projects-restored.png` is the earlier 1350x990 full-window evidence from commit
+`38fddeea139be2152ae9165e89b6b355340f31f7`. It remains historical evidence, not a substitute for
+the new client-area matrix baselines.
+
+## Protected source ledger
+
+- Route owner: `editor-app/app/manager/project_manager_visual_preview_route.*`
+- Deterministic scenarios:
+  `editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.*`
+- Approved visual renderer: `engine/ui/editor_surfaces/project_manager_visual_preview_*`
+- Architecture checker: `tools/check_ui_architecture_boundaries.py`
+- Matrix/capture/verification tools: `tools/ui_visual/`
