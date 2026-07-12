@@ -42,8 +42,10 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 
 - 无参数启动进入 Project Manager；`--project` 先经 bootstrap 校验，成功才进入 workspace。
   旧 `--dev-empty-workspace` 已删除。
-- `ProjectManagerRenderPath` 创建 DGUI frame/window，fake preview 和正式 surface 共用同一
-  product UI runtime/backend path。fake preview 是视觉 oracle，不是另一套 native renderer。
+- `ProjectManagerRenderPath` 创建 DGUI frame/window，并在 normal surface 与 app-private
+  `ProjectManagerVisualPreviewRoute` 之间严格二选一。两条 composition route 共用同一 Product
+  UI Host、DGUI runtime/backend 和 GPU lifecycle；preview 是受保护视觉 oracle，不是另一套
+  native/GPU renderer，也不读取真实项目 IO。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
 - shell/panels/widgets/surfaces 只返回 `Result` 与 action intent；controller/document/app
@@ -61,6 +63,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 
 ## 验证
 
-`duct_editor.exe --pm-visual-preview` 是产品 smoke 入口；`docs/reference/editor-ui/` 保存
+`duct_editor.exe --pm-visual-preview` 与 `--pm-visual-preview-scenario <id>` 是 dev-only visual
+oracle 入口；`docs/reference/editor-ui/` 保存
 基准截图/颜色 ledger。全量 CMake/CTest、include-boundary checker、UI architecture checker
 和 icon-role generator check 必须通过。PM2 project-manager spec 不属于 UI0 修改范围。

@@ -7,7 +7,7 @@
 
 **Goal:** 修复 UI0 重构中已经进入真实产品路径的生命周期、资源、交互、布局与架构闭合问题，使 DGUI、Workbench 与 Project Manager 具备可长期维护、可验证、可继续产品化迁移的工业级基础。
 
-**Architecture:** Editor 与 Project Manager 通过统一的 Product UI Host 管理 backend、runtime、DGUI frame、interactive-resize resources 和 UI GPU generation。DGUI 是唯一 native UI 边界；editor framework 只负责产品策略、registry、layout source priority 和 persistence；Project Manager 最终只有一棵正式组件树，real mode 与 preview mode 只替换 data source 和 initial state。Preview 颜色继续以正式 `ui_theme` 为唯一事实源，迁移目标是删除 preview-specific projection 与平行 composition tree，而不是建立另一套主题。
+**Architecture:** Editor 与 Project Manager 通过统一的 Product UI Host 管理 backend、runtime、DGUI frame、interactive-resize resources 和 UI GPU generation。DGUI 是唯一 native UI 边界；editor framework 只负责产品策略、registry、layout source priority 和 persistence。本期明确保留 Project Manager 的 normal composition route 与受保护 visual-preview composition route；两条 route 共用同一 Product UI Host、DGUI native boundary 和 GPU lifecycle，但不在本期合并组件树，也不删除 approved preview renderer。
 
 **Tech Stack:** C++20、Dear ImGui docking、ImGuizmo、Duct RHI、Duct FrameGraph、SDL3、CMake、GoogleTest、Python architecture checkers。
 
@@ -27,9 +27,9 @@
 * app/framework 不得保存 native dock ID、`ImFont*`、`ImTextureID` 或其他 ImGui-native value。
 * visible label 与 stable identity 必须分离。
 * fake/mock state 必须由 app 显式拥有和选择。
-* real data source 初始化失败不得 fallback 到 mock data source。
+* normal Project Manager 初始化失败不得 fallback 到 visual preview route。
 * 一个产品行为只能存在一个正式 owner 和一条真实执行路径。
-* 不得保留 parallel renderer、parallel modal abstraction 或 compatibility UI tree。
+* 不得新增未经批准的 parallel renderer、parallel modal abstraction 或 compatibility UI tree；受保护的 Project Manager visual-preview route 是本期明确保留的视觉真值边界。
 
 ## 1.2 Error handling
 
@@ -47,26 +47,24 @@
 
 * GPU-backed UI 资源只能在最后引用它们的 render frame retired 后物理释放。
 * texture logical invalidation 与 descriptor/RHI resource physical destruction必须分离。
-* texture 的 last-use serial 只能由真实 backend draw resolve 路径记录。
+* texture 的 in-flight serial 集只能由真实 backend draw resolve 路径记录。
 * `RequestUnregister()` 不得接受调用者提供的 last-use serial。
 * DPI rebuild 和 shutdown 固定采用 Policy A：停止新 UI frame，drain 全部 in-flight frame，然后销毁旧 generation。
 * 本计划不允许执行者在 Policy A 与 deferred generation destruction 之间自行选择。
 * texture 单资源回收通过真实 frame-retirement notification 执行，不建立第二套 frame completion tracker；registry 只缓存 lifecycle 已发布的 retirement frontier，不等待 fence、不自行判定 completion。
 * render lifecycle 是 single-queue retirement frontier 的唯一 owner：`MarkGpuFenceRetired()` 只能退休当前 oldest in-flight serial，并在通知 subscriber 前更新该 frontier；任何 out-of-order retirement 都返回显式错误。
-* `RequestUnregister()` 遇到 last-use serial 已不晚于已发布 frontier 时必须立即物理释放；retirement callback 必须释放所有 last-use serial 不晚于新 frontier 的 pending entry，禁止只匹配一次回调的相等 serial。
+* `RequestUnregister()` 仅在 entry 的 in-flight serial 集为空时物理释放；GPU retirement 删除不晚于 frontier 的引用，cancellation 只删除被取消的精确 serial。
 * interactive resize snapshot replacement 在旧资源销毁前必须进入 quiescent commit。
 * 禁止将 `device idle` 作为永久产品设计。
 * 一个 UI generation 的 backend、pipeline、layout、descriptor、font、icon、DGUI/runtime state 和 resize resources 必须作为同一生命周期单元管理。
 
 ## 1.4 Preview and theme
 
-* Preview 不是第二套 native/GPU renderer，但当前是第二棵 UI composition tree。
-* Preview 颜色不是独立色板，继续从正式 `ui_theme` semantic roles 派生。
-* 当前问题是 preview-specific color projection、font resolution、component metrics 和 parallel composition。
-* 不得再描述为“三套独立配色事实源”。
-* global theme 不得加入仅服务某一个 PM 页面几何的 `ProjectManager*` role。
-* reusable component metrics 放进 widget contract。
-* page geometry 放进 surface responsive layout。
+* Preview 不是第二套 native/GPU renderer；它是共用 Product UI Host/DGUI boundary 的受保护 composition route。
+* `project_manager_visual_preview_*` 的 renderer、字体、布局、style、chrome、弹窗和交互结果是 approved visual truth，本期不可修改或删除。
+* normal Project Manager 不得 fallback 到 preview；preview 不得读取真实项目 IO；失败必须显式返回 `Err`。
+* 本期禁止 graduation、禁止合并 old/new component tree、禁止以修改 baseline 或放宽像素容差掩盖差异。
+* 正式迁移必须另立下一期计划，且删除旧 renderer 前仍须用户视觉批准。
 
 ## 1.5 Execution
 
@@ -107,7 +105,7 @@
 21. Resize controller 明确属于 Product UI generation，不使用未定义的资源交接结构。
 22. Resize controller 的旧 snapshot 只能在 lifecycle drain 后销毁。
 23. R6 文件范围纳入真实 PM action owner。
-24. R7 明确复用现有 `DguiVirtualList`。
+24. 原 R7/R8 graduation 已从本期执行范围撤销；visual preview renderer 保持冻结。
 25. R10 增加带 watchdog 的 GPU/D3D12 命令。
 26. R10 增加下游 public consumer compile targets，锁定 CMake PUBLIC usage requirement。
 27. Render lifecycle 明确拥有并发布 single-queue retirement frontier；`MarkGpuFenceRetired()` 拒绝 out-of-order serial，R4B 不建立第二套 completion tracker。
@@ -1847,7 +1845,7 @@ if (result.IsOk()) {
 
 成功时才关闭 modal。
 
-R7 再将该 switch抽取为正式 app-owned intent handler；R6 不提前混入完整 PM architecture migration。
+后续独立 graduation 任务可再评估是否抽取正式 app-owned intent handler；R6 与本期均不提前混入完整 PM architecture migration。
 
 ## Steps
 
@@ -1891,7 +1889,10 @@ feat(dgui): complete production popup and modal behavior
 
 ---
 
-# Task R7: Extract Formal Project Manager Component Tree
+# Deferred Appendix: Former R7 — Formal Project Manager Component Tree
+
+> **非本期任务。** 本节仅保留为下一期规划素材，不得创建、执行或提交任何 graduation 代码；
+> `project_manager_visual_preview_*` 和自绘 chrome 在本期不可修改、替换或删除。
 
 ## Goal
 
@@ -2099,7 +2100,10 @@ feat(pm-ui): add formal dialogs and responsive surface
 
 ---
 
-# Task R8: Merge Preview and Production Composition Trees
+# Deferred Appendix: Former R8 — Merge Preview and Production Composition Trees
+
+> **非本期任务。** 下述单树、mock data source 与删除 preview renderer 内容已失效，不构成本期
+> 执行要求或完成门禁。下一期必须重新基于届时代码事实立项，并在最终删除旧 renderer 前取得用户批准。
 
 ## Goal
 
@@ -2419,7 +2423,7 @@ duct_require_direct_public_dependency(duct_editor_framework duct_dgui)
 2. DGUI之外禁止raw `ImGuiID`和native docking API。
 3. DGUI native bridge只能由允许的DGUI private implementation include。
 4. engine source禁止app-owned PM mock provider。
-5. production render path禁止调用已删除preview renderer symbol。
+5. preview renderer symbol 只允许出现在专用 `ProjectManagerVisualPreviewRoute` 和受保护 visual 文件；normal/其他 production 文件出现即失败。
 6. R9删除的legacy symbol禁止重新引入。
 7. backend/DGUI private implementation之外禁止native font atlas access。
 8. Editor/PM render path禁止出现 `ImGuiBackend` member或直接 `ProcessEvent/Render`调用。
@@ -2745,7 +2749,7 @@ git diff --check
 * [ ] dock layout round-trips。
 * [ ] panel open state round-trips。
 * [ ] PM uses existing DguiVirtualList。
-* [ ] PM has one component tree。
+* [ ] PM normal/preview routes 均通过同一 Product UI Host/DGUI native boundary，且 preview 视觉真值保持冻结。
 * [ ] preview mock data is app-owned。
 * [ ] preview-specific projection and renderer are removed。
 * [ ] Inspector/Hierarchy/Viewport migration stubs are removed。
@@ -2777,8 +2781,6 @@ R1
   -> R4B
   -> R5
   -> R6
-  -> R7
-  -> R8
   -> R9
   -> R10
 ```
@@ -2801,10 +2803,11 @@ R1 + R3 + R4A + R4B
 * R5
 * R6
 
-## Project Manager preview graduation
+## Project Manager visual oracle protection
 
-* R7
-* R8
+* 专用 `ProjectManagerVisualPreviewRoute`
+* visual scenario/capture/exact-RGBA matrix
+* 不执行 former R7/R8 graduation
 
 ## Cleanup and permanent gates
 
@@ -2887,17 +2890,15 @@ R1 + R3 + R4A + R4B
 * real PM action owner
 * failure retention
 
-## Checkpoint G — R7/R8
+## Checkpoint G — Protected Project Manager visual oracle
 
 检查：
 
-* formal PM components
-* formal theme as color source
-* existing DguiVirtualList
-* one component tree
-* mock ownership
-* preview duplicate deletion
-* visual parity
+* Preview 专用 route 与 normal route 严格二选一
+* visual state 不冒充 production data source
+* approved renderer 与自绘 chrome 未修改
+* 100%/150% DPI、restored/maximized、dropdown/scrollbar/modal/chrome 矩阵逐像素一致
+* 无 baseline 自动更新、无容差、无 normal fallback
 
 ## Checkpoint H — R9/R10
 
@@ -2953,11 +2954,10 @@ R1 + R3 + R4A + R4B
 | Duplicate modal abstraction risk             | R6               |
 | Nested/repeated modal policy undefined       | R6               |
 | PM failure closes modal                      | R6               |
-| Parallel PM composition trees                | R7/R8            |
-| Preview-specific projection                  | R7/R8            |
-| PM list not virtualized                      | R7               |
-| Existing DguiVirtualList not specified       | R7               |
-| Mock state in engine target                  | R8               |
+| Protected PM preview route boundary          | Visual oracle gate |
+| Preview visual regression                    | Exact RGBA matrix |
+| PM graduation / single-tree migration        | Deferred next phase |
+| Preview state entering production IO         | Visual preview route |
 | Inspector/Hierarchy/Viewport migration stubs | R9               |
 | CMake PRIVATE/PUBLIC mismatch                | R10              |
 | No downstream consumer compile test          | R10              |
@@ -3015,4 +3015,4 @@ R1 + R3 + R4A + R4B
 
 全部门禁通过后，只允许作出以下完成声明：
 
-> Duct Engine editor UI foundation now has a single Product UI Host with complete ownership of backend event processing, UI frame finalization, rendering, explicit finalized-frame discard, resize integration, and shutdown. Render-frame retirement uses one explicit drain-before-destroy policy; DPI rebuild, resize snapshot replacement, and shutdown do not destroy in-flight resources. Texture last-use is recorded only from the real draw-resolution path and physical reclamation occurs through the existing render lifecycle’s retirement notifications. The editor has stable interaction identity, generational font and texture handles, real dock and panel persistence with cross-generation layout snapshots, production popup/modal behavior, restored shell/chrome/viewport interaction, and one Project Manager composition tree using the existing DGUI virtual list. Preview remains an explicit app-owned mock data source, while all colors continue to derive from the formal theme. Duplicate preview projection/rendering code and migration stubs have been removed, and the result has passed public-consumer compilation, automated, cross-platform, sanitizer, GPU-validation, D3D12, strict-manifest, and visual acceptance gates.
+> Duct Engine editor UI foundation now has a single Product UI Host with complete ownership of backend event processing, UI frame finalization, rendering, explicit finalized-frame discard, resize integration, and shutdown. Render-frame retirement and exact no-GPU-work cancellation are separate contracts; DPI rebuild, resize snapshot replacement, shutdown, cancellation, and texture reclamation do not free resources still referenced by GPU work. Project Manager normal and protected visual-preview composition routes share the same Product UI Host and DGUI native boundary. The approved preview renderer, fonts, layout, dialogs, interactions, and custom chrome remain unchanged; graduation and single-tree migration are explicitly deferred. Completion requires CPU/GPU/checker gates plus user-approved exact-RGBA visual matrix evidence, without tolerance or automatic baseline updates.

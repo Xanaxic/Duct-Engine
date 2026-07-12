@@ -51,12 +51,14 @@ filesystem/platform/application operations.
 ## 当前产品入口
 
 - `duct_editor` 无参数进入真实 Project Manager；`--project` 先校验项目再进入 workspace。
-- `--pm-visual-preview` 是 dev-only fake visual oracle，不读取真实项目 IO，不替代正式 PM。
+- `--pm-visual-preview` 是 dev-only visual oracle；`--pm-visual-preview-scenario <id>` 只初始化
+  确定性 visual state。两者都不读取真实项目 IO、不 fallback、不替代正式 PM。
 - PM visual preview 的 graphite runtime bindings、layout/style 和按钮、徽章、search、select、
   text field、toggle、form label、project row、template card、modal shell、navigation、
   project/template toolbar、status bar、project/template detail panel、panel frame、empty
   message 等可复用绘制控件
-  位于 `duct_editor_surfaces`；`editor-app` 只保留 fake state、modal state 和产品入口装配。
+  位于 `duct_editor_surfaces`；`editor-app` 的 app-private preview route 只拥有 visual state、
+  generation font binding、自绘 chrome 装配和产品入口，不拥有 production data source。
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque
   `ui_runtime::UiTextureHandle`。
