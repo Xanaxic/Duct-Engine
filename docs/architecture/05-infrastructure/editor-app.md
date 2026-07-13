@@ -60,6 +60,14 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 3. backend `EndFrame()` 返回 finalized token 后才允许 render graph UI pass。
 4. runtime/backend teardown 前清空所有 borrowed frame state；失败不以默认主题、空图标、
    隐藏窗口或伪造 texture 继续。
+5. `EditorProductUiHost` 只有 `Ready` / `FrameActive` 可以借用 live backend；调用顺序和
+   lifecycle phase 错误返回 `InvalidState`，无效 descriptor/session identity/尺寸/handle 返回
+   `InvalidData`，尚未建立 backend 服务返回 `NotInitialized`。
+6. framebuffer resize 在 `Ready` / `FrameActive` 转发 resize controller；`Cold` / `Destroyed` /
+   `RebuildPending` 保持 inactive/frozen no-op，`Failed` 显式返回 `InvalidState`。
+7. Product UI Host 的 font resolver 是 private generation-bound borrow，只授予 app-private
+   `ProjectManagerVisualPreviewRoute`；非法状态或缺失 backend 是 fatal invariant violation，不能
+   通过空 resolver 或默认字体继续。
 
 ## 验证
 

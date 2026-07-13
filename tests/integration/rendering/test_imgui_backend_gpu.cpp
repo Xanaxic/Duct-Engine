@@ -436,8 +436,28 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     ASSERT_TRUE(host.HasLiveGeneration());
     EXPECT_EQ(host.Generation(), 1U);
 
+    auto framebufferSize = window.GetFramebufferSize();
+    ASSERT_TRUE(framebufferSize.IsOk()) << framebufferSize.GetError().Message();
+    const auto [resizeWidth, resizeHeight] = framebufferSize.Unwrap();
+    ASSERT_GT(resizeWidth, 0U);
+    ASSERT_GT(resizeHeight, 0U);
+    auto resizeSwapchain = device.GetSwapchain();
+    ASSERT_TRUE(resizeSwapchain.IsOk()) << resizeSwapchain.GetError().Message();
+    const auto resizeFormat = resizeSwapchain.Unwrap().get().GetFormat();
+
+    auto invalidReadyResize =
+        host.HandleFramebufferResized(device, window, 0, resizeHeight, resizeFormat);
+    ASSERT_TRUE(invalidReadyResize.IsErr());
+    EXPECT_EQ(invalidReadyResize.GetError().Code(), duct::ErrorCode::InvalidData);
+    ASSERT_TRUE(
+        host.HandleFramebufferResized(device, window, resizeWidth, resizeHeight, resizeFormat)
+            .IsOk());
+
     auto abortedSession = host.BeginFrame(window, 1.0F / 60.0F);
     ASSERT_TRUE(abortedSession.IsOk()) << abortedSession.GetError().Message();
+    ASSERT_TRUE(
+        host.HandleFramebufferResized(device, window, resizeWidth, resizeHeight, resizeFormat)
+            .IsOk());
     DrawEmptyHostWindow(abortedSession.Unwrap());
     ASSERT_TRUE(host.AbortFrame(std::move(abortedSession).Unwrap()).IsOk());
 
@@ -450,6 +470,10 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     auto dpiScale = window.GetDisplayScale();
     ASSERT_TRUE(dpiScale.IsOk()) << dpiScale.GetError().Message();
     ASSERT_TRUE(host.RequestDpiRebuild(dpiScale.Unwrap()).IsOk());
+    auto frozenResize =
+        host.HandleFramebufferResized(device, window, 0, 0, duct::rhi::Format::Undefined);
+    ASSERT_TRUE(frozenResize.IsOk()) << frozenResize.GetError().Message();
+    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::RebuildPending);
     auto missingDevice = engine;
     missingDevice.rhiDevice = nullptr;
     auto rejectedDestroy = host.RebuildAfterDrain(missingDevice, dpiScale.Unwrap());
@@ -495,6 +519,9 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     ASSERT_TRUE(host.ShutdownAfterDrain(engine).IsOk());
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Destroyed);
     EXPECT_FALSE(host.HasLiveGeneration());
+    auto destroyedResize =
+        host.HandleFramebufferResized(device, window, 0, 0, duct::rhi::Format::Undefined);
+    ASSERT_TRUE(destroyedResize.IsOk()) << destroyedResize.GetError().Message();
 }
 
 TEST(EditorProductUiHostGpuIntegration, RenderFailureKeepsGenerationUntilExplicitShutdown) {
@@ -541,6 +568,16 @@ TEST(EditorProductUiHostGpuIntegration, RenderFailureKeepsGenerationUntilExplici
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Failed);
     EXPECT_TRUE(host.HasLiveGeneration());
     EXPECT_FALSE(host.HasFinalizedFrame());
+
+    auto framebufferSize = window.GetFramebufferSize();
+    ASSERT_TRUE(framebufferSize.IsOk()) << framebufferSize.GetError().Message();
+    auto swapchain = device.GetSwapchain();
+    ASSERT_TRUE(swapchain.IsOk()) << swapchain.GetError().Message();
+    auto failedResize = host.HandleFramebufferResized(
+        device, window, framebufferSize.Unwrap().first, framebufferSize.Unwrap().second,
+        swapchain.Unwrap().get().GetFormat());
+    ASSERT_TRUE(failedResize.IsErr());
+    EXPECT_EQ(failedResize.GetError().Code(), duct::ErrorCode::InvalidState);
 
     device.AbortFrame();
     activeFrame.Disarm();

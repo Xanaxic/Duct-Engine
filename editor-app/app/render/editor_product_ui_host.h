@@ -32,6 +32,8 @@ class RHIDevice;
 
 namespace duct::editor {
 
+class ProjectManagerVisualPreviewRoute;
+
 enum class EditorUiHostState : std::uint8_t {
     Cold,
     Ready,
@@ -106,7 +108,6 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
     [[nodiscard]] auto RequestUnregisterTexture(ui_runtime::UiTextureHandle handle) -> Result<void>;
 
     [[nodiscard]] auto InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState>;
-    [[nodiscard]] auto FontResolver() noexcept -> ui_theme::IUiFontResolver&;
 
     [[nodiscard]] auto RequestDpiRebuild(float newDpiScale) -> Result<void>;
     [[nodiscard]] auto RebuildAfterDrain(app::EngineContext& engine, float dpiScale)
@@ -129,6 +130,9 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
     [[nodiscard]] auto DguiRuntime() noexcept -> dgui::DguiRuntime&;
 
   private:
+    friend class ProjectManagerVisualPreviewRoute;
+
+    [[nodiscard]] auto FontResolver() noexcept -> ui_theme::IUiFontResolver&;
     [[nodiscard]] auto InitializeGeneration(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto DestroyGenerationAfterDrain(app::EngineContext& engine) -> Result<void>;
     void RollbackPartialGeneration(app::EngineContext& engine) noexcept;

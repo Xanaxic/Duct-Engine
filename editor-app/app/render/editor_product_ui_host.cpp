@@ -2,6 +2,7 @@
 
 #include "editor_product_ui_backend.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -51,7 +52,7 @@ EditorProductUiHost::~EditorProductUiHost() {
 auto EditorProductUiHost::Initialize(app::EngineContext& engine,
                                      const EditorProductUiHostDesc& desc) -> Result<void> {
     if (state_ != EditorUiHostState::Cold) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::Initialize requires Cold state, got " +
                                      std::string(StateName(state_)),
                                  duct::ErrorSubsystem::Editor);
@@ -117,10 +118,17 @@ auto EditorProductUiHost::ProcessEvent(const platform::Event& event)
 
 auto EditorProductUiHost::BeginFrame(platform::Window& window, float deltaSeconds)
     -> Result<EditorUiFrameSession> {
-    if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
+    if (state_ != EditorUiHostState::Ready) {
         return Result<EditorUiFrameSession>::Err(
-            ErrorCode::InvalidData,
-            "EditorProductUiHost::BeginFrame requires Ready state without a finalized frame",
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::BeginFrame requires Ready state, got " +
+                std::string(StateName(state_)),
+            duct::ErrorSubsystem::Editor);
+    }
+    if (finalizedFrame_.has_value()) {
+        return Result<EditorUiFrameSession>::Err(
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::BeginFrame requires the finalized frame to be consumed",
             duct::ErrorSubsystem::Editor);
     }
     auto backend = RequireBackend("BeginFrame");
@@ -138,10 +146,19 @@ auto EditorProductUiHost::BeginFrame(platform::Window& window, float deltaSecond
 }
 
 auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Result<void> {
-    if (state_ != EditorUiHostState::FrameActive || !session.IsActive() ||
-        !session.BelongsTo(*this)) {
+    if (state_ != EditorUiHostState::FrameActive) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorProductUiHost::FinalizeFrame requires FrameActive state",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!session.IsActive()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorProductUiHost::FinalizeFrame requires an active session",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!session.BelongsTo(*this)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorProductUiHost::FinalizeFrame requires its active session",
+                                 "EditorProductUiHost::FinalizeFrame received a foreign session",
                                  duct::ErrorSubsystem::Editor);
     }
     auto finalized = session.End();
@@ -155,10 +172,19 @@ auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Resul
 }
 
 auto EditorProductUiHost::AbortFrame(EditorUiFrameSession&& session) -> Result<void> {
-    if (state_ != EditorUiHostState::FrameActive || !session.IsActive() ||
-        !session.BelongsTo(*this)) {
+    if (state_ != EditorUiHostState::FrameActive) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorProductUiHost::AbortFrame requires FrameActive state",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!session.IsActive()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorProductUiHost::AbortFrame requires an active session",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!session.BelongsTo(*this)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorProductUiHost::AbortFrame requires its active session",
+                                 "EditorProductUiHost::AbortFrame received a foreign session",
                                  duct::ErrorSubsystem::Editor);
     }
     auto aborted = session.Abort();
@@ -175,10 +201,15 @@ auto EditorProductUiHost::HasFinalizedFrame() const noexcept -> bool {
 }
 
 auto EditorProductUiHost::DiscardFinalizedFrame() -> Result<void> {
-    if (state_ != EditorUiHostState::Ready || !finalizedFrame_.has_value()) {
+    if (state_ != EditorUiHostState::Ready) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorProductUiHost::DiscardFinalizedFrame requires Ready state",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!finalizedFrame_.has_value()) {
         return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorProductUiHost::DiscardFinalizedFrame requires a pending finalized frame",
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::DiscardFinalizedFrame requires a finalized frame",
             duct::ErrorSubsystem::Editor);
     }
     auto backend = RequireBackend("DiscardFinalizedFrame");
@@ -215,10 +246,15 @@ auto EditorProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
                                                std::uint32_t frameSlot,
                                                render::RenderFrameSerial renderSerial)
     -> Result<void> {
-    if (state_ != EditorUiHostState::Ready || !finalizedFrame_.has_value()) {
+    if (state_ != EditorUiHostState::Ready) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorProductUiHost::RenderFinalizedFrame requires Ready state",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!finalizedFrame_.has_value()) {
         return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorProductUiHost::RenderFinalizedFrame requires a pending finalized frame",
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::RenderFinalizedFrame requires a finalized frame",
             duct::ErrorSubsystem::Editor);
     }
     if (renderSerial.value == 0) {
@@ -244,14 +280,39 @@ auto EditorProductUiHost::AppendResizeCapturePass(frame_graph::FrameGraphBuilder
                                                   frame_graph::ResourceHandle backbuffer,
                                                   std::uint32_t width, std::uint32_t height)
     -> Result<void> {
+    if (state_ != EditorUiHostState::Ready) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::AppendResizeCapturePass requires Ready state",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (backbuffer == frame_graph::kInvalidResourceHandle || width == 0 || height == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorProductUiHost::AppendResizeCapturePass requires a valid backbuffer and extent",
+            duct::ErrorSubsystem::Editor);
+    }
     return resizeController_.AppendCapturePass(builder, backbuffer, width, height);
 }
 
 auto EditorProductUiHost::HandleFramebufferResized(rhi::RHIDevice& device, platform::Window& window,
                                                    std::uint32_t width, std::uint32_t height,
                                                    rhi::Format format) -> Result<void> {
-    if (!IsUsableState(state_)) {
+    if (state_ == EditorUiHostState::Cold || state_ == EditorUiHostState::RebuildPending ||
+        state_ == EditorUiHostState::Destroyed) {
         return Result<void>::Ok();
+    }
+    if (state_ == EditorUiHostState::Failed) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::HandleFramebufferResized rejected in Failed state",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (width == 0 || height == 0 || format == rhi::Format::Undefined) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorProductUiHost::HandleFramebufferResized requires a valid extent and format",
+            duct::ErrorSubsystem::Editor);
     }
     return resizeController_.OnFramebufferResized(device, window, width, height, format);
 }
@@ -283,7 +344,7 @@ auto EditorProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHand
 auto EditorProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle)
     -> Result<void> {
     if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::RequestUnregisterTexture requires Ready "
                                  "state without finalized frame",
                                  duct::ErrorSubsystem::Editor);
@@ -304,13 +365,18 @@ auto EditorProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiI
 }
 
 auto EditorProductUiHost::FontResolver() noexcept -> ui_theme::IUiFontResolver& {
+    if (!IsUsableState(state_) || !generationLive_ || backend_ == nullptr) {
+        Fatal("EditorProductUiHost",
+              "FontResolver requires a live Ready or FrameActive host; current state is " +
+                  std::string(StateName(state_)));
+    }
     return backend_->GetFontResolver();
 }
 
 auto EditorProductUiHost::RequestDpiRebuild(float newDpiScale) -> Result<void> {
     if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
         return Result<void>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::InvalidState,
             "EditorProductUiHost::RequestDpiRebuild requires Ready state without finalized frame",
             duct::ErrorSubsystem::Editor);
     }
@@ -327,7 +393,7 @@ auto EditorProductUiHost::RequestDpiRebuild(float newDpiScale) -> Result<void> {
 auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine, float dpiScale)
     -> Result<void> {
     if (state_ != EditorUiHostState::RebuildPending || finalizedFrame_.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::RebuildAfterDrain requires RebuildPending "
                                  "without finalized frame",
                                  duct::ErrorSubsystem::Editor);
@@ -365,10 +431,16 @@ auto EditorProductUiHost::HasPendingResizeCommit() const noexcept -> bool {
 
 auto EditorProductUiHost::CommitPendingResizeAfterDrain() -> Result<void> {
     if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::CommitPendingResizeAfterDrain requires "
                                  "Ready state without finalized frame",
                                  duct::ErrorSubsystem::Editor);
+    }
+    if (!resizeController_.HasPendingQuiescentCommit()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::CommitPendingResizeAfterDrain requires a pending resize",
+            duct::ErrorSubsystem::Editor);
     }
     auto backend = RequireBackend("CommitPendingResizeAfterDrain");
     if (backend.IsErr()) {
@@ -383,7 +455,7 @@ auto EditorProductUiHost::ShutdownAfterDrain(app::EngineContext& engine) -> Resu
     }
     if (state_ == EditorUiHostState::FrameActive || finalizedFrame_.has_value()) {
         return Result<void>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::InvalidState,
             "EditorProductUiHost::ShutdownAfterDrain requires no active or finalized UI frame",
             duct::ErrorSubsystem::Editor);
     }
@@ -427,7 +499,7 @@ auto EditorProductUiHost::DguiRuntime() noexcept -> dgui::DguiRuntime& {
 
 auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Result<void> {
     if (engine.rhiDevice == nullptr || engine.window == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::NotInitialized,
                                  "EditorProductUiHost requires RHI device and window",
                                  duct::ErrorSubsystem::Editor);
     }
@@ -479,7 +551,7 @@ auto EditorProductUiHost::DestroyGenerationAfterDrain(app::EngineContext& engine
         return Result<void>::Ok();
     }
     if (engine.rhiDevice == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::NotInitialized,
                                  "EditorProductUiHost destroy requires RHI device",
                                  duct::ErrorSubsystem::Editor);
     }
@@ -527,10 +599,23 @@ void EditorProductUiHost::OnFrameSlotCanceled(render::RenderFrameSlot,
 
 auto EditorProductUiHost::RequireBackend(std::string_view operation) const
     -> Result<imgui_backend::ImGuiBackend*> {
-    if (!IsUsableState(state_) || !backend_) {
+    if (state_ == EditorUiHostState::Cold) {
         return Result<imgui_backend::ImGuiBackend*>::Err(
             ErrorCode::NotInitialized,
             "EditorProductUiHost::" + std::string(operation) + " requires an initialized host",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (!IsUsableState(state_)) {
+        return Result<imgui_backend::ImGuiBackend*>::Err(
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::" + std::string(operation) + " rejected in " +
+                std::string(StateName(state_)) + " state",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (!generationLive_ || backend_ == nullptr) {
+        return Result<imgui_backend::ImGuiBackend*>::Err(
+            ErrorCode::NotInitialized,
+            "EditorProductUiHost::" + std::string(operation) + " requires a live backend",
             duct::ErrorSubsystem::Editor);
     }
     return Result<imgui_backend::ImGuiBackend*>::Ok(backend_.get());

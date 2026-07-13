@@ -3,10 +3,16 @@
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
 #include "engine/platform/window.h"
+#include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
 
 namespace {
+
+template <typename T>
+concept HasPublicFontResolver = requires(T& host) { host.FontResolver(); };
+
+static_assert(!HasPublicFontResolver<duct::editor::EditorProductUiHost>);
 
 TEST(EditorProductUiHost, BeginFrameBeforeInitializeIsRejected) {
     duct::editor::EditorProductUiHost host;
@@ -18,8 +24,19 @@ TEST(EditorProductUiHost, BeginFrameBeforeInitializeIsRejected) {
     auto frame = host.BeginFrame(window, 1.0F / 60.0F);
 
     ASSERT_TRUE(frame.IsErr());
-    EXPECT_EQ(frame.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(frame.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_FALSE(host.HasFinalizedFrame());
+}
+
+TEST(EditorProductUiHost, InvalidDescriptorRemainsInvalidData) {
+    duct::editor::EditorProductUiHost host;
+    duct::app::EngineContext missingServices;
+
+    auto initialized = host.Initialize(missingServices, {});
+
+    ASSERT_TRUE(initialized.IsErr());
+    EXPECT_EQ(initialized.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
 }
 
 TEST(EditorProductUiHost, InitializationFailureRollsBackToRetryableColdState) {
@@ -33,14 +50,40 @@ TEST(EditorProductUiHost, InitializationFailureRollsBackToRetryableColdState) {
 
     auto first = host.Initialize(missingServices, desc);
     ASSERT_TRUE(first.IsErr());
+    EXPECT_EQ(first.GetError().Code(), duct::ErrorCode::NotInitialized);
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
     EXPECT_FALSE(host.HasLiveGeneration());
     EXPECT_EQ(host.Generation(), 0U);
 
     auto retry = host.Initialize(missingServices, desc);
     ASSERT_TRUE(retry.IsErr());
+    EXPECT_EQ(retry.GetError().Code(), duct::ErrorCode::NotInitialized);
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
     EXPECT_FALSE(host.HasLiveGeneration());
+}
+
+TEST(EditorProductUiHost, BackendQueryBeforeInitializeIsNotInitialized) {
+    duct::editor::EditorProductUiHost host;
+
+    auto capture = host.InputCaptureState();
+
+    ASSERT_TRUE(capture.IsErr());
+    EXPECT_EQ(capture.GetError().Code(), duct::ErrorCode::NotInitialized);
+}
+
+TEST(EditorProductUiHost, InactiveResizeStatesRemainNoOp) {
+    duct::editor::EditorProductUiHost host;
+    duct::tests::rendering::MockDevice device;
+    duct::platform::Window window;
+
+    auto cold = host.HandleFramebufferResized(device, window, 0, 0, duct::rhi::Format::Undefined);
+    ASSERT_TRUE(cold.IsOk()) << cold.GetError().Message();
+
+    duct::app::EngineContext missingServices;
+    ASSERT_TRUE(host.ShutdownAfterDrain(missingServices).IsOk());
+    auto destroyed =
+        host.HandleFramebufferResized(device, window, 0, 0, duct::rhi::Format::Undefined);
+    ASSERT_TRUE(destroyed.IsOk()) << destroyed.GetError().Message();
 }
 
 TEST(EditorProductUiHost, CleanColdHostCanShutdownAndDestructWithoutGpuServices) {
@@ -52,6 +95,15 @@ TEST(EditorProductUiHost, CleanColdHostCanShutdownAndDestructWithoutGpuServices)
     ASSERT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Destroyed);
     EXPECT_FALSE(host.HasLiveGeneration());
+
+    duct::platform::Window window;
+    auto frame = host.BeginFrame(window, 1.0F / 60.0F);
+    ASSERT_TRUE(frame.IsErr());
+    EXPECT_EQ(frame.GetError().Code(), duct::ErrorCode::InvalidState);
+
+    auto capture = host.InputCaptureState();
+    ASSERT_TRUE(capture.IsErr());
+    EXPECT_EQ(capture.GetError().Code(), duct::ErrorCode::InvalidState);
 }
 
 } // namespace
