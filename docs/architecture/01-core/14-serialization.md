@@ -28,7 +28,7 @@ Serialization v0 提供运行时反射元数据和基于反射的二进制对象
 3. **二进制对象流**：`BinaryWriter` / `BinaryReader` 写入和读取顶层 reflected object stream，格式版本为 `kBinaryFormatVersion == 2`。
 4. **Persistent Schema Gate**：写入前验证持久格式允许的字段类型、稳定类型名、accessor、storage width 和 runtime-only 边界。
 5. **PropertyAccessor 合同**：writer 通过 getter/offset 读取属性；reader 先解码到局部值，再通过 callback setter 或 `OffsetTrivialCopy` 应用，不能绕过 setter。
-6. **显式错误边界**：公共可失败操作返回 `duct::Result<T>`；`GetLastError()` 仅作为诊断缓存，不是主错误通道。
+6. **显式错误边界**：公共可失败操作返回 `duct::Result<T>`；错误只通过返回值传播，不维护独立 `GetLastError()` 缓存。
 
 当前 v0 不包含的能力见本文的 **Future Target（v0 未实现）**。
 

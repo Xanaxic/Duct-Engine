@@ -1257,8 +1257,8 @@ Platform::Shutdown() → void:
 | 场景 | 处理 |
 |------|------|
 | SDL_Init 失败 | `Fatal("Platform", "SDL_Init failed")` — 引擎无法继续运行 |
-| 窗口创建失败 | `Result<Window>::Err(ErrorCode::Unknown, "Window creation failed")` |
-| Vulkan surface 创建失败 | `Result<VkSurfaceKHR>::Err(ErrorCode::Unknown, "Vulkan surface creation failed")` — 透传给调用方 |
+| 窗口创建失败 | `Result<Window>::Err(ErrorCode::PlatformFailure, "Window creation failed")` |
+| Vulkan surface 创建失败 | `Result<VkSurfaceKHR>::Err(ErrorCode::PlatformFailure, "Vulkan surface creation failed")` — 透传给调用方 |
 | Gamepad 初始化失败 | 非致命，`DUCT_LOG_WARN`，继续运行 |
 | ActionMap JSON 解析失败 | `Result<ActionMap>::Err(ErrorCode::FileCorrupted, ...)` + 使用默认绑定 |
 | ActionMap 热重载失败 | `Result<void>::Err(ErrorCode::HotReloadFailed, ...)` + 保留旧绑定 |
