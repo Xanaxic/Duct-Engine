@@ -16,6 +16,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -44,10 +45,17 @@ auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* obje
 
     switch (prop.access.kind) {
     case duct::core::PropertyAccessKind::OffsetTrivialCopy: {
-        const auto* propertyBytes = static_cast<const std::byte*>(object) + prop.offset;
-        T value{};
-        std::memcpy(&value, propertyBytes, sizeof(T));
-        return duct::Result<T>::Ok(std::move(value));
+        if constexpr (!std::is_trivially_copyable_v<T>) {
+            return duct::Result<T>::Err(
+                duct::ErrorCode::InvalidData,
+                "WritePropertyValue: OffsetTrivialCopy requires a trivially copyable type",
+                duct::ErrorSubsystem::Serialization);
+        } else {
+            const auto* propertyBytes = static_cast<const std::byte*>(object) + prop.offset;
+            T value{};
+            std::memcpy(&value, propertyBytes, sizeof(T));
+            return duct::Result<T>::Ok(std::move(value));
+        }
     }
     case duct::core::PropertyAccessKind::Callback: {
         if (prop.access.getter == nullptr) {
@@ -58,7 +66,7 @@ auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* obje
         T value{};
         auto getterResult = prop.access.getter(object, &value);
         if (getterResult.IsErr()) {
-            return duct::Result<T>::Err(getterResult.GetError());
+            return duct::Result<T>::Err(std::move(getterResult).TakeError());
         }
         return duct::Result<T>::Ok(std::move(value));
     }
@@ -76,7 +84,7 @@ auto WriteWithPropertyValue(const duct::core::PropertyInfo& prop, const void* ob
     -> duct::Result<void> {
     auto valueResult = ReadPropertyForWrite<T>(prop, object);
     if (valueResult.IsErr()) {
-        return duct::Result<void>::Err(valueResult.GetError());
+        return duct::Result<void>::Err(std::move(valueResult).TakeError());
     }
     write(valueResult.Unwrap());
     return duct::Result<void>::Ok();
@@ -95,7 +103,7 @@ auto ReadEnumRawValueForWrite(const duct::core::TypeRegistry& registry,
     auto enumResult =
         detail::ValidateRegisteredEnumRawValue(registry, prop, rawValue, "WritePropertyValue");
     if (enumResult.IsErr()) {
-        return duct::Result<T>::Err(enumResult.GetError());
+        return duct::Result<T>::Err(std::move(enumResult).TakeError());
     }
 
     return valueResult;
@@ -195,7 +203,7 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
 
     auto tiResult = EnsureTypeRegistered(typeHash);
     if (tiResult.IsErr())
-        return duct::Result<void>::Err(tiResult.GetError());
+        return duct::Result<void>::Err(std::move(tiResult).TakeError());
     auto typeIndex = tiResult.Unwrap();
 
     if (typeDesc.schemaVersion > std::numeric_limits<std::uint16_t>::max()) {
@@ -365,7 +373,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::String: {
         auto stringResult = ReadPropertyForWrite<std::string>(prop, data);
         if (stringResult.IsErr()) {
-            return duct::Result<void>::Err(stringResult.GetError());
+            return duct::Result<void>::Err(std::move(stringResult).TakeError());
         }
         const auto& str = stringResult.Unwrap();
         if (str.length() > std::numeric_limits<std::uint32_t>::max()) {
@@ -380,7 +388,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::Float2: {
         auto valueResult = ReadPropertyForWrite<duct::math::float2>(prop, data);
         if (valueResult.IsErr()) {
-            return duct::Result<void>::Err(valueResult.GetError());
+            return duct::Result<void>::Err(std::move(valueResult).TakeError());
         }
         const auto& value = valueResult.Unwrap();
         std::array<float, 2> f{value.x, value.y};
@@ -394,7 +402,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::Float3: {
         auto valueResult = ReadPropertyForWrite<duct::math::float3>(prop, data);
         if (valueResult.IsErr()) {
-            return duct::Result<void>::Err(valueResult.GetError());
+            return duct::Result<void>::Err(std::move(valueResult).TakeError());
         }
         const auto& value = valueResult.Unwrap();
         std::array<float, 3> f{value.x, value.y, value.z};
@@ -408,7 +416,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::Float4: {
         auto valueResult = ReadPropertyForWrite<duct::math::float4>(prop, data);
         if (valueResult.IsErr()) {
-            return duct::Result<void>::Err(valueResult.GetError());
+            return duct::Result<void>::Err(std::move(valueResult).TakeError());
         }
         const auto& value = valueResult.Unwrap();
         std::array<float, 4> f{value.x, value.y, value.z, value.w};
@@ -422,7 +430,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::Quat: {
         auto valueResult = ReadPropertyForWrite<duct::math::Quat>(prop, data);
         if (valueResult.IsErr()) {
-            return duct::Result<void>::Err(valueResult.GetError());
+            return duct::Result<void>::Err(std::move(valueResult).TakeError());
         }
         const auto& value = valueResult.Unwrap();
         std::array<float, 4> f{value.x, value.y, value.z, value.w};
@@ -459,7 +467,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         case 1: {
             auto valueResult = ReadEnumRawValueForWrite<std::uint8_t>(impl_->registry, prop, data);
             if (valueResult.IsErr()) {
-                return duct::Result<void>::Err(valueResult.GetError());
+                return duct::Result<void>::Err(std::move(valueResult).TakeError());
             }
             impl_->buffer.push_back(static_cast<std::byte>(valueResult.Unwrap()));
             return duct::Result<void>::Ok();
@@ -467,7 +475,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         case 2: {
             auto valueResult = ReadEnumRawValueForWrite<std::uint16_t>(impl_->registry, prop, data);
             if (valueResult.IsErr()) {
-                return duct::Result<void>::Err(valueResult.GetError());
+                return duct::Result<void>::Err(std::move(valueResult).TakeError());
             }
             WriteU16(valueResult.Unwrap());
             return duct::Result<void>::Ok();
@@ -475,7 +483,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         case 4: {
             auto valueResult = ReadEnumRawValueForWrite<std::uint32_t>(impl_->registry, prop, data);
             if (valueResult.IsErr()) {
-                return duct::Result<void>::Err(valueResult.GetError());
+                return duct::Result<void>::Err(std::move(valueResult).TakeError());
             }
             WriteU32(valueResult.Unwrap());
             return duct::Result<void>::Ok();
@@ -483,7 +491,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         case 8: {
             auto valueResult = ReadEnumRawValueForWrite<std::uint64_t>(impl_->registry, prop, data);
             if (valueResult.IsErr()) {
-                return duct::Result<void>::Err(valueResult.GetError());
+                return duct::Result<void>::Err(std::move(valueResult).TakeError());
             }
             WriteU64(valueResult.Unwrap());
             return duct::Result<void>::Ok();

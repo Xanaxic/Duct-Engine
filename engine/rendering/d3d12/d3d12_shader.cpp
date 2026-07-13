@@ -175,19 +175,19 @@ class DxcLibrary {
 [[nodiscard]] auto ReflectDxil(const ShaderModuleDesc& desc) -> Result<D3D12ShaderReflection> {
     auto libraryResult = DxcLibrary::Load();
     if (libraryResult.IsErr()) {
-        return Result<D3D12ShaderReflection>::Err(libraryResult.GetError());
+        return Result<D3D12ShaderReflection>::Err(std::move(libraryResult).TakeError());
     }
     DxcLibrary library = std::move(libraryResult).Unwrap();
 
     auto containerResult = library.CreateContainerReflection();
     if (containerResult.IsErr()) {
-        return Result<D3D12ShaderReflection>::Err(containerResult.GetError());
+        return Result<D3D12ShaderReflection>::Err(std::move(containerResult).TakeError());
     }
     ComPtr<IDxcContainerReflection> container = std::move(containerResult).Unwrap();
 
     auto blobResult = CreateDxcOwnedBlob(desc.bytecode);
     if (blobResult.IsErr()) {
-        return Result<D3D12ShaderReflection>::Err(blobResult.GetError());
+        return Result<D3D12ShaderReflection>::Err(std::move(blobResult).TakeError());
     }
 
     ComPtr<IDxcBlob> blob = std::move(blobResult).Unwrap();
@@ -247,7 +247,7 @@ class DxcLibrary {
 
         auto kindResult = ResourceKind(bindingDesc.Type);
         if (kindResult.IsErr()) {
-            return Result<D3D12ShaderReflection>::Err(kindResult.GetError());
+            return Result<D3D12ShaderReflection>::Err(std::move(kindResult).TakeError());
         }
 
         D3D12ShaderResourceBinding binding;
@@ -291,7 +291,7 @@ D3D12ShaderModule::D3D12ShaderModule(std::vector<std::byte> bytecode,
 auto D3D12ShaderModule::Create(const ShaderModuleDesc& desc) -> Result<D3D12ShaderModule> {
     auto validateResult = Validate(desc);
     if (validateResult.IsErr()) {
-        return Result<D3D12ShaderModule>::Err(validateResult.GetError());
+        return Result<D3D12ShaderModule>::Err(std::move(validateResult).TakeError());
     }
     if (desc.format != ShaderBytecodeFormat::Dxil) {
         return Result<D3D12ShaderModule>::Err(ErrorCode::InvalidData,
@@ -301,12 +301,12 @@ auto D3D12ShaderModule::Create(const ShaderModuleDesc& desc) -> Result<D3D12Shad
 
     auto dxilResult = ValidateDxilContainer(desc.bytecode);
     if (dxilResult.IsErr()) {
-        return Result<D3D12ShaderModule>::Err(dxilResult.GetError());
+        return Result<D3D12ShaderModule>::Err(std::move(dxilResult).TakeError());
     }
 
     auto reflectionResult = ReflectDxil(desc);
     if (reflectionResult.IsErr()) {
-        return Result<D3D12ShaderModule>::Err(reflectionResult.GetError());
+        return Result<D3D12ShaderModule>::Err(std::move(reflectionResult).TakeError());
     }
 
     std::vector<std::byte> bytecode(desc.bytecode.begin(), desc.bytecode.end());

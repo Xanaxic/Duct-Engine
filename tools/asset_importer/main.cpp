@@ -181,7 +181,7 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
     -> duct::Result<void> {
     auto normalizedPathResult = NormalizeWritePlanPath(path);
     if (normalizedPathResult.IsErr()) {
-        return duct::Result<void>::Err(normalizedPathResult.GetError());
+        return duct::Result<void>::Err(std::move(normalizedPathResult).TakeError());
     }
 
     auto normalizedPath = std::move(normalizedPathResult).Unwrap();

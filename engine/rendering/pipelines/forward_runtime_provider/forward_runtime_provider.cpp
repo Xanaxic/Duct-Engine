@@ -227,8 +227,8 @@ class ForwardRenderRuntimeProvider final : public render_runtime::RenderRuntimeP
             .assemblyServices = &assemblyServices,
         });
         if (instance.IsErr()) {
-            return duct::PropagateError(instance.GetError(),
-                                        "ForwardRenderRuntimeProvider pipeline creation failed: ");
+            return duct::PropagateError(std::move(instance).TakeError(),
+                                        "ForwardRenderRuntimeProvider pipeline creation failed");
         }
 
         auto baseInstance = std::move(instance).Unwrap();

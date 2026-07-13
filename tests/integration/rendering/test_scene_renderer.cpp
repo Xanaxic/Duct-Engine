@@ -91,8 +91,8 @@ struct RuntimePipelineRegistration {
         duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
     auto registerResult = registration.registry.Register(std::move(forwardProvider));
     if (registerResult.IsErr()) {
-        return duct::PropagateError(registerResult.GetError(),
-                                    "forward runtime provider registration failed: ");
+        return duct::PropagateError(std::move(registerResult).TakeError(),
+                                    "forward runtime provider registration failed");
     }
     return duct::Result<RuntimePipelineRegistration>::Ok(std::move(registration));
 }
@@ -153,7 +153,7 @@ struct TestRuntimeFrame {
             .ownerToken = kTestRenderOwner,
         });
     if (lifecycleResult.IsErr()) {
-        return duct::Result<TestRuntimeFrame>::Err(lifecycleResult.GetError());
+        return duct::Result<TestRuntimeFrame>::Err(std::move(lifecycleResult).TakeError());
     }
 
     auto lifecycle =
@@ -165,17 +165,17 @@ struct TestRuntimeFrame {
         .outputSet = outputSet,
     });
     if (tokenResult.IsErr()) {
-        return duct::Result<TestRuntimeFrame>::Err(tokenResult.GetError());
+        return duct::Result<TestRuntimeFrame>::Err(std::move(tokenResult).TakeError());
     }
     auto token = std::move(tokenResult).Unwrap();
     auto serialResult = token.GetFrameSerial();
     if (serialResult.IsErr()) {
-        return duct::Result<TestRuntimeFrame>::Err(serialResult.GetError());
+        return duct::Result<TestRuntimeFrame>::Err(std::move(serialResult).TakeError());
     }
     auto snapshotResult =
         duct::render::CreateRenderFrameSnapshot(kind, serialResult.Unwrap(), outputSet, 0.0, 0.0);
     if (snapshotResult.IsErr()) {
-        return duct::Result<TestRuntimeFrame>::Err(snapshotResult.GetError());
+        return duct::Result<TestRuntimeFrame>::Err(std::move(snapshotResult).TakeError());
     }
 
     return duct::Result<TestRuntimeFrame>::Ok(TestRuntimeFrame{
@@ -190,11 +190,11 @@ struct TestRuntimeFrame {
 [[nodiscard]] auto BeginTestRuntimeFrameGraph(TestRuntimeFrame& frame) -> duct::Result<void> {
     auto acquire = frame.lifecycle->AcquireOutputs(frame.token);
     if (acquire.IsErr()) {
-        return duct::Result<void>::Err(acquire.GetError());
+        return duct::Result<void>::Err(std::move(acquire).TakeError());
     }
     auto graphBegin = frame.lifecycle->BeginGraphBuild(frame.token);
     if (graphBegin.IsErr()) {
-        return duct::Result<void>::Err(graphBegin.GetError());
+        return duct::Result<void>::Err(std::move(graphBegin).TakeError());
     }
     return duct::Result<void>::Ok();
 }
@@ -203,22 +203,22 @@ struct TestRuntimeFrame {
                                          TestRuntimeFrame& frame) -> duct::Result<void> {
     auto runtimeEnd = runtime.EndFrame(frame.serial, false);
     if (runtimeEnd.IsErr()) {
-        return duct::Result<void>::Err(runtimeEnd.GetError());
+        return duct::Result<void>::Err(std::move(runtimeEnd).TakeError());
     }
 
     auto abort =
         frame.lifecycle->Abort(frame.token, duct::render::RenderFrameAbortReason::ValidationFailed);
     if (abort.IsErr()) {
-        return duct::Result<void>::Err(abort.GetError());
+        return duct::Result<void>::Err(std::move(abort).TakeError());
     }
 
     auto retire = frame.lifecycle->RetireFrame(frame.serial);
     if (retire.IsErr()) {
-        return duct::Result<void>::Err(retire.GetError());
+        return duct::Result<void>::Err(std::move(retire).TakeError());
     }
     auto fenceRetired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
     if (fenceRetired.IsErr()) {
-        return duct::Result<void>::Err(fenceRetired.GetError());
+        return duct::Result<void>::Err(std::move(fenceRetired).TakeError());
     }
     return duct::Result<void>::Ok();
 }
@@ -227,15 +227,15 @@ struct TestRuntimeFrame {
                                           TestRuntimeFrame& frame) -> duct::Result<void> {
     auto prepare = frame.lifecycle->PrepareSubmission(frame.token);
     if (prepare.IsErr()) {
-        return duct::Result<void>::Err(prepare.GetError());
+        return duct::Result<void>::Err(std::move(prepare).TakeError());
     }
     auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
     if (confirm.IsErr()) {
-        return duct::Result<void>::Err(confirm.GetError());
+        return duct::Result<void>::Err(std::move(confirm).TakeError());
     }
     auto runtimeEnd = runtime.EndFrame(frame.serial, true);
     if (runtimeEnd.IsErr()) {
-        return duct::Result<void>::Err(runtimeEnd.GetError());
+        return duct::Result<void>::Err(std::move(runtimeEnd).TakeError());
     }
     return duct::Result<void>::Ok();
 }
@@ -244,11 +244,11 @@ struct TestRuntimeFrame {
     -> duct::Result<void> {
     auto present = frame.lifecycle->Present();
     if (present.IsErr()) {
-        return duct::Result<void>::Err(present.GetError());
+        return duct::Result<void>::Err(std::move(present).TakeError());
     }
     auto retire = frame.lifecycle->RetireFrame(frame.serial);
     if (retire.IsErr()) {
-        return duct::Result<void>::Err(retire.GetError());
+        return duct::Result<void>::Err(std::move(retire).TakeError());
     }
     return duct::Result<void>::Ok();
 }
@@ -257,7 +257,7 @@ struct TestRuntimeFrame {
     -> duct::Result<void> {
     auto retired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
     if (retired.IsErr()) {
-        return duct::Result<void>::Err(retired.GetError());
+        return duct::Result<void>::Err(std::move(retired).TakeError());
     }
     return duct::Result<void>::Ok();
 }
@@ -375,8 +375,8 @@ auto ValidateScenePreviewHasNoDefaultEnvironment(duct::ecs::World& world) -> duc
 
     auto environmentDataResult = world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
     if (environmentDataResult.IsErr()) {
-        return duct::PropagateError(environmentDataResult.GetError(),
-                                    "scene preview missing RenderEnvironmentData after Tick: ");
+        return duct::PropagateError(std::move(environmentDataResult).TakeError(),
+                                    "scene preview missing RenderEnvironmentData after Tick");
     }
 
     const auto& environmentData = environmentDataResult.Unwrap().get();
@@ -396,13 +396,14 @@ auto MakeExternalCameraView() -> duct::Result<duct::scene::SceneCameraView> {
                                                       duct::math::float3{0.0F, 0.0F, 0.0F},
                                                       duct::math::float3{0.0F, 1.0F, 0.0F});
     if (viewMatrix.IsErr()) {
-        return duct::Result<duct::scene::SceneCameraView>::Err(viewMatrix.GetError());
+        return duct::Result<duct::scene::SceneCameraView>::Err(std::move(viewMatrix).TakeError());
     }
 
     auto projectionMatrix =
         duct::math::float4x4::TryPerspective(duct::math::kPi / 3.0F, 16.0F / 9.0F, 0.1F, 100.0F);
     if (projectionMatrix.IsErr()) {
-        return duct::Result<duct::scene::SceneCameraView>::Err(projectionMatrix.GetError());
+        return duct::Result<duct::scene::SceneCameraView>::Err(
+            std::move(projectionMatrix).TakeError());
     }
 
     duct::scene::SceneCameraView view;

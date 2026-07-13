@@ -200,7 +200,8 @@ struct ForwardTransparencyRuntimeFrame {
             .ownerToken = kRenderOwner,
         });
     if (lifecycleResult.IsErr()) {
-        return duct::PropagateError(lifecycleResult.GetError(), "RenderFrameLifecycle::Create: ");
+        return duct::PropagateError(std::move(lifecycleResult).TakeError(),
+                                    "RenderFrameLifecycle::Create");
     }
 
     auto lifecycle =
@@ -212,17 +213,20 @@ struct ForwardTransparencyRuntimeFrame {
         .outputSet = outputSet,
     });
     if (tokenResult.IsErr()) {
-        return duct::PropagateError(tokenResult.GetError(), "RenderFrameLifecycle::BeginFrame: ");
+        return duct::PropagateError(std::move(tokenResult).TakeError(),
+                                    "RenderFrameLifecycle::BeginFrame");
     }
     auto token = std::move(tokenResult).Unwrap();
     auto serialResult = token.GetFrameSerial();
     if (serialResult.IsErr()) {
-        return duct::PropagateError(serialResult.GetError(), "FrameToken::GetFrameSerial: ");
+        return duct::PropagateError(std::move(serialResult).TakeError(),
+                                    "FrameToken::GetFrameSerial");
     }
     auto snapshotResult = duct::render::CreateRenderFrameSnapshot(
         duct::render::RenderFrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
     if (snapshotResult.IsErr()) {
-        return duct::PropagateError(snapshotResult.GetError(), "CreateRenderFrameSnapshot: ");
+        return duct::PropagateError(std::move(snapshotResult).TakeError(),
+                                    "CreateRenderFrameSnapshot");
     }
 
     return duct::Result<ForwardTransparencyRuntimeFrame>::Ok(ForwardTransparencyRuntimeFrame{
@@ -300,7 +304,7 @@ void AddAmbientOnlyLight(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& 
     auto view = float4x4::TryLookAt(float3{0.0f, 0.0f, 5.0f}, float3{0.0f, 0.0f, 0.0f},
                                     float3{0.0f, 1.0f, 0.0f});
     if (view.IsErr()) {
-        return duct::Result<duct::scene::SceneCameraView>::Err(view.GetError());
+        return duct::Result<duct::scene::SceneCameraView>::Err(std::move(view).TakeError());
     }
 
     duct::scene::SceneCameraView camera;
@@ -391,7 +395,8 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     readbackDesc.debugName = "forward_transparency_viewport_readback";
     auto readbackBufferResult = device.CreateBuffer(readbackDesc);
     if (readbackBufferResult.IsErr()) {
-        return duct::PropagateError(readbackBufferResult.GetError(), "CreateBuffer(readback): ");
+        return duct::PropagateError(std::move(readbackBufferResult).TakeError(),
+                                    "CreateBuffer(readback)");
     }
     const auto readbackBuffer = readbackBufferResult.Unwrap();
 
@@ -433,7 +438,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
     auto frameResult = BeginRuntimeFrame();
     if (frameResult.IsErr()) {
-        return duct::Result<ViewportReadback>::Err(frameResult.GetError());
+        return duct::Result<ViewportReadback>::Err(std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
     bool runtimeFrameBegun = false;
@@ -655,18 +660,20 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     }
     auto present = frame.lifecycle->Present();
     if (present.IsErr()) {
-        return duct::PropagateError(present.GetError(), "RenderFrameLifecycle::Present: ");
+        return duct::PropagateError(std::move(present).TakeError(),
+                                    "RenderFrameLifecycle::Present");
     }
     auto retire = frame.lifecycle->RetireFrame(frame.serial);
     if (retire.IsErr()) {
-        return duct::PropagateError(retire.GetError(), "RenderFrameLifecycle::RetireFrame: ");
+        return duct::PropagateError(std::move(retire).TakeError(),
+                                    "RenderFrameLifecycle::RetireFrame");
     }
 
     device.WaitIdle();
     auto gpuRetired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
     if (gpuRetired.IsErr()) {
-        return duct::PropagateError(gpuRetired.GetError(),
-                                    "RenderFrameLifecycle::MarkGpuFenceRetired: ");
+        return duct::PropagateError(std::move(gpuRetired).TakeError(),
+                                    "RenderFrameLifecycle::MarkGpuFenceRetired");
     }
     return ReadViewportColor(device, runtime);
 }

@@ -82,7 +82,7 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     -> Result<std::unique_ptr<RHIDevice>> {
     auto adaptersResult = EnumerateAdapters(config.preferredBackend);
     if (adaptersResult.IsErr()) {
-        return Result<std::unique_ptr<RHIDevice>>::Err(adaptersResult.GetError());
+        return Result<std::unique_ptr<RHIDevice>>::Err(std::move(adaptersResult).TakeError());
     }
 
     const auto& adapters = adaptersResult.Unwrap();
@@ -95,7 +95,7 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
 
         auto presentResult = AdapterSupportsPresentation(adapter, window);
         if (presentResult.IsErr()) {
-            return Result<std::unique_ptr<RHIDevice>>::Err(presentResult.GetError());
+            return Result<std::unique_ptr<RHIDevice>>::Err(std::move(presentResult).TakeError());
         }
         if (presentResult.Unwrap()) {
             presentCapableAdapters.push_back(adapter);
@@ -105,7 +105,7 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     auto selectedAdapter = SelectDefaultAdapter(presentCapableAdapters);
     if (selectedAdapter.IsErr()) {
         return Result<std::unique_ptr<RHIDevice>>::Err(
-            selectedAdapter.GetError().Code(),
+            std::move(selectedAdapter).TakeError().Code(),
             "CreateRHIDevice: no adapter supports the required features and presentation",
             duct::ErrorSubsystem::Rendering);
     }

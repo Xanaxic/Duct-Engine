@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
         auto path = duct::rendering_lab::RenderingLabRenderPath::Create(context, shaderDir);
         if (path.IsErr()) {
             return duct::Result<std::unique_ptr<duct::app::IRenderPath>>::Err(
-                path.GetError());
+                std::move(path).TakeError());
         }
         return duct::Result<std::unique_ptr<duct::app::IRenderPath>>::Ok(std::move(path).Unwrap());
     };

@@ -16,12 +16,12 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
                             std::string_view virtualRoot) -> Result<std::size_t> {
     auto rootResult = detail::ValidateVirtualRoot(virtualRoot);
     if (rootResult.IsErr()) {
-        return Result<std::size_t>::Err(rootResult.GetError());
+        return Result<std::size_t>::Err(std::move(rootResult).TakeError());
     }
 
     auto validationResult = ValidateAssetManifest(manifest);
     if (validationResult.IsErr()) {
-        return Result<std::size_t>::Err(validationResult.GetError());
+        return Result<std::size_t>::Err(std::move(validationResult).TakeError());
     }
 
     struct RegistrationPlan {
@@ -38,7 +38,7 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
     for (const auto& entry : manifest.assets) {
         auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
-            return Result<std::size_t>::Err(typeHashResult.GetError());
+            return Result<std::size_t>::Err(std::move(typeHashResult).TakeError());
         }
         std::uint64_t typeHash = std::move(typeHashResult).Unwrap();
         auto vfsPath = detail::JoinVfsPath(virtualRoot, entry.path);
@@ -74,7 +74,7 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
                 duct::ErrorSubsystem::Asset);
         }
         if (existingPathOwnerResult.GetError().Code() != ErrorCode::AssetNotFound) {
-            return Result<std::size_t>::Err(existingPathOwnerResult.GetError());
+            return Result<std::size_t>::Err(std::move(existingPathOwnerResult).TakeError());
         }
 
         plans.push_back(RegistrationPlan{entry.assetId, std::move(vfsPath), typeHash, true});
@@ -88,7 +88,7 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
         auto registerResult =
             registry.RegisterAsset(plan.assetId, std::move(plan.vfsPath), plan.typeHash);
         if (registerResult.IsErr()) {
-            return Result<std::size_t>::Err(registerResult.GetError());
+            return Result<std::size_t>::Err(std::move(registerResult).TakeError());
         }
         ++newlyRegistered;
     }
@@ -100,12 +100,12 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
                         const ManifestMountDesc& desc) -> Result<ManifestMountResult> {
     auto rootResult = detail::ValidateVirtualRoot(desc.virtualRoot);
     if (rootResult.IsErr()) {
-        return Result<ManifestMountResult>::Err(rootResult.GetError());
+        return Result<ManifestMountResult>::Err(std::move(rootResult).TakeError());
     }
 
     auto validationResult = ValidateAssetManifest(manifest);
     if (validationResult.IsErr()) {
-        return Result<ManifestMountResult>::Err(validationResult.GetError());
+        return Result<ManifestMountResult>::Err(std::move(validationResult).TakeError());
     }
 
     ManifestMountResult result;
@@ -128,7 +128,7 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
     for (const auto& entry : manifest.assets) {
         auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
-            return Result<ManifestMountResult>::Err(typeHashResult.GetError());
+            return Result<ManifestMountResult>::Err(std::move(typeHashResult).TakeError());
         }
         std::uint64_t typeHash = std::move(typeHashResult).Unwrap();
         auto vfsPath = detail::JoinVfsPath(desc.virtualRoot, entry.path);
@@ -174,7 +174,8 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
                     duct::ErrorSubsystem::Asset);
             }
             if (existingPathOwnerResult.GetError().Code() != ErrorCode::AssetNotFound) {
-                return Result<ManifestMountResult>::Err(existingPathOwnerResult.GetError());
+                return Result<ManifestMountResult>::Err(
+                    std::move(existingPathOwnerResult).TakeError());
             }
             plan.newlyRegistered = true;
         }
@@ -189,7 +190,7 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
             auto registerResult =
                 registry.RegisterAsset(plan.assetId, std::move(plan.vfsPath), plan.typeHash);
             if (registerResult.IsErr()) {
-                return Result<ManifestMountResult>::Err(registerResult.GetError());
+                return Result<ManifestMountResult>::Err(std::move(registerResult).TakeError());
             }
             ++result.registeredCount;
         } else {

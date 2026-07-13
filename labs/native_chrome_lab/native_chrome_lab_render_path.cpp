@@ -124,17 +124,19 @@ struct NativeChromeLabRenderPath::Impl {
         }
         auto swapchainResult = engine.rhiDevice->GetSwapchain();
         if (swapchainResult.IsErr()) {
-            return duct::PropagateError(swapchainResult.GetError(), "NativeChromeLab swapchain: ");
+            return duct::PropagateError(std::move(swapchainResult).TakeError(),
+                                        "NativeChromeLab swapchain");
         }
         auto scaleResult = engine.window->GetDisplayScale();
         if (scaleResult.IsErr()) {
-            return duct::PropagateError(scaleResult.GetError(), "NativeChromeLab dpi scale: ");
+            return duct::PropagateError(std::move(scaleResult).TakeError(),
+                                        "NativeChromeLab dpi scale");
         }
         dpiScale = scaleResult.Unwrap();
 
         auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale);
         if (fontAssets.IsErr()) {
-            return Result<void>::Err(fontAssets.GetError());
+            return Result<void>::Err(std::move(fontAssets).TakeError());
         }
 
         imgui_backend::ImGuiBackendDesc desc;
@@ -154,7 +156,8 @@ struct NativeChromeLabRenderPath::Impl {
         auto chromeInit = chromeController.Initialize(*engine.window, settings);
         if (chromeInit.IsErr()) {
             imgui.Shutdown();
-            return duct::PropagateError(chromeInit.GetError(), "NativeChromeLab chrome init: ");
+            return duct::PropagateError(std::move(chromeInit).TakeError(),
+                                        "NativeChromeLab chrome init");
         }
 
         dirty = options.startDirty;
@@ -168,14 +171,15 @@ struct NativeChromeLabRenderPath::Impl {
     [[nodiscard]] auto RefreshWindowDiagnostics(platform::Window& window) -> Result<void> {
         auto scaleResult = window.GetDisplayScale();
         if (scaleResult.IsErr()) {
-            return duct::PropagateError(scaleResult.GetError(), "NativeChromeLab dpi scale: ");
+            return duct::PropagateError(std::move(scaleResult).TakeError(),
+                                        "NativeChromeLab dpi scale");
         }
         dpiScale = scaleResult.Unwrap();
 
         auto capabilitiesResult = window.GetChromeCapabilities();
         if (capabilitiesResult.IsErr()) {
-            return duct::PropagateError(capabilitiesResult.GetError(),
-                                        "NativeChromeLab chrome capabilities: ");
+            return duct::PropagateError(std::move(capabilitiesResult).TakeError(),
+                                        "NativeChromeLab chrome capabilities");
         }
         capabilities = std::move(capabilitiesResult).Unwrap();
         return Result<void>::Ok();
@@ -184,7 +188,8 @@ struct NativeChromeLabRenderPath::Impl {
     [[nodiscard]] auto SubmitCustomChromeHitTest(platform::Window& window) -> Result<void> {
         auto logicalSize = window.GetLogicalSize();
         if (logicalSize.IsErr()) {
-            return duct::PropagateError(logicalSize.GetError(), "NativeChromeLab logical size: ");
+            return duct::PropagateError(std::move(logicalSize).TakeError(),
+                                        "NativeChromeLab logical size");
         }
         const auto [width, height] = logicalSize.Unwrap();
         if (width == 0 || height == 0) {
@@ -198,11 +203,13 @@ struct NativeChromeLabRenderPath::Impl {
                                                             .titleBarHeight = tokens.titleBarHeight,
                                                             .buttonWidth = tokens.buttonWidth});
         if (strip.IsErr()) {
-            return duct::PropagateError(strip.GetError(), "NativeChromeLab chrome strip: ");
+            return duct::PropagateError(std::move(strip).TakeError(),
+                                        "NativeChromeLab chrome strip");
         }
         auto provider = chromeController.BuildHitTestProvider(width, strip.Unwrap());
         if (provider.IsErr()) {
-            return duct::PropagateError(provider.GetError(), "NativeChromeLab chrome hit test: ");
+            return duct::PropagateError(std::move(provider).TakeError(),
+                                        "NativeChromeLab chrome hit test");
         }
         return chromeController.SubmitHitTestProvider(window, std::move(provider).Unwrap());
     }
@@ -345,7 +352,8 @@ auto NativeChromeLabRenderPath::Create(app::EngineContext& context, const std::s
     -> Result<std::unique_ptr<NativeChromeLabRenderPath>> {
     auto validateResult = ValidateContext(context);
     if (validateResult.IsErr()) {
-        return Result<std::unique_ptr<NativeChromeLabRenderPath>>::Err(validateResult.GetError());
+        return Result<std::unique_ptr<NativeChromeLabRenderPath>>::Err(
+            std::move(validateResult).TakeError());
     }
 
     auto path = std::make_unique<NativeChromeLabRenderPath>();
@@ -379,7 +387,7 @@ auto NativeChromeLabRenderPath::Tick(app::EngineContext& engine) -> Result<void>
 
     auto beginResult = impl_->imgui.BeginFrame(*engine.window, dt);
     if (beginResult.IsErr()) {
-        return Result<void>::Err(beginResult.GetError());
+        return Result<void>::Err(std::move(beginResult).TakeError());
     }
     ImGuiFrameScope frame{impl_->imgui, *engine.window, beginResult.Unwrap()};
 
@@ -402,7 +410,7 @@ auto NativeChromeLabRenderPath::Tick(app::EngineContext& engine) -> Result<void>
 
     auto endResult = frame.End();
     if (endResult.IsErr()) {
-        return Result<void>::Err(endResult.GetError());
+        return Result<void>::Err(std::move(endResult).TakeError());
     }
     impl_->uiFinalizedFrame = endResult.Unwrap();
     return Result<void>::Ok();
@@ -428,8 +436,8 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
     }
     auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return duct::PropagateError(swapchainResult.GetError(),
-                                    "NativeChromeLab swapchain declaration failed: ");
+        return duct::PropagateError(std::move(swapchainResult).TakeError(),
+                                    "NativeChromeLab swapchain declaration failed");
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
     const auto backbuffer = builder.ImportBackbuffer(
@@ -459,8 +467,8 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
         [this, renderFrameSlot, finalizedFrame](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
-                return duct::PropagateError(swapchainResult.GetError(),
-                                            "NativeChromeLab swapchain pass: ");
+                return duct::PropagateError(std::move(swapchainResult).TakeError(),
+                                            "NativeChromeLab swapchain pass");
             }
             const auto& swapchain = swapchainResult.Unwrap().get();
 
@@ -521,7 +529,7 @@ auto NativeChromeLabRenderPath::HandleEvent(app::EngineContext&, const platform:
 
     auto processResult = impl_->imgui.ProcessEvent(event);
     if (processResult.IsErr()) {
-        return Result<ER>::Err(processResult.GetError());
+        return Result<ER>::Err(std::move(processResult).TakeError());
     }
 
     switch (event.type) {
@@ -535,7 +543,7 @@ auto NativeChromeLabRenderPath::HandleEvent(app::EngineContext&, const platform:
 
     auto captureState = impl_->imgui.InputCaptureState();
     if (captureState.IsErr()) {
-        return Result<ER>::Err(captureState.GetError());
+        return Result<ER>::Err(std::move(captureState).TakeError());
     }
     if (captureState.Unwrap().wantCaptureMouse || captureState.Unwrap().wantCaptureKeyboard) {
         return Result<ER>::Ok(ER::Consumed);

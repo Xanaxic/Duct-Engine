@@ -203,10 +203,10 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
         }
         auto reqResult = QueryPlacedRequirements(device, resource);
         if (reqResult.IsErr()) {
-            return duct::PropagateError(reqResult.GetError(),
+            return duct::PropagateError(std::move(reqResult).TakeError(),
                                         "BuildPhysicalizationPlan: resource " + resource.name +
                                             " (" + std::to_string(resource.handle) +
-                                            ") placed requirement query failed: ");
+                                            ") placed requirement query failed");
         }
         const auto initPolicy = ComputeInitializationPolicy(plan, resource);
         rhi::TextureDesc textureDesc{};

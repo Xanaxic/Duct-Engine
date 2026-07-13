@@ -86,7 +86,7 @@ using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
 [[nodiscard]] auto CreateWarpAllocator() -> Result<D3D12GpuAllocator> {
     auto deviceResult = CreateWarpAdapterAndDevice();
     if (deviceResult.IsErr()) {
-        return Result<D3D12GpuAllocator>::Err(deviceResult.GetError());
+        return Result<D3D12GpuAllocator>::Err(std::move(deviceResult).TakeError());
     }
     auto [adapter, device] = std::move(deviceResult).Unwrap();
     D3D12GpuAllocator allocator;
@@ -97,7 +97,7 @@ using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
         .enableGpuVirtualAddress = true,
     });
     if (init.IsErr()) {
-        return Result<D3D12GpuAllocator>::Err(init.GetError());
+        return Result<D3D12GpuAllocator>::Err(std::move(init).TakeError());
     }
     return Result<D3D12GpuAllocator>::Ok(std::move(allocator));
 }

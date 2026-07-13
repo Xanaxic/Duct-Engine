@@ -13,9 +13,9 @@ namespace duct::tests::rendering {
 [[nodiscard]] inline auto SubmitActiveSwapchainClearFrame(duct::rhi::RHIDevice& device,
                                                           const duct::rhi::ClearColor& color)
     -> duct::Result<void> {
-    auto abortWith = [&device](const auto& result) -> duct::Result<void> {
+    auto abortWith = [&device](auto& result) -> duct::Result<void> {
         device.AbortFrame();
-        return duct::Result<void>::Err(result.GetError());
+        return duct::Result<void>::Err(std::move(result).TakeError());
     };
 
     auto swapchainResult = device.GetSwapchain();
@@ -81,7 +81,7 @@ namespace duct::tests::rendering {
     auto frameContext = device.GetFrameResourceContext();
     if (frameContext.IsErr()) {
         device.AbortFrame();
-        return duct::Result<void>::Err(frameContext.GetError());
+        return duct::Result<void>::Err(std::move(frameContext).TakeError());
     }
     if (frameContext.Unwrap().framesInFlight == 0u) {
         device.AbortFrame();

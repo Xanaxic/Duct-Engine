@@ -5,12 +5,12 @@ namespace duct::gpu_runtime {
 auto GpuRuntime::CreateBuffer(const rhi::BufferDesc& desc) -> Result<rhi::BufferHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::CreateBuffer");
     if (stateValidation.IsErr()) {
-        return Result<rhi::BufferHandle>::Err(stateValidation.GetError());
+        return Result<rhi::BufferHandle>::Err(std::move(stateValidation).TakeError());
     }
 
     auto createResult = state_->device->CreateBuffer(desc);
     if (createResult.IsErr()) {
-        return Result<rhi::BufferHandle>::Err(createResult.GetError());
+        return Result<rhi::BufferHandle>::Err(std::move(createResult).TakeError());
     }
     auto handle = createResult.Unwrap();
     {
@@ -52,12 +52,12 @@ auto GpuRuntime::RetireBuffer(rhi::BufferHandle handle, rhi::GpuRetirementToken 
 auto GpuRuntime::CreateTexture(const rhi::TextureDesc& desc) -> Result<rhi::TextureHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::CreateTexture");
     if (stateValidation.IsErr()) {
-        return Result<rhi::TextureHandle>::Err(stateValidation.GetError());
+        return Result<rhi::TextureHandle>::Err(std::move(stateValidation).TakeError());
     }
 
     auto createResult = state_->device->CreateTexture(desc);
     if (createResult.IsErr()) {
-        return Result<rhi::TextureHandle>::Err(createResult.GetError());
+        return Result<rhi::TextureHandle>::Err(std::move(createResult).TakeError());
     }
     auto handle = createResult.Unwrap();
     {
@@ -99,7 +99,7 @@ auto GpuRuntime::RetireTexture(rhi::TextureHandle handle, rhi::GpuRetirementToke
 auto GpuRuntime::TrackAllocation(const GpuAllocationDesc& desc) -> Result<GpuAllocationHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::TrackAllocation");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuAllocationHandle>(stateValidation);
+        return RuntimeStateError<GpuAllocationHandle>(std::move(stateValidation));
     }
     if (desc.size == 0) {
         return Result<GpuAllocationHandle>::Err(ErrorCode::InvalidData,

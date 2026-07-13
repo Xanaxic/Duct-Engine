@@ -23,7 +23,7 @@ auto ResourceLoadQueue::LoadTypedRequest(ResourceLoadQueue& queue, StoredRequest
     -> Result<void> {
     auto result = LoadResourceNow<T>(*queue.resources_, *queue.assets_, stored.request);
     if (result.IsErr()) {
-        return Result<void>::Err(result.GetError());
+        return Result<void>::Err(std::move(result).TakeError());
     }
 
     stored.loadedTypeHash = ResourceTraits<T>::GetTypeHash();

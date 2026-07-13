@@ -17,7 +17,7 @@ namespace {
                                  "RenderRuntimePipelineProvider: pipelineId must be non-empty",
                                  duct::ErrorSubsystem::Rendering);
     }
-    const auto& descriptor = provider.Descriptor();
+    auto& descriptor = provider.Descriptor();
     if (auto validation = render::ValidateRenderRegistryDescriptor(descriptor);
         validation.IsErr()) {
         return validation;
@@ -46,7 +46,8 @@ auto RenderRuntimePipelineRegistry::Register(
     const auto pipelineId = provider->PipelineId();
     auto descriptorResult = descriptors_.Register(provider->Descriptor());
     if (descriptorResult.IsErr()) {
-        return duct::PropagateError(descriptorResult.GetError(), "RenderRuntimePipelineRegistry: ");
+        return duct::PropagateError(std::move(descriptorResult).TakeError(),
+                                    "RenderRuntimePipelineRegistry");
     }
     providers_.emplace(pipelineId.value, std::move(provider));
     return Result<void>::Ok();
@@ -59,10 +60,10 @@ auto RenderRuntimePipelineRegistry::Find(const render::RenderPipelineId& pipelin
             ErrorCode::InvalidData, "RenderRuntimePipelineRegistry: pipelineId must be non-empty",
             duct::ErrorSubsystem::Rendering);
     }
-    const auto descriptor = descriptors_.Find(render::RenderRegistryEntryId{pipelineId.value});
+    auto descriptor = descriptors_.Find(render::RenderRegistryEntryId{pipelineId.value});
     if (descriptor.IsErr()) {
         return Result<std::reference_wrapper<const RenderRuntimePipelineProvider>>::Err(
-            descriptor.GetError().Code(),
+            std::move(descriptor).TakeError().Code(),
             "RenderRuntimePipelineRegistry: provider not found '" + pipelineId.value + "'",
             duct::ErrorSubsystem::Rendering);
     }
@@ -82,18 +83,20 @@ auto RenderRuntimePipelineRegistry::Create(const RenderRuntimePipelineCreateRequ
     -> Result<RenderRuntimePipelineCreation> {
     auto providerResult = Find(request.pipelineId);
     if (providerResult.IsErr()) {
-        return duct::PropagateError(providerResult.GetError(), "RenderRuntimePipelineRegistry: ");
+        return duct::PropagateError(std::move(providerResult).TakeError(),
+                                    "RenderRuntimePipelineRegistry");
     }
     const auto& provider = providerResult.Unwrap().get();
     if (auto validation = ValidateProviderContract(provider); validation.IsErr()) {
-        return duct::PropagateError(validation.GetError(), "RenderRuntimePipelineRegistry: ");
+        return duct::PropagateError(std::move(validation).TakeError(),
+                                    "RenderRuntimePipelineRegistry");
     }
 
     auto creationResult = provider.Create(request);
     if (creationResult.IsErr()) {
-        return duct::PropagateError(creationResult.GetError(),
+        return duct::PropagateError(std::move(creationResult).TakeError(),
                                     "RenderRuntimePipelineRegistry: provider '" +
-                                        request.pipelineId.value + "' creation failed: ");
+                                        request.pipelineId.value + "' creation failed");
     }
     auto creation = std::move(creationResult).Unwrap();
     if (!creation.instance) {

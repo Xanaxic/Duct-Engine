@@ -95,7 +95,7 @@ shader_dir = "shaders"
     scene::SceneSerializer serializer{typeRegistry};
     auto bytes = serializer.Save(world);
     if (bytes.IsErr()) {
-        return duct::PropagateError(bytes.GetError(), "BuildDefaultSceneBlob: ");
+        return duct::PropagateError(std::move(bytes).TakeError(), "BuildDefaultSceneBlob");
     }
     return Result<std::vector<std::byte>>::Ok(std::move(bytes).Unwrap());
 }
@@ -126,7 +126,7 @@ void RemoveDirBestEffort(const std::filesystem::path& path) {
 
 auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<config::Project> {
     if (auto validName = ValidateProjectName(desc.projectName); validName.IsErr()) {
-        return duct::PropagateError(validName.GetError(), "CreateProjectFromTemplate: ");
+        return duct::PropagateError(std::move(validName).TakeError(), "CreateProjectFromTemplate");
     }
     if (desc.targetParentDir.empty()) {
         return Result<config::Project>::Err(
@@ -218,7 +218,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return duct::PropagateError(sceneBlob.GetError(), "CreateProjectFromTemplate: ");
+            return duct::PropagateError(std::move(sceneBlob).TakeError(),
+                                        "CreateProjectFromTemplate");
         }
         auto sceneWrite =
             io::WriteBinaryFileAtomic(contentScenesDir / "Main.ductscene", sceneBlob.Unwrap(),
@@ -227,8 +228,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return duct::PropagateError(sceneWrite.GetError(),
-                                        "CreateProjectFromTemplate: scene write: ");
+            return duct::PropagateError(std::move(sceneWrite).TakeError(),
+                                        "CreateProjectFromTemplate: scene write");
         }
     }
 
@@ -241,8 +242,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return duct::PropagateError(cfgWrite.GetError(),
-                                        "CreateProjectFromTemplate: engine.toml write: ");
+            return duct::PropagateError(std::move(cfgWrite).TakeError(),
+                                        "CreateProjectFromTemplate: engine.toml write");
         }
     }
 
@@ -253,27 +254,27 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return duct::PropagateError(manifestWrite.GetError(),
-                                        "CreateProjectFromTemplate: manifest write: ");
+            return duct::PropagateError(std::move(manifestWrite).TakeError(),
+                                        "CreateProjectFromTemplate: manifest write");
         }
     }
 
     // 7. Return the constructed project with absolute resolved paths like LoadProject.
     auto contentRoot = CanonicalizeCreatedPath(project.contentRoot, "contentRoot");
     if (contentRoot.IsErr()) {
-        return Result<config::Project>::Err(contentRoot.GetError());
+        return Result<config::Project>::Err(std::move(contentRoot).TakeError());
     }
     auto engineConfigPath = CanonicalizeCreatedPath(project.engineConfigPath, "engineConfigPath");
     if (engineConfigPath.IsErr()) {
-        return Result<config::Project>::Err(engineConfigPath.GetError());
+        return Result<config::Project>::Err(std::move(engineConfigPath).TakeError());
     }
     auto projectRoot = CanonicalizeCreatedPath(project.projectRoot, "projectRoot");
     if (projectRoot.IsErr()) {
-        return Result<config::Project>::Err(projectRoot.GetError());
+        return Result<config::Project>::Err(std::move(projectRoot).TakeError());
     }
     auto projectPath = CanonicalizeCreatedPath(project.projectPath, "projectPath");
     if (projectPath.IsErr()) {
-        return Result<config::Project>::Err(projectPath.GetError());
+        return Result<config::Project>::Err(std::move(projectPath).TakeError());
     }
 
     project.contentRoot = std::move(contentRoot).Unwrap();

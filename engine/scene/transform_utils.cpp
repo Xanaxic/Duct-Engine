@@ -22,7 +22,7 @@ auto DecomposeWorldMatrixToLocal(const duct::math::float4x4& worldMatrix,
     auto inverseResult = parentWorld.TryInverse();
     if (inverseResult.IsErr()) {
         return Result<Transform>::Err(
-            inverseResult.GetError().Code(),
+            std::move(inverseResult).TakeError().Code(),
             "DecomposeWorldMatrixToLocal: parentWorld is singular and cannot be inverted — "
             "ensure the parent entity has non-zero, non-degenerate scale",
             duct::ErrorSubsystem::Application);
@@ -36,8 +36,8 @@ auto DecomposeWorldMatrixToLocal(const duct::math::float4x4& worldMatrix,
     auto decomposeResult = localMatrix.TryDecompose();
     if (decomposeResult.IsErr()) {
         return duct::PropagateError(
-            decomposeResult.GetError(),
-            "DecomposeWorldMatrixToLocal: local matrix decomposition failed: ");
+            std::move(decomposeResult).TakeError(),
+            "DecomposeWorldMatrixToLocal: local matrix decomposition failed");
     }
 
     const auto& dec = decomposeResult.Unwrap();

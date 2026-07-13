@@ -49,17 +49,17 @@ auto EncodeAnnounce(std::span<const AnnounceEntry> entries) -> Result<std::vecto
 
     networking::PacketWriter writer;
     if (auto result = WriteHeader(writer, PacketKind::Announce); result.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(result.GetError());
+        return Result<std::vector<std::byte>>::Err(std::move(result).TakeError());
     }
     if (auto result = writer.WriteU32(static_cast<std::uint32_t>(entries.size())); result.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(result.GetError());
+        return Result<std::vector<std::byte>>::Err(std::move(result).TakeError());
     }
     for (const auto& entry : entries) {
         if (auto result = WriteNetworkEntityId(writer, entry.networkId); result.IsErr()) {
-            return Result<std::vector<std::byte>>::Err(result.GetError());
+            return Result<std::vector<std::byte>>::Err(std::move(result).TakeError());
         }
         if (auto result = WriteSceneEntityId(writer, entry.sceneId); result.IsErr()) {
-            return Result<std::vector<std::byte>>::Err(result.GetError());
+            return Result<std::vector<std::byte>>::Err(std::move(result).TakeError());
         }
     }
 
@@ -77,7 +77,7 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
     networking::PacketReader reader(bytes);
     auto kindResult = ReadHeader(reader);
     if (kindResult.IsErr()) {
-        return Result<std::vector<AnnounceEntry>>::Err(kindResult.GetError());
+        return Result<std::vector<AnnounceEntry>>::Err(std::move(kindResult).TakeError());
     }
     if (kindResult.Unwrap() != PacketKind::Announce) {
         return Result<std::vector<AnnounceEntry>>::Err(
@@ -86,13 +86,13 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
 
     auto countResult = reader.ReadU32();
     if (countResult.IsErr()) {
-        return Result<std::vector<AnnounceEntry>>::Err(countResult.GetError());
+        return Result<std::vector<AnnounceEntry>>::Err(std::move(countResult).TakeError());
     }
 
     auto count = countResult.Unwrap();
     auto countValidation = ValidateEntryCount(reader, count);
     if (countValidation.IsErr()) {
-        return Result<std::vector<AnnounceEntry>>::Err(countValidation.GetError());
+        return Result<std::vector<AnnounceEntry>>::Err(std::move(countValidation).TakeError());
     }
 
     std::vector<AnnounceEntry> entries;
@@ -100,11 +100,11 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
     for (std::uint32_t i = 0; i < count; ++i) {
         auto networkId = ReadNetworkEntityId(reader);
         if (networkId.IsErr()) {
-            return Result<std::vector<AnnounceEntry>>::Err(networkId.GetError());
+            return Result<std::vector<AnnounceEntry>>::Err(std::move(networkId).TakeError());
         }
         auto sceneId = ReadSceneEntityId(reader);
         if (sceneId.IsErr()) {
-            return Result<std::vector<AnnounceEntry>>::Err(sceneId.GetError());
+            return Result<std::vector<AnnounceEntry>>::Err(std::move(sceneId).TakeError());
         }
         entries.push_back(
             AnnounceEntry{.networkId = networkId.Unwrap(), .sceneId = sceneId.Unwrap()});
@@ -122,7 +122,7 @@ auto ApplyAnnounce(std::span<const std::byte> bytes, scene::SceneWorld& clientSc
                    ReplicationIdMap& idMap) -> Result<void> {
     auto entriesResult = DecodeAnnounce(bytes);
     if (entriesResult.IsErr()) {
-        return Result<void>::Err(entriesResult.GetError());
+        return Result<void>::Err(std::move(entriesResult).TakeError());
     }
 
     std::vector<ResolvedAnnounceEntry> resolvedEntries;

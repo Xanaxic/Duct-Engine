@@ -66,7 +66,7 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
         auto preflightResult = RunGltfPreflight(path);
         if (preflightResult.IsErr()) {
             // Malformed container
-            return duct::Result<MeshImportResult>::Err(preflightResult.GetError());
+            return duct::Result<MeshImportResult>::Err(std::move(preflightResult).TakeError());
         }
         preflightReport = std::move(preflightResult).Unwrap();
         switch (preflightReport.dracoUsage) {

@@ -57,7 +57,7 @@ auto ValidateForwardStandardPBRMaterial(const resource::MaterialResource& materi
     -> Result<void> {
     auto schemaValidation = resource::ValidateMaterial(material);
     if (schemaValidation.IsErr()) {
-        return Result<void>::Err(schemaValidation.GetError());
+        return Result<void>::Err(std::move(schemaValidation).TakeError());
     }
     if (material.GetMaterialModel() != resource::MaterialModelId::StandardPBR) {
         return Result<void>::Err(ErrorCode::InvalidData,

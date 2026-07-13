@@ -189,7 +189,7 @@ auto VulkanFrameExecutor::BeginFrame() -> Result<void> {
         if (swapchain.NeedsRecreation()) {
             RequestSwapchainRecreationFromCurrentExtent();
         }
-        return Result<void>::Err(acquireResult.GetError());
+        return Result<void>::Err(std::move(acquireResult).TakeError());
     }
 
     const VkResult resetResult = vkResetFences(device_, 1, &frameData.inFlightFence);
@@ -646,9 +646,9 @@ auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList) -> Result<vo
         currentCommandList_.reset();
         auto fenceRecoveryResult = RecreateFrameFenceSignaled(device_, frameData);
         if (fenceRecoveryResult.IsErr()) {
-            return duct::PropagateError(fenceRecoveryResult.GetError(),
+            return duct::PropagateError(std::move(fenceRecoveryResult).TakeError(),
                                         BuildVkErrorMessage("vkQueueSubmit2", submitResult) +
-                                            "; frame fence recovery failed: ");
+                                            "; frame fence recovery failed");
         }
         return Result<void>::Err(MakeVkError("vkQueueSubmit2", submitResult));
     }

@@ -6,7 +6,7 @@ auto GpuRuntime::AllocateDescriptor(const DescriptorSlotDesc& desc)
     -> Result<DescriptorAllocation> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::AllocateDescriptor");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<DescriptorAllocation>(stateValidation);
+        return RuntimeStateError<DescriptorAllocation>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     std::uint32_t activeInScope = 0;
@@ -56,7 +56,7 @@ auto GpuRuntime::BeginDescriptorWrite(DescriptorAllocation allocation)
     -> Result<DescriptorWriteToken> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::BeginDescriptorWrite");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<DescriptorWriteToken>(stateValidation);
+        return RuntimeStateError<DescriptorWriteToken>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     if (!allocation.IsValid() || allocation.index >= state_->descriptors.size()) {
@@ -136,7 +136,7 @@ auto GpuRuntime::AllocateBindGroup(const RuntimeBindGroupDesc& desc)
     -> Result<rhi::BindGroupHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::AllocateBindGroup");
     if (stateValidation.IsErr()) {
-        return Result<rhi::BindGroupHandle>::Err(stateValidation.GetError());
+        return Result<rhi::BindGroupHandle>::Err(std::move(stateValidation).TakeError());
     }
     if (!desc.layout.IsValid()) {
         return Result<rhi::BindGroupHandle>::Err(ErrorCode::InvalidData,
@@ -154,7 +154,7 @@ auto GpuRuntime::AllocateBindGroup(const RuntimeBindGroupDesc& desc)
                                                         .debugName = desc.debugName,
                                                     });
         if (descriptorResult.IsErr()) {
-            return Result<rhi::BindGroupHandle>::Err(descriptorResult.GetError());
+            return Result<rhi::BindGroupHandle>::Err(std::move(descriptorResult).TakeError());
         }
         descriptor = descriptorResult.Unwrap();
     }
@@ -163,7 +163,7 @@ auto GpuRuntime::AllocateBindGroup(const RuntimeBindGroupDesc& desc)
     if (bindGroupResult.IsErr()) {
         std::lock_guard lock(state_->mutex);
         FreeDescriptorRecordLocked(*state_, descriptor);
-        return Result<rhi::BindGroupHandle>::Err(bindGroupResult.GetError());
+        return Result<rhi::BindGroupHandle>::Err(std::move(bindGroupResult).TakeError());
     }
 
     auto handle = bindGroupResult.Unwrap();
@@ -238,7 +238,7 @@ auto GpuRuntime::UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes) ->
     for (const auto& token : tokens) {
         auto result = CommitBindGroupWrite(token);
         if (result.IsErr() && commitResult.IsOk()) {
-            commitResult = Result<void>::Err(result.GetError());
+            commitResult = Result<void>::Err(std::move(result).TakeError());
         }
     }
     if (updateResult.IsErr()) {
@@ -250,7 +250,7 @@ auto GpuRuntime::UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes) ->
 auto GpuRuntime::BeginBindGroupWrite(rhi::BindGroupHandle handle) -> Result<BindGroupWriteToken> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::BeginBindGroupWrite");
     if (stateValidation.IsErr()) {
-        return Result<BindGroupWriteToken>::Err(stateValidation.GetError());
+        return Result<BindGroupWriteToken>::Err(std::move(stateValidation).TakeError());
     }
     if (!handle.IsValid()) {
         return Result<BindGroupWriteToken>::Err(ErrorCode::InvalidData,
@@ -327,7 +327,7 @@ auto GpuRuntime::RetireBindGroup(rhi::BindGroupHandle handle, rhi::GpuRetirement
 auto GpuRuntime::AllocateBindlessSlot(const BindlessSlotDesc& desc) -> Result<BindlessSlotHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::AllocateBindlessSlot");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<BindlessSlotHandle>(stateValidation);
+        return RuntimeStateError<BindlessSlotHandle>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     std::uint32_t activeInTable = 0;

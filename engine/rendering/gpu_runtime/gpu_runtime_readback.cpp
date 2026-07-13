@@ -5,7 +5,7 @@ namespace duct::gpu_runtime {
 auto GpuRuntime::EnqueueReadback(const GpuReadbackDesc& desc) -> Result<GpuReadbackTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::EnqueueReadback");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuReadbackTicket>(stateValidation);
+        return RuntimeStateError<GpuReadbackTicket>(std::move(stateValidation));
     }
     if (desc.size == 0) {
         return Result<GpuReadbackTicket>::Err(ErrorCode::InvalidData,
@@ -59,7 +59,7 @@ auto GpuRuntime::EnqueueReadback(std::uint64_t size, const char* debugName)
     -> Result<GpuReadbackTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::EnqueueReadback");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuReadbackTicket>(stateValidation);
+        return RuntimeStateError<GpuReadbackTicket>(std::move(stateValidation));
     }
     return EnqueueReadback(GpuReadbackDesc{.size = size, .debugName = debugName});
 }
@@ -117,7 +117,7 @@ auto GpuRuntime::MarkReadbackReady(GpuReadbackTicket ticket) -> Result<void> {
 auto GpuRuntime::BeginReadbackAccess(GpuReadbackTicket ticket) -> Result<GpuReadbackLease> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::BeginReadbackAccess");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuReadbackLease>(stateValidation);
+        return RuntimeStateError<GpuReadbackLease>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     if (!ticket.IsValid() || ticket.index >= state_->readbacks.size()) {

@@ -81,7 +81,7 @@ auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
     // 1. Validate SPIR-V
     auto validateResult = ValidateSpirv(spirvBytes);
     if (validateResult.IsErr()) {
-        return Result<VulkanShaderModule>::Err(validateResult.GetError());
+        return Result<VulkanShaderModule>::Err(std::move(validateResult).TakeError());
     }
 
     // 2. Create VkShaderModule

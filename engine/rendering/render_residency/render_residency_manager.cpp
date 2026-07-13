@@ -145,7 +145,7 @@ static_assert(alignof(EnvironmentUniforms) == 16);
 
     auto textureResult = gpuRuntime.CreateTexture(desc);
     if (textureResult.IsErr()) {
-        return Result<EnvironmentTextureResidency>::Err(textureResult.GetError());
+        return Result<EnvironmentTextureResidency>::Err(std::move(textureResult).TakeError());
     }
     EnvironmentTextureResidency residency;
     residency.texture = std::move(textureResult).Unwrap();
@@ -256,7 +256,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
 
     auto bufferResult = gpuRuntime.CreateBuffer(desc);
     if (bufferResult.IsErr()) {
-        return Result<rhi::BufferHandle>::Err(bufferResult.GetError());
+        return Result<rhi::BufferHandle>::Err(std::move(bufferResult).TakeError());
     }
     auto buffer = std::move(bufferResult).Unwrap();
 
@@ -292,7 +292,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
         .debugName = "render_residency_environment_bind_group",
     });
     if (bindGroupResult.IsErr()) {
-        return Result<void>::Err(bindGroupResult.GetError());
+        return Result<void>::Err(std::move(bindGroupResult).TakeError());
     }
     record.bindGroup = std::move(bindGroupResult).Unwrap();
 
@@ -436,12 +436,13 @@ auto RenderResidencyManager::GetOrUploadMesh(
     if (validation.IsErr()) {
         ++metrics_.failedRequests;
         return Result<std::reference_wrapper<const MeshResidencyRecord>>::Err(
-            validation.GetError());
+            std::move(validation).TakeError());
     }
     auto upload = gpu_upload::UploadMeshBuffers(*gpuRuntime_, mesh);
     if (upload.IsErr()) {
         ++metrics_.failedRequests;
-        return Result<std::reference_wrapper<const MeshResidencyRecord>>::Err(upload.GetError());
+        return Result<std::reference_wrapper<const MeshResidencyRecord>>::Err(
+            std::move(upload).TakeError());
     }
 
     auto buffers = std::move(upload).Unwrap();
@@ -471,7 +472,7 @@ auto RenderResidencyManager::CreateTextureRecord(
     TextureResidencyPolicy policy) -> Result<TextureResidencyRecord> {
     auto rhiFormat = TextureFormatToRhi(texture.GetFormat());
     if (rhiFormat.IsErr()) {
-        return Result<TextureResidencyRecord>::Err(rhiFormat.GetError());
+        return Result<TextureResidencyRecord>::Err(std::move(rhiFormat).TakeError());
     }
 
     rhi::TextureDesc desc{};
@@ -484,7 +485,7 @@ auto RenderResidencyManager::CreateTextureRecord(
 
     auto textureResult = gpuRuntime_->CreateTexture(desc);
     if (textureResult.IsErr()) {
-        return Result<TextureResidencyRecord>::Err(textureResult.GetError());
+        return Result<TextureResidencyRecord>::Err(std::move(textureResult).TakeError());
     }
 
     TextureResidencyRecord record;
@@ -557,7 +558,8 @@ auto RenderResidencyManager::GetOrUploadTexture(
     auto record = CreateTextureRecord(handle, texture, "render_residency_texture", policy);
     if (record.IsErr()) {
         ++metrics_.failedRequests;
-        return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(record.GetError());
+        return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(
+            std::move(record).TakeError());
     }
     auto [emplacedIt, emplaced] = textures_.emplace(key, std::move(record).Unwrap());
     (void)emplaced;
@@ -593,14 +595,15 @@ auto RenderResidencyManager::CreateExplicitTextureEntry(const resource::TextureR
     if (colorSpace.IsErr()) {
         ++metrics_.failedRequests;
         return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(
-            colorSpace.GetError());
+            std::move(colorSpace).TakeError());
     }
     auto record = CreateTextureRecord(
         {}, texture, policyKey,
         TextureResidencyPolicy{.slot = slot, .colorSpace = colorSpace.Unwrap()});
     if (record.IsErr()) {
         ++metrics_.failedRequests;
-        return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(record.GetError());
+        return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(
+            std::move(record).TakeError());
     }
     auto value = std::move(record).Unwrap();
     value.explicitPolicyKey = key;
@@ -650,7 +653,7 @@ auto RenderResidencyManager::CreateMaterialRecord(
     uboDesc.debugName = "render_residency_material_ubo";
     auto uboResult = gpuRuntime_->CreateBuffer(uboDesc);
     if (uboResult.IsErr()) {
-        return Result<MaterialResidencyRecord>::Err(uboResult.GetError());
+        return Result<MaterialResidencyRecord>::Err(std::move(uboResult).TakeError());
     }
     record.materialUBO = std::move(uboResult).Unwrap();
 
@@ -775,14 +778,14 @@ auto RenderResidencyManager::GetOrUploadMaterial(
     if (validation.IsErr()) {
         ++metrics_.failedRequests;
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
-            validation.GetError());
+            std::move(validation).TakeError());
     }
     auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
                                        metallicRoughnessTexture, emissiveTexture);
     if (record.IsErr()) {
         ++metrics_.failedRequests;
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
-            record.GetError());
+            std::move(record).TakeError());
     }
     auto value = std::move(record).Unwrap();
     value.resourceHandle = handle;
@@ -822,14 +825,14 @@ auto RenderResidencyManager::CreateExplicitMaterialEntry(
     if (validation.IsErr()) {
         ++metrics_.failedRequests;
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
-            validation.GetError());
+            std::move(validation).TakeError());
     }
     auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
                                        metallicRoughnessTexture, emissiveTexture);
     if (record.IsErr()) {
         ++metrics_.failedRequests;
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
-            record.GetError());
+            std::move(record).TakeError());
     }
     auto [emplacedIt, emplaced] = explicitMaterials_.emplace(key, std::move(record).Unwrap());
     (void)emplaced;
@@ -850,7 +853,7 @@ auto RenderResidencyManager::CreateEnvironmentRecord(
                           environment.GetEnvCubemapMipLevels(), environment.GetEnvCubemapData(),
                           "render_residency_environment_env");
     if (env.IsErr()) {
-        return Result<EnvironmentResidencyRecord>::Err(env.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(env).TakeError());
     }
     record.envCubemap = std::move(env).Unwrap();
 
@@ -859,7 +862,7 @@ auto RenderResidencyManager::CreateEnvironmentRecord(
                    environment.GetIrradianceData(), "render_residency_environment_irradiance");
     if (irradiance.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(irradiance.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(irradiance).TakeError());
     }
     record.irradianceCubemap = std::move(irradiance).Unwrap();
 
@@ -868,7 +871,7 @@ auto RenderResidencyManager::CreateEnvironmentRecord(
                                 "render_residency_environment_prefilter");
     if (prefilter.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(prefilter.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(prefilter).TakeError());
     }
     record.prefilterCubemap = std::move(prefilter).Unwrap();
 
@@ -876,7 +879,7 @@ auto RenderResidencyManager::CreateEnvironmentRecord(
                                     rhi::AddressMode::ClampToEdge, 0.0F);
     if (envSampler.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(envSampler.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(envSampler).TakeError());
     }
     record.envCubemap.sampler = std::move(envSampler).Unwrap();
     auto irradianceSampler =
@@ -884,7 +887,7 @@ auto RenderResidencyManager::CreateEnvironmentRecord(
                       rhi::AddressMode::ClampToEdge, 0.0F);
     if (irradianceSampler.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(irradianceSampler.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(irradianceSampler).TakeError());
     }
     record.irradianceCubemap.sampler = std::move(irradianceSampler).Unwrap();
     auto prefilterSampler =
@@ -892,7 +895,7 @@ auto RenderResidencyManager::CreateEnvironmentRecord(
                       rhi::AddressMode::ClampToEdge, environment.GetMaxPrefilterLod());
     if (prefilterSampler.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(prefilterSampler.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(prefilterSampler).TakeError());
     }
     record.prefilterCubemap.sampler = std::move(prefilterSampler).Unwrap();
 
@@ -904,14 +907,14 @@ auto RenderResidencyManager::CreateEnvironmentRecord(
     auto params = CreateEnvironmentParams(*gpuRuntime_, environment.GetMaxPrefilterLod());
     if (params.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(params.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(params).TakeError());
     }
     record.paramsUBO = std::move(params).Unwrap();
 
     auto bind = CreateEnvironmentBindGroup(*gpuRuntime_, environmentBindGroupLayout_, record);
     if (bind.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(bind.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(bind).TakeError());
     }
     record.residentByteSize =
         environment.GetEnvCubemapData().size() + environment.GetIrradianceData().size() +
@@ -940,7 +943,7 @@ auto RenderResidencyManager::GetOrUploadEnvironment(
     if (record.IsErr()) {
         ++metrics_.failedRequests;
         return Result<std::reference_wrapper<const EnvironmentResidencyRecord>>::Err(
-            record.GetError());
+            std::move(record).TakeError());
     }
     auto [emplacedIt, emplaced] = environments_.emplace(handle, std::move(record).Unwrap());
     (void)emplaced;
@@ -959,20 +962,20 @@ auto RenderResidencyManager::CreateInertEnvironmentRecord() -> Result<Environmen
 
     auto env = UploadCube(*gpuRuntime_, 1, 1, blackCube, "render_residency_inert_env");
     if (env.IsErr()) {
-        return Result<EnvironmentResidencyRecord>::Err(env.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(env).TakeError());
     }
     record.envCubemap = std::move(env).Unwrap();
     auto irradiance =
         UploadCube(*gpuRuntime_, 1, 1, blackCube, "render_residency_inert_irradiance");
     if (irradiance.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(irradiance.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(irradiance).TakeError());
     }
     record.irradianceCubemap = std::move(irradiance).Unwrap();
     auto prefilter = UploadCube(*gpuRuntime_, 1, 1, blackCube, "render_residency_inert_prefilter");
     if (prefilter.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(prefilter.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(prefilter).TakeError());
     }
     record.prefilterCubemap = std::move(prefilter).Unwrap();
 
@@ -985,7 +988,7 @@ auto RenderResidencyManager::CreateInertEnvironmentRecord() -> Result<Environmen
     auto brdfTexture = gpuRuntime_->CreateTexture(brdfDesc);
     if (brdfTexture.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(brdfTexture.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(brdfTexture).TakeError());
     }
     record.ownedBrdfLut = std::move(brdfTexture).Unwrap();
     record.brdfLut.texture = record.ownedBrdfLut;
@@ -999,19 +1002,19 @@ auto RenderResidencyManager::CreateInertEnvironmentRecord() -> Result<Environmen
     auto brdfUploadResult = gpuRuntime_->UploadTexture2D(brdfUpload);
     if (brdfUploadResult.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(brdfUploadResult.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(brdfUploadResult).TakeError());
     }
     auto brdfConsumeResult = gpuRuntime_->ConsumeUpload(brdfUploadResult.Unwrap());
     if (brdfConsumeResult.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(brdfConsumeResult.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(brdfConsumeResult).TakeError());
     }
 
     auto envSampler = CreateSampler(*gpuRuntime_, "render_residency_inert_env_sampler",
                                     rhi::AddressMode::ClampToEdge, 0.0F);
     if (envSampler.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(envSampler.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(envSampler).TakeError());
     }
     record.envCubemap.sampler = std::move(envSampler).Unwrap();
     auto irradianceSampler =
@@ -1019,21 +1022,21 @@ auto RenderResidencyManager::CreateInertEnvironmentRecord() -> Result<Environmen
                       rhi::AddressMode::ClampToEdge, 0.0F);
     if (irradianceSampler.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(irradianceSampler.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(irradianceSampler).TakeError());
     }
     record.irradianceCubemap.sampler = std::move(irradianceSampler).Unwrap();
     auto prefilterSampler = CreateSampler(*gpuRuntime_, "render_residency_inert_prefilter_sampler",
                                           rhi::AddressMode::ClampToEdge, 0.0F);
     if (prefilterSampler.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(prefilterSampler.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(prefilterSampler).TakeError());
     }
     record.prefilterCubemap.sampler = std::move(prefilterSampler).Unwrap();
     auto brdfSampler = CreateSampler(*gpuRuntime_, "render_residency_inert_brdf_sampler",
                                      rhi::AddressMode::ClampToEdge, 0.0F);
     if (brdfSampler.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(brdfSampler.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(brdfSampler).TakeError());
     }
     record.ownedBrdfLutSampler = std::move(brdfSampler).Unwrap();
     record.brdfLut.sampler = record.ownedBrdfLutSampler;
@@ -1043,13 +1046,13 @@ auto RenderResidencyManager::CreateInertEnvironmentRecord() -> Result<Environmen
     auto params = CreateEnvironmentParams(*gpuRuntime_, 0.0F);
     if (params.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(params.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(params).TakeError());
     }
     record.paramsUBO = std::move(params).Unwrap();
     auto bind = CreateEnvironmentBindGroup(*gpuRuntime_, environmentBindGroupLayout_, record);
     if (bind.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentResidencyRecord>::Err(bind.GetError());
+        return Result<EnvironmentResidencyRecord>::Err(std::move(bind).TakeError());
     }
     record.residentByteSize = blackCube.size() * 3U + blackBrdf.size() +
                               static_cast<std::size_t>(AlignUniformBindingRange(
@@ -1079,7 +1082,7 @@ auto RenderResidencyManager::GetInertEnvironment(EnvironmentResidencyPolicy poli
     if (record.IsErr()) {
         ++metrics_.failedRequests;
         return Result<std::reference_wrapper<const EnvironmentResidencyRecord>>::Err(
-            record.GetError());
+            std::move(record).TakeError());
     }
     inertEnvironment_ = std::move(record).Unwrap();
     inertEnvironmentCreated_ = true;

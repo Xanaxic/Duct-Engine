@@ -325,7 +325,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
                                                  config.enableDebugLabels, surfaceExtensions);
 
     if (instanceResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(instanceResult.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(instanceResult).TakeError());
     }
     impl->instance_ = std::move(instanceResult).Unwrap();
 
@@ -334,7 +334,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     // ── Create surface ──────────────────────────────────────────
     auto surfaceResult = platform::CreateVulkanSurface(impl->instance_.Get(), window);
     if (surfaceResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(surfaceResult.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(surfaceResult).TakeError());
     }
     impl->surface_ = surfaceResult.Unwrap();
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Vulkan surface created");
@@ -343,7 +343,8 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     auto physicalDeviceResult =
         SelectPhysicalDevice(impl->instance_.Get(), impl->surface_, adapter);
     if (physicalDeviceResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(physicalDeviceResult.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            std::move(physicalDeviceResult).TakeError());
     }
     const auto& physicalInfo = physicalDeviceResult.Unwrap();
     impl->physicalDevice_ = physicalInfo.device;
@@ -491,7 +492,8 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (resourceManagerInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(resourceManagerInit.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            std::move(resourceManagerInit).TakeError());
     }
     impl->featureProfile_.supportsDeviceLocalHostVisibleMemory =
         impl->resourceManager_.SupportsDeviceLocalHostVisible();
@@ -526,7 +528,8 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (descriptorBinderInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(descriptorBinderInit.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            std::move(descriptorBinderInit).TakeError());
     }
 
     auto pipelineManagerInit = impl->pipelineManager_.Init(VulkanPipelineManagerInitInfo{
@@ -547,7 +550,8 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (pipelineManagerInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(pipelineManagerInit.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            std::move(pipelineManagerInit).TakeError());
     }
 
     // ── Get queues ──────────────────────────────────────────────
@@ -598,7 +602,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (copyServiceInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(copyServiceInit.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(copyServiceInit).TakeError());
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Logical device created");
@@ -606,7 +610,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     // ── Get window framebuffer size ─────────────────────────────
     auto framebufferSize = window.GetFramebufferSize();
     if (framebufferSize.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(framebufferSize.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(framebufferSize).TakeError());
     }
     auto [fbWidth, fbHeight] = framebufferSize.Unwrap();
 
@@ -617,7 +621,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         fbHeight, config.requireSwapchainTransferSrc);
 
     if (swapchainResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(swapchainResult.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(swapchainResult).TakeError());
     }
 
     impl->swapchain_ = std::make_unique<VulkanSwapchain>(std::move(swapchainResult).Unwrap());
@@ -662,7 +666,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (frameExecutorInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(frameExecutorInit.GetError());
+        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(frameExecutorInit).TakeError());
     }
     device->impl_ = std::move(impl);
 
@@ -1063,7 +1067,7 @@ auto VulkanDevice::CreateAccelerationStructure(const AccelerationStructureDesc& 
     -> Result<AccelerationStructureHandle> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<AccelerationStructureHandle>::Err(validation.GetError());
+        return Result<AccelerationStructureHandle>::Err(std::move(validation).TakeError());
     }
     return Result<AccelerationStructureHandle>::Err(
         ErrorCode::InvalidData,
@@ -1189,7 +1193,7 @@ auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex, PipelineHa
     }
     auto slotsResult = impl_->pipelineManager_.GetPipelineLayoutBindGroupLayouts(pipelineLayout);
     if (slotsResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(slotsResult.GetError());
+        return Result<VkDescriptorSet>::Err(std::move(slotsResult).TakeError());
     }
     return impl_->descriptorBinder_.ValidateBindGroupBinding(groupIndex, slotsResult.Unwrap().get(),
                                                              bindGroup);

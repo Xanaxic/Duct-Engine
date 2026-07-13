@@ -440,7 +440,7 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
                             presentQueueFamily_, requestedMaxFramesInFlight_, preferredPresentMode_,
                             width, height, requireTransferSrc_, swapchain_);
     if (recreated.IsErr()) {
-        return Result<void>::Err(recreated.GetError());
+        return Result<void>::Err(std::move(recreated).TakeError());
     }
 
     *this = std::move(recreated).Unwrap();

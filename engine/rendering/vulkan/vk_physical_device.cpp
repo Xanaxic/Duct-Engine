@@ -354,7 +354,7 @@ auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
 auto EnumeratePhysicalDeviceAdapters(VkInstance instance) -> Result<std::vector<AdapterInfo>> {
     auto devicesResult = EnumeratePhysicalDevices(instance);
     if (devicesResult.IsErr()) {
-        return Result<std::vector<AdapterInfo>>::Err(devicesResult.GetError());
+        return Result<std::vector<AdapterInfo>>::Err(std::move(devicesResult).TakeError());
     }
 
     const auto& devices = devicesResult.Unwrap();
@@ -376,7 +376,7 @@ auto PhysicalDeviceSupportsPresentation(VkInstance instance, VkSurfaceKHR surfac
 
     auto devicesResult = EnumeratePhysicalDevices(instance);
     if (devicesResult.IsErr()) {
-        return Result<bool>::Err(devicesResult.GetError());
+        return Result<bool>::Err(std::move(devicesResult).TakeError());
     }
 
     const auto& devices = devicesResult.Unwrap();
@@ -406,7 +406,7 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const Adapt
 
     auto devicesResult = EnumeratePhysicalDevices(instance);
     if (devicesResult.IsErr()) {
-        return Result<PhysicalDeviceInfo>::Err(devicesResult.GetError());
+        return Result<PhysicalDeviceInfo>::Err(std::move(devicesResult).TakeError());
     }
 
     const auto& devices = devicesResult.Unwrap();
@@ -438,7 +438,7 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const Adapt
 auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<PhysicalDeviceInfo> {
     auto adaptersResult = EnumeratePhysicalDeviceAdapters(instance);
     if (adaptersResult.IsErr()) {
-        return Result<PhysicalDeviceInfo>::Err(adaptersResult.GetError());
+        return Result<PhysicalDeviceInfo>::Err(std::move(adaptersResult).TakeError());
     }
 
     std::vector<AdapterInfo> presentCapableAdapters;
@@ -451,7 +451,7 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<P
 
         auto presentResult = PhysicalDeviceSupportsPresentation(instance, surface, adapter);
         if (presentResult.IsErr()) {
-            return Result<PhysicalDeviceInfo>::Err(presentResult.GetError());
+            return Result<PhysicalDeviceInfo>::Err(std::move(presentResult).TakeError());
         }
         if (presentResult.Unwrap()) {
             presentCapableAdapters.push_back(adapter);

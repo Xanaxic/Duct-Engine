@@ -134,7 +134,7 @@ auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
 
     auto textureResult = device.CreateTexture(textureDesc);
     if (textureResult.IsErr()) {
-        return duct::Result<UploadedTexture>::Err(textureResult.GetError());
+        return duct::Result<UploadedTexture>::Err(std::move(textureResult).TakeError());
     }
     const duct::rhi::TextureHandle texture = textureResult.Unwrap();
 
@@ -147,12 +147,12 @@ auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
     auto uploadResult = gpuRuntime.UploadTexture2D(upload);
     if (uploadResult.IsErr()) {
         device.DestroyTexture(texture);
-        return duct::Result<UploadedTexture>::Err(uploadResult.GetError());
+        return duct::Result<UploadedTexture>::Err(std::move(uploadResult).TakeError());
     }
     auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
         device.DestroyTexture(texture);
-        return duct::Result<UploadedTexture>::Err(consumeResult.GetError());
+        return duct::Result<UploadedTexture>::Err(std::move(consumeResult).TakeError());
     }
 
     duct::rhi::SamplerDesc samplerDesc{};
@@ -167,7 +167,7 @@ auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
     auto samplerResult = device.CreateSampler(samplerDesc);
     if (samplerResult.IsErr()) {
         device.DestroyTexture(texture);
-        return duct::Result<UploadedTexture>::Err(samplerResult.GetError());
+        return duct::Result<UploadedTexture>::Err(std::move(samplerResult).TakeError());
     }
 
     return duct::Result<UploadedTexture>::Ok(UploadedTexture{texture, samplerResult.Unwrap()});

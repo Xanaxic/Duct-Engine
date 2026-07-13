@@ -1128,7 +1128,7 @@ auto RunGpuRetirementIntegration() -> int {
         auto cmdListResult = device->BeginCommandList();
         if (cmdListResult.IsErr()) {
             device->AbortFrame();
-            return duct::Result<void>::Err(cmdListResult.GetError());
+            return duct::Result<void>::Err(std::move(cmdListResult).TakeError());
         }
         auto* cmdList = cmdListResult.Unwrap();
 

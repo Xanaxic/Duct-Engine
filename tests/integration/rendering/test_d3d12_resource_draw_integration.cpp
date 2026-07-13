@@ -42,7 +42,7 @@ struct LiveD3D12Device {
     auto platformResult = duct::platform::Platform::Create(
         duct::platform::PlatformInitDesc{.appName = "Duct D3D12 Resource Draw Test"});
     if (platformResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(platformResult.GetError());
+        return duct::Result<LiveD3D12Device>::Err(std::move(platformResult).TakeError());
     }
     auto platform = std::move(platformResult).Unwrap();
 
@@ -55,7 +55,7 @@ struct LiveD3D12Device {
         .highDpi = false,
     });
     if (windowResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(windowResult.GetError());
+        return duct::Result<LiveD3D12Device>::Err(std::move(windowResult).TakeError());
     }
     auto window = std::move(windowResult).Unwrap();
 
@@ -67,7 +67,7 @@ struct LiveD3D12Device {
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
     if (deviceResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(deviceResult.GetError());
+        return duct::Result<LiveD3D12Device>::Err(std::move(deviceResult).TakeError());
     }
 
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
@@ -312,8 +312,7 @@ MakeBufferDesc(duct::rhi::MemoryUsage memoryUsage = duct::rhi::MemoryUsage::GpuO
     desc.allowedResourceKinds = allowedKinds;
     auto validation = duct::rhi::Validate(desc);
     if (validation.IsErr()) {
-        return duct::Result<duct::rhi::RhiBackingBlockDesc>::Err(
-            validation.GetError());
+        return duct::Result<duct::rhi::RhiBackingBlockDesc>::Err(std::move(validation).TakeError());
     }
     return duct::Result<duct::rhi::RhiBackingBlockDesc>::Ok(desc);
 }

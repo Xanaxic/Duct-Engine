@@ -152,7 +152,7 @@ auto FrameContext::ResolveTexture(frame_graph::ResourceHandle handle,
                                   FrameResourceAccess access) const -> Result<FrameTextureView> {
     auto accessResult = AccessResource(handle, access);
     if (accessResult.IsErr()) {
-        return Result<FrameTextureView>::Err(accessResult.GetError());
+        return Result<FrameTextureView>::Err(std::move(accessResult).TakeError());
     }
     const auto it = declarations_.find(handle);
     const FrameResourceDeclaration& declaration = it->second;
@@ -175,7 +175,7 @@ auto FrameContext::ResolveBuffer(frame_graph::ResourceHandle handle,
                                  FrameResourceAccess access) const -> Result<FrameBufferView> {
     auto accessResult = AccessResource(handle, access);
     if (accessResult.IsErr()) {
-        return Result<FrameBufferView>::Err(accessResult.GetError());
+        return Result<FrameBufferView>::Err(std::move(accessResult).TakeError());
     }
     const auto it = declarations_.find(handle);
     const FrameResourceDeclaration& declaration = it->second;

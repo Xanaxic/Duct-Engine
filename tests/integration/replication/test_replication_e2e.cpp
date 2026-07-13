@@ -63,7 +63,7 @@ auto ApplyAnnounceThroughTransport(LoopbackTransport& transport, SceneWorld& cli
     const AnnounceEntry entry{.networkId = networkId, .sceneId = sceneId};
     auto bytes = duct::replication::EncodeAnnounce({&entry, 1});
     if (bytes.IsErr()) {
-        return duct::Result<void>::Err(bytes.GetError());
+        return duct::Result<void>::Err(std::move(bytes).TakeError());
     }
 
     auto sendResult = transport.Send(ConnectionId{1}, ChannelId{0}, bytes.Unwrap());
@@ -73,7 +73,7 @@ auto ApplyAnnounceThroughTransport(LoopbackTransport& transport, SceneWorld& cli
 
     auto packet = transport.Poll();
     if (packet.IsErr()) {
-        return duct::Result<void>::Err(packet.GetError());
+        return duct::Result<void>::Err(std::move(packet).TakeError());
     }
     if (!packet.Unwrap().has_value()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,

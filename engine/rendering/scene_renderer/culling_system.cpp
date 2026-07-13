@@ -59,7 +59,7 @@ auto CullingSystem::Run() -> duct::Result<void> {
                 auto add = world_->AddComponent<scene::RenderVisibility>(e);
                 if (add.IsErr()) {
                     if (resetError.IsOk()) {
-                        resetError = duct::Result<void>::Err(add.GetError());
+                        resetError = duct::Result<void>::Err(std::move(add).TakeError());
                     }
                 } else {
                     vis = &add.Unwrap().get();
@@ -105,7 +105,7 @@ auto CullingSystem::Run() -> duct::Result<void> {
                 if (IsOptionalResourceMissing(meshResolve.GetError().Code())) {
                     return; // Not loaded yet: keep visible=true.
                 }
-                gatherError = duct::Result<void>::Err(meshResolve.GetError());
+                gatherError = duct::Result<void>::Err(std::move(meshResolve).TakeError());
                 return;
             }
             auto handle = std::move(meshResolve).Unwrap();
@@ -114,7 +114,7 @@ auto CullingSystem::Run() -> duct::Result<void> {
                 if (IsOptionalResourceMissing(meshGet.GetError().Code())) {
                     return;
                 }
-                gatherError = duct::Result<void>::Err(meshGet.GetError());
+                gatherError = duct::Result<void>::Err(std::move(meshGet).TakeError());
                 return;
             }
             const auto& mesh = meshGet.Unwrap().get();
@@ -144,7 +144,7 @@ auto CullingSystem::Run() -> duct::Result<void> {
     };
     auto submit = jobSystem_->ParallelFor(std::move(desc));
     if (submit.IsErr()) {
-        return duct::Result<void>::Err(submit.GetError());
+        return duct::Result<void>::Err(std::move(submit).TakeError());
     }
     auto waitResult = jobSystem_->Wait(submit.Unwrap());
     if (waitResult.IsErr()) {

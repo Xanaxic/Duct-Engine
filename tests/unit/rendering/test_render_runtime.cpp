@@ -77,8 +77,8 @@ struct RuntimePipelineRegistration {
         duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
     auto registerResult = registration.registry.Register(std::move(forwardProvider));
     if (registerResult.IsErr()) {
-        return duct::PropagateError(registerResult.GetError(),
-                                    "forward runtime provider registration failed: ");
+        return duct::PropagateError(std::move(registerResult).TakeError(),
+                                    "forward runtime provider registration failed");
     }
     return duct::Result<RuntimePipelineRegistration>::Ok(std::move(registration));
 }

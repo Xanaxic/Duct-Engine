@@ -5,7 +5,7 @@ namespace duct::gpu_runtime {
 auto GpuRuntime::AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::SamplerHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::AcquireSampler");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<rhi::SamplerHandle>(stateValidation);
+        return RuntimeStateError<rhi::SamplerHandle>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     for (auto& record : state_->samplers) {
@@ -17,7 +17,7 @@ auto GpuRuntime::AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::Sam
 
     auto createResult = state_->device->CreateSampler(desc);
     if (createResult.IsErr()) {
-        return Result<rhi::SamplerHandle>::Err(createResult.GetError());
+        return Result<rhi::SamplerHandle>::Err(std::move(createResult).TakeError());
     }
     State::SamplerCacheRecord record;
     record.desc = desc;

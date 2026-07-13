@@ -48,31 +48,31 @@ void ReplicationCaptureSystem::OnUpdate() {
 
     auto schemaValidation = ValidateTransformOnlySystemSchema(*schema_);
     if (schemaValidation.IsErr()) {
-        lastError_ = Result<void>::Err(schemaValidation.GetError());
+        lastError_ = Result<void>::Err(std::move(schemaValidation).TakeError());
         return;
     }
 
     auto stepResult = world_.GetSingleton<time::SimulationStep>();
     if (stepResult.IsErr()) {
-        lastError_ = Result<void>::Err(stepResult.GetError());
+        lastError_ = Result<void>::Err(std::move(stepResult).TakeError());
         return;
     }
 
     const auto tick = networking::NetworkTick{stepResult.Unwrap().get().tick};
     auto snapshotResult = CaptureSnapshot(world_, *schema_, *componentSet_, *idMap_, tick);
     if (snapshotResult.IsErr()) {
-        lastError_ = Result<void>::Err(snapshotResult.GetError());
+        lastError_ = Result<void>::Err(std::move(snapshotResult).TakeError());
         return;
     }
     auto bytesResult = EncodeSnapshot(snapshotResult.Unwrap());
     if (bytesResult.IsErr()) {
-        lastError_ = Result<void>::Err(bytesResult.GetError());
+        lastError_ = Result<void>::Err(std::move(bytesResult).TakeError());
         return;
     }
     auto bytes = bytesResult.Unwrap();
     auto sendResult = transport_->Send(kLoopbackPeer, kReplicationChannel, bytes);
     if (sendResult.IsErr()) {
-        lastError_ = Result<void>::Err(sendResult.GetError());
+        lastError_ = Result<void>::Err(std::move(sendResult).TakeError());
     }
 }
 
@@ -100,13 +100,13 @@ void ReplicationApplySystem::OnUpdate() {
 
     auto schemaValidation = ValidateTransformOnlySystemSchema(*schema_);
     if (schemaValidation.IsErr()) {
-        lastError_ = Result<void>::Err(schemaValidation.GetError());
+        lastError_ = Result<void>::Err(std::move(schemaValidation).TakeError());
         return;
     }
 
     auto packetResult = transport_->Poll();
     if (packetResult.IsErr()) {
-        lastError_ = Result<void>::Err(packetResult.GetError());
+        lastError_ = Result<void>::Err(std::move(packetResult).TakeError());
         return;
     }
     auto packet = packetResult.Unwrap();
@@ -116,7 +116,7 @@ void ReplicationApplySystem::OnUpdate() {
 
     auto applyResult = ApplySnapshot(packet->bytes, world_, *schema_, *componentSet_, *idMap_);
     if (applyResult.IsErr()) {
-        lastError_ = Result<void>::Err(applyResult.GetError());
+        lastError_ = Result<void>::Err(std::move(applyResult).TakeError());
     }
 }
 

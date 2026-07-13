@@ -312,7 +312,7 @@ auto ResourceRegistry::FindLoaded(std::string_view path) const -> Result<Resourc
     // Normalize the path.
     auto normalizedResult = NormalizeResourcePath(path);
     if (!normalizedResult) {
-        return Result<ResourceHandle<T>>::Err(normalizedResult.GetError());
+        return Result<ResourceHandle<T>>::Err(std::move(normalizedResult).TakeError());
     }
     std::string normalizedPath = std::move(normalizedResult).Unwrap();
 
@@ -364,7 +364,7 @@ auto ResourceRegistry::Get(ResourceHandle<T> handle) -> Result<std::reference_wr
 
     auto slotResult = ValidateHandle(handle.index, handle.generation);
     if (!slotResult) {
-        return Result<std::reference_wrapper<T>>::Err(slotResult.GetError());
+        return Result<std::reference_wrapper<T>>::Err(std::move(slotResult).TakeError());
     }
 
     std::uint32_t slotIdx = std::move(slotResult).Unwrap();
@@ -400,7 +400,7 @@ auto ResourceRegistry::Get(ResourceHandle<T> handle) const
 
     auto slotResult = ValidateHandle(handle.index, handle.generation);
     if (!slotResult) {
-        return Result<std::reference_wrapper<const T>>::Err(slotResult.GetError());
+        return Result<std::reference_wrapper<const T>>::Err(std::move(slotResult).TakeError());
     }
 
     std::uint32_t slotIdx = std::move(slotResult).Unwrap();
@@ -456,7 +456,7 @@ template <typename T> auto ResourceRegistry::Unload(ResourceHandle<T> handle) ->
 
     auto slotResult = ValidateHandle(handle.index, handle.generation);
     if (!slotResult) {
-        return Result<void>::Err(slotResult.GetError());
+        return Result<void>::Err(std::move(slotResult).TakeError());
     }
 
     std::uint32_t slotIdx = std::move(slotResult).Unwrap();

@@ -104,7 +104,7 @@ auto ResourceLoadQueue::GetReadyHandle(ResourceLoadTicket ticket) const
                 "GetReadyHandle: failed request has no recorded error",
                 duct::ErrorSubsystem::Resource);
         }
-        return Result<ResourceHandle<T>>::Err(*stored->error);
+        return Result<ResourceHandle<T>>::Err(duct::Error(*stored->error));
     }
 
     if (stored->state != ResourceLoadState::Ready) {
@@ -123,7 +123,7 @@ auto ResourceLoadQueue::GetReadyHandle(ResourceLoadTicket ticket) const
 
     auto pathResult = assets_->GetPath(stored->request.assetId);
     if (!pathResult) {
-        return Result<ResourceHandle<T>>::Err(pathResult.GetError());
+        return Result<ResourceHandle<T>>::Err(std::move(pathResult).TakeError());
     }
     return resources_->FindLoaded<T>(std::move(pathResult).Unwrap());
 }

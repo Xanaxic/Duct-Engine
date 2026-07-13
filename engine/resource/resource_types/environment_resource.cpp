@@ -193,7 +193,7 @@ auto ValidateEnvironmentResourceDesc(const EnvironmentResourceDesc& desc) -> Res
 auto CreateEnvironmentResource(EnvironmentResourceDesc desc) -> Result<EnvironmentResource> {
     auto validation = ValidateEnvironmentResourceDesc(desc);
     if (validation.IsErr()) {
-        return Result<EnvironmentResource>::Err(validation.GetError());
+        return Result<EnvironmentResource>::Err(std::move(validation).TakeError());
     }
     return Result<EnvironmentResource>::Ok(EnvironmentResource(std::move(desc)));
 }
@@ -216,20 +216,20 @@ auto WriteEnvironmentToBytes(const EnvironmentResource& environment)
 
     auto validation = ValidateEnvironmentResourceDesc(desc);
     if (validation.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(validation.GetError());
+        return Result<std::vector<std::byte>>::Err(std::move(validation).TakeError());
     }
 
     auto envBytes = ToU32Size(environment.GetEnvCubemapData().size(), "envCubemap");
     if (envBytes.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(envBytes.GetError());
+        return Result<std::vector<std::byte>>::Err(std::move(envBytes).TakeError());
     }
     auto irradianceBytes = ToU32Size(environment.GetIrradianceData().size(), "irradiance");
     if (irradianceBytes.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(irradianceBytes.GetError());
+        return Result<std::vector<std::byte>>::Err(std::move(irradianceBytes).TakeError());
     }
     auto prefilterBytes = ToU32Size(environment.GetPrefilterData().size(), "prefilter");
     if (prefilterBytes.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(prefilterBytes.GetError());
+        return Result<std::vector<std::byte>>::Err(std::move(prefilterBytes).TakeError());
     }
 
     std::vector<std::byte> out;
@@ -342,7 +342,7 @@ auto duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFr
 
     auto resource = CreateEnvironmentResource(std::move(desc));
     if (resource.IsErr()) {
-        return duct::Result<EnvironmentResource>::Err(resource.GetError());
+        return duct::Result<EnvironmentResource>::Err(std::move(resource).TakeError());
     }
     return resource;
 }

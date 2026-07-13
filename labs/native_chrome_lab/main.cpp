@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
             duct::native_chrome_lab::NativeChromeLabRenderPath::Create(context, shaderDir, options);
         if (path.IsErr()) {
             return duct::Result<std::unique_ptr<duct::app::IRenderPath>>::Err(
-                path.GetError());
+                std::move(path).TakeError());
         }
         return duct::Result<std::unique_ptr<duct::app::IRenderPath>>::Ok(std::move(path).Unwrap());
     };

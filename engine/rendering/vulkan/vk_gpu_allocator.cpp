@@ -576,7 +576,7 @@ auto VulkanGpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<VulkanGpuAllocation> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<VulkanGpuAllocation>::Err(validation.GetError());
+        return Result<VulkanGpuAllocation>::Err(std::move(validation).TakeError());
     }
 
     VkMemoryRequirements requirements{};

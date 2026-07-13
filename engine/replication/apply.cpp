@@ -43,7 +43,8 @@ struct DecodedPropertyValue {
         auto storageResult =
             DecodeReplicatedValue(payloadReader, propertySchema.type, propertySchema.storageSize);
         if (storageResult.IsErr()) {
-            return Result<std::vector<DecodedPropertyValue>>::Err(storageResult.GetError());
+            return Result<std::vector<DecodedPropertyValue>>::Err(
+                std::move(storageResult).TakeError());
         }
         values.push_back(DecodedPropertyValue{
             .property = propertySchema.property,
@@ -66,13 +67,13 @@ auto ApplySnapshot(std::span<const std::byte> bytes, ecs::World& clientWorld,
                    const ReplicationIdMap& idMap) -> Result<void> {
     auto snapshotResult = DecodeSnapshot(bytes);
     if (snapshotResult.IsErr()) {
-        return Result<void>::Err(snapshotResult.GetError());
+        return Result<void>::Err(std::move(snapshotResult).TakeError());
     }
 
     for (const auto& entityPayload : snapshotResult.Unwrap().entities) {
         auto entityResult = idMap.Resolve(entityPayload.networkId);
         if (entityResult.IsErr()) {
-            return Result<void>::Err(entityResult.GetError());
+            return Result<void>::Err(std::move(entityResult).TakeError());
         }
         const ecs::EntityHandle entity = entityResult.Unwrap();
 
@@ -91,13 +92,13 @@ auto ApplySnapshot(std::span<const std::byte> bytes, ecs::World& clientWorld,
 
             auto decodedValues = DecodeComponentPayload(*componentSchema, componentPayload.payload);
             if (decodedValues.IsErr()) {
-                return Result<void>::Err(decodedValues.GetError());
+                return Result<void>::Err(std::move(decodedValues).TakeError());
             }
 
             auto instanceResult =
                 componentSet.GetMutableInstance(clientWorld, entity, componentPayload.typeHash);
             if (instanceResult.IsErr()) {
-                return Result<void>::Err(instanceResult.GetError());
+                return Result<void>::Err(std::move(instanceResult).TakeError());
             }
             auto instance = instanceResult.Unwrap();
             if (!instance.IsPresent()) {
@@ -110,7 +111,7 @@ auto ApplySnapshot(std::span<const std::byte> bytes, ecs::World& clientWorld,
                 auto setResult =
                     value.property->SetRawValue(instance.instance, value.storage.data());
                 if (setResult.IsErr()) {
-                    return Result<void>::Err(setResult.GetError());
+                    return Result<void>::Err(std::move(setResult).TakeError());
                 }
             }
 

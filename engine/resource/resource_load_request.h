@@ -48,7 +48,7 @@ template <typename T>
 
     auto typeResult = assets.GetRegisteredTypeHash(req.assetId);
     if (!typeResult) {
-        return Result<ResourceHandle<T>>::Err(typeResult.GetError());
+        return Result<ResourceHandle<T>>::Err(std::move(typeResult).TakeError());
     }
     if (typeResult.Unwrap() != ResourceTraits<T>::GetTypeHash()) {
         return Result<ResourceHandle<T>>::Err(
@@ -59,7 +59,7 @@ template <typename T>
 
     auto pathResult = assets.GetPath(req.assetId);
     if (!pathResult) {
-        return Result<ResourceHandle<T>>::Err(pathResult.GetError());
+        return Result<ResourceHandle<T>>::Err(std::move(pathResult).TakeError());
     }
 
     return resources.Load<T>(std::move(pathResult).Unwrap());

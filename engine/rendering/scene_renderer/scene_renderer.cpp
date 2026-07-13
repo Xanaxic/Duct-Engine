@@ -197,7 +197,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                                            });
         if (uploadResult.IsErr()) {
             ++metrics_.hardGpuErrorCount;
-            gpuError = duct::Result<void>::Err(uploadResult.GetError());
+            gpuError = duct::Result<void>::Err(std::move(uploadResult).TakeError());
             return nullptr;
         }
         return &uploadResult.Unwrap().get();
@@ -278,7 +278,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 }
 
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(meshResolve.GetError());
+                gpuError = duct::Result<void>::Err(std::move(meshResolve).TakeError());
                 return;
             }
             auto meshHandle = std::move(meshResolve).Unwrap();
@@ -297,7 +297,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 }
 
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(meshGetResult.GetError());
+                gpuError = duct::Result<void>::Err(std::move(meshGetResult).TakeError());
                 return;
             }
             auto& mesh = meshGetResult.Unwrap().get();
@@ -305,7 +305,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             auto buffersResult = residency_->GetOrUploadMesh(meshHandle, mesh);
             if (buffersResult.IsErr()) {
                 ++metrics_.hardGpuErrorCount;
-                gpuError = duct::Result<void>::Err(buffersResult.GetError());
+                gpuError = duct::Result<void>::Err(std::move(buffersResult).TakeError());
                 return;
             }
             (void)buffersResult.Unwrap().get();
@@ -330,7 +330,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 meshRenderer.materialRef, *assetRegistry_, *resourceRegistry_);
             if (matResolve.IsErr()) {
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(matResolve.GetError());
+                gpuError = duct::Result<void>::Err(std::move(matResolve).TakeError());
                 addVisibility(VisibilityClassification::SkippedInvalidResource,
                               VisibilityReason::InvalidResource);
                 return;
@@ -340,7 +340,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             auto matGetResult = resourceRegistry_->Get<duct::resource::MaterialResource>(matHandle);
             if (matGetResult.IsErr()) {
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(matGetResult.GetError());
+                gpuError = duct::Result<void>::Err(std::move(matGetResult).TakeError());
                 addVisibility(VisibilityClassification::SkippedInvalidResource,
                               VisibilityReason::InvalidResource);
                 return;
@@ -376,7 +376,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 matHandle, *material, *albedoEntry, *normalEntry, *mrEntry, *emissiveEntry);
             if (matUploadResult.IsErr()) {
                 ++metrics_.hardGpuErrorCount;
-                gpuError = duct::Result<void>::Err(matUploadResult.GetError());
+                gpuError = duct::Result<void>::Err(std::move(matUploadResult).TakeError());
                 return;
             }
             (void)matUploadResult.Unwrap().get();
@@ -387,7 +387,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             auto renderQueueResult = RenderQueueFromAlphaMode(material->GetAlphaMode());
             if (renderQueueResult.IsErr()) {
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(renderQueueResult.GetError());
+                gpuError = duct::Result<void>::Err(std::move(renderQueueResult).TakeError());
                 addVisibility(VisibilityClassification::SkippedInvalidResource,
                               VisibilityReason::InvalidResource);
                 return;

@@ -301,7 +301,7 @@ template <typename Handle, typename Record> class D3D12HandleRegistry {
         -> Result<std::reference_wrapper<Record>> {
         auto validation = ValidateLookup(handle, operation);
         if (validation.IsErr()) {
-            return Result<std::reference_wrapper<Record>>::Err(validation.GetError());
+            return Result<std::reference_wrapper<Record>>::Err(std::move(validation).TakeError());
         }
         return Result<std::reference_wrapper<Record>>::Ok(std::ref(records_[handle.index]));
     }
@@ -310,7 +310,8 @@ template <typename Handle, typename Record> class D3D12HandleRegistry {
         -> Result<std::reference_wrapper<const Record>> {
         auto validation = ValidateLookup(handle, operation);
         if (validation.IsErr()) {
-            return Result<std::reference_wrapper<const Record>>::Err(validation.GetError());
+            return Result<std::reference_wrapper<const Record>>::Err(
+                std::move(validation).TakeError());
         }
         return Result<std::reference_wrapper<const Record>>::Ok(std::cref(records_[handle.index]));
     }

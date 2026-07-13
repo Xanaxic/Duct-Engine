@@ -26,7 +26,7 @@ auto ReplicationComponentSet::GetReadOnlyInstance(const ecs::World& world, ecs::
     }
     auto result = inspectors_.GetInstance(world, entity, typeHash);
     if (result.IsErr()) {
-        return Result<ecs::ComponentInstanceView>::Err(result.GetError());
+        return Result<ecs::ComponentInstanceView>::Err(std::move(result).TakeError());
     }
     return result;
 }
@@ -42,7 +42,7 @@ auto ReplicationComponentSet::GetMutableInstance(ecs::World& world, ecs::EntityH
     }
     auto result = editors_.GetInstance(world, entity, typeHash);
     if (result.IsErr()) {
-        return Result<ecs::MutableComponentInstanceView>::Err(result.GetError());
+        return Result<ecs::MutableComponentInstanceView>::Err(std::move(result).TakeError());
     }
     return result;
 }

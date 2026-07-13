@@ -267,23 +267,23 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
             }
             auto major = ParseU32(parts[3], "package major");
             if (major.IsErr()) {
-                return Result<ShaderLibrary>::Err(major.GetError());
+                return Result<ShaderLibrary>::Err(std::move(major).TakeError());
             }
             auto minor = ParseU32(parts[4], "package minor");
             if (minor.IsErr()) {
-                return Result<ShaderLibrary>::Err(minor.GetError());
+                return Result<ShaderLibrary>::Err(std::move(minor).TakeError());
             }
             auto stage = ParseStage(parts[5]);
             if (stage.IsErr()) {
-                return Result<ShaderLibrary>::Err(stage.GetError());
+                return Result<ShaderLibrary>::Err(std::move(stage).TakeError());
             }
             auto format = ParseFormat(parts[7]);
             if (format.IsErr()) {
-                return Result<ShaderLibrary>::Err(format.GetError());
+                return Result<ShaderLibrary>::Err(std::move(format).TakeError());
             }
             auto bytecode = ReadBinaryFile(packageRoot / parts[8]);
             if (bytecode.IsErr()) {
-                return Result<ShaderLibrary>::Err(bytecode.GetError());
+                return Result<ShaderLibrary>::Err(std::move(bytecode).TakeError());
             }
             ShaderPackage package;
             package.id = ShaderId{parts[1]};
@@ -311,7 +311,7 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
             }
             auto stage = ParseStage(parts[3]);
             if (stage.IsErr()) {
-                return Result<ShaderLibrary>::Err(stage.GetError());
+                return Result<ShaderLibrary>::Err(std::move(stage).TakeError());
             }
             auto slot = ParseU32(parts[6], "resource slot");
             auto type = ParseBindingType(parts[7]);
@@ -485,7 +485,7 @@ auto ShaderLibrary::FindVariant(const ShaderVariantKey& key, rhi::Backend backen
                        package.entryPoint == key.entryPoint;
             });
         auto backendValidation = ValidatePackageForBackend(*variantIt, backend);
-        return Result<ShaderPackage>::Err(backendValidation.GetError());
+        return Result<ShaderPackage>::Err(std::move(backendValidation).TakeError());
     }
     if (backendMatches > 1) {
         return Result<ShaderPackage>::Err(
@@ -496,7 +496,7 @@ auto ShaderLibrary::FindVariant(const ShaderVariantKey& key, rhi::Backend backen
     }
     auto backendValidation = ValidatePackageForBackend(*selected, backend);
     if (backendValidation.IsErr()) {
-        return Result<ShaderPackage>::Err(backendValidation.GetError());
+        return Result<ShaderPackage>::Err(std::move(backendValidation).TakeError());
     }
     return Result<ShaderPackage>::Ok(*selected);
 }
@@ -536,7 +536,7 @@ auto ShaderLibrary::FindVariantStage(const ShaderVariantKey& key, ShaderStage st
     }
     if (backendMatches == 0) {
         auto backendValidation = ValidatePackageForBackend(*firstStageMatch, backend);
-        return Result<ShaderPackage>::Err(backendValidation.GetError());
+        return Result<ShaderPackage>::Err(std::move(backendValidation).TakeError());
     }
     if (backendMatches > 1) {
         return Result<ShaderPackage>::Err(ErrorCode::InvalidData,
@@ -546,7 +546,7 @@ auto ShaderLibrary::FindVariantStage(const ShaderVariantKey& key, ShaderStage st
     }
     auto backendValidation = ValidatePackageForBackend(*selected, backend);
     if (backendValidation.IsErr()) {
-        return Result<ShaderPackage>::Err(backendValidation.GetError());
+        return Result<ShaderPackage>::Err(std::move(backendValidation).TakeError());
     }
     return Result<ShaderPackage>::Ok(*selected);
 }

@@ -54,7 +54,7 @@ auto VulkanDescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& 
     // Validate descriptor.
     auto validationResult = rhi::Validate(desc);
     if (validationResult.IsErr()) {
-        return Result<VulkanDescriptorLayout>::Err(validationResult.GetError());
+        return Result<VulkanDescriptorLayout>::Err(std::move(validationResult).TakeError());
     }
 
     // Convert bindings to Vulkan types.

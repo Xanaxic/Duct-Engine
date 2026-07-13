@@ -135,7 +135,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
 
         auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
-            return duct::PropagateError(typeHashResult.GetError(), entryPrefix);
+            return duct::PropagateError(std::move(typeHashResult).TakeError(), entryPrefix);
         }
 
         if (!entriesByAssetId.emplace(entry.assetId, &entry).second) {
@@ -203,7 +203,8 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
         const auto& toEntry = *toIt->second;
         auto expectedTextureKindResult = ExpectedTextureKindForUsage(dep.usage);
         if (expectedTextureKindResult.IsErr()) {
-            return duct::PropagateError(expectedTextureKindResult.GetError(), depPrefix);
+            return duct::PropagateError(std::move(expectedTextureKindResult).TakeError(),
+                                        depPrefix);
         }
         const auto expectedTextureKind = std::move(expectedTextureKindResult).Unwrap();
 

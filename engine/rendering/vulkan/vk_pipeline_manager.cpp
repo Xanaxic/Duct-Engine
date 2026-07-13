@@ -72,7 +72,7 @@ auto VulkanPipelineManager::CreateShaderModule(const ShaderModuleDesc& desc)
 
     auto validationResult = rhi::Validate(desc);
     if (validationResult.IsErr()) {
-        return Result<ShaderHandle>::Err(validationResult.GetError());
+        return Result<ShaderHandle>::Err(std::move(validationResult).TakeError());
     }
     if (desc.format != ShaderBytecodeFormat::Spirv) {
         return Result<ShaderHandle>::Err(
@@ -84,7 +84,7 @@ auto VulkanPipelineManager::CreateShaderModule(const ShaderModuleDesc& desc)
     auto shaderResult = VulkanShaderModule::Create(device_, ToVkShaderStage(desc.stage),
                                                    desc.bytecode, desc.entryPoint, desc.debugName);
     if (shaderResult.IsErr()) {
-        return Result<ShaderHandle>::Err(shaderResult.GetError());
+        return Result<ShaderHandle>::Err(std::move(shaderResult).TakeError());
     }
 
     auto shader = std::move(shaderResult).Unwrap();
@@ -162,7 +162,7 @@ auto VulkanPipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
 
     auto pcValidation = rhi::Validate(desc);
     if (pcValidation.IsErr()) {
-        return Result<PipelineHandle>::Err(pcValidation.GetError());
+        return Result<PipelineHandle>::Err(std::move(pcValidation).TakeError());
     }
     if (desc.bindGroupLayouts.size() > maxBindGroups_) {
         return Result<PipelineHandle>::Err(
@@ -188,7 +188,7 @@ auto VulkanPipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
     for (const auto& descriptorLayout : desc.bindGroupLayouts) {
         auto layoutResult = callbacks_.getDescriptorLayout(descriptorLayout);
         if (layoutResult.IsErr()) {
-            return duct::PropagateError(layoutResult.GetError(), "PipelineLayoutDesc: ");
+            return duct::PropagateError(std::move(layoutResult).TakeError(), "PipelineLayoutDesc");
         }
         vkLayouts.push_back(layoutResult.Unwrap().get().GetVkDescriptorSetLayout());
         bindGroupLayouts.push_back(descriptorLayout);
@@ -207,7 +207,7 @@ auto VulkanPipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
     auto layoutResult = VulkanPipelineLayout::Create(device_, vkLayouts, vkPushConstantRanges,
                                                      desc.pushConstantRanges, desc.debugName);
     if (layoutResult.IsErr()) {
-        return Result<PipelineHandle>::Err(layoutResult.GetError());
+        return Result<PipelineHandle>::Err(std::move(layoutResult).TakeError());
     }
 
     auto layout = std::move(layoutResult).Unwrap();
@@ -319,20 +319,20 @@ auto VulkanPipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& d
 
     auto validationResult = rhi::Validate(desc);
     if (validationResult.IsErr()) {
-        return Result<PipelineHandle>::Err(validationResult.GetError());
+        return Result<PipelineHandle>::Err(std::move(validationResult).TakeError());
     }
 
     auto vertModule = GetShaderModule(desc.vertexShader);
     if (vertModule.IsErr()) {
-        return duct::PropagateError(vertModule.GetError(), "GraphicsPipelineDesc: ");
+        return duct::PropagateError(std::move(vertModule).TakeError(), "GraphicsPipelineDesc");
     }
     auto fragModule = GetShaderModule(desc.fragmentShader);
     if (fragModule.IsErr()) {
-        return duct::PropagateError(fragModule.GetError(), "GraphicsPipelineDesc: ");
+        return duct::PropagateError(std::move(fragModule).TakeError(), "GraphicsPipelineDesc");
     }
     auto pipelineLayout = GetPipelineLayout(desc.pipelineLayout);
     if (pipelineLayout.IsErr()) {
-        return duct::PropagateError(pipelineLayout.GetError(), "GraphicsPipelineDesc: ");
+        return duct::PropagateError(std::move(pipelineLayout).TakeError(), "GraphicsPipelineDesc");
     }
 
     const VkFormat vkFormat = ToVkFormat(desc.colorAttachmentFormat);
@@ -386,7 +386,7 @@ auto VulkanPipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& d
 
     auto pipelineResult = VulkanGraphicsPipeline::Create(createInfo);
     if (pipelineResult.IsErr()) {
-        return Result<PipelineHandle>::Err(pipelineResult.GetError());
+        return Result<PipelineHandle>::Err(std::move(pipelineResult).TakeError());
     }
 
     auto pipeline = std::move(pipelineResult).Unwrap();

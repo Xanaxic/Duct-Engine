@@ -49,10 +49,10 @@ auto CreateRenderFrameSnapshot(RenderFrameKind kind, RenderFrameSerial serial,
                                double interpolationAlpha) -> Result<RenderFrameSnapshot> {
     auto order = BuildFrameParticipantOrder(kind);
     if (order.IsErr()) {
-        return Result<RenderFrameSnapshot>::Err(order.GetError());
+        return Result<RenderFrameSnapshot>::Err(std::move(order).TakeError());
     }
     if (auto outputResult = ValidateRenderOutputSet(outputSet, nullptr); outputResult.IsErr()) {
-        return Result<RenderFrameSnapshot>::Err(outputResult.GetError());
+        return Result<RenderFrameSnapshot>::Err(std::move(outputResult).TakeError());
     }
 
     RenderFrameSnapshot snapshot;

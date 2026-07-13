@@ -25,6 +25,8 @@ using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
 using duct::rhi::d3d12::BuildD3D12GpuAllocationPolicy;
 using duct::rhi::d3d12::D3D12Device;
+using duct::rhi::d3d12::D3D12GpuAllocation;
+using duct::rhi::d3d12::D3D12GpuAllocationCreateInfo;
 using duct::rhi::d3d12::D3D12GpuAllocationDomain;
 using duct::rhi::d3d12::D3D12GpuAllocationResourceKind;
 using duct::rhi::d3d12::D3D12GpuAllocator;
@@ -185,8 +187,28 @@ TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
     auto result = allocator.AllocateBackingBlock(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::NotInitialized);
+    EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
     EXPECT_NE(std::string(result.GetError().Message()).find("D3D12MA"), std::string::npos);
+}
+
+TEST(D3D12GpuAllocator, UninitializedAllocatorRejectsResourceCreationConsistently) {
+    D3D12GpuAllocator allocator;
+    const D3D12GpuAllocationCreateInfo createInfo{};
+    const D3D12_RESOURCE_DESC resourceDesc{};
+
+    auto committed = allocator.CreateCommittedResource(createInfo, resourceDesc,
+                                                       D3D12_RESOURCE_STATE_COMMON, nullptr);
+    ASSERT_TRUE(committed.IsErr());
+    EXPECT_EQ(committed.GetError().Code(), duct::ErrorCode::NotInitialized);
+    EXPECT_EQ(committed.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
+
+    D3D12GpuAllocation backingAllocation;
+    auto placed = allocator.CreatePlacedResource(backingAllocation, 0, resourceDesc,
+                                                 D3D12_RESOURCE_STATE_COMMON, nullptr);
+    ASSERT_TRUE(placed.IsErr());
+    EXPECT_EQ(placed.GetError().Code(), duct::ErrorCode::NotInitialized);
+    EXPECT_EQ(placed.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
 }
 
 TEST(D3D12GpuAllocator, ResidencyRiskPlacementEmitsPressureDiagnostic) {
@@ -217,7 +239,8 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPublicResourceCreation) {
     auto result = device.CreateBuffer(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::NotInitialized);
+    EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
     EXPECT_NE(std::string(result.GetError().Message()).find("requires an initialized device"),
               std::string::npos);
 }
@@ -232,7 +255,8 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPlacedRequirementQueries) {
     };
     auto bufferResult = device.GetPlacedBufferRequirements(buffer, GpuMemoryDomain::DeviceLocal);
     ASSERT_TRUE(bufferResult.IsErr());
-    EXPECT_EQ(bufferResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(bufferResult.GetError().Code(), duct::ErrorCode::NotInitialized);
+    EXPECT_EQ(bufferResult.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
     EXPECT_NE(std::string(bufferResult.GetError().Message()).find("requires an initialized device"),
               std::string::npos);
 
@@ -250,7 +274,8 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPlacedRequirementQueries) {
     };
     auto textureResult = device.GetPlacedTextureRequirements(texture, GpuMemoryDomain::DeviceLocal);
     ASSERT_TRUE(textureResult.IsErr());
-    EXPECT_EQ(textureResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(textureResult.GetError().Code(), duct::ErrorCode::NotInitialized);
+    EXPECT_EQ(textureResult.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
     EXPECT_NE(std::string(textureResult.GetError().Message()).find("requires an initialized device"),
               std::string::npos);
 }
@@ -271,7 +296,8 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsCreateBindGroupLayout) {
     auto result = device.CreateBindGroupLayout(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::NotInitialized);
+    EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
     EXPECT_NE(std::string(result.GetError().Message()).find("requires an initialized device"),
               std::string::npos);
 }

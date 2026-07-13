@@ -343,7 +343,7 @@ auto VulkanResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<Buffe
 
     auto bufferResult = VulkanBuffer::Create(gpuAllocator_, device_, desc);
     if (bufferResult.IsErr()) {
-        return Result<BufferHandle>::Err(bufferResult.GetError());
+        return Result<BufferHandle>::Err(std::move(bufferResult).TakeError());
     }
     auto buffer = std::move(bufferResult).Unwrap();
     const std::string debugName = desc.debugName != nullptr ? desc.debugName : "";
@@ -413,7 +413,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
 
     auto createInfo = MakeVulkanBufferCreateInfo(desc);
     if (createInfo.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(createInfo).TakeError());
     }
     if (const auto* cached = FindCachedPlacedBufferRequirements(desc, domain); cached != nullptr) {
         return Result<RhiPlacedResourceRequirements>::Ok(*cached);
@@ -433,7 +433,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
     auto coherency =
         gpuAllocator_.GetMappingCoherencyForRequirements(nativeRequirements.memoryTypeBits, domain);
     if (coherency.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(coherency.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(coherency).TakeError());
     }
 
     RhiPlacedResourceRequirements requirements{
@@ -450,7 +450,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
     };
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(validation).TakeError());
     }
     CachePlacedBufferRequirements(desc, domain, requirements);
     return Result<RhiPlacedResourceRequirements>::Ok(requirements);
@@ -471,7 +471,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
 
     auto createInfo = MakeVulkanImageCreateInfo(desc);
     if (createInfo.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(createInfo).TakeError());
     }
     if (const auto* cached = FindCachedPlacedTextureRequirements(desc, domain); cached != nullptr) {
         return Result<RhiPlacedResourceRequirements>::Ok(*cached);
@@ -491,7 +491,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
     auto coherency =
         gpuAllocator_.GetMappingCoherencyForRequirements(nativeRequirements.memoryTypeBits, domain);
     if (coherency.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(coherency.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(coherency).TakeError());
     }
 
     RhiPlacedResourceRequirements requirements{
@@ -508,7 +508,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
     };
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(validation).TakeError());
     }
     CachePlacedTextureRequirements(desc, domain, requirements);
     return Result<RhiPlacedResourceRequirements>::Ok(requirements);
@@ -538,8 +538,8 @@ auto VulkanResourceManager::MergePlacedRequirements(
     const auto& first = requirements.front();
     auto firstValidation = Validate(first);
     if (firstValidation.IsErr()) {
-        return duct::PropagateError(firstValidation.GetError(),
-                                    "MergePlacedRequirements: member[0] is invalid: ");
+        return duct::PropagateError(std::move(firstValidation).TakeError(),
+                                    "MergePlacedRequirements: member[0] is invalid");
     }
     const RhiPlacedResourceKind kind = first.resourceKind;
     const GpuMemoryDomain domain = first.domain;
@@ -558,9 +558,9 @@ auto VulkanResourceManager::MergePlacedRequirements(
         const auto& member = requirements[i];
         auto memberValidation = Validate(member);
         if (memberValidation.IsErr()) {
-            return duct::PropagateError(memberValidation.GetError(),
+            return duct::PropagateError(std::move(memberValidation).TakeError(),
                                         "MergePlacedRequirements: member[" + std::to_string(i) +
-                                            "] is invalid: ");
+                                            "] is invalid");
         }
         if (member.resourceKind != kind) {
             return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
@@ -605,7 +605,7 @@ auto VulkanResourceManager::MergePlacedRequirements(
     };
     auto mergedValidation = Validate(merged);
     if (mergedValidation.IsErr()) {
-        return Result<RhiMergedBackingRequirement>::Err(mergedValidation.GetError());
+        return Result<RhiMergedBackingRequirement>::Err(std::move(mergedValidation).TakeError());
     }
     return Result<RhiMergedBackingRequirement>::Ok(merged);
 }
@@ -623,11 +623,11 @@ auto VulkanResourceManager::AllocateBackingBlock(const RhiBackingBlockDesc& desc
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(validation.GetError());
+        return Result<RhiBackingBlockHandle>::Err(std::move(validation).TakeError());
     }
     auto allocationResult = gpuAllocator_.AllocateBackingBlock(desc);
     if (allocationResult.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(allocationResult.GetError());
+        return Result<RhiBackingBlockHandle>::Err(std::move(allocationResult).TakeError());
     }
 
     BackingBlockEntry entry;
@@ -700,23 +700,23 @@ auto VulkanResourceManager::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
     }
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
-        return Result<BufferHandle>::Err(validation.GetError());
+        return Result<BufferHandle>::Err(std::move(validation).TakeError());
     }
     auto requirements = GetPlacedBufferRequirements(desc.buffer, backing.desc.domain);
     if (requirements.IsErr()) {
-        return Result<BufferHandle>::Err(requirements.GetError());
+        return Result<BufferHandle>::Err(std::move(requirements).TakeError());
     }
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
         requirements.Unwrap(), RhiPlacedResourceKind::Buffer, "CreatePlacedBuffer");
     if (requirementValidation.IsErr()) {
-        return Result<BufferHandle>::Err(requirementValidation.GetError());
+        return Result<BufferHandle>::Err(std::move(requirementValidation).TakeError());
     }
 
     auto bufferResult = VulkanBuffer::CreatePlaced(gpuAllocator_, device_, backing.allocation,
                                                    desc.offset, desc.buffer);
     if (bufferResult.IsErr()) {
-        return Result<BufferHandle>::Err(bufferResult.GetError());
+        return Result<BufferHandle>::Err(std::move(bufferResult).TakeError());
     }
     auto buffer = std::move(bufferResult).Unwrap();
     const std::string debugName = desc.buffer.debugName != nullptr ? desc.buffer.debugName : "";
@@ -766,23 +766,23 @@ auto VulkanResourceManager::CreatePlacedTexture(const RhiPlacedTextureDesc& desc
     }
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
-        return Result<TextureHandle>::Err(validation.GetError());
+        return Result<TextureHandle>::Err(std::move(validation).TakeError());
     }
     auto requirements = GetPlacedTextureRequirements(desc.texture, backing.desc.domain);
     if (requirements.IsErr()) {
-        return Result<TextureHandle>::Err(requirements.GetError());
+        return Result<TextureHandle>::Err(std::move(requirements).TakeError());
     }
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
         requirements.Unwrap(), RhiPlacedResourceKind::Texture, "CreatePlacedTexture");
     if (requirementValidation.IsErr()) {
-        return Result<TextureHandle>::Err(requirementValidation.GetError());
+        return Result<TextureHandle>::Err(std::move(requirementValidation).TakeError());
     }
 
     auto textureResult = VulkanTexture::CreatePlaced(gpuAllocator_, device_, backing.allocation,
                                                      desc.offset, desc.texture);
     if (textureResult.IsErr()) {
-        return Result<TextureHandle>::Err(textureResult.GetError());
+        return Result<TextureHandle>::Err(std::move(textureResult).TakeError());
     }
     auto texture = std::move(textureResult).Unwrap();
 
@@ -922,7 +922,7 @@ auto VulkanResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offse
 
     auto mapResult = entry.buffer.Map();
     if (mapResult.IsErr()) {
-        return Result<void>::Err(mapResult.GetError());
+        return Result<void>::Err(std::move(mapResult).TakeError());
     }
 
     auto* mappedPtr = static_cast<std::byte*>(mapResult.Unwrap()) + offset;
@@ -944,7 +944,7 @@ auto VulkanResourceManager::CreateTexture(const TextureDesc& desc) -> Result<Tex
 
     auto textureResult = VulkanTexture::Create(gpuAllocator_, device_, desc);
     if (textureResult.IsErr()) {
-        return Result<TextureHandle>::Err(textureResult.GetError());
+        return Result<TextureHandle>::Err(std::move(textureResult).TakeError());
     }
     auto texture = std::move(textureResult).Unwrap();
 
@@ -1136,7 +1136,7 @@ auto VulkanResourceManager::CreateSampler(const SamplerDesc& desc) -> Result<Sam
 
     auto samplerResult = VulkanSampler::Create(physicalDevice_, device_, desc);
     if (samplerResult.IsErr()) {
-        return Result<SamplerHandle>::Err(samplerResult.GetError());
+        return Result<SamplerHandle>::Err(std::move(samplerResult).TakeError());
     }
     auto sampler = std::move(samplerResult).Unwrap();
 

@@ -252,15 +252,15 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
     for (const auto& barrier : barriers) {
         auto desc = ResolveBarrierDesc(plan, physicalization, barrier);
         if (desc.IsErr()) {
-            return Result<void>::Err(desc.GetError());
+            return Result<void>::Err(std::move(desc).TakeError());
         }
         resolved.push_back(desc.Unwrap());
     }
 
     auto transition = commandList.TransitionResources(resolved);
     if (transition.IsErr()) {
-        return duct::PropagateError(transition.GetError(),
-                                    "FrameGraph::Execute: resource barrier batch failed: ");
+        return duct::PropagateError(std::move(transition).TakeError(),
+                                    "FrameGraph::Execute: resource barrier batch failed");
     }
     return Result<void>::Ok();
 }
@@ -456,7 +456,7 @@ auto ExecuteContext::ResolveAttachmentFinalState(ResourceHandle resource) const
 auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Result<ResourceHandle> {
     auto validation = ValidateTransientTextureDesc(desc);
     if (validation.IsErr()) {
-        return Result<ResourceHandle>::Err(validation.GetError());
+        return Result<ResourceHandle>::Err(std::move(validation).TakeError());
     }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
@@ -472,7 +472,7 @@ auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Resu
 auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> Result<ResourceHandle> {
     auto validation = ValidateTransientBufferDesc(desc);
     if (validation.IsErr()) {
-        return Result<ResourceHandle>::Err(validation.GetError());
+        return Result<ResourceHandle>::Err(std::move(validation).TakeError());
     }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
@@ -1046,7 +1046,7 @@ auto FrameGraph::Compile() -> Result<void> {
                 "FrameGraphDebugDump\nfailure: " + std::string(plan.GetError().Message()) + "\n"};
         compilePlan_ = failedPlan;
         lastDebugDump_ = failedPlan.debugDump;
-        return Result<void>::Err(plan.GetError());
+        return Result<void>::Err(std::move(plan).TakeError());
     }
 
     compilePlan_ = std::move(plan).Unwrap();
@@ -1078,7 +1078,7 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
                          const FrameGraphPhysicalization& physicalization) -> Result<void> {
     auto planResult = GetCompilePlan();
     if (planResult.IsErr()) {
-        return Result<void>::Err(planResult.GetError());
+        return Result<void>::Err(std::move(planResult).TakeError());
     }
 
     const auto& plan = planResult.Unwrap().get();

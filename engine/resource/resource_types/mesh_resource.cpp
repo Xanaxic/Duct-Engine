@@ -307,7 +307,7 @@ auto MeshResource::CreateFromCookedAsset(std::vector<StaticMeshVertex> vertices,
 
     auto validation = ValidateMeshAsset(mesh);
     if (validation.IsErr()) {
-        return Result<MeshResource>::Err(validation.GetError());
+        return Result<MeshResource>::Err(std::move(validation).TakeError());
     }
     return Result<MeshResource>::Ok(std::move(mesh));
 }
@@ -869,7 +869,7 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
 auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>> {
     auto validation = ValidateMeshAsset(mesh);
     if (validation.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(validation.GetError());
+        return Result<std::vector<std::byte>>::Err(std::move(validation).TakeError());
     }
 
     const auto vertexCount = mesh.GetVertexCount();
@@ -1061,7 +1061,7 @@ static auto LoadLegacyStaticPbrMeshBytes(std::span<const std::byte> data) -> Res
     MeshResource mesh(std::move(vertices), std::move(indices), bounds, std::move(subMeshes));
     auto validation = ValidateMeshAsset(mesh);
     if (validation.IsErr()) {
-        return Result<MeshResource>::Err(validation.GetError());
+        return Result<MeshResource>::Err(std::move(validation).TakeError());
     }
     return Result<MeshResource>::Ok(std::move(mesh));
 }
@@ -1081,7 +1081,7 @@ auto MigrateLegacyStaticPbrMeshBytesForCook(std::span<const std::byte> data)
     }
     auto legacy = LoadLegacyStaticPbrMeshBytes(data);
     if (legacy.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(legacy.GetError());
+        return Result<std::vector<std::byte>>::Err(std::move(legacy).TakeError());
     }
     return WriteMeshToBytes(legacy.Unwrap());
 }
@@ -1333,7 +1333,7 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
 
     auto validation = ValidateMeshAsset(mesh);
     if (validation.IsErr()) {
-        return duct::Result<MeshResource>::Err(validation.GetError());
+        return duct::Result<MeshResource>::Err(std::move(validation).TakeError());
     }
     return duct::Result<MeshResource>::Ok(std::move(mesh));
 }

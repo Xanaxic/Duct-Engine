@@ -699,7 +699,7 @@ TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
                                    auto read = ctx.ResolveBuffer(
                                        resource, duct::frame_graph::FrameAccessIntent::Read);
                                    if (read.IsErr()) {
-                                       return duct::Result<void>::Err(read.GetError());
+                                       return duct::Result<void>::Err(std::move(read).TakeError());
                                    }
                                    EXPECT_EQ(read.Unwrap(), bufferHandle);
                                    EXPECT_TRUE(

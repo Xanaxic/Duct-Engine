@@ -141,7 +141,7 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
     };
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(validation).TakeError());
     }
     return Result<RhiPlacedResourceRequirements>::Ok(requirements);
 }
@@ -250,7 +250,7 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 [[nodiscard]] auto BuildD3D12SamplerDesc(const SamplerDesc& desc) -> Result<D3D12_SAMPLER_DESC> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<D3D12_SAMPLER_DESC>::Err(validation.GetError());
+        return Result<D3D12_SAMPLER_DESC>::Err(std::move(validation).TakeError());
     }
     if (!IsKnownFilterMode(desc.minFilter) || !IsKnownFilterMode(desc.magFilter) ||
         !IsKnownFilterMode(desc.mipFilter)) {
@@ -273,7 +273,7 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 
     auto filter = ToD3D12SamplerFilter(desc);
     if (filter.IsErr()) {
-        return Result<D3D12_SAMPLER_DESC>::Err(filter.GetError());
+        return Result<D3D12_SAMPLER_DESC>::Err(std::move(filter).TakeError());
     }
 
     D3D12_SAMPLER_DESC sampler{};
@@ -574,7 +574,8 @@ ValidateD3D12RenderingPipelineCompatibility(Format renderingColorFormat, bool re
                                              const char* operation) -> Result<std::uint32_t> {
     auto regionValidation = Validate(region);
     if (regionValidation.IsErr()) {
-        return duct::PropagateError(regionValidation.GetError(), std::string(operation) + ": ");
+        return duct::PropagateError(std::move(regionValidation).TakeError(),
+                                    std::string(operation));
     }
     if (region.bufferOffset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
@@ -1145,8 +1146,8 @@ struct D3D12Device::Impl {
                            : descriptorStorage_.ReleaseUnreferenced(allocation);
         if (release.IsErr()) {
             return duct::PropagateError(
-                release.GetError(),
-                std::string(operation != nullptr ? operation : "D3D12 descriptor release") + ": ");
+                std::move(release).TakeError(),
+                std::string(operation != nullptr ? operation : "D3D12 descriptor release"));
         }
         return Result<void>::Ok();
     }
@@ -1527,7 +1528,7 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
         auto textureResult = owner_.registries_.textures.Lookup(info.colorAttachment.target.texture,
                                                                 "BeginRendering color texture");
         if (textureResult.IsErr()) {
-            return duct::PropagateError(textureResult.GetError(), "BeginRendering: ");
+            return duct::PropagateError(std::move(textureResult).TakeError(), "BeginRendering");
         }
         D3D12TextureRecord& texture = textureResult.Unwrap().get();
         if (!HasAnyFlag(texture.info.usage, TextureUsage::ColorAttachment)) {
@@ -1554,7 +1555,7 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
         }
         auto finalNative = ToD3D12TextureState(info.colorAttachment.finalState);
         if (finalNative.IsErr()) {
-            return duct::PropagateError(finalNative.GetError(), "BeginRendering: ");
+            return duct::PropagateError(std::move(finalNative).TakeError(), "BeginRendering");
         }
         colorFinalNative = finalNative.Unwrap();
         colorResource = texture.resource.Get();
@@ -1572,7 +1573,7 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
         auto depthResult = owner_.registries_.textures.Lookup(info.depthAttachment.target.texture,
                                                               "BeginRendering depth texture");
         if (depthResult.IsErr()) {
-            return duct::PropagateError(depthResult.GetError(), "BeginRendering: ");
+            return duct::PropagateError(std::move(depthResult).TakeError(), "BeginRendering");
         }
         D3D12TextureRecord& depthTexture = depthResult.Unwrap().get();
         auto depthValidation = ValidateD3D12DepthAttachment(info, depthTexture.info);
@@ -1586,7 +1587,7 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
         }
         auto finalNative = ToD3D12TextureState(info.depthAttachment.finalState);
         if (finalNative.IsErr()) {
-            return duct::PropagateError(finalNative.GetError(), "BeginRendering: ");
+            return duct::PropagateError(std::move(finalNative).TakeError(), "BeginRendering");
         }
         depthFinalNative = finalNative.Unwrap();
         depthRenderingNative = info.depthAttachment.finalState == ResourceState::DepthRead
@@ -1673,12 +1674,13 @@ auto D3D12Device::Impl::D3D12CommandList::EndRendering() -> Result<void> {
             auto colorRecordResult = owner_.registries_.textures.Lookup(
                 activeColorTarget_.texture, "EndRendering color texture");
             if (colorRecordResult.IsErr()) {
-                return duct::PropagateError(colorRecordResult.GetError(), "EndRendering: ");
+                return duct::PropagateError(std::move(colorRecordResult).TakeError(),
+                                            "EndRendering");
             }
             D3D12TextureRecord& colorRecord = colorRecordResult.Unwrap().get();
             auto finalNative = ToD3D12TextureState(activeColorFinalState_);
             if (finalNative.IsErr()) {
-                return duct::PropagateError(finalNative.GetError(), "EndRendering: ");
+                return duct::PropagateError(std::move(finalNative).TakeError(), "EndRendering");
             }
             AddTransitionBarrier(barriers, colorRecord.resource.Get(), colorRecord.nativeState,
                                  finalNative.Unwrap());
@@ -1689,12 +1691,13 @@ auto D3D12Device::Impl::D3D12CommandList::EndRendering() -> Result<void> {
             auto depthRecordResult = owner_.registries_.textures.Lookup(
                 activeDepthTarget_.texture, "EndRendering depth texture");
             if (depthRecordResult.IsErr()) {
-                return duct::PropagateError(depthRecordResult.GetError(), "EndRendering: ");
+                return duct::PropagateError(std::move(depthRecordResult).TakeError(),
+                                            "EndRendering");
             }
             D3D12TextureRecord& depthRecord = depthRecordResult.Unwrap().get();
             auto finalNative = ToD3D12TextureState(activeDepthFinalState_);
             if (finalNative.IsErr()) {
-                return duct::PropagateError(finalNative.GetError(), "EndRendering: ");
+                return duct::PropagateError(std::move(finalNative).TakeError(), "EndRendering");
             }
             AddTransitionBarrier(barriers, depthRecord.resource.Get(), depthRecord.nativeState,
                                  finalNative.Unwrap());
@@ -1776,11 +1779,13 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
         case ResourceBarrierKind::Texture: {
             auto beforeNative = ToD3D12TextureState(barrier.before);
             if (beforeNative.IsErr()) {
-                return duct::PropagateError(beforeNative.GetError(), "TransitionResources: ");
+                return duct::PropagateError(std::move(beforeNative).TakeError(),
+                                            "TransitionResources");
             }
             auto afterNative = ToD3D12TextureState(barrier.after);
             if (afterNative.IsErr()) {
-                return duct::PropagateError(afterNative.GetError(), "TransitionResources: ");
+                return duct::PropagateError(std::move(afterNative).TakeError(),
+                                            "TransitionResources");
             }
             ID3D12Resource* resource = nullptr;
             if (barrier.texture.kind == RenderingAttachmentTargetKind::Swapchain) {
@@ -1805,7 +1810,8 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
                 auto textureResult = owner_.registries_.textures.Lookup(
                     barrier.texture.texture, "TransitionResources texture");
                 if (textureResult.IsErr()) {
-                    return duct::PropagateError(textureResult.GetError(), "TransitionResources: ");
+                    return duct::PropagateError(std::move(textureResult).TakeError(),
+                                                "TransitionResources");
                 }
                 D3D12TextureRecord& texture = textureResult.Unwrap().get();
                 auto rangeValidation = ValidateTextureBarrierRange(
@@ -1844,16 +1850,19 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
         case ResourceBarrierKind::Buffer: {
             auto beforeNative = ToD3D12BufferState(barrier.before);
             if (beforeNative.IsErr()) {
-                return duct::PropagateError(beforeNative.GetError(), "TransitionResources: ");
+                return duct::PropagateError(std::move(beforeNative).TakeError(),
+                                            "TransitionResources");
             }
             auto afterNative = ToD3D12BufferState(barrier.after);
             if (afterNative.IsErr()) {
-                return duct::PropagateError(afterNative.GetError(), "TransitionResources: ");
+                return duct::PropagateError(std::move(afterNative).TakeError(),
+                                            "TransitionResources");
             }
             auto bufferResult =
                 owner_.registries_.buffers.Lookup(barrier.buffer, "TransitionResources buffer");
             if (bufferResult.IsErr()) {
-                return duct::PropagateError(bufferResult.GetError(), "TransitionResources: ");
+                return duct::PropagateError(std::move(bufferResult).TakeError(),
+                                            "TransitionResources");
             }
             D3D12BufferRecord& buffer = bufferResult.Unwrap().get();
             TrackBufferUse(barrier.buffer);
@@ -1902,16 +1911,16 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
                     auto beforeResult = owner_.registries_.textures.Lookup(
                         a.before.texture, "TransitionResources aliasing before texture");
                     if (beforeResult.IsErr()) {
-                        return duct::PropagateError(beforeResult.GetError(),
-                                                    "TransitionResources: ");
+                        return duct::PropagateError(std::move(beforeResult).TakeError(),
+                                                    "TransitionResources");
                     }
                     resourceBefore = beforeResult.Unwrap().get().resource.Get();
                 } else if (a.before.kind == RhiAliasedResourceKind::Buffer) {
                     auto beforeResult = owner_.registries_.buffers.Lookup(
                         a.before.buffer, "TransitionResources aliasing before buffer");
                     if (beforeResult.IsErr()) {
-                        return duct::PropagateError(beforeResult.GetError(),
-                                                    "TransitionResources: ");
+                        return duct::PropagateError(std::move(beforeResult).TakeError(),
+                                                    "TransitionResources");
                     }
                     resourceBefore = beforeResult.Unwrap().get().resource.Get();
                 }
@@ -1922,14 +1931,16 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
                 auto afterResult = owner_.registries_.textures.Lookup(
                     a.after.texture, "TransitionResources aliasing after texture");
                 if (afterResult.IsErr()) {
-                    return duct::PropagateError(afterResult.GetError(), "TransitionResources: ");
+                    return duct::PropagateError(std::move(afterResult).TakeError(),
+                                                "TransitionResources");
                 }
                 resourceAfter = afterResult.Unwrap().get().resource.Get();
             } else if (a.after.kind == RhiAliasedResourceKind::Buffer) {
                 auto afterResult = owner_.registries_.buffers.Lookup(
                     a.after.buffer, "TransitionResources aliasing after buffer");
                 if (afterResult.IsErr()) {
-                    return duct::PropagateError(afterResult.GetError(), "TransitionResources: ");
+                    return duct::PropagateError(std::move(afterResult).TakeError(),
+                                                "TransitionResources");
                 }
                 resourceAfter = afterResult.Unwrap().get().resource.Get();
             }
@@ -1975,7 +1986,7 @@ auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttac
     auto destinationResult =
         owner_.registries_.textures.Lookup(destination, "CopyTextureRegion destination");
     if (destinationResult.IsErr()) {
-        return Result<void>::Err(destinationResult.GetError());
+        return Result<void>::Err(std::move(destinationResult).TakeError());
     }
     D3D12TextureRecord& destinationRecord = destinationResult.Unwrap().get();
     if (!HasAnyFlag(destinationRecord.info.usage, TextureUsage::TransferDst) ||
@@ -2013,7 +2024,7 @@ auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttac
         auto sourceResult =
             owner_.registries_.textures.Lookup(source.texture, "CopyTextureRegion source");
         if (sourceResult.IsErr()) {
-            return Result<void>::Err(sourceResult.GetError());
+            return Result<void>::Err(std::move(sourceResult).TakeError());
         }
         sourceRecord = &sourceResult.Unwrap().get();
         sourceResource = sourceRecord->resource.Get();
@@ -2105,13 +2116,13 @@ auto D3D12Device::Impl::D3D12CommandList::SetPipeline(PipelineHandle pipeline) -
     auto pipelineResult =
         owner_.registries_.graphicsPipelines.Lookup(pipeline, "SetPipeline graphics pipeline");
     if (pipelineResult.IsErr()) {
-        return Result<void>::Err(pipelineResult.GetError());
+        return Result<void>::Err(std::move(pipelineResult).TakeError());
     }
     D3D12GraphicsPipelineRecord& pipelineRecord = pipelineResult.Unwrap().get();
     auto layoutResult = owner_.registries_.pipelineLayouts.Lookup(pipelineRecord.pipelineLayout,
                                                                   "SetPipeline pipeline layout");
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(layoutResult.GetError());
+        return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     D3D12PipelineLayoutRecord& layoutRecord = layoutResult.Unwrap().get();
     if (!pipelineRecord.pipeline.IsValid() || !layoutRecord.rootSignature.IsValid()) {
@@ -2214,7 +2225,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetVertexBuffer(BufferHandle buffer, s
     }
     auto bufferResult = owner_.registries_.buffers.Lookup(buffer, "SetVertexBuffer");
     if (bufferResult.IsErr()) {
-        return Result<void>::Err(bufferResult.GetError());
+        return Result<void>::Err(std::move(bufferResult).TakeError());
     }
     D3D12BufferRecord& record = bufferResult.Unwrap().get();
     if (!HasAnyFlag(record.info.usage, BufferUsage::Vertex)) {
@@ -2260,7 +2271,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetIndexBuffer(BufferHandle buffer, st
     }
     auto bufferResult = owner_.registries_.buffers.Lookup(buffer, "SetIndexBuffer");
     if (bufferResult.IsErr()) {
-        return Result<void>::Err(bufferResult.GetError());
+        return Result<void>::Err(std::move(bufferResult).TakeError());
     }
     D3D12BufferRecord& record = bufferResult.Unwrap().get();
     if (!HasAnyFlag(record.info.usage, BufferUsage::Index)) {
@@ -2304,7 +2315,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
     auto layoutResult =
         owner_.registries_.pipelineLayouts.Lookup(pipelineLayout, "SetBindGroup pipeline layout");
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(layoutResult.GetError());
+        return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     D3D12PipelineLayoutRecord& layout = layoutResult.Unwrap().get();
     if (groupIndex >= layout.bindGroupLayouts.size()) {
@@ -2314,7 +2325,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
     }
     auto bindGroupResult = owner_.registries_.bindGroups.Lookup(bindGroup, "SetBindGroup");
     if (bindGroupResult.IsErr()) {
-        return Result<void>::Err(bindGroupResult.GetError());
+        return Result<void>::Err(std::move(bindGroupResult).TakeError());
     }
     D3D12BindGroupRecord& group = bindGroupResult.Unwrap().get();
     if (group.layout != layout.bindGroupLayouts[groupIndex]) {
@@ -2490,7 +2501,7 @@ auto D3D12Device::Impl::D3D12CommandList::PushConstants(PipelineHandle pipelineL
     auto layoutResult =
         owner_.registries_.pipelineLayouts.Lookup(pipelineLayout, "PushConstants pipeline layout");
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(layoutResult.GetError());
+        return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     D3D12PipelineLayoutRecord& layout = layoutResult.Unwrap().get();
     if (hasBoundGraphicsPipeline_ && pipelineLayout != boundPipelineLayout_) {
@@ -2502,7 +2513,7 @@ auto D3D12Device::Impl::D3D12CommandList::PushConstants(PipelineHandle pipelineL
     auto coverage =
         ValidatePushConstantRangeCoverage(layout.rootSignaturePlan, stages, offset, data);
     if (coverage.IsErr()) {
-        return Result<void>::Err(coverage.GetError());
+        return Result<void>::Err(std::move(coverage).TakeError());
     }
     const D3D12RootConstantRange* range = coverage.Unwrap();
     const std::uint32_t dwordOffset = (offset - range->offsetBytes) / 4;
@@ -2547,28 +2558,28 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
                          const platform::Window& window) -> Result<std::unique_ptr<D3D12Device>> {
     auto adapterResult = FindAdapter(adapter);
     if (adapterResult.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(adapterResult.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(std::move(adapterResult).TakeError());
     }
 
     auto hwndResult = GetWin32Hwnd(window);
     if (hwndResult.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(hwndResult.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(std::move(hwndResult).TakeError());
     }
 
     auto framebufferSize = window.GetFramebufferSize();
     if (framebufferSize.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(framebufferSize.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(std::move(framebufferSize).TakeError());
     }
     auto [fbWidth, fbHeight] = framebufferSize.Unwrap();
 
     auto debugResult = EnableD3D12DebugLayer(config);
     if (debugResult.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(debugResult.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(std::move(debugResult).TakeError());
     }
 
     auto factoryResult = CreateFactory(config.enableValidation);
     if (factoryResult.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(factoryResult.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(std::move(factoryResult).TakeError());
     }
 
     auto impl = std::make_unique<Impl>();
@@ -2577,7 +2588,8 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->hwnd_ = hwndResult.Unwrap();
     auto frameSlotCountResult = ResolveD3D12FrameSlotCount(config.maxFramesInFlight);
     if (frameSlotCountResult.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(frameSlotCountResult.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(
+            std::move(frameSlotCountResult).TakeError());
     }
     const std::uint32_t framesInFlight = frameSlotCountResult.Unwrap();
     impl->bufferCount_ = ResolveSwapchainBufferCount(framesInFlight);
@@ -2595,14 +2607,15 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
 
     auto infoQueueResult = ConfigureD3D12InfoQueue(*impl->device_.Get(), config);
     if (infoQueueResult.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(infoQueueResult.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(std::move(infoQueueResult).TakeError());
     }
     SetD3D12ObjectName(*impl->device_.Get(), "Duct D3D12 device", config.enableDebugLabels);
 
     auto descriptorStorageResult = D3D12DescriptorStorage::Create(
         *impl->device_.Get(), ToD3D12DescriptorStorageBudget(config.descriptorHeapBudget));
     if (descriptorStorageResult.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(descriptorStorageResult.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(
+            std::move(descriptorStorageResult).TakeError());
     }
     impl->descriptorStorage_ = std::move(descriptorStorageResult).Unwrap();
 
@@ -2613,12 +2626,13 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         .enableGpuVirtualAddress = true,
     });
     if (allocatorInitResult.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(allocatorInitResult.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(
+            std::move(allocatorInitResult).TakeError());
     }
     impl->capabilities_ = QueryD3D12BackendCapabilities(*impl->device_.Get(), impl->gpuAllocator_);
     auto createCapabilities = ValidateD3D12DeviceCreateRequiredCapabilities(impl->capabilities_);
     if (createCapabilities.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(createCapabilities.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(std::move(createCapabilities).TakeError());
     }
     impl->featureProfile_ = MakeD3D12FeatureProfile(impl->capabilities_);
 
@@ -2645,7 +2659,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         .enableDebugLabels = config.enableDebugLabels,
     });
     if (frameExecutorInit.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(frameExecutorInit.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(std::move(frameExecutorInit).TakeError());
     }
 
     D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc{};
@@ -2666,7 +2680,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
 
     auto swapchainResult = impl->CreateSwapchain(impl->hwnd_, fbWidth, fbHeight);
     if (swapchainResult.IsErr()) {
-        return Result<std::unique_ptr<D3D12Device>>::Err(swapchainResult.GetError());
+        return Result<std::unique_ptr<D3D12Device>>::Err(std::move(swapchainResult).TakeError());
     }
 
     DUCT_LOG_INFO(log::Category{"D3D12"}, "D3D12Device initialized successfully");
@@ -2933,7 +2947,7 @@ auto D3D12Device::BeginCommandList() -> Result<RHICommandList*> {
     }
     auto nativeCommandList = impl_->frameExecutor_.ResetCurrentCommandListForRecording();
     if (nativeCommandList.IsErr()) {
-        return Result<RHICommandList*>::Err(nativeCommandList.GetError());
+        return Result<RHICommandList*>::Err(std::move(nativeCommandList).TakeError());
     }
 
     impl_->currentCommandList_ = std::make_unique<D3D12Device::Impl::D3D12CommandList>(
@@ -2954,23 +2968,23 @@ auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<BufferHandle>::Err(validation.GetError());
+        return Result<BufferHandle>::Err(std::move(validation).TakeError());
     }
 
     auto createInfo = MakeD3D12BufferAllocationCreateInfo(desc);
     if (createInfo.IsErr()) {
-        return Result<BufferHandle>::Err(createInfo.GetError());
+        return Result<BufferHandle>::Err(std::move(createInfo).TakeError());
     }
     auto resourceDesc = MakeD3D12BufferResourceDesc(desc);
     if (resourceDesc.IsErr()) {
-        return Result<BufferHandle>::Err(resourceDesc.GetError());
+        return Result<BufferHandle>::Err(std::move(resourceDesc).TakeError());
     }
 
     const D3D12_RESOURCE_STATES nativeInitialState = InitialBufferState(desc);
     auto resource = impl_->gpuAllocator_.CreateCommittedResource(
         createInfo.Unwrap(), resourceDesc.Unwrap(), nativeInitialState, nullptr);
     if (resource.IsErr()) {
-        return Result<BufferHandle>::Err(resource.GetError());
+        return Result<BufferHandle>::Err(std::move(resource).TakeError());
     }
     D3D12GpuResourceAllocation allocation = std::move(resource).Unwrap();
 
@@ -2979,7 +2993,7 @@ auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (recordResult.IsErr()) {
         impl_->gpuAllocator_.Release(allocation);
         impl_->registries_.buffers.Destroy(handle);
-        return Result<BufferHandle>::Err(recordResult.GetError());
+        return Result<BufferHandle>::Err(std::move(recordResult).TakeError());
     }
     D3D12BufferRecord& record = recordResult.Unwrap().get();
     record.resource = std::move(allocation.resource);
@@ -3045,7 +3059,7 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
 
     auto resourceDesc = MakeD3D12BufferResourceDesc(desc);
     if (resourceDesc.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(resourceDesc.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(resourceDesc).TakeError());
     }
     const D3D12_RESOURCE_DESC nativeDesc = std::move(resourceDesc).Unwrap();
     const D3D12_RESOURCE_ALLOCATION_INFO allocationInfo =
@@ -3053,12 +3067,13 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
     auto allocationValidation =
         ValidateD3D12ResourceAllocationInfo(allocationInfo, "GetPlacedBufferRequirements");
     if (allocationValidation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(allocationValidation.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(
+            std::move(allocationValidation).TakeError());
     }
     auto compatibilityMask =
         D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind::Buffer, domain, nativeDesc);
     if (compatibilityMask.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(compatibilityMask.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(compatibilityMask).TakeError());
     }
     return MakeD3D12PlacedRequirements(allocationInfo, RhiPlacedResourceKind::Buffer, domain,
                                        compatibilityMask.Unwrap(),
@@ -3082,7 +3097,7 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
 
     auto resourceDesc = MakeD3D12TextureResourceDesc(desc);
     if (resourceDesc.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(resourceDesc.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(resourceDesc).TakeError());
     }
     const D3D12_RESOURCE_DESC nativeDesc = std::move(resourceDesc).Unwrap();
     const D3D12_RESOURCE_ALLOCATION_INFO allocationInfo =
@@ -3090,12 +3105,13 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
     auto allocationValidation =
         ValidateD3D12ResourceAllocationInfo(allocationInfo, "GetPlacedTextureRequirements");
     if (allocationValidation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(allocationValidation.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(
+            std::move(allocationValidation).TakeError());
     }
     auto compatibilityMask =
         D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind::Texture, domain, nativeDesc);
     if (compatibilityMask.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(compatibilityMask.GetError());
+        return Result<RhiPlacedResourceRequirements>::Err(std::move(compatibilityMask).TakeError());
     }
     return MakeD3D12PlacedRequirements(allocationInfo, RhiPlacedResourceKind::Texture, domain,
                                        compatibilityMask.Unwrap(),
@@ -3127,8 +3143,8 @@ auto D3D12Device::MergePlacedRequirements(
     const auto& first = requirements.front();
     auto firstValidation = Validate(first);
     if (firstValidation.IsErr()) {
-        return duct::PropagateError(firstValidation.GetError(),
-                                    "MergePlacedRequirements: member[0] is invalid: ");
+        return duct::PropagateError(std::move(firstValidation).TakeError(),
+                                    "MergePlacedRequirements: member[0] is invalid");
     }
     const RhiPlacedResourceKind kind = first.resourceKind;
     const GpuMemoryDomain domain = first.domain;
@@ -3149,9 +3165,9 @@ auto D3D12Device::MergePlacedRequirements(
         const auto& member = requirements[i];
         auto memberValidation = Validate(member);
         if (memberValidation.IsErr()) {
-            return duct::PropagateError(memberValidation.GetError(),
+            return duct::PropagateError(std::move(memberValidation).TakeError(),
                                         "MergePlacedRequirements: member[" + std::to_string(i) +
-                                            "] is invalid: ");
+                                            "] is invalid");
         }
         if (member.resourceKind != kind) {
             return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
@@ -3193,7 +3209,7 @@ auto D3D12Device::MergePlacedRequirements(
     };
     auto mergedValidation = Validate(merged);
     if (mergedValidation.IsErr()) {
-        return Result<RhiMergedBackingRequirement>::Err(mergedValidation.GetError());
+        return Result<RhiMergedBackingRequirement>::Err(std::move(mergedValidation).TakeError());
     }
     return Result<RhiMergedBackingRequirement>::Ok(merged);
 }
@@ -3202,7 +3218,7 @@ auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(validation.GetError());
+        return Result<RhiBackingBlockHandle>::Err(std::move(validation).TakeError());
     }
     if (!impl_ || !impl_->gpuAllocator_.IsInitialized()) {
         return Result<RhiBackingBlockHandle>::Err(
@@ -3217,7 +3233,7 @@ auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     }
     auto allocation = impl_->gpuAllocator_.AllocateBackingBlock(desc);
     if (allocation.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(allocation.GetError());
+        return Result<RhiBackingBlockHandle>::Err(std::move(allocation).TakeError());
     }
     D3D12GpuAllocation backingAllocation = std::move(allocation).Unwrap();
 
@@ -3226,7 +3242,7 @@ auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     if (recordResult.IsErr()) {
         impl_->gpuAllocator_.Release(backingAllocation);
         impl_->registries_.backingBlocks.Destroy(handle);
-        return Result<RhiBackingBlockHandle>::Err(recordResult.GetError());
+        return Result<RhiBackingBlockHandle>::Err(std::move(recordResult).TakeError());
     }
     D3D12BackingBlockRecord& record = recordResult.Unwrap().get();
     record.allocation = std::move(backingAllocation);
@@ -3270,44 +3286,44 @@ auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<
     auto backingResult =
         impl_->registries_.backingBlocks.Lookup(desc.backingBlock, "CreatePlacedBuffer");
     if (backingResult.IsErr()) {
-        return Result<BufferHandle>::Err(backingResult.GetError());
+        return Result<BufferHandle>::Err(std::move(backingResult).TakeError());
     }
     D3D12BackingBlockRecord& backing = backingResult.Unwrap().get();
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
-        return Result<BufferHandle>::Err(validation.GetError());
+        return Result<BufferHandle>::Err(std::move(validation).TakeError());
     }
     auto requirements = GetPlacedBufferRequirements(desc.buffer, backing.desc.domain);
     if (requirements.IsErr()) {
-        return Result<BufferHandle>::Err(requirements.GetError());
+        return Result<BufferHandle>::Err(std::move(requirements).TakeError());
     }
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
         requirements.Unwrap(), RhiPlacedResourceKind::Buffer, "D3D12 CreatePlacedBuffer");
     if (requirementValidation.IsErr()) {
-        return Result<BufferHandle>::Err(requirementValidation.GetError());
+        return Result<BufferHandle>::Err(std::move(requirementValidation).TakeError());
     }
     auto resourceDesc = MakeD3D12BufferResourceDesc(desc.buffer);
     if (resourceDesc.IsErr()) {
-        return Result<BufferHandle>::Err(resourceDesc.GetError());
+        return Result<BufferHandle>::Err(std::move(resourceDesc).TakeError());
     }
     auto nativeInitialState = ToD3D12BufferState(desc.initialState);
     if (nativeInitialState.IsErr()) {
-        return Result<BufferHandle>::Err(nativeInitialState.GetError());
+        return Result<BufferHandle>::Err(std::move(nativeInitialState).TakeError());
     }
     const D3D12_RESOURCE_STATES nativeState = nativeInitialState.Unwrap();
 
     auto placed = impl_->gpuAllocator_.CreatePlacedResource(
         backing.allocation, desc.offset, resourceDesc.Unwrap(), nativeState, nullptr);
     if (placed.IsErr()) {
-        return Result<BufferHandle>::Err(placed.GetError());
+        return Result<BufferHandle>::Err(std::move(placed).TakeError());
     }
 
     const BufferHandle handle = impl_->registries_.buffers.Allocate(desc.buffer.debugName);
     auto recordResult = impl_->registries_.buffers.Lookup(handle, "CreatePlacedBuffer");
     if (recordResult.IsErr()) {
         impl_->registries_.buffers.Destroy(handle);
-        return Result<BufferHandle>::Err(recordResult.GetError());
+        return Result<BufferHandle>::Err(std::move(recordResult).TakeError());
     }
     D3D12BufferRecord& record = recordResult.Unwrap().get();
     record.resource = std::move(placed).Unwrap();
@@ -3335,44 +3351,44 @@ auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Resul
     auto backingResult =
         impl_->registries_.backingBlocks.Lookup(desc.backingBlock, "CreatePlacedTexture");
     if (backingResult.IsErr()) {
-        return Result<TextureHandle>::Err(backingResult.GetError());
+        return Result<TextureHandle>::Err(std::move(backingResult).TakeError());
     }
     D3D12BackingBlockRecord& backing = backingResult.Unwrap().get();
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
-        return Result<TextureHandle>::Err(validation.GetError());
+        return Result<TextureHandle>::Err(std::move(validation).TakeError());
     }
     auto requirements = GetPlacedTextureRequirements(desc.texture, backing.desc.domain);
     if (requirements.IsErr()) {
-        return Result<TextureHandle>::Err(requirements.GetError());
+        return Result<TextureHandle>::Err(std::move(requirements).TakeError());
     }
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
         requirements.Unwrap(), RhiPlacedResourceKind::Texture, "D3D12 CreatePlacedTexture");
     if (requirementValidation.IsErr()) {
-        return Result<TextureHandle>::Err(requirementValidation.GetError());
+        return Result<TextureHandle>::Err(std::move(requirementValidation).TakeError());
     }
     auto resourceDesc = MakeD3D12TextureResourceDesc(desc.texture);
     if (resourceDesc.IsErr()) {
-        return Result<TextureHandle>::Err(resourceDesc.GetError());
+        return Result<TextureHandle>::Err(std::move(resourceDesc).TakeError());
     }
     auto nativeInitialState = ToD3D12TextureState(desc.initialState);
     if (nativeInitialState.IsErr()) {
-        return Result<TextureHandle>::Err(nativeInitialState.GetError());
+        return Result<TextureHandle>::Err(std::move(nativeInitialState).TakeError());
     }
     const D3D12_RESOURCE_STATES nativeState = nativeInitialState.Unwrap();
 
     auto placed = impl_->gpuAllocator_.CreatePlacedResource(
         backing.allocation, desc.offset, resourceDesc.Unwrap(), nativeState, nullptr);
     if (placed.IsErr()) {
-        return Result<TextureHandle>::Err(placed.GetError());
+        return Result<TextureHandle>::Err(std::move(placed).TakeError());
     }
 
     const TextureHandle handle = impl_->registries_.textures.Allocate(desc.texture.debugName);
     auto recordResult = impl_->registries_.textures.Lookup(handle, "CreatePlacedTexture");
     if (recordResult.IsErr()) {
         impl_->registries_.textures.Destroy(handle);
-        return Result<TextureHandle>::Err(recordResult.GetError());
+        return Result<TextureHandle>::Err(std::move(recordResult).TakeError());
     }
     D3D12TextureRecord& record = recordResult.Unwrap().get();
     record.resource = std::move(placed).Unwrap();
@@ -3386,7 +3402,7 @@ auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Resul
     if (views.IsErr()) {
         record.resource.Reset();
         impl_->registries_.textures.Destroy(handle);
-        return Result<TextureHandle>::Err(views.GetError());
+        return Result<TextureHandle>::Err(std::move(views).TakeError());
     }
     ++backing.livePlacedResourceCount;
     return Result<TextureHandle>::Ok(handle);
@@ -3400,7 +3416,7 @@ auto D3D12Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo>
     }
     auto record = impl_->registries_.buffers.Lookup(handle, "GetBufferInfo");
     if (record.IsErr()) {
-        return Result<BufferInfo>::Err(record.GetError());
+        return Result<BufferInfo>::Err(std::move(record).TakeError());
     }
     return Result<BufferInfo>::Ok(record.Unwrap().get().info);
 }
@@ -3427,7 +3443,7 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
 
     auto recordResult = impl_->registries_.buffers.Lookup(handle, "WriteBuffer");
     if (recordResult.IsErr()) {
-        return Result<void>::Err(recordResult.GetError());
+        return Result<void>::Err(std::move(recordResult).TakeError());
     }
     D3D12BufferRecord& record = recordResult.Unwrap().get();
     if (record.desc.memoryUsage != MemoryUsage::CpuToGpu &&
@@ -3478,11 +3494,11 @@ auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
 
     auto srcRecordResult = impl_->registries_.buffers.Lookup(src, "CopyBuffer src");
     if (srcRecordResult.IsErr()) {
-        return duct::PropagateError(srcRecordResult.GetError(), "CopyBuffer: ");
+        return duct::PropagateError(std::move(srcRecordResult).TakeError(), "CopyBuffer");
     }
     auto dstRecordResult = impl_->registries_.buffers.Lookup(dst, "CopyBuffer dst");
     if (dstRecordResult.IsErr()) {
-        return duct::PropagateError(dstRecordResult.GetError(), "CopyBuffer: ");
+        return duct::PropagateError(std::move(dstRecordResult).TakeError(), "CopyBuffer");
     }
     D3D12BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
     D3D12BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
@@ -3523,7 +3539,7 @@ auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
 
     auto commandResult = impl_->BeginInternalCopyCommandList("CopyBuffer");
     if (commandResult.IsErr()) {
-        return Result<void>::Err(commandResult.GetError());
+        return Result<void>::Err(std::move(commandResult).TakeError());
     }
     auto command = std::move(commandResult).Unwrap();
     std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
@@ -3572,11 +3588,11 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     auto srcRecordResult = impl_->registries_.buffers.Lookup(src, "CopyBufferToTexture src");
     if (srcRecordResult.IsErr()) {
-        return duct::PropagateError(srcRecordResult.GetError(), "CopyBufferToTexture: ");
+        return duct::PropagateError(std::move(srcRecordResult).TakeError(), "CopyBufferToTexture");
     }
     auto dstRecordResult = impl_->registries_.textures.Lookup(dst, "CopyBufferToTexture dst");
     if (dstRecordResult.IsErr()) {
-        return duct::PropagateError(dstRecordResult.GetError(), "CopyBufferToTexture: ");
+        return duct::PropagateError(std::move(dstRecordResult).TakeError(), "CopyBufferToTexture");
     }
     D3D12BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
     D3D12TextureRecord& dstRecord = dstRecordResult.Unwrap().get();
@@ -3599,13 +3615,13 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     auto bppResult = ValidateTextureCopyRegion(dstRecord.desc, region, "CopyBufferToTexture");
     if (bppResult.IsErr()) {
-        return Result<void>::Err(bppResult.GetError());
+        return Result<void>::Err(std::move(bppResult).TakeError());
     }
     auto footprintResult = BuildD3D12CopyFootprint(
         dstRecord.desc.format, region.width, region.height, region.bufferRowLength,
         region.bufferOffset, bppResult.Unwrap(), "CopyBufferToTexture");
     if (footprintResult.IsErr()) {
-        return Result<void>::Err(footprintResult.GetError());
+        return Result<void>::Err(std::move(footprintResult).TakeError());
     }
     const D3D12CopyFootprint footprint = footprintResult.Unwrap();
     auto srcRange = CheckedRange(region.bufferOffset, footprint.requiredBytes, srcRecord.desc.size,
@@ -3616,7 +3632,7 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     auto commandResult = impl_->BeginInternalCopyCommandList("CopyBufferToTexture");
     if (commandResult.IsErr()) {
-        return Result<void>::Err(commandResult.GetError());
+        return Result<void>::Err(std::move(commandResult).TakeError());
     }
     auto command = std::move(commandResult).Unwrap();
     std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
@@ -3677,7 +3693,7 @@ auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::spa
 
     auto recordResult = impl_->registries_.buffers.Lookup(handle, "ReadBuffer");
     if (recordResult.IsErr()) {
-        return Result<void>::Err(recordResult.GetError());
+        return Result<void>::Err(std::move(recordResult).TakeError());
     }
     D3D12BufferRecord& record = recordResult.Unwrap().get();
     if (record.desc.memoryUsage != MemoryUsage::GpuToCpu) {
@@ -3736,11 +3752,11 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
     auto srcRecordResult = impl_->registries_.textures.Lookup(src, "CopyTextureToBuffer src");
     if (srcRecordResult.IsErr()) {
-        return duct::PropagateError(srcRecordResult.GetError(), "CopyTextureToBuffer: ");
+        return duct::PropagateError(std::move(srcRecordResult).TakeError(), "CopyTextureToBuffer");
     }
     auto dstRecordResult = impl_->registries_.buffers.Lookup(dst, "CopyTextureToBuffer dst");
     if (dstRecordResult.IsErr()) {
-        return duct::PropagateError(dstRecordResult.GetError(), "CopyTextureToBuffer: ");
+        return duct::PropagateError(std::move(dstRecordResult).TakeError(), "CopyTextureToBuffer");
     }
     D3D12TextureRecord& srcRecord = srcRecordResult.Unwrap().get();
     D3D12BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
@@ -3763,13 +3779,13 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
     auto bppResult = ValidateTextureCopyRegion(srcRecord.desc, region, "CopyTextureToBuffer");
     if (bppResult.IsErr()) {
-        return Result<void>::Err(bppResult.GetError());
+        return Result<void>::Err(std::move(bppResult).TakeError());
     }
     auto footprintResult = BuildD3D12CopyFootprint(
         srcRecord.desc.format, region.width, region.height, region.bufferRowLength,
         region.bufferOffset, bppResult.Unwrap(), "CopyTextureToBuffer");
     if (footprintResult.IsErr()) {
-        return Result<void>::Err(footprintResult.GetError());
+        return Result<void>::Err(std::move(footprintResult).TakeError());
     }
     const D3D12CopyFootprint footprint = footprintResult.Unwrap();
     auto dstRange = CheckedRange(region.bufferOffset, footprint.requiredBytes, dstRecord.desc.size,
@@ -3780,7 +3796,7 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
     auto commandResult = impl_->BeginInternalCopyCommandList("CopyTextureToBuffer");
     if (commandResult.IsErr()) {
-        return Result<void>::Err(commandResult.GetError());
+        return Result<void>::Err(std::move(commandResult).TakeError());
     }
     auto command = std::move(commandResult).Unwrap();
     std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
@@ -3840,14 +3856,15 @@ auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<Sha
 
     auto moduleResult = D3D12ShaderModule::Create(desc);
     if (moduleResult.IsErr()) {
-        return duct::PropagateError(moduleResult.GetError(), "D3D12Device::CreateShaderModule: ");
+        return duct::PropagateError(std::move(moduleResult).TakeError(),
+                                    "D3D12Device::CreateShaderModule");
     }
 
     const ShaderHandle handle = impl_->registries_.shaderModules.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.shaderModules.Lookup(handle, "CreateShaderModule");
     if (recordResult.IsErr()) {
         impl_->registries_.shaderModules.Destroy(handle);
-        return Result<ShaderHandle>::Err(recordResult.GetError());
+        return Result<ShaderHandle>::Err(std::move(recordResult).TakeError());
     }
 
     D3D12ShaderModuleRecord& record = recordResult.Unwrap().get();
@@ -3884,7 +3901,7 @@ auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<PipelineHandle>::Err(validation.GetError());
+        return Result<PipelineHandle>::Err(std::move(validation).TakeError());
     }
 
     std::vector<BindGroupLayoutHandle> bindGroupLayoutHandles;
@@ -3898,7 +3915,7 @@ auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result
         auto layoutRecord =
             impl_->registries_.bindGroupLayouts.Lookup(layout, "CreatePipelineLayout");
         if (layoutRecord.IsErr()) {
-            return Result<PipelineHandle>::Err(layoutRecord.GetError());
+            return Result<PipelineHandle>::Err(std::move(layoutRecord).TakeError());
         }
         const D3D12BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
         bindGroupLayoutHandles.push_back(layout);
@@ -3921,8 +3938,8 @@ auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result
 
     auto rootSignatureResult = D3D12RootSignature::Create(*impl_->device_.Get(), rootSignatureDesc);
     if (rootSignatureResult.IsErr()) {
-        return duct::PropagateError(rootSignatureResult.GetError(),
-                                    "D3D12Device::CreatePipelineLayout: ");
+        return duct::PropagateError(std::move(rootSignatureResult).TakeError(),
+                                    "D3D12Device::CreatePipelineLayout");
     }
     D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
     D3D12RootSignaturePlan rootSignaturePlan = rootSignature.Plan();
@@ -3931,7 +3948,7 @@ auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result
     auto recordResult = impl_->registries_.pipelineLayouts.Lookup(handle, "CreatePipelineLayout");
     if (recordResult.IsErr()) {
         impl_->registries_.pipelineLayouts.Destroy(handle);
-        return Result<PipelineHandle>::Err(recordResult.GetError());
+        return Result<PipelineHandle>::Err(std::move(recordResult).TakeError());
     }
 
     D3D12PipelineLayoutRecord& record = recordResult.Unwrap().get();
@@ -3991,7 +4008,7 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<PipelineHandle>::Err(validation.GetError());
+        return Result<PipelineHandle>::Err(std::move(validation).TakeError());
     }
     if (desc.vertexBuffers.size() > 1) {
         return Result<PipelineHandle>::Err(
@@ -4008,17 +4025,17 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     auto layoutRecord =
         impl_->registries_.pipelineLayouts.Lookup(desc.pipelineLayout, "CreateGraphicsPipeline");
     if (layoutRecord.IsErr()) {
-        return Result<PipelineHandle>::Err(layoutRecord.GetError());
+        return Result<PipelineHandle>::Err(std::move(layoutRecord).TakeError());
     }
     auto vertexShaderRecord =
         impl_->registries_.shaderModules.Lookup(desc.vertexShader, "CreateGraphicsPipeline");
     if (vertexShaderRecord.IsErr()) {
-        return Result<PipelineHandle>::Err(vertexShaderRecord.GetError());
+        return Result<PipelineHandle>::Err(std::move(vertexShaderRecord).TakeError());
     }
     auto fragmentShaderRecord =
         impl_->registries_.shaderModules.Lookup(desc.fragmentShader, "CreateGraphicsPipeline");
     if (fragmentShaderRecord.IsErr()) {
-        return Result<PipelineHandle>::Err(fragmentShaderRecord.GetError());
+        return Result<PipelineHandle>::Err(std::move(fragmentShaderRecord).TakeError());
     }
 
     const D3D12PipelineLayoutRecord& layoutData = layoutRecord.Unwrap().get();
@@ -4053,8 +4070,8 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
 
     auto pipelineResult = D3D12GraphicsPipeline::Create(*impl_->device_.Get(), pipelineDesc);
     if (pipelineResult.IsErr()) {
-        return duct::PropagateError(pipelineResult.GetError(),
-                                    "D3D12Device::CreateGraphicsPipeline: ");
+        return duct::PropagateError(std::move(pipelineResult).TakeError(),
+                                    "D3D12Device::CreateGraphicsPipeline");
     }
 
     const PipelineHandle handle = impl_->registries_.graphicsPipelines.Allocate(desc.debugName);
@@ -4062,7 +4079,7 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         impl_->registries_.graphicsPipelines.Lookup(handle, "CreateGraphicsPipeline");
     if (recordResult.IsErr()) {
         impl_->registries_.graphicsPipelines.Destroy(handle);
-        return Result<PipelineHandle>::Err(recordResult.GetError());
+        return Result<PipelineHandle>::Err(std::move(recordResult).TakeError());
     }
 
     D3D12GraphicsPipelineRecord& record = recordResult.Unwrap().get();
@@ -4122,22 +4139,22 @@ auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<TextureHandle>::Err(validation.GetError());
+        return Result<TextureHandle>::Err(std::move(validation).TakeError());
     }
     auto createInfo = MakeD3D12TextureAllocationCreateInfo(desc);
     if (createInfo.IsErr()) {
-        return Result<TextureHandle>::Err(createInfo.GetError());
+        return Result<TextureHandle>::Err(std::move(createInfo).TakeError());
     }
     auto resourceDesc = MakeD3D12TextureResourceDesc(desc);
     if (resourceDesc.IsErr()) {
-        return Result<TextureHandle>::Err(resourceDesc.GetError());
+        return Result<TextureHandle>::Err(std::move(resourceDesc).TakeError());
     }
 
     constexpr D3D12_RESOURCE_STATES kNativeInitialState = D3D12_RESOURCE_STATE_COMMON;
     auto resource = impl_->gpuAllocator_.CreateCommittedResource(
         createInfo.Unwrap(), resourceDesc.Unwrap(), kNativeInitialState, nullptr);
     if (resource.IsErr()) {
-        return Result<TextureHandle>::Err(resource.GetError());
+        return Result<TextureHandle>::Err(std::move(resource).TakeError());
     }
     D3D12GpuResourceAllocation allocation = std::move(resource).Unwrap();
 
@@ -4146,7 +4163,7 @@ auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle
     if (recordResult.IsErr()) {
         impl_->gpuAllocator_.Release(allocation);
         impl_->registries_.textures.Destroy(handle);
-        return Result<TextureHandle>::Err(recordResult.GetError());
+        return Result<TextureHandle>::Err(std::move(recordResult).TakeError());
     }
     D3D12TextureRecord& record = recordResult.Unwrap().get();
     record.resource = std::move(allocation.resource);
@@ -4161,7 +4178,7 @@ auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle
         impl_->gpuAllocator_.Release(record.allocation);
         record.resource.Reset();
         impl_->registries_.textures.Destroy(handle);
-        return Result<TextureHandle>::Err(views.GetError());
+        return Result<TextureHandle>::Err(std::move(views).TakeError());
     }
     return Result<TextureHandle>::Ok(handle);
 }
@@ -4203,7 +4220,7 @@ auto D3D12Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureIn
     }
     auto record = impl_->registries_.textures.Lookup(handle, "GetTextureInfo");
     if (record.IsErr()) {
-        return Result<TextureInfo>::Err(record.GetError());
+        return Result<TextureInfo>::Err(std::move(record).TakeError());
     }
     return Result<TextureInfo>::Ok(record.Unwrap().get().info);
 }
@@ -4212,7 +4229,7 @@ auto D3D12Device::CreateAccelerationStructure(const AccelerationStructureDesc& d
     -> Result<AccelerationStructureHandle> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<AccelerationStructureHandle>::Err(validation.GetError());
+        return Result<AccelerationStructureHandle>::Err(std::move(validation).TakeError());
     }
     return Result<AccelerationStructureHandle>::Err(
         ErrorCode::InvalidData,
@@ -4238,7 +4255,7 @@ auto D3D12Device::GetAccelerationStructureInfo(AccelerationStructureHandle handl
     auto record =
         impl_->registries_.accelerationStructures.Lookup(handle, "GetAccelerationStructureInfo");
     if (record.IsErr()) {
-        return Result<AccelerationStructureInfo>::Err(record.GetError());
+        return Result<AccelerationStructureInfo>::Err(std::move(record).TakeError());
     }
     return Result<AccelerationStructureInfo>::Ok(record.Unwrap().get().info);
 }
@@ -4251,17 +4268,17 @@ auto D3D12Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<SamplerHandle>::Err(validation.GetError());
+        return Result<SamplerHandle>::Err(std::move(validation).TakeError());
     }
     auto nativeDesc = BuildD3D12SamplerDesc(desc);
     if (nativeDesc.IsErr()) {
-        return Result<SamplerHandle>::Err(nativeDesc.GetError());
+        return Result<SamplerHandle>::Err(std::move(nativeDesc).TakeError());
     }
 
     const SamplerHandle handle = impl_->registries_.samplers.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.samplers.Lookup(handle, "CreateSampler");
     if (recordResult.IsErr()) {
-        return Result<SamplerHandle>::Err(recordResult.GetError());
+        return Result<SamplerHandle>::Err(std::move(recordResult).TakeError());
     }
     D3D12SamplerRecord& record = recordResult.Unwrap().get();
     record.desc = desc;
@@ -4284,7 +4301,7 @@ auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<BindGroupLayoutHandle>::Err(validation.GetError());
+        return Result<BindGroupLayoutHandle>::Err(std::move(validation).TakeError());
     }
 
     const BindGroupLayoutHandle handle =
@@ -4292,7 +4309,7 @@ auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     auto recordResult = impl_->registries_.bindGroupLayouts.Lookup(handle, "CreateBindGroupLayout");
     if (recordResult.IsErr()) {
         impl_->registries_.bindGroupLayouts.Destroy(handle);
-        return Result<BindGroupLayoutHandle>::Err(recordResult.GetError());
+        return Result<BindGroupLayoutHandle>::Err(std::move(recordResult).TakeError());
     }
 
     D3D12BindGroupLayoutRecord& record = recordResult.Unwrap().get();
@@ -4319,7 +4336,7 @@ auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<Bind
     }
     auto layoutRecord = impl_->registries_.bindGroupLayouts.Lookup(layout, "AllocateBindGroup");
     if (layoutRecord.IsErr()) {
-        return Result<BindGroupHandle>::Err(layoutRecord.GetError());
+        return Result<BindGroupHandle>::Err(std::move(layoutRecord).TakeError());
     }
     const D3D12BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
     const BindGroupHandle handle =
@@ -4327,7 +4344,7 @@ auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<Bind
     auto bindGroupRecord = impl_->registries_.bindGroups.Lookup(handle, "AllocateBindGroup");
     if (bindGroupRecord.IsErr()) {
         impl_->registries_.bindGroups.Destroy(handle);
-        return Result<BindGroupHandle>::Err(bindGroupRecord.GetError());
+        return Result<BindGroupHandle>::Err(std::move(bindGroupRecord).TakeError());
     }
 
     D3D12BindGroupRecord& record = bindGroupRecord.Unwrap().get();
@@ -4476,7 +4493,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
         auto bindGroupRecord =
             impl_->registries_.bindGroups.Lookup(write.bindGroup, "UpdateBindGroup");
         if (bindGroupRecord.IsErr()) {
-            return Result<void>::Err(bindGroupRecord.GetError());
+            return Result<void>::Err(std::move(bindGroupRecord).TakeError());
         }
         D3D12BindGroupRecord& bindGroup = bindGroupRecord.Unwrap().get();
         if (impl_->currentCommandList_ != nullptr) {
@@ -4505,7 +4522,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
         auto layoutRecord =
             impl_->registries_.bindGroupLayouts.Lookup(bindGroup.layout, "UpdateBindGroup layout");
         if (layoutRecord.IsErr()) {
-            return Result<void>::Err(layoutRecord.GetError());
+            return Result<void>::Err(std::move(layoutRecord).TakeError());
         }
         const D3D12BindGroupLayoutRecord& layout = layoutRecord.Unwrap().get();
         const BindGroupLayoutEntry* binding = FindBindingEntry(layout.bindings, write.binding);
@@ -4547,7 +4564,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             auto bufferRecord =
                 impl_->registries_.buffers.Lookup(write.buffer.buffer, "UpdateBindGroup buffer");
             if (bufferRecord.IsErr()) {
-                return Result<void>::Err(bufferRecord.GetError());
+                return Result<void>::Err(std::move(bufferRecord).TakeError());
             }
             const D3D12BufferRecord& buffer = bufferRecord.Unwrap().get();
             if (!HasAnyFlag(buffer.info.usage, BufferUsage::Uniform)) {
@@ -4602,7 +4619,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             auto textureRecord =
                 impl_->registries_.textures.Lookup(write.image.texture, "UpdateBindGroup texture");
             if (textureRecord.IsErr()) {
-                return Result<void>::Err(textureRecord.GetError());
+                return Result<void>::Err(std::move(textureRecord).TakeError());
             }
             const D3D12TextureRecord& texture = textureRecord.Unwrap().get();
             if (!HasAnyFlag(texture.info.usage, TextureUsage::Sampled)) {
@@ -4637,11 +4654,11 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             auto samplerRecord =
                 impl_->registries_.samplers.Lookup(write.image.sampler, "UpdateBindGroup sampler");
             if (samplerRecord.IsErr()) {
-                return Result<void>::Err(samplerRecord.GetError());
+                return Result<void>::Err(std::move(samplerRecord).TakeError());
             }
             auto samplerDesc = BuildD3D12SamplerDesc(samplerRecord.Unwrap().get().desc);
             if (samplerDesc.IsErr()) {
-                return Result<void>::Err(samplerDesc.GetError());
+                return Result<void>::Err(std::move(samplerDesc).TakeError());
             }
 
             D3D12_SHADER_RESOURCE_VIEW_DESC srv{};

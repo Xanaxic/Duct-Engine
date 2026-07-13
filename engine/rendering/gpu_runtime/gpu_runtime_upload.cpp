@@ -48,11 +48,11 @@ namespace {
 auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::StageUpload");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicket>(stateValidation);
+        return RuntimeStateError<GpuUploadTicket>(std::move(stateValidation));
     }
     auto targetValidation = ValidateUploadTarget(desc);
     if (targetValidation.IsErr()) {
-        return Result<GpuUploadTicket>::Err(targetValidation.GetError());
+        return Result<GpuUploadTicket>::Err(std::move(targetValidation).TakeError());
     }
 
     std::lock_guard lock(state_->mutex);
@@ -81,7 +81,7 @@ auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicke
         stagingAllocatedBytes = AlignUp(desc.size, alignment);
         auto offsetResult = TryAllocateStagingRingRange(*state_, stagingAllocatedBytes, alignment);
         if (offsetResult.IsErr()) {
-            return Result<GpuUploadTicket>::Err(offsetResult.GetError());
+            return Result<GpuUploadTicket>::Err(std::move(offsetResult).TakeError());
         }
         stagingOffset = offsetResult.Unwrap();
         ownsStagingBytes = true;
@@ -138,7 +138,7 @@ auto GpuRuntime::StageUpload(UploadPath path, std::uint64_t size, const char* de
     -> Result<GpuUploadTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::StageUpload");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicket>(stateValidation);
+        return RuntimeStateError<GpuUploadTicket>(std::move(stateValidation));
     }
     return StageUpload(GpuUploadDesc{
         .path = path,
@@ -151,7 +151,7 @@ auto GpuRuntime::StageUpload(UploadPath path, std::uint64_t size, const char* de
 auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<GpuUploadTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::UploadBuffer");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicket>(stateValidation);
+        return RuntimeStateError<GpuUploadTicket>(std::move(stateValidation));
     }
     if (!request.dst.IsValid()) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
@@ -171,8 +171,8 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
 
     auto infoResult = state_->device->GetBufferInfo(request.dst);
     if (infoResult.IsErr()) {
-        return duct::PropagateError(infoResult.GetError(),
-                                    "GpuRuntime::UploadBuffer: buffer info query failed: ");
+        return duct::PropagateError(std::move(infoResult).TakeError(),
+                                    "GpuRuntime::UploadBuffer: buffer info query failed");
     }
     const auto info = infoResult.Unwrap();
     if (request.dstOffset + request.data.size() > info.size) {
@@ -204,14 +204,14 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
             state_->device->WriteBuffer(request.dst, request.dstOffset, request.data);
         if (writeResult.IsErr()) {
             (void)FailUpload(ticket);
-            return duct::PropagateError(writeResult.GetError(),
-                                        "GpuRuntime::UploadBuffer: direct write failed: ");
+            return duct::PropagateError(std::move(writeResult).TakeError(),
+                                        "GpuRuntime::UploadBuffer: direct write failed");
         }
         auto residentResult =
             MarkUploadResident(ticket, GpuUploadVisibilityProof{.directWriteVisible = true});
         if (residentResult.IsErr()) {
             (void)FailUpload(ticket);
-            return Result<GpuUploadTicket>::Err(residentResult.GetError());
+            return Result<GpuUploadTicket>::Err(std::move(residentResult).TakeError());
         }
         return Result<GpuUploadTicket>::Ok(ticket);
     }
@@ -242,8 +242,8 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
     auto stagingResult = state_->device->CreateBuffer(stagingDesc);
     if (stagingResult.IsErr()) {
         (void)FailUpload(ticket);
-        return duct::PropagateError(stagingResult.GetError(),
-                                    "GpuRuntime::UploadBuffer: staging buffer creation failed: ");
+        return duct::PropagateError(std::move(stagingResult).TakeError(),
+                                    "GpuRuntime::UploadBuffer: staging buffer creation failed");
     }
     const auto staging = stagingResult.Unwrap();
 
@@ -251,8 +251,8 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
     if (writeResult.IsErr()) {
         state_->device->DestroyBuffer(staging);
         (void)FailUpload(ticket);
-        return duct::PropagateError(writeResult.GetError(),
-                                    "GpuRuntime::UploadBuffer: staging write failed: ");
+        return duct::PropagateError(std::move(writeResult).TakeError(),
+                                    "GpuRuntime::UploadBuffer: staging write failed");
     }
 
     auto copyResult =
@@ -260,15 +260,15 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
     state_->device->DestroyBuffer(staging);
     if (copyResult.IsErr()) {
         (void)FailUpload(ticket);
-        return duct::PropagateError(copyResult.GetError(),
-                                    "GpuRuntime::UploadBuffer: copy failed: ");
+        return duct::PropagateError(std::move(copyResult).TakeError(),
+                                    "GpuRuntime::UploadBuffer: copy failed");
     }
 
     auto residentResult =
         MarkUploadResident(ticket, GpuUploadVisibilityProof{.synchronousCopyComplete = true});
     if (residentResult.IsErr()) {
         (void)FailUpload(ticket);
-        return Result<GpuUploadTicket>::Err(residentResult.GetError());
+        return Result<GpuUploadTicket>::Err(std::move(residentResult).TakeError());
     }
     return Result<GpuUploadTicket>::Ok(ticket);
 }
@@ -277,7 +277,7 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     -> Result<GpuUploadTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::UploadTexture2D");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicket>(stateValidation);
+        return RuntimeStateError<GpuUploadTicket>(std::move(stateValidation));
     }
     if (!request.dst.IsValid()) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
@@ -292,8 +292,8 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
 
     auto textureInfoResult = state_->device->GetTextureInfo(request.dst);
     if (textureInfoResult.IsErr()) {
-        return duct::PropagateError(textureInfoResult.GetError(),
-                                    "GpuRuntime::UploadTexture2D: texture info query failed: ");
+        return duct::PropagateError(std::move(textureInfoResult).TakeError(),
+                                    "GpuRuntime::UploadTexture2D: texture info query failed");
     }
     const auto textureInfo = textureInfoResult.Unwrap();
     if (request.format != textureInfo.format) {
@@ -319,7 +319,7 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
         .slicePitch = request.slicePitch,
     });
     if (layoutResult.IsErr()) {
-        return Result<GpuUploadTicket>::Err(layoutResult.GetError());
+        return Result<GpuUploadTicket>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
     if (request.data.size() < layout.requiredBytes) {
@@ -367,9 +367,8 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     auto stagingResult = state_->device->CreateBuffer(stagingDesc);
     if (stagingResult.IsErr()) {
         (void)FailUpload(ticket);
-        return duct::PropagateError(
-            stagingResult.GetError(),
-            "GpuRuntime::UploadTexture2D: staging buffer creation failed: ");
+        return duct::PropagateError(std::move(stagingResult).TakeError(),
+                                    "GpuRuntime::UploadTexture2D: staging buffer creation failed");
     }
     const auto staging = stagingResult.Unwrap();
 
@@ -377,7 +376,7 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     if (bppResult.IsErr()) {
         state_->device->DestroyBuffer(staging);
         (void)FailUpload(ticket);
-        return Result<GpuUploadTicket>::Err(bppResult.GetError());
+        return Result<GpuUploadTicket>::Err(std::move(bppResult).TakeError());
     }
     const std::uint32_t bytesPerPixel = bppResult.Unwrap();
     const std::uint64_t rowCopyBytes = static_cast<std::uint64_t>(request.width) * bytesPerPixel;
@@ -386,7 +385,7 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     if (repacked.IsErr()) {
         state_->device->DestroyBuffer(staging);
         (void)FailUpload(ticket);
-        return Result<GpuUploadTicket>::Err(repacked.GetError());
+        return Result<GpuUploadTicket>::Err(std::move(repacked).TakeError());
     }
     auto repackedBytes = std::move(repacked).Unwrap();
     const auto stagingBytes =
@@ -397,8 +396,8 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     if (writeResult.IsErr()) {
         state_->device->DestroyBuffer(staging);
         (void)FailUpload(ticket);
-        return duct::PropagateError(writeResult.GetError(),
-                                    "GpuRuntime::UploadTexture2D: staging write failed: ");
+        return duct::PropagateError(std::move(writeResult).TakeError(),
+                                    "GpuRuntime::UploadTexture2D: staging write failed");
     }
 
     rhi::BufferTextureCopyRegion region{};
@@ -423,15 +422,15 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     state_->device->DestroyBuffer(staging);
     if (copyResult.IsErr()) {
         (void)FailUpload(ticket);
-        return duct::PropagateError(copyResult.GetError(),
-                                    "GpuRuntime::UploadTexture2D: copy failed: ");
+        return duct::PropagateError(std::move(copyResult).TakeError(),
+                                    "GpuRuntime::UploadTexture2D: copy failed");
     }
 
     auto residentResult =
         MarkUploadResident(ticket, GpuUploadVisibilityProof{.synchronousCopyComplete = true});
     if (residentResult.IsErr()) {
         (void)FailUpload(ticket);
-        return Result<GpuUploadTicket>::Err(residentResult.GetError());
+        return Result<GpuUploadTicket>::Err(std::move(residentResult).TakeError());
     }
     return Result<GpuUploadTicket>::Ok(ticket);
 }
@@ -559,7 +558,7 @@ auto GpuRuntime::MarkUploadResident(GpuUploadTicket ticket, const GpuUploadVisib
 auto GpuRuntime::GetUploadState(GpuUploadTicket ticket) const -> Result<GpuTicketState> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::GetUploadState");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuTicketState>(stateValidation);
+        return RuntimeStateError<GpuTicketState>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
@@ -579,7 +578,7 @@ auto GpuRuntime::GetUploadState(GpuUploadTicket ticket) const -> Result<GpuTicke
 auto GpuRuntime::GetUploadInfo(GpuUploadTicket ticket) const -> Result<GpuUploadTicketInfo> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::GetUploadInfo");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicketInfo>(stateValidation);
+        return RuntimeStateError<GpuUploadTicketInfo>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
@@ -664,7 +663,7 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
     -> Result<GpuTextureUploadLayoutInfo> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::ValidateTextureUploadLayout");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuTextureUploadLayoutInfo>(stateValidation);
+        return RuntimeStateError<GpuTextureUploadLayoutInfo>(std::move(stateValidation));
     }
     if (desc.width == 0 || desc.height == 0 || desc.depth == 0) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
@@ -686,7 +685,7 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
 
     auto bppResult = UploadBytesPerPixel(desc.format);
     if (bppResult.IsErr()) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(bppResult.GetError());
+        return Result<GpuTextureUploadLayoutInfo>::Err(std::move(bppResult).TakeError());
     }
     const std::uint64_t bytesPerPixel = bppResult.Unwrap();
     if (desc.width > (std::numeric_limits<std::uint64_t>::max)() / bytesPerPixel) {

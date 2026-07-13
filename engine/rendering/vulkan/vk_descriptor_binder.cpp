@@ -92,7 +92,7 @@ auto VulkanDescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& de
 
     auto layoutResult = VulkanDescriptorLayout::Create(device_, desc);
     if (layoutResult.IsErr()) {
-        return Result<BindGroupLayoutHandle>::Err(layoutResult.GetError());
+        return Result<BindGroupLayoutHandle>::Err(std::move(layoutResult).TakeError());
     }
 
     auto layout = std::move(layoutResult).Unwrap();
@@ -136,7 +136,8 @@ auto VulkanDescriptorBinder::GetDescriptorLayout(BindGroupLayoutHandle handle)
     -> Result<std::reference_wrapper<VulkanDescriptorLayout>> {
     auto entryResult = GetDescriptorLayoutEntry(handle, "GetDescriptorLayout");
     if (entryResult.IsErr()) {
-        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(entryResult.GetError());
+        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
+            std::move(entryResult).TakeError());
     }
     return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Ok(
         std::ref(entryResult.Unwrap().get().layout));
@@ -156,13 +157,13 @@ auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
 
     auto layoutResult = GetDescriptorLayout(layout);
     if (layoutResult.IsErr()) {
-        return Result<BindGroupHandle>::Err(layoutResult.GetError());
+        return Result<BindGroupHandle>::Err(std::move(layoutResult).TakeError());
     }
 
     if (!descriptorPoolManager_.IsValid()) {
         auto managerResult = VulkanDescriptorPoolManager::Create(device_);
         if (managerResult.IsErr()) {
-            return Result<BindGroupHandle>::Err(managerResult.GetError());
+            return Result<BindGroupHandle>::Err(std::move(managerResult).TakeError());
         }
         descriptorPoolManager_ = std::move(managerResult).Unwrap();
     }
@@ -170,7 +171,7 @@ auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
     VkDescriptorSetLayout vkLayout = layoutResult.Unwrap().get().GetVkDescriptorSetLayout();
     auto setResult = descriptorPoolManager_.Allocate(vkLayout);
     if (setResult.IsErr()) {
-        return Result<BindGroupHandle>::Err(setResult.GetError());
+        return Result<BindGroupHandle>::Err(std::move(setResult).TakeError());
     }
 
     const auto allocation = setResult.Unwrap();
@@ -223,7 +224,7 @@ void VulkanDescriptorBinder::FreeBindGroup(BindGroupHandle set) noexcept {
 auto VulkanDescriptorBinder::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet> {
     auto entryResult = GetDescriptorSetEntry(handle, "GetDescriptorSet");
     if (entryResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(entryResult.GetError());
+        return Result<VkDescriptorSet>::Err(std::move(entryResult).TakeError());
     }
     return Result<VkDescriptorSet>::Ok(entryResult.Unwrap().get().vkSet);
 }
@@ -233,19 +234,19 @@ auto VulkanDescriptorBinder::ValidateBindGroupBinding(
     BindGroupHandle bindGroup) -> Result<VkDescriptorSet> {
     auto bindGroupEntryResult = GetDescriptorSetEntry(bindGroup, "SetBindGroup");
     if (bindGroupEntryResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(bindGroupEntryResult.GetError());
+        return Result<VkDescriptorSet>::Err(std::move(bindGroupEntryResult).TakeError());
     }
     const auto& bindGroupEntry = bindGroupEntryResult.Unwrap().get();
 
     auto layoutEntryResult = GetDescriptorLayoutEntry(bindGroupEntry.layout, "SetBindGroup");
     if (layoutEntryResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(layoutEntryResult.GetError());
+        return Result<VkDescriptorSet>::Err(std::move(layoutEntryResult).TakeError());
     }
 
     auto compatibility = detail::ValidateBindGroupLayoutSlotCompatibility(
         pipelineLayoutSlots, groupIndex, bindGroupEntry.layout);
     if (compatibility.IsErr()) {
-        return Result<VkDescriptorSet>::Err(compatibility.GetError());
+        return Result<VkDescriptorSet>::Err(std::move(compatibility).TakeError());
     }
 
     return Result<VkDescriptorSet>::Ok(bindGroupEntry.vkSet);
@@ -279,12 +280,12 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
     for (const auto& write : writes) {
         auto setEntryResult = GetDescriptorSetEntry(write.bindGroup, "UpdateBindGroup");
         if (setEntryResult.IsErr()) {
-            return Result<void>::Err(setEntryResult.GetError());
+            return Result<void>::Err(std::move(setEntryResult).TakeError());
         }
         const auto& setEntry = setEntryResult.Unwrap().get();
         auto layoutEntryResult = GetDescriptorLayoutEntry(setEntry.layout, "UpdateBindGroup");
         if (layoutEntryResult.IsErr()) {
-            return Result<void>::Err(layoutEntryResult.GetError());
+            return Result<void>::Err(std::move(layoutEntryResult).TakeError());
         }
         const auto& layoutEntry = layoutEntryResult.Unwrap().get();
 
@@ -308,7 +309,7 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
 
         auto descriptorTypeResult = ToVkWriteDescriptorType(bindingEntry->type);
         if (descriptorTypeResult.IsErr()) {
-            return Result<void>::Err(descriptorTypeResult.GetError());
+            return Result<void>::Err(std::move(descriptorTypeResult).TakeError());
         }
 
         VkWriteDescriptorSet vkWrite{};
@@ -323,12 +324,13 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
         case BindingType::UniformBuffer: {
             auto bufferResult = callbacks_.getBuffer(write.buffer.buffer);
             if (bufferResult.IsErr()) {
-                return duct::PropagateError(bufferResult.GetError(), "UpdateBindGroup: ");
+                return duct::PropagateError(std::move(bufferResult).TakeError(), "UpdateBindGroup");
             }
             auto& buffer = bufferResult.Unwrap().get();
             auto bufferInfoResult = callbacks_.getBufferInfo(write.buffer.buffer);
             if (bufferInfoResult.IsErr()) {
-                return duct::PropagateError(bufferInfoResult.GetError(), "UpdateBindGroup: ");
+                return duct::PropagateError(std::move(bufferInfoResult).TakeError(),
+                                            "UpdateBindGroup");
             }
             const auto rhiBufferInfo = bufferInfoResult.Unwrap();
             if (!HasAnyFlag(rhiBufferInfo.usage, BufferUsage::Uniform)) {
@@ -362,12 +364,14 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
         case BindingType::CombinedImageSampler: {
             auto textureResult = callbacks_.getTexture(write.image.texture);
             if (textureResult.IsErr()) {
-                return duct::PropagateError(textureResult.GetError(), "UpdateBindGroup: ");
+                return duct::PropagateError(std::move(textureResult).TakeError(),
+                                            "UpdateBindGroup");
             }
             auto& texture = textureResult.Unwrap().get();
             auto textureInfoResult = callbacks_.getTextureInfo(write.image.texture);
             if (textureInfoResult.IsErr()) {
-                return duct::PropagateError(textureInfoResult.GetError(), "UpdateBindGroup: ");
+                return duct::PropagateError(std::move(textureInfoResult).TakeError(),
+                                            "UpdateBindGroup");
             }
             const auto textureInfo = textureInfoResult.Unwrap();
             if (!HasAnyFlag(textureInfo.usage, TextureUsage::Sampled)) {
@@ -379,7 +383,8 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
 
             auto samplerResult = callbacks_.getSampler(write.image.sampler);
             if (samplerResult.IsErr()) {
-                return duct::PropagateError(samplerResult.GetError(), "UpdateBindGroup: ");
+                return duct::PropagateError(std::move(samplerResult).TakeError(),
+                                            "UpdateBindGroup");
             }
             auto& sampler = samplerResult.Unwrap().get();
 

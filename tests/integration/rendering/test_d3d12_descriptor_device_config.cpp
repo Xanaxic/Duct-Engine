@@ -32,18 +32,18 @@ struct D3D12DeviceTestSetup {
 [[nodiscard]] auto CreateD3D12DeviceTestSetup() -> Result<D3D12DeviceTestSetup> {
     auto adaptersResult = duct::rhi::d3d12::EnumerateAdapterInfos();
     if (adaptersResult.IsErr()) {
-        return Result<D3D12DeviceTestSetup>::Err(adaptersResult.GetError());
+        return Result<D3D12DeviceTestSetup>::Err(std::move(adaptersResult).TakeError());
     }
     auto adapterResult = duct::rhi::SelectDefaultAdapter(adaptersResult.Unwrap());
     if (adapterResult.IsErr()) {
-        return Result<D3D12DeviceTestSetup>::Err(adapterResult.GetError());
+        return Result<D3D12DeviceTestSetup>::Err(std::move(adapterResult).TakeError());
     }
 
     auto platformResult = duct::platform::Platform::Create(duct::platform::PlatformInitDesc{
         .appName = "Duct Test - D3D12 Descriptor Config",
     });
     if (platformResult.IsErr()) {
-        return Result<D3D12DeviceTestSetup>::Err(platformResult.GetError());
+        return Result<D3D12DeviceTestSetup>::Err(std::move(platformResult).TakeError());
     }
     duct::platform::Platform platform = std::move(platformResult).Unwrap();
 
@@ -55,7 +55,7 @@ struct D3D12DeviceTestSetup {
         .highDpi = false,
     });
     if (windowResult.IsErr()) {
-        return Result<D3D12DeviceTestSetup>::Err(windowResult.GetError());
+        return Result<D3D12DeviceTestSetup>::Err(std::move(windowResult).TakeError());
     }
 
     return Result<D3D12DeviceTestSetup>::Ok(D3D12DeviceTestSetup{
