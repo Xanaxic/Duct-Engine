@@ -53,6 +53,18 @@ class FailingFlushSink final : public duct::log::LogSink {
     }
 };
 
+class CapturingSink final : public duct::log::LogSink {
+  public:
+    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry& entry) override {
+        message = entry.message;
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] duct::Result<void> Flush() override { return duct::Result<void>::Ok(); }
+
+    std::string message;
+};
+
 struct BlockingSinkState {
     std::mutex mutex;
     std::condition_variable entered;
@@ -146,7 +158,9 @@ TEST(LogFailureModel, InitWithFileSinkFailureReturnsErr) {
     EXPECT_TRUE(result.IsErr());
     const auto health = duct::log::GetHealth();
     EXPECT_FALSE(health.initialized);
-    EXPECT_TRUE(health.hasError);
+    ASSERT_TRUE(health.firstError.has_value());
+    ASSERT_TRUE(health.lastError.has_value());
+    EXPECT_EQ(health.firstError->Code(), result.GetError().Code());
 }
 
 TEST(LogFailureModel, ExplicitConsoleOnlyInitSucceedsWithInvalidFilePath) {
@@ -169,7 +183,7 @@ TEST(LogFailureModel, AddSinkRejectsNull) {
     auto result = duct::log::AddSink(nullptr);
     EXPECT_TRUE(result.IsErr());
     const auto health = duct::log::GetHealth();
-    EXPECT_TRUE(health.hasError);
+    EXPECT_TRUE(health.firstError.has_value());
 }
 
 TEST(LogFailureModel, FlushPropagatesSinkFailure) {
@@ -202,6 +216,52 @@ TEST(LogFailureModel, ShutdownReportsPendingWriteFailure) {
     EXPECT_TRUE(result.IsErr());
     const auto health = duct::log::GetHealth();
     EXPECT_EQ(health.sinkWriteFailureCount, 1U);
+}
+
+TEST(LogFailureModel, MultipleSinkFailuresKeepFirstRootLastHealthAndRelatedOrder) {
+    (void)duct::log::Shutdown();
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = false,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
+    ASSERT_TRUE(duct::log::AddSink(std::make_unique<FailingWriteSink>()).IsOk());
+    ASSERT_TRUE(duct::log::AddSink(std::make_unique<FailingWriteSink>()).IsOk());
+
+    duct::log::Write(duct::log::Level::Info, duct::log::Category{"Test"}, "message");
+    const auto health = duct::log::GetHealth();
+    ASSERT_TRUE(health.firstError.has_value());
+    ASSERT_TRUE(health.lastError.has_value());
+    EXPECT_EQ(health.firstError->Message(), "write failed");
+    EXPECT_EQ(health.lastError->Message(), "write failed");
+
+    auto result = duct::log::Shutdown();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Message(), "write failed");
+    ASSERT_EQ(result.GetError().RelatedErrors().size(), 1U);
+    EXPECT_EQ(result.GetError().RelatedErrors()[0].Message(), "write failed");
+}
+
+TEST(LogFailureModel, StructuredErrorLoggingUsesFullFormattedError) {
+    (void)duct::log::Shutdown();
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = false,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
+    auto capture = std::make_unique<CapturingSink>();
+    auto* rawCapture = capture.get();
+    ASSERT_TRUE(duct::log::AddSink(std::move(capture)).IsOk());
+
+    auto error =
+        duct::Error(duct::ErrorCode::InvalidState, "structured failure", duct::ErrorSubsystem::Core)
+            .WithContext("during test operation");
+    DUCT_LOG_ERROR_OBJECT(duct::log::Category{"Structured"}, error);
+
+    EXPECT_NE(rawCapture->message.find("structured failure"), std::string::npos);
+    EXPECT_NE(rawCapture->message.find("during test operation"), std::string::npos);
+    EXPECT_NE(rawCapture->message.find("Core"), std::string::npos);
+    EXPECT_TRUE(duct::log::Shutdown().IsOk());
 }
 
 TEST(LogFailureModel, WriteBeforeInitUsesImplicitConsoleOnlyHealth) {
@@ -332,9 +392,11 @@ TEST(LogFailureModel, AsyncWorkerWriteFailureIsRecordedAsWriteFailure) {
     ASSERT_TRUE(async.IsOk()) << async.GetError().Message();
     ASSERT_TRUE(duct::log::AddSink(std::move(async).Unwrap()).IsOk());
 
-    duct::log::Write(duct::log::Level::Info, duct::log::Category{"Async"}, "message");
+    duct::log::Write(duct::log::Level::Info, duct::log::Category{"Async"}, "message 1");
+    duct::log::Write(duct::log::Level::Info, duct::log::Category{"Async"}, "message 2");
     auto result = duct::log::Flush();
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_EQ(result.GetError().RelatedErrors().size(), 1U);
 
     const auto health = duct::log::GetHealth();
     EXPECT_EQ(health.sinkWriteFailureCount, 1U);

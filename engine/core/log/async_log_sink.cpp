@@ -93,28 +93,37 @@ Result<void> AsyncLogSink::EmergencyFlush() {
         notFull_.notify_all();
     }
 
-    Result<void> firstFailure = Result<void>::Ok();
+    std::optional<Error> failures;
     LogSinkFailureSource firstFailureSource = LogSinkFailureSource::Flush;
+    const auto appendFailure = [&failures, &firstFailureSource](const Error& error,
+                                                                LogSinkFailureSource source) {
+        if (!failures.has_value()) {
+            failures = error;
+            firstFailureSource = source;
+            return;
+        }
+        failures = std::move(*failures).WithRelated(error);
+    };
     {
         std::scoped_lock sinkLock(sinkMutex_);
         for (const OwnedLogEntry& owned : pending) {
             auto entry = owned.AsEntry();
             auto writeResult = sink_->Write(entry);
-            if (writeResult.IsErr() && firstFailure.IsOk()) {
-                firstFailure = Result<void>::Err(writeResult.GetError());
-                firstFailureSource = LogSinkFailureSource::Write;
+            if (writeResult.IsErr()) {
+                appendFailure(writeResult.GetError(), LogSinkFailureSource::Write);
             }
         }
 
         auto flushResult = sink_->Flush();
-        if (flushResult.IsErr() && firstFailure.IsOk()) {
-            firstFailure = Result<void>::Err(flushResult.GetError());
+        if (flushResult.IsErr()) {
+            appendFailure(flushResult.GetError(), LogSinkFailureSource::Flush);
         }
     }
 
     std::scoped_lock lock(mutex_);
-    if (firstFailure.IsErr()) {
-        RecordFailureLocked(firstFailure, firstFailureSource);
+    if (failures.has_value()) {
+        const auto failureResult = Result<void>::Err(std::move(*failures));
+        RecordFailureLocked(failureResult, firstFailureSource);
     }
     return TakePendingFailureLocked();
 }
@@ -195,11 +204,12 @@ void AsyncLogSink::RecordFailureLocked(const Result<void>& result, LogSinkFailur
     if (result.IsOk()) {
         return;
     }
-    if (pendingError_.has_value()) {
+    if (!pendingError_.has_value()) {
+        pendingError_ = result.GetError();
+        pendingFailureSource_ = source;
         return;
     }
-    pendingError_ = result.GetError();
-    pendingFailureSource_ = source;
+    pendingError_ = std::move(*pendingError_).WithRelated(result.GetError());
 }
 
 Result<void> AsyncLogSink::TakePendingFailureLocked() {

@@ -40,11 +40,8 @@ struct LogHealth {
     std::uint64_t sinkWriteFailureCount = 0;
     std::uint64_t sinkFlushFailureCount = 0;
     std::uint64_t lostEntryCount = 0;
-    bool hasError = false;
-    std::optional<ErrorCode> firstErrorCode;
-    std::optional<ErrorCode> lastErrorCode;
-    std::string firstErrorMessage{};
-    std::string lastErrorMessage{};
+    std::optional<Error> firstError;
+    std::optional<Error> lastError;
 };
 
 [[nodiscard]] const char* ToString(Level level) noexcept;
@@ -54,6 +51,9 @@ void Write(Level level, const Category& category, const char* format, ...);
 // route through this so each entry records where it was emitted.
 void WriteAt(Level level, const Category& category, const char* file, int line, const char* format,
              ...);
+void WriteError(Level level, const Category& category, const Error& error);
+void WriteErrorAt(Level level, const Category& category, const char* file, int line,
+                  const Error& error);
 [[nodiscard]] Result<void> Init(const LogConfig& config = {});
 [[nodiscard]] Result<void> Shutdown();
 void SetLevel(Level level);
@@ -90,4 +90,7 @@ void SetCategoryLevel(const char* categoryName, Level level);
 #define DUCT_LOG_FATAL(category, formatText, ...)                                                  \
     ::duct::log::WriteAt(::duct::log::Level::Fatal, category, __FILE__, __LINE__,                  \
                          formatText __VA_OPT__(, ) __VA_ARGS__)
+
+#define DUCT_LOG_ERROR_OBJECT(category, errorValue)                                                \
+    ::duct::log::WriteErrorAt(::duct::log::Level::Error, category, __FILE__, __LINE__, errorValue)
 // NOLINTEND(cppcoreguidelines-macro-usage)

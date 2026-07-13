@@ -69,15 +69,16 @@ void ResetSessionHealth() {
 }
 
 void RecordError(Error error) {
-    if (!gHealth.hasError) {
-        gHealth.hasError = true;
-        gHealth.firstErrorCode = error.Code();
-        gHealth.firstErrorMessage = std::string(error.Message());
+    if (!gHealth.firstError.has_value()) {
+        gHealth.firstError = error;
     }
 
-    gHealth.lastErrorCode = error.Code();
-    gHealth.lastErrorMessage = std::string(error.Message());
-    gPendingFailure = std::move(error);
+    gHealth.lastError = error;
+    if (!gPendingFailure.has_value()) {
+        gPendingFailure = std::move(error);
+        return;
+    }
+    gPendingFailure = std::move(*gPendingFailure).WithRelated(std::move(error));
 }
 
 void RecordFailure(const Result<void>& result, bool flushFailure) {
@@ -201,6 +202,17 @@ void WriteAt(Level level, const Category& category, const char* file, int line, 
     va_start(args, format);
     WriteEntry(level, category, file, line, format, args);
     va_end(args);
+}
+
+void WriteError(Level level, const Category& category, const Error& error) {
+    const std::string formatted = FormatError(error);
+    Write(level, category, "%s", formatted.c_str());
+}
+
+void WriteErrorAt(Level level, const Category& category, const char* file, int line,
+                  const Error& error) {
+    const std::string formatted = FormatError(error);
+    WriteAt(level, category, file, line, "%s", formatted.c_str());
 }
 
 Result<void> Init(const LogConfig& config) {
