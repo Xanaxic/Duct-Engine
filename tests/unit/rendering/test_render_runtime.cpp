@@ -776,7 +776,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
         frameLifecycle.Abort(frameToken, duct::render::RenderFrameAbortReason::ValidationFailed)
             .IsOk());
     ASSERT_TRUE(frameLifecycle.RetireFrame(serial.Unwrap()).IsOk());
-    ASSERT_TRUE(frameLifecycle.MarkGpuFenceRetired(serial.Unwrap()).IsOk());
+    ASSERT_TRUE(frameLifecycle.CancelUnsubmittedFrame(serial.Unwrap()).IsOk());
 
     auto buildFrameAndCheckPlan = [&](auto&& checkPlan) {
         auto camera = runtime->SetExternalCameraView(MakeActiveCameraView());
@@ -827,7 +827,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
                 .Abort(nextFrameToken, duct::render::RenderFrameAbortReason::ValidationFailed)
                 .IsOk());
         ASSERT_TRUE(frameLifecycle.RetireFrame(nextSerialValue).IsOk());
-        ASSERT_TRUE(frameLifecycle.MarkGpuFenceRetired(nextSerialValue).IsOk());
+        ASSERT_TRUE(frameLifecycle.CancelUnsubmittedFrame(nextSerialValue).IsOk());
     };
 
     runtime->ClearOverlayPasses();
