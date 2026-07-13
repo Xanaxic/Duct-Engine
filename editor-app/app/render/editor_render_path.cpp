@@ -1145,8 +1145,8 @@ auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -
     return cancellation;
 }
 
-auto EditorRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
-    render::RenderFrameAbortReason reason) -> Result<void> {
+auto EditorRenderPath::AbortPreparedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+    -> Result<void> {
     (void)reason;
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -1190,16 +1190,20 @@ auto EditorRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view mes
     return notify;
 }
 
-auto EditorRenderPath::SubmitRenderFrame() -> Result<void> {
+auto EditorRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorRenderPath Submit without active frame");
     }
-    auto submit = impl_->lifecycle->Submit(*impl_->activeToken);
-    if (submit.IsErr()) {
-        return submit;
+    auto prepare = impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
+    if (prepare.IsErr()) {
+        return prepare;
     }
     return impl_->scene->EndFrame(impl_->activeSerial, true);
+}
+
+auto EditorRenderPath::ConfirmRenderFrameGpuSubmission() -> Result<void> {
+    return impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
 }
 
 auto EditorRenderPath::PresentRenderFrame() -> Result<void> {

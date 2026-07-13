@@ -524,9 +524,11 @@ is available as an Application-owned service, but only opt-in renderer culling c
   - FrameGraph compile also rejects undeclared access, missing imported ownership/extent, invalid
     output policy, and stale represented output serial/extent instead of falling back to raw RHI state.
   - Command list begin/end failure aborts the frame.
-  - `SubmitAndPresent()` failure closes the lifecycle according to whether this frame produced new
-    GPU progress: no progress means never-submitted cleanup with a completed token; new
-    progress means device-lost/submitted failure handling without marking the lifecycle GPU-retired.
+  - Product submission prepares the render lifecycle before `SubmitAndPresent()`, then compares
+    queue progress before and after the RHI call. A failure without progress aborts and cancels the
+    prepared frame; any result with new progress confirms GPU submission before transient tracking,
+    present, or device-lost handling. Success without progress is a Rendering `BackendFailure` and
+    enters terminal/device-lost safety without retiring, canceling, or reusing the slot.
 
 `System::OnUpdate()` remains nullary, so systems with fallible side effects surface deferred
 errors through `System::LastError()`. `SimulationDomain::Step()` aggregates the first scheduler

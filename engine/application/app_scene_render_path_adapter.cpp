@@ -374,7 +374,7 @@ auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason 
     return cancellationResult;
 }
 
-auto AppSceneRenderPathAdapter::AbortSubmittedRenderFrameWithoutGpuWork(
+auto AppSceneRenderPathAdapter::AbortPreparedRenderFrameWithoutGpuWork(
     render::RenderFrameAbortReason reason) -> Result<void> {
     (void)reason;
     if (!impl_->activeToken.has_value()) {
@@ -402,16 +402,20 @@ auto AppSceneRenderPathAdapter::NotifySubmittedRenderFrameDeviceLost(std::string
     return notify;
 }
 
-auto AppSceneRenderPathAdapter::SubmitRenderFrame() -> Result<void> {
+auto AppSceneRenderPathAdapter::PrepareRenderFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Scene product Submit without active frame");
     }
-    auto submit = impl_->lifecycle->Submit(*impl_->activeToken);
-    if (submit.IsErr()) {
-        return submit;
+    auto prepare = impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
+    if (prepare.IsErr()) {
+        return prepare;
     }
     return impl_->renderRuntime->EndFrame(impl_->activeSerial, true);
+}
+
+auto AppSceneRenderPathAdapter::ConfirmRenderFrameGpuSubmission() -> Result<void> {
+    return impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
 }
 
 auto AppSceneRenderPathAdapter::PresentRenderFrame() -> Result<void> {

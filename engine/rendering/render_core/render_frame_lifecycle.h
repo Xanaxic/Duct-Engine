@@ -57,6 +57,7 @@ enum class RenderFrameLifecycleState : std::uint8_t {
     FrameBeginning,
     OutputsAcquired,
     GraphBuilding,
+    SubmissionPrepared,
     Submitted,
     Presenting,
     Retiring,
@@ -81,7 +82,8 @@ class RenderFrameLifecycle {
     [[nodiscard]] auto BeginFrame(const RenderFrameBeginDesc& desc) -> Result<FrameToken>;
     [[nodiscard]] auto AcquireOutputs(const FrameToken& token) -> Result<void>;
     [[nodiscard]] auto BeginGraphBuild(const FrameToken& token) -> Result<void>;
-    [[nodiscard]] auto Submit(const FrameToken& token) -> Result<void>;
+    [[nodiscard]] auto PrepareSubmission(const FrameToken& token) -> Result<void>;
+    [[nodiscard]] auto ConfirmGpuSubmission(RenderFrameSerial submittedSerial) -> Result<void>;
     [[nodiscard]] auto Present() -> Result<void>;
     [[nodiscard]] auto Abort(const FrameToken& token, RenderFrameAbortReason reason)
         -> Result<void>;
@@ -129,6 +131,12 @@ class RenderFrameLifecycle {
     void ExpireActiveToken() noexcept;
     [[nodiscard]] auto ActiveSlotAvailable(RenderFrameSlot slot) const noexcept -> bool;
 
+    enum class FrameSlotState : std::uint8_t {
+        Free,
+        ActiveUnsubmitted,
+        SubmittedPending,
+    };
+
     RenderFrameLifecycleDesc desc_{};
     RenderFrameLifecycleState state_ = RenderFrameLifecycleState::Idle;
     RenderFrameSerial nextSerial_{1};
@@ -138,7 +146,7 @@ class RenderFrameLifecycle {
     std::uint32_t inFlightCount_ = 0;
     RenderFrameSerial lastRetiredSerial_{};
     std::vector<RenderFrameSerial> slotSerials_;
-    std::vector<bool> slotInUse_;
+    std::vector<FrameSlotState> slotStates_;
     std::vector<IFrameRetirementSubscriber*> retirementSubscribers_;
     RenderDiagnostics diagnostics_;
 };

@@ -59,6 +59,8 @@ auto LifecycleStateName(RenderFrameLifecycleState state) noexcept -> const char*
         return "OutputsAcquired";
     case RenderFrameLifecycleState::GraphBuilding:
         return "GraphBuilding";
+    case RenderFrameLifecycleState::SubmissionPrepared:
+        return "SubmissionPrepared";
     case RenderFrameLifecycleState::Submitted:
         return "Submitted";
     case RenderFrameLifecycleState::Presenting:
@@ -98,7 +100,7 @@ auto RenderFrameLifecycle::Create(const RenderFrameLifecycleDesc& desc)
 
 RenderFrameLifecycle::RenderFrameLifecycle(RenderFrameLifecycleDesc desc) : desc_(desc) {
     slotSerials_.resize(desc_.framesInFlight.maxFramesInFlight);
-    slotInUse_.resize(desc_.framesInFlight.maxFramesInFlight, false);
+    slotStates_.resize(desc_.framesInFlight.maxFramesInFlight, FrameSlotState::Free);
 }
 
 auto RenderFrameLifecycle::ValidateOwner(OwnerThreadToken token) const -> Result<void> {
@@ -131,7 +133,7 @@ auto RenderFrameLifecycle::BeginFrame(const RenderFrameBeginDesc& desc) -> Resul
         return Result<FrameToken>::Err(outputResult.GetError());
     }
     const std::uint32_t slotIndex =
-        static_cast<std::uint32_t>((nextSerial_.value - 1U) % slotInUse_.size());
+        static_cast<std::uint32_t>((nextSerial_.value - 1U) % slotStates_.size());
     activeSlot_ = RenderFrameSlot{slotIndex};
 
     if (auto pressureResult = ResolveBackPressureBeforeFrame(activeSlot_); pressureResult.IsErr()) {
@@ -148,7 +150,7 @@ auto RenderFrameLifecycle::BeginFrame(const RenderFrameBeginDesc& desc) -> Resul
     activeSerial_ = nextSerial_;
     ++nextSerial_.value;
     state_ = RenderFrameLifecycleState::FrameBeginning;
-    slotInUse_[slotIndex] = true;
+    slotStates_[slotIndex] = FrameSlotState::ActiveUnsubmitted;
     slotSerials_[slotIndex] = activeSerial_;
     ++inFlightCount_;
     return Result<FrameToken>::Ok(FrameToken(this, activeSerial_, activeSlot_, tokenGeneration_));
@@ -176,15 +178,37 @@ auto RenderFrameLifecycle::BeginGraphBuild(const FrameToken& token) -> Result<vo
     return Result<void>::Ok();
 }
 
-auto RenderFrameLifecycle::Submit(const FrameToken& token) -> Result<void> {
+auto RenderFrameLifecycle::PrepareSubmission(const FrameToken& token) -> Result<void> {
     if (auto tokenResult = ValidateToken(token); tokenResult.IsErr()) {
         return tokenResult;
     }
     if (state_ != RenderFrameLifecycleState::GraphBuilding) {
-        return FailTransition("Submit");
+        return FailTransition("PrepareSubmission");
     }
-    state_ = RenderFrameLifecycleState::Submitted;
+    state_ = RenderFrameLifecycleState::SubmissionPrepared;
     ExpireActiveToken();
+    return Result<void>::Ok();
+}
+
+auto RenderFrameLifecycle::ConfirmGpuSubmission(RenderFrameSerial submittedSerial) -> Result<void> {
+    if (state_ != RenderFrameLifecycleState::SubmissionPrepared) {
+        return FailTransition("ConfirmGpuSubmission");
+    }
+    if (submittedSerial.value != activeSerial_.value) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderFrameLifecycle: submitted serial mismatch, active " +
+                                     std::to_string(activeSerial_.value) + " submitted " +
+                                     std::to_string(submittedSerial.value));
+    }
+    if (activeSlot_.value >= slotStates_.size() ||
+        slotStates_[activeSlot_.value] != FrameSlotState::ActiveUnsubmitted ||
+        slotSerials_[activeSlot_.value].value != submittedSerial.value) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RenderFrameLifecycle: active frame slot is not awaiting GPU submission confirmation");
+    }
+    slotStates_[activeSlot_.value] = FrameSlotState::SubmittedPending;
+    state_ = RenderFrameLifecycleState::Submitted;
     return Result<void>::Ok();
 }
 
@@ -216,6 +240,7 @@ auto RenderFrameLifecycle::Abort(const FrameToken& token, RenderFrameAbortReason
 auto RenderFrameLifecycle::RetireFrame(RenderFrameSerial completedSerial) -> Result<void> {
     if (state_ != RenderFrameLifecycleState::Presenting &&
         state_ != RenderFrameLifecycleState::Aborting &&
+        state_ != RenderFrameLifecycleState::SubmissionPrepared &&
         state_ != RenderFrameLifecycleState::Submitted) {
         return FailTransition("RetireFrame");
     }
@@ -246,10 +271,11 @@ auto RenderFrameLifecycle::MarkGpuFenceRetired(RenderFrameSerial completedSerial
     RenderFrameSlot retiredSlot{};
     RenderFrameSerial retiredSerial{};
     for (std::size_t i = 0; i < slotSerials_.size(); ++i) {
-        if (slotInUse_[i] && slotSerials_[i].value == completedSerial.value) {
+        if (slotStates_[i] == FrameSlotState::SubmittedPending &&
+            slotSerials_[i].value == completedSerial.value) {
             retiredSlot = RenderFrameSlot{static_cast<std::uint32_t>(i)};
             retiredSerial = slotSerials_[i];
-            slotInUse_[i] = false;
+            slotStates_[i] = FrameSlotState::Free;
             slotSerials_[i] = RenderFrameSerial{};
             if (inFlightCount_ > 0) {
                 --inFlightCount_;
@@ -282,15 +308,22 @@ auto RenderFrameLifecycle::CancelUnsubmittedFrame(RenderFrameSerial canceledSeri
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: canceled serial must be non-zero");
     }
+    if (canceledSerial.value != activeSerial_.value) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "RenderFrameLifecycle: cancellation serial must match the active frame " +
+                std::to_string(activeSerial_.value));
+    }
 
     RenderFrameSlot canceledSlot{};
     bool found = false;
     for (std::size_t i = 0; i < slotSerials_.size(); ++i) {
-        if (!slotInUse_[i] || slotSerials_[i].value != canceledSerial.value) {
+        if (slotStates_[i] != FrameSlotState::ActiveUnsubmitted ||
+            slotSerials_[i].value != canceledSerial.value) {
             continue;
         }
         canceledSlot = RenderFrameSlot{static_cast<std::uint32_t>(i)};
-        slotInUse_[i] = false;
+        slotStates_[i] = FrameSlotState::Free;
         slotSerials_[i] = RenderFrameSerial{};
         --inFlightCount_;
         found = true;
@@ -479,7 +512,7 @@ auto RenderFrameLifecycle::WaitAndRetire(RenderFrameSerial serial, const char* d
 auto RenderFrameLifecycle::OldestInFlightSerial() const noexcept -> RenderFrameSerial {
     RenderFrameSerial oldest{};
     for (std::size_t i = 0; i < slotSerials_.size(); ++i) {
-        if (!slotInUse_[i] || slotSerials_[i].value == 0) {
+        if (slotStates_[i] != FrameSlotState::SubmittedPending || slotSerials_[i].value == 0) {
             continue;
         }
         if (oldest.value == 0 || slotSerials_[i].value < oldest.value) {
@@ -494,10 +527,10 @@ void RenderFrameLifecycle::ExpireActiveToken() noexcept {
 }
 
 auto RenderFrameLifecycle::ActiveSlotAvailable(RenderFrameSlot slot) const noexcept -> bool {
-    if (slot.value >= slotInUse_.size()) {
+    if (slot.value >= slotStates_.size()) {
         return false;
     }
-    return !slotInUse_[slot.value];
+    return slotStates_[slot.value] == FrameSlotState::Free;
 }
 
 } // namespace duct::render

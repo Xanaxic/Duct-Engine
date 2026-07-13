@@ -114,7 +114,8 @@ void SubmitIdleFrame(RenderFrameLifecycle& lifecycle) {
     ASSERT_TRUE(serial.IsOk()) << serial.GetError().Message();
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(serial.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.RetireFrame(serial.Unwrap()).IsOk());
 }
 
@@ -197,7 +198,7 @@ TEST(RenderCoreOutput, ViewportPolicyAndXRViewArrayAreValidated) {
 
 TEST(RenderCoreLifecycle, RejectsInvalidTransitionsAndDeviceLost) {
     auto lifecycle = MakeLifecycle();
-    EXPECT_TRUE(lifecycle.Submit(FrameToken{}).IsErr());
+    EXPECT_TRUE(lifecycle.PrepareSubmission(FrameToken{}).IsErr());
     EXPECT_TRUE(lifecycle.Present().IsErr());
 
     auto begin = lifecycle.BeginFrame(MakeBeginDesc());
@@ -206,8 +207,9 @@ TEST(RenderCoreLifecycle, RejectsInvalidTransitionsAndDeviceLost) {
     EXPECT_TRUE(lifecycle.BeginGraphBuild(token).IsErr());
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
-    EXPECT_TRUE(lifecycle.Submit(token).IsErr());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
+    EXPECT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsErr());
     EXPECT_TRUE(lifecycle.Abort(token, RenderFrameAbortReason::ValidationFailed).IsErr());
     ASSERT_TRUE(lifecycle.Present().IsOk());
     ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
@@ -218,7 +220,7 @@ TEST(RenderCoreLifecycle, RejectsInvalidTransitionsAndDeviceLost) {
     EXPECT_FALSE(lifecycle.Diagnostics().entries.empty());
 }
 
-TEST(RenderCoreLifecycle, FrameTokenExpiresAfterSubmitAbortAndRetire) {
+TEST(RenderCoreLifecycle, FrameTokenExpiresAfterPrepareAbortAndRetire) {
     auto lifecycle = MakeLifecycle();
     auto begin = lifecycle.BeginFrame(MakeBeginDesc());
     ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
@@ -228,7 +230,8 @@ TEST(RenderCoreLifecycle, FrameTokenExpiresAfterSubmitAbortAndRetire) {
     EXPECT_TRUE(token.GetResourceIdentity(RenderOutputId{"main"}).IsOk());
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
     EXPECT_TRUE(token.GetFrameSlot().IsErr());
     ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
     ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
@@ -249,7 +252,8 @@ TEST(RenderCoreLifecycle, BackPressureAndOwnerThreadPolicyAreContracts) {
     FrameToken token = begin.Unwrap();
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
     ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
 
     EXPECT_TRUE(lifecycle.BeginFrame(MakeBeginDesc()).IsErr());
@@ -276,7 +280,8 @@ TEST(RenderCoreLifecycle, WaitBackPressurePolicyRequiresAndUsesExplicitRetiremen
     FrameToken token = begin.Unwrap();
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(token).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
     ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
 
     auto secondBegin = lifecycle.BeginFrame(MakeBeginDesc());
@@ -382,7 +387,13 @@ TEST(RenderCoreLifecycle, CancelUnsubmittedFrameReleasesExactSlotWithoutAdvancin
     ASSERT_TRUE(lifecycle.RegisterRetirementSubscriber(&subscriber).IsOk());
 
     SubmitIdleFrame(lifecycle);
-    SubmitIdleFrame(lifecycle);
+    auto secondBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(secondBegin.IsOk()) << secondBegin.GetError().Message();
+    auto secondToken = secondBegin.Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(secondToken).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(secondToken).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(secondToken).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{2}).IsOk());
     ASSERT_EQ(lifecycle.InFlightCount(), 2U);
 
     auto canceled = lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{2});
@@ -399,6 +410,78 @@ TEST(RenderCoreLifecycle, CancelUnsubmittedFrameReleasesExactSlotWithoutAdvancin
     EXPECT_EQ(lifecycle.InFlightCount(), 0U);
     EXPECT_EQ(lifecycle.LastRetiredSerial().value, 1U);
     EXPECT_EQ(subscriber.observedSerials, (std::vector<std::uint64_t>{1U}));
+}
+
+TEST(RenderCoreLifecycle, CancelRejectsConfirmedFrameAfterGlobalRetirement) {
+    auto lifecycle = MakeLifecycle();
+    SubmitIdleFrame(lifecycle);
+
+    auto canceled = lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{1});
+    EXPECT_TRUE(canceled.IsErr());
+    EXPECT_EQ(lifecycle.InFlightCount(), 1U);
+    EXPECT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+}
+
+TEST(RenderCoreLifecycle, PreparedFrameCanRetireAndCancelWithoutGpuWork) {
+    auto lifecycle = MakeLifecycle();
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto token = begin.Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
+    EXPECT_EQ(lifecycle.State(), RenderFrameLifecycleState::SubmissionPrepared);
+    EXPECT_TRUE(token.GetFrameSerial().IsErr());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{1}).IsOk());
+    EXPECT_EQ(lifecycle.InFlightCount(), 0U);
+    EXPECT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsErr());
+}
+
+TEST(RenderCoreLifecycle, ConfirmRequiresExactActiveSerialAndCannotRepeat) {
+    auto lifecycle = MakeLifecycle();
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto token = begin.Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
+
+    EXPECT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{2}).IsErr());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
+    EXPECT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsErr());
+}
+
+TEST(RenderCoreLifecycle, PreparedFrameCannotPresentOrFenceRetire) {
+    auto lifecycle = MakeLifecycle();
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto token = begin.Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
+
+    EXPECT_TRUE(lifecycle.Present().IsErr());
+    EXPECT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsErr());
+}
+
+TEST(RenderCoreLifecycle, CancelingPreparedSecondSlotPreservesConfirmedFirstSlot) {
+    auto lifecycle = MakeLifecycle(2, 2);
+    SubmitIdleFrame(lifecycle);
+
+    auto secondBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(secondBegin.IsOk()) << secondBegin.GetError().Message();
+    auto secondToken = secondBegin.Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(secondToken).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(secondToken).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(secondToken).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{2}).IsOk());
+    ASSERT_TRUE(lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{2}).IsOk());
+
+    EXPECT_EQ(lifecycle.InFlightCount(), 1U);
+    EXPECT_TRUE(lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{1}).IsErr());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+    EXPECT_EQ(lifecycle.InFlightCount(), 0U);
 }
 
 TEST(RenderCoreRegistry, RejectsDuplicatesVersionMismatchAndMissingPluginIdentity) {

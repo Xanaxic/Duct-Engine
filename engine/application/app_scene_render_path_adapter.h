@@ -43,12 +43,12 @@ class AppSceneRenderPathAdapter final : public IRenderPath,
     [[nodiscard]] auto BeginFrameGraphBuild(EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto AbortRenderFrame(render::RenderFrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto
-    AbortSubmittedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortPreparedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
         -> Result<void> override;
     [[nodiscard]] auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
         -> Result<void> override;
-    [[nodiscard]] auto SubmitRenderFrame() -> Result<void> override;
+    [[nodiscard]] auto PrepareRenderFrameSubmission() -> Result<void> override;
+    [[nodiscard]] auto ConfirmRenderFrameGpuSubmission() -> Result<void> override;
     [[nodiscard]] auto PresentRenderFrame() -> Result<void> override;
     [[nodiscard]] auto RetireRenderFrame() -> Result<void> override;
     [[nodiscard]] auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override;

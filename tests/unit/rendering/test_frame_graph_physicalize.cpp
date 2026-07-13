@@ -238,7 +238,9 @@ void MarkLifecycleSlotRetiredForTest(TransientResourcePool& pool, RenderFrameSlo
     ASSERT_TRUE(token.IsOk());
     ASSERT_TRUE(lifecycle.AcquireOutputs(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token.Unwrap()).IsOk());
+    ASSERT_TRUE(
+        lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{slot.value + 1}).IsOk());
     ASSERT_TRUE(
         lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{slot.value + 1}).IsOk());
     ASSERT_TRUE(pool.UnsubscribeFrom(lifecycle).IsOk());
@@ -444,7 +446,8 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     ASSERT_TRUE(token.IsOk());
     ASSERT_TRUE(lifecycle.AcquireOutputs(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{1}).IsOk());
     ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{1}).IsOk());
 
     // Slot 0 should now be retired.
@@ -469,7 +472,7 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     (void)pool->Destroy(*device, sink, CompletedToken());
 }
 
-TEST(TransientResourcePool, CancelingNewerSubmittedSlotDoesNotRetireOlderGpuSlot) {
+TEST(TransientResourcePool, CancelingNewerPreparedSlotDoesNotRetireOlderGpuSlot) {
     auto device = std::make_unique<MockDevice>();
     device->SetPlacedResourceCompatibilityMask(0x1);
     FakeLedgerSink sink;
@@ -496,7 +499,8 @@ TEST(TransientResourcePool, CancelingNewerSubmittedSlotDoesNotRetireOlderGpuSlot
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     ASSERT_TRUE(lifecycle.AcquireOutputs(first.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(first.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(first.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(first.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{1}).IsOk());
     ASSERT_TRUE(lifecycle.RetireFrame(duct::render::RenderFrameSerial{1}).IsOk());
 
     auto secondPhysical = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
@@ -507,7 +511,7 @@ TEST(TransientResourcePool, CancelingNewerSubmittedSlotDoesNotRetireOlderGpuSlot
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     ASSERT_TRUE(lifecycle.AcquireOutputs(second.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(second.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(second.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(second.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.RetireFrame(duct::render::RenderFrameSerial{2}).IsOk());
 
     ASSERT_TRUE(lifecycle.CancelUnsubmittedFrame(duct::render::RenderFrameSerial{2}).IsOk());
@@ -772,7 +776,8 @@ TEST(Physicalize, ResizeForcesReallocation) {
     ASSERT_TRUE(token.IsOk());
     ASSERT_TRUE(lifecycle.AcquireOutputs(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.Submit(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{1}).IsOk());
     ASSERT_TRUE(pool->Submit(RenderFrameSlot{0}, sink, CompletedToken()).IsOk());
     ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{1}).IsOk());
 

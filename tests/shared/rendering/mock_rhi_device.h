@@ -27,6 +27,13 @@
 
 namespace duct::tests::rendering {
 
+enum class MockSubmitAndPresentBehavior : std::uint8_t {
+    FailureWithProgress,
+    FailureWithoutProgress,
+    SuccessWithProgress,
+    SuccessWithoutProgress,
+};
+
 struct MockBuffer {
     duct::rhi::BufferDesc desc{};
     duct::rhi::RhiBackingBlockHandle backingBlock{};
@@ -1405,8 +1412,15 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&) -> duct::Result<void> override {
         frameInProgress_ = false;
-        lastSubmittedGpuProgress_ = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
+        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::FailureWithProgress ||
+            submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::SuccessWithProgress) {
+            lastSubmittedGpuProgress_ = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
+        }
+        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::FailureWithProgress ||
+            submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::FailureWithoutProgress) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
+        }
+        return duct::Result<void>::Ok();
     }
 
     [[nodiscard]] auto GetMockBuffer(duct::rhi::BufferHandle handle) -> MockBuffer& {
@@ -1532,6 +1546,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailNextReadBuffer(bool value) { failNextReadBuffer_ = value; }
     void SetFailNextCopyTextureToBuffer(bool value) { failNextCopyTextureToBuffer_ = value; }
     void SetFailNextWaitForFrameCompletion(bool value) { failNextWaitForFrameCompletion_ = value; }
+    void SetSubmitAndPresentBehavior(MockSubmitAndPresentBehavior behavior) noexcept {
+        submitAndPresentBehavior_ = behavior;
+    }
     void SetUpdateBindGroupCallback(std::function<void()> callback) {
         updateBindGroupCallback_ = std::move(callback);
     }
@@ -1659,6 +1676,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextAllocateBackingBlock_ = false;
     bool failNextCreatePlacedBuffer_ = false;
     bool failNextCreatePlacedTexture_ = false;
+    MockSubmitAndPresentBehavior submitAndPresentBehavior_ =
+        MockSubmitAndPresentBehavior::FailureWithProgress;
 
     std::size_t failAllocateBackingBlockOnCall_ = 0;
     std::size_t failCreatePlacedBufferOnCall_ = 0;

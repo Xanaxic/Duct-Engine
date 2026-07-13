@@ -109,11 +109,12 @@ class IRenderFrameLifecyclePath {
     [[nodiscard]] virtual auto AbortRenderFrame(render::RenderFrameAbortReason reason)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto
-    AbortSubmittedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+    AbortPreparedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto SubmitRenderFrame() -> Result<void> = 0;
+    [[nodiscard]] virtual auto PrepareRenderFrameSubmission() -> Result<void> = 0;
+    [[nodiscard]] virtual auto ConfirmRenderFrameGpuSubmission() -> Result<void> = 0;
     [[nodiscard]] virtual auto PresentRenderFrame() -> Result<void> = 0;
     [[nodiscard]] virtual auto RetireRenderFrame() -> Result<void> = 0;
     [[nodiscard]] virtual auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> = 0;

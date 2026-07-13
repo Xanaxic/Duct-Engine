@@ -1385,7 +1385,7 @@ auto ProjectManagerRenderPath::AbortRenderFrame(render::RenderFrameAbortReason r
     return cancellation;
 }
 
-auto ProjectManagerRenderPath::AbortSubmittedRenderFrameWithoutGpuWork(
+auto ProjectManagerRenderPath::AbortPreparedRenderFrameWithoutGpuWork(
     render::RenderFrameAbortReason reason) -> Result<void> {
     (void)reason;
     if (!impl_->activeToken.has_value()) {
@@ -1425,12 +1425,16 @@ auto ProjectManagerRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_
     return notify;
 }
 
-auto ProjectManagerRenderPath::SubmitRenderFrame() -> Result<void> {
+auto ProjectManagerRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager Submit without active frame");
     }
-    return impl_->lifecycle->Submit(*impl_->activeToken);
+    return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
+}
+
+auto ProjectManagerRenderPath::ConfirmRenderFrameGpuSubmission() -> Result<void> {
+    return impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
 }
 
 auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {

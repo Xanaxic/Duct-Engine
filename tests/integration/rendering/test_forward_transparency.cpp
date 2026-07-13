@@ -546,11 +546,11 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                           "RHICommandList::End: " + std::string(commandEnd.GetError().Message()));
     }
 
-    auto lifecycleSubmit = frame.lifecycle->Submit(frame.token);
-    if (lifecycleSubmit.IsErr()) {
-        return abortFrame(lifecycleSubmit.GetError().Code(),
-                          "RenderFrameLifecycle::Submit: " +
-                              std::string(lifecycleSubmit.GetError().Message()));
+    auto lifecyclePrepare = frame.lifecycle->PrepareSubmission(frame.token);
+    if (lifecyclePrepare.IsErr()) {
+        return abortFrame(lifecyclePrepare.GetError().Code(),
+                          "RenderFrameLifecycle::PrepareSubmission: " +
+                              std::string(lifecyclePrepare.GetError().Message()));
     }
     auto runtimeEnd = runtime.EndFrame(frame.serial, true);
     if (runtimeEnd.IsErr()) {
@@ -563,6 +563,11 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     auto submit = device.SubmitAndPresent(*commandList);
     if (submit.IsErr()) {
         return duct::PropagateError(submit.GetError(), "RHIDevice::SubmitAndPresent: ");
+    }
+    auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
+    if (confirm.IsErr()) {
+        return duct::PropagateError(confirm.GetError(),
+                                    "RenderFrameLifecycle::ConfirmGpuSubmission: ");
     }
     auto present = frame.lifecycle->Present();
     if (present.IsErr()) {
