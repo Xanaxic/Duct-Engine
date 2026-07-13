@@ -3,10 +3,33 @@
 #include "engine/platform/timer.h"
 #include "engine/platform/window.h"
 
+#if defined(_WIN32)
+#include "engine/platform/win32/window_chrome_win32.h"
+#endif
+
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <string>
 #include <string_view>
+
+#if defined(_WIN32)
+TEST(PlatformNativeError, Win32AndHResultFactoriesPreserveNativeMetadata) {
+    const auto win32Error = duct::platform::win32::MakeWin32Error("SetWindowPos", 5U);
+    EXPECT_EQ(win32Error.Code(), duct::ErrorCode::PlatformFailure);
+    EXPECT_EQ(win32Error.Subsystem(), duct::ErrorSubsystem::Platform);
+    ASSERT_TRUE(win32Error.NativeCode().has_value());
+    EXPECT_EQ(win32Error.NativeCode()->domain, duct::NativeErrorDomain::Win32);
+    EXPECT_EQ(win32Error.NativeCode()->value, 5);
+
+    constexpr HRESULT kFailure = static_cast<HRESULT>(0x80004005L);
+    const auto hresultError =
+        duct::platform::win32::MakeHResultError("DwmExtendFrameIntoClientArea", kFailure);
+    EXPECT_EQ(hresultError.Code(), duct::ErrorCode::PlatformFailure);
+    ASSERT_TRUE(hresultError.NativeCode().has_value());
+    EXPECT_EQ(hresultError.NativeCode()->domain, duct::NativeErrorDomain::HResult);
+    EXPECT_EQ(hresultError.NativeCode()->value, static_cast<std::int64_t>(kFailure));
+}
+#endif
 
 TEST(PlatformTypes, MigratedCases) {
     // Test 1: VsyncMode values

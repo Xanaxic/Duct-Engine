@@ -1,3 +1,4 @@
+#include "engine/rendering/vulkan/vk_common.h"
 #include "engine/rendering/vulkan/vk_swapchain_policy.h"
 #include "engine/rendering/vulkan/vk_swapchain_status.h"
 
@@ -5,15 +6,43 @@
 
 namespace {
 
+using duct::rhi::PresentMode;
+using duct::rhi::vulkan::MakeVkError;
 using duct::rhi::vulkan::detail::CanContinueSwapchainFrame;
-using duct::rhi::vulkan::detail::ClassifySwapchainAcquireResult;
-using duct::rhi::vulkan::detail::ClassifySwapchainPresentResult;
 using duct::rhi::vulkan::detail::ChooseSwapchainPresentMode;
 using duct::rhi::vulkan::detail::ChooseSwapchainRequestedImageCount;
+using duct::rhi::vulkan::detail::ClassifySwapchainAcquireResult;
+using duct::rhi::vulkan::detail::ClassifySwapchainPresentResult;
 using duct::rhi::vulkan::detail::RequestsSwapchainRecreation;
 using duct::rhi::vulkan::detail::ResolveSwapchainFrameSlotCount;
 using duct::rhi::vulkan::detail::SwapchainResultAction;
-using duct::rhi::PresentMode;
+
+TEST(VulkanError, PreservesNativeMetadataAndDistinguishesHostAndDeviceMemory) {
+    const auto hostError = MakeVkError("host allocation", VK_ERROR_OUT_OF_HOST_MEMORY);
+    EXPECT_EQ(hostError.Code(), duct::ErrorCode::OutOfMemory);
+    EXPECT_EQ(hostError.Subsystem(), duct::ErrorSubsystem::Rendering);
+    ASSERT_TRUE(hostError.NativeCode().has_value());
+    EXPECT_EQ(hostError.NativeCode()->domain, duct::NativeErrorDomain::Vulkan);
+    EXPECT_EQ(hostError.NativeCode()->value, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+    const auto deviceError = MakeVkError("device allocation", VK_ERROR_OUT_OF_DEVICE_MEMORY);
+    EXPECT_EQ(deviceError.Code(), duct::ErrorCode::OutOfGPUMemory);
+    ASSERT_TRUE(deviceError.NativeCode().has_value());
+    EXPECT_EQ(deviceError.NativeCode()->value, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+}
+
+TEST(VulkanError, UsesOperationFallbackWithoutMaskingSpecificResults) {
+    const auto ordinary = MakeVkError("vkCreateSwapchainKHR", VK_ERROR_INITIALIZATION_FAILED,
+                                      duct::ErrorCode::SwapchainCreationFailed);
+    EXPECT_EQ(ordinary.Code(), duct::ErrorCode::SwapchainCreationFailed);
+    EXPECT_EQ(ordinary.Subsystem(), duct::ErrorSubsystem::Rendering);
+    ASSERT_TRUE(ordinary.NativeCode().has_value());
+    EXPECT_EQ(ordinary.NativeCode()->domain, duct::NativeErrorDomain::Vulkan);
+
+    const auto deviceLost = MakeVkError("vkCreateSwapchainKHR", VK_ERROR_DEVICE_LOST,
+                                        duct::ErrorCode::SwapchainCreationFailed);
+    EXPECT_EQ(deviceLost.Code(), duct::ErrorCode::DeviceLost);
+}
 
 TEST(VulkanSwapchainStatus, AcquireSuccessContinuesWithoutRecreation) {
     const auto action = ClassifySwapchainAcquireResult(VK_SUCCESS);
@@ -84,8 +113,7 @@ TEST(VulkanSwapchainPolicy, PresentModeFallbackUsesFifoWhenImmediateIsUnavailabl
         VK_PRESENT_MODE_MAILBOX_KHR,
     };
 
-    EXPECT_EQ(ChooseSwapchainPresentMode(modes, PresentMode::Immediate),
-              VK_PRESENT_MODE_FIFO_KHR);
+    EXPECT_EQ(ChooseSwapchainPresentMode(modes, PresentMode::Immediate), VK_PRESENT_MODE_FIFO_KHR);
 }
 
 TEST(VulkanSwapchainPolicy, RequestedImageCountTracksFramesInFlightBeforeSurfaceClamp) {

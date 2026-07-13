@@ -15,7 +15,7 @@
 #include "engine/platform/window_chrome.h"
 
 #include <optional>
-#include <string>
+#include <source_location>
 #include <string_view>
 
 struct SDL_Window;
@@ -26,7 +26,12 @@ inline constexpr wchar_t kDuctWindowImplProp[] = L"Duct.WindowImpl";
 inline constexpr int kDefaultCustomChromeTitleBarHeight = 32;
 inline constexpr int kDefaultCustomChromeResizeBorder = 6;
 
-[[nodiscard]] auto Win32ErrorMessage(std::string_view operation) -> std::string;
+[[nodiscard]] auto MakeWin32Error(std::string_view operation, DWORD nativeCode,
+                                  std::source_location location = std::source_location::current())
+    -> Error;
+[[nodiscard]] auto MakeHResultError(std::string_view operation, HRESULT nativeCode,
+                                    std::source_location location = std::source_location::current())
+    -> Error;
 [[nodiscard]] auto DpiForWindowOrDefault(HWND hwnd) noexcept -> UINT;
 [[nodiscard]] auto ScaleLogicalToPhysical(int value, UINT dpi) noexcept -> int;
 [[nodiscard]] auto ScalePhysicalToLogical(int value, UINT dpi) noexcept -> int;
@@ -35,9 +40,9 @@ inline constexpr int kDefaultCustomChromeResizeBorder = 6;
 
 void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noexcept;
 
-[[nodiscard]] auto ApplyDwmCustomFrame(
-    HWND hwnd, const std::optional<WindowHitTestProvider>& provider,
-    WindowChromeCapabilities& capabilities) -> Result<void>;
+[[nodiscard]] auto ApplyDwmCustomFrame(HWND hwnd,
+                                       const std::optional<WindowHitTestProvider>& provider,
+                                       WindowChromeCapabilities& capabilities) -> Result<void>;
 
 [[nodiscard]] auto FallbackHitTest(HWND hwnd, const WindowChromeCapabilities& capabilities,
                                    const std::optional<WindowHitTestProvider>& provider,

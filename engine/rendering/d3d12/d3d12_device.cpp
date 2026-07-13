@@ -1297,12 +1297,9 @@ struct D3D12Device::Impl {
             HRESULT result = device_->CreateDescriptorHeap(
                 &heapDesc, IID_PPV_ARGS(record.rtvHeap.GetAddressOf()));
             if (FAILED(result)) {
-                const ErrorCode error = ClassifyD3D12Failure(
-                    deviceLostTracker_, "ID3D12Device::CreateDescriptorHeap(RTV)", result,
-                    device_.Get());
-                return Result<void>::Err(
-                    error, D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap(RTV)", result),
-                    duct::ErrorSubsystem::Rendering);
+                return Result<void>::Err(MakeD3D12Error(deviceLostTracker_,
+                                                        "ID3D12Device::CreateDescriptorHeap(RTV)",
+                                                        result, device_.Get()));
             }
             record.rtv = record.rtvHeap->GetCPUDescriptorHandleForHeapStart();
             device_->CreateRenderTargetView(record.resource.Get(), nullptr, record.rtv);
@@ -1316,12 +1313,9 @@ struct D3D12Device::Impl {
             HRESULT result = device_->CreateDescriptorHeap(
                 &heapDesc, IID_PPV_ARGS(record.dsvHeap.GetAddressOf()));
             if (FAILED(result)) {
-                const ErrorCode error = ClassifyD3D12Failure(
-                    deviceLostTracker_, "ID3D12Device::CreateDescriptorHeap(DSV)", result,
-                    device_.Get());
-                return Result<void>::Err(
-                    error, D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap(DSV)", result),
-                    duct::ErrorSubsystem::Rendering);
+                return Result<void>::Err(MakeD3D12Error(deviceLostTracker_,
+                                                        "ID3D12Device::CreateDescriptorHeap(DSV)",
+                                                        result, device_.Get()));
             }
             record.dsv = record.dsvHeap->GetCPUDescriptorHandleForHeapStart();
             record.readOnlyDsv = record.dsv;
@@ -3451,12 +3445,9 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
     void* mapped = nullptr;
     HRESULT result = record.resource->Map(0, &readRange, &mapped);
     if (FAILED(result)) {
-        const ErrorCode error =
-            ClassifyD3D12Failure(impl_->deviceLostTracker_, "ID3D12Resource::Map(WriteBuffer)",
-                                 result, impl_->device_.Get());
-        return Result<void>::Err(error,
-                                 D3D12HResultMessage("ID3D12Resource::Map(WriteBuffer)", result),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error(impl_->deviceLostTracker_,
+                                                "ID3D12Resource::Map(WriteBuffer)", result,
+                                                impl_->device_.Get()));
     }
 
     auto* mappedBytes = static_cast<std::byte*>(mapped) + offset;
@@ -3715,12 +3706,9 @@ auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::spa
     void* mapped = nullptr;
     HRESULT result = record.resource->Map(0, &readRange, &mapped);
     if (FAILED(result)) {
-        const ErrorCode error =
-            ClassifyD3D12Failure(impl_->deviceLostTracker_, "ID3D12Resource::Map(ReadBuffer)",
-                                 result, impl_->device_.Get());
-        return Result<void>::Err(error,
-                                 D3D12HResultMessage("ID3D12Resource::Map(ReadBuffer)", result),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error(impl_->deviceLostTracker_,
+                                                "ID3D12Resource::Map(ReadBuffer)", result,
+                                                impl_->device_.Get()));
     }
     const auto* mappedBytes = static_cast<const std::byte*>(mapped) + offset;
     std::memcpy(dst.data(), mappedBytes, dst.size());

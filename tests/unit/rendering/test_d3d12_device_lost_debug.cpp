@@ -31,6 +31,7 @@ using duct::rhi::d3d12::D3D12DeviceLostTracker;
 using duct::rhi::d3d12::EnableD3D12DebugLayer;
 using duct::rhi::d3d12::HandleD3D12CommandListCloseFailure;
 using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
+using duct::rhi::d3d12::MakeD3D12Error;
 using duct::rhi::d3d12::RecordSubmittedFrameFenceSignalFailure;
 
 TEST(D3D12Device, UninitializedDeviceFeatureProfileFailsLoudly) {
@@ -100,7 +101,7 @@ TEST(D3D12DeviceLost, ClassifiesOperationFailureWithoutInflatingOrdinaryErrors) 
     D3D12DeviceLostTracker ordinaryTracker;
     EXPECT_EQ(ClassifyD3D12Failure(ordinaryTracker, "ID3D12GraphicsCommandList::Reset",
                                    E_INVALIDARG, nullptr),
-              ErrorCode::InvalidData);
+              ErrorCode::BackendFailure);
     EXPECT_FALSE(ordinaryTracker.IsDeviceLost());
 
     D3D12DeviceLostTracker removedTracker;
@@ -114,13 +115,13 @@ TEST(D3D12DeviceLost, ClassifiesFenceControlOperationsWithoutInflatingOrdinaryEr
     D3D12DeviceLostTracker signalTracker;
     EXPECT_EQ(
         ClassifyD3D12Failure(signalTracker, "ID3D12CommandQueue::Signal", E_INVALIDARG, nullptr),
-        ErrorCode::InvalidData);
+        ErrorCode::BackendFailure);
     EXPECT_FALSE(signalTracker.IsDeviceLost());
 
     D3D12DeviceLostTracker waitTracker;
     EXPECT_EQ(ClassifyD3D12Failure(waitTracker, "ID3D12Fence::SetEventOnCompletion", E_INVALIDARG,
                                    nullptr),
-              ErrorCode::InvalidData);
+              ErrorCode::BackendFailure);
     EXPECT_FALSE(waitTracker.IsDeviceLost());
 
     D3D12DeviceLostTracker removedTracker;
@@ -130,7 +131,7 @@ TEST(D3D12DeviceLost, ClassifiesFenceControlOperationsWithoutInflatingOrdinaryEr
     EXPECT_TRUE(removedTracker.IsDeviceLost());
 }
 
-TEST(D3D12DeviceLost, CloseFailureAttemptsRecoveryAndReturnsInvalidDataWhenDeviceIsPresent) {
+TEST(D3D12DeviceLost, CloseFailureAttemptsRecoveryAndReturnsBackendFailureWhenDeviceIsPresent) {
     D3D12DeviceLostTracker tracker;
     bool recreateCalled = false;
 
@@ -141,14 +142,17 @@ TEST(D3D12DeviceLost, CloseFailureAttemptsRecoveryAndReturnsInvalidDataWhenDevic
         });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::BackendFailure);
     EXPECT_TRUE(recreateCalled);
     EXPECT_FALSE(tracker.IsDeviceLost());
+    ASSERT_TRUE(result.GetError().NativeCode().has_value());
+    EXPECT_EQ(result.GetError().NativeCode()->domain, duct::NativeErrorDomain::HResult);
+    EXPECT_EQ(result.GetError().NativeCode()->value, E_INVALIDARG);
     EXPECT_NE(result.GetError().Message().find("ID3D12GraphicsCommandList::Close"),
               std::string_view::npos);
 }
 
-TEST(D3D12DeviceLost, CloseFailurePropagatesRecreateFailureMessage) {
+TEST(D3D12DeviceLost, CloseFailureKeepsNativeRootAndRelatesRecreateFailure) {
     D3D12DeviceLostTracker tracker;
 
     auto result = HandleD3D12CommandListCloseFailure(tracker, E_INVALIDARG, nullptr, []() {
@@ -157,10 +161,25 @@ TEST(D3D12DeviceLost, CloseFailurePropagatesRecreateFailureMessage) {
     });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("command list recreation failed"),
-              std::string_view::npos);
-    EXPECT_NE(result.GetError().Message().find("recreate failed"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::BackendFailure);
+    ASSERT_TRUE(result.GetError().NativeCode().has_value());
+    EXPECT_EQ(result.GetError().NativeCode()->domain, duct::NativeErrorDomain::HResult);
+    ASSERT_EQ(result.GetError().RelatedErrors().size(), 1U);
+    EXPECT_EQ(result.GetError().RelatedErrors()[0].Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().RelatedErrors()[0].Message(), "recreate failed");
+    EXPECT_FALSE(tracker.IsDeviceLost());
+}
+
+TEST(D3D12DeviceLost, ErrorFactoryPreservesHresultAndFallback) {
+    D3D12DeviceLostTracker tracker;
+    auto error = MakeD3D12Error(tracker, "ID3D12Device::CreateCommittedResource", E_INVALIDARG,
+                                nullptr, ErrorCode::PipelineCreationFailed);
+
+    EXPECT_EQ(error.Code(), ErrorCode::PipelineCreationFailed);
+    EXPECT_EQ(error.Subsystem(), duct::ErrorSubsystem::Rendering);
+    ASSERT_TRUE(error.NativeCode().has_value());
+    EXPECT_EQ(error.NativeCode()->domain, duct::NativeErrorDomain::HResult);
+    EXPECT_EQ(error.NativeCode()->value, E_INVALIDARG);
     EXPECT_FALSE(tracker.IsDeviceLost());
 }
 

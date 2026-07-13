@@ -14,18 +14,36 @@ namespace duct::rhi::vulkan {
 namespace {
 
 [[nodiscard]] auto ChooseSurfaceFormat(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface)
-    -> VkSurfaceFormatKHR {
+    -> Result<VkSurfaceFormatKHR> {
     std::uint32_t formatCount = 0;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &formatCount, nullptr);
+    const VkResult countResult =
+        vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &formatCount, nullptr);
+    if (countResult != VK_SUCCESS) {
+        return Result<VkSurfaceFormatKHR>::Err(
+            MakeVkError("vkGetPhysicalDeviceSurfaceFormatsKHR(count)", countResult,
+                        ErrorCode::SwapchainCreationFailed));
+    }
+    if (formatCount == 0) {
+        return Result<VkSurfaceFormatKHR>::Err(ErrorCode::SwapchainCreationFailed,
+                                               "Vulkan surface exposes no formats",
+                                               ErrorSubsystem::Rendering);
+    }
 
     std::vector<VkSurfaceFormatKHR> formats(formatCount);
-    vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &formatCount, formats.data());
+    const VkResult formatsResult =
+        vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &formatCount, formats.data());
+    if (formatsResult != VK_SUCCESS) {
+        return Result<VkSurfaceFormatKHR>::Err(
+            MakeVkError("vkGetPhysicalDeviceSurfaceFormatsKHR(data)", formatsResult,
+                        ErrorCode::SwapchainCreationFailed));
+    }
+    formats.resize(formatCount);
 
     // Prefer sRGB formats.
     for (const auto& fmt : formats) {
         if (fmt.format == VK_FORMAT_B8G8R8A8_SRGB &&
             fmt.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
-            return fmt;
+            return Result<VkSurfaceFormatKHR>::Ok(fmt);
         }
     }
 
@@ -33,33 +51,45 @@ namespace {
     for (const auto& fmt : formats) {
         if (fmt.format == VK_FORMAT_R8G8B8A8_SRGB &&
             fmt.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
-            return fmt;
+            return Result<VkSurfaceFormatKHR>::Ok(fmt);
         }
     }
 
-    // Any format.
-    return formats.empty()
-               ? VkSurfaceFormatKHR{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}
-               : formats[0];
+    return Result<VkSurfaceFormatKHR>::Ok(formats[0]);
 }
 
 [[nodiscard]] auto ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface,
-                                     PresentMode preferredMode) -> VkPresentModeKHR {
+                                     PresentMode preferredMode) -> Result<VkPresentModeKHR> {
     std::uint32_t modeCount = 0;
-    vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &modeCount, nullptr);
+    const VkResult countResult =
+        vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &modeCount, nullptr);
+    if (countResult != VK_SUCCESS) {
+        return Result<VkPresentModeKHR>::Err(
+            MakeVkError("vkGetPhysicalDeviceSurfacePresentModesKHR(count)", countResult,
+                        ErrorCode::SwapchainCreationFailed));
+    }
+    if (modeCount == 0) {
+        return Result<VkPresentModeKHR>::Err(ErrorCode::SwapchainCreationFailed,
+                                             "Vulkan surface exposes no present modes",
+                                             ErrorSubsystem::Rendering);
+    }
 
     std::vector<VkPresentModeKHR> modes(modeCount);
-    vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &modeCount, modes.data());
+    const VkResult modesResult = vkGetPhysicalDeviceSurfacePresentModesKHR(
+        physicalDevice, surface, &modeCount, modes.data());
+    if (modesResult != VK_SUCCESS) {
+        return Result<VkPresentModeKHR>::Err(
+            MakeVkError("vkGetPhysicalDeviceSurfacePresentModesKHR(data)", modesResult,
+                        ErrorCode::SwapchainCreationFailed));
+    }
+    modes.resize(modeCount);
 
-    return detail::ChooseSwapchainPresentMode(modes, preferredMode);
+    return Result<VkPresentModeKHR>::Ok(detail::ChooseSwapchainPresentMode(modes, preferredMode));
 }
 
-[[nodiscard]] auto ChooseExtent(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface,
+[[nodiscard]] auto ChooseExtent(const VkSurfaceCapabilitiesKHR& capabilities,
                                 std::uint32_t preferredWidth, std::uint32_t preferredHeight)
     -> VkExtent2D {
-    VkSurfaceCapabilitiesKHR capabilities{};
-    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &capabilities);
-
     if (capabilities.currentExtent.width != 0xFFFFFFFF) {
         // Surface extent is fixed (matches window size).
         return capabilities.currentExtent;
@@ -190,20 +220,33 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     -> Result<VulkanSwapchain> {
 
     // ── Surface queries ─────────────────────────────────────────
-    const VkSurfaceFormatKHR surfaceFormat = ChooseSurfaceFormat(physicalDevice, surface);
-    const VkPresentModeKHR presentMode =
-        ChoosePresentMode(physicalDevice, surface, preferredPresentMode);
-    const VkExtent2D extent =
-        ChooseExtent(physicalDevice, surface, preferredWidth, preferredHeight);
+    auto surfaceFormatResult = ChooseSurfaceFormat(physicalDevice, surface);
+    if (surfaceFormatResult.IsErr()) {
+        return Result<VulkanSwapchain>::Err(std::move(surfaceFormatResult).TakeError());
+    }
+    auto presentModeResult = ChoosePresentMode(physicalDevice, surface, preferredPresentMode);
+    if (presentModeResult.IsErr()) {
+        return Result<VulkanSwapchain>::Err(std::move(presentModeResult).TakeError());
+    }
+
+    VkSurfaceCapabilitiesKHR capabilities{};
+    const VkResult capabilitiesResult =
+        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &capabilities);
+    if (capabilitiesResult != VK_SUCCESS) {
+        return Result<VulkanSwapchain>::Err(MakeVkError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
+                                                        capabilitiesResult,
+                                                        ErrorCode::SwapchainCreationFailed));
+    }
+
+    const VkSurfaceFormatKHR surfaceFormat = std::move(surfaceFormatResult).Unwrap();
+    const VkPresentModeKHR presentMode = std::move(presentModeResult).Unwrap();
+    const VkExtent2D extent = ChooseExtent(capabilities, preferredWidth, preferredHeight);
 
     if (extent.width == 0 || extent.height == 0) {
         return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
                                             "Swapchain extent is 0 (window minimized?)",
                                             duct::ErrorSubsystem::Rendering);
     }
-
-    VkSurfaceCapabilitiesKHR capabilities{};
-    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &capabilities);
 
     if (requireTransferSrc &&
         (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0) {
@@ -258,14 +301,20 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     const VkResult result = vkCreateSwapchainKHR(device, &createInfo, nullptr, &swapchain);
     if (result != VK_SUCCESS) {
-        return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
-                                            BuildVkErrorMessage("vkCreateSwapchainKHR", result),
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<VulkanSwapchain>::Err(
+            MakeVkError("vkCreateSwapchainKHR", result, ErrorCode::SwapchainCreationFailed));
     }
 
     // ── Get swapchain images ────────────────────────────────────
     std::uint32_t actualImageCount = 0;
-    vkGetSwapchainImagesKHR(device, swapchain, &actualImageCount, nullptr);
+    const VkResult imageCountResult =
+        vkGetSwapchainImagesKHR(device, swapchain, &actualImageCount, nullptr);
+    if (imageCountResult != VK_SUCCESS) {
+        vkDestroySwapchainKHR(device, swapchain, nullptr);
+        return Result<VulkanSwapchain>::Err(MakeVkError("vkGetSwapchainImagesKHR(count)",
+                                                        imageCountResult,
+                                                        ErrorCode::SwapchainCreationFailed));
+    }
     if (actualImageCount == 0) {
         vkDestroySwapchainKHR(device, swapchain, nullptr);
         return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
@@ -274,7 +323,14 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     }
 
     std::vector<VkImage> images(actualImageCount);
-    vkGetSwapchainImagesKHR(device, swapchain, &actualImageCount, images.data());
+    const VkResult imagesResult =
+        vkGetSwapchainImagesKHR(device, swapchain, &actualImageCount, images.data());
+    if (imagesResult != VK_SUCCESS) {
+        vkDestroySwapchainKHR(device, swapchain, nullptr);
+        return Result<VulkanSwapchain>::Err(MakeVkError(
+            "vkGetSwapchainImagesKHR(data)", imagesResult, ErrorCode::SwapchainCreationFailed));
+    }
+    images.resize(actualImageCount);
 
     const std::uint32_t frameSlotCount =
         detail::ResolveSwapchainFrameSlotCount(actualImageCount, maxFramesInFlight);
@@ -313,9 +369,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
             }
             vkDestroySwapchainKHR(device, swapchain, nullptr);
             return Result<VulkanSwapchain>::Err(
-                ErrorCode::SwapchainCreationFailed,
-                BuildVkErrorMessage("vkCreateImageView", viewResult),
-                duct::ErrorSubsystem::Rendering);
+                MakeVkError("vkCreateImageView", viewResult, ErrorCode::SwapchainCreationFailed));
         }
     }
 
@@ -335,9 +389,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
             }
             vkDestroySwapchainKHR(device, swapchain, nullptr);
             return Result<VulkanSwapchain>::Err(
-                ErrorCode::SwapchainCreationFailed,
-                BuildVkErrorMessage("vkCreateSemaphore(renderFinished per-image)", semResult),
-                duct::ErrorSubsystem::Rendering);
+                MakeVkError("vkCreateSemaphore(renderFinished per-image)", semResult,
+                            ErrorCode::SwapchainCreationFailed));
         }
     }
 
@@ -353,9 +406,10 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
             vkDestroyImageView(device, view, nullptr);
         }
         vkDestroySwapchainKHR(device, swapchain, nullptr);
-        return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
-                                            std::string(framesResult.GetError().Message()),
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<VulkanSwapchain>::Err(
+            std::move(framesResult)
+                .TakeError()
+                .WithContext("while creating Vulkan swapchain frame resources"));
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},

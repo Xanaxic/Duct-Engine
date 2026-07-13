@@ -271,9 +271,8 @@ auto Window::RequestClose() -> Result<void> {
             impl_->hwnd_ = hwndResult.Unwrap();
         }
         if (!PostMessageW(impl_->hwnd_, WM_CLOSE, 0, 0)) {
-            return Result<void>::Err(ErrorCode::PlatformFailure,
-                                     win32::Win32ErrorMessage("PostMessageW"),
-                                     duct::ErrorSubsystem::Platform);
+            const DWORD nativeCode = GetLastError();
+            return Result<void>::Err(win32::MakeWin32Error("PostMessageW", nativeCode));
         }
         return Result<void>::Ok();
     }

@@ -82,30 +82,39 @@ auto D3D12DeviceLostTracker::RecordIfDeviceRemoved(const char* operation, HRESUL
 auto ClassifyD3D12Failure(D3D12DeviceLostTracker& tracker, const char* operation,
                           HRESULT operationResult, ID3D12Device* device) -> ErrorCode {
     const bool deviceRemoved = tracker.RecordIfDeviceRemoved(operation, operationResult, device);
-    return deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::InvalidData;
+    return deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::BackendFailure;
+}
+
+auto MakeD3D12Error(D3D12DeviceLostTracker& tracker, const char* operation, HRESULT operationResult,
+                    ID3D12Device* device, ErrorCode fallbackCode, std::source_location location)
+    -> Error {
+    const ErrorCode classified = ClassifyD3D12Failure(tracker, operation, operationResult, device);
+    const ErrorCode code = classified == ErrorCode::DeviceLost ? classified : fallbackCode;
+    return Error(code, D3D12HResultMessage(operation, operationResult), ErrorSubsystem::Rendering,
+                 NativeErrorCode{.domain = NativeErrorDomain::HResult,
+                                 .value = static_cast<std::int64_t>(operationResult)},
+                 location);
 }
 
 auto HandleD3D12CommandListCloseFailure(
     D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
     const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void> {
-    ErrorCode error =
-        ClassifyD3D12Failure(tracker, "ID3D12GraphicsCommandList::Close", closeResult, device);
-    std::string message = D3D12HResultMessage("ID3D12GraphicsCommandList::Close", closeResult);
-    if (error == ErrorCode::DeviceLost) {
-        return Result<void>::Err(ErrorCode::DeviceLost, std::move(message),
-                                 duct::ErrorSubsystem::Rendering);
+    Error closeError =
+        MakeD3D12Error(tracker, "ID3D12GraphicsCommandList::Close", closeResult, device);
+    if (closeError.Code() == ErrorCode::DeviceLost) {
+        return Result<void>::Err(std::move(closeError));
     }
 
     auto recreateResult = recreateClosedCommandList();
     if (recreateResult.IsErr()) {
-        message += "; command list recreation failed: ";
-        message += recreateResult.GetError().Message();
-        return Result<void>::Err(recreateResult.GetError().Code(), std::move(message),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(
+            std::move(closeError)
+                .WithRelated(std::move(recreateResult)
+                                 .TakeError()
+                                 .WithContext("while recreating the closed D3D12 command list")));
     }
 
-    return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
-                             duct::ErrorSubsystem::Rendering);
+    return Result<void>::Err(std::move(closeError));
 }
 
 auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,

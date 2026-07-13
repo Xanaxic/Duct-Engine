@@ -233,22 +233,16 @@ auto D3D12FrameExecutor::ResetCurrentCommandListForRecording()
     ID3D12CommandAllocator* commandAllocator = commandAllocators_[currentFrameSlot_].Get();
     HRESULT result = commandAllocator->Reset();
     if (FAILED(result)) {
-        const ErrorCode error = ClassifyD3D12Failure(
-            *deviceLostTracker_, "ID3D12CommandAllocator::Reset", result, device_);
         frameInProgress_ = false;
         return Result<ID3D12GraphicsCommandList*>::Err(
-            error, D3D12HResultMessage("ID3D12CommandAllocator::Reset", result),
-            duct::ErrorSubsystem::Rendering);
+            MakeD3D12Error(*deviceLostTracker_, "ID3D12CommandAllocator::Reset", result, device_));
     }
 
     result = commandList_->Reset(commandAllocator, nullptr);
     if (FAILED(result)) {
-        const ErrorCode error = ClassifyD3D12Failure(
-            *deviceLostTracker_, "ID3D12GraphicsCommandList::Reset", result, device_);
         frameInProgress_ = false;
-        return Result<ID3D12GraphicsCommandList*>::Err(
-            error, D3D12HResultMessage("ID3D12GraphicsCommandList::Reset", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<ID3D12GraphicsCommandList*>::Err(MakeD3D12Error(
+            *deviceLostTracker_, "ID3D12GraphicsCommandList::Reset", result, device_));
     }
 
     return Result<ID3D12GraphicsCommandList*>::Ok(commandList_.Get());
@@ -295,10 +289,8 @@ auto D3D12FrameExecutor::SignalFence(const char* operation) -> Result<std::uint6
     const std::uint64_t value = ++fenceValue_;
     const HRESULT result = commandQueue_->Signal(fence_.Get(), value);
     if (FAILED(result)) {
-        const ErrorCode error =
-            ClassifyD3D12Failure(*deviceLostTracker_, operation, result, device_);
-        return Result<std::uint64_t>::Err(error, D3D12HResultMessage(operation, result),
-                                          duct::ErrorSubsystem::Rendering);
+        return Result<std::uint64_t>::Err(
+            MakeD3D12Error(*deviceLostTracker_, operation, result, device_));
     }
     return Result<std::uint64_t>::Ok(value);
 }
@@ -318,10 +310,7 @@ auto D3D12FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* oper
 
     const HRESULT result = fence_->SetEventOnCompletion(value, fenceEvent_);
     if (FAILED(result)) {
-        const ErrorCode error =
-            ClassifyD3D12Failure(*deviceLostTracker_, operation, result, device_);
-        return Result<void>::Err(error, D3D12HResultMessage(operation, result),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error(*deviceLostTracker_, operation, result, device_));
     }
 
     const DWORD waitResult = WaitForSingleObject(fenceEvent_, INFINITE);
@@ -539,21 +528,15 @@ auto D3D12FrameExecutor::BeginInternalCopyCommandList(const char* operation)
     HRESULT result = device_->CreateCommandAllocator(
         D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(command.allocator.GetAddressOf()));
     if (FAILED(result)) {
-        const ErrorCode error = ClassifyD3D12Failure(
-            *deviceLostTracker_, "ID3D12Device::CreateCommandAllocator(copy)", result, device_);
-        return Result<D3D12InternalCopyCommandList>::Err(
-            error, D3D12HResultMessage("ID3D12Device::CreateCommandAllocator(copy)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<D3D12InternalCopyCommandList>::Err(MakeD3D12Error(
+            *deviceLostTracker_, "ID3D12Device::CreateCommandAllocator(copy)", result, device_));
     }
 
     result = device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, command.allocator.Get(),
                                         nullptr, IID_PPV_ARGS(command.commandList.GetAddressOf()));
     if (FAILED(result)) {
-        const ErrorCode error = ClassifyD3D12Failure(
-            *deviceLostTracker_, "ID3D12Device::CreateCommandList(copy)", result, device_);
-        return Result<D3D12InternalCopyCommandList>::Err(
-            error, D3D12HResultMessage("ID3D12Device::CreateCommandList(copy)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<D3D12InternalCopyCommandList>::Err(MakeD3D12Error(
+            *deviceLostTracker_, "ID3D12Device::CreateCommandList(copy)", result, device_));
     }
 
     if (enableDebugLabels_) {
@@ -573,11 +556,8 @@ auto D3D12FrameExecutor::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList&
 
     HRESULT result = command.commandList->Close();
     if (FAILED(result)) {
-        const ErrorCode error = ClassifyD3D12Failure(
-            *deviceLostTracker_, "ID3D12GraphicsCommandList::Close(copy)", result, device_);
-        return Result<void>::Err(
-            error, D3D12HResultMessage("ID3D12GraphicsCommandList::Close(copy)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error(
+            *deviceLostTracker_, "ID3D12GraphicsCommandList::Close(copy)", result, device_));
     }
 
     ID3D12CommandList* commandLists[] = {command.commandList.Get()};

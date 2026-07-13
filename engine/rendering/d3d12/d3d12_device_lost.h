@@ -15,6 +15,7 @@
 #endif
 
 #include <functional>
+#include <source_location>
 #include <string>
 #include <string_view>
 
@@ -43,8 +44,13 @@ class D3D12DeviceLostTracker {
 };
 
 [[nodiscard]] auto ClassifyD3D12Failure(D3D12DeviceLostTracker& tracker, const char* operation,
-                                        HRESULT operationResult, ID3D12Device* device)
-    -> ErrorCode;
+                                        HRESULT operationResult, ID3D12Device* device) -> ErrorCode;
+
+[[nodiscard]] auto MakeD3D12Error(D3D12DeviceLostTracker& tracker, const char* operation,
+                                  HRESULT operationResult, ID3D12Device* device,
+                                  ErrorCode fallbackCode = ErrorCode::BackendFailure,
+                                  std::source_location location = std::source_location::current())
+    -> Error;
 
 [[nodiscard]] auto HandleD3D12CommandListCloseFailure(
     D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,

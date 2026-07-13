@@ -8,9 +8,25 @@
 
 namespace duct::platform::win32 {
 
-auto Win32ErrorMessage(std::string_view operation) -> std::string {
-    const DWORD error = GetLastError();
-    return std::string(operation) + " failed with Win32 error " + std::to_string(error);
+auto MakeWin32Error(std::string_view operation, DWORD nativeCode, std::source_location location)
+    -> Error {
+    return Error(ErrorCode::PlatformFailure,
+                 std::string(operation) + " failed with Win32 error " + std::to_string(nativeCode),
+                 ErrorSubsystem::Platform,
+                 NativeErrorCode{.domain = NativeErrorDomain::Win32,
+                                 .value = static_cast<std::int64_t>(nativeCode)},
+                 location);
+}
+
+auto MakeHResultError(std::string_view operation, HRESULT nativeCode, std::source_location location)
+    -> Error {
+    return Error(ErrorCode::PlatformFailure,
+                 std::string(operation) + " failed with HRESULT " +
+                     std::to_string(static_cast<std::int64_t>(nativeCode)),
+                 ErrorSubsystem::Platform,
+                 NativeErrorCode{.domain = NativeErrorDomain::HResult,
+                                 .value = static_cast<std::int64_t>(nativeCode)},
+                 location);
 }
 
 auto DpiForWindowOrDefault(HWND hwnd) noexcept -> UINT {
@@ -143,9 +159,7 @@ auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& 
     };
     const HRESULT extendResult = DwmExtendFrameIntoClientArea(hwnd, &margins);
     if (FAILED(extendResult)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DwmExtendFrameIntoClientArea failed for custom chrome",
-                                 duct::ErrorSubsystem::Platform);
+        return Result<void>::Err(MakeHResultError("DwmExtendFrameIntoClientArea", extendResult));
     }
 
     capabilities.dwmFrameExtension = true;

@@ -18,9 +18,12 @@
 namespace duct::rhi::vulkan {
 
 // Convert VkResult to Result-compatible ErrorCode.
-[[nodiscard]] inline auto VkResultToErrorCode(VkResult result) -> ErrorCode {
+[[nodiscard]] inline auto VkResultToErrorCode(VkResult result,
+                                              ErrorCode fallbackCode = ErrorCode::BackendFailure)
+    -> ErrorCode {
     switch (result) {
     case VK_ERROR_OUT_OF_HOST_MEMORY:
+        return ErrorCode::OutOfMemory;
     case VK_ERROR_OUT_OF_DEVICE_MEMORY:
         return ErrorCode::OutOfGPUMemory;
     case VK_ERROR_DEVICE_LOST:
@@ -28,7 +31,7 @@ namespace duct::rhi::vulkan {
     case VK_ERROR_OUT_OF_POOL_MEMORY:
         return ErrorCode::DescriptorPoolExhausted;
     default:
-        return ErrorCode::BackendFailure;
+        return fallbackCode;
     }
 }
 
@@ -41,8 +44,9 @@ namespace duct::rhi::vulkan {
 
 [[nodiscard]] inline auto
 MakeVkError(const char* operation, VkResult result,
+            ErrorCode fallbackCode = ErrorCode::BackendFailure,
             std::source_location location = std::source_location::current()) -> Error {
-    return Error(VkResultToErrorCode(result), BuildVkErrorMessage(operation, result),
+    return Error(VkResultToErrorCode(result, fallbackCode), BuildVkErrorMessage(operation, result),
                  ErrorSubsystem::Rendering,
                  NativeErrorCode{.domain = NativeErrorDomain::Vulkan,
                                  .value = static_cast<std::int64_t>(result)},
