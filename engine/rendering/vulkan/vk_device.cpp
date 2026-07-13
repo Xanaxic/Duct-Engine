@@ -24,7 +24,6 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <cstring>
 #include <functional>
 #include <set>
 #include <string>
@@ -34,25 +33,6 @@
 namespace duct::rhi::vulkan {
 
 namespace {
-
-[[nodiscard]] auto VulkanDeviceExtensionSupported(VkPhysicalDevice device,
-                                                  const char* extensionName) -> bool {
-    std::uint32_t extensionCount = 0;
-    const VkResult countResult =
-        vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
-    if (countResult != VK_SUCCESS) {
-        return false;
-    }
-    std::vector<VkExtensionProperties> extensions(extensionCount);
-    const VkResult fillResult =
-        vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, extensions.data());
-    if (fillResult != VK_SUCCESS) {
-        return false;
-    }
-    return std::any_of(extensions.begin(), extensions.end(), [extensionName](const auto& ext) {
-        return std::strcmp(ext.extensionName, extensionName) == 0;
-    });
-}
 
 [[nodiscard]] auto FromVkSwapchainFormat(VkFormat format) noexcept -> Format {
     switch (format) {
@@ -351,8 +331,15 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->graphicsQueueFamily_ = physicalInfo.graphicsQueueFamily;
     impl->presentQueueFamily_ = physicalInfo.presentQueueFamily;
     impl->preferredDepthFormat_ = physicalInfo.preferredDepthFormat;
-    const bool supportsMemoryBudget =
-        VulkanDeviceExtensionSupported(impl->physicalDevice_, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    auto memoryBudgetSupport = detail::VulkanDeviceExtensionSupported(
+        impl->physicalDevice_, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    if (memoryBudgetSupport.IsErr()) {
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            std::move(memoryBudgetSupport)
+                .TakeError()
+                .WithContext("probing VK_EXT_memory_budget support"));
+    }
+    const bool supportsMemoryBudget = memoryBudgetSupport.Unwrap();
     const bool supportsBufferDeviceAddress = physicalInfo.features12.bufferDeviceAddress == VK_TRUE;
     const VulkanBindlessFeatureSupport bindlessSupport = BuildBindlessFeatureSupport(physicalInfo);
     const bool supportsBindlessBaseline = SupportsVulkanBindlessBaseline(bindlessSupport);

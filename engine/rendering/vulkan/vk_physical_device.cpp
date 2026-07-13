@@ -16,6 +16,58 @@ namespace duct::rhi::vulkan {
 
 namespace detail {
 
+[[nodiscard]] auto
+EnumerateDeviceExtensions(VkPhysicalDevice device,
+                          EnumerateDeviceExtensionPropertiesFunction enumerateExtensions)
+    -> Result<std::vector<VkExtensionProperties>> {
+    if (enumerateExtensions == nullptr) {
+        return Result<std::vector<VkExtensionProperties>>::Err(
+            ErrorCode::InvalidData, "Vulkan device extension enumeration requires a valid function",
+            duct::ErrorSubsystem::Rendering);
+    }
+
+    std::uint32_t extensionCount = 0;
+    const VkResult countResult = enumerateExtensions(device, nullptr, &extensionCount, nullptr);
+    if (countResult != VK_SUCCESS) {
+        return Result<std::vector<VkExtensionProperties>>::Err(
+            MakeVkError("vkEnumerateDeviceExtensionProperties(count)", countResult));
+    }
+    if (extensionCount == 0) {
+        return Result<std::vector<VkExtensionProperties>>::Ok({});
+    }
+
+    std::vector<VkExtensionProperties> extensions(extensionCount);
+    const VkResult listResult =
+        enumerateExtensions(device, nullptr, &extensionCount, extensions.data());
+    if (listResult != VK_SUCCESS) {
+        return Result<std::vector<VkExtensionProperties>>::Err(
+            MakeVkError("vkEnumerateDeviceExtensionProperties(list)", listResult));
+    }
+    extensions.resize(extensionCount);
+    return Result<std::vector<VkExtensionProperties>>::Ok(std::move(extensions));
+}
+
+auto VulkanDeviceExtensionSupported(VkPhysicalDevice device, const char* extensionName,
+                                    EnumerateDeviceExtensionPropertiesFunction enumerateExtensions)
+    -> Result<bool> {
+    if (extensionName == nullptr || extensionName[0] == '\0') {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "Vulkan device extension probe requires an extension name",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+
+    auto extensionsResult = EnumerateDeviceExtensions(device, enumerateExtensions);
+    if (extensionsResult.IsErr()) {
+        return Result<bool>::Err(std::move(extensionsResult).TakeError());
+    }
+    const auto& extensions = extensionsResult.Unwrap();
+    const bool supported =
+        std::any_of(extensions.begin(), extensions.end(), [extensionName](const auto& extension) {
+            return std::strcmp(extension.extensionName, extensionName) == 0;
+        });
+    return Result<bool>::Ok(supported);
+}
+
 auto ProbeDepthAttachmentSupport(VkPhysicalDevice device, Format format) noexcept -> bool {
     const VkFormat vkFormat = ToVkFormat(format);
     if (vkFormat == VK_FORMAT_UNDEFINED) {
@@ -73,19 +125,20 @@ template <std::size_t Size>
 // Check if the device supports the required extensions.
 [[nodiscard]] auto CheckDeviceExtensions(VkPhysicalDevice device,
                                          const std::vector<const char*>& requiredExtensions)
-    -> bool {
-    std::uint32_t extCount = 0;
-    vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, nullptr);
-
-    std::vector<VkExtensionProperties> availableExtensions(extCount);
-    vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, availableExtensions.data());
+    -> Result<bool> {
+    auto availableExtensionsResult =
+        detail::EnumerateDeviceExtensions(device, vkEnumerateDeviceExtensionProperties);
+    if (availableExtensionsResult.IsErr()) {
+        return Result<bool>::Err(std::move(availableExtensionsResult).TakeError());
+    }
+    const auto& availableExtensions = availableExtensionsResult.Unwrap();
 
     std::set<std::string> required(requiredExtensions.begin(), requiredExtensions.end());
     for (const auto& ext : availableExtensions) {
         required.erase(ext.extensionName);
     }
 
-    return required.empty();
+    return Result<bool>::Ok(required.empty());
 }
 
 [[nodiscard]] auto FindGraphicsQueueFamily(VkPhysicalDevice device)
@@ -196,27 +249,34 @@ template <std::size_t Size>
 }
 
 [[nodiscard]] auto SupportsRequiredDeviceFeatures(VkPhysicalDevice device,
-                                                  const VkPhysicalDeviceProperties& props) -> bool {
+                                                  const VkPhysicalDeviceProperties& props)
+    -> Result<bool> {
     if (props.apiVersion < VK_API_VERSION_1_3) {
-        return false;
+        return Result<bool>::Ok(false);
     }
 
     const std::vector<const char*> requiredExtensions = {
         VK_KHR_SWAPCHAIN_EXTENSION_NAME,
     };
-    if (!CheckDeviceExtensions(device, requiredExtensions)) {
-        return false;
+    auto extensionsSupported = CheckDeviceExtensions(device, requiredExtensions);
+    if (extensionsSupported.IsErr()) {
+        return Result<bool>::Err(std::move(extensionsSupported).TakeError());
+    }
+    if (!extensionsSupported.Unwrap()) {
+        return Result<bool>::Ok(false);
     }
 
     if (!FindGraphicsQueueFamily(device).has_value()) {
-        return false;
+        return Result<bool>::Ok(false);
     }
 
     const VkPhysicalDeviceVulkan13Features features13 = GetVulkan13Features(device);
-    return features13.dynamicRendering == VK_TRUE && features13.synchronization2 == VK_TRUE;
+    return Result<bool>::Ok(features13.dynamicRendering == VK_TRUE &&
+                            features13.synchronization2 == VK_TRUE);
 }
 
-[[nodiscard]] auto BuildAdapterInfo(VkPhysicalDevice device, std::uint32_t ordinal) -> AdapterInfo {
+[[nodiscard]] auto BuildAdapterInfo(VkPhysicalDevice device, std::uint32_t ordinal)
+    -> Result<AdapterInfo> {
     VkPhysicalDeviceProperties2 props2{};
     props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 
@@ -236,7 +296,14 @@ template <std::size_t Size>
     adapter.deviceId = props.deviceID;
     adapter.backend = Backend::Vulkan;
     adapter.type = MapAdapterType(props.deviceType);
-    adapter.supportsRequiredFeatures = SupportsRequiredDeviceFeatures(device, props);
+    auto requiredFeatures = SupportsRequiredDeviceFeatures(device, props);
+    if (requiredFeatures.IsErr()) {
+        return Result<AdapterInfo>::Err(
+            std::move(requiredFeatures)
+                .TakeError()
+                .WithContext("probing required Vulkan adapter extensions"));
+    }
+    adapter.supportsRequiredFeatures = requiredFeatures.Unwrap();
 
     std::memcpy(adapter.deviceUuid.data(), idProperties.deviceUUID, adapter.deviceUuid.size());
     adapter.hasDeviceUuid = HasAnyNonZeroByte(adapter.deviceUuid);
@@ -247,7 +314,7 @@ template <std::size_t Size>
         adapter.hasAdapterLuid = HasAnyNonZeroByte(adapter.adapterLuid);
     }
 
-    return adapter;
+    return Result<AdapterInfo>::Ok(std::move(adapter));
 }
 
 [[nodiscard]] auto AdapterIdentityMatches(const AdapterInfo& requested,
@@ -289,17 +356,24 @@ auto EnumeratePhysicalDevices(VkInstance instance) -> Result<std::vector<VkPhysi
 }
 
 auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
-    -> std::optional<PhysicalDeviceInfo> {
+    -> Result<std::optional<PhysicalDeviceInfo>> {
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(device, &props);
 
-    if (!SupportsRequiredDeviceFeatures(device, props)) {
-        return std::nullopt;
+    auto requiredFeatures = SupportsRequiredDeviceFeatures(device, props);
+    if (requiredFeatures.IsErr()) {
+        return Result<std::optional<PhysicalDeviceInfo>>::Err(
+            std::move(requiredFeatures)
+                .TakeError()
+                .WithContext("probing selected Vulkan device extensions"));
+    }
+    if (!requiredFeatures.Unwrap()) {
+        return Result<std::optional<PhysicalDeviceInfo>>::Ok(std::nullopt);
     }
 
     auto queues = FindQueueFamilies(device, surface);
     if (!queues.has_value()) {
-        return std::nullopt;
+        return Result<std::optional<PhysicalDeviceInfo>>::Ok(std::nullopt);
     }
 
     PhysicalDeviceInfo info;
@@ -344,7 +418,7 @@ auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
         }
     }
 
-    return info;
+    return Result<std::optional<PhysicalDeviceInfo>>::Ok(std::move(info));
 }
 
 } // namespace
@@ -361,7 +435,11 @@ auto EnumeratePhysicalDeviceAdapters(VkInstance instance) -> Result<std::vector<
     std::vector<AdapterInfo> adapters;
     adapters.reserve(devices.size());
     for (std::uint32_t ordinal = 0; ordinal < devices.size(); ++ordinal) {
-        adapters.push_back(BuildAdapterInfo(devices[ordinal], ordinal));
+        auto adapter = BuildAdapterInfo(devices[ordinal], ordinal);
+        if (adapter.IsErr()) {
+            return Result<std::vector<AdapterInfo>>::Err(std::move(adapter).TakeError());
+        }
+        adapters.push_back(std::move(adapter).Unwrap());
     }
     return Result<std::vector<AdapterInfo>>::Ok(std::move(adapters));
 }
@@ -381,7 +459,11 @@ auto PhysicalDeviceSupportsPresentation(VkInstance instance, VkSurfaceKHR surfac
 
     const auto& devices = devicesResult.Unwrap();
     for (std::uint32_t ordinal = 0; ordinal < devices.size(); ++ordinal) {
-        const AdapterInfo candidate = BuildAdapterInfo(devices[ordinal], ordinal);
+        auto candidateResult = BuildAdapterInfo(devices[ordinal], ordinal);
+        if (candidateResult.IsErr()) {
+            return Result<bool>::Err(std::move(candidateResult).TakeError());
+        }
+        const AdapterInfo candidate = std::move(candidateResult).Unwrap();
         if (!AdapterIdentityMatches(adapter, candidate)) {
             continue;
         }
@@ -411,12 +493,20 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const Adapt
 
     const auto& devices = devicesResult.Unwrap();
     for (std::uint32_t ordinal = 0; ordinal < devices.size(); ++ordinal) {
-        const AdapterInfo candidate = BuildAdapterInfo(devices[ordinal], ordinal);
+        auto candidateResult = BuildAdapterInfo(devices[ordinal], ordinal);
+        if (candidateResult.IsErr()) {
+            return Result<PhysicalDeviceInfo>::Err(std::move(candidateResult).TakeError());
+        }
+        const AdapterInfo candidate = std::move(candidateResult).Unwrap();
         if (!AdapterIdentityMatches(adapter, candidate)) {
             continue;
         }
 
-        auto physicalInfo = BuildPhysicalDeviceInfo(devices[ordinal], surface);
+        auto physicalInfoResult = BuildPhysicalDeviceInfo(devices[ordinal], surface);
+        if (physicalInfoResult.IsErr()) {
+            return Result<PhysicalDeviceInfo>::Err(std::move(physicalInfoResult).TakeError());
+        }
+        auto physicalInfo = std::move(physicalInfoResult).Unwrap();
         if (!physicalInfo.has_value()) {
             return Result<PhysicalDeviceInfo>::Err(
                 ErrorCode::InvalidData,

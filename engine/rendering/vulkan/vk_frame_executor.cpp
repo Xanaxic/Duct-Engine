@@ -213,12 +213,11 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
 
     VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
     VkResult result = VK_SUCCESS;
+    const char* recordFailureOperation = nullptr;
 
     auto abortPoolResult = EnsureAbortCommandPool();
     if (abortPoolResult.IsErr()) {
-        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame command pool setup failed: %.*s",
-                       static_cast<int>(abortPoolResult.GetError().Message().size()),
-                       abortPoolResult.GetError().Message().data());
+        DUCT_LOG_ERROR_OBJECT(log::Category{"Vulkan"}, abortPoolResult.GetError());
         result = VK_ERROR_INITIALIZATION_FAILED;
     } else {
         VkCommandBufferAllocateInfo allocInfo{};
@@ -227,6 +226,7 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
         allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         allocInfo.commandBufferCount = 1;
 
+        recordFailureOperation = "vkAllocateCommandBuffers (AbortFrame)";
         result = vkAllocateCommandBuffers(device_, &allocInfo, &cmdBuf);
     }
 
@@ -235,6 +235,7 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
+        recordFailureOperation = "vkBeginCommandBuffer (AbortFrame)";
         result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
         if (result == VK_SUCCESS) {
             const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
@@ -245,14 +246,14 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
                 VK_ACCESS_2_NONE, ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
             CmdImageBarrier2(cmdBuf, barrier);
 
+            recordFailureOperation = "vkEndCommandBuffer (AbortFrame)";
             result = vkEndCommandBuffer(cmdBuf);
         }
     }
 
-    if (result != VK_SUCCESS) {
-        DUCT_LOG_ERROR(log::Category{"Vulkan"},
-                       "AbortFrame failed to record present transition: %s",
-                       BuildVkErrorMessage("AbortFrame", result).c_str());
+    if (result != VK_SUCCESS && recordFailureOperation != nullptr) {
+        const Error recordError = MakeVkError(recordFailureOperation, result);
+        DUCT_LOG_ERROR_OBJECT(log::Category{"Vulkan"}, recordError);
     }
 
     VkSemaphoreSubmitInfo waitSemInfo{};
@@ -284,13 +285,11 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
         RecordVkFailure("vkQueueSubmit2", submitResult);
         frameInProgress_ = false;
         currentCommandList_.reset();
-        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame submit failed: %s",
-                       BuildVkErrorMessage("vkQueueSubmit2", submitResult).c_str());
+        const Error submitError = MakeVkError("vkQueueSubmit2 (AbortFrame)", submitResult);
+        DUCT_LOG_ERROR_OBJECT(log::Category{"Vulkan"}, submitError);
         auto fenceRecoveryResult = RecreateFrameFenceSignaled(device_, frameData);
         if (fenceRecoveryResult.IsErr()) {
-            DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame fence recovery failed: %.*s",
-                           static_cast<int>(fenceRecoveryResult.GetError().Message().size()),
-                           fenceRecoveryResult.GetError().Message().data());
+            DUCT_LOG_ERROR_OBJECT(log::Category{"Vulkan"}, fenceRecoveryResult.GetError());
         }
         if (cmdBuf != VK_NULL_HANDLE) {
             vkFreeCommandBuffers(device_, abortCommandPool_, 1, &cmdBuf);
@@ -320,17 +319,17 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
         if (swapchain_->NeedsRecreation()) {
             RequestSwapchainRecreationFromCurrentExtent();
         }
-        DUCT_LOG_WARN(log::Category{"Vulkan"}, "AbortFrame present failed: %.*s",
-                      static_cast<int>(presentResult.GetError().Message().size()),
-                      presentResult.GetError().Message().data());
+        const std::string formattedError = FormatError(presentResult.GetError());
+        DUCT_LOG_WARN(log::Category{"Vulkan"}, "AbortFrame present failed: %s",
+                      formattedError.c_str());
     }
 
     const VkResult waitResult =
         vkWaitForFences(device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
     if (waitResult != VK_SUCCESS) {
         RecordVkFailure("vkWaitForFences", waitResult);
-        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame fence wait failed: %s",
-                       BuildVkErrorMessage("vkWaitForFences", waitResult).c_str());
+        const Error waitError = MakeVkError("vkWaitForFences (AbortFrame)", waitResult);
+        DUCT_LOG_ERROR_OBJECT(log::Category{"Vulkan"}, waitError);
     }
 
     if (cmdBuf != VK_NULL_HANDLE) {
@@ -361,6 +360,8 @@ void VulkanFrameExecutor::WaitIdle() noexcept {
     const VkResult waitResult = vkDeviceWaitIdle(device_);
     RecordVkFailure("vkDeviceWaitIdle", waitResult);
     if (waitResult != VK_SUCCESS) {
+        const Error waitError = MakeVkError("vkDeviceWaitIdle", waitResult);
+        DUCT_LOG_ERROR_OBJECT(log::Category{"Vulkan"}, waitError);
         return;
     }
     MarkDeviceIdleAfterExternalWait();

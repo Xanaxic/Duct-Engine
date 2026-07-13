@@ -210,6 +210,10 @@ root，后续 failure 按发生顺序进入 `related`；结构化错误日志统
 `DUCT_LOG_ERROR_OBJECT` 和 `FormatError` 输出。Fatal 路径只进行 emergency flush，不依赖异步
 worker 最终成功。
 
+Backend terminal/cleanup 边界若因 `void` / `noexcept` 无法把失败返回给调用方，Error 级日志必须
+使用 `DUCT_LOG_ERROR_OBJECT`；可恢复 Warn 级日志必须使用 `FormatError()`。不得只输出
+`Error::Message()`，否则 subsystem、native code、origin、contexts 和 related errors 会丢失。
+
 ## 9. 验证门槛
 
 错误模型变更至少验证：

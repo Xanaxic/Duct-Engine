@@ -254,13 +254,21 @@ TEST(LogFailureModel, StructuredErrorLoggingUsesFullFormattedError) {
     ASSERT_TRUE(duct::log::AddSink(std::move(capture)).IsOk());
 
     auto error =
-        duct::Error(duct::ErrorCode::InvalidState, "structured failure", duct::ErrorSubsystem::Core)
-            .WithContext("during test operation");
+        duct::Error(duct::ErrorCode::BackendFailure, "structured failure",
+                    duct::ErrorSubsystem::Rendering,
+                    duct::NativeErrorCode{.domain = duct::NativeErrorDomain::Vulkan, .value = -4})
+            .WithContext("during test operation")
+            .WithRelated(duct::Error(duct::ErrorCode::InvalidState, "cleanup failed",
+                                     duct::ErrorSubsystem::Rendering));
     DUCT_LOG_ERROR_OBJECT(duct::log::Category{"Structured"}, error);
 
     EXPECT_NE(rawCapture->message.find("structured failure"), std::string::npos);
     EXPECT_NE(rawCapture->message.find("during test operation"), std::string::npos);
-    EXPECT_NE(rawCapture->message.find("Core"), std::string::npos);
+    EXPECT_NE(rawCapture->message.find("Rendering"), std::string::npos);
+    EXPECT_NE(rawCapture->message.find("native=VkResult:-4"), std::string::npos);
+    EXPECT_NE(rawCapture->message.find("related"), std::string::npos);
+    EXPECT_NE(rawCapture->message.find("cleanup failed"), std::string::npos);
+    EXPECT_NE(rawCapture->message.find("test_log_failure_model.cpp"), std::string::npos);
     EXPECT_TRUE(duct::log::Shutdown().IsOk());
 }
 

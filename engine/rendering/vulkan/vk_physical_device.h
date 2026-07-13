@@ -41,6 +41,10 @@ struct PhysicalDeviceInfo {
 
 namespace detail {
 
+using EnumerateDeviceExtensionPropertiesFunction =
+    VkResult(VKAPI_PTR*)(VkPhysicalDevice physicalDevice, const char* layerName,
+                         std::uint32_t* propertyCount, VkExtensionProperties* properties);
+
 // True if the format-feature flags include depth-stencil attachment support.
 // Format-agnostic: the caller selects which format's properties to pass.
 [[nodiscard]] inline auto
@@ -51,6 +55,14 @@ SupportsDepthStencilAttachment(VkFormatFeatureFlags optimalTilingFeatures) noexc
 // Probe whether the device can use `format` as an optimal-tiling depth attachment.
 [[nodiscard]] auto ProbeDepthAttachmentSupport(VkPhysicalDevice device, Format format) noexcept
     -> bool;
+
+// Enumerates the device extension list and distinguishes a successful miss from a Vulkan API
+// failure. The injectable function is backend-private test infrastructure for the two-call Vulkan
+// enumeration contract.
+[[nodiscard]] auto
+VulkanDeviceExtensionSupported(VkPhysicalDevice device, const char* extensionName,
+                               EnumerateDeviceExtensionPropertiesFunction enumerateExtensions =
+                                   vkEnumerateDeviceExtensionProperties) -> Result<bool>;
 
 } // namespace detail
 

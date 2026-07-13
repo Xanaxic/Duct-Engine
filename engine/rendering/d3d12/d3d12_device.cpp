@@ -864,9 +864,7 @@ struct D3D12Device::Impl {
         if (device_ != nullptr && commandQueue_ != nullptr) {
             auto waitResult = WaitForGpu();
             if (waitResult.IsErr()) {
-                DUCT_LOG_ERROR(log::Category{"D3D12"}, "WaitForGpu during shutdown failed: %.*s",
-                               static_cast<int>(waitResult.GetError().Message().size()),
-                               waitResult.GetError().Message().data());
+                DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, waitResult.GetError());
             }
         }
 
@@ -879,10 +877,7 @@ struct D3D12Device::Impl {
         ReleaseAllRegisteredResources();
         auto allocatorReset = gpuAllocator_.Reset();
         if (allocatorReset.IsErr()) {
-            DUCT_LOG_ERROR(log::Category{"D3D12"},
-                           "D3D12MA GPU allocator reset failed during shutdown: %.*s",
-                           static_cast<int>(allocatorReset.GetError().Message().size()),
-                           allocatorReset.GetError().Message().data());
+            DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, allocatorReset.GetError());
         }
         device_.Reset();
         adapter_.Reset();
@@ -1030,16 +1025,12 @@ struct D3D12Device::Impl {
                 auto release = ReleaseD3D12PlacedResourceBackingReference(backingRecord,
                                                                           "ReleaseBuffer backing");
                 if (release.IsErr()) {
-                    DUCT_LOG_ERROR(log::Category{"D3D12"}, "%.*s",
-                                   static_cast<int>(release.GetError().Message().size()),
-                                   release.GetError().Message().data());
+                    DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                     DUCT_ASSERT(false,
                                 "D3D12 placed resource backing live count invariant violated");
                 }
             } else {
-                DUCT_LOG_ERROR(log::Category{"D3D12"}, "%.*s",
-                               static_cast<int>(backing.GetError().Message().size()),
-                               backing.GetError().Message().data());
+                DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, backing.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing lookup invariant violated");
             }
             record.backingBlock.Reset();
@@ -1063,16 +1054,12 @@ struct D3D12Device::Impl {
                 auto release = ReleaseD3D12PlacedResourceBackingReference(backingRecord,
                                                                           "ReleaseTexture backing");
                 if (release.IsErr()) {
-                    DUCT_LOG_ERROR(log::Category{"D3D12"}, "%.*s",
-                                   static_cast<int>(release.GetError().Message().size()),
-                                   release.GetError().Message().data());
+                    DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                     DUCT_ASSERT(false,
                                 "D3D12 placed resource backing live count invariant violated");
                 }
             } else {
-                DUCT_LOG_ERROR(log::Category{"D3D12"}, "%.*s",
-                               static_cast<int>(backing.GetError().Message().size()),
-                               backing.GetError().Message().data());
+                DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, backing.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing lookup invariant violated");
             }
             record.backingBlock.Reset();
@@ -2827,9 +2814,7 @@ void D3D12Device::WaitIdle() noexcept {
     }
     auto waitResult = impl_->WaitForGpu();
     if (waitResult.IsErr()) {
-        DUCT_LOG_ERROR(log::Category{"D3D12"}, "WaitIdle failed: %.*s",
-                       static_cast<int>(waitResult.GetError().Message().size()),
-                       waitResult.GetError().Message().data());
+        DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, waitResult.GetError());
     }
 }
 
@@ -3014,9 +2999,7 @@ void D3D12Device::DestroyBuffer(BufferHandle handle) noexcept {
         auto retire =
             impl_->registries_.buffers.Retire(handle, record.lastUseProgress, "DestroyBuffer");
         if (retire.IsErr()) {
-            DUCT_LOG_ERROR(log::Category{"D3D12"}, "DestroyBuffer retire failed: %.*s",
-                           static_cast<int>(retire.GetError().Message().size()),
-                           retire.GetError().Message().data());
+            DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
         impl_->ReleaseCompletedRetirements();
         return;
@@ -3969,9 +3952,7 @@ void D3D12Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
         auto retire = impl_->registries_.pipelineLayouts.Retire(handle, record.lastUseProgress,
                                                                 "DestroyPipelineLayout");
         if (retire.IsErr()) {
-            DUCT_LOG_ERROR(log::Category{"D3D12"}, "DestroyPipelineLayout retire failed: %.*s",
-                           static_cast<int>(retire.GetError().Message().size()),
-                           retire.GetError().Message().data());
+            DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
         impl_->ReleaseCompletedRetirements();
         return;
@@ -4105,9 +4086,7 @@ void D3D12Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
         auto retire = impl_->registries_.graphicsPipelines.Retire(handle, record.lastUseProgress,
                                                                   "DestroyGraphicsPipeline");
         if (retire.IsErr()) {
-            DUCT_LOG_ERROR(log::Category{"D3D12"}, "DestroyGraphicsPipeline retire failed: %.*s",
-                           static_cast<int>(retire.GetError().Message().size()),
-                           retire.GetError().Message().data());
+            DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
         impl_->ReleaseCompletedRetirements();
         return;
@@ -4191,9 +4170,7 @@ void D3D12Device::DestroyTexture(TextureHandle handle) noexcept {
         auto retire =
             impl_->registries_.textures.Retire(handle, record.lastUseProgress, "DestroyTexture");
         if (retire.IsErr()) {
-            DUCT_LOG_ERROR(log::Category{"D3D12"}, "DestroyTexture retire failed: %.*s",
-                           static_cast<int>(retire.GetError().Message().size()),
-                           retire.GetError().Message().data());
+            DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
         impl_->ReleaseCompletedRetirements();
         return;
@@ -4442,9 +4419,7 @@ void D3D12Device::FreeBindGroup(BindGroupHandle set) noexcept {
 
     auto release = impl_->ReleaseBindGroupDescriptors(record, "FreeBindGroup");
     if (release.IsErr()) {
-        DUCT_LOG_ERROR(log::Category{"D3D12"}, "FreeBindGroup descriptor release failed: %.*s",
-                       static_cast<int>(release.GetError().Message().size()),
-                       release.GetError().Message().data());
+        DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
         return;
     }
 
@@ -4452,9 +4427,7 @@ void D3D12Device::FreeBindGroup(BindGroupHandle set) noexcept {
         auto retire =
             impl_->registries_.bindGroups.Retire(set, record.lastUseProgress, "FreeBindGroup");
         if (retire.IsErr()) {
-            DUCT_LOG_ERROR(log::Category{"D3D12"}, "FreeBindGroup retire failed: %.*s",
-                           static_cast<int>(retire.GetError().Message().size()),
-                           retire.GetError().Message().data());
+            DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
             return;
         }
         impl_->ReleaseCompletedRetirements();
