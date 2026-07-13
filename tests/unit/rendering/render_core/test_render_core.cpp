@@ -199,19 +199,29 @@ TEST(RenderCoreOutput, ViewportPolicyAndXRViewArrayAreValidated) {
 
 TEST(RenderCoreLifecycle, RejectsInvalidTransitionsAndDeviceLost) {
     auto lifecycle = MakeLifecycle();
-    EXPECT_TRUE(lifecycle.PrepareSubmission(FrameToken{}).IsErr());
-    EXPECT_TRUE(lifecycle.Present().IsErr());
+    auto invalidToken = lifecycle.PrepareSubmission(FrameToken{});
+    ASSERT_TRUE(invalidToken.IsErr());
+    EXPECT_EQ(invalidToken.GetError().Code(), ErrorCode::InvalidData);
+    auto invalidPresent = lifecycle.Present();
+    ASSERT_TRUE(invalidPresent.IsErr());
+    EXPECT_EQ(invalidPresent.GetError().Code(), ErrorCode::InvalidState);
 
     auto begin = lifecycle.BeginFrame(MakeBeginDesc());
     ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     FrameToken token = begin.Unwrap();
-    EXPECT_TRUE(lifecycle.BeginGraphBuild(token).IsErr());
+    auto invalidGraphBuild = lifecycle.BeginGraphBuild(token);
+    ASSERT_TRUE(invalidGraphBuild.IsErr());
+    EXPECT_EQ(invalidGraphBuild.GetError().Code(), ErrorCode::InvalidState);
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
     ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
-    EXPECT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsErr());
-    EXPECT_TRUE(lifecycle.Abort(token, RenderFrameAbortReason::ValidationFailed).IsErr());
+    auto repeatedConfirm = lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1});
+    ASSERT_TRUE(repeatedConfirm.IsErr());
+    EXPECT_EQ(repeatedConfirm.GetError().Code(), ErrorCode::InvalidState);
+    auto expiredAbort = lifecycle.Abort(token, RenderFrameAbortReason::ValidationFailed);
+    ASSERT_TRUE(expiredAbort.IsErr());
+    EXPECT_EQ(expiredAbort.GetError().Code(), ErrorCode::InvalidState);
     ASSERT_TRUE(lifecycle.Present().IsOk());
     ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
     ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
@@ -233,7 +243,9 @@ TEST(RenderCoreLifecycle, FrameTokenExpiresAfterPrepareAbortAndRetire) {
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
     ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
-    EXPECT_TRUE(token.GetFrameSlot().IsErr());
+    auto expiredSlot = token.GetFrameSlot();
+    ASSERT_TRUE(expiredSlot.IsErr());
+    EXPECT_EQ(expiredSlot.GetError().Code(), ErrorCode::InvalidState);
     ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
     ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
 
@@ -241,7 +253,39 @@ TEST(RenderCoreLifecycle, FrameTokenExpiresAfterPrepareAbortAndRetire) {
     ASSERT_TRUE(abortBegin.IsOk()) << abortBegin.GetError().Message();
     FrameToken abortToken = abortBegin.Unwrap();
     ASSERT_TRUE(lifecycle.Abort(abortToken, RenderFrameAbortReason::Shutdown).IsOk());
-    EXPECT_TRUE(abortToken.GetFrameSerial().IsErr());
+    auto expiredSerial = abortToken.GetFrameSerial();
+    ASSERT_TRUE(expiredSerial.IsErr());
+    EXPECT_EQ(expiredSerial.GetError().Code(), ErrorCode::InvalidState);
+}
+
+TEST(RenderCoreLifecycle, TaxonomySeparatesStateViolationsFromForeignInputs) {
+    auto lifecycle = MakeLifecycle();
+    auto foreignLifecycle = MakeLifecycle();
+    auto foreignBegin = foreignLifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(foreignBegin.IsOk()) << foreignBegin.GetError().Message();
+
+    auto foreignToken = lifecycle.AcquireOutputs(foreignBegin.Unwrap());
+    ASSERT_TRUE(foreignToken.IsErr());
+    EXPECT_EQ(foreignToken.GetError().Code(), ErrorCode::InvalidData);
+
+    auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto token = begin.Unwrap();
+
+    auto cancelWrongPhase = lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{1});
+    ASSERT_TRUE(cancelWrongPhase.IsErr());
+    EXPECT_EQ(cancelWrongPhase.GetError().Code(), ErrorCode::InvalidState);
+
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
+    auto repeatedAcquire = lifecycle.AcquireOutputs(token);
+    ASSERT_TRUE(repeatedAcquire.IsErr());
+    EXPECT_EQ(repeatedAcquire.GetError().Code(), ErrorCode::InvalidState);
+
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
+    auto mismatchedSerial = lifecycle.ConfirmGpuSubmission(RenderFrameSerial{2});
+    ASSERT_TRUE(mismatchedSerial.IsErr());
+    EXPECT_EQ(mismatchedSerial.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(RenderCoreLifecycle, BackPressureAndOwnerThreadPolicyAreContracts) {
@@ -322,7 +366,7 @@ TEST(RenderCoreLifecycle, ExplicitDrainRejectsNonIdleState) {
 
     auto drained = lifecycle.DrainInFlightFrames();
     EXPECT_TRUE(drained.IsErr());
-    EXPECT_EQ(drained.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(drained.GetError().Code(), ErrorCode::InvalidState);
 }
 
 TEST(RenderCoreLifecycle, DrainWaitFailureLeavesRemainingFramesAndFrontierUntouched) {
@@ -448,9 +492,13 @@ TEST(RenderCoreLifecycle, ConfirmRequiresExactActiveSerialAndCannotRepeat) {
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
 
-    EXPECT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{2}).IsErr());
+    auto mismatched = lifecycle.ConfirmGpuSubmission(RenderFrameSerial{2});
+    ASSERT_TRUE(mismatched.IsErr());
+    EXPECT_EQ(mismatched.GetError().Code(), ErrorCode::InvalidData);
     ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
-    EXPECT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsErr());
+    auto repeated = lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1});
+    ASSERT_TRUE(repeated.IsErr());
+    EXPECT_EQ(repeated.GetError().Code(), ErrorCode::InvalidState);
 }
 
 TEST(RenderCoreLifecycle, PreparedFrameCannotPresentOrFenceRetire) {

@@ -332,16 +332,24 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
 
     auto noFrameCommandList = device.BeginCommandList();
     ASSERT_TRUE(noFrameCommandList.IsErr());
-    EXPECT_EQ(noFrameCommandList.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(noFrameCommandList.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(noFrameCommandList.GetError().Message().find("BeginFrame"), std::string_view::npos);
 
     auto beginFrame = device.BeginFrame();
     ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
 
+    auto repeatedBeginFrame = device.BeginFrame();
+    ASSERT_TRUE(repeatedBeginFrame.IsErr());
+    EXPECT_EQ(repeatedBeginFrame.GetError().Code(), duct::ErrorCode::InvalidState);
+
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
+
+    auto repeatedCommandList = device.BeginCommandList();
+    ASSERT_TRUE(repeatedCommandList.IsErr());
+    EXPECT_EQ(repeatedCommandList.GetError().Code(), duct::ErrorCode::InvalidState);
 
     auto drawBeforeBegin = cmd->Draw(3);
     ASSERT_TRUE(drawBeforeBegin.IsErr());
@@ -396,10 +404,45 @@ TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsNonExecutableCommandList) 
 
     auto submit = device.SubmitAndPresent(*commandList.Unwrap());
     ASSERT_TRUE(submit.IsErr());
-    EXPECT_EQ(submit.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(submit.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(submit.GetError().Message().find("executable"), std::string_view::npos);
 
     device.AbortFrame();
+}
+
+TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsMissingOrForeignActiveFrameState) {
+    auto sourceSetup = CreateLiveD3D12Device();
+    if (sourceSetup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device(source)", sourceSetup);
+        GTEST_SKIP() << sourceSetup.GetError().Message();
+    }
+    auto& sourceDevice = *sourceSetup.Unwrap().device;
+    ASSERT_TRUE(sourceDevice.BeginFrame().IsOk());
+    auto sourceCommandList = sourceDevice.BeginCommandList();
+    ASSERT_TRUE(sourceCommandList.IsOk()) << sourceCommandList.GetError().Message();
+
+    auto targetSetup = CreateLiveD3D12Device();
+    if (targetSetup.IsErr()) {
+        sourceDevice.AbortFrame();
+        PrintResultError("CreateLiveD3D12Device(target)", targetSetup);
+        GTEST_SKIP() << targetSetup.GetError().Message();
+    }
+    auto& targetDevice = *targetSetup.Unwrap().device;
+
+    auto noActiveFrame = targetDevice.SubmitAndPresent(*sourceCommandList.Unwrap());
+    ASSERT_TRUE(noActiveFrame.IsErr());
+    EXPECT_EQ(noActiveFrame.GetError().Code(), duct::ErrorCode::InvalidState);
+
+    ASSERT_TRUE(targetDevice.BeginFrame().IsOk());
+    auto targetCommandList = targetDevice.BeginCommandList();
+    ASSERT_TRUE(targetCommandList.IsOk()) << targetCommandList.GetError().Message();
+
+    auto foreignCommandList = targetDevice.SubmitAndPresent(*sourceCommandList.Unwrap());
+    ASSERT_TRUE(foreignCommandList.IsErr());
+    EXPECT_EQ(foreignCommandList.GetError().Code(), duct::ErrorCode::InvalidState);
+
+    targetDevice.AbortFrame();
+    sourceDevice.AbortFrame();
 }
 
 TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor) {
@@ -1681,12 +1724,12 @@ TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExpli
     auto write =
         device.WriteBuffer(duct::rhi::BufferHandle{}, 0, std::span<const std::byte>(&writeByte, 1));
     ASSERT_TRUE(write.IsErr());
-    EXPECT_EQ(write.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(write.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(write.GetError().Message().find("active frame"), std::string_view::npos);
 
     auto copy = device.CopyBuffer(duct::rhi::BufferHandle{}, duct::rhi::BufferHandle{}, 0, 0, 1);
     ASSERT_TRUE(copy.IsErr());
-    EXPECT_EQ(copy.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(copy.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(copy.GetError().Message().find("FrameGraph"), std::string_view::npos);
 
     duct::rhi::BufferTextureCopyRegion region{};
@@ -1696,19 +1739,19 @@ TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExpli
     auto upload =
         device.CopyBufferToTexture(duct::rhi::BufferHandle{}, duct::rhi::TextureHandle{}, region);
     ASSERT_TRUE(upload.IsErr());
-    EXPECT_EQ(upload.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(upload.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(upload.GetError().Message().find("active frame"), std::string_view::npos);
 
     std::byte readByte{};
     auto read = device.ReadBuffer(duct::rhi::BufferHandle{}, 0, std::span<std::byte>(&readByte, 1));
     ASSERT_TRUE(read.IsErr());
-    EXPECT_EQ(read.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(read.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(read.GetError().Message().find("active frame"), std::string_view::npos);
 
     auto readback =
         device.CopyTextureToBuffer(duct::rhi::TextureHandle{}, duct::rhi::BufferHandle{}, region);
     ASSERT_TRUE(readback.IsErr());
-    EXPECT_EQ(readback.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(readback.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(readback.GetError().Message().find("active frame"), std::string_view::npos);
 
     device.AbortFrame();

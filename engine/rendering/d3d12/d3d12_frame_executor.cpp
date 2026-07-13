@@ -68,9 +68,8 @@ auto D3D12FrameExecutor::Init(const D3D12FrameExecutorInitInfo& info) -> Result<
         HRESULT result = device_->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(commandAllocators_[index].GetAddressOf()));
         if (FAILED(result)) {
-            Error error =
-                MakeD3D12Error(*deviceLostTracker_, "ID3D12Device::CreateCommandAllocator", result,
-                               device_, ErrorCode::InvalidData);
+            Error error = MakeD3D12Error(*deviceLostTracker_,
+                                         "ID3D12Device::CreateCommandAllocator", result, device_);
             Shutdown();
             return Result<void>::Err(std::move(error));
         }
@@ -90,8 +89,8 @@ auto D3D12FrameExecutor::Init(const D3D12FrameExecutorInitInfo& info) -> Result<
     HRESULT result =
         device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(fence_.GetAddressOf()));
     if (FAILED(result)) {
-        Error error = MakeD3D12Error(*deviceLostTracker_, "ID3D12Device::CreateFence", result,
-                                     device_, ErrorCode::InvalidData);
+        Error error =
+            MakeD3D12Error(*deviceLostTracker_, "ID3D12Device::CreateFence", result, device_);
         Shutdown();
         return Result<void>::Err(std::move(error));
     }
@@ -147,7 +146,7 @@ auto D3D12FrameExecutor::IsFrameInProgress() const noexcept -> bool {
 auto D3D12FrameExecutor::GetFrameResourceContext() const -> Result<FrameResourceContext> {
     if (!frameInProgress_) {
         return Result<FrameResourceContext>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::InvalidState,
             "GetFrameResourceContext: no frame in progress. Call BeginFrame() first.",
             duct::ErrorSubsystem::Rendering);
     }
@@ -164,7 +163,7 @@ auto D3D12FrameExecutor::BeginFrame() -> Result<void> {
         return init;
     }
     if (frameInProgress_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "D3D12 BeginFrame called while a frame is already active",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -215,13 +214,13 @@ auto D3D12FrameExecutor::ResetCurrentCommandListForRecording()
     }
     if (!frameInProgress_) {
         return Result<ID3D12GraphicsCommandList*>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::InvalidState,
             "D3D12 ResetCurrentCommandListForRecording requires an active frame",
             duct::ErrorSubsystem::Rendering);
     }
     if (currentFrameSlot_ >= commandAllocators_.size() ||
         commandAllocators_[currentFrameSlot_] == nullptr || commandList_ == nullptr) {
-        return Result<ID3D12GraphicsCommandList*>::Err(ErrorCode::InvalidData,
+        return Result<ID3D12GraphicsCommandList*>::Err(ErrorCode::InvalidState,
                                                        "D3D12 frame command resources are missing",
                                                        duct::ErrorSubsystem::Rendering);
     }
@@ -251,7 +250,7 @@ auto D3D12FrameExecutor::CloseCurrentCommandList() -> Result<void> {
     }
     if (currentFrameSlot_ >= commandAllocators_.size() ||
         commandAllocators_[currentFrameSlot_] == nullptr || commandList_ == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "D3D12 CloseCurrentCommandList frame resources are missing",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -485,7 +484,7 @@ auto D3D12FrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchro
     }
     if (frameInProgress_) {
         return Result<GpuRetirementToken>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::InvalidState,
             std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
                 ": cannot issue an already-completed retirement token while a frame is in "
                 "progress",
@@ -579,7 +578,7 @@ auto D3D12FrameExecutor::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList&
 auto D3D12FrameExecutor::RecreateClosedCommandList(ID3D12CommandAllocator& commandAllocator)
     -> Result<void> {
     if (device_ == nullptr || deviceLostTracker_ == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::NotInitialized,
                                  "D3D12 RecreateClosedCommandList requires initialized executor",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -591,7 +590,7 @@ auto D3D12FrameExecutor::RecreateClosedCommandList(ID3D12CommandAllocator& comma
     if (FAILED(result)) {
         return Result<void>::Err(MakeD3D12Error(*deviceLostTracker_,
                                                 "ID3D12Device::CreateCommandList", result, device_,
-                                                ErrorCode::InvalidData));
+                                                ErrorCode::BackendFailure));
     }
 
     SetD3D12ObjectName(*commandList_.Get(), "Duct D3D12 graphics command list", enableDebugLabels_);
@@ -601,7 +600,7 @@ auto D3D12FrameExecutor::RecreateClosedCommandList(ID3D12CommandAllocator& comma
         commandList_.Reset();
         return Result<void>::Err(MakeD3D12Error(*deviceLostTracker_,
                                                 "ID3D12GraphicsCommandList::Close(recreate)",
-                                                result, device_, ErrorCode::InvalidData));
+                                                result, device_, ErrorCode::BackendFailure));
     }
 
     return Result<void>::Ok();

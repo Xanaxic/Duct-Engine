@@ -210,11 +210,21 @@ auto RenderFrameLifecycle::ConfirmGpuSubmission(RenderFrameSerial submittedSeria
                                      std::to_string(submittedSerial.value),
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (activeSlot_.value >= slotStates_.size() ||
-        slotStates_[activeSlot_.value] != FrameSlotState::ActiveUnsubmitted ||
-        slotSerials_[activeSlot_.value].value != submittedSerial.value) {
+    if (activeSlot_.value >= slotStates_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderFrameLifecycle: active frame slot is out of range during "
+                                 "submission confirmation",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (slotSerials_[activeSlot_.value].value != submittedSerial.value) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
+            "RenderFrameLifecycle: active frame slot serial does not match submitted serial",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (slotStates_[activeSlot_.value] != FrameSlotState::ActiveUnsubmitted) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
             "RenderFrameLifecycle: active frame slot is not awaiting GPU submission confirmation",
             duct::ErrorSubsystem::Rendering);
     }
@@ -316,7 +326,7 @@ auto RenderFrameLifecycle::CancelUnsubmittedFrame(RenderFrameSerial canceledSeri
     -> Result<void> {
     if (state_ != RenderFrameLifecycleState::Idle) {
         return Result<void>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::InvalidState,
             "RenderFrameLifecycle: cancellation requires Idle state after frame retirement",
             duct::ErrorSubsystem::Rendering);
     }
@@ -354,7 +364,7 @@ auto RenderFrameLifecycle::CancelUnsubmittedFrame(RenderFrameSerial canceledSeri
 
 auto RenderFrameLifecycle::DrainInFlightFrames() -> Result<void> {
     if (state_ != RenderFrameLifecycleState::Idle) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "RenderFrameLifecycle drain requires Idle state",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -426,20 +436,20 @@ auto RenderFrameLifecycle::ValidateToken(const FrameToken& token) const -> Resul
                                  duct::ErrorSubsystem::Rendering);
     }
     if (token.generation_ != tokenGeneration_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "RenderFrameLifecycle: FrameToken expired for serial " +
                                      std::to_string(token.serial_.value),
                                  duct::ErrorSubsystem::Rendering);
     }
     if (token.serial_.value != activeSerial_.value || token.slot_.value != activeSlot_.value) {
-        return Result<void>::Err(ErrorCode::InvalidState,
+        return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: FrameToken does not match active frame",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (state_ != RenderFrameLifecycleState::FrameBeginning &&
         state_ != RenderFrameLifecycleState::OutputsAcquired &&
         state_ != RenderFrameLifecycleState::GraphBuilding) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "RenderFrameLifecycle: FrameToken cannot be used in state " +
                                      std::string(LifecycleStateName(state_)),
                                  duct::ErrorSubsystem::Rendering);
@@ -449,7 +459,7 @@ auto RenderFrameLifecycle::ValidateToken(const FrameToken& token) const -> Resul
 
 auto RenderFrameLifecycle::FailTransition(const char* transition) const -> Result<void> {
     return Result<void>::Err(
-        ErrorCode::InvalidData,
+        ErrorCode::InvalidState,
         "RenderFrameLifecycle: invalid transition '" + std::string(transition) + "' from state " +
             LifecycleStateName(state_) + " serial " + std::to_string(activeSerial_.value) +
             " slot " + std::to_string(activeSlot_.value),

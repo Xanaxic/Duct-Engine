@@ -369,7 +369,7 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
         return Result<void>::Ok();
     }
     return Result<void>::Err(
-        ErrorCode::InvalidData,
+        ErrorCode::InvalidState,
         std::string(operation) +
             ": synchronous RHI helper cannot run inside an active frame; record product copy work "
             "through the command list/FrameGraph path",
@@ -2639,7 +2639,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     if (FAILED(result)) {
         return Result<std::unique_ptr<D3D12Device>>::Err(
             MakeD3D12Error(impl->deviceLostTracker_, "ID3D12Device::CreateCommandQueue", result,
-                           impl->device_.Get(), ErrorCode::InvalidData));
+                           impl->device_.Get()));
     }
     SetD3D12ObjectName(*impl->commandQueue_.Get(), "Duct D3D12 graphics queue",
                        config.enableDebugLabels);
@@ -2663,7 +2663,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     if (FAILED(result)) {
         return Result<std::unique_ptr<D3D12Device>>::Err(
             MakeD3D12Error(impl->deviceLostTracker_, "ID3D12Device::CreateDescriptorHeap", result,
-                           impl->device_.Get(), ErrorCode::InvalidData));
+                           impl->device_.Get()));
     }
     impl->rtvDescriptorSize_ =
         impl->device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -2791,7 +2791,7 @@ auto D3D12Device::BeginFrame() -> Result<void> {
                                  duct::ErrorSubsystem::Rendering);
     }
     if (impl_->IsFrameInProgress()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::InvalidState,
                                  "D3D12 BeginFrame called while a frame is already active",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -2871,7 +2871,7 @@ auto D3D12Device::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWor
     GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (!impl_) {
         return Result<GpuRetirementToken>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::NotInitialized,
             "D3D12 IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork requires an "
             "initialized device",
             duct::ErrorSubsystem::Rendering);
@@ -2931,7 +2931,7 @@ auto D3D12Device::BeginCommandList() -> Result<RHICommandList*> {
     }
     if (impl_->currentCommandList_ != nullptr) {
         return Result<RHICommandList*>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::InvalidState,
             "D3D12 BeginCommandList called while the current frame command list is active",
             duct::ErrorSubsystem::Rendering);
     }
@@ -4703,24 +4703,29 @@ auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<RhiSubmitA
     }
     if (!impl_->IsFrameInProgress()) {
         return Result<RhiSubmitAndPresentOutcome>::Err(
-            ErrorCode::InvalidData, "D3D12 SubmitAndPresent requires an active frame",
+            ErrorCode::InvalidState, "D3D12 SubmitAndPresent requires an active frame",
             duct::ErrorSubsystem::Rendering);
     }
-    if (impl_->currentCommandList_ == nullptr || &cmdList != impl_->currentCommandList_.get()) {
+    if (impl_->currentCommandList_ == nullptr) {
         return Result<RhiSubmitAndPresentOutcome>::Err(
-            ErrorCode::InvalidData, "SubmitAndPresent: command list not from this device/frame",
+            ErrorCode::InvalidState, "SubmitAndPresent requires the current frame command list",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (&cmdList != impl_->currentCommandList_.get()) {
+        return Result<RhiSubmitAndPresentOutcome>::Err(
+            ErrorCode::InvalidState, "SubmitAndPresent: command list not from the active frame",
             duct::ErrorSubsystem::Rendering);
     }
 
     auto* d3d12CommandList = impl_->currentCommandList_.get();
     if (!d3d12CommandList->IsExecutable()) {
         return Result<RhiSubmitAndPresentOutcome>::Err(
-            ErrorCode::InvalidData, "SubmitAndPresent: command list is not executable",
+            ErrorCode::InvalidState, "SubmitAndPresent: command list is not executable",
             duct::ErrorSubsystem::Rendering);
     }
     if (d3d12CommandList->FrameSerial() != impl_->FrameSerial()) {
         return Result<RhiSubmitAndPresentOutcome>::Err(
-            ErrorCode::InvalidData, "SubmitAndPresent: command list frame serial is stale",
+            ErrorCode::InvalidState, "SubmitAndPresent: command list frame serial is stale",
             duct::ErrorSubsystem::Rendering);
     }
 
