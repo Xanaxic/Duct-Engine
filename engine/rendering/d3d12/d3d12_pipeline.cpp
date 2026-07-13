@@ -1,11 +1,11 @@
 #include "d3d12_pipeline.h"
 
 #include "d3d12_debug.h"
+#include "d3d12_device_lost.h"
 
 #include "engine/core/error/assert.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <limits>
 #include <string>
 #include <utility>
@@ -13,13 +13,6 @@
 namespace duct::rhi::d3d12 {
 
 namespace {
-
-[[nodiscard]] auto HResultMessage(const char* operation, HRESULT result) -> std::string {
-    char buffer[176]{};
-    std::snprintf(buffer, sizeof(buffer), "%s failed (HRESULT=0x%08X)", operation,
-                  static_cast<unsigned int>(static_cast<unsigned long>(result)));
-    return std::string(buffer);
-}
 
 [[nodiscard]] auto ToDxgiFormat(Format format) noexcept -> DXGI_FORMAT {
     switch (format) {
@@ -459,10 +452,10 @@ auto D3D12GraphicsPipeline::Create(ID3D12Device& device, const D3D12GraphicsPipe
     if (FAILED(result)) {
         const std::string debugName =
             desc.debugName == nullptr ? std::string{"<unnamed>"} : std::string{desc.debugName};
-        std::string message = "D3D12 graphics pipeline '" + debugName + "': " +
-                              HResultMessage("ID3D12Device::CreateGraphicsPipelineState", result);
         return Result<D3D12GraphicsPipeline>::Err(
-            ErrorCode::PipelineCreationFailed, std::move(message), duct::ErrorSubsystem::Rendering);
+            MakeD3D12Error("ID3D12Device::CreateGraphicsPipelineState", result,
+                           ErrorCode::PipelineCreationFailed)
+                .WithContext("creating D3D12 graphics pipeline '" + debugName + "'"));
     }
     SetD3D12ObjectName(*pipelineState.Get(), desc.debugName, desc.enableDebugLabels);
 

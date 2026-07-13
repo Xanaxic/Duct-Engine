@@ -15,6 +15,27 @@ auto D3D12HResultMessage(const char* operation, HRESULT result) -> std::string {
     return std::string(buffer);
 }
 
+auto MakeD3D12Error(const char* operation, HRESULT operationResult, ErrorCode fallbackCode,
+                    std::source_location location) -> Error {
+    return Error(fallbackCode, D3D12HResultMessage(operation, operationResult),
+                 ErrorSubsystem::Rendering,
+                 NativeErrorCode{.domain = NativeErrorDomain::HResult,
+                                 .value = static_cast<std::int64_t>(operationResult)},
+                 location);
+}
+
+auto MakeD3D12Win32Error(const char* operation, DWORD nativeError, ErrorCode fallbackCode,
+                         std::source_location location) -> Error {
+    std::string message = operation != nullptr ? operation : "D3D12 Win32 operation";
+    message += " failed (Win32=";
+    message += std::to_string(nativeError);
+    message += ")";
+    return Error(fallbackCode, std::move(message), ErrorSubsystem::Rendering,
+                 NativeErrorCode{.domain = NativeErrorDomain::Win32,
+                                 .value = static_cast<std::int64_t>(nativeError)},
+                 location);
+}
+
 auto IsD3D12DeviceRemovedResult(HRESULT result) noexcept -> bool {
     switch (result) {
     case DXGI_ERROR_DEVICE_HUNG:
@@ -90,10 +111,7 @@ auto MakeD3D12Error(D3D12DeviceLostTracker& tracker, const char* operation, HRES
     -> Error {
     const ErrorCode classified = ClassifyD3D12Failure(tracker, operation, operationResult, device);
     const ErrorCode code = classified == ErrorCode::DeviceLost ? classified : fallbackCode;
-    return Error(code, D3D12HResultMessage(operation, operationResult), ErrorSubsystem::Rendering,
-                 NativeErrorCode{.domain = NativeErrorDomain::HResult,
-                                 .value = static_cast<std::int64_t>(operationResult)},
-                 location);
+    return MakeD3D12Error(operation, operationResult, code, location);
 }
 
 auto HandleD3D12CommandListCloseFailure(

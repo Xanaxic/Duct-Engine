@@ -1188,11 +1188,9 @@ struct D3D12Device::Impl {
             HRESULT result =
                 swapchain_->GetBuffer(index, IID_PPV_ARGS(renderTargets_[index].GetAddressOf()));
             if (FAILED(result)) {
-                (void)deviceLostTracker_.RecordIfDeviceRemoved("IDXGISwapChain::GetBuffer", result,
-                                                               device_.Get());
-                return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                         D3D12HResultMessage("IDXGISwapChain::GetBuffer", result),
-                                         duct::ErrorSubsystem::Rendering);
+                return Result<void>::Err(
+                    MakeD3D12Error(deviceLostTracker_, "IDXGISwapChain::GetBuffer", result,
+                                   device_.Get(), ErrorCode::SwapchainCreationFailed));
             }
 
             device_->CreateRenderTargetView(renderTargets_[index].Get(), nullptr, handle);
@@ -1232,22 +1230,24 @@ struct D3D12Device::Impl {
         HRESULT result = factory_->CreateSwapChainForHwnd(commandQueue_.Get(), hwnd, &desc, nullptr,
                                                           nullptr, swapchain1.GetAddressOf());
         if (FAILED(result)) {
-            (void)deviceLostTracker_.RecordIfDeviceRemoved("IDXGIFactory::CreateSwapChainForHwnd",
-                                                           result, device_.Get());
             return Result<void>::Err(
-                ErrorCode::SwapchainCreationFailed,
-                D3D12HResultMessage("IDXGIFactory::CreateSwapChainForHwnd", result),
-                duct::ErrorSubsystem::Rendering);
+                MakeD3D12Error(deviceLostTracker_, "IDXGIFactory::CreateSwapChainForHwnd", result,
+                               device_.Get(), ErrorCode::SwapchainCreationFailed));
         }
 
         result = swapchain1.As(&swapchain_);
         if (FAILED(result)) {
-            return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                     D3D12HResultMessage("IDXGISwapChain1::As", result),
-                                     duct::ErrorSubsystem::Rendering);
+            return Result<void>::Err(MakeD3D12Error(deviceLostTracker_, "IDXGISwapChain1::As",
+                                                    result, device_.Get(),
+                                                    ErrorCode::SwapchainCreationFailed));
         }
 
-        (void)factory_->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+        result = factory_->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+        if (FAILED(result)) {
+            return Result<void>::Err(
+                MakeD3D12Error(deviceLostTracker_, "IDXGIFactory::MakeWindowAssociation", result,
+                               device_.Get(), ErrorCode::SwapchainCreationFailed));
+        }
         width_ = width;
         height_ = height;
         format_ = kSwapchainFormat;
@@ -1272,11 +1272,9 @@ struct D3D12Device::Impl {
         renderTargets_.clear();
         HRESULT result = swapchain_->ResizeBuffers(bufferCount_, width, height, format_, 0);
         if (FAILED(result)) {
-            (void)deviceLostTracker_.RecordIfDeviceRemoved("IDXGISwapChain::ResizeBuffers", result,
-                                                           device_.Get());
-            return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                     D3D12HResultMessage("IDXGISwapChain::ResizeBuffers", result),
-                                     duct::ErrorSubsystem::Rendering);
+            return Result<void>::Err(
+                MakeD3D12Error(deviceLostTracker_, "IDXGISwapChain::ResizeBuffers", result,
+                               device_.Get(), ErrorCode::SwapchainCreationFailed));
         }
 
         width_ = width;
@@ -2532,9 +2530,7 @@ namespace {
     const UINT flags = enableValidation ? DXGI_CREATE_FACTORY_DEBUG : 0;
     const HRESULT result = CreateDXGIFactory2(flags, IID_PPV_ARGS(factory.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<ComPtr<IDXGIFactory6>>::Err(ErrorCode::BackendFailure,
-                                                  D3D12HResultMessage("CreateDXGIFactory2", result),
-                                                  duct::ErrorSubsystem::Rendering);
+        return Result<ComPtr<IDXGIFactory6>>::Err(MakeD3D12Error("CreateDXGIFactory2", result));
     }
     return Result<ComPtr<IDXGIFactory6>>::Ok(std::move(factory));
 }
@@ -2601,8 +2597,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
                                        IID_PPV_ARGS(impl->device_.GetAddressOf()));
     if (FAILED(result)) {
         return Result<std::unique_ptr<D3D12Device>>::Err(
-            ErrorCode::BackendFailure, D3D12HResultMessage("D3D12CreateDevice", result),
-            duct::ErrorSubsystem::Rendering);
+            MakeD3D12Error("D3D12CreateDevice", result));
     }
 
     auto infoQueueResult = ConfigureD3D12InfoQueue(*impl->device_.Get(), config);
@@ -2642,11 +2637,9 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     result = impl->device_->CreateCommandQueue(&queueDesc,
                                                IID_PPV_ARGS(impl->commandQueue_.GetAddressOf()));
     if (FAILED(result)) {
-        (void)impl->deviceLostTracker_.RecordIfDeviceRemoved("ID3D12Device::CreateCommandQueue",
-                                                             result, impl->device_.Get());
         return Result<std::unique_ptr<D3D12Device>>::Err(
-            ErrorCode::InvalidData, D3D12HResultMessage("ID3D12Device::CreateCommandQueue", result),
-            duct::ErrorSubsystem::Rendering);
+            MakeD3D12Error(impl->deviceLostTracker_, "ID3D12Device::CreateCommandQueue", result,
+                           impl->device_.Get(), ErrorCode::InvalidData));
     }
     SetD3D12ObjectName(*impl->commandQueue_.Get(), "Duct D3D12 graphics queue",
                        config.enableDebugLabels);
@@ -2668,12 +2661,9 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     result = impl->device_->CreateDescriptorHeap(&rtvHeapDesc,
                                                  IID_PPV_ARGS(impl->rtvHeap_.GetAddressOf()));
     if (FAILED(result)) {
-        (void)impl->deviceLostTracker_.RecordIfDeviceRemoved("ID3D12Device::CreateDescriptorHeap",
-                                                             result, impl->device_.Get());
         return Result<std::unique_ptr<D3D12Device>>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap", result),
-            duct::ErrorSubsystem::Rendering);
+            MakeD3D12Error(impl->deviceLostTracker_, "ID3D12Device::CreateDescriptorHeap", result,
+                           impl->device_.Get(), ErrorCode::InvalidData));
     }
     impl->rtvDescriptorSize_ =
         impl->device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);

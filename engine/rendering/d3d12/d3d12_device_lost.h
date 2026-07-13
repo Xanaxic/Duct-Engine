@@ -24,6 +24,16 @@ namespace duct::rhi::d3d12 {
 [[nodiscard]] auto D3D12HResultMessage(const char* operation, HRESULT result) -> std::string;
 [[nodiscard]] auto IsD3D12DeviceRemovedResult(HRESULT result) noexcept -> bool;
 
+[[nodiscard]] auto MakeD3D12Error(const char* operation, HRESULT operationResult,
+                                  ErrorCode fallbackCode = ErrorCode::BackendFailure,
+                                  std::source_location location = std::source_location::current())
+    -> Error;
+
+[[nodiscard]] auto
+MakeD3D12Win32Error(const char* operation, DWORD nativeError,
+                    ErrorCode fallbackCode = ErrorCode::PlatformFailure,
+                    std::source_location location = std::source_location::current()) -> Error;
+
 // Backend-private helper that mirrors the public RHIDevice device-lost observer seam.
 // Future present/fence paths call RecordIfDeviceRemoved after any terminal D3D12/DXGI failure.
 class D3D12DeviceLostTracker {

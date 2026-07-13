@@ -32,6 +32,7 @@ using duct::rhi::d3d12::EnableD3D12DebugLayer;
 using duct::rhi::d3d12::HandleD3D12CommandListCloseFailure;
 using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
 using duct::rhi::d3d12::MakeD3D12Error;
+using duct::rhi::d3d12::MakeD3D12Win32Error;
 using duct::rhi::d3d12::RecordSubmittedFrameFenceSignalFailure;
 
 TEST(D3D12Device, UninitializedDeviceFeatureProfileFailsLoudly) {
@@ -181,6 +182,30 @@ TEST(D3D12DeviceLost, ErrorFactoryPreservesHresultAndFallback) {
     EXPECT_EQ(error.NativeCode()->domain, duct::NativeErrorDomain::HResult);
     EXPECT_EQ(error.NativeCode()->value, E_INVALIDARG);
     EXPECT_FALSE(tracker.IsDeviceLost());
+}
+
+TEST(D3D12DeviceLost, TrackerIndependentErrorFactoryPreservesHresultAndFallback) {
+    auto error =
+        MakeD3D12Error("ID3D12Device::CreateCommandQueue", E_INVALIDARG, ErrorCode::InvalidData);
+
+    EXPECT_EQ(error.Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(error.Subsystem(), duct::ErrorSubsystem::Rendering);
+    ASSERT_TRUE(error.NativeCode().has_value());
+    EXPECT_EQ(error.NativeCode()->domain, duct::NativeErrorDomain::HResult);
+    EXPECT_EQ(error.NativeCode()->value, E_INVALIDARG);
+    EXPECT_NE(error.Message().find("ID3D12Device::CreateCommandQueue"), std::string_view::npos);
+}
+
+TEST(D3D12DeviceLost, Win32ErrorFactoryPreservesNativeCodeAndFallback) {
+    auto error =
+        MakeD3D12Win32Error("CreateEventW", ERROR_ACCESS_DENIED, ErrorCode::PlatformFailure);
+
+    EXPECT_EQ(error.Code(), ErrorCode::PlatformFailure);
+    EXPECT_EQ(error.Subsystem(), duct::ErrorSubsystem::Rendering);
+    ASSERT_TRUE(error.NativeCode().has_value());
+    EXPECT_EQ(error.NativeCode()->domain, duct::NativeErrorDomain::Win32);
+    EXPECT_EQ(error.NativeCode()->value, ERROR_ACCESS_DENIED);
+    EXPECT_NE(error.Message().find("CreateEventW"), std::string_view::npos);
 }
 
 TEST(D3D12DeviceLost, CloseDeviceRemovedSkipsRecoveryAndMarksDeviceLost) {

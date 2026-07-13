@@ -1,22 +1,15 @@
 #include "d3d12_descriptor_storage.h"
+#include "d3d12_device_lost.h"
 
 #include "engine/core/error/assert.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <string>
 #include <utility>
 
 namespace duct::rhi::d3d12 {
 
 namespace {
-
-[[nodiscard]] auto HResultMessage(const char* operation, HRESULT result) -> std::string {
-    char buffer[176]{};
-    std::snprintf(buffer, sizeof(buffer), "%s failed (HRESULT=0x%08X)", operation,
-                  static_cast<unsigned int>(static_cast<unsigned long>(result)));
-    return std::string(buffer);
-}
 
 [[nodiscard]] auto HeapName(D3D12DescriptorHeapKind kind) noexcept -> const char* {
     switch (kind) {
@@ -91,9 +84,8 @@ auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device, D3D12DescriptorHea
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap;
     const HRESULT result = device.CreateDescriptorHeap(&desc, IID_PPV_ARGS(heap.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<HeapState>::Err(ErrorCode::DescriptorPoolExhausted,
-                                      HResultMessage("ID3D12Device::CreateDescriptorHeap", result),
-                                      duct::ErrorSubsystem::Rendering);
+        return Result<HeapState>::Err(MakeD3D12Error("ID3D12Device::CreateDescriptorHeap", result,
+                                                     ErrorCode::DescriptorPoolExhausted));
     }
 
     HeapState state;

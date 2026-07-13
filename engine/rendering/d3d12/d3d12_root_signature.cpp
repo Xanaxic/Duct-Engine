@@ -1,10 +1,10 @@
 #include "d3d12_root_signature.h"
 
 #include "d3d12_debug.h"
+#include "d3d12_device_lost.h"
 #include "engine/core/error/assert.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <string>
 #include <utility>
 
@@ -13,13 +13,6 @@ namespace duct::rhi::d3d12 {
 namespace {
 
 constexpr std::uint32_t kD3D12RootSignatureDwordBudget = 64;
-
-[[nodiscard]] auto HResultMessage(const char* operation, HRESULT result) -> std::string {
-    char buffer[176]{};
-    std::snprintf(buffer, sizeof(buffer), "%s failed (HRESULT=0x%08X)", operation,
-                  static_cast<unsigned int>(static_cast<unsigned long>(result)));
-    return std::string(buffer);
-}
 
 [[nodiscard]] auto BlobMessage(ID3DBlob* blob) -> std::string {
     if (blob == nullptr || blob->GetBufferPointer() == nullptr || blob->GetBufferSize() == 0) {
@@ -241,14 +234,14 @@ void AppendRootConstant(D3D12RootSignaturePlan& plan, std::uint32_t registerSpac
     const HRESULT result = D3D12SerializeVersionedRootSignature(&desc, signature.GetAddressOf(),
                                                                 errors.GetAddressOf());
     if (FAILED(result)) {
-        std::string message = HResultMessage("D3D12SerializeVersionedRootSignature", result);
+        Error error =
+            MakeD3D12Error("D3D12SerializeVersionedRootSignature", result, ErrorCode::InvalidData);
         std::string errorText = BlobMessage(errors.Get());
         if (!errorText.empty()) {
-            message += ": ";
-            message += errorText;
+            error = std::move(error).WithContext("root signature compiler diagnostics " +
+                                                 std::move(errorText));
         }
-        return Result<Microsoft::WRL::ComPtr<ID3DBlob>>::Err(
-            ErrorCode::InvalidData, std::move(message), duct::ErrorSubsystem::Rendering);
+        return Result<Microsoft::WRL::ComPtr<ID3DBlob>>::Err(std::move(error));
     }
 
     return Result<Microsoft::WRL::ComPtr<ID3DBlob>>::Ok(std::move(signature));
@@ -398,8 +391,7 @@ auto D3D12RootSignature::Create(ID3D12Device& device, const D3D12RootSignatureDe
                                    IID_PPV_ARGS(rootSignature.GetAddressOf()));
     if (FAILED(result)) {
         return Result<D3D12RootSignature>::Err(
-            ErrorCode::BackendFailure, HResultMessage("ID3D12Device::CreateRootSignature", result),
-            duct::ErrorSubsystem::Rendering);
+            MakeD3D12Error("ID3D12Device::CreateRootSignature", result));
     }
     SetD3D12ObjectName(*rootSignature.Get(), desc.debugName, desc.enableDebugLabels);
 

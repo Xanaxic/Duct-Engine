@@ -32,19 +32,19 @@ using Microsoft::WRL::ComPtr;
 
     HMODULE dxgiDebug = LoadLibraryA("dxgidebug.dll");
     if (dxgiDebug == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 validation requested but dxgidebug.dll is unavailable",
-                                 duct::ErrorSubsystem::Rendering);
+        const DWORD nativeError = GetLastError();
+        return Result<void>::Err(MakeD3D12Win32Error("LoadLibraryA(dxgidebug.dll)", nativeError,
+                                                     ErrorCode::InvalidData));
     }
 
     auto freeLibrary = [&]() noexcept { FreeLibrary(dxgiDebug); };
 
     const FARPROC rawProc = GetProcAddress(dxgiDebug, "DXGIGetDebugInterface1");
     if (rawProc == nullptr) {
+        const DWORD nativeError = GetLastError();
         freeLibrary();
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "dxgidebug.dll does not export DXGIGetDebugInterface1",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Win32Error("GetProcAddress(DXGIGetDebugInterface1)",
+                                                     nativeError, ErrorCode::InvalidData));
     }
     const auto proc = std::bit_cast<DXGIGetDebugInterface1Proc>(rawProc);
 
@@ -53,10 +53,8 @@ using Microsoft::WRL::ComPtr;
         proc(0, __uuidof(IDXGIInfoQueue), reinterpret_cast<void**>(infoQueue.GetAddressOf()));
     if (FAILED(result)) {
         freeLibrary();
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("DXGIGetDebugInterface1(IDXGIInfoQueue)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error("DXGIGetDebugInterface1(IDXGIInfoQueue)", result,
+                                                ErrorCode::InvalidData));
     }
 
     result = infoQueue->SetBreakOnSeverity(DXGI_DEBUG_ALL,
@@ -64,10 +62,8 @@ using Microsoft::WRL::ComPtr;
     if (FAILED(result)) {
         infoQueue.Reset();
         freeLibrary();
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("IDXGIInfoQueue::SetBreakOnSeverity(CORRUPTION)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error("IDXGIInfoQueue::SetBreakOnSeverity(CORRUPTION)",
+                                                result, ErrorCode::InvalidData));
     }
 
     result =
@@ -75,10 +71,8 @@ using Microsoft::WRL::ComPtr;
     if (FAILED(result)) {
         infoQueue.Reset();
         freeLibrary();
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("IDXGIInfoQueue::SetBreakOnSeverity(ERROR)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error("IDXGIInfoQueue::SetBreakOnSeverity(ERROR)", result,
+                                                ErrorCode::InvalidData));
     }
 
     infoQueue.Reset();
@@ -105,9 +99,8 @@ auto EnableD3D12DebugLayer(const RHIConfig& config) -> Result<void> {
     ComPtr<ID3D12Debug> debug;
     HRESULT result = D3D12GetDebugInterface(IID_PPV_ARGS(debug.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 D3D12HResultMessage("D3D12GetDebugInterface(ID3D12Debug)", result),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(
+            MakeD3D12Error("D3D12GetDebugInterface(ID3D12Debug)", result, ErrorCode::InvalidData));
     }
 
     debug->EnableDebugLayer();
@@ -129,26 +122,20 @@ auto ConfigureD3D12InfoQueue(ID3D12Device& device, const RHIConfig& config) -> R
     ComPtr<ID3D12InfoQueue> infoQueue;
     HRESULT result = device.QueryInterface(IID_PPV_ARGS(infoQueue.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12Device::QueryInterface(ID3D12InfoQueue)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error("ID3D12Device::QueryInterface(ID3D12InfoQueue)",
+                                                result, ErrorCode::InvalidData));
     }
 
     result = infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION, TRUE);
     if (FAILED(result)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12InfoQueue::SetBreakOnSeverity(CORRUPTION)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error("ID3D12InfoQueue::SetBreakOnSeverity(CORRUPTION)",
+                                                result, ErrorCode::InvalidData));
     }
 
     result = infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, TRUE);
     if (FAILED(result)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12InfoQueue::SetBreakOnSeverity(ERROR)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error("ID3D12InfoQueue::SetBreakOnSeverity(ERROR)",
+                                                result, ErrorCode::InvalidData));
     }
 
     return Result<void>::Ok();

@@ -68,13 +68,11 @@ auto D3D12FrameExecutor::Init(const D3D12FrameExecutorInitInfo& info) -> Result<
         HRESULT result = device_->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(commandAllocators_[index].GetAddressOf()));
         if (FAILED(result)) {
-            (void)deviceLostTracker_->RecordIfDeviceRemoved("ID3D12Device::CreateCommandAllocator",
-                                                            result, device_);
-            const std::string message =
-                D3D12HResultMessage("ID3D12Device::CreateCommandAllocator", result);
+            Error error =
+                MakeD3D12Error(*deviceLostTracker_, "ID3D12Device::CreateCommandAllocator", result,
+                               device_, ErrorCode::InvalidData);
             Shutdown();
-            return Result<void>::Err(ErrorCode::InvalidData, message,
-                                     duct::ErrorSubsystem::Rendering);
+            return Result<void>::Err(std::move(error));
         }
         if (enableDebugLabels_) {
             std::array<char, 56> name{};
@@ -92,19 +90,17 @@ auto D3D12FrameExecutor::Init(const D3D12FrameExecutorInitInfo& info) -> Result<
     HRESULT result =
         device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(fence_.GetAddressOf()));
     if (FAILED(result)) {
-        (void)deviceLostTracker_->RecordIfDeviceRemoved("ID3D12Device::CreateFence", result,
-                                                        device_);
-        const std::string message = D3D12HResultMessage("ID3D12Device::CreateFence", result);
+        Error error = MakeD3D12Error(*deviceLostTracker_, "ID3D12Device::CreateFence", result,
+                                     device_, ErrorCode::InvalidData);
         Shutdown();
-        return Result<void>::Err(ErrorCode::InvalidData, message, duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(std::move(error));
     }
 
     fenceEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (fenceEvent_ == nullptr) {
+        const DWORD nativeError = GetLastError();
         Shutdown();
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CreateEventW failed for D3D12 frame fence",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Win32Error("CreateEventW(frame fence)", nativeError));
     }
 
     return Result<void>::Ok();
@@ -315,11 +311,9 @@ auto D3D12FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* oper
 
     const DWORD waitResult = WaitForSingleObject(fenceEvent_, INFINITE);
     if (waitResult != WAIT_OBJECT_0) {
-        const auto nativeError = static_cast<std::int64_t>(GetLastError());
-        return Result<void>::Err(Error(
-            ErrorCode::PlatformFailure, "WaitForSingleObject failed while waiting for D3D12 fence",
-            ErrorSubsystem::Rendering,
-            NativeErrorCode{.domain = NativeErrorDomain::Win32, .value = nativeError}));
+        const DWORD nativeError = GetLastError();
+        return Result<void>::Err(
+            MakeD3D12Win32Error("WaitForSingleObject(D3D12 fence)", nativeError));
     }
     return Result<void>::Ok();
 }
@@ -595,11 +589,9 @@ auto D3D12FrameExecutor::RecreateClosedCommandList(ID3D12CommandAllocator& comma
         device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &commandAllocator, nullptr,
                                    IID_PPV_ARGS(commandList_.GetAddressOf()));
     if (FAILED(result)) {
-        const bool deviceRemoved = deviceLostTracker_->RecordIfDeviceRemoved(
-            "ID3D12Device::CreateCommandList", result, device_);
-        return Result<void>::Err(deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::InvalidData,
-                                 D3D12HResultMessage("ID3D12Device::CreateCommandList", result),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error(*deviceLostTracker_,
+                                                "ID3D12Device::CreateCommandList", result, device_,
+                                                ErrorCode::InvalidData));
     }
 
     SetD3D12ObjectName(*commandList_.Get(), "Duct D3D12 graphics command list", enableDebugLabels_);
@@ -607,12 +599,9 @@ auto D3D12FrameExecutor::RecreateClosedCommandList(ID3D12CommandAllocator& comma
     result = commandList_->Close();
     if (FAILED(result)) {
         commandList_.Reset();
-        const bool deviceRemoved = deviceLostTracker_->RecordIfDeviceRemoved(
-            "ID3D12GraphicsCommandList::Close(recreate)", result, device_);
-        return Result<void>::Err(
-            deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12GraphicsCommandList::Close(recreate)", result),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(MakeD3D12Error(*deviceLostTracker_,
+                                                "ID3D12GraphicsCommandList::Close(recreate)",
+                                                result, device_, ErrorCode::InvalidData));
     }
 
     return Result<void>::Ok();

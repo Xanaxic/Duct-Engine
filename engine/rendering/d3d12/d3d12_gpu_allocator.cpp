@@ -55,12 +55,6 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
     return message;
 }
 
-[[nodiscard]] auto BuildAllocationFailureMessage(const char* operation, HRESULT result,
-                                                 const D3D12GpuAllocationCreateInfo& createInfo)
-    -> std::string {
-    return D3D12HResultMessage(operation, result) + " for " + BuildAllocationContext(createInfo);
-}
-
 [[nodiscard]] auto ToD3D12Format(Format format) noexcept -> DXGI_FORMAT {
     switch (format) {
     case Format::B8G8R8A8_UNorm:
@@ -661,9 +655,8 @@ auto D3D12GpuAllocator::Init(const D3D12GpuAllocatorInitInfo& initInfo) -> Resul
     D3D12MA::Allocator* allocator = nullptr;
     const HRESULT result = D3D12MA::CreateAllocator(&allocatorDesc, &allocator);
     if (FAILED(result)) {
-        return Result<void>::Err(D3D12MAResultToErrorCode(result),
-                                 D3D12HResultMessage("D3D12MA::CreateAllocator", result),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(
+            MakeD3D12Error("D3D12MA::CreateAllocator", result, D3D12MAResultToErrorCode(result)));
     }
 
     allocator_ = allocator;
@@ -749,9 +742,9 @@ auto D3D12GpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         allocator_->AllocateMemory(&allocationDesc, &allocationInfo, &allocation);
     if (FAILED(result)) {
         return Result<D3D12GpuAllocation>::Err(
-            D3D12MAResultToErrorCode(result),
-            BuildAllocationFailureMessage("D3D12MA::Allocator::AllocateMemory", result, createInfo),
-            duct::ErrorSubsystem::Rendering);
+            MakeD3D12Error("D3D12MA::Allocator::AllocateMemory", result,
+                           D3D12MAResultToErrorCode(result))
+                .WithContext("allocating " + BuildAllocationContext(createInfo)));
     }
 
     if (enableDebugLabels_ && createInfo.debugName != nullptr) {
@@ -810,9 +803,9 @@ auto D3D12GpuAllocator::CreateCommittedResource(const D3D12GpuAllocationCreateIn
                                                       IID_PPV_ARGS(resource.GetAddressOf()));
     if (FAILED(result)) {
         return Result<D3D12GpuResourceAllocation>::Err(
-            D3D12MAResultToErrorCode(result),
-            BuildAllocationFailureMessage("D3D12MA::Allocator::CreateResource", result, createInfo),
-            duct::ErrorSubsystem::Rendering);
+            MakeD3D12Error("D3D12MA::Allocator::CreateResource", result,
+                           D3D12MAResultToErrorCode(result))
+                .WithContext("allocating " + BuildAllocationContext(createInfo)));
     }
     if (allocation == nullptr || resource == nullptr) {
         if (allocation != nullptr) {
@@ -885,10 +878,9 @@ auto D3D12GpuAllocator::CreatePlacedResource(D3D12GpuAllocation& backingAllocati
         context.resourceKind = backingAllocation.GetResourceKind();
         context.debugName = backingAllocation.GetDebugName().c_str();
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
-            D3D12MAResultToErrorCode(result),
-            BuildAllocationFailureMessage("D3D12MA::Allocator::CreateAliasingResource", result,
-                                          context),
-            duct::ErrorSubsystem::Rendering);
+            MakeD3D12Error("D3D12MA::Allocator::CreateAliasingResource", result,
+                           D3D12MAResultToErrorCode(result))
+                .WithContext("allocating " + BuildAllocationContext(context)));
     }
     if (resource == nullptr) {
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
