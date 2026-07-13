@@ -1,4 +1,5 @@
 #include "engine/application/app_scene_render_path_adapter.h"
+#include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/product_render_frame_driver_detail.h"
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/render_path.h"
@@ -85,9 +86,15 @@ class TestRetirementWaiter final : public duct::render::IFrameRetirementWaiter {
     std::uint32_t waitCount_ = 0;
 };
 
+struct PreparedCleanupFailureConfig {
+    bool failUiDiscard = false;
+    bool failRuntimeEnd = false;
+};
+
 class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFrameLifecyclePath {
   public:
-    TestSceneRuntimeLifecyclePath() {
+    explicit TestSceneRuntimeLifecyclePath(PreparedCleanupFailureConfig cleanupFailures = {})
+        : cleanupFailures_(cleanupFailures) {
         auto created = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
             .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
             .backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement,
@@ -177,15 +184,21 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
     auto AbortPreparedRenderFrameWithoutGpuWork(RenderFrameAbortReason reason)
         -> Result<void> override {
         (void)reason;
+        std::vector<duct::Error> cleanupFailures;
+        ++uiDiscardAttempts_;
+        if (cleanupFailures_.failUiDiscard) {
+            cleanupFailures.emplace_back(ErrorCode::BackendFailure, "test UI discard failed");
+        }
+        ++runtimeEndAttempts_;
         runtimeFrameEnds_.push_back(false);
-        auto retired = lifecycle_->RetireFrame(activeSerial_);
+        if (cleanupFailures_.failRuntimeEnd) {
+            cleanupFailures.emplace_back(ErrorCode::BackendFailure, "test runtime EndFrame failed");
+        }
+        auto cleanup = duct::app::detail::CompletePreparedRenderFrameAbort(
+            *lifecycle_, activeSerial_, std::move(cleanupFailures), "test render path");
         activeToken_.reset();
         activeFrameResource_.reset();
-        auto canceled = lifecycle_->CancelUnsubmittedFrame(activeSerial_);
-        if (retired.IsErr()) {
-            return retired;
-        }
-        return canceled;
+        return cleanup;
     }
 
     auto NotifySubmittedRenderFrameDeviceLost(std::string_view message) -> Result<void> override {
@@ -255,13 +268,24 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
         return runtimeFrameEnds_;
     }
 
+    [[nodiscard]] auto UiDiscardAttempts() const noexcept -> std::uint32_t {
+        return uiDiscardAttempts_;
+    }
+
+    [[nodiscard]] auto RuntimeEndAttempts() const noexcept -> std::uint32_t {
+        return runtimeEndAttempts_;
+    }
+
   private:
+    PreparedCleanupFailureConfig cleanupFailures_;
     TestRetirementWaiter retirementWaiter_;
     std::optional<RenderFrameLifecycle> lifecycle_;
     std::optional<FrameToken> activeToken_;
     std::optional<RenderFrameResourceContext> activeFrameResource_;
     RenderFrameSerial activeSerial_{};
     std::vector<bool> runtimeFrameEnds_;
+    std::uint32_t uiDiscardAttempts_ = 0;
+    std::uint32_t runtimeEndAttempts_ = 0;
 };
 
 } // namespace
@@ -332,6 +356,32 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverFailureBeforeProgressCancelsPr
     EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{false}));
     EXPECT_TRUE(path.BeginRenderFrame(context).IsOk());
     EXPECT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     PreparedCleanupFailuresEnterTerminalSafetyAndPreserveErrorChain) {
+    TestSceneRuntimeLifecyclePath path(PreparedCleanupFailureConfig{
+        .failUiDiscard = true,
+        .failRuntimeEnd = true,
+    });
+    EngineContext context{};
+
+    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
+    ASSERT_TRUE(path.AcquireFrameOutputs(context).IsOk());
+    ASSERT_TRUE(path.BeginFrameGraphBuild(context).IsOk());
+    ASSERT_TRUE(path.PrepareRenderFrameSubmission().IsOk());
+
+    auto cleanup = path.AbortPreparedRenderFrameWithoutGpuWork(RenderFrameAbortReason::DeviceLost);
+
+    ASSERT_TRUE(cleanup.IsErr());
+    EXPECT_EQ(cleanup.GetError().Message(), "test UI discard failed");
+    ASSERT_EQ(cleanup.GetError().RelatedErrors().size(), 1U);
+    EXPECT_EQ(cleanup.GetError().RelatedErrors()[0].Message(), "test runtime EndFrame failed");
+    EXPECT_EQ(path.UiDiscardAttempts(), 1U);
+    EXPECT_EQ(path.RuntimeEndAttempts(), 1U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::DeviceLost);
+    EXPECT_EQ(path.InFlightCount(), 1U);
+    EXPECT_TRUE(path.BeginRenderFrame(context).IsErr());
 }
 
 TEST(ApplicationRenderPathLifecycle, ProductDriverFailureAfterProgressConfirmsBeforeDeviceLost) {

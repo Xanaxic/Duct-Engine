@@ -529,7 +529,11 @@ is available as an Application-owned service, but only opt-in renderer culling c
     prepared frame after closing render-runtime state with `submitted=false`; any result with new
     progress first confirms GPU submission, then closes render-runtime state with `submitted=true`
     before transient tracking, present, or device-lost handling. Preparation alone never commits
-    submitted render-runtime resource state. Success without progress is a Rendering
+    submitted render-runtime resource state. Prepared-frame cleanup attempts UI/runtime closure and
+    lifecycle retirement in execution order. Cancellation occurs only after every subordinate
+    cleanup stage and retirement succeed; otherwise the first error remains the root, later cleanup
+    errors are related, and lifecycle ownership enters terminal/device-lost safety without releasing
+    the slot for reuse. Success without progress is a Rendering
     `BackendFailure` and enters terminal/device-lost safety without retiring, canceling, or reusing
     the slot.
 

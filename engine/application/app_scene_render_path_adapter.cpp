@@ -1,5 +1,6 @@
 #include "app_scene_render_path_adapter.h"
 
+#include "prepared_render_frame_cleanup.h"
 #include "render_frame_resource_binding.h"
 #include "rhi_frame_retirement_waiter.h"
 
@@ -380,18 +381,19 @@ auto AppSceneRenderPathAdapter::AbortPreparedRenderFrameWithoutGpuWork(
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
-    auto pipelineEndResult = impl_->renderRuntime->EndFrame(impl_->activeSerial, false);
-    if (pipelineEndResult.IsErr()) {
-        return pipelineEndResult;
+    std::vector<Error> cleanupFailures;
+    auto pipelineEnd = impl_->renderRuntime->EndFrame(impl_->activeSerial, false);
+    if (pipelineEnd.IsErr()) {
+        cleanupFailures.push_back(
+            std::move(pipelineEnd).TakeError().WithContext("Scene runtime EndFrame(false) failed"));
     }
-    auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    auto cleanup = detail::CompletePreparedRenderFrameAbort(*impl_->lifecycle, impl_->activeSerial,
+                                                            std::move(cleanupFailures),
+                                                            "AppSceneRenderPathAdapter");
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
     impl_->activeFrameResource.reset();
-    if (retireResult.IsErr()) {
-        return retireResult;
-    }
-    return impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
+    return cleanup;
 }
 
 auto AppSceneRenderPathAdapter::NotifySubmittedRenderFrameDeviceLost(std::string_view message)

@@ -5,6 +5,7 @@
 #include "editor_product_ui_host.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
@@ -1151,25 +1152,26 @@ auto EditorRenderPath::AbortPreparedRenderFrameWithoutGpuWork(render::RenderFram
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
-    Result<void> discard = Result<void>::Ok();
+    std::vector<Error> cleanupFailures;
     if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
-        discard = impl_->uiHost->DiscardFinalizedFrame();
-    }
-    if (discard.IsErr()) {
-        return discard;
+        auto discard = impl_->uiHost->DiscardFinalizedFrame();
+        if (discard.IsErr()) {
+            cleanupFailures.push_back(std::move(discard).TakeError().WithContext(
+                "Editor UI finalized frame discard failed"));
+        }
     }
     auto pipelineEnd = impl_->scene->EndFrame(impl_->activeSerial, false);
     if (pipelineEnd.IsErr()) {
-        return pipelineEnd;
+        cleanupFailures.push_back(std::move(pipelineEnd)
+                                      .TakeError()
+                                      .WithContext("Editor scene runtime EndFrame(false) failed"));
     }
-    auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    auto cleanup = app::detail::CompletePreparedRenderFrameAbort(
+        *impl_->lifecycle, impl_->activeSerial, std::move(cleanupFailures), "EditorRenderPath");
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
     impl_->activeFrameResource.reset();
-    if (retire.IsErr()) {
-        return retire;
-    }
-    return impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
+    return cleanup;
 }
 
 auto EditorRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)

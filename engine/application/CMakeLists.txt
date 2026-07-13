@@ -4,6 +4,7 @@ set(DUCT_APPLICATION_SOURCES
     event_routing.cpp
     engine_context.cpp
     game_loop.cpp
+    prepared_render_frame_cleanup.cpp
     product_render_frame_driver.cpp
     render_frame_resource_binding.cpp
     render_path.cpp
@@ -15,13 +16,14 @@ set(DUCT_APPLICATION_HEADERS
     application.h
     app_scene_render_path_adapter.h
     create_render_path.h
+    engine_context.h
     engine_resources.h
     event_routing.h
-    internal/application_internal.h
-    product_render_frame_driver_detail.h
-    engine_context.h
     game_loop.h
+    internal/application_internal.h
+    prepared_render_frame_cleanup.h
     product_render_frame_driver.h
+    product_render_frame_driver_detail.h
     render_frame_resource_binding.h
     render_path.h
     rhi_frame_retirement_waiter.h
