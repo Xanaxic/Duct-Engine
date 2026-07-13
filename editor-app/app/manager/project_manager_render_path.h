@@ -14,6 +14,7 @@ struct ProjectManagerRenderPathDesc {
     ProjectManagerDesc manager;
     ProjectManagerResult* result = nullptr;
     bool visualPreview = false;
+    bool visualPreviewCaptureSync = false;
     ProjectManagerVisualPreviewScenario visualPreviewScenario =
         ProjectManagerVisualPreviewScenario::Projects;
 };

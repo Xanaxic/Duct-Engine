@@ -45,7 +45,7 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
         auto pathResult = EditorRenderPath::Create(context, shaderDir);
         if (pathResult.IsErr()) {
             return Result<std::unique_ptr<app::IRenderPath>>::Err(
-                pathResult.GetError());
+                std::move(pathResult).TakeError());
         }
         return Result<std::unique_ptr<app::IRenderPath>>::Ok(std::move(pathResult).Unwrap());
     };
@@ -54,7 +54,7 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        return Result<void>::Err(appResult.GetError());
+        return Result<void>::Err(std::move(appResult).TakeError());
     }
     auto application = std::move(appResult).Unwrap();
     return application.Run();
@@ -89,12 +89,13 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
                 },
             .result = &managerResult,
             .visualPreview = launchDesc.visualPreview,
+            .visualPreviewCaptureSync = launchDesc.visualPreviewCaptureSync,
             .visualPreviewScenario = launchDesc.visualPreviewScenario,
         };
         auto pathResult = ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));
         if (pathResult.IsErr()) {
             return Result<std::unique_ptr<app::IRenderPath>>::Err(
-                pathResult.GetError());
+                std::move(pathResult).TakeError());
         }
         return Result<std::unique_ptr<app::IRenderPath>>::Ok(std::move(pathResult).Unwrap());
     };
@@ -103,12 +104,12 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        return Result<EditorProjectManagerLaunchResult>::Err(appResult.GetError());
+        return Result<EditorProjectManagerLaunchResult>::Err(std::move(appResult).TakeError());
     }
     auto application = std::move(appResult).Unwrap();
     auto run = application.Run();
     if (run.IsErr()) {
-        return Result<EditorProjectManagerLaunchResult>::Err(run.GetError());
+        return Result<EditorProjectManagerLaunchResult>::Err(std::move(run).TakeError());
     }
 
     EditorProjectManagerLaunchResult result;

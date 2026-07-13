@@ -38,6 +38,8 @@ struct EditorBootstrapDesc {
     const char* projectIndexPath = nullptr;
     // Dev-only protected Project Manager visual oracle. It never reads production project IO.
     bool pmVisualPreview = false;
+    // App-private synchronization for the visual capture harness.
+    bool pmVisualPreviewCaptureSync = false;
     ProjectManagerVisualPreviewScenario pmVisualPreviewScenario =
         ProjectManagerVisualPreviewScenario::Projects;
     EditorBuildKind buildKind = DefaultEditorBuildKind();

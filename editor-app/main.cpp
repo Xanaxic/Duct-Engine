@@ -29,6 +29,11 @@ auto ParseLaunchArgs(int argc, char** argv, duct::editor::EditorBootstrapDesc& o
             outArgs.pmVisualPreview = true;
             continue;
         }
+        if (arg == "--pm-visual-preview-capture-sync") {
+            outArgs.pmVisualPreview = true;
+            outArgs.pmVisualPreviewCaptureSync = true;
+            continue;
+        }
         if (arg == "--pm-visual-preview-scenario") {
             if (i + 1 >= argc) {
                 std::cerr << "--pm-visual-preview-scenario requires an id\n";

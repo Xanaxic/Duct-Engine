@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -86,8 +87,8 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return duct::PropagateError(swapchainResult.GetError(),
-                                    "ProjectManager swapchain query failed: ");
+        return duct::PropagateError(std::move(swapchainResult).TakeError(),
+                                    "ProjectManager swapchain query failed");
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
     render::RenderOutputSetDesc outputSet;
@@ -110,7 +111,7 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     -> Result<render::RenderSetupDesc> {
     auto outputSetResult = BuildProjectManagerOutputSet(engine);
     if (outputSetResult.IsErr()) {
-        return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError());
+        return Result<render::RenderSetupDesc>::Err(std::move(outputSetResult).TakeError());
     }
     render::RenderSetupDesc desc;
     desc.pipelineId = render::RenderPipelineId{"duct.editor.project_manager"};
@@ -193,6 +194,10 @@ struct ProjectManagerRenderPath::Impl {
 
     ProjectManagerController controller;
     std::unique_ptr<ProjectManagerVisualPreviewRoute> visualPreviewRoute;
+    bool visualPreviewCaptureSync = false;
+    ProjectManagerVisualPreviewScenario visualPreviewScenario =
+        ProjectManagerVisualPreviewScenario::Projects;
+    std::uint64_t visualPreviewPresentedFrame = 0;
     ProjectManagerResult* result = nullptr;
     std::optional<float> pendingDpiScale;
     EditorChromeController chromeController;
@@ -459,8 +464,8 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto registered = lifecycle->RegisterRetirementSubscriber(uiHost.get());
         if (registered.IsErr()) {
-            return duct::PropagateError(registered.GetError(),
-                                        "ProjectManager UI retirement subscription: ");
+            return duct::PropagateError(std::move(registered).TakeError(),
+                                        "ProjectManager UI retirement subscription");
         }
         uiHostRetirementSubscriberRegistered = true;
         return Result<void>::Ok();
@@ -495,7 +500,8 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto dpiScale = engine.window->GetDisplayScale();
         if (dpiScale.IsErr()) {
-            return duct::PropagateError(dpiScale.GetError(), "ProjectManager dpi scale: ");
+            return duct::PropagateError(std::move(dpiScale).TakeError(),
+                                        "ProjectManager dpi scale");
         }
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
         const bool dpiChanged = std::abs(dpiScale.Unwrap() - uiHost->DpiScale()) > 0.01F;
@@ -503,8 +509,8 @@ struct ProjectManagerRenderPath::Impl {
             if (!rebuildPending) {
                 auto requested = uiHost->RequestDpiRebuild(dpiScale.Unwrap());
                 if (requested.IsErr()) {
-                    return duct::PropagateError(requested.GetError(),
-                                                "ProjectManager DPI rebuild request: ");
+                    return duct::PropagateError(std::move(requested).TakeError(),
+                                                "ProjectManager DPI rebuild request");
                 }
                 pendingDpiScale = dpiScale.Unwrap();
             }
@@ -516,11 +522,13 @@ struct ProjectManagerRenderPath::Impl {
             }
             auto drained = DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
-                return duct::PropagateError(drained.GetError(), "ProjectManager DPI drain: ");
+                return duct::PropagateError(std::move(drained).TakeError(),
+                                            "ProjectManager DPI drain");
             }
             auto rebuilt = uiHost->RebuildAfterDrain(engine, *pendingDpiScale);
             if (rebuilt.IsErr()) {
-                return duct::PropagateError(rebuilt.GetError(), "ProjectManager DPI rebuild: ");
+                return duct::PropagateError(std::move(rebuilt).TakeError(),
+                                            "ProjectManager DPI rebuild");
             }
             pendingDpiScale.reset();
             return Result<void>::Ok();
@@ -531,11 +539,13 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto drained = DrainUiFramesForTransition(engine);
         if (drained.IsErr()) {
-            return duct::PropagateError(drained.GetError(), "ProjectManager resize drain: ");
+            return duct::PropagateError(std::move(drained).TakeError(),
+                                        "ProjectManager resize drain");
         }
         auto committed = uiHost->CommitPendingResizeAfterDrain();
         if (committed.IsErr()) {
-            return duct::PropagateError(committed.GetError(), "ProjectManager resize commit: ");
+            return duct::PropagateError(std::move(committed).TakeError(),
+                                        "ProjectManager resize commit");
         }
         return Result<void>::Ok();
     }
@@ -563,7 +573,7 @@ struct ProjectManagerRenderPath::Impl {
         if (auto recorded = controller.RecordRecentOpenFailure(entry.projectId,
                                                                opened.GetError().Code(), message);
             recorded.IsErr()) {
-            return Result<void>::Err(recorded.GetError());
+            return Result<void>::Err(std::move(recorded).TakeError());
         }
         actionError = message;
         return Result<void>::Ok();
@@ -647,7 +657,8 @@ struct ProjectManagerRenderPath::Impl {
     [[nodiscard]] auto CloseModal(const dgui::DguiContext& context) -> Result<void> {
         auto closed = dgui::CloseCurrentPopup(context);
         if (closed.IsErr()) {
-            return duct::PropagateError(closed.GetError(), "Project Manager modal close: ");
+            return duct::PropagateError(std::move(closed).TakeError(),
+                                        "Project Manager modal close");
         }
         pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
         return Result<void>::Ok();
@@ -688,9 +699,9 @@ struct ProjectManagerRenderPath::Impl {
                     actionError = "Preview mode does not mutate project data.";
                     return Result<void>::Ok();
                 }
-                const auto fav = controller.ToggleFavorite(entry->projectId);
+                auto fav = controller.ToggleFavorite(entry->projectId);
                 if (fav.IsErr()) {
-                    return Result<void>::Err(fav.GetError());
+                    return Result<void>::Err(std::move(fav).TakeError());
                 }
                 actionError.clear();
                 actionMessage.clear();
@@ -870,9 +881,9 @@ struct ProjectManagerRenderPath::Impl {
                 actionError = "Preview mode does not mutate project data.";
                 return Result<void>::Ok();
             }
-            const auto removed = controller.RemoveRecent(entry->projectId);
+            auto removed = controller.RemoveRecent(entry->projectId);
             if (removed.IsErr()) {
-                return Result<void>::Err(removed.GetError());
+                return Result<void>::Err(std::move(removed).TakeError());
             }
             selectedProjectGuid.clear();
             actionError.clear();
@@ -904,7 +915,7 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto advancedDialog = AdvancePendingDialog();
         if (advancedDialog.IsErr()) {
-            return Result<void>::Err(advancedDialog.GetError());
+            return Result<void>::Err(std::move(advancedDialog).TakeError());
         }
 
         const bool customChrome =
@@ -916,7 +927,7 @@ struct ProjectManagerRenderPath::Impl {
         const float windowTopInset = visualPreview ? 0.0F : chromeInset;
         auto dguiFrameResult = uiSession.ActiveDguiFrame();
         if (dguiFrameResult.IsErr()) {
-            return Result<void>::Err(dguiFrameResult.GetError());
+            return Result<void>::Err(std::move(dguiFrameResult).TakeError());
         }
         auto& dguiFrame = dguiFrameResult.Unwrap().get();
         auto windowResult = dgui::DguiWindowScope::Begin(
@@ -935,7 +946,7 @@ struct ProjectManagerRenderPath::Impl {
                            .noScrollWithMouse = true,
                        });
         if (windowResult.IsErr()) {
-            return Result<void>::Err(windowResult.GetError());
+            return Result<void>::Err(std::move(windowResult).TakeError());
         }
         auto window = std::move(windowResult).Unwrap();
 
@@ -947,7 +958,7 @@ struct ProjectManagerRenderPath::Impl {
             auto model = BuildSurfaceViewModel();
             auto surfaceResult = editor::ui::DrawProjectManagerSurface(dguiFrame.Context(), model);
             if (surfaceResult.IsErr()) {
-                contentResult = Result<void>::Err(surfaceResult.GetError());
+                contentResult = Result<void>::Err(std::move(surfaceResult).TakeError());
             } else {
                 auto surfaceData = std::move(surfaceResult).Unwrap();
                 for (const auto& action : surfaceData.actions) {
@@ -962,18 +973,18 @@ struct ProjectManagerRenderPath::Impl {
         if (contentResult.IsErr()) {
             auto windowEnd = window.End();
             if (windowEnd.IsErr()) {
-                return Result<void>::Err(windowEnd.GetError());
+                return Result<void>::Err(std::move(windowEnd).TakeError());
             }
-            return Result<void>::Err(contentResult.GetError());
+            return Result<void>::Err(std::move(contentResult).TakeError());
         }
         auto windowEnd = window.End();
         if (windowEnd.IsErr()) {
-            return Result<void>::Err(windowEnd.GetError());
+            return Result<void>::Err(std::move(windowEnd).TakeError());
         }
         if (!visualPreview) {
             auto chrome = DrawCustomChrome(engine, dguiFrame);
             if (chrome.IsErr()) {
-                return Result<void>::Err(chrome.GetError());
+                return Result<void>::Err(std::move(chrome).TakeError());
             }
         }
         return Result<void>::Ok();
@@ -988,22 +999,30 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     -> Result<std::unique_ptr<ProjectManagerRenderPath>> {
     auto validate = ValidateManagerContext(context);
     if (validate.IsErr()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(validate.GetError());
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            std::move(validate).TakeError());
     }
     if (desc.result == nullptr) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             ErrorCode::InvalidData, "ProjectManager result sink is null",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.visualPreviewCaptureSync && !desc.visualPreview) {
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager capture sync requires protected visual preview mode",
+            duct::ErrorSubsystem::Editor);
+    }
     auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
-        return duct::PropagateError(setupDescResult.GetError(), "ProjectManager RenderSetup: ");
+        return duct::PropagateError(std::move(setupDescResult).TakeError(),
+                                    "ProjectManager RenderSetup");
     }
     auto setupDesc = std::move(setupDescResult).Unwrap();
     auto setupValidation = render::ValidateRenderSetupDesc(setupDesc, ProjectManagerCapabilities());
     if (setupValidation.IsErr()) {
-        return duct::PropagateError(setupValidation.GetError(),
-                                    "ProjectManager RenderSetup validation: ");
+        return duct::PropagateError(std::move(setupValidation).TakeError(),
+                                    "ProjectManager RenderSetup validation");
     }
     auto path = std::make_unique<ProjectManagerRenderPath>();
     path->impl_ = std::make_unique<Impl>();
@@ -1017,15 +1036,15 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
     if (chromeTokensResult.IsErr()) {
-        return duct::PropagateError(chromeTokensResult.GetError(),
-                                    "ProjectManager chrome layout: ");
+        return duct::PropagateError(std::move(chromeTokensResult).TakeError(),
+                                    "ProjectManager chrome layout");
     }
 
     editor_framework::EditorWindowSettings windowSettings;
     windowSettings.chromeMode = DefaultManagerChromeMode();
     auto chrome = path->impl_->chromeController.Initialize(*context.window, windowSettings);
     if (chrome.IsErr()) {
-        return duct::PropagateError(chrome.GetError(), "ProjectManager chrome: ");
+        return duct::PropagateError(std::move(chrome).TakeError(), "ProjectManager chrome");
     }
 
     auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
@@ -1036,25 +1055,30 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
         .retirementWaiter = &path->impl_->retirementWaiter,
     });
     if (lifecycleResult.IsErr()) {
-        return duct::PropagateError(lifecycleResult.GetError(), "ProjectManager lifecycle: ");
+        return duct::PropagateError(std::move(lifecycleResult).TakeError(),
+                                    "ProjectManager lifecycle");
     }
 
     path->impl_->shaderDir = shaderDir;
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->result = desc.result;
+    path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
+    path->impl_->visualPreviewScenario = desc.visualPreviewScenario;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
     if (desc.visualPreview) {
         auto route = ProjectManagerVisualPreviewRoute::Create(desc.visualPreviewScenario);
         if (route.IsErr()) {
-            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(route.GetError());
+            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+                std::move(route).TakeError());
         }
         path->impl_->visualPreviewRoute =
             std::make_unique<ProjectManagerVisualPreviewRoute>(std::move(route).Unwrap());
     } else {
         auto init = path->impl_->controller.Initialize(std::move(desc.manager));
         if (init.IsErr()) {
-            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(init.GetError());
+            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+                std::move(init).TakeError());
         }
     }
 
@@ -1091,7 +1115,7 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
 
     auto sessionResult = impl_->uiHost->BeginFrame(*engine.window, dt);
     if (sessionResult.IsErr()) {
-        return Result<void>::Err(sessionResult.GetError());
+        return Result<void>::Err(std::move(sessionResult).TakeError());
     }
     auto uiSession = std::move(sessionResult).Unwrap();
 
@@ -1101,12 +1125,12 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
         if (aborted.IsErr()) {
             return aborted;
         }
-        return Result<void>::Err(draw.GetError());
+        return Result<void>::Err(std::move(draw).TakeError());
     }
 
     auto end = impl_->uiHost->FinalizeFrame(std::move(uiSession));
     if (end.IsErr()) {
-        return Result<void>::Err(end.GetError());
+        return Result<void>::Err(std::move(end).TakeError());
     }
     return Result<void>::Ok();
 }
@@ -1318,14 +1342,14 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
     impl_->activeFrameResource.reset();
     auto outputSet = BuildProjectManagerOutputSet(engine);
     if (outputSet.IsErr()) {
-        return Result<void>::Err(outputSet.GetError());
+        return Result<void>::Err(std::move(outputSet).TakeError());
     }
     impl_->setupDesc.outputSet = std::move(outputSet).Unwrap();
     auto validation =
         render::ValidateRenderSetupDesc(impl_->setupDesc, ProjectManagerCapabilities());
     if (validation.IsErr()) {
-        return duct::PropagateError(validation.GetError(),
-                                    "ProjectManager per-frame RenderSetup validation: ");
+        return duct::PropagateError(std::move(validation).TakeError(),
+                                    "ProjectManager per-frame RenderSetup validation");
     }
     auto token = impl_->lifecycle->BeginFrame(render::RenderFrameBeginDesc{
         .kind = render::RenderFrameKind::UiOnly,
@@ -1333,12 +1357,12 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
         .outputSet = impl_->setupDesc.outputSet,
     });
     if (token.IsErr()) {
-        return Result<void>::Err(token.GetError());
+        return Result<void>::Err(std::move(token).TakeError());
     }
     impl_->activeToken = std::move(token).Unwrap();
     auto serial = impl_->activeToken->GetFrameSerial();
     if (serial.IsErr()) {
-        return Result<void>::Err(serial.GetError());
+        return Result<void>::Err(std::move(serial).TakeError());
     }
     impl_->activeSerial = serial.Unwrap();
     return Result<void>::Ok();
@@ -1461,6 +1485,13 @@ auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
     auto present = impl_->lifecycle->Present();
     if (present.IsOk() && impl_->uiHost) {
         impl_->uiHost->NotifyPresentSucceeded();
+        if (impl_->visualPreviewCaptureSync) {
+            ++impl_->visualPreviewPresentedFrame;
+            std::cout << "DUCT_PM_VISUAL_FRAME_READY version=1 frame="
+                      << impl_->visualPreviewPresentedFrame << " scenario="
+                      << ProjectManagerVisualPreviewScenarioId(impl_->visualPreviewScenario) << '\n'
+                      << std::flush;
+        }
     }
     return present;
 }
@@ -1509,7 +1540,7 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
     }
     auto eventResult = impl_->uiHost->ProcessEvent(event);
     if (eventResult.IsErr()) {
-        return Result<ER>::Err(eventResult.GetError());
+        return Result<ER>::Err(std::move(eventResult).TakeError());
     }
 
     switch (event.type) {

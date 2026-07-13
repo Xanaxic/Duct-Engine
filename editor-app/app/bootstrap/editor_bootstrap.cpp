@@ -19,6 +19,11 @@ namespace {
 } // namespace
 
 auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBootstrapPlan> {
+    if (desc.pmVisualPreviewCaptureSync && !desc.pmVisualPreview) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData, "--pm-visual-preview-capture-sync requires --pm-visual-preview",
+            duct::ErrorSubsystem::Editor);
+    }
     if (desc.pmVisualPreview && HasProjectPath(desc)) {
         return Result<EditorBootstrapPlan>::Err(
             ErrorCode::InvalidData, "--project and --pm-visual-preview cannot be used together",
@@ -59,7 +64,7 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
 auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     auto planResult = ResolveEditorBootstrap(desc);
     if (planResult.IsErr()) {
-        return Result<void>::Err(planResult.GetError());
+        return Result<void>::Err(std::move(planResult).TakeError());
     }
 
     auto plan = std::move(planResult).Unwrap();
@@ -71,8 +76,8 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
         } else {
             auto resolved = ResolveEditorRecentProjectsPath();
             if (resolved.IsErr()) {
-                return duct::PropagateError(resolved.GetError(),
-                                            "Project Manager recent projects path: ");
+                return duct::PropagateError(std::move(resolved).TakeError(),
+                                            "Project Manager recent projects path");
             }
             indexPath = std::move(resolved).Unwrap();
         }
@@ -83,10 +88,11 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
             .initialError = std::move(plan.managerInitialError),
             .engineResourceRoot = desc.engineResourceRoot,
             .visualPreview = visualPreview,
+            .visualPreviewCaptureSync = visualPreview && desc.pmVisualPreviewCaptureSync,
             .visualPreviewScenario = desc.pmVisualPreviewScenario,
         });
         if (manager.IsErr()) {
-            return Result<void>::Err(manager.GetError());
+            return Result<void>::Err(std::move(manager).TakeError());
         }
         auto managerResult = std::move(manager).Unwrap();
         if (!managerResult.selectedProjectPath.has_value()) {

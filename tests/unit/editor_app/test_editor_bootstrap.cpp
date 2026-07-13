@@ -67,3 +67,13 @@ TEST(EditorBootstrap, InvalidProjectOpensManagerWithVisibleError) {
     EXPECT_FALSE(plan.project.has_value());
     EXPECT_NE(plan.managerInitialError.find("Project load failed"), std::string_view::npos);
 }
+
+TEST(EditorBootstrap, CaptureSyncRequiresProtectedVisualPreview) {
+    duct::editor::EditorBootstrapDesc desc;
+    desc.pmVisualPreviewCaptureSync = true;
+
+    auto result = duct::editor::ResolveEditorBootstrap(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}

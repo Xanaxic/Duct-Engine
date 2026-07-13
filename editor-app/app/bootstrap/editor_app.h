@@ -36,6 +36,7 @@ struct EditorProjectManagerLaunchDesc {
     std::string initialError;
     const char* engineResourceRoot = nullptr;
     bool visualPreview = false;
+    bool visualPreviewCaptureSync = false;
     ProjectManagerVisualPreviewScenario visualPreviewScenario =
         ProjectManagerVisualPreviewScenario::Projects;
 };
