@@ -1,6 +1,7 @@
 #include "product_render_frame_driver.h"
 
 #include "engine/application/internal/application_internal.h"
+#include "engine/application/product_render_frame_driver_detail.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
@@ -92,8 +93,8 @@ void AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
 
 } // namespace
 
-auto RenderOneFrame(rhi::RHIDevice& rhiDevice, IRenderPath& renderPath, EngineContext& context)
-    -> Result<void> {
+auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& renderPath,
+                                   EngineContext& context) -> Result<void> {
     auto* lifecyclePath = dynamic_cast<IRenderFrameLifecyclePath*>(&renderPath);
     auto* physicalizationPath = dynamic_cast<IRenderFramePhysicalizationPath*>(&renderPath);
     std::optional<RenderFrameResourceContext> renderFrameResource;
@@ -480,7 +481,7 @@ auto RenderOneFrame(Application& app) -> Result<void> {
                                  "Product render frame requires an explicit render path");
     }
     auto context = impl.BuildEngineContext();
-    return RenderOneFrame(*impl.rhiDevice_, *impl.renderPath_, context);
+    return detail::RunProductRenderFrame(*impl.rhiDevice_, *impl.renderPath_, context);
 }
 
 } // namespace duct::app::product_render_runtime

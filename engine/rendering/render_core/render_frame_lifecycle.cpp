@@ -308,13 +308,6 @@ auto RenderFrameLifecycle::CancelUnsubmittedFrame(RenderFrameSerial canceledSeri
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: canceled serial must be non-zero");
     }
-    if (canceledSerial.value != activeSerial_.value) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "RenderFrameLifecycle: cancellation serial must match the active frame " +
-                std::to_string(activeSerial_.value));
-    }
-
     RenderFrameSlot canceledSlot{};
     bool found = false;
     for (std::size_t i = 0; i < slotSerials_.size(); ++i) {

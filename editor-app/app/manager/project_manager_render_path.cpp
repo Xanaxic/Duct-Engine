@@ -1428,7 +1428,7 @@ auto ProjectManagerRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_
 auto ProjectManagerRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager Submit without active frame");
+                                 "ProjectManager PrepareSubmission without active frame");
     }
     return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
 }

@@ -1,5 +1,5 @@
 #include "engine/application/app_scene_render_path_adapter.h"
-#include "engine/application/product_render_frame_driver.h"
+#include "engine/application/product_render_frame_driver_detail.h"
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/render_path.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -84,9 +85,9 @@ class TestRetirementWaiter final : public duct::render::IFrameRetirementWaiter {
     std::uint32_t waitCount_ = 0;
 };
 
-class TestLifecyclePath final : public IRenderPath, public IRenderFrameLifecyclePath {
+class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFrameLifecyclePath {
   public:
-    TestLifecyclePath() {
+    TestSceneRuntimeLifecyclePath() {
         auto created = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
             .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
             .backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement,
@@ -176,6 +177,7 @@ class TestLifecyclePath final : public IRenderPath, public IRenderFrameLifecycle
     auto AbortPreparedRenderFrameWithoutGpuWork(RenderFrameAbortReason reason)
         -> Result<void> override {
         (void)reason;
+        runtimeFrameEnds_.push_back(false);
         auto retired = lifecycle_->RetireFrame(activeSerial_);
         activeToken_.reset();
         activeFrameResource_.reset();
@@ -198,7 +200,11 @@ class TestLifecyclePath final : public IRenderPath, public IRenderFrameLifecycle
     }
 
     auto ConfirmRenderFrameGpuSubmission() -> Result<void> override {
-        return lifecycle_->ConfirmGpuSubmission(activeSerial_);
+        auto confirmed = lifecycle_->ConfirmGpuSubmission(activeSerial_);
+        if (confirmed.IsOk()) {
+            runtimeFrameEnds_.push_back(true);
+        }
+        return confirmed;
     }
 
     auto PresentRenderFrame() -> Result<void> override { return lifecycle_->Present(); }
@@ -245,12 +251,17 @@ class TestLifecyclePath final : public IRenderPath, public IRenderFrameLifecycle
         return lifecycle_->MarkGpuFenceRetired(serial);
     }
 
+    [[nodiscard]] auto RuntimeFrameEnds() const noexcept -> const std::vector<bool>& {
+        return runtimeFrameEnds_;
+    }
+
   private:
     TestRetirementWaiter retirementWaiter_;
     std::optional<RenderFrameLifecycle> lifecycle_;
     std::optional<FrameToken> activeToken_;
     std::optional<RenderFrameResourceContext> activeFrameResource_;
     RenderFrameSerial activeSerial_{};
+    std::vector<bool> runtimeFrameEnds_;
 };
 
 } // namespace
@@ -263,7 +274,7 @@ TEST(ApplicationRenderPathLifecycle, SceneProductSetupFailsWithoutRhiInsteadOfFa
 }
 
 TEST(ApplicationRenderPathLifecycle, AbortBeforeRhiFrameBindingRetiresTokenAndSlotImmediately) {
-    TestLifecyclePath path;
+    TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
     ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
@@ -275,7 +286,7 @@ TEST(ApplicationRenderPathLifecycle, AbortBeforeRhiFrameBindingRetiresTokenAndSl
 }
 
 TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingCancelsWithoutGpuRetirement) {
-    TestLifecyclePath path;
+    TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
     ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
@@ -309,14 +320,16 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverFailureBeforeProgressCancelsPr
     MockDevice device;
     device.SetSubmitAndPresentBehavior(
         duct::tests::rendering::MockSubmitAndPresentBehavior::FailureWithoutProgress);
-    TestLifecyclePath path;
+    TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
-    auto rendered = duct::app::product_render_runtime::RenderOneFrame(device, path, context);
+    auto rendered =
+        duct::app::product_render_runtime::detail::RunProductRenderFrame(device, path, context);
 
     EXPECT_TRUE(rendered.IsErr());
     EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
     EXPECT_EQ(path.InFlightCount(), 0U);
+    EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{false}));
     EXPECT_TRUE(path.BeginRenderFrame(context).IsOk());
     EXPECT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
 }
@@ -325,14 +338,16 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverFailureAfterProgressConfirmsBe
     MockDevice device;
     device.SetSubmitAndPresentBehavior(
         duct::tests::rendering::MockSubmitAndPresentBehavior::FailureWithProgress);
-    TestLifecyclePath path;
+    TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
-    auto rendered = duct::app::product_render_runtime::RenderOneFrame(device, path, context);
+    auto rendered =
+        duct::app::product_render_runtime::detail::RunProductRenderFrame(device, path, context);
 
     EXPECT_TRUE(rendered.IsErr());
     EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::DeviceLost);
     EXPECT_EQ(path.InFlightCount(), 1U);
+    EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{true}));
     EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
 }
 
@@ -340,22 +355,24 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverSuccessWithoutProgressEntersTe
     MockDevice device;
     device.SetSubmitAndPresentBehavior(
         duct::tests::rendering::MockSubmitAndPresentBehavior::SuccessWithoutProgress);
-    TestLifecyclePath path;
+    TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
-    auto rendered = duct::app::product_render_runtime::RenderOneFrame(device, path, context);
+    auto rendered =
+        duct::app::product_render_runtime::detail::RunProductRenderFrame(device, path, context);
 
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(rendered.GetError().Code(), ErrorCode::BackendFailure);
     EXPECT_EQ(rendered.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
     EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::DeviceLost);
     EXPECT_EQ(path.InFlightCount(), 1U);
+    EXPECT_TRUE(path.RuntimeFrameEnds().empty());
     EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsErr());
     EXPECT_TRUE(path.BeginRenderFrame(context).IsErr());
 }
 
 TEST(ApplicationRenderPathLifecycle, FrameSlotComesFromBoundRhiFrameContext) {
-    TestLifecyclePath path;
+    TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
     ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
@@ -374,7 +391,7 @@ TEST(ApplicationRenderPathLifecycle, FrameSlotComesFromBoundRhiFrameContext) {
 }
 
 TEST(ApplicationRenderPathLifecycle, RejectsRhiFrameResourceThatDoesNotMatchLifecycleToken) {
-    TestLifecyclePath path;
+    TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
     ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());

@@ -526,9 +526,12 @@ is available as an Application-owned service, but only opt-in renderer culling c
   - Command list begin/end failure aborts the frame.
   - Product submission prepares the render lifecycle before `SubmitAndPresent()`, then compares
     queue progress before and after the RHI call. A failure without progress aborts and cancels the
-    prepared frame; any result with new progress confirms GPU submission before transient tracking,
-    present, or device-lost handling. Success without progress is a Rendering `BackendFailure` and
-    enters terminal/device-lost safety without retiring, canceling, or reusing the slot.
+    prepared frame after closing render-runtime state with `submitted=false`; any result with new
+    progress first confirms GPU submission, then closes render-runtime state with `submitted=true`
+    before transient tracking, present, or device-lost handling. Preparation alone never commits
+    submitted render-runtime resource state. Success without progress is a Rendering
+    `BackendFailure` and enters terminal/device-lost safety without retiring, canceling, or reusing
+    the slot.
 
 `System::OnUpdate()` remains nullary, so systems with fallible side effects surface deferred
 errors through `System::LastError()`. `SimulationDomain::Step()` aggregates the first scheduler

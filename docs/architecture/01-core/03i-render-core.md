@@ -75,7 +75,9 @@ RenderSetupDesc
 abort 或 device-lost 后再次访问必须返回 `Err`。每个 slot 显式区分 `Free`、
 `ActiveUnsubmitted` 与 `SubmittedPending`：只有 RHI GPU progress 已推进并由
 `ConfirmGpuSubmission()` 确认的 slot 才能进入 fence retirement；prepared 但未推进 GPU progress 的
-slot 必须通过 retire + exact cancellation cleanup，不能伪装成 submitted work。`OwnerThreadToken` 与
+slot 必须通过 retire + exact cancellation cleanup，不能伪装成 submitted work。Exact cancellation
+按 slot serial 与 `ActiveUnsubmitted` 状态匹配，允许对仍占用旧 slot 的 prepared frame 做
+out-of-order cancellation，而不依赖它仍是最新 active serial。`OwnerThreadToken` 与
 `FramesInFlightConfig` 是真实合同：owner mismatch、无限 CPU lead、未退休 slot 复用都会返回显式错误并写入
 diagnostics。`FrameBackPressurePolicy::WaitForRetirement` 不是静态声明项；它必须绑定显式
 `IFrameRetirementWaiter`，等待成功后由 lifecycle 标记对应 GPU fence retired，不能隐式清理 frame

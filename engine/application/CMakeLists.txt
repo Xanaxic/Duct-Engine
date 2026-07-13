@@ -18,6 +18,7 @@ set(DUCT_APPLICATION_HEADERS
     engine_resources.h
     event_routing.h
     internal/application_internal.h
+    product_render_frame_driver_detail.h
     engine_context.h
     game_loop.h
     product_render_frame_driver.h

@@ -484,6 +484,33 @@ TEST(RenderCoreLifecycle, CancelingPreparedSecondSlotPreservesConfirmedFirstSlot
     EXPECT_EQ(lifecycle.InFlightCount(), 0U);
 }
 
+TEST(RenderCoreLifecycle, OlderPreparedSlotCanCancelAfterNewerSubmittedFrameRetires) {
+    auto lifecycle = MakeLifecycle(2, 2);
+
+    auto olderBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(olderBegin.IsOk()) << olderBegin.GetError().Message();
+    auto olderToken = olderBegin.Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(olderToken).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(olderToken).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(olderToken).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
+
+    auto newerBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(newerBegin.IsOk()) << newerBegin.GetError().Message();
+    auto newerToken = newerBegin.Unwrap();
+    ASSERT_TRUE(lifecycle.AcquireOutputs(newerToken).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(newerToken).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(newerToken).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{2}).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{2}).IsOk());
+
+    auto canceled = lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{1});
+    ASSERT_TRUE(canceled.IsOk()) << canceled.GetError().Message();
+    EXPECT_EQ(lifecycle.InFlightCount(), 1U);
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{2}).IsOk());
+    EXPECT_EQ(lifecycle.InFlightCount(), 0U);
+}
+
 TEST(RenderCoreRegistry, RejectsDuplicatesVersionMismatchAndMissingPluginIdentity) {
     RenderRegistryDescriptor descriptor;
     descriptor.entryId = RenderRegistryEntryId{"pipeline.scene"};

@@ -1155,15 +1155,19 @@ auto EditorRenderPath::AbortPreparedRenderFrameWithoutGpuWork(render::RenderFram
     if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
         discard = impl_->uiHost->DiscardFinalizedFrame();
     }
+    if (discard.IsErr()) {
+        return discard;
+    }
+    auto pipelineEnd = impl_->scene->EndFrame(impl_->activeSerial, false);
+    if (pipelineEnd.IsErr()) {
+        return pipelineEnd;
+    }
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
     impl_->activeFrameResource.reset();
     if (retire.IsErr()) {
         return retire;
-    }
-    if (discard.IsErr()) {
-        return discard;
     }
     return impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
 }
@@ -1193,17 +1197,17 @@ auto EditorRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view mes
 auto EditorRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorRenderPath Submit without active frame");
+                                 "EditorRenderPath PrepareSubmission without active frame");
     }
-    auto prepare = impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
-    if (prepare.IsErr()) {
-        return prepare;
-    }
-    return impl_->scene->EndFrame(impl_->activeSerial, true);
+    return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
 }
 
 auto EditorRenderPath::ConfirmRenderFrameGpuSubmission() -> Result<void> {
-    return impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
+    auto confirm = impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
+    if (confirm.IsErr()) {
+        return confirm;
+    }
+    return impl_->scene->EndFrame(impl_->activeSerial, true);
 }
 
 auto EditorRenderPath::PresentRenderFrame() -> Result<void> {
