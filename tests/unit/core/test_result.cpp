@@ -43,6 +43,22 @@ auto PropagateWithNamedContext() -> duct::Result<int> {
     return duct::PropagateError(std::move(source).TakeError(), "loading test value");
 }
 
+auto MakeConsumedValueResult() -> duct::Result<int> {
+    auto result = duct::Result<int>::Err(duct::ErrorCode::InvalidState, "consumed value error",
+                                         duct::ErrorSubsystem::Core);
+    auto error = std::move(result).TakeError();
+    (void)error;
+    return result;
+}
+
+auto MakeConsumedVoidResult() -> duct::Result<void> {
+    auto result = duct::Result<void>::Err(duct::ErrorCode::InvalidState, "consumed void error",
+                                          duct::ErrorSubsystem::Core);
+    auto error = std::move(result).TakeError();
+    (void)error;
+    return result;
+}
+
 template <typename ErrorType>
 concept ResultErrAcceptsLvalueError = requires(ErrorType& error) { duct::Result<int>::Err(error); };
 
@@ -241,6 +257,66 @@ TEST(Result, TakenErrorPreservesOwnershipAndSourceCanBeReassigned) {
     result = duct::Result<int>::Ok(7);
     ASSERT_TRUE(result.IsOk());
     EXPECT_EQ(result.Unwrap(), 7);
+}
+
+TEST(Result, ConsumedStateRejectsEveryQueryAndAccess) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+    EXPECT_DEATH({ (void)MakeConsumedValueResult().IsOk(); }, "consumed");
+    EXPECT_DEATH({ (void)MakeConsumedValueResult().IsErr(); }, "consumed");
+    EXPECT_DEATH({ (void)static_cast<bool>(MakeConsumedValueResult()); }, "consumed");
+    EXPECT_DEATH({ (void)MakeConsumedValueResult().GetError(); }, "consumed");
+    EXPECT_DEATH({ (void)MakeConsumedValueResult().Unwrap(); }, "consumed");
+    EXPECT_DEATH(
+        {
+            auto result = MakeConsumedValueResult();
+            (void)std::move(result).TakeError();
+        },
+        "consumed");
+}
+
+TEST(ResultVoid, ConsumedStateRejectsEveryQueryAndAccess) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+    EXPECT_DEATH({ (void)MakeConsumedVoidResult().IsOk(); }, "consumed");
+    EXPECT_DEATH({ (void)MakeConsumedVoidResult().IsErr(); }, "consumed");
+    EXPECT_DEATH({ (void)static_cast<bool>(MakeConsumedVoidResult()); }, "consumed");
+    EXPECT_DEATH({ (void)MakeConsumedVoidResult().GetError(); }, "consumed");
+    EXPECT_DEATH({ MakeConsumedVoidResult().Unwrap(); }, "consumed");
+    EXPECT_DEATH(
+        {
+            auto result = MakeConsumedVoidResult();
+            (void)std::move(result).TakeError();
+        },
+        "consumed");
+}
+
+TEST(Result, ConsumedStateCanBeReassignedToOkAndErr) {
+    auto result = MakeConsumedValueResult();
+
+    result = duct::Result<int>::Ok(7);
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_EQ(result.Unwrap(), 7);
+
+    result = duct::Result<int>::Err(duct::ErrorCode::InvalidData, "replacement error",
+                                    duct::ErrorSubsystem::Core);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Message(), "replacement error");
+}
+
+TEST(ResultVoid, ConsumedStateCanBeReassignedToOkAndErr) {
+    auto result = MakeConsumedVoidResult();
+
+    result = duct::Result<void>::Ok();
+    ASSERT_TRUE(result.IsOk());
+    result.Unwrap();
+
+    result = duct::Result<void>::Err(duct::ErrorCode::InvalidData, "replacement error",
+                                     duct::ErrorSubsystem::Core);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Message(), "replacement error");
 }
 
 TEST(ErrorCode, AllNumericValuesRemainStable) {

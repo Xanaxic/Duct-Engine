@@ -95,7 +95,9 @@ public:
 
 ## 4. `Result<T>` 存储与访问
 
-`Result<T>` 使用 `std::variant<T, Error>`；`Result<void>` 使用 `std::variant<std::monostate, Error>`。成功状态不构造 `Error`、错误字符串或错误容器。
+`Result<T>` 使用 `std::variant<T, Error, ConsumedResultState>`；`Result<void>` 使用
+`std::variant<std::monostate, Error, ConsumedResultState>`。`ConsumedResultState` 是不可由调用方
+构造或观察的内部状态；成功状态不构造 `Error`、错误字符串或错误容器。
 
 ```cpp
 auto Ok(T value) -> Result<T>;
@@ -114,8 +116,10 @@ auto TakeError() && -> Error;
 `Result`，不得通过 `GetError()` 隐式复制。`Error` 本身仍可复制，供
 `LogHealth` 快照、持久失败记录等确有独立所有权的场景显式复制。
 
-`TakeError()` 仅能对 rvalue `Result` 调用。提取错误后的 `Result` 只允许销毁或重新赋值；
-不得再次调用 `IsOk()`、`IsErr()`、`GetError()`、`Unwrap()` 或再次提取。
+`TakeError()` 仅能对 rvalue `Result` 调用。它先移出拥有型 `Error`，再立即把源对象切换为
+`ConsumedResultState`。提取错误后的 `Result` 只允许销毁或重新赋值；再次调用 `IsOk()`、
+`IsErr()`、bool conversion、`GetError()`、`Unwrap()` 或再次提取都会进入 `Fatal()`。重新赋值
+`Ok` 或 `Err` 后恢复为正常可访问状态。
 
 不存在以下 API：
 

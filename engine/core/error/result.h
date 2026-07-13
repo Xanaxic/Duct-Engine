@@ -53,6 +53,8 @@ template <typename Value> class [[nodiscard]] Result {
     static_assert(!std::is_same_v<std::remove_cv_t<Value>, Error>,
                   "Result<Error> is ambiguous; return Error through Result<T>::Err");
 
+    struct ConsumedResultState {};
+
   public:
     using ValueType = Value;
 
@@ -119,7 +121,9 @@ template <typename Value> class [[nodiscard]] Result {
         if (IsOk()) {
             Fatal("Result", "TakeError called on Ok result", location);
         }
-        return std::move(std::get<Error>(storage_));
+        Error error = std::move(std::get<Error>(storage_));
+        storage_.template emplace<ConsumedResultState>();
+        return error;
     }
 
   private:
@@ -131,12 +135,17 @@ template <typename Value> class [[nodiscard]] Result {
         if (storage_.valueless_by_exception()) {
             Fatal("Result", "Result storage is valueless by exception");
         }
+        if (std::holds_alternative<ConsumedResultState>(storage_)) {
+            Fatal("Result", "Result has already been consumed");
+        }
     }
 
-    std::variant<Value, Error> storage_;
+    std::variant<Value, Error, ConsumedResultState> storage_;
 };
 
 template <> class [[nodiscard]] Result<void> {
+    struct ConsumedResultState {};
+
   public:
     using ValueType = void;
 
@@ -183,7 +192,9 @@ template <> class [[nodiscard]] Result<void> {
         if (IsOk()) {
             Fatal("Result", "TakeError called on Ok result", location);
         }
-        return std::move(std::get<Error>(storage_));
+        Error error = std::move(std::get<Error>(storage_));
+        storage_.emplace<ConsumedResultState>();
+        return error;
     }
 
   private:
@@ -195,9 +206,12 @@ template <> class [[nodiscard]] Result<void> {
         if (storage_.valueless_by_exception()) {
             Fatal("Result", "Result storage is valueless by exception");
         }
+        if (std::holds_alternative<ConsumedResultState>(storage_)) {
+            Fatal("Result", "Result has already been consumed");
+        }
     }
 
-    std::variant<std::monostate, Error> storage_;
+    std::variant<std::monostate, Error, ConsumedResultState> storage_;
 };
 
 namespace detail {
