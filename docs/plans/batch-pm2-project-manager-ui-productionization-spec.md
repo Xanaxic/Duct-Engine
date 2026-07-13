@@ -2700,48 +2700,15 @@ git commit -m "refactor(editor): make formal project manager the sole route"
 
 **解锁 Unit 30：** Gate B approved + audit/commands GREEN + committed。
 
-### Execution Unit 30 — 删除 fake preview 与旧 preview geometry fixture
+### Execution Unit 30 — PROTECTED / DEFERRED：保留 visual preview 与 geometry fixture
 
-**前置条件：** Unit 29 committed；正式 path 唯一且用户批准。
-
-**唯一目标：** 删除已经不可达的第二套页面和专属 geometry fixture；不改正式 widget/surface视觉。
-
-**Delete：**
-
-- `editor-app/app/manager/project_manager_visual_preview.h`
-- `editor-app/app/manager/project_manager_visual_preview.cpp`
-- `editor-app/app/manager/project_manager_visual_preview_layout.h`
-- `editor-app/app/manager/project_manager_visual_preview_layout.cpp`
-- `tests/unit/editor_app/test_project_manager_visual_preview_layout.cpp`
-
-**Modify：** `editor-app/app/CMakeLists.txt`、`tests/unit/editor_app/CMakeLists.txt` 仅移除上述 registrations。
-
-**删除前 audit：**
-
-```powershell
-rg -n "project_manager_visual_preview|DrawProjectManagerVisualPreview|ResolveProjectManagerVisualPreview" . --glob "!docs/**"
-```
-
-除待删文件和 CMake/test registration 外不得有 consumer；否则 STOP。
-
-**验证：** build `duct_editor duct_test_project_manager duct_test_editor_bootstrap
-duct_test_project_manager_surface_adapter duct_test_editor_surfaces`、对应 ctest、两 checker、
-`git diff --check`；再次 audit 预期零命中。
-
-**Allowed Diff：** 5 deletes + 2 CMakeLists。
-
-**提交：**
-
-```powershell
-git add -u editor-app/app/manager/project_manager_visual_preview.h editor-app/app/manager/project_manager_visual_preview.cpp editor-app/app/manager/project_manager_visual_preview_layout.h editor-app/app/manager/project_manager_visual_preview_layout.cpp tests/unit/editor_app/test_project_manager_visual_preview_layout.cpp editor-app/app/CMakeLists.txt tests/unit/editor_app/CMakeLists.txt
-git commit -m "refactor(editor): remove project manager visual preview"
-```
-
-**解锁 Unit 31：** no non-doc references + GREEN + committed。
+`project_manager_visual_preview`、其 layout/projection/renderer、测试 fixture 与 dedicated route
+是用户明确保护的 demo UI 真值，不属于 PM2 批次。Unit 30 不执行、不删除、不迁移、不重绘，
+也不创建替代提交；只有用户未来单独解除保护并批准新的视觉基线后，才能另立计划重新评估。
 
 ### Execution Unit 31 — 删除被替代的旧 PM responsive 与旧 project widgets
 
-**前置条件：** Unit 30 committed。
+**前置条件：** Unit 29 committed；Unit 30 按保护决定跳过。
 
 **唯一目标：** 删除只服务旧 Project Manager composition 的废旧 API/tests；不删除仍有其他产品
 consumer 的通用 editor widgets。
@@ -3202,7 +3169,7 @@ Gates O、W、A 与 B 必须分别获得用户明确批准。缺少任一批准�
 | 27 | `feat(editor): rebuild project manager ui contract` |
 | 28 | `feat(editor): route project manager through formal surface` |
 | 29 | `refactor(editor): make formal project manager the sole route` |
-| 30 | `refactor(editor): remove project manager visual preview` |
+| 30 | protected/deferred（no commit） |
 | 31 | `refactor(ui): remove superseded project manager widgets` |
 | 32 | `test(ui): enforce project manager ui boundaries` |
 | 33 | `docs(editor): document project manager ui architecture` |

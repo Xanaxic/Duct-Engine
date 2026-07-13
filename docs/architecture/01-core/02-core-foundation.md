@@ -249,6 +249,9 @@ Core logging no longer treats initialization failure as an implicit console-only
   does not throw and does not auto-disable file logging.
 - `Write` / `WriteAt` and the `DUCT_LOG_*` macros remain `void` for call-site ergonomics. Sink
   write failures are recorded in `LogHealth` and surfaced by the next `Flush` / `Shutdown`.
+- `LogHealth` retains full optional first/last `Error` snapshots. Multiple sink failures preserve
+  the first failure as root and attach later failures through `related`; structured diagnostics use
+  `WriteErrorAt` / `DUCT_LOG_ERROR_OBJECT` rather than logging only `Error::Message()`.
 - Writes before explicit `Init` use a minimal emergency console-only path and set
   `LogHealth::implicitConsoleOnly`; this path does not attempt file sink creation and is not counted
   as a sink failure by itself.

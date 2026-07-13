@@ -186,7 +186,11 @@ Debug 断言和 Release 返回错误不得表达同一个可达运行时分支�
 
 ## 8. Logging 边界
 
-Logging 的 sink failure 以完整 `Error` 保存并返回；`LogHealth` 的“尚无错误”字段使用 optional，不使用 `Unknown` 哨兵。Fatal 路径只进行 emergency flush，不依赖异步 worker 最终成功。
+Logging 的 sink failure 以完整 `Error` 保存并返回；`LogHealth::firstError/lastError`
+保存完整错误快照，不再拆成 code/message/boolean 三套状态。首个 sink failure 是返回错误的
+root，后续 failure 按发生顺序进入 `related`；结构化错误日志统一通过 `WriteErrorAt` /
+`DUCT_LOG_ERROR_OBJECT` 和 `FormatError` 输出。Fatal 路径只进行 emergency flush，不依赖异步
+worker 最终成功。
 
 ## 9. 验证门槛
 

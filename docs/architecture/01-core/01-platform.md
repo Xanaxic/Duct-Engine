@@ -82,6 +82,10 @@ Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在
 并在对应的 `WM_EXITSIZEMOVE` 时产生 end；单纯的 `WM_MOVING` 不进入 resize 状态。其它 SDL backend
 以 resize quiet-period 合成结束事件。
 
+Win32 API 失败在调用点立即捕获 `GetLastError()`，DWM/COM 失败保留原始 `HRESULT`；两者通过
+Platform-local error factory 写入 `NativeErrorCode`，不得在后续清理调用之后重新读取或只拼进
+字符串。该诊断契约不改变 custom chrome 的布局、命中测试、颜色或窗口行为。
+
 **VsyncMode 枚举**：
 
 | 模式 | 说明 | 适用场景 |

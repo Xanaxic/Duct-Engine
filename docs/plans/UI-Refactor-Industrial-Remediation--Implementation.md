@@ -2751,7 +2751,7 @@ git diff --check
 * [ ] PM uses existing DguiVirtualList。
 * [ ] PM normal/preview routes 均通过同一 Product UI Host/DGUI native boundary，且 preview 视觉真值保持冻结。
 * [ ] preview mock data is app-owned。
-* [ ] preview-specific projection and renderer are removed。
+* [ ] preview-specific projection and renderer 保持受保护、冻结并继续由 dedicated preview route 持有；未经用户单独批准不得迁移、删除或重绘。
 * [ ] Inspector/Hierarchy/Viewport migration stubs are removed。
 * [ ] CMake usage requirements are correct。
 * [ ] CMake configure-time assertion 证明三个 target 将 `duct_dgui` 作为 direct PUBLIC usage requirement 发布，而非 `LINK_ONLY` 透传。

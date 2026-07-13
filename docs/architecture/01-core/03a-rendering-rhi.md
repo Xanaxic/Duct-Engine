@@ -224,6 +224,10 @@ standards:
       `ID3D12Device::GetDeviceRemovedReason()` 收敛为一次性 `DeviceLostInfo` 通知，并已接入
       command-list close/reset、queue/fence/swapchain present、submitted lifetime tracking 与 copy
       helper failure path。
+    - Vulkan 与 D3D12 backend error factory 保留 `VkResult` / `HRESULT` native domain、数值与
+      source location；operation fallback 不覆盖 host/device OOM 或 device-lost 等具体分类。
+      swapchain surface/image 查询失败显式返回，不继续使用默认 format、present mode 或空 image
+      list。
     - `RHIDevice::GetFeatureProfile()` 返回 public RHI 已暴露并由当前 backend 实际实现的 backend、
       push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler /
       bindless / dedicated copy queue 支持位。
