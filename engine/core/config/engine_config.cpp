@@ -87,7 +87,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             if (key == "title") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -95,7 +95,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else if (key == "width") {
                 auto parsed = parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -103,7 +103,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else if (key == "height") {
                 auto parsed = parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -111,7 +111,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else if (key == "resizable") {
                 auto parsed = parse::ParseBool(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -119,7 +119,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else if (key == "high_dpi") {
                 auto parsed = parse::ParseBool(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -131,7 +131,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             if (key == "clear_color") {
                 auto parsed = parse::ParseFloat4(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -139,7 +139,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else if (key == "validation") {
                 auto parsed = parse::ParseBool(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -147,7 +147,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else if (key == "vsync") {
                 auto parsed = ParseVsync(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -155,7 +155,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else if (key == "mode") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -171,7 +171,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else if (key == "shader_dir") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -189,7 +189,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             if (key == "tick_rate") {
                 auto parsed = parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
@@ -210,7 +210,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             if (key == "engine_resource_dir") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }

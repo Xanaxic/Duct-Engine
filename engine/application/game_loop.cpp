@@ -120,8 +120,8 @@ auto Run(Application& app) -> Result<void> {
                     // rather than hiding a partial authoritative state update.
                     DUCT_LOG_ERROR(kLogCategory, "Simulation domain step failed: %s",
                                    std::string(execResult.GetError().Message()).c_str());
-                    return duct::PropagateError(execResult.GetError(),
-                                                "Simulation domain step failed: ");
+                    return duct::PropagateError(std::move(execResult).TakeError(),
+                                                "Simulation domain step failed");
                 }
             }
         }
@@ -149,7 +149,8 @@ auto Run(Application& app) -> Result<void> {
 
         auto renderResult = product_render_runtime::RenderOneFrame(app);
         if (renderResult.IsErr()) {
-            return duct::PropagateError(renderResult.GetError(), "Product render frame failed: ");
+            return duct::PropagateError(std::move(renderResult).TakeError(),
+                                        "Product render frame failed");
         }
 
         DUCT_PROFILE_FRAME();

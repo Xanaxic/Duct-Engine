@@ -15,7 +15,7 @@ using ProjectIdHash = TypedGuidHash<ProjectIdTag>;
 [[nodiscard]] inline auto ParseProjectId(std::string_view text) -> Result<ProjectId> {
     auto guidResult = ParseGuid(text);
     if (guidResult.IsErr()) {
-        return Result<ProjectId>::Err(guidResult.GetError());
+        return Result<ProjectId>::Err(std::move(guidResult).TakeError());
     }
     return Result<ProjectId>::Ok(ProjectId(std::move(guidResult).Unwrap()));
 }

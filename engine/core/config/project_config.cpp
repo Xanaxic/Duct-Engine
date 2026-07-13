@@ -92,7 +92,7 @@ struct ProjectFields {
     -> Result<std::filesystem::path> {
     auto text = parse::ParseQuotedString(value);
     if (text.IsErr()) {
-        return Result<std::filesystem::path>::Err(text.GetError());
+        return Result<std::filesystem::path>::Err(std::move(text).TakeError());
     }
     return ValidateRelativePathText(std::move(text).Unwrap(), key);
 }
@@ -227,7 +227,7 @@ struct ProjectFields {
         }
         auto parsed = parse::ParsePositiveInt(value);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError().Code(),
+            return Result<void>::Err(std::move(parsed).TakeError().Code(),
                                      parse::MakeParseError(lineNumber, key, value),
                                      duct::ErrorSubsystem::Core);
         }
@@ -241,13 +241,13 @@ struct ProjectFields {
         }
         auto text = parse::ParseQuotedString(value);
         if (text.IsErr()) {
-            return Result<void>::Err(text.GetError().Code(),
+            return Result<void>::Err(std::move(text).TakeError().Code(),
                                      parse::MakeParseError(lineNumber, key, value),
                                      duct::ErrorSubsystem::Core);
         }
         auto id = core::ParseProjectId(text.Unwrap());
         if (id.IsErr()) {
-            return Result<void>::Err(id.GetError().Code(),
+            return Result<void>::Err(std::move(id).TakeError().Code(),
                                      parse::MakeParseError(lineNumber, key, value),
                                      duct::ErrorSubsystem::Core);
         }
@@ -265,7 +265,7 @@ struct ProjectFields {
         }
         auto parsed = parse::ParseQuotedString(value);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError().Code(),
+            return Result<void>::Err(std::move(parsed).TakeError().Code(),
                                      parse::MakeParseError(lineNumber, key, value),
                                      duct::ErrorSubsystem::Core);
         }
@@ -284,7 +284,7 @@ struct ProjectFields {
         }
         auto parsed = ParseRelativePath(value, key);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError().Code(),
+            return Result<void>::Err(std::move(parsed).TakeError().Code(),
                                      parse::MakeParseError(lineNumber, key, value),
                                      duct::ErrorSubsystem::Core);
         }
@@ -298,7 +298,7 @@ struct ProjectFields {
         }
         auto parsed = ParseRelativePath(value, key);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError().Code(),
+            return Result<void>::Err(std::move(parsed).TakeError().Code(),
                                      parse::MakeParseError(lineNumber, key, value),
                                      duct::ErrorSubsystem::Core);
         }
@@ -312,7 +312,7 @@ struct ProjectFields {
         }
         auto parsed = ParseRelativePath(value, key);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError().Code(),
+            return Result<void>::Err(std::move(parsed).TakeError().Code(),
                                      parse::MakeParseError(lineNumber, key, value),
                                      duct::ErrorSubsystem::Core);
         }
@@ -445,7 +445,7 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
 
         auto assign = AssignField(fields, key, value, lineNumber);
         if (assign.IsErr()) {
-            return Result<Project>::Err(assign.GetError());
+            return Result<Project>::Err(std::move(assign).TakeError());
         }
     }
 
@@ -456,7 +456,7 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
     }
     auto required = RequireProjectFields(fields);
     if (required.IsErr()) {
-        return Result<Project>::Err(required.GetError());
+        return Result<Project>::Err(std::move(required).TakeError());
     }
 
     auto projectRoot = std::filesystem::weakly_canonical(projectPath.parent_path(), ec);
@@ -470,12 +470,12 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
     auto contentRoot =
         ResolveExistingDirectoryUnderRoot(projectRoot, *fields.contentRoot, "content_root");
     if (contentRoot.IsErr()) {
-        return Result<Project>::Err(contentRoot.GetError());
+        return Result<Project>::Err(std::move(contentRoot).TakeError());
     }
     auto engineConfig =
         ResolveExistingFileUnderRoot(projectRoot, fields.engineConfig, "engine_config");
     if (engineConfig.IsErr()) {
-        return Result<Project>::Err(engineConfig.GetError());
+        return Result<Project>::Err(std::move(engineConfig).TakeError());
     }
 
     Project project;
@@ -493,7 +493,7 @@ auto ResolveProjectContentPath(const Project& project, std::string_view relative
     -> Result<std::filesystem::path> {
     auto parsed = ValidateRelativePathText(relativePath, "project content path");
     if (parsed.IsErr()) {
-        return Result<std::filesystem::path>::Err(parsed.GetError());
+        return Result<std::filesystem::path>::Err(std::move(parsed).TakeError());
     }
     return ResolveWritablePathUnderRoot(project.contentRoot, std::move(parsed).Unwrap());
 }

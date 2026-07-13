@@ -534,7 +534,7 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
 auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
     auto hwndResult = win32::ResolveWindowHwnd(window_);
     if (hwndResult.IsErr()) {
-        return Result<void>::Err(hwndResult.GetError());
+        return Result<void>::Err(std::move(hwndResult).TakeError());
     }
     hwnd_ = hwndResult.Unwrap();
     chromeCapabilities_.nativeHandleAvailable = true;

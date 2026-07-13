@@ -335,9 +335,9 @@ auto Scheduler::Execute() -> Result<void> {
             if (bucketNeedsSync && !impl_->ecb.IsEmpty()) {
                 auto playback = impl_->ecb.Playback();
                 if (playback.IsErr()) {
-                    return duct::PropagateError(playback.GetError(),
+                    return duct::PropagateError(std::move(playback).TakeError(),
                                                 "ECB sync-point playback failed in stage " +
-                                                    std::to_string(stageIdx) + ": ");
+                                                    std::to_string(stageIdx));
                 }
             }
         }
@@ -347,7 +347,8 @@ auto Scheduler::Execute() -> Result<void> {
     if (!impl_->ecb.IsEmpty()) {
         auto playback = impl_->ecb.Playback();
         if (playback.IsErr()) {
-            return duct::PropagateError(playback.GetError(), "ECB end-of-frame playback failed: ");
+            return duct::PropagateError(std::move(playback).TakeError(),
+                                        "ECB end-of-frame playback failed");
         }
     }
 

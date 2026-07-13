@@ -62,8 +62,8 @@ auto RhiFrameRetirementWaiter::WaitForFrameRetirement(render::RenderFrameSerial 
             .frameSerial = it->context.frameSerial,
         });
         if (waitResult.IsErr()) {
-            return duct::PropagateError(waitResult.GetError(),
-                                        "RHI frame retirement wait failed: ");
+            return duct::PropagateError(std::move(waitResult).TakeError(),
+                                        "RHI frame retirement wait failed");
         }
         pendingFrames_.erase(it);
         return Result<void>::Ok();

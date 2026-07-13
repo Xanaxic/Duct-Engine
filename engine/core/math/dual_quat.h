@@ -51,7 +51,7 @@ struct DualQuat {
     [[nodiscard]] static inline Result<DualQuat> TryFromMatrix(const float4x4& m) {
         auto decomposeResult = m.TryDecompose();
         if (decomposeResult.IsErr()) {
-            return Result<DualQuat>::Err(decomposeResult.GetError());
+            return Result<DualQuat>::Err(std::move(decomposeResult).TakeError());
         }
 
         const TRSDecomposition& decomposition = decomposeResult.Unwrap();

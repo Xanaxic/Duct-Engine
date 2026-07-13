@@ -68,7 +68,7 @@ class ComponentInspectorRegistry {
                 return Result<const void*>::Ok(nullptr);
             }
             // Invalid/stale entity (EntityNotFound) and anything else -> propagate.
-            return Result<const void*>::Err(result.GetError());
+            return Result<const void*>::Err(std::move(result).TakeError());
         });
     }
 

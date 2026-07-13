@@ -40,7 +40,7 @@ auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& de
     }
     auto frameSerial = desc.activeToken->GetFrameSerial();
     if (frameSerial.IsErr()) {
-        return Result<void>::Err(frameSerial.GetError());
+        return Result<void>::Err(std::move(frameSerial).TakeError());
     }
     if (desc.context.frameSerial != frameSerial.Unwrap().value) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -49,7 +49,7 @@ auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& de
     }
     auto frameSlot = desc.activeToken->GetFrameSlot();
     if (frameSlot.IsErr()) {
-        return Result<void>::Err(frameSlot.GetError());
+        return Result<void>::Err(std::move(frameSlot).TakeError());
     }
     if (desc.context.frameSlot != frameSlot.Unwrap().value) {
         return Result<void>::Err(ErrorCode::InvalidData,

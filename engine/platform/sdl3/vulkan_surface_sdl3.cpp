@@ -15,7 +15,7 @@ namespace duct::platform {
 auto CreateVulkanSurface(VkInstance instance, const Window& window) -> Result<VkSurfaceKHR> {
     auto nativeHandle = window.GetNativeHandle();
     if (nativeHandle.IsErr()) {
-        return Result<VkSurfaceKHR>::Err(nativeHandle.GetError());
+        return Result<VkSurfaceKHR>::Err(std::move(nativeHandle).TakeError());
     }
     auto* sdlWindow = static_cast<SDL_Window*>(nativeHandle.Unwrap());
 

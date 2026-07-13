@@ -50,7 +50,7 @@ class ComponentEditorRegistry {
             if (result.GetError().Code() == ErrorCode::ComponentRequired) {
                 return Result<void*>::Ok(nullptr);
             }
-            return Result<void*>::Err(result.GetError());
+            return Result<void*>::Err(std::move(result).TakeError());
         });
     }
 

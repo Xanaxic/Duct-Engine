@@ -114,8 +114,8 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     Window window{std::make_unique<Window::Impl>(sdlWindow, impl_->interactiveResizeEventType_)};
     auto constraints = window.SetSizeConstraints(desc.sizeConstraints);
     if (constraints.IsErr()) {
-        return duct::PropagateError(constraints.GetError(),
-                                    "CreateWindow size constraints failed: ");
+        return duct::PropagateError(std::move(constraints).TakeError(),
+                                    "CreateWindow size constraints failed");
     }
     if (desc.sizeConstraints.minimumWidth == 0 || desc.sizeConstraints.minimumHeight == 0) {
         return Result<Window>::Err(ErrorCode::InvalidData,
@@ -125,7 +125,8 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (desc.chromeMode != WindowChromeMode::NativeDecorated) {
         auto chromeMode = window.SetChromeMode(desc.chromeMode);
         if (chromeMode.IsErr()) {
-            return duct::PropagateError(chromeMode.GetError(), "CreateWindow chrome mode failed: ");
+            return duct::PropagateError(std::move(chromeMode).TakeError(),
+                                        "CreateWindow chrome mode failed");
         }
     }
     return Result<Window>::Ok(std::move(window));

@@ -38,13 +38,13 @@ auto SimulationDomain::Step(float fixedDeltaSeconds, std::uint64_t tick) -> Resu
 
     auto executeResult = impl_->scheduler.Execute();
     if (executeResult.IsErr()) {
-        return Result<void>::Err(executeResult.GetError());
+        return Result<void>::Err(std::move(executeResult).TakeError());
     }
 
     for (const System* system : impl_->systems) {
         auto systemResult = system->LastError();
         if (systemResult.IsErr()) {
-            return Result<void>::Err(systemResult.GetError());
+            return Result<void>::Err(std::move(systemResult).TakeError());
         }
     }
     return Result<void>::Ok();

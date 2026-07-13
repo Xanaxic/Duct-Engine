@@ -37,7 +37,7 @@ static_assert(kSdlSystemCursors.size() == sdl3::kCursorShapeCount);
 [[nodiscard]] auto ToSdlSystemCursor(CursorShape shape) -> Result<SDL_SystemCursor> {
     auto indexResult = CursorShapeIndex(shape);
     if (indexResult.IsErr()) {
-        return Result<SDL_SystemCursor>::Err(indexResult.GetError());
+        return Result<SDL_SystemCursor>::Err(std::move(indexResult).TakeError());
     }
     return Result<SDL_SystemCursor>::Ok(kSdlSystemCursors[indexResult.Unwrap()]);
 }
@@ -52,7 +52,7 @@ auto Window::SetCursorShape(CursorShape shape) -> Result<void> {
 
     auto indexResult = CursorShapeIndex(shape);
     if (indexResult.IsErr()) {
-        return Result<void>::Err(indexResult.GetError());
+        return Result<void>::Err(std::move(indexResult).TakeError());
     }
     const std::size_t index = indexResult.Unwrap();
 
@@ -64,7 +64,7 @@ auto Window::SetCursorShape(CursorShape shape) -> Result<void> {
     if (cursor == nullptr) {
         auto sdlCursorResult = ToSdlSystemCursor(shape);
         if (sdlCursorResult.IsErr()) {
-            return Result<void>::Err(sdlCursorResult.GetError());
+            return Result<void>::Err(std::move(sdlCursorResult).TakeError());
         }
         cursor = SDL_CreateSystemCursor(sdlCursorResult.Unwrap());
         if (cursor == nullptr) {

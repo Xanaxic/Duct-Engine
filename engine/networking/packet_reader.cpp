@@ -39,7 +39,7 @@ auto PacketReader::ReadU64() -> Result<std::uint64_t> {
 auto PacketReader::ReadI8() -> Result<std::int8_t> {
     auto raw = ReadLittleEndian<std::uint8_t>();
     if (raw.IsErr()) {
-        return Result<std::int8_t>::Err(raw.GetError());
+        return Result<std::int8_t>::Err(std::move(raw).TakeError());
     }
     return Result<std::int8_t>::Ok(static_cast<std::int8_t>(raw.Unwrap()));
 }
@@ -47,7 +47,7 @@ auto PacketReader::ReadI8() -> Result<std::int8_t> {
 auto PacketReader::ReadI16() -> Result<std::int16_t> {
     auto raw = ReadLittleEndian<std::uint16_t>();
     if (raw.IsErr()) {
-        return Result<std::int16_t>::Err(raw.GetError());
+        return Result<std::int16_t>::Err(std::move(raw).TakeError());
     }
     return Result<std::int16_t>::Ok(static_cast<std::int16_t>(raw.Unwrap()));
 }
@@ -55,7 +55,7 @@ auto PacketReader::ReadI16() -> Result<std::int16_t> {
 auto PacketReader::ReadI32() -> Result<std::int32_t> {
     auto raw = ReadLittleEndian<std::uint32_t>();
     if (raw.IsErr()) {
-        return Result<std::int32_t>::Err(raw.GetError());
+        return Result<std::int32_t>::Err(std::move(raw).TakeError());
     }
     return Result<std::int32_t>::Ok(static_cast<std::int32_t>(raw.Unwrap()));
 }
@@ -63,7 +63,7 @@ auto PacketReader::ReadI32() -> Result<std::int32_t> {
 auto PacketReader::ReadI64() -> Result<std::int64_t> {
     auto raw = ReadLittleEndian<std::uint64_t>();
     if (raw.IsErr()) {
-        return Result<std::int64_t>::Err(raw.GetError());
+        return Result<std::int64_t>::Err(std::move(raw).TakeError());
     }
     return Result<std::int64_t>::Ok(static_cast<std::int64_t>(raw.Unwrap()));
 }
@@ -71,7 +71,7 @@ auto PacketReader::ReadI64() -> Result<std::int64_t> {
 auto PacketReader::ReadF32() -> Result<float> {
     auto raw = ReadLittleEndian<std::uint32_t>();
     if (raw.IsErr()) {
-        return Result<float>::Err(raw.GetError());
+        return Result<float>::Err(std::move(raw).TakeError());
     }
     return Result<float>::Ok(std::bit_cast<float>(raw.Unwrap()));
 }
@@ -79,7 +79,7 @@ auto PacketReader::ReadF32() -> Result<float> {
 auto PacketReader::ReadF64() -> Result<double> {
     auto raw = ReadLittleEndian<std::uint64_t>();
     if (raw.IsErr()) {
-        return Result<double>::Err(raw.GetError());
+        return Result<double>::Err(std::move(raw).TakeError());
     }
     return Result<double>::Ok(std::bit_cast<double>(raw.Unwrap()));
 }
@@ -102,7 +102,7 @@ auto PacketReader::ReadBlob() -> Result<std::span<const std::byte>> {
     const std::size_t start = cursor_;
     auto length = ReadU32();
     if (length.IsErr()) {
-        return Result<std::span<const std::byte>>::Err(length.GetError());
+        return Result<std::span<const std::byte>>::Err(std::move(length).TakeError());
     }
     if (Remaining() < length.Unwrap()) {
         cursor_ = start; // restore: blob length exceeds remaining bytes

@@ -266,7 +266,7 @@ auto Window::RequestClose() -> Result<void> {
         if (impl_->hwnd_ == nullptr) {
             auto hwndResult = win32::ResolveWindowHwnd(impl_->window_);
             if (hwndResult.IsErr()) {
-                return Result<void>::Err(hwndResult.GetError());
+                return Result<void>::Err(std::move(hwndResult).TakeError());
             }
             impl_->hwnd_ = hwndResult.Unwrap();
         }

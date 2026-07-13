@@ -68,7 +68,7 @@ auto ECB::Playback() -> Result<void> {
             "ECB stream " + std::to_string(streamIdx) + " command " + std::to_string(cmdIdx) +
             " op " + std::to_string(static_cast<int>(cmd.op)) + " component " +
             std::to_string(cmd.componentType) + " entity " + std::to_string(cmd.entity.index) +
-            ":" + std::to_string(cmd.entity.generation));
+            std::to_string(cmd.entity.generation));
         if (!firstError.has_value()) {
             firstError = std::move(error);
         } else {

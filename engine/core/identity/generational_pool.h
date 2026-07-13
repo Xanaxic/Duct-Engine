@@ -95,7 +95,7 @@ template <typename T> class GenerationalPool {
     [[nodiscard]] auto Resolve(GenerationalIndex handle) -> Result<std::reference_wrapper<T>> {
         auto slotResult = ResolveSlot(handle);
         if (slotResult.IsErr()) {
-            return Result<std::reference_wrapper<T>>::Err(slotResult.GetError());
+            return Result<std::reference_wrapper<T>>::Err(std::move(slotResult).TakeError());
         }
 
         Slot& slot = slotResult.Unwrap().get();
@@ -106,7 +106,7 @@ template <typename T> class GenerationalPool {
         -> Result<std::reference_wrapper<const T>> {
         auto slotResult = ResolveSlot(handle);
         if (slotResult.IsErr()) {
-            return Result<std::reference_wrapper<const T>>::Err(slotResult.GetError());
+            return Result<std::reference_wrapper<const T>>::Err(std::move(slotResult).TakeError());
         }
 
         const Slot& slot = slotResult.Unwrap().get();
@@ -116,7 +116,7 @@ template <typename T> class GenerationalPool {
     [[nodiscard]] auto Release(GenerationalIndex handle) -> Result<void> {
         auto slotResult = ResolveSlot(handle);
         if (slotResult.IsErr()) {
-            return Result<void>::Err(slotResult.GetError());
+            return Result<void>::Err(std::move(slotResult).TakeError());
         }
 
         Slot& slot = slotResult.Unwrap().get();
@@ -275,7 +275,7 @@ template <typename T> class GenerationalPool {
         -> Result<GenerationalIndex> {
         auto slotResult = ResolveSlot(handle);
         if (slotResult.IsErr()) {
-            return Result<GenerationalIndex>::Err(slotResult.GetError());
+            return Result<GenerationalIndex>::Err(std::move(slotResult).TakeError());
         }
         if (generation == 0) {
             return Result<GenerationalIndex>::Err(

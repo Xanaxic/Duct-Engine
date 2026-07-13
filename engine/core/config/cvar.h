@@ -61,7 +61,7 @@ class CVarRegistry {
     [[nodiscard]] auto GetAs(std::string_view name) -> Result<std::reference_wrapper<CVar<T>>> {
         auto cvar = Get(name);
         if (cvar.IsErr()) {
-            return Result<std::reference_wrapper<CVar<T>>>::Err(cvar.GetError());
+            return Result<std::reference_wrapper<CVar<T>>>::Err(std::move(cvar).TakeError());
         }
 
         auto* typed = dynamic_cast<CVar<T>*>(&cvar.Unwrap().get());

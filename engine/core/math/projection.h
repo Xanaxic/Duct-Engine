@@ -48,7 +48,7 @@ namespace duct::math {
 
     auto ndcResult = TryProjectWorldToNDC(worldPos, viewProj);
     if (ndcResult.IsErr()) {
-        return Result<float2>::Err(ndcResult.GetError());
+        return Result<float2>::Err(std::move(ndcResult).TakeError());
     }
 
     float2 ndc = ndcResult.Unwrap();
@@ -172,7 +172,7 @@ TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float vie
         auto screenResult =
             TryProjectWorldToScreen(corner, viewProj, viewportWidth, viewportHeight);
         if (screenResult.IsErr()) {
-            return Result<AABB>::Err(screenResult.GetError());
+            return Result<AABB>::Err(std::move(screenResult).TakeError());
         }
         float2 screen = screenResult.Unwrap();
         resultMin.x = std::min(resultMin.x, screen.x);
