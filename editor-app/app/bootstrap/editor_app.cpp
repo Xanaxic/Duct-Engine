@@ -45,7 +45,7 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
         auto pathResult = EditorRenderPath::Create(context, shaderDir);
         if (pathResult.IsErr()) {
             return Result<std::unique_ptr<app::IRenderPath>>::Err(
-                pathResult.GetError(), std::string(pathResult.GetMessage()));
+                pathResult.GetError());
         }
         return Result<std::unique_ptr<app::IRenderPath>>::Ok(std::move(pathResult).Unwrap());
     };
@@ -54,7 +54,7 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        return Result<void>::Err(appResult.GetError(), std::string(appResult.GetMessage()));
+        return Result<void>::Err(appResult.GetError());
     }
     auto application = std::move(appResult).Unwrap();
     return application.Run();
@@ -94,7 +94,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
         auto pathResult = ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));
         if (pathResult.IsErr()) {
             return Result<std::unique_ptr<app::IRenderPath>>::Err(
-                pathResult.GetError(), std::string(pathResult.GetMessage()));
+                pathResult.GetError());
         }
         return Result<std::unique_ptr<app::IRenderPath>>::Ok(std::move(pathResult).Unwrap());
     };
@@ -103,14 +103,12 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        return Result<EditorProjectManagerLaunchResult>::Err(appResult.GetError(),
-                                                             std::string(appResult.GetMessage()));
+        return Result<EditorProjectManagerLaunchResult>::Err(appResult.GetError());
     }
     auto application = std::move(appResult).Unwrap();
     auto run = application.Run();
     if (run.IsErr()) {
-        return Result<EditorProjectManagerLaunchResult>::Err(run.GetError(),
-                                                             std::string(run.GetMessage()));
+        return Result<EditorProjectManagerLaunchResult>::Err(run.GetError());
     }
 
     EditorProjectManagerLaunchResult result;

@@ -189,7 +189,7 @@ auto EditorPanelRegistry::Descriptors() const -> std::vector<EditorPanelDesc> {
 auto EditorPanelRegistry::StableLabel(std::string_view stableName) const -> Result<std::string> {
     auto desc = FindDesc(stableName);
     if (desc.IsErr()) {
-        return Result<std::string>::Err(desc.GetError(), std::string(desc.GetMessage()));
+        return Result<std::string>::Err(desc.GetError());
     }
     const auto* panelDesc = desc.Unwrap();
     return Result<std::string>::Ok(std::string(panelDesc->displayTitle) + "###" +

@@ -99,9 +99,7 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
     key.entryPoint = shader::ShaderEntryPointId{kAnalyticGridShaderEntryPoint};
     auto package = library.FindVariantStage(key, stage, backend);
     if (package.IsErr()) {
-        return Result<shader::ShaderPackage>::Err(
-            package.GetError(), "AnalyticGridOverlayPass shader package: " +
-                                    std::string(package.GetMessage()));
+        return duct::PropagateError(package.GetError(), "AnalyticGridOverlayPass shader package: ");
     }
     return package;
 }
@@ -124,9 +122,8 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
                                             range.size == sizeof(AnalyticGridPushConstants);
                                  });
     if (it == package.reflection.pushConstants.end()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Analytic grid shader must declare the Grid push constant range");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Analytic grid shader must declare the Grid push constant range");
     }
     if (it->stages != expectedStages) {
         return Result<void>::Err(
@@ -136,13 +133,11 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto MakeShaderModuleDesc(const shader::ShaderPackage& package,
-                                        const char* debugName)
+[[nodiscard]] auto MakeShaderModuleDesc(const shader::ShaderPackage& package, const char* debugName)
     -> Result<rhi::ShaderModuleDesc> {
     auto stage = shader::ToRhiShaderStage(package.stage);
     if (stage.IsErr()) {
-        return Result<rhi::ShaderModuleDesc>::Err(stage.GetError(),
-                                                  std::string(stage.GetMessage()));
+        return Result<rhi::ShaderModuleDesc>::Err(stage.GetError());
     }
     rhi::ShaderModuleDesc desc;
     desc.format = package.bytecode.format;
@@ -152,8 +147,7 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
     desc.debugName = debugName;
     auto validation = rhi::Validate(desc);
     if (validation.IsErr()) {
-        return Result<rhi::ShaderModuleDesc>::Err(validation.GetError(),
-                                                  std::string(validation.GetMessage()));
+        return Result<rhi::ShaderModuleDesc>::Err(validation.GetError());
     }
     return Result<rhi::ShaderModuleDesc>::Ok(desc);
 }
@@ -208,13 +202,11 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
     -> AnalyticGridPushConstants {
     AnalyticGridPushConstants constants;
     constants.viewProjection = context.viewProjectionMatrix;
-    constants.originExtent =
-        math::float4{context.cameraPosition.x, config.planeY, context.cameraPosition.z,
-                     config.halfExtent};
-    constants.spacingFadeLine =
-        math::float4{config.minorSpacing,
-                     config.minorSpacing * static_cast<float>(config.majorLineEvery),
-                     config.lineWidthPixels, config.fadeStart};
+    constants.originExtent = math::float4{context.cameraPosition.x, config.planeY,
+                                          context.cameraPosition.z, config.halfExtent};
+    constants.spacingFadeLine = math::float4{
+        config.minorSpacing, config.minorSpacing * static_cast<float>(config.majorLineEvery),
+        config.lineWidthPixels, config.fadeStart};
     constants.packedColors[0] = PackUnorm8(config.minorColor);
     constants.packedColors[1] = PackUnorm8(config.majorColor);
     constants.packedColors[2] = PackUnorm8(config.axisXColor);
@@ -253,9 +245,8 @@ auto ValidateAnalyticGridOverlayConfig(const AnalyticGridOverlayConfig& config) 
     }
     if (!IsFiniteColor(config.minorColor) || !IsFiniteColor(config.majorColor) ||
         !IsFiniteColor(config.axisXColor) || !IsFiniteColor(config.axisZColor)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Analytic grid colors must be finite normalized RGBA values");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Analytic grid colors must be finite normalized RGBA values");
     }
     return Result<void>::Ok();
 }
@@ -265,8 +256,7 @@ auto AnalyticGridOverlayPass::Create(const AnalyticGridOverlayPassCreateDesc& de
     auto pass = std::shared_ptr<AnalyticGridOverlayPass>(new AnalyticGridOverlayPass());
     auto init = pass->Initialize(desc);
     if (init.IsErr()) {
-        return Result<std::shared_ptr<AnalyticGridOverlayPass>>::Err(
-            init.GetError(), std::string(init.GetMessage()));
+        return Result<std::shared_ptr<AnalyticGridOverlayPass>>::Err(init.GetError());
     }
     return Result<std::shared_ptr<AnalyticGridOverlayPass>>::Ok(std::move(pass));
 }
@@ -301,10 +291,10 @@ auto AnalyticGridOverlayPass::Initialize(const AnalyticGridOverlayPassCreateDesc
     }
     const std::uint32_t maxPushBytes = desc.device->GetFeatureProfile().maxPushConstantBytes;
     if (maxPushBytes < sizeof(AnalyticGridPushConstants)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "AnalyticGridOverlayPass requires at least " +
-                std::to_string(sizeof(AnalyticGridPushConstants)) + " push constant bytes");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AnalyticGridOverlayPass requires at least " +
+                                     std::to_string(sizeof(AnalyticGridPushConstants)) +
+                                     " push constant bytes");
     }
 
     const rhi::Backend backend = desc.device->GetBackend();
@@ -317,14 +307,12 @@ auto AnalyticGridOverlayPass::Initialize(const AnalyticGridOverlayPassCreateDesc
     auto vertexPackage =
         FindAnalyticGridPackage(*desc.shaderLibrary, shader::ShaderStage::Vertex, backend);
     if (vertexPackage.IsErr()) {
-        return Result<void>::Err(vertexPackage.GetError(),
-                                 std::string(vertexPackage.GetMessage()));
+        return Result<void>::Err(vertexPackage.GetError());
     }
     auto fragmentPackage =
         FindAnalyticGridPackage(*desc.shaderLibrary, shader::ShaderStage::Fragment, backend);
     if (fragmentPackage.IsErr()) {
-        return Result<void>::Err(fragmentPackage.GetError(),
-                                 std::string(fragmentPackage.GetMessage()));
+        return Result<void>::Err(fragmentPackage.GetError());
     }
     if (vertexPackage.Unwrap().bytecode.format != expectedFormat ||
         fragmentPackage.Unwrap().bytecode.format != expectedFormat) {
@@ -343,27 +331,25 @@ auto AnalyticGridOverlayPass::Initialize(const AnalyticGridOverlayPassCreateDesc
 
     auto vertexDesc = MakeShaderModuleDesc(vertexPackage.Unwrap(), "analytic_grid_overlay_vs");
     if (vertexDesc.IsErr()) {
-        return Result<void>::Err(vertexDesc.GetError(), std::string(vertexDesc.GetMessage()));
+        return Result<void>::Err(vertexDesc.GetError());
     }
-    auto fragmentDesc =
-        MakeShaderModuleDesc(fragmentPackage.Unwrap(), "analytic_grid_overlay_fs");
+    auto fragmentDesc = MakeShaderModuleDesc(fragmentPackage.Unwrap(), "analytic_grid_overlay_fs");
     if (fragmentDesc.IsErr()) {
-        return Result<void>::Err(fragmentDesc.GetError(), std::string(fragmentDesc.GetMessage()));
+        return Result<void>::Err(fragmentDesc.GetError());
     }
 
     device_ = desc.device;
     auto vertexShader = device_->CreateShaderModule(vertexDesc.Unwrap());
     if (vertexShader.IsErr()) {
         DestroyResources();
-        return Result<void>::Err(vertexShader.GetError(), std::string(vertexShader.GetMessage()));
+        return Result<void>::Err(vertexShader.GetError());
     }
     vertexShader_ = vertexShader.Unwrap();
 
     auto fragmentShader = device_->CreateShaderModule(fragmentDesc.Unwrap());
     if (fragmentShader.IsErr()) {
         DestroyResources();
-        return Result<void>::Err(fragmentShader.GetError(),
-                                 std::string(fragmentShader.GetMessage()));
+        return Result<void>::Err(fragmentShader.GetError());
     }
     fragmentShader_ = fragmentShader.Unwrap();
 
@@ -379,7 +365,7 @@ auto AnalyticGridOverlayPass::Initialize(const AnalyticGridOverlayPassCreateDesc
     auto layout = device_->CreatePipelineLayout(layoutDesc);
     if (layout.IsErr()) {
         DestroyResources();
-        return Result<void>::Err(layout.GetError(), std::string(layout.GetMessage()));
+        return Result<void>::Err(layout.GetError());
     }
     pipelineLayout_ = layout.Unwrap();
     return SetConfig(config_);
@@ -421,7 +407,7 @@ auto AnalyticGridOverlayPass::EnsurePipeline(rhi::Format sceneColorFormat,
     pipelineDesc.debugName = "analytic_grid_overlay_pipeline";
     auto pipeline = device_->CreateGraphicsPipeline(pipelineDesc);
     if (pipeline.IsErr()) {
-        return Result<void>::Err(pipeline.GetError(), std::string(pipeline.GetMessage()));
+        return Result<void>::Err(pipeline.GetError());
     }
     pipeline_ = pipeline.Unwrap();
     pipelineSceneColorFormat_ = sceneColorFormat;
@@ -477,33 +463,28 @@ auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context) 
         kPassName, frame_graph::PassType::Graphics,
         [this, constants, width = context.viewportWidth, height = context.viewportHeight,
          sceneColor = context.sceneColorResource, sceneDepth = context.sceneDepthResource,
-         sceneColorFormat = context.sceneColorFormat,
-         sceneDepthFormat = context.sceneDepthFormat](frame_graph::ExecuteContext& ctx)
-            -> Result<void> {
+         sceneColorFormat = context.sceneColorFormat, sceneDepthFormat = context.sceneDepthFormat](
+            frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneColorTexture =
                 ctx.ResolveTexture(sceneColor, frame_graph::FrameAccessIntent::Write);
             if (sceneColorTexture.IsErr()) {
-                return Result<void>::Err(sceneColorTexture.GetError(),
-                                         "Analytic grid scene color resolve failed: " +
-                                             std::string(sceneColorTexture.GetMessage()));
+                return duct::PropagateError(sceneColorTexture.GetError(),
+                                            "Analytic grid scene color resolve failed: ");
             }
             auto sceneDepthTexture =
                 ctx.ResolveTexture(sceneDepth, frame_graph::FrameAccessIntent::Read);
             if (sceneDepthTexture.IsErr()) {
-                return Result<void>::Err(sceneDepthTexture.GetError(),
-                                         "Analytic grid scene depth resolve failed: " +
-                                             std::string(sceneDepthTexture.GetMessage()));
+                return duct::PropagateError(sceneDepthTexture.GetError(),
+                                            "Analytic grid scene depth resolve failed: ");
             }
             auto colorFinalState = ctx.ResolveAttachmentFinalState(sceneColor);
             if (colorFinalState.IsErr()) {
-                return Result<void>::Err(colorFinalState.GetError(),
-                                         "Analytic grid color final state resolve failed: " +
-                                             std::string(colorFinalState.GetMessage()));
+                return duct::PropagateError(colorFinalState.GetError(),
+                                            "Analytic grid color final state resolve failed: ");
             }
 
             rhi::RenderingInfo renderingInfo;
-            renderingInfo.colorAttachment.target.kind =
-                rhi::RenderingAttachmentTargetKind::Texture;
+            renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
             renderingInfo.colorAttachment.target.texture = sceneColorTexture.Unwrap();
             renderingInfo.colorAttachment.format = sceneColorFormat;
             renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Load;

@@ -62,7 +62,7 @@ template <typename HandleT>
     auto tokenResult =
         IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork(runtime, debugName);
     if (tokenResult.IsErr()) {
-        return Result<void>::Err(tokenResult.GetError(), std::string(tokenResult.GetMessage()));
+        return Result<void>::Err(tokenResult.GetError());
     }
     return RetireWithToken(runtime, handle, tokenResult.Unwrap());
 }

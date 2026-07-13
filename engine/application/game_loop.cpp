@@ -47,8 +47,8 @@ auto Run(Application& app) -> Result<void> {
         auto pollResult = impl->platform_.PollEvents();
         if (pollResult.IsErr()) {
             DUCT_LOG_WARN(kLogCategory, "PollEvents error: %.*s",
-                          static_cast<int>(pollResult.GetMessage().size()),
-                          pollResult.GetMessage().data());
+                          static_cast<int>(pollResult.GetError().Message().size()),
+                          pollResult.GetError().Message().data());
         }
         impl->input_.BeginFrame();
 
@@ -118,10 +118,9 @@ auto Run(Application& app) -> Result<void> {
                     // Simulation failures break the fixed-step contract. Propagate
                     // rather than hiding a partial authoritative state update.
                     DUCT_LOG_ERROR(kLogCategory, "Simulation domain step failed: %s",
-                                   std::string(execResult.GetMessage()).c_str());
-                    return Result<void>::Err(execResult.GetError(),
-                                             "Simulation domain step failed: " +
-                                                 std::string(execResult.GetMessage()));
+                                   std::string(execResult.GetError().Message()).c_str());
+                    return duct::PropagateError(execResult.GetError(),
+                                                "Simulation domain step failed: ");
                 }
             }
         }
@@ -149,9 +148,7 @@ auto Run(Application& app) -> Result<void> {
 
         auto renderResult = product_render_runtime::RenderOneFrame(app);
         if (renderResult.IsErr()) {
-            return Result<void>::Err(renderResult.GetError(),
-                                     "Product render frame failed: " +
-                                         std::string(renderResult.GetMessage()));
+            return duct::PropagateError(renderResult.GetError(), "Product render frame failed: ");
         }
 
         DUCT_PROFILE_FRAME();

@@ -265,7 +265,7 @@ TEST(Scheduler, CycleDetectedReportsError) {
 
     auto result = sched.Build();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(std::string(result.GetMessage()).find("Cycle"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("Cycle"), std::string::npos);
 }
 
 // Execute before a successful Build fails.

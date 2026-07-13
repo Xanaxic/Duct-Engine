@@ -47,7 +47,7 @@ TEST(EditorProjectPaths, ResolvesDefaultSceneThroughProjectAndVfsMount) {
     engine.vfs = &vfs;
 
     auto result = duct::editor::ResolveEditorDefaultSceneSavePath(engine);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), (std::filesystem::weakly_canonical(temp.Subpath("content")) /
                                 "scenes/editor_default.scene")
                                    .lexically_normal());
@@ -69,7 +69,7 @@ TEST(EditorProjectPaths, ResolvesExistingDefaultSceneForLoad) {
     engine.vfs = &vfs;
 
     auto result = duct::editor::ResolveEditorDefaultSceneLoadPath(engine);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(result.Unwrap().exists);
     const auto expectedPath =
         (std::filesystem::weakly_canonical(temp.Subpath("content")) / "scenes/editor_default.scene")
@@ -92,7 +92,7 @@ TEST(EditorProjectPaths, ResolvesMissingDefaultSceneForInitialSave) {
     engine.vfs = &vfs;
 
     auto result = duct::editor::ResolveEditorDefaultSceneLoadPath(engine);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(result.Unwrap().exists);
     const auto expectedPath =
         (std::filesystem::weakly_canonical(temp.Subpath("content")) / "scenes/editor_default.scene")
@@ -107,7 +107,7 @@ TEST(EditorProjectPaths, MissingProjectReturnsExplicitError) {
 
     auto result = duct::editor::ResolveEditorDefaultSceneSavePath(engine);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorProjectPaths, MissingProjectReturnsExplicitLoadError) {
@@ -117,7 +117,7 @@ TEST(EditorProjectPaths, MissingProjectReturnsExplicitLoadError) {
 
     auto result = duct::editor::ResolveEditorDefaultSceneLoadPath(engine);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorProjectPaths, ResolvesEditorSettingsUnderUserConfigDuctEditor) {
@@ -126,7 +126,7 @@ TEST(EditorProjectPaths, ResolvesEditorSettingsUnderUserConfigDuctEditor) {
     // base is resolvable (no env), the resolver returns Err, which is also valid.
     auto result = duct::editor::ResolveEditorSettingsPath();
     if (result.IsErr()) {
-        SUCCEED() << "No user-config base in this environment: " << result.GetMessage();
+        SUCCEED() << "No user-config base in this environment: " << result.GetError().Message();
         return;
     }
     const auto path = result.Unwrap();
@@ -138,7 +138,7 @@ TEST(EditorProjectPaths, ResolvesEditorSettingsUnderUserConfigDuctEditor) {
 TEST(EditorProjectPaths, ResolvesGlobalLayoutUnderUserConfigDuctEditor) {
     auto result = duct::editor::ResolveEditorGlobalLayoutPath();
     if (result.IsErr()) {
-        SUCCEED() << "No user-config base in this environment: " << result.GetMessage();
+        SUCCEED() << "No user-config base in this environment: " << result.GetError().Message();
         return;
     }
     const auto path = result.Unwrap();
@@ -149,11 +149,11 @@ TEST(EditorProjectPaths, ResolvesGlobalLayoutUnderUserConfigDuctEditor) {
 
 TEST(EditorProjectPaths, ResolvesUserProjectLayoutUnderProjectId) {
     auto projectId = duct::core::ParseProjectId("8f657739-57db-4fc8-b0a8-46fd018ae5e8");
-    ASSERT_TRUE(projectId.IsOk()) << projectId.GetMessage();
+    ASSERT_TRUE(projectId.IsOk()) << projectId.GetError().Message();
 
     auto result = duct::editor::ResolveEditorUserProjectLayoutPath(projectId.Unwrap());
     if (result.IsErr()) {
-        SUCCEED() << "No user-config base in this environment: " << result.GetMessage();
+        SUCCEED() << "No user-config base in this environment: " << result.GetError().Message();
         return;
     }
 
@@ -170,7 +170,7 @@ TEST(EditorProjectPaths, UserProjectLayoutRejectsNullProjectId) {
     auto result = duct::editor::ResolveEditorUserProjectLayoutPath(duct::core::ProjectId::Null());
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorProjectPaths, ResolvesProjectRecommendedLayoutUnderProjectRoot) {
@@ -179,7 +179,7 @@ TEST(EditorProjectPaths, ResolvesProjectRecommendedLayoutUnderProjectRoot) {
 
     auto result = duct::editor::ResolveEditorProjectRecommendedLayoutPath(project);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), project.projectRoot / ".duct" / "editor" / "default_layout.ini");
 }
 
@@ -194,5 +194,5 @@ TEST(EditorProjectPaths, MissingProjectMountReturnsError) {
 
     auto result = duct::editor::ResolveEditorDefaultSceneSavePath(engine);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileNotFound);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
 }

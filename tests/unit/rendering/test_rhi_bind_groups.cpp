@@ -72,8 +72,8 @@ TEST(RhibindGroups, LayoutEntryRejectsUnsupportedBindingType) {
     const auto result = duct::rhi::Validate(entry);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("unsupported binding type"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("unsupported binding type"), std::string_view::npos);
 }
 
 TEST(RhibindGroups, LayoutDescRejectsDuplicateBindings) {

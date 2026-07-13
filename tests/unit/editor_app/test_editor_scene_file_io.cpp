@@ -43,7 +43,7 @@ TEST(EditorSceneFileIo, CreatesParentDirsAndRoundTripsBytes) {
                                            std::byte{0x00}};
 
     auto wrote = duct::editor::WriteBinaryFileAtomic(file, std::span<const std::byte>{payload});
-    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetError().Message();
 
     const auto bytes = ReadBinaryFile(file);
     ASSERT_EQ(bytes.size(), payload.size());
@@ -62,7 +62,7 @@ TEST(EditorSceneFileIo, ReadBinaryFileReturnsBytes) {
 
     auto read = duct::editor::ReadBinaryFile(file);
 
-    ASSERT_TRUE(read.IsOk()) << read.GetMessage();
+    ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
     ASSERT_EQ(read.Unwrap().size(), 3U);
     EXPECT_EQ(read.Unwrap()[0], std::byte{'a'});
     EXPECT_EQ(read.Unwrap()[2], std::byte{'c'});
@@ -72,7 +72,7 @@ TEST(EditorSceneFileIo, ReadBinaryFileRejectsEmptyPath) {
     auto read = duct::editor::ReadBinaryFile(std::filesystem::path{});
 
     ASSERT_TRUE(read.IsErr());
-    EXPECT_EQ(read.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(read.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorSceneFileIo, ReadBinaryFileMissingPathIsExplicitError) {
@@ -82,7 +82,7 @@ TEST(EditorSceneFileIo, ReadBinaryFileMissingPathIsExplicitError) {
     auto read = duct::editor::ReadBinaryFile(root / "missing.bin");
 
     ASSERT_TRUE(read.IsErr());
-    EXPECT_EQ(read.GetError(), duct::ErrorCode::PermissionDenied);
+    EXPECT_EQ(read.GetError().Code(), duct::ErrorCode::PermissionDenied);
 }
 
 TEST(EditorSceneFileIo, OverwritingExistingDirIsNotAnError) {
@@ -94,7 +94,7 @@ TEST(EditorSceneFileIo, OverwritingExistingDirIsNotAnError) {
 
     auto wrote = duct::editor::WriteBinaryFileAtomic(file, std::span<const std::byte>{payload});
 
-    EXPECT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    EXPECT_TRUE(wrote.IsOk()) << wrote.GetError().Message();
 }
 
 TEST(EditorSceneFileIo, ReplacesExistingFileOnlyAfterTempWriteSucceeds) {
@@ -110,7 +110,7 @@ TEST(EditorSceneFileIo, ReplacesExistingFileOnlyAfterTempWriteSucceeds) {
 
     auto wrote = duct::editor::WriteBinaryFileAtomic(file, std::span<const std::byte>{payload});
 
-    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetError().Message();
     const auto bytes = ReadBinaryFile(file);
     ASSERT_EQ(bytes.size(), 3U);
     EXPECT_EQ(bytes[0], 'n');
@@ -129,8 +129,8 @@ TEST(EditorSceneFileIo, ReplaceFailureLeavesExistingTargetUntouched) {
         duct::editor::WriteBinaryFileAtomic(targetDirectory, std::span<const std::byte>{payload});
 
     ASSERT_TRUE(wrote.IsErr());
-    EXPECT_EQ(wrote.GetError(), duct::ErrorCode::Unknown);
-    EXPECT_NE(std::string(wrote.GetMessage()).find("WriteBinaryFileAtomic replace"),
+    EXPECT_EQ(wrote.GetError().Code(), duct::ErrorCode::PlatformFailure);
+    EXPECT_NE(std::string(wrote.GetError().Message()).find("WriteBinaryFileAtomic replace"),
               std::string::npos);
     EXPECT_TRUE(std::filesystem::is_directory(targetDirectory));
     EXPECT_FALSE(HasTempSibling(root, "scene.bin.tmp-"));
@@ -151,8 +151,8 @@ TEST(EditorSceneFileIo, ParentPathAsFileReturnsInvalidPath) {
     auto wrote = duct::editor::WriteBinaryFileAtomic(bad, std::span<const std::byte>{payload});
 
     ASSERT_TRUE(wrote.IsErr());
-    EXPECT_EQ(wrote.GetError(), duct::ErrorCode::InvalidPath);
-    EXPECT_NE(std::string(wrote.GetMessage()).find("WriteBinaryFileAtomic mkdir"),
+    EXPECT_EQ(wrote.GetError().Code(), duct::ErrorCode::InvalidPath);
+    EXPECT_NE(std::string(wrote.GetError().Message()).find("WriteBinaryFileAtomic mkdir"),
               std::string::npos);
 }
 

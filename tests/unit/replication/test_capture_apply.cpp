@@ -43,7 +43,7 @@ struct ReplicationFixture {
         auto setResult = componentSet.RegisterReplicatedComponent<Transform>();
         EXPECT_TRUE(setResult.IsOk());
         auto schemaResult = duct::replication::BuildReplicationSchema(typeRegistry, componentSet);
-        EXPECT_TRUE(schemaResult.IsOk()) << schemaResult.GetMessage();
+        EXPECT_TRUE(schemaResult.IsOk()) << schemaResult.GetError().Message();
         schema = schemaResult.Unwrap();
     }
 };
@@ -60,8 +60,8 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
     const SceneEntityId sceneId{0x100ULL, 0x200ULL};
     auto hostEntity = hostScene.CreateEntityWithId(sceneId);
     auto clientEntity = clientScene.CreateEntityWithId(sceneId);
-    ASSERT_TRUE(hostEntity.IsOk()) << hostEntity.GetMessage();
-    ASSERT_TRUE(clientEntity.IsOk()) << clientEntity.GetMessage();
+    ASSERT_TRUE(hostEntity.IsOk()) << hostEntity.GetError().Message();
+    ASSERT_TRUE(clientEntity.IsOk()) << clientEntity.GetError().Message();
 
     auto& hostTransform = hostWorld.GetComponent<Transform>(hostEntity.Unwrap()).Unwrap().get();
     hostTransform.position = float3{4.0F, 5.0F, 6.0F};
@@ -75,12 +75,12 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
     auto snapshot = duct::replication::CaptureSnapshot(hostWorld, fixture.schema,
                                                        fixture.componentSet, hostIds,
                                                        NetworkTick{10});
-    ASSERT_TRUE(snapshot.IsOk()) << snapshot.GetMessage();
+    ASSERT_TRUE(snapshot.IsOk()) << snapshot.GetError().Message();
     ASSERT_EQ(snapshot.Unwrap().entities.size(), 1U);
     ASSERT_EQ(snapshot.Unwrap().entities[0].components.size(), 1U);
 
     auto bytes = duct::replication::EncodeSnapshot(snapshot.Unwrap());
-    ASSERT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
 
     ReplicationIdMap clientIds;
     ASSERT_TRUE(clientIds.Insert(NetworkEntityId{1}, clientEntity.Unwrap()).IsOk());
@@ -108,12 +108,12 @@ TEST(ReplicationCaptureApply, MissingAnnounceMappingFailsEntityNotFound) {
     snapshot.tick = NetworkTick{1};
     snapshot.entities.push_back({.networkId = NetworkEntityId{99}, .components = {}});
     auto bytes = duct::replication::EncodeSnapshot(snapshot);
-    ASSERT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
 
     auto result = duct::replication::ApplySnapshot(bytes.Unwrap(), clientWorld, fixture.schema,
                                                    fixture.componentSet, emptyIds);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::EntityNotFound);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);
 }
 
 TEST(ReplicationCaptureApply, MalformedPayloadDoesNotPartiallyMutateComponent) {
@@ -124,7 +124,7 @@ TEST(ReplicationCaptureApply, MalformedPayloadDoesNotPartiallyMutateComponent) {
     World clientWorld;
     SceneWorld clientScene(clientWorld);
     auto entity = clientScene.CreateEntityWithId(SceneEntityId{10, 20});
-    ASSERT_TRUE(entity.IsOk()) << entity.GetMessage();
+    ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
 
     auto& transform = clientWorld.GetComponent<Transform>(entity.Unwrap()).Unwrap().get();
     transform.position = float3{1.0F, 2.0F, 3.0F};
@@ -148,12 +148,12 @@ TEST(ReplicationCaptureApply, MalformedPayloadDoesNotPartiallyMutateComponent) {
         }},
     });
     auto bytes = duct::replication::EncodeSnapshot(snapshot);
-    ASSERT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
 
     auto result = duct::replication::ApplySnapshot(bytes.Unwrap(), clientWorld, fixture.schema,
                                                    fixture.componentSet, clientIds);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 
     const auto& after = clientWorld.GetComponent<Transform>(entity.Unwrap()).Unwrap().get();
     EXPECT_FLOAT_EQ(after.position.x, 1.0F);

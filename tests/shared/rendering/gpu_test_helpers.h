@@ -183,9 +183,9 @@ struct GpuWindowSetupResult {
     auto platformResult = duct::platform::Platform::Create(platformDesc);
     if (platformResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Skip;
-        result.error = platformResult.GetError();
+        result.error = platformResult.GetError().Code();
         result.step = "Platform::Create";
-        result.message = platformResult.GetMessage();
+        result.message = platformResult.GetError().Message();
         return result;
     }
     result.context.platform.emplace(std::move(platformResult).Unwrap());
@@ -198,9 +198,9 @@ struct GpuWindowSetupResult {
     auto windowResult = result.context.platform->CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Skip;
-        result.error = windowResult.GetError();
+        result.error = windowResult.GetError().Code();
         result.step = "Platform::CreateWindow";
-        result.message = windowResult.GetMessage();
+        result.message = windowResult.GetError().Message();
         return result;
     }
     result.context.window.emplace(std::move(windowResult).Unwrap());
@@ -211,9 +211,9 @@ struct GpuWindowSetupResult {
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
     if (deviceResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Skip;
-        result.error = deviceResult.GetError();
+        result.error = deviceResult.GetError().Code();
         result.step = "CreateRHIDevice";
-        result.message = deviceResult.GetMessage();
+        result.message = deviceResult.GetError().Message();
         return result;
     }
     result.context.device = std::move(deviceResult).Unwrap();
@@ -230,9 +230,9 @@ struct GpuWindowSetupResult {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = result.context.device.get()});
     if (runtimeResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Fail;
-        result.error = runtimeResult.GetError();
+        result.error = runtimeResult.GetError().Code();
         result.step = "GpuRuntime::Create";
-        result.message = runtimeResult.GetMessage();
+        result.message = runtimeResult.GetError().Message();
         return result;
     }
     result.context.gpuRuntime =

@@ -82,8 +82,7 @@ auto VulkanSampler::Create(VkPhysicalDevice physicalDevice, VkDevice device,
     // 1. Validate descriptor
     auto validateResult = rhi::Validate(desc);
     if (validateResult.IsErr()) {
-        return Result<VulkanSampler>::Err(validateResult.GetError(),
-                                          std::string(validateResult.GetMessage()));
+        return Result<VulkanSampler>::Err(validateResult.GetError());
     }
 
     // 2. Check anisotropy support if requested

@@ -111,8 +111,7 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
 
             auto wireSize = GetReplicationWireSize(property.type);
             if (wireSize.IsErr()) {
-                return Result<ReplicationSchema>::Err(wireSize.GetError(),
-                                                      std::string(wireSize.GetMessage()));
+                return Result<ReplicationSchema>::Err(wireSize.GetError());
             }
 
             component.properties.push_back(ReplicatedPropertySchema{
@@ -135,8 +134,7 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
 
         auto hashResult = ComputeSchemaHash(component);
         if (hashResult.IsErr()) {
-            return Result<ReplicationSchema>::Err(hashResult.GetError(),
-                                                  std::string(hashResult.GetMessage()));
+            return Result<ReplicationSchema>::Err(hashResult.GetError());
         }
         component.schemaHash = hashResult.Unwrap();
         components.push_back(std::move(component));

@@ -15,7 +15,7 @@ namespace duct::tests::rendering {
     -> duct::Result<void> {
     auto abortWith = [&device](const auto& result) -> duct::Result<void> {
         device.AbortFrame();
-        return duct::Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+        return duct::Result<void>::Err(result.GetError());
     };
 
     auto swapchainResult = device.GetSwapchain();
@@ -81,8 +81,7 @@ namespace duct::tests::rendering {
     auto frameContext = device.GetFrameResourceContext();
     if (frameContext.IsErr()) {
         device.AbortFrame();
-        return duct::Result<void>::Err(frameContext.GetError(),
-                                       std::string(frameContext.GetMessage()));
+        return duct::Result<void>::Err(frameContext.GetError());
     }
     if (frameContext.Unwrap().framesInFlight == 0u) {
         device.AbortFrame();

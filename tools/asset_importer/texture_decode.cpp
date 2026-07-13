@@ -123,8 +123,7 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
     if (stbi_info_from_memory(data, byteCount, &infoW, &infoH, &infoComp) != 0) {
         auto preflightResult = CheckedRgbaByteCount(infoW, infoH);
         if (preflightResult.IsErr()) {
-            return Result<DecodedTexture>::Err(preflightResult.GetError(),
-                                               std::string(preflightResult.GetMessage()));
+            return Result<DecodedTexture>::Err(preflightResult.GetError());
         }
     }
 
@@ -142,8 +141,7 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
     auto byteCountResult = CheckedRgbaByteCount(w, h);
     if (byteCountResult.IsErr()) {
         stbi_image_free(decoded);
-        return Result<DecodedTexture>::Err(byteCountResult.GetError(),
-                                           std::string(byteCountResult.GetMessage()));
+        return Result<DecodedTexture>::Err(byteCountResult.GetError());
     }
     const auto rgbaByteCount = std::move(byteCountResult).Unwrap();
 
@@ -162,8 +160,7 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
 auto DecodeImageFileToRgba8(const std::filesystem::path& path) -> Result<DecodedTexture> {
     auto bytesResult = ReadFileBytes(path);
     if (bytesResult.IsErr()) {
-        return Result<DecodedTexture>::Err(bytesResult.GetError(),
-                                           std::string(bytesResult.GetMessage()));
+        return Result<DecodedTexture>::Err(bytesResult.GetError());
     }
     auto bytes = std::move(bytesResult).Unwrap();
     return DecodeStbiMemoryToRgba8(bytes, path.string());
@@ -178,8 +175,7 @@ auto DecodeBgra8ToRgba8(std::uint32_t width, std::uint32_t height,
                         std::span<const std::byte> bgraPixels) -> Result<DecodedTexture> {
     auto byteCountResult = CheckedRgbaByteCount(width, height);
     if (byteCountResult.IsErr()) {
-        return Result<DecodedTexture>::Err(byteCountResult.GetError(),
-                                           std::string(byteCountResult.GetMessage()));
+        return Result<DecodedTexture>::Err(byteCountResult.GetError());
     }
     const auto byteCount = std::move(byteCountResult).Unwrap();
     if (bgraPixels.size() != byteCount) {

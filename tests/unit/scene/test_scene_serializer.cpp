@@ -210,7 +210,7 @@ TEST(SceneSerializer, BadMagicReturnsError) {
 
     auto result = serializer.Load(sceneWorld, data);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(SceneSerializer, NonCurrentVersionReturnsSchemaMismatch) {
@@ -223,7 +223,7 @@ TEST(SceneSerializer, NonCurrentVersionReturnsSchemaMismatch) {
 
     auto result = serializer.Load(sceneWorld, data);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::SchemaVersionMismatch);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::SchemaVersionMismatch);
 }
 
 TEST(SceneSerializer, TruncatedHeaderReturnsError) {
@@ -247,7 +247,7 @@ TEST(SceneSerializer, TruncatedSceneIdTableReturnsError) {
 
     auto result = serializer.Load(sceneWorld, data);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
     ASSERT_TRUE(world.GetEntityCount() == 0);
 }
 
@@ -263,8 +263,8 @@ TEST(SceneSerializer, LoadIntoNonEmptyWorldReturnsError) {
     auto data = MakeSceneHeader(kCurrentSceneVersion, 0, 0);
     auto result = serializer.Load(sceneWorld, data);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
-    ASSERT_TRUE(std::string(result.GetMessage()).find("requires an empty world") !=
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
+    ASSERT_TRUE(std::string(result.GetError().Message()).find("requires an empty world") !=
                 std::string::npos);
 }
 
@@ -279,8 +279,8 @@ TEST(SceneSerializer, SaveRejectsRawTransformWithoutSceneId) {
 
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsErr());
-    ASSERT_TRUE(saveResult.GetError() == ErrorCode::InvalidData);
-    ASSERT_TRUE(std::string(saveResult.GetMessage()).find("missing SceneId") != std::string::npos);
+    ASSERT_TRUE(saveResult.GetError().Code() == ErrorCode::InvalidData);
+    ASSERT_TRUE(std::string(saveResult.GetError().Message()).find("missing SceneId") != std::string::npos);
 }
 
 TEST(SceneSerializer, FailedLoadLeavesWorldEmpty) {
@@ -606,7 +606,7 @@ TEST(SceneSerializer, NullSceneIdRejected) {
     scene::SceneWorld sceneWorld2(world2);
     auto result = serializer.Load(sceneWorld2, data);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
     ASSERT_TRUE(world2.GetEntityCount() == 0);
 }
 
@@ -633,7 +633,7 @@ TEST(SceneSerializer, DuplicateSceneIdRejected) {
     scene::SceneWorld sceneWorld2(world2);
     auto result = serializer.Load(sceneWorld2, data);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
     ASSERT_TRUE(world2.GetEntityCount() == 0);
 }
 
@@ -653,7 +653,7 @@ TEST(SceneSerializer, SaveRejectsDuplicateSceneIds) {
 
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsErr());
-    ASSERT_TRUE(saveResult.GetError() == ErrorCode::AlreadyExists);
+    ASSERT_TRUE(saveResult.GetError().Code() == ErrorCode::AlreadyExists);
 }
 
 TEST(SceneSerializer, LoadRebuildsStaleIndicesAfterDirectWorldClear) {
@@ -701,7 +701,7 @@ TEST(SceneSerializer, UnknownMetadataFlagRejected) {
     scene::SceneWorld sceneWorld2(world2);
     auto result = serializer.Load(sceneWorld2, data);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
     ASSERT_TRUE(world2.GetEntityCount() == 0);
     ASSERT_TRUE(sceneWorld2.GetSceneEntityCount() == 0);
 }

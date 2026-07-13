@@ -137,11 +137,11 @@ void PrintError(std::string_view step, ErrorCode code, std::string_view message)
 }
 
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
-    PrintError(step, result.GetError(), result.GetMessage());
+    PrintError(step, result.GetError().Code(), result.GetError().Message());
 }
 
 [[maybe_unused]] void PrintResultError(std::string_view step, const duct::Result<void>& result) {
-    PrintError(step, result.GetError(), result.GetMessage());
+    PrintError(step, result.GetError().Code(), result.GetError().Message());
 }
 
 void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
@@ -168,8 +168,7 @@ auto LoadRegisteredAsset(const duct::resource::AssetRegistry& assetRegistry,
     -> duct::Result<duct::resource::ResourceHandle<ResourceT>> {
     auto pathResult = assetRegistry.GetPath(assetId);
     if (pathResult.IsErr()) {
-        return duct::Result<duct::resource::ResourceHandle<ResourceT>>::Err(
-            pathResult.GetError(), std::string(pathResult.GetMessage()));
+        return duct::Result<duct::resource::ResourceHandle<ResourceT>>::Err(pathResult.GetError());
     }
     return resourceRegistry.Load<ResourceT>(pathResult.Unwrap());
 }
@@ -209,9 +208,9 @@ CreateRealModelGpuWindowTestContext(const duct::tests::rendering::GpuWindowTestC
     auto platformResult = duct::platform::Platform::Create(platformDesc);
     if (platformResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
-        result.error = platformResult.GetError();
+        result.error = platformResult.GetError().Code();
         result.step = "Platform::Create";
-        result.message = platformResult.GetMessage();
+        result.message = platformResult.GetError().Message();
         return result;
     }
     result.context.platform.emplace(std::move(platformResult).Unwrap());
@@ -224,9 +223,9 @@ CreateRealModelGpuWindowTestContext(const duct::tests::rendering::GpuWindowTestC
     auto windowResult = result.context.platform->CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
-        result.error = windowResult.GetError();
+        result.error = windowResult.GetError().Code();
         result.step = "Platform::CreateWindow";
-        result.message = windowResult.GetMessage();
+        result.message = windowResult.GetError().Message();
         return result;
     }
     result.context.window.emplace(std::move(windowResult).Unwrap());
@@ -238,9 +237,9 @@ CreateRealModelGpuWindowTestContext(const duct::tests::rendering::GpuWindowTestC
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
     if (deviceResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
-        result.error = deviceResult.GetError();
+        result.error = deviceResult.GetError().Code();
         result.step = "CreateRHIDevice";
-        result.message = deviceResult.GetMessage();
+        result.message = deviceResult.GetError().Message();
         return result;
     }
     result.context.device = std::move(deviceResult).Unwrap();
@@ -257,9 +256,9 @@ CreateRealModelGpuWindowTestContext(const duct::tests::rendering::GpuWindowTestC
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = result.context.device.get()});
     if (runtimeResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
-        result.error = runtimeResult.GetError();
+        result.error = runtimeResult.GetError().Code();
         result.step = "GpuRuntime::Create";
-        result.message = runtimeResult.GetMessage();
+        result.message = runtimeResult.GetError().Message();
         return result;
     }
     result.context.gpuRuntime =
@@ -306,8 +305,7 @@ auto LoadSceneShader(duct::rhi::RHIDevice& device, const char* filename,
 
     auto spirvResult = ReadBinaryFileBytes(shaderDir / "scene_renderer" / filename);
     if (spirvResult.IsErr()) {
-        return duct::Result<duct::rhi::ShaderHandle>::Err(spirvResult.GetError(),
-                                                          std::string(spirvResult.GetMessage()));
+        return duct::Result<duct::rhi::ShaderHandle>::Err(spirvResult.GetError());
     }
 
     auto spirv = std::move(spirvResult).Unwrap();
@@ -383,8 +381,7 @@ struct ForwardGoldenRuntimeFrame {
             .ownerToken = kForwardGoldenRenderOwner,
         });
     if (lifecycleResult.IsErr()) {
-        return duct::Result<ForwardGoldenRuntimeFrame>::Err(
-            lifecycleResult.GetError(), std::string(lifecycleResult.GetMessage()));
+        return duct::Result<ForwardGoldenRuntimeFrame>::Err(lifecycleResult.GetError());
     }
 
     auto lifecycle =
@@ -396,20 +393,17 @@ struct ForwardGoldenRuntimeFrame {
         .outputSet = outputSet,
     });
     if (tokenResult.IsErr()) {
-        return duct::Result<ForwardGoldenRuntimeFrame>::Err(tokenResult.GetError(),
-                                                            std::string(tokenResult.GetMessage()));
+        return duct::Result<ForwardGoldenRuntimeFrame>::Err(tokenResult.GetError());
     }
     auto token = std::move(tokenResult).Unwrap();
     auto serialResult = token.GetFrameSerial();
     if (serialResult.IsErr()) {
-        return duct::Result<ForwardGoldenRuntimeFrame>::Err(serialResult.GetError(),
-                                                            std::string(serialResult.GetMessage()));
+        return duct::Result<ForwardGoldenRuntimeFrame>::Err(serialResult.GetError());
     }
     auto snapshotResult = duct::render::CreateRenderFrameSnapshot(
         duct::render::RenderFrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
     if (snapshotResult.IsErr()) {
-        return duct::Result<ForwardGoldenRuntimeFrame>::Err(
-            snapshotResult.GetError(), std::string(snapshotResult.GetMessage()));
+        return duct::Result<ForwardGoldenRuntimeFrame>::Err(snapshotResult.GetError());
     }
 
     return duct::Result<ForwardGoldenRuntimeFrame>::Ok(ForwardGoldenRuntimeFrame{
@@ -425,11 +419,11 @@ struct ForwardGoldenRuntimeFrame {
     -> duct::Result<void> {
     auto acquire = frame.lifecycle->AcquireOutputs(frame.token);
     if (acquire.IsErr()) {
-        return duct::Result<void>::Err(acquire.GetError(), std::string(acquire.GetMessage()));
+        return duct::Result<void>::Err(acquire.GetError());
     }
     auto graphBegin = frame.lifecycle->BeginGraphBuild(frame.token);
     if (graphBegin.IsErr()) {
-        return duct::Result<void>::Err(graphBegin.GetError(), std::string(graphBegin.GetMessage()));
+        return duct::Result<void>::Err(graphBegin.GetError());
     }
     return duct::Result<void>::Ok();
 }
@@ -439,11 +433,11 @@ SubmitForwardGoldenRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& run
                                 ForwardGoldenRuntimeFrame& frame) -> duct::Result<void> {
     auto submit = frame.lifecycle->Submit(frame.token);
     if (submit.IsErr()) {
-        return duct::Result<void>::Err(submit.GetError(), std::string(submit.GetMessage()));
+        return duct::Result<void>::Err(submit.GetError());
     }
     auto runtimeEnd = runtime.EndFrame(frame.serial, true);
     if (runtimeEnd.IsErr()) {
-        return duct::Result<void>::Err(runtimeEnd.GetError(), std::string(runtimeEnd.GetMessage()));
+        return duct::Result<void>::Err(runtimeEnd.GetError());
     }
     return duct::Result<void>::Ok();
 }
@@ -452,11 +446,11 @@ SubmitForwardGoldenRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& run
     -> duct::Result<void> {
     auto present = frame.lifecycle->Present();
     if (present.IsErr()) {
-        return duct::Result<void>::Err(present.GetError(), std::string(present.GetMessage()));
+        return duct::Result<void>::Err(present.GetError());
     }
     auto retire = frame.lifecycle->RetireFrame(frame.serial);
     if (retire.IsErr()) {
-        return duct::Result<void>::Err(retire.GetError(), std::string(retire.GetMessage()));
+        return duct::Result<void>::Err(retire.GetError());
     }
     return duct::Result<void>::Ok();
 }
@@ -465,7 +459,7 @@ SubmitForwardGoldenRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& run
     -> duct::Result<void> {
     auto retired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
     if (retired.IsErr()) {
-        return duct::Result<void>::Err(retired.GetError(), std::string(retired.GetMessage()));
+        return duct::Result<void>::Err(retired.GetError());
     }
     return duct::Result<void>::Ok();
 }
@@ -773,14 +767,12 @@ struct RealModelDrawPayload {
 #endif
 
 auto PrefixError(std::string_view step, const duct::Result<void>& result) -> duct::Result<void> {
-    return duct::Result<void>::Err(result.GetError(),
-                                   std::string(step) + ": " + std::string(result.GetMessage()));
+    return duct::PropagateError(result.GetError(), std::string(step) + ": ");
 }
 
 template <typename T>
 auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::Result<void> {
-    return duct::Result<void>::Err(result.GetError(),
-                                   std::string(step) + ": " + std::string(result.GetMessage()));
+    return duct::PropagateError(result.GetError(), std::string(step) + ": ");
 }
 
 [[maybe_unused]] auto BuildRealModelDrawPayloads(
@@ -814,13 +806,12 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
 
         auto meshResult = registry.Get<duct::resource::MeshResource>(item.resolvedMesh);
         if (meshResult.IsErr()) {
-            return duct::Result<std::vector<RealModelDrawPayload>>::Err(
-                meshResult.GetError(), std::string(meshResult.GetMessage()));
+            return duct::Result<std::vector<RealModelDrawPayload>>::Err(meshResult.GetError());
         }
         auto meshUploadResult = residency.GetOrUploadMesh(item.resolvedMesh, meshResult.Unwrap());
         if (meshUploadResult.IsErr()) {
             return duct::Result<std::vector<RealModelDrawPayload>>::Err(
-                meshUploadResult.GetError(), std::string(meshUploadResult.GetMessage()));
+                meshUploadResult.GetError());
         }
 
         auto materialUploadResult =
@@ -828,7 +819,7 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
                                           metallicRoughnessTexture, emissiveTexture);
         if (materialUploadResult.IsErr()) {
             return duct::Result<std::vector<RealModelDrawPayload>>::Err(
-                materialUploadResult.GetError(), std::string(materialUploadResult.GetMessage()));
+                materialUploadResult.GetError());
         }
 
         const auto& meshBuffers = meshUploadResult.Unwrap().get();
@@ -1072,8 +1063,7 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
 
     auto uboResult = device.CreateBuffer(uboDesc);
     if (uboResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(uboResult.GetError(),
-                                                            std::string(uboResult.GetMessage()));
+        return duct::Result<RealModelMaterialOverride>::Err(uboResult.GetError());
     }
     materialOverride.materialUBO = uboResult.Unwrap();
 
@@ -1082,19 +1072,16 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
     upload.data = std::as_bytes(std::span{&uniforms, 1});
     auto uploadResult = gpuRuntime.UploadBuffer(upload);
     if (uploadResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(uploadResult.GetError(),
-                                                            std::string(uploadResult.GetMessage()));
+        return duct::Result<RealModelMaterialOverride>::Err(uploadResult.GetError());
     }
     auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(
-            consumeResult.GetError(), std::string(consumeResult.GetMessage()));
+        return duct::Result<RealModelMaterialOverride>::Err(consumeResult.GetError());
     }
 
     auto bindGroupResult = device.AllocateBindGroup(materialBindGroupLayout);
     if (bindGroupResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(
-            bindGroupResult.GetError(), std::string(bindGroupResult.GetMessage()));
+        return duct::Result<RealModelMaterialOverride>::Err(bindGroupResult.GetError());
     }
     materialOverride.bindGroup = bindGroupResult.Unwrap();
 
@@ -1143,8 +1130,7 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
 
     auto updateResult = device.UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(updateResult.GetError(),
-                                                            std::string(updateResult.GetMessage()));
+        return duct::Result<RealModelMaterialOverride>::Err(updateResult.GetError());
     }
 
     return duct::Result<RealModelMaterialOverride>::Ok(std::move(materialOverride));
@@ -1190,16 +1176,14 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
         duct::scene_renderer::FindLoadedResourceRef<duct::resource::EnvironmentResource>(
             environmentData.environment, assetRegistry, registry);
     if (environmentHandleResult.IsErr()) {
-        return duct::Result<void>::Err(environmentHandleResult.GetError(),
-                                       "Real-model environment resource resolve failed: " +
-                                           std::string(environmentHandleResult.GetMessage()));
+        return duct::PropagateError(environmentHandleResult.GetError(),
+                                    "Real-model environment resource resolve failed: ");
     }
     auto environmentHandle = environmentHandleResult.Unwrap();
     auto environmentResult = registry.Get(environmentHandle);
     if (environmentResult.IsErr()) {
-        return duct::Result<void>::Err(environmentResult.GetError(),
-                                       "Real-model environment resource lookup failed: " +
-                                           std::string(environmentResult.GetMessage()));
+        return duct::PropagateError(environmentResult.GetError(),
+                                    "Real-model environment resource lookup failed: ");
     }
     const auto& environment = environmentResult.Unwrap().get();
     if (environment.GetPrefilterMipLevels() <= 1U) {
@@ -1219,16 +1203,14 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
         duct::scene_renderer::FindLoadedResourceRef<duct::resource::TextureResource>(
             brdfLutRef, assetRegistry, registry);
     if (brdfHandleResult.IsErr()) {
-        return duct::Result<void>::Err(brdfHandleResult.GetError(),
-                                       "Real-model BRDF LUT resource resolve failed: " +
-                                           std::string(brdfHandleResult.GetMessage()));
+        return duct::PropagateError(brdfHandleResult.GetError(),
+                                    "Real-model BRDF LUT resource resolve failed: ");
     }
     auto brdfHandle = brdfHandleResult.Unwrap();
     auto brdfResult = registry.Get(brdfHandle);
     if (brdfResult.IsErr()) {
-        return duct::Result<void>::Err(brdfResult.GetError(),
-                                       "Real-model BRDF LUT resource lookup failed: " +
-                                           std::string(brdfResult.GetMessage()));
+        return duct::PropagateError(brdfResult.GetError(),
+                                    "Real-model BRDF LUT resource lookup failed: ");
     }
 
     auto brdfGpuResult = residency.GetOrUploadTexture(
@@ -1238,17 +1220,15 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
             .colorSpace = duct::resource::MaterialColorSpace::Data,
         });
     if (brdfGpuResult.IsErr()) {
-        return duct::Result<void>::Err(brdfGpuResult.GetError(),
-                                       "Real-model BRDF LUT GPU upload failed: " +
-                                           std::string(brdfGpuResult.GetMessage()));
+        return duct::PropagateError(brdfGpuResult.GetError(),
+                                    "Real-model BRDF LUT GPU upload failed: ");
     }
 
     auto environmentGpuResult =
         residency.GetOrUploadEnvironment(environmentHandle, environment, brdfGpuResult.Unwrap());
     if (environmentGpuResult.IsErr()) {
-        return duct::Result<void>::Err(environmentGpuResult.GetError(),
-                                       "Real-model environment GPU upload failed: " +
-                                           std::string(environmentGpuResult.GetMessage()));
+        return duct::PropagateError(environmentGpuResult.GetError(),
+                                    "Real-model environment GPU upload failed: ");
     }
 
     const auto& entry = environmentGpuResult.Unwrap().get();
@@ -1278,8 +1258,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     -> duct::Result<void> {
     auto swapchainResult = device.GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return duct::Result<void>::Err(swapchainResult.GetError(),
-                                       std::string(swapchainResult.GetMessage()));
+        return duct::Result<void>::Err(swapchainResult.GetError());
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
     resources.renderWidth = swapchain.GetWidth();
@@ -1296,30 +1275,28 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     auto vertResult = LoadSceneShader(device, "scene.vert.spv", duct::rhi::ShaderStage::Vertex,
                                       "real_model_scene_vert");
     if (vertResult.IsErr()) {
-        return duct::Result<void>::Err(vertResult.GetError(), std::string(vertResult.GetMessage()));
+        return duct::Result<void>::Err(vertResult.GetError());
     }
     resources.vertShader = vertResult.Unwrap();
 
     auto fragResult = LoadSceneShader(device, "scene.frag.spv", duct::rhi::ShaderStage::Fragment,
                                       "real_model_scene_frag");
     if (fragResult.IsErr()) {
-        return duct::Result<void>::Err(fragResult.GetError(), std::string(fragResult.GetMessage()));
+        return duct::Result<void>::Err(fragResult.GetError());
     }
     resources.fragShader = fragResult.Unwrap();
 
     auto skyboxVertResult = LoadSceneShader(
         device, "skybox.vert.spv", duct::rhi::ShaderStage::Vertex, "real_model_skybox_vert");
     if (skyboxVertResult.IsErr()) {
-        return duct::Result<void>::Err(skyboxVertResult.GetError(),
-                                       std::string(skyboxVertResult.GetMessage()));
+        return duct::Result<void>::Err(skyboxVertResult.GetError());
     }
     resources.skyboxVertShader = skyboxVertResult.Unwrap();
 
     auto skyboxFragResult = LoadSceneShader(
         device, "skybox.frag.spv", duct::rhi::ShaderStage::Fragment, "real_model_skybox_frag");
     if (skyboxFragResult.IsErr()) {
-        return duct::Result<void>::Err(skyboxFragResult.GetError(),
-                                       std::string(skyboxFragResult.GetMessage()));
+        return duct::Result<void>::Err(skyboxFragResult.GetError());
     }
     resources.skyboxFragShader = skyboxFragResult.Unwrap();
 
@@ -1333,8 +1310,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
         desc.debugName = "real_model_scene_frame_layout";
         auto layoutResult = device.CreateBindGroupLayout(desc);
         if (layoutResult.IsErr()) {
-            return duct::Result<void>::Err(layoutResult.GetError(),
-                                           std::string(layoutResult.GetMessage()));
+            return duct::Result<void>::Err(layoutResult.GetError());
         }
         resources.frameBindGroupLayout = layoutResult.Unwrap();
     }
@@ -1352,8 +1328,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
         desc.debugName = "real_model_scene_material_layout";
         auto layoutResult = device.CreateBindGroupLayout(desc);
         if (layoutResult.IsErr()) {
-            return duct::Result<void>::Err(layoutResult.GetError(),
-                                           std::string(layoutResult.GetMessage()));
+            return duct::Result<void>::Err(layoutResult.GetError());
         }
         resources.materialBindGroupLayout = layoutResult.Unwrap();
     }
@@ -1363,8 +1338,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
             duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(
                 device);
         if (layoutResult.IsErr()) {
-            return duct::Result<void>::Err(layoutResult.GetError(),
-                                           std::string(layoutResult.GetMessage()));
+            return duct::Result<void>::Err(layoutResult.GetError());
         }
         resources.environmentBindGroupLayout = layoutResult.Unwrap();
     }
@@ -1376,14 +1350,13 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     uboDesc.debugName = "real_model_scene_frame_ubo";
     auto uboResult = device.CreateBuffer(uboDesc);
     if (uboResult.IsErr()) {
-        return duct::Result<void>::Err(uboResult.GetError(), std::string(uboResult.GetMessage()));
+        return duct::Result<void>::Err(uboResult.GetError());
     }
     resources.frameUBO = uboResult.Unwrap();
 
     auto frameBindGroupResult = device.AllocateBindGroup(resources.frameBindGroupLayout);
     if (frameBindGroupResult.IsErr()) {
-        return duct::Result<void>::Err(frameBindGroupResult.GetError(),
-                                       std::string(frameBindGroupResult.GetMessage()));
+        return duct::Result<void>::Err(frameBindGroupResult.GetError());
     }
     resources.frameBindGroup = frameBindGroupResult.Unwrap();
 
@@ -1420,8 +1393,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     pipelineLayoutDesc.debugName = "real_model_scene_pipeline_layout";
     auto pipelineLayoutResult = device.CreatePipelineLayout(pipelineLayoutDesc);
     if (pipelineLayoutResult.IsErr()) {
-        return duct::Result<void>::Err(pipelineLayoutResult.GetError(),
-                                       std::string(pipelineLayoutResult.GetMessage()));
+        return duct::Result<void>::Err(pipelineLayoutResult.GetError());
     }
     resources.pipelineLayout = pipelineLayoutResult.Unwrap();
 
@@ -1433,8 +1405,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     depthDesc.debugName = "real_model_scene_depth";
     auto depthResult = device.CreateTexture(depthDesc);
     if (depthResult.IsErr()) {
-        return duct::Result<void>::Err(depthResult.GetError(),
-                                       std::string(depthResult.GetMessage()));
+        return duct::Result<void>::Err(depthResult.GetError());
     }
     resources.depthTexture = depthResult.Unwrap();
 
@@ -1465,8 +1436,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     pipelineDesc.debugName = "real_model_scene_pipeline";
     auto pipelineResult = device.CreateGraphicsPipeline(pipelineDesc);
     if (pipelineResult.IsErr()) {
-        return duct::Result<void>::Err(pipelineResult.GetError(),
-                                       std::string(pipelineResult.GetMessage()));
+        return duct::Result<void>::Err(pipelineResult.GetError());
     }
     resources.pipeline = pipelineResult.Unwrap();
 
@@ -1475,8 +1445,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     capturePipelineDesc.debugName = "real_model_capture_scene_pipeline";
     auto capturePipelineResult = device.CreateGraphicsPipeline(capturePipelineDesc);
     if (capturePipelineResult.IsErr()) {
-        return duct::Result<void>::Err(capturePipelineResult.GetError(),
-                                       std::string(capturePipelineResult.GetMessage()));
+        return duct::Result<void>::Err(capturePipelineResult.GetError());
     }
     resources.capturePipeline = capturePipelineResult.Unwrap();
 
@@ -1490,8 +1459,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     skyboxDesc.debugName = "real_model_skybox_pipeline";
     auto skyboxPipelineResult = device.CreateGraphicsPipeline(skyboxDesc);
     if (skyboxPipelineResult.IsErr()) {
-        return duct::Result<void>::Err(skyboxPipelineResult.GetError(),
-                                       std::string(skyboxPipelineResult.GetMessage()));
+        return duct::Result<void>::Err(skyboxPipelineResult.GetError());
     }
     resources.skyboxPipeline = skyboxPipelineResult.Unwrap();
 
@@ -1500,8 +1468,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     captureSkyboxDesc.debugName = "real_model_capture_skybox_pipeline";
     auto captureSkyboxPipelineResult = device.CreateGraphicsPipeline(captureSkyboxDesc);
     if (captureSkyboxPipelineResult.IsErr()) {
-        return duct::Result<void>::Err(captureSkyboxPipelineResult.GetError(),
-                                       std::string(captureSkyboxPipelineResult.GetMessage()));
+        return duct::Result<void>::Err(captureSkyboxPipelineResult.GetError());
     }
     resources.captureSkyboxPipeline = captureSkyboxPipelineResult.Unwrap();
 
@@ -1513,8 +1480,7 @@ auto SyncRealModelSwapchainResources(duct::rhi::RHIDevice& device,
     -> duct::Result<void> {
     auto swapchainResult = device.GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return duct::Result<void>::Err(swapchainResult.GetError(),
-                                       std::string(swapchainResult.GetMessage()));
+        return duct::Result<void>::Err(swapchainResult.GetError());
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
     const auto width = swapchain.GetWidth();
@@ -1549,8 +1515,7 @@ auto SyncRealModelSwapchainResources(duct::rhi::RHIDevice& device,
     depthDesc.debugName = "real_model_scene_depth";
     auto depthResult = device.CreateTexture(depthDesc);
     if (depthResult.IsErr()) {
-        return duct::Result<void>::Err(depthResult.GetError(),
-                                       std::string(depthResult.GetMessage()));
+        return duct::Result<void>::Err(depthResult.GetError());
     }
     resources.depthTexture = depthResult.Unwrap();
     return duct::Result<void>::Ok();
@@ -1592,8 +1557,7 @@ auto CreateRealModelCaptureResources(duct::rhi::RHIDevice& device,
     colorDesc.debugName = "real_model_environment_golden_color";
     auto colorResult = device.CreateTexture(colorDesc);
     if (colorResult.IsErr()) {
-        return duct::Result<void>::Err(colorResult.GetError(),
-                                       std::string(colorResult.GetMessage()));
+        return duct::Result<void>::Err(colorResult.GetError());
     }
     resources.captureColorTexture = colorResult.Unwrap();
 
@@ -1606,8 +1570,7 @@ auto CreateRealModelCaptureResources(duct::rhi::RHIDevice& device,
     auto depthResult = device.CreateTexture(depthDesc);
     if (depthResult.IsErr()) {
         DestroyRealModelCaptureResources(device, resources);
-        return duct::Result<void>::Err(depthResult.GetError(),
-                                       std::string(depthResult.GetMessage()));
+        return duct::Result<void>::Err(depthResult.GetError());
     }
     resources.captureDepthTexture = depthResult.Unwrap();
 
@@ -1619,8 +1582,7 @@ auto CreateRealModelCaptureResources(duct::rhi::RHIDevice& device,
     auto readbackResult = device.CreateBuffer(readbackDesc);
     if (readbackResult.IsErr()) {
         DestroyRealModelCaptureResources(device, resources);
-        return duct::Result<void>::Err(readbackResult.GetError(),
-                                       std::string(readbackResult.GetMessage()));
+        return duct::Result<void>::Err(readbackResult.GetError());
     }
     resources.captureReadbackBuffer = readbackResult.Unwrap();
     return duct::Result<void>::Ok();
@@ -1659,8 +1621,7 @@ auto PumpRealModelEvents(duct::platform::Platform& platform, duct::rhi::RHIDevic
                          bool& closeRequested) -> duct::Result<void> {
     auto pollResult = platform.PollEvents();
     if (pollResult.IsErr()) {
-        return duct::Result<void>::Err(pollResult.GetError(),
-                                       "PollEvents: " + std::string(pollResult.GetMessage()));
+        return duct::PropagateError(pollResult.GetError(), "PollEvents: ");
     }
 
     for (const auto& event : platform.GetEvents()) {
@@ -1700,9 +1661,8 @@ auto UpdateRealModelFrameState(
 
     auto environmentDataResult = world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
     if (environmentDataResult.IsErr()) {
-        return duct::Result<void>::Err(environmentDataResult.GetError(),
-                                       "GetSingleton(RenderEnvironmentData): " +
-                                           std::string(environmentDataResult.GetMessage()));
+        return duct::PropagateError(environmentDataResult.GetError(),
+                                    "GetSingleton(RenderEnvironmentData): ");
     }
     auto environmentStatusResult =
         ValidateRealModelEnvironmentData(environmentDataResult.Unwrap().get());
@@ -1712,9 +1672,7 @@ auto UpdateRealModelFrameState(
 
     auto updateResult = sceneRenderer.OnUpdate();
     if (updateResult.IsErr()) {
-        return duct::Result<void>::Err(updateResult.GetError(),
-                                       "SceneRenderer::OnUpdate: " +
-                                           std::string(updateResult.GetMessage()));
+        return duct::PropagateError(updateResult.GetError(), "SceneRenderer::OnUpdate: ");
     }
     return duct::Result<void>::Ok();
 }
@@ -1738,8 +1696,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
 
     auto abortWith = [&device](std::string_view step, auto& result) -> duct::Result<void> {
         device.AbortFrame();
-        return duct::Result<void>::Err(result.GetError(),
-                                       std::string(step) + ": " + std::string(result.GetMessage()));
+        return duct::PropagateError(result.GetError(), std::string(step) + ": ");
     };
 
     RealModelRenderTarget target;
@@ -1837,8 +1794,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         (void)commandList->EndRendering();
         (void)commandList->End();
         device.AbortFrame();
-        return duct::Result<void>::Err(result.GetError(),
-                                       std::string(step) + ": " + std::string(result.GetMessage()));
+        return duct::PropagateError(result.GetError(), std::string(step) + ": ");
     };
 
     duct::rhi::Viewport viewport{
@@ -1941,8 +1897,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
                                                     auto& result) -> duct::Result<void> {
             (void)commandList->End();
             device.AbortFrame();
-            return duct::Result<void>::Err(result.GetError(), std::string(step) + ": " +
-                                                                  std::string(result.GetMessage()));
+            return duct::PropagateError(result.GetError(), std::string(step) + ": ");
         };
 
         duct::rhi::RenderingInfo presentInfo;
@@ -1994,8 +1949,7 @@ auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
     auto copyResult = device.CopyTextureToBuffer(resources.captureColorTexture,
                                                  resources.captureReadbackBuffer, readbackRegion);
     if (copyResult.IsErr()) {
-        return duct::Result<RealModelCaptureImage>::Err(copyResult.GetError(),
-                                                        std::string(copyResult.GetMessage()));
+        return duct::Result<RealModelCaptureImage>::Err(copyResult.GetError());
     }
 
     RealModelCaptureImage image;
@@ -2005,8 +1959,7 @@ auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
     auto readResult =
         device.ReadBuffer(resources.captureReadbackBuffer, 0, std::span<std::byte>(image.pixels));
     if (readResult.IsErr()) {
-        return duct::Result<RealModelCaptureImage>::Err(readResult.GetError(),
-                                                        std::string(readResult.GetMessage()));
+        return duct::Result<RealModelCaptureImage>::Err(readResult.GetError());
     }
     return duct::Result<RealModelCaptureImage>::Ok(std::move(image));
 }
@@ -2023,8 +1976,7 @@ auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
     -> duct::Result<RealModelCaptureImage> {
     auto captureResourcesResult = CreateRealModelCaptureResources(device, resources);
     if (captureResourcesResult.IsErr()) {
-        return duct::Result<RealModelCaptureImage>::Err(
-            captureResourcesResult.GetError(), std::string(captureResourcesResult.GetMessage()));
+        return duct::Result<RealModelCaptureImage>::Err(captureResourcesResult.GetError());
     }
 
     const auto captureTarget = MakeRealModelCaptureTarget(resources);
@@ -2033,8 +1985,7 @@ auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
         renderEnvironmentSystem, sceneRenderer, drawPayloads, resources, &captureTarget,
         enableMaterialEnvironmentLighting, materialBindGroupOverride);
     if (renderResult.IsErr()) {
-        return duct::Result<RealModelCaptureImage>::Err(renderResult.GetError(),
-                                                        std::string(renderResult.GetMessage()));
+        return duct::Result<RealModelCaptureImage>::Err(renderResult.GetError());
     }
 
     device.WaitIdle();
@@ -2122,9 +2073,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     duct::jobs::JobSystem jobSystem;
     auto jobInit = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
     if (jobInit.IsErr()) {
-        return duct::Result<void>::Err(jobInit.GetError(),
-                                       "Forward golden JobSystem::Initialize failed: " +
-                                           std::string(jobInit.GetMessage()));
+        return duct::PropagateError(jobInit.GetError(),
+                                    "Forward golden JobSystem::Initialize failed: ");
     }
 
     duct::render_runtime::RenderRuntimeContext runtimeContext{
@@ -2149,9 +2099,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     if (shaderLibrary.IsErr()) {
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
-        return duct::Result<void>::Err(shaderLibrary.GetError(),
-                                       "Forward golden shader library load failed: " +
-                                           std::string(shaderLibrary.GetMessage()));
+        return duct::PropagateError(shaderLibrary.GetError(),
+                                    "Forward golden shader library load failed: ");
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
     auto pipelineProvider =
@@ -2161,9 +2110,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     if (providerRegistration.IsErr()) {
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
-        return duct::Result<void>::Err(providerRegistration.GetError(),
-                                       "Forward golden provider registration failed: " +
-                                           std::string(providerRegistration.GetMessage()));
+        return duct::PropagateError(providerRegistration.GetError(),
+                                    "Forward golden provider registration failed: ");
     }
 
     auto runtimeResult = duct::render_runtime::RenderRuntimeInstance::Create(
@@ -2177,9 +2125,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     if (runtimeResult.IsErr()) {
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
-        return duct::Result<void>::Err(runtimeResult.GetError(),
-                                       "Forward golden RenderRuntimeInstance::Create failed: " +
-                                           std::string(runtimeResult.GetMessage()));
+        return duct::PropagateError(runtimeResult.GetError(),
+                                    "Forward golden RenderRuntimeInstance::Create failed: ");
     }
     auto runtime = std::move(runtimeResult).Unwrap();
 
@@ -2193,10 +2140,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(
-                runtimeFrameResult.GetError(),
-                "Forward golden BeginForwardGoldenRuntimeFrame failed: " +
-                    std::string(runtimeFrameResult.GetMessage()));
+            return duct::PropagateError(runtimeFrameResult.GetError(),
+                                        "Forward golden BeginForwardGoldenRuntimeFrame failed: ");
         }
         auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
         bool runtimeFrameBegun = false;
@@ -2217,10 +2162,9 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(
+            return duct::PropagateError(
                 pipelineBegin.GetError(),
-                "Forward golden RenderRuntimeInstance::BeginFrame failed: " +
-                    std::string(pipelineBegin.GetMessage()));
+                "Forward golden RenderRuntimeInstance::BeginFrame failed: ");
         }
         runtimeFrameBegun = true;
 
@@ -2230,9 +2174,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(
-                extract.GetError(), "Forward golden RenderRuntimeInstance::Extract failed: " +
-                                        std::string(extract.GetMessage()));
+            return duct::PropagateError(extract.GetError(),
+                                        "Forward golden RenderRuntimeInstance::Extract failed: ");
         }
 
         const auto visibleRenderableCount = CountForwardVisibleRenderableEntities(world);
@@ -2253,9 +2196,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(beginRhiFrame.GetError(),
-                                           "Forward golden RHIDevice::BeginFrame failed: " +
-                                               std::string(beginRhiFrame.GetMessage()));
+            return duct::PropagateError(beginRhiFrame.GetError(),
+                                        "Forward golden RHIDevice::BeginFrame failed: ");
         }
 
         auto abortRhiAndRuntimeFrame = [&device, &abortRuntimeFrame]() {
@@ -2269,10 +2211,9 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(
+            return duct::PropagateError(
                 frameResource.GetError(),
-                "Forward golden RHIDevice::GetFrameResourceContext failed: " +
-                    std::string(frameResource.GetMessage()));
+                "Forward golden RHIDevice::GetFrameResourceContext failed: ");
         }
 
         auto commandListResult = device.BeginCommandList();
@@ -2281,9 +2222,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(commandListResult.GetError(),
-                                           "Forward golden RHIDevice::BeginCommandList failed: " +
-                                               std::string(commandListResult.GetMessage()));
+            return duct::PropagateError(commandListResult.GetError(),
+                                        "Forward golden RHIDevice::BeginCommandList failed: ");
         }
         auto* commandList = commandListResult.Unwrap();
 
@@ -2293,9 +2233,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(recordBegin.GetError(),
-                                           "Forward golden RHICommandList::Begin failed: " +
-                                               std::string(recordBegin.GetMessage()));
+            return duct::PropagateError(recordBegin.GetError(),
+                                        "Forward golden RHICommandList::Begin failed: ");
         }
 
         duct::frame_graph::FrameGraph graph;
@@ -2305,9 +2244,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(graphBegin.GetError(),
-                                           "Forward golden frame graph lifecycle begin failed: " +
-                                               std::string(graphBegin.GetMessage()));
+            return duct::PropagateError(graphBegin.GetError(),
+                                        "Forward golden frame graph lifecycle begin failed: ");
         }
         duct::render_runtime::RenderRuntimeFrameGraphContext graphContext{
             .frameGraph = graph,
@@ -2320,10 +2258,9 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(
+            return duct::PropagateError(
                 buildGraph.GetError(),
-                "Forward golden RenderRuntimeInstance::BuildFrameGraph failed: " +
-                    std::string(buildGraph.GetMessage()));
+                "Forward golden RenderRuntimeInstance::BuildFrameGraph failed: ");
         }
 
         auto compile = graph.Compile();
@@ -2332,9 +2269,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(compile.GetError(),
-                                           "Forward golden FrameGraph::Compile failed: " +
-                                               std::string(compile.GetMessage()));
+            return duct::PropagateError(compile.GetError(),
+                                        "Forward golden FrameGraph::Compile failed: ");
         }
         auto plan = graph.GetCompilePlan();
         if (plan.IsErr()) {
@@ -2342,9 +2278,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(plan.GetError(),
-                                           "Forward golden FrameGraph::GetCompilePlan failed: " +
-                                               std::string(plan.GetMessage()));
+            return duct::PropagateError(plan.GetError(),
+                                        "Forward golden FrameGraph::GetCompilePlan failed: ");
         }
         auto planValidation = ValidateForwardGoldenCompilePlan(plan.Unwrap().get());
         if (planValidation.IsErr()) {
@@ -2361,9 +2296,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(execute.GetError(),
-                                           "Forward golden FrameGraph::Execute failed: " +
-                                               std::string(execute.GetMessage()));
+            return duct::PropagateError(execute.GetError(),
+                                        "Forward golden FrameGraph::Execute failed: ");
         }
 
         auto recordEnd = commandList->End();
@@ -2372,9 +2306,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(recordEnd.GetError(),
-                                           "Forward golden RHICommandList::End failed: " +
-                                               std::string(recordEnd.GetMessage()));
+            return duct::PropagateError(recordEnd.GetError(),
+                                        "Forward golden RHICommandList::End failed: ");
         }
 
         auto submitLifecycle = SubmitForwardGoldenRuntimeFrame(*runtime, runtimeFrame);
@@ -2392,9 +2325,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return duct::Result<void>::Err(submitRhi.GetError(),
-                                           "Forward golden RHIDevice::SubmitAndPresent failed: " +
-                                               std::string(submitRhi.GetMessage()));
+            return duct::PropagateError(submitRhi.GetError(),
+                                        "Forward golden RHIDevice::SubmitAndPresent failed: ");
         }
 
         auto presented = PresentAndRetireForwardGoldenFrame(runtimeFrame);
@@ -2421,9 +2353,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     runtime->Shutdown();
     auto jobShutdown = jobSystem.Shutdown();
     if (jobShutdown.IsErr()) {
-        return duct::Result<void>::Err(jobShutdown.GetError(),
-                                       "Forward golden JobSystem::Shutdown failed: " +
-                                           std::string(jobShutdown.GetMessage()));
+        return duct::PropagateError(jobShutdown.GetError(),
+                                    "Forward golden JobSystem::Shutdown failed: ");
     }
     return duct::Result<void>::Ok();
 }
@@ -2438,10 +2369,10 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     (void)window;
 #endif
     auto tempDirResult = duct::tests::TempDir::Create("gpu_real_model_e2e");
-    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetMessage();
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     auto tempDir = std::move(tempDirResult).Unwrap();
     auto sourceBytesResult = ReadBinaryFileBytes(modelPath);
-    ASSERT_TRUE(sourceBytesResult.IsOk()) << sourceBytesResult.GetMessage();
+    ASSERT_TRUE(sourceBytesResult.IsOk()) << sourceBytesResult.GetError().Message();
     auto sourceBytes = std::move(sourceBytesResult).Unwrap();
     const auto sourceContentHash =
         duct::core::Sha256(std::span<const std::byte>{sourceBytes.data(), sourceBytes.size()});
@@ -2453,7 +2384,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     // 1. Import the glTF in-process through the asset importer core.
     auto importResult = duct::asset_importer::ImportMesh(sourcePath);
-    ASSERT_TRUE(importResult.IsOk()) << importResult.GetMessage();
+    ASSERT_TRUE(importResult.IsOk()) << importResult.GetError().Message();
     auto importData = std::move(importResult).Unwrap();
 
     const auto importedVerts = importData.mesh.GetVertexCount();
@@ -2474,24 +2405,24 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     const auto meshOutputPath = tempDir.Path() / "damaged_helmet.ductmesh";
 
     auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
-    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
     WriteBinaryFile(meshOutputPath, std::move(writeResult).Unwrap());
 
     auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir.Path());
-    ASSERT_TRUE(assetDatabaseResult.IsOk()) << assetDatabaseResult.GetMessage();
+    ASSERT_TRUE(assetDatabaseResult.IsOk()) << assetDatabaseResult.GetError().Message();
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
 
     auto meshAssetIdResult = assetDatabase.FindOrCreateAsset(
         sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()),
         meshOutputPath);
-    ASSERT_TRUE(meshAssetIdResult.IsOk()) << meshAssetIdResult.GetMessage();
+    ASSERT_TRUE(meshAssetIdResult.IsOk()) << meshAssetIdResult.GetError().Message();
     const auto meshAssetId = meshAssetIdResult.Unwrap();
 
     auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
         importData, sourcePath, meshOutputPath, sourceContentHash,
         duct::asset_importer::kDefaultImporterProfile, assetDatabase);
-    ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetMessage();
+    ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetError().Message();
     auto sidecarData = std::move(sidecarResult).Unwrap();
 
     for (const auto& warning : sidecarData.warnings) {
@@ -2504,13 +2435,13 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto meshArtifactResult = assetDatabase.RecordArtifact(
         meshAssetId, sourceContentHash, std::string(duct::asset_importer::kDefaultImporterProfile),
         std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v2", meshOutputPath);
-    ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetMessage();
+    ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetError().Message();
     const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
 
     const auto manifestPath = duct::asset_importer::MakeManifestOutputPath(meshOutputPath);
     auto manifestResult = duct::asset_importer::BuildImportManifest(
         meshAssetId, meshArtifactId, sidecarData.assetInfos, meshOutputPath, manifestPath);
-    ASSERT_TRUE(manifestResult.IsOk()) << manifestResult.GetMessage();
+    ASSERT_TRUE(manifestResult.IsOk()) << manifestResult.GetError().Message();
     auto manifest = std::move(manifestResult).Unwrap();
 
     const auto* materialInfo = FindProducedAssetInfo(
@@ -2545,28 +2476,28 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     mount.virtualRoot = "/sample";
     mount.physicalRoot = tempDir.Path();
     auto mountResult = vfs.Mount(mount);
-    ASSERT_TRUE(mountResult.IsOk()) << mountResult.GetMessage();
+    ASSERT_TRUE(mountResult.IsOk()) << mountResult.GetError().Message();
 
     duct::resource::AssetRegistry assetRegistry;
     auto engineResourceRootResult = ResolveEngineResourceRootForRealModelTest();
-    ASSERT_TRUE(engineResourceRootResult.IsOk()) << engineResourceRootResult.GetMessage();
+    ASSERT_TRUE(engineResourceRootResult.IsOk()) << engineResourceRootResult.GetError().Message();
     auto engineMountResult = duct::app::MountEngineResourcesAndRegisterBuiltinAssets(
         assetRegistry, vfs, engineResourceRootResult.Unwrap());
-    ASSERT_TRUE(engineMountResult.IsOk()) << engineMountResult.GetMessage();
+    ASSERT_TRUE(engineMountResult.IsOk()) << engineMountResult.GetError().Message();
 
     duct::resource::ResourceRegistry registry(vfs);
     duct::resource::ManifestMountDesc manifestMount;
     manifestMount.virtualRoot = "/sample";
     auto manifestMountResult =
         duct::resource::MountAssetManifest(manifest, assetRegistry, manifestMount);
-    ASSERT_TRUE(manifestMountResult.IsOk()) << manifestMountResult.GetMessage();
+    ASSERT_TRUE(manifestMountResult.IsOk()) << manifestMountResult.GetError().Message();
     auto mountedManifest = std::move(manifestMountResult).Unwrap();
     EXPECT_TRUE(mountedManifest.rootMeshAssetId == meshAssetId);
     EXPECT_EQ(mountedManifest.assets.size(), manifest.assets.size());
 
     auto loadResult =
         LoadRegisteredAsset<duct::resource::MeshResource>(assetRegistry, registry, meshAssetId);
-    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     auto handle = std::move(loadResult).Unwrap();
 
     auto getResult = registry.Get<duct::resource::MeshResource>(handle);
@@ -2575,19 +2506,19 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto environmentLoad = LoadRegisteredAsset<duct::resource::EnvironmentResource>(
         assetRegistry, registry, duct::scene_renderer::kDefaultEnvironmentAssetId);
-    ASSERT_TRUE(environmentLoad.IsOk()) << environmentLoad.GetMessage();
+    ASSERT_TRUE(environmentLoad.IsOk()) << environmentLoad.GetError().Message();
     auto environmentGet =
         registry.Get<duct::resource::EnvironmentResource>(environmentLoad.Unwrap());
-    ASSERT_TRUE(environmentGet.IsOk()) << environmentGet.GetMessage();
+    ASSERT_TRUE(environmentGet.IsOk()) << environmentGet.GetError().Message();
     const auto& environmentResource = environmentGet.Unwrap().get();
     EXPECT_GT(environmentResource.GetPrefilterMipLevels(), 1U);
     EXPECT_GT(environmentResource.GetMaxPrefilterLod(), 0.0F);
 
     auto brdfLutLoad = LoadRegisteredAsset<duct::resource::TextureResource>(
         assetRegistry, registry, duct::scene_renderer::kBrdfLutAssetId);
-    ASSERT_TRUE(brdfLutLoad.IsOk()) << brdfLutLoad.GetMessage();
+    ASSERT_TRUE(brdfLutLoad.IsOk()) << brdfLutLoad.GetError().Message();
     auto brdfLutGet = registry.Get<duct::resource::TextureResource>(brdfLutLoad.Unwrap());
-    ASSERT_TRUE(brdfLutGet.IsOk()) << brdfLutGet.GetMessage();
+    ASSERT_TRUE(brdfLutGet.IsOk()) << brdfLutGet.GetError().Message();
     const auto& brdfLut = brdfLutGet.Unwrap().get();
     EXPECT_EQ(brdfLut.GetWidth(), 256U);
     EXPECT_EQ(brdfLut.GetHeight(), 256U);
@@ -2608,13 +2539,13 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         auto textureLoad = LoadRegisteredAsset<duct::resource::TextureResource>(
             assetRegistry, registry, info->assetId);
         if (textureLoad.IsErr()) {
-            ADD_FAILURE() << textureLoad.GetMessage();
+            ADD_FAILURE() << textureLoad.GetError().Message();
             return false;
         }
         auto textureGet =
             registry.Get<duct::resource::TextureResource>(std::move(textureLoad).Unwrap());
         if (textureGet.IsErr()) {
-            ADD_FAILURE() << textureGet.GetMessage();
+            ADD_FAILURE() << textureGet.GetError().Message();
             return false;
         }
         const auto& texture = textureGet.Unwrap().get();
@@ -2636,10 +2567,10 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto materialLoad = LoadRegisteredAsset<duct::resource::MaterialResource>(
         assetRegistry, registry, materialInfo->assetId);
-    ASSERT_TRUE(materialLoad.IsOk()) << materialLoad.GetMessage();
+    ASSERT_TRUE(materialLoad.IsOk()) << materialLoad.GetError().Message();
     auto materialHandle = std::move(materialLoad).Unwrap();
     auto materialGet = registry.Get<duct::resource::MaterialResource>(materialHandle);
-    ASSERT_TRUE(materialGet.IsOk()) << materialGet.GetMessage();
+    ASSERT_TRUE(materialGet.IsOk()) << materialGet.GetError().Message();
     const auto& loadedMaterial = materialGet.Unwrap().get();
     EXPECT_TRUE(loadedMaterial.GetAlbedoMap().assetId == albedoInfo->assetId);
     EXPECT_TRUE(loadedMaterial.GetNormalMap().assetId == normalInfo->assetId);
@@ -2736,15 +2667,15 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     duct::scene_renderer::RenderEnvironmentSystem renderEnvironmentSys(world);
     renderEnvironmentSys.OnUpdate();
     auto environmentDataResult = world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
-    ASSERT_TRUE(environmentDataResult.IsOk()) << environmentDataResult.GetMessage();
+    ASSERT_TRUE(environmentDataResult.IsOk()) << environmentDataResult.GetError().Message();
     const auto& environmentData = environmentDataResult.Unwrap().get();
     auto environmentStatusResult = ValidateRealModelEnvironmentData(environmentData);
-    ASSERT_TRUE(environmentStatusResult.IsOk()) << environmentStatusResult.GetMessage();
+    ASSERT_TRUE(environmentStatusResult.IsOk()) << environmentStatusResult.GetError().Message();
 
 #if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
     auto forwardRuntimeResult = RenderForwardRealModelGoldenFrames(
         platform, window, device, gpuRuntime, vfs, assetRegistry, registry, world, cwt, camSys, 1);
-    ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetMessage();
+    ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
     if (!::testing::Test::HasFailure()) {
         std::printf("[PASS] Forward runtime rendered imported model (%u indices)\n",
                     importedIndices);
@@ -2753,7 +2684,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     SceneSwapchainRenderResources renderResources(device);
     auto renderResourcesResult = CreateRealModelRenderResources(device, renderResources);
-    ASSERT_TRUE(renderResourcesResult.IsOk()) << renderResourcesResult.GetMessage();
+    ASSERT_TRUE(renderResourcesResult.IsOk()) << renderResourcesResult.GetError().Message();
     EXPECT_TRUE(renderResources.skyboxPipeline.IsValid());
 
     duct::render_residency::RenderResidencyManager residency(
@@ -2761,7 +2692,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         renderResources.environmentBindGroupLayout);
     auto environmentBindingResult = ResolveRealModelEnvironmentBinding(
         environmentData, assetRegistry, registry, residency, renderResources);
-    ASSERT_TRUE(environmentBindingResult.IsOk()) << environmentBindingResult.GetMessage();
+    ASSERT_TRUE(environmentBindingResult.IsOk()) << environmentBindingResult.GetError().Message();
     EXPECT_TRUE(renderResources.environmentBindGroup.IsValid());
     EXPECT_TRUE(renderResources.hasEnvironmentLighting);
     EXPECT_GT(renderResources.environmentMaxPrefilterLod, 0.0F);
@@ -2797,24 +2728,24 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         if (textureLoad.IsErr()) {
             return duct::Result<
                 std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
-                Err(textureLoad.GetError(),
-                    std::string(label) + ": " + std::string(textureLoad.GetMessage()));
+                Err(textureLoad.GetError().Code(),
+                    std::string(label) + ": " + std::string(textureLoad.GetError().Message()));
         }
         const auto textureHandle = textureLoad.Unwrap();
         auto textureGet = registry.Get<duct::resource::TextureResource>(textureHandle);
         if (textureGet.IsErr()) {
             return duct::Result<
                 std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
-                Err(textureGet.GetError(),
-                    std::string(label) + ": " + std::string(textureGet.GetMessage()));
+                Err(textureGet.GetError().Code(),
+                    std::string(label) + ": " + std::string(textureGet.GetError().Message()));
         }
         auto textureGpuResult =
             residency.GetOrUploadTexture(textureHandle, textureGet.Unwrap(), policy);
         if (textureGpuResult.IsErr()) {
             return duct::Result<
                 std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
-                Err(textureGpuResult.GetError(),
-                    std::string(label) + ": " + std::string(textureGpuResult.GetMessage()));
+                Err(textureGpuResult.GetError().Code(),
+                    std::string(label) + ": " + std::string(textureGpuResult.GetError().Message()));
         }
         return textureGpuResult;
     };
@@ -2825,34 +2756,35 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
                                .slot = duct::resource::MaterialTextureSlot::BaseColor,
                                .colorSpace = duct::resource::MaterialColorSpace::SRGB,
                            });
-    ASSERT_TRUE(albedoGpuResult.IsOk()) << albedoGpuResult.GetMessage();
+    ASSERT_TRUE(albedoGpuResult.IsOk()) << albedoGpuResult.GetError().Message();
     auto normalGpuResult =
         uploadTextureEntry(normalInfo->assetId, "normal",
                            duct::render_residency::TextureResidencyPolicy{
                                .slot = duct::resource::MaterialTextureSlot::Normal,
                                .colorSpace = duct::resource::MaterialColorSpace::Normal,
                            });
-    ASSERT_TRUE(normalGpuResult.IsOk()) << normalGpuResult.GetMessage();
+    ASSERT_TRUE(normalGpuResult.IsOk()) << normalGpuResult.GetError().Message();
     auto metallicRoughnessGpuResult =
         uploadTextureEntry(mrInfo->assetId, "metallic-roughness",
                            duct::render_residency::TextureResidencyPolicy{
                                .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
                                .colorSpace = duct::resource::MaterialColorSpace::Data,
                            });
-    ASSERT_TRUE(metallicRoughnessGpuResult.IsOk()) << metallicRoughnessGpuResult.GetMessage();
+    ASSERT_TRUE(metallicRoughnessGpuResult.IsOk())
+        << metallicRoughnessGpuResult.GetError().Message();
     auto emissiveGpuResult =
         uploadTextureEntry(emissiveInfo->assetId, "emissive",
                            duct::render_residency::TextureResidencyPolicy{
                                .slot = duct::resource::MaterialTextureSlot::Emissive,
                                .colorSpace = duct::resource::MaterialColorSpace::SRGB,
                            });
-    ASSERT_TRUE(emissiveGpuResult.IsOk()) << emissiveGpuResult.GetMessage();
+    ASSERT_TRUE(emissiveGpuResult.IsOk()) << emissiveGpuResult.GetError().Message();
 
     auto drawPayloadResult = BuildRealModelDrawPayloads(
         sceneRenderer, registry, residency, materialHandle, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
         metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get());
-    ASSERT_TRUE(drawPayloadResult.IsOk()) << drawPayloadResult.GetMessage();
+    ASSERT_TRUE(drawPayloadResult.IsOk()) << drawPayloadResult.GetError().Message();
     auto drawPayloads = std::move(drawPayloadResult).Unwrap();
     EXPECT_EQ(drawPayloads.size(), loadedMesh.GetSubMeshes().size());
     EXPECT_GE(residency.Metrics().residentMaterialCount, 1u);
@@ -2891,7 +2823,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
         metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(), 0.08F,
         "real_model_low_roughness_material_ubo");
-    ASSERT_TRUE(lowRoughnessOverrideResult.IsOk()) << lowRoughnessOverrideResult.GetMessage();
+    ASSERT_TRUE(lowRoughnessOverrideResult.IsOk())
+        << lowRoughnessOverrideResult.GetError().Message();
     auto lowRoughnessOverride = std::move(lowRoughnessOverrideResult).Unwrap();
 
     auto highRoughnessOverrideResult = CreateRealModelMaterialOverride(
@@ -2899,38 +2832,40 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
         metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(), 1.0F,
         "real_model_high_roughness_material_ubo");
-    ASSERT_TRUE(highRoughnessOverrideResult.IsOk()) << highRoughnessOverrideResult.GetMessage();
+    ASSERT_TRUE(highRoughnessOverrideResult.IsOk())
+        << highRoughnessOverrideResult.GetError().Message();
     auto highRoughnessOverride = std::move(highRoughnessOverrideResult).Unwrap();
 
     auto environmentCaptureResult = RenderRealModelCaptureFrame(
         device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
         drawPayloads, renderResources, true);
-    ASSERT_TRUE(environmentCaptureResult.IsOk()) << environmentCaptureResult.GetMessage();
+    ASSERT_TRUE(environmentCaptureResult.IsOk()) << environmentCaptureResult.GetError().Message();
 
     auto directOnlyCaptureResult = RenderRealModelCaptureFrame(
         device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
         drawPayloads, renderResources, false);
-    ASSERT_TRUE(directOnlyCaptureResult.IsOk()) << directOnlyCaptureResult.GetMessage();
+    ASSERT_TRUE(directOnlyCaptureResult.IsOk()) << directOnlyCaptureResult.GetError().Message();
 
     auto lowRoughnessCaptureResult = RenderRealModelCaptureFrame(
         device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
         drawPayloads, renderResources, true, lowRoughnessOverride.bindGroup);
-    ASSERT_TRUE(lowRoughnessCaptureResult.IsOk()) << lowRoughnessCaptureResult.GetMessage();
+    ASSERT_TRUE(lowRoughnessCaptureResult.IsOk()) << lowRoughnessCaptureResult.GetError().Message();
 
     auto highRoughnessCaptureResult = RenderRealModelCaptureFrame(
         device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
         drawPayloads, renderResources, true, highRoughnessOverride.bindGroup);
-    ASSERT_TRUE(highRoughnessCaptureResult.IsOk()) << highRoughnessCaptureResult.GetMessage();
+    ASSERT_TRUE(highRoughnessCaptureResult.IsOk())
+        << highRoughnessCaptureResult.GetError().Message();
 
     auto environmentGoldenResult = ValidateRealModelEnvironmentGolden(
         environmentCaptureResult.Unwrap(), directOnlyCaptureResult.Unwrap(),
         lowRoughnessCaptureResult.Unwrap(), highRoughnessCaptureResult.Unwrap());
-    ASSERT_TRUE(environmentGoldenResult.IsOk()) << environmentGoldenResult.GetMessage();
+    ASSERT_TRUE(environmentGoldenResult.IsOk()) << environmentGoldenResult.GetError().Message();
 
     auto presentResult =
         RenderRealModelFrames(platform, device, world, camSys, renderCamSys, renderLightingSys,
                               renderEnvironmentSys, sceneRenderer, drawPayloads, renderResources);
-    ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
+    ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetError().Message();
 
     device.WaitIdle();
     lowRoughnessOverride.Destroy();

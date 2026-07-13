@@ -25,7 +25,7 @@ TEST(D3D12DxcBlob, OwnsCopiedBytecodeAfterSourceMutation) {
     const std::array<std::byte, 4> expected = source;
 
     auto blobResult = duct::rhi::d3d12::CreateDxcOwnedBlob(source);
-    ASSERT_TRUE(blobResult.IsOk()) << blobResult.GetMessage();
+    ASSERT_TRUE(blobResult.IsOk()) << blobResult.GetError().Message();
     auto blob = std::move(blobResult).Unwrap();
 
     source.fill(std::byte{0});
@@ -44,7 +44,7 @@ TEST(D3D12DxcBlob, KeepsDataAliveThroughComReferences) {
     };
 
     auto blobResult = duct::rhi::d3d12::CreateDxcOwnedBlob(source);
-    ASSERT_TRUE(blobResult.IsOk()) << blobResult.GetMessage();
+    ASSERT_TRUE(blobResult.IsOk()) << blobResult.GetError().Message();
     auto blob = std::move(blobResult).Unwrap();
 
     duct::rhi::d3d12::IDxcBlob* retained = nullptr;

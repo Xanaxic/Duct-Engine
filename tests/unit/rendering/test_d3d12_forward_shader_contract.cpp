@@ -52,7 +52,7 @@ TEST(D3D12ForwardShaderContract, RejectsSpirvOnlyPackageWithoutFallback) {
     }
 
     auto library = ShaderLibrary::LoadFromPackageRoot(packageRoot);
-    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
     ShaderVariantKey key;
     key.shader = ShaderId{"scene_renderer.forward"};
@@ -62,7 +62,7 @@ TEST(D3D12ForwardShaderContract, RejectsSpirvOnlyPackageWithoutFallback) {
     auto d3d12Package =
         library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::D3D12);
     ASSERT_TRUE(d3d12Package.IsErr());
-    EXPECT_NE(std::string(d3d12Package.GetMessage()).find("unsupported bytecode"),
+    EXPECT_NE(std::string(d3d12Package.GetError().Message()).find("unsupported bytecode"),
               std::string::npos);
 
     std::filesystem::remove_all(packageRoot);
@@ -70,7 +70,7 @@ TEST(D3D12ForwardShaderContract, RejectsSpirvOnlyPackageWithoutFallback) {
 
 TEST(D3D12ForwardShaderContract, AcceptsCheckedInDxilProductPackages) {
     auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
-    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
     struct ExpectedPackage {
         const char* id;
@@ -94,7 +94,7 @@ TEST(D3D12ForwardShaderContract, AcceptsCheckedInDxilProductPackages) {
 
         auto package =
             library.Unwrap().FindVariantStage(key, expectedPackage.stage, rhi::Backend::D3D12);
-        ASSERT_TRUE(package.IsOk()) << package.GetMessage();
+        ASSERT_TRUE(package.IsOk()) << package.GetError().Message();
         EXPECT_EQ(package.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Dxil);
         EXPECT_FALSE(package.Unwrap().bytecode.bytes.empty());
         EXPECT_NE(package.Unwrap().sourcePath.find(".dxil"), std::string::npos);

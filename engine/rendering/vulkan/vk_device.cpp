@@ -282,7 +282,7 @@ bool VulkanDevice::IsDeviceLost() const noexcept {
 auto VulkanDevice::RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
     -> Result<DeviceLostObserverId> {
     if (!impl_) {
-        return Result<DeviceLostObserverId>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<DeviceLostObserverId>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->deviceLostObservers_.Register(std::move(callback));
 }
@@ -324,8 +324,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
                                                  config.enableDebugLabels, surfaceExtensions);
 
     if (instanceResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(instanceResult.GetError(),
-                                                          std::string(instanceResult.GetMessage()));
+        return Result<std::unique_ptr<VulkanDevice>>::Err(instanceResult.GetError());
     }
     impl->instance_ = std::move(instanceResult).Unwrap();
 
@@ -334,8 +333,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     // ── Create surface ──────────────────────────────────────────
     auto surfaceResult = platform::CreateVulkanSurface(impl->instance_.Get(), window);
     if (surfaceResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(surfaceResult.GetError(),
-                                                          std::string(surfaceResult.GetMessage()));
+        return Result<std::unique_ptr<VulkanDevice>>::Err(surfaceResult.GetError());
     }
     impl->surface_ = surfaceResult.Unwrap();
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Vulkan surface created");
@@ -345,7 +343,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         SelectPhysicalDevice(impl->instance_.Get(), impl->surface_, adapter);
     if (physicalDeviceResult.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
-            physicalDeviceResult.GetError(), std::string(physicalDeviceResult.GetMessage()));
+            physicalDeviceResult.GetError());
     }
     const auto& physicalInfo = physicalDeviceResult.Unwrap();
     impl->physicalDevice_ = physicalInfo.device;
@@ -493,7 +491,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     });
     if (resourceManagerInit.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
-            resourceManagerInit.GetError(), std::string(resourceManagerInit.GetMessage()));
+            resourceManagerInit.GetError());
     }
     impl->featureProfile_.supportsDeviceLocalHostVisibleMemory =
         impl->resourceManager_.SupportsDeviceLocalHostVisible();
@@ -529,7 +527,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     });
     if (descriptorBinderInit.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
-            descriptorBinderInit.GetError(), std::string(descriptorBinderInit.GetMessage()));
+            descriptorBinderInit.GetError());
     }
 
     auto pipelineManagerInit = impl->pipelineManager_.Init(VulkanPipelineManagerInitInfo{
@@ -551,7 +549,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     });
     if (pipelineManagerInit.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
-            pipelineManagerInit.GetError(), std::string(pipelineManagerInit.GetMessage()));
+            pipelineManagerInit.GetError());
     }
 
     // ── Get queues ──────────────────────────────────────────────
@@ -603,7 +601,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     });
     if (copyServiceInit.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
-            copyServiceInit.GetError(), std::string(copyServiceInit.GetMessage()));
+            copyServiceInit.GetError());
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Logical device created");
@@ -612,7 +610,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     auto framebufferSize = window.GetFramebufferSize();
     if (framebufferSize.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
-            framebufferSize.GetError(), std::string(framebufferSize.GetMessage()));
+            framebufferSize.GetError());
     }
     auto [fbWidth, fbHeight] = framebufferSize.Unwrap();
 
@@ -624,7 +622,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
 
     if (swapchainResult.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
-            swapchainResult.GetError(), std::string(swapchainResult.GetMessage()));
+            swapchainResult.GetError());
     }
 
     impl->swapchain_ = std::make_unique<VulkanSwapchain>(std::move(swapchainResult).Unwrap());
@@ -670,7 +668,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     });
     if (frameExecutorInit.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
-            frameExecutorInit.GetError(), std::string(frameExecutorInit.GetMessage()));
+            frameExecutorInit.GetError());
     }
     device->impl_ = std::move(impl);
 
@@ -682,7 +680,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
 
 auto VulkanDevice::BeginFrame() -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->frameExecutor_.BeginFrame();
 }
@@ -700,7 +698,7 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
 
 auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->frameExecutor_.SubmitAndPresent(cmdList);
 }
@@ -715,7 +713,7 @@ void VulkanDevice::WaitIdle() noexcept {
 
 auto VulkanDevice::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->frameExecutor_.WaitForFrameCompletion(context);
 }
@@ -735,7 +733,7 @@ auto VulkanDevice::IsGpuProgressRetired(GpuProgressValue value) const noexcept -
 auto VulkanDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
     GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
-        return Result<GpuRetirementToken>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->frameExecutor_.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         queue, debugName);
@@ -768,7 +766,7 @@ void VulkanDevice::OnFramebufferResize(std::uint32_t width, std::uint32_t height
 
 auto VulkanDevice::GetSwapchain() const -> Result<std::reference_wrapper<const RHISwapchain>> {
     if (!impl_ || !impl_->rhiSwapchain_) {
-        return Result<std::reference_wrapper<const RHISwapchain>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<const RHISwapchain>>::Err(ErrorCode::NotInitialized,
                                                                        "Swapchain not available");
     }
     if (impl_->deviceLostObservers_.HasDeviceLost()) {
@@ -782,7 +780,7 @@ auto VulkanDevice::GetSwapchain() const -> Result<std::reference_wrapper<const R
 
 auto VulkanDevice::GetFrameResourceContext() const -> Result<FrameResourceContext> {
     if (!impl_) {
-        return Result<FrameResourceContext>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<FrameResourceContext>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->frameExecutor_.GetFrameResourceContext();
 }
@@ -791,7 +789,7 @@ auto VulkanDevice::GetFrameResourceContext() const -> Result<FrameResourceContex
 
 auto VulkanDevice::BeginCommandList() -> Result<RHICommandList*> {
     if (!impl_ || !impl_->swapchain_) {
-        return Result<RHICommandList*>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<RHICommandList*>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->frameExecutor_.BeginCommandList();
 }
@@ -822,7 +820,7 @@ VkFormat VulkanDevice::GetSwapchainFormat() const noexcept {
 
 auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_) {
-        return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.CreateBuffer(desc);
 }
@@ -830,7 +828,7 @@ auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
 auto VulkanDevice::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
     -> Result<RhiPlacedResourceRequirements> {
     if (!impl_) {
-        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::Unknown,
+        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::NotInitialized,
                                                           "Device not initialized");
     }
     return impl_->resourceManager_.GetPlacedBufferRequirements(desc, domain);
@@ -840,7 +838,7 @@ auto VulkanDevice::GetPlacedTextureRequirements(const TextureDesc& desc,
                                                 GpuMemoryDomain domain) const
     -> Result<RhiPlacedResourceRequirements> {
     if (!impl_) {
-        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::Unknown,
+        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::NotInitialized,
                                                           "Device not initialized");
     }
     return impl_->resourceManager_.GetPlacedTextureRequirements(desc, domain);
@@ -850,7 +848,7 @@ auto VulkanDevice::MergePlacedRequirements(
     std::span<const RhiPlacedResourceRequirements> requirements) const
     -> Result<RhiMergedBackingRequirement> {
     if (!impl_) {
-        return Result<RhiMergedBackingRequirement>::Err(ErrorCode::Unknown,
+        return Result<RhiMergedBackingRequirement>::Err(ErrorCode::NotInitialized,
                                                         "Device not initialized");
     }
     return impl_->resourceManager_.MergePlacedRequirements(requirements);
@@ -859,7 +857,7 @@ auto VulkanDevice::MergePlacedRequirements(
 auto VulkanDevice::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
     if (!impl_) {
-        return Result<RhiBackingBlockHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<RhiBackingBlockHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.AllocateBackingBlock(desc);
 }
@@ -872,14 +870,14 @@ void VulkanDevice::ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept {
 
 auto VulkanDevice::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_) {
-        return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.CreatePlacedBuffer(desc);
 }
 
 auto VulkanDevice::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_) {
-        return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.CreatePlacedTexture(desc);
 }
@@ -892,7 +890,7 @@ void VulkanDevice::DestroyBuffer(BufferHandle handle) noexcept {
 
 auto VulkanDevice::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<VulkanBuffer>> {
     if (!impl_) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::NotInitialized,
                                                                  "Device not initialized");
     }
     return impl_->resourceManager_.GetBuffer(handle);
@@ -902,7 +900,7 @@ auto VulkanDevice::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapp
 
 auto VulkanDevice::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
     if (!impl_) {
-        return Result<ShaderHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<ShaderHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->pipelineManager_.CreateShaderModule(desc);
 }
@@ -916,7 +914,7 @@ void VulkanDevice::DestroyShaderModule(ShaderHandle handle) noexcept {
 auto VulkanDevice::GetShaderModule(ShaderHandle handle)
     -> Result<std::reference_wrapper<VulkanShaderModule>> {
     if (!impl_) {
-        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(ErrorCode::NotInitialized,
                                                                        "Device not initialized");
     }
     return impl_->pipelineManager_.GetShaderModule(handle);
@@ -926,7 +924,7 @@ auto VulkanDevice::GetShaderModule(ShaderHandle handle)
 
 auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
     if (!impl_) {
-        return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->pipelineManager_.CreatePipelineLayout(desc);
 }
@@ -940,7 +938,7 @@ void VulkanDevice::DestroyPipelineLayout(PipelineHandle handle) noexcept {
 auto VulkanDevice::GetPipelineLayout(PipelineHandle handle)
     -> Result<std::reference_wrapper<VulkanPipelineLayout>> {
     if (!impl_) {
-        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(ErrorCode::NotInitialized,
                                                                          "Device not initialized");
     }
     return impl_->pipelineManager_.GetPipelineLayout(handle);
@@ -951,7 +949,7 @@ auto VulkanDevice::GetPipelineLayout(PipelineHandle handle)
 auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
     if (!impl_) {
-        return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->pipelineManager_.CreateGraphicsPipeline(desc);
 }
@@ -966,7 +964,7 @@ auto VulkanDevice::GetGraphicsPipeline(PipelineHandle handle)
     -> Result<std::reference_wrapper<VulkanGraphicsPipeline>> {
     if (!impl_) {
         return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::Unknown, "Device not initialized");
+            ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->pipelineManager_.GetGraphicsPipeline(handle);
 }
@@ -975,7 +973,7 @@ auto VulkanDevice::GetGraphicsPipeline(PipelineHandle handle)
 
 auto VulkanDevice::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
     if (!impl_) {
-        return Result<BufferInfo>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BufferInfo>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.GetBufferInfo(handle);
 }
@@ -983,7 +981,7 @@ auto VulkanDevice::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo
 auto VulkanDevice::WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                std::span<const std::byte> data) -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.WriteBuffer(handle, offset, data);
 }
@@ -991,7 +989,7 @@ auto VulkanDevice::WriteBuffer(BufferHandle handle, std::uint64_t offset,
 auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
                               std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->copyService_.CopyBuffer(src, dst, srcOffset, dstOffset, size);
 }
@@ -1001,7 +999,7 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
 auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                        const BufferTextureCopyRegion& region) -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->copyService_.CopyBufferToTexture(src, dst, region);
 }
@@ -1011,7 +1009,7 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 auto VulkanDevice::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
     -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->copyService_.ReadBuffer(handle, offset, dst);
 }
@@ -1019,7 +1017,7 @@ auto VulkanDevice::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::sp
 auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                        const BufferTextureCopyRegion& region) -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->copyService_.CopyTextureToBuffer(src, dst, region);
 }
@@ -1027,7 +1025,7 @@ auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
 auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_) {
-        return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.CreateTexture(desc);
 }
@@ -1040,7 +1038,7 @@ void VulkanDevice::DestroyTexture(TextureHandle handle) noexcept {
 
 auto VulkanDevice::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
     if (!impl_) {
-        return Result<TextureInfo>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<TextureInfo>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.GetTextureInfo(handle);
 }
@@ -1049,8 +1047,7 @@ auto VulkanDevice::CreateAccelerationStructure(const AccelerationStructureDesc& 
     -> Result<AccelerationStructureHandle> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<AccelerationStructureHandle>::Err(validation.GetError(),
-                                                        std::string(validation.GetMessage()));
+        return Result<AccelerationStructureHandle>::Err(validation.GetError());
     }
     return Result<AccelerationStructureHandle>::Err(
         ErrorCode::InvalidData, "Vulkan CreateAccelerationStructure is unsupported; acceleration "
@@ -1069,7 +1066,7 @@ auto VulkanDevice::GetAccelerationStructureInfo(AccelerationStructureHandle /*ha
 auto VulkanDevice::GetTexture(TextureHandle handle)
     -> Result<std::reference_wrapper<VulkanTexture>> {
     if (!impl_) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::NotInitialized,
                                                                   "Device not initialized");
     }
     return impl_->resourceManager_.GetTexture(handle);
@@ -1077,7 +1074,7 @@ auto VulkanDevice::GetTexture(TextureHandle handle)
 
 auto VulkanDevice::GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout> {
     if (!impl_) {
-        return Result<VkImageLayout>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<VkImageLayout>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.GetTextureLayout(handle);
 }
@@ -1092,7 +1089,7 @@ void VulkanDevice::SetTextureLayout(TextureHandle handle, VkImageLayout layout) 
 
 auto VulkanDevice::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
     if (!impl_) {
-        return Result<SamplerHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<SamplerHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->resourceManager_.CreateSampler(desc);
 }
@@ -1106,7 +1103,7 @@ void VulkanDevice::DestroySampler(SamplerHandle handle) noexcept {
 auto VulkanDevice::GetSampler(SamplerHandle handle)
     -> Result<std::reference_wrapper<VulkanSampler>> {
     if (!impl_) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::NotInitialized,
                                                                   "Device not initialized");
     }
     return impl_->resourceManager_.GetSampler(handle);
@@ -1117,7 +1114,7 @@ auto VulkanDevice::GetSampler(SamplerHandle handle)
 auto VulkanDevice::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
     if (!impl_) {
-        return Result<BindGroupLayoutHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BindGroupLayoutHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->descriptorBinder_.CreateBindGroupLayout(desc);
 }
@@ -1132,7 +1129,7 @@ auto VulkanDevice::GetDescriptorLayout(BindGroupLayoutHandle handle)
     -> Result<std::reference_wrapper<VulkanDescriptorLayout>> {
     if (!impl_) {
         return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
-            ErrorCode::Unknown, "Device not initialized");
+            ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->descriptorBinder_.GetDescriptorLayout(handle);
 }
@@ -1141,7 +1138,7 @@ auto VulkanDevice::GetDescriptorLayout(BindGroupLayoutHandle handle)
 
 auto VulkanDevice::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> {
     if (!impl_) {
-        return Result<BindGroupHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BindGroupHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->descriptorBinder_.AllocateBindGroup(layout);
 }
@@ -1154,7 +1151,7 @@ void VulkanDevice::FreeBindGroup(BindGroupHandle set) noexcept {
 
 auto VulkanDevice::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet> {
     if (!impl_) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<VkDescriptorSet>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->descriptorBinder_.GetDescriptorSet(handle);
 }
@@ -1162,12 +1159,11 @@ auto VulkanDevice::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescript
 auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
                                             BindGroupHandle bindGroup) -> Result<VkDescriptorSet> {
     if (!impl_) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<VkDescriptorSet>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     auto slotsResult = impl_->pipelineManager_.GetPipelineLayoutBindGroupLayouts(pipelineLayout);
     if (slotsResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(slotsResult.GetError(),
-                                            std::string(slotsResult.GetMessage()));
+        return Result<VkDescriptorSet>::Err(slotsResult.GetError());
     }
     return impl_->descriptorBinder_.ValidateBindGroupBinding(groupIndex, slotsResult.Unwrap().get(),
                                                              bindGroup);
@@ -1177,7 +1173,7 @@ auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex, PipelineHa
 
 auto VulkanDevice::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     return impl_->descriptorBinder_.UpdateBindGroup(writes);
 }

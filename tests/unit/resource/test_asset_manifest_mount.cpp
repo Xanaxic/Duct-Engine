@@ -155,7 +155,7 @@ TEST(AssetManifestMount, AllowIdempotentFalseRejection) {
     desc.allowIdempotent = false;
     auto result2 = duct::resource::MountAssetManifest(manifest, registry, desc);
     ASSERT_TRUE(result2.IsErr());
-    EXPECT_TRUE(result2.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result2.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 // MU4: Conflict different path — register AssetId with path /a/model.ductmesh, try mount same
@@ -182,7 +182,7 @@ TEST(AssetManifestMount, ConflictDifferentPath) {
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 // MU5: Conflict different typeHash — register with MeshResource typeHash, try mount with
@@ -209,7 +209,7 @@ TEST(AssetManifestMount, ConflictDifferentTypeHash) {
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 // MU6: Empty virtualRoot rejected
@@ -227,7 +227,7 @@ TEST(AssetManifestMount, EmptyVirtualRootRejected) {
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
 }
 
 // MU7: Invalid virtualRoots rejected
@@ -252,7 +252,7 @@ TEST(AssetManifestMount, InvalidVirtualRootsRejected) {
         desc.allowIdempotent = true;
         auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
     }
 }
 
@@ -350,7 +350,7 @@ TEST(AssetManifestMount, InvalidManifestPropagated) {
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // MU11: virtualRoot "/" accepted
@@ -394,7 +394,7 @@ TEST(AssetManifestMount, TrailingSlashVirtualRootRejected) {
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
 }
 
 // MU13: Two distinct manifests in same registry
@@ -455,7 +455,7 @@ TEST(AssetManifestMount, SameAssetIdDifferentVirtualRootRejected) {
 
     auto resultB = duct::resource::MountAssetManifest(manifest, registry, descB);
     ASSERT_TRUE(resultB.IsErr());
-    EXPECT_TRUE(resultB.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(resultB.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 // MU15: Max-value AssetId
@@ -500,7 +500,7 @@ TEST(AssetManifestMount, DifferentAssetIdSamePathRejected) {
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
     EXPECT_TRUE(registry.GetEntryCount() == 1);
 }
 

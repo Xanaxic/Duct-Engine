@@ -120,7 +120,7 @@ TEST(SetTrivialReflectedPropertyCommand, ExecuteUndoRedoRoundTripsTransformValue
     auto command = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, context.Editors(), sceneId.value(), duct::scene::Transform::StaticTypeHash(),
         *positionProp, &newPosition);
-    ASSERT_TRUE(command.IsOk()) << command.GetMessage();
+    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
 
     duct::editor_documents::SceneCommandContext cmdCtx(sceneWorld);
     ASSERT_TRUE(stack.Execute(std::move(command).Unwrap(), cmdCtx).IsOk());
@@ -156,14 +156,14 @@ TEST(SetTrivialReflectedPropertyCommand, SamePropertySameGestureMergesIntoOneUnd
     auto first = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, context.Editors(), sceneId.value(), duct::scene::Transform::StaticTypeHash(),
         *positionProp, &firstPosition);
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     ASSERT_TRUE(stack.Execute(std::move(first).Unwrap(), cmdCtx, dragGesture).IsOk());
 
     const duct::math::float3 secondPosition{2.0F, 0.0F, 0.0F};
     auto second = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, context.Editors(), sceneId.value(), duct::scene::Transform::StaticTypeHash(),
         *positionProp, &secondPosition);
-    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     ASSERT_TRUE(stack.Execute(std::move(second).Unwrap(), cmdCtx, dragGesture).IsOk());
     EXPECT_FLOAT_EQ(world.GetComponent<duct::scene::Transform>(entity).Unwrap().get().position.x,
                     2.0F);
@@ -192,7 +192,7 @@ TEST(SetTrivialReflectedPropertyCommand, SamePropertyDifferentGesturesProduceTwo
     auto first = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, context.Editors(), sceneId.value(), duct::scene::Transform::StaticTypeHash(),
         *positionProp, &firstPosition);
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     ASSERT_TRUE(stack
                     .Execute(std::move(first).Unwrap(), cmdCtx,
                              duct::editor_framework::EditorCommandMergeKey{.gestureId = 11})
@@ -202,7 +202,7 @@ TEST(SetTrivialReflectedPropertyCommand, SamePropertyDifferentGesturesProduceTwo
     auto second = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, context.Editors(), sceneId.value(), duct::scene::Transform::StaticTypeHash(),
         *positionProp, &secondPosition);
-    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     ASSERT_TRUE(stack
                     .Execute(std::move(second).Unwrap(), cmdCtx,
                              duct::editor_framework::EditorCommandMergeKey{.gestureId = 12})
@@ -234,13 +234,13 @@ TEST(SetTrivialReflectedPropertyCommand, DiscreteCheckboxTogglesUndoOneStepAtATi
     const bool firstValue = true;
     auto first = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, editors, sceneId.value(), kBoolComponentTypeHash, enabledProp, &firstValue);
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     ASSERT_TRUE(stack.Execute(std::move(first).Unwrap(), cmdCtx).IsOk());
 
     const bool secondValue = false;
     auto second = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, editors, sceneId.value(), kBoolComponentTypeHash, enabledProp, &secondValue);
-    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     ASSERT_TRUE(stack.Execute(std::move(second).Unwrap(), cmdCtx).IsOk());
     EXPECT_FALSE(world.GetComponent<BoolComponent>(entity).Unwrap().get().enabled);
 
@@ -267,8 +267,8 @@ TEST(SetTrivialReflectedPropertyCommand, UnsupportedStringPropertyReturnsErrBefo
         sceneWorld, editors, sceneId.value(), kNameComponentTypeHash, stringProp, &newName);
 
     ASSERT_TRUE(command.IsErr());
-    EXPECT_EQ(command.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(command.GetMessage()).find("trivial"), std::string::npos);
+    EXPECT_EQ(command.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(command.GetError().Message()).find("trivial"), std::string::npos);
     EXPECT_EQ(world.GetComponent<NameComponent>(entity).Unwrap().get().value, "old");
 }
 
@@ -287,7 +287,7 @@ TEST(SetTrivialReflectedPropertyCommand, ApplyFailureLeavesTransformValueAndStac
     auto command = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, context.Editors(), sceneId.value(), duct::scene::Transform::StaticTypeHash(),
         *positionProp, &newPosition);
-    ASSERT_TRUE(command.IsOk()) << command.GetMessage();
+    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
 
     ASSERT_TRUE(world.RemoveComponent<duct::scene::TransformDirty>(entity).IsOk());
 
@@ -295,7 +295,7 @@ TEST(SetTrivialReflectedPropertyCommand, ApplyFailureLeavesTransformValueAndStac
     duct::editor_documents::SceneCommandContext cmdCtx(sceneWorld);
     auto executed = stack.Execute(std::move(command).Unwrap(), cmdCtx);
     ASSERT_TRUE(executed.IsErr());
-    EXPECT_EQ(executed.GetError(), duct::ErrorCode::ComponentRequired);
+    EXPECT_EQ(executed.GetError().Code(), duct::ErrorCode::ComponentRequired);
     EXPECT_FLOAT_EQ(world.GetComponent<duct::scene::Transform>(entity).Unwrap().get().position.x,
                     0.0F);
     EXPECT_FALSE(stack.CanUndo());
@@ -317,13 +317,13 @@ TEST(SetTrivialReflectedPropertyCommand, ApplyReturnsErrWhenSceneEntityIdCannotR
     auto command = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, context.Editors(), sceneId.value(), duct::scene::Transform::StaticTypeHash(),
         *positionProp, &newPosition);
-    ASSERT_TRUE(command.IsOk()) << command.GetMessage();
+    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
     ASSERT_TRUE(sceneWorld.DestroyEntity(entity).IsOk());
 
     duct::editor_documents::SceneCommandContext cmdCtx(sceneWorld);
     auto applied = command.Unwrap()->Apply(cmdCtx);
     ASSERT_TRUE(applied.IsErr());
-    EXPECT_EQ(applied.GetError(), duct::ErrorCode::EntityNotFound);
+    EXPECT_EQ(applied.GetError().Code(), duct::ErrorCode::EntityNotFound);
 }
 
 TEST(SetTrivialReflectedPropertyCommand, NonSceneContextReturnsErr) {
@@ -341,7 +341,7 @@ TEST(SetTrivialReflectedPropertyCommand, NonSceneContextReturnsErr) {
     auto command = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, context.Editors(), sceneId.value(), duct::scene::Transform::StaticTypeHash(),
         *positionProp, &newPosition);
-    ASSERT_TRUE(command.IsOk()) << command.GetMessage();
+    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
 
     // Pass a context that is not SceneCommandContext — must not silently succeed.
     NonSceneCommandContext badCtx;
@@ -364,7 +364,7 @@ TEST(SetTrivialReflectedPropertyCommand, RevertNonSceneContextReturnsErr) {
     auto command = duct::editor_documents::SetTrivialReflectedPropertyCommand::Create(
         sceneWorld, context.Editors(), sceneId.value(), duct::scene::Transform::StaticTypeHash(),
         *positionProp, &newPosition);
-    ASSERT_TRUE(command.IsOk()) << command.GetMessage();
+    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
 
     // Apply with correct context first so Revert has something to undo.
     duct::editor_documents::SceneCommandContext cmdCtx(sceneWorld);

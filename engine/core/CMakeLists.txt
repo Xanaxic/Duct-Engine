@@ -9,9 +9,11 @@ add_library(duct_core STATIC
     identity/entity_handle.h
     identity/scene_entity_id.h
     error/assert.h
+    error/error.h
     error/error.cpp
     error/error_code.h
     error/result.h
+    error/result_macros.h
     identity/guid.cpp
     identity/guid.h
     hash/fnv1a.h
@@ -153,9 +155,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     identity/entity_handle.h
     identity/scene_entity_id.h
     error/assert.h
+    error/error.h
     error/error.cpp
     error/error_code.h
     error/result.h
+    error/result_macros.h
     identity/guid.cpp
     identity/guid.h
     hash/fnv1a.h

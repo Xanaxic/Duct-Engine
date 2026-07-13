@@ -166,7 +166,7 @@ constexpr std::array kTextureKindDescriptors{
         file.write(reinterpret_cast<const char*>(bytes.data()),
                    static_cast<std::streamsize>(bytes.size()));
         if (!file.good()) {
-            return Result<void>::Err(ErrorCode::Unknown,
+            return Result<void>::Err(ErrorCode::PlatformFailure,
                                      "Failed to write sidecar temp file: " + tempPath.string());
         }
     }
@@ -294,9 +294,7 @@ constexpr std::array kTextureKindDescriptors{
         auto typeHashResult =
             duct::resource::ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
-            return Result<void>::Err(typeHashResult.GetError(),
-                                     "Asset database entry " +
-                                         std::string(typeHashResult.GetMessage()));
+            return duct::PropagateError(typeHashResult.GetError(), "Asset database entry ");
         }
         if (!IsValidStoredProjectPath(entry.latestOutputPath)) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -405,7 +403,7 @@ constexpr std::array kTextureKindDescriptors{
 
     auto idResult = duct::core::ParseAssetId(json["assetId"].get<std::string>());
     if (idResult.IsErr()) {
-        return Result<SourceMeta>::Err(idResult.GetError(), std::string(idResult.GetMessage()));
+        return Result<SourceMeta>::Err(idResult.GetError());
     }
 
     SourceMeta meta;
@@ -421,8 +419,7 @@ constexpr std::array kTextureKindDescriptors{
         }
         auto subassetIdResult = duct::core::ParseAssetId(it.value().get<std::string>());
         if (subassetIdResult.IsErr()) {
-            return Result<SourceMeta>::Err(subassetIdResult.GetError(),
-                                           std::string(subassetIdResult.GetMessage()));
+            return Result<SourceMeta>::Err(subassetIdResult.GetError());
         }
         auto subassetId = std::move(subassetIdResult).Unwrap();
         if (subassetId.IsNull()) {
@@ -465,7 +462,7 @@ constexpr std::array kTextureKindDescriptors{
         metaSourcePath.replace_extension();
         auto metaResult = LoadSourceMeta(metaSourcePath);
         if (metaResult.IsErr()) {
-            return Result<void>::Err(metaResult.GetError(), std::string(metaResult.GetMessage()));
+            return Result<void>::Err(metaResult.GetError());
         }
         const auto& meta = metaResult.Unwrap();
         if (meta.assetId == assetId) {
@@ -497,8 +494,7 @@ auto SourceMetaPathFor(const std::filesystem::path& sourcePath) -> std::filesyst
 auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta> {
     auto bytesResult = ReadFileBytes(SourceMetaPathFor(sourcePath), "Source meta");
     if (bytesResult.IsErr()) {
-        return Result<SourceMeta>::Err(bytesResult.GetError(),
-                                       std::string(bytesResult.GetMessage()));
+        return Result<SourceMeta>::Err(bytesResult.GetError());
     }
     return ParseSourceMetaFromJson(std::move(bytesResult).Unwrap());
 }
@@ -530,8 +526,7 @@ auto LoadOrCreateSourceMeta(const std::filesystem::path& sourcePath) -> Result<S
     meta.assetId = duct::core::GenerateAssetIdV4();
     auto writeResult = WriteSourceMeta(sourcePath, meta);
     if (writeResult.IsErr()) {
-        return Result<SourceMeta>::Err(writeResult.GetError(),
-                                       std::string(writeResult.GetMessage()));
+        return Result<SourceMeta>::Err(writeResult.GetError());
     }
     return Result<SourceMeta>::Ok(std::move(meta));
 }
@@ -540,8 +535,7 @@ auto AssetDatabase::SetProjectRoot(std::filesystem::path projectRoot) -> Result<
     auto normalizedRootResult = NormalizeProjectRoot(projectRoot);
     if (normalizedRootResult.IsErr()) {
         projectRoot_.clear();
-        return Result<void>::Err(normalizedRootResult.GetError(),
-                                 std::string(normalizedRootResult.GetMessage()));
+        return Result<void>::Err(normalizedRootResult.GetError());
     }
     projectRoot_ = std::move(normalizedRootResult).Unwrap();
     return Result<void>::Ok();
@@ -551,8 +545,7 @@ auto CreateAssetDatabase(std::filesystem::path projectRoot) -> Result<AssetDatab
     AssetDatabase database;
     auto rootResult = database.SetProjectRoot(std::move(projectRoot));
     if (rootResult.IsErr()) {
-        return Result<AssetDatabase>::Err(rootResult.GetError(),
-                                          std::string(rootResult.GetMessage()));
+        return Result<AssetDatabase>::Err(rootResult.GetError());
     }
     return Result<AssetDatabase>::Ok(std::move(database));
 }
@@ -576,27 +569,22 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
     }
     auto typeHashResult = duct::resource::ResolveManifestAssetTypeHash(kind, typeName);
     if (typeHashResult.IsErr()) {
-        return Result<duct::core::AssetId>::Err(typeHashResult.GetError(),
-                                                "Asset database " +
-                                                    std::string(typeHashResult.GetMessage()));
+        return duct::PropagateError(typeHashResult.GetError(), "Asset database ");
     }
 
     auto normalizedSourceResult = NormalizePathForDatabase(projectRoot_, sourcePath);
     if (normalizedSourceResult.IsErr()) {
-        return Result<duct::core::AssetId>::Err(normalizedSourceResult.GetError(),
-                                                std::string(normalizedSourceResult.GetMessage()));
+        return Result<duct::core::AssetId>::Err(normalizedSourceResult.GetError());
     }
     auto normalizedOutputResult = NormalizePathForDatabase(projectRoot_, latestOutputPath);
     if (normalizedOutputResult.IsErr()) {
-        return Result<duct::core::AssetId>::Err(normalizedOutputResult.GetError(),
-                                                std::string(normalizedOutputResult.GetMessage()));
+        return Result<duct::core::AssetId>::Err(normalizedOutputResult.GetError());
     }
 
     const auto absoluteSource = sourcePath.is_absolute() ? sourcePath : (projectRoot_ / sourcePath);
     auto metaResult = LoadOrCreateSourceMeta(absoluteSource);
     if (metaResult.IsErr()) {
-        return Result<duct::core::AssetId>::Err(metaResult.GetError(),
-                                                std::string(metaResult.GetMessage()));
+        return Result<duct::core::AssetId>::Err(metaResult.GetError());
     }
     auto meta = std::move(metaResult).Unwrap();
 
@@ -615,15 +603,13 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
     if (metaChanged) {
         auto writeMetaResult = WriteSourceMeta(absoluteSource, meta);
         if (writeMetaResult.IsErr()) {
-            return Result<duct::core::AssetId>::Err(writeMetaResult.GetError(),
-                                                    std::string(writeMetaResult.GetMessage()));
+            return Result<duct::core::AssetId>::Err(writeMetaResult.GetError());
         }
     }
 
     auto duplicateResult = ValidateNoDuplicateSidecarId(projectRoot_, absoluteSource, assetId);
     if (duplicateResult.IsErr()) {
-        return Result<duct::core::AssetId>::Err(duplicateResult.GetError(),
-                                                std::string(duplicateResult.GetMessage()));
+        return Result<duct::core::AssetId>::Err(duplicateResult.GetError());
     }
 
     std::string normalizedSource = std::move(normalizedSourceResult).Unwrap();
@@ -684,8 +670,7 @@ auto AssetDatabase::RecordArtifact(duct::core::AssetId assetId,
 
     auto normalizedOutputResult = NormalizePathForDatabase(projectRoot_, latestOutputPath);
     if (normalizedOutputResult.IsErr()) {
-        return Result<duct::core::ArtifactId>::Err(
-            normalizedOutputResult.GetError(), std::string(normalizedOutputResult.GetMessage()));
+        return Result<duct::core::ArtifactId>::Err(normalizedOutputResult.GetError());
     }
     auto normalizedOutput = std::move(normalizedOutputResult).Unwrap();
 
@@ -734,8 +719,7 @@ auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<Asse
 
     auto bytesResult = ReadFileBytes(path, "Asset database");
     if (bytesResult.IsErr()) {
-        return Result<AssetDatabase>::Err(bytesResult.GetError(),
-                                          std::string(bytesResult.GetMessage()));
+        return Result<AssetDatabase>::Err(bytesResult.GetError());
     }
     auto parseResult = ParseAssetDatabaseFromJson(std::move(bytesResult).Unwrap());
     if (parseResult.IsErr()) {
@@ -744,8 +728,7 @@ auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<Asse
     auto database = std::move(parseResult).Unwrap();
     auto rootResult = database.SetProjectRoot(DatabaseRootForFile(path));
     if (rootResult.IsErr()) {
-        return Result<AssetDatabase>::Err(rootResult.GetError(),
-                                          std::string(rootResult.GetMessage()));
+        return Result<AssetDatabase>::Err(rootResult.GetError());
     }
     return Result<AssetDatabase>::Ok(std::move(database));
 }
@@ -799,24 +782,20 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
 
         auto idResult = duct::core::ParseAssetId(item["assetId"].get<std::string>());
         if (idResult.IsErr()) {
-            return Result<AssetDatabase>::Err(idResult.GetError(),
-                                              std::string(idResult.GetMessage()));
+            return Result<AssetDatabase>::Err(idResult.GetError());
         }
         auto kindResult = ParseAssetDatabaseKind(item["kind"].get<std::string>());
         if (kindResult.IsErr()) {
-            return Result<AssetDatabase>::Err(kindResult.GetError(),
-                                              std::string(kindResult.GetMessage()));
+            return Result<AssetDatabase>::Err(kindResult.GetError());
         }
         auto artifactIdResult = duct::core::ParseArtifactId(item["artifactId"].get<std::string>());
         if (artifactIdResult.IsErr()) {
-            return Result<AssetDatabase>::Err(artifactIdResult.GetError(),
-                                              std::string(artifactIdResult.GetMessage()));
+            return Result<AssetDatabase>::Err(artifactIdResult.GetError());
         }
         auto sourceContentHashResult =
             duct::core::ParseSha256Hex(item["sourceContentHash"].get<std::string>());
         if (sourceContentHashResult.IsErr()) {
-            return Result<AssetDatabase>::Err(sourceContentHashResult.GetError(),
-                                              std::string(sourceContentHashResult.GetMessage()));
+            return Result<AssetDatabase>::Err(sourceContentHashResult.GetError());
         }
         const auto slotValue = item["slot"].get<std::uint64_t>();
         if (slotValue > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) {
@@ -842,8 +821,7 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
 
     auto validationResult = ValidateEntries(entries);
     if (validationResult.IsErr()) {
-        return Result<AssetDatabase>::Err(validationResult.GetError(),
-                                          std::string(validationResult.GetMessage()));
+        return Result<AssetDatabase>::Err(validationResult.GetError());
     }
 
     AssetDatabase database;
@@ -854,8 +832,7 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
 auto WriteAssetDatabaseToJson(const AssetDatabase& database) -> Result<std::vector<std::byte>> {
     auto validationResult = ValidateEntries(database.GetEntries());
     if (validationResult.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(validationResult.GetError(),
-                                                   std::string(validationResult.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(validationResult.GetError());
     }
 
     nlohmann::ordered_json json;

@@ -44,7 +44,8 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
     if (project.IsErr()) {
         EditorBootstrapPlan plan;
         plan.mode = EditorBootstrapMode::ProjectManager;
-        plan.managerInitialError = "Project load failed: " + std::string(project.GetMessage());
+        plan.managerInitialError =
+            "Project load failed: " + std::string(project.GetError().Message());
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
@@ -57,7 +58,7 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
 auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     auto planResult = ResolveEditorBootstrap(desc);
     if (planResult.IsErr()) {
-        return Result<void>::Err(planResult.GetError(), std::string(planResult.GetMessage()));
+        return Result<void>::Err(planResult.GetError());
     }
 
     auto plan = std::move(planResult).Unwrap();
@@ -69,9 +70,8 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
         } else {
             auto resolved = ResolveEditorRecentProjectsPath();
             if (resolved.IsErr()) {
-                return Result<void>::Err(resolved.GetError(),
-                                         "Project Manager recent projects path: " +
-                                             std::string(resolved.GetMessage()));
+                return duct::PropagateError(resolved.GetError(),
+                                            "Project Manager recent projects path: ");
             }
             indexPath = std::move(resolved).Unwrap();
         }
@@ -85,7 +85,7 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
             .visualPreviewScenario = desc.pmVisualPreviewScenario,
         });
         if (manager.IsErr()) {
-            return Result<void>::Err(manager.GetError(), std::string(manager.GetMessage()));
+            return Result<void>::Err(manager.GetError());
         }
         auto managerResult = std::move(manager).Unwrap();
         if (!managerResult.selectedProjectPath.has_value()) {

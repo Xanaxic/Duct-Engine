@@ -26,9 +26,9 @@ TEST(ReplicationSnapshot, EncodeDecodeRoundTrip) {
     });
 
     auto bytes = duct::replication::EncodeSnapshot(snapshot);
-    ASSERT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     auto decoded = duct::replication::DecodeSnapshot(bytes.Unwrap());
-    ASSERT_TRUE(decoded.IsOk()) << decoded.GetMessage();
+    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
     EXPECT_EQ(decoded.Unwrap().tick, NetworkTick{77});
     ASSERT_EQ(decoded.Unwrap().entities.size(), 1U);
     EXPECT_EQ(decoded.Unwrap().entities[0].networkId, NetworkEntityId{3});
@@ -39,16 +39,16 @@ TEST(ReplicationSnapshot, EncodeDecodeRoundTrip) {
 TEST(ReplicationSnapshot, EmptySnapshotIsValid) {
     SnapshotPayload snapshot{.tick = NetworkTick{0}, .entities = {}};
     auto bytes = duct::replication::EncodeSnapshot(snapshot);
-    ASSERT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     auto decoded = duct::replication::DecodeSnapshot(bytes.Unwrap());
-    ASSERT_TRUE(decoded.IsOk()) << decoded.GetMessage();
+    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
     EXPECT_TRUE(decoded.Unwrap().entities.empty());
 }
 
 TEST(ReplicationSnapshot, TruncatedOrTrailingBytesFail) {
     SnapshotPayload snapshot{.tick = NetworkTick{1}, .entities = {}};
     auto bytes = duct::replication::EncodeSnapshot(snapshot);
-    ASSERT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     auto data = bytes.Unwrap();
 
     auto truncated = data;
@@ -68,7 +68,7 @@ TEST(ReplicationSnapshot, ExcessiveEntityCountFailsBeforeReserve) {
 
     auto result = duct::replication::DecodeSnapshot(writer.Bytes());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ReplicationSnapshot, ExcessiveComponentCountFailsBeforeReserve) {
@@ -82,5 +82,5 @@ TEST(ReplicationSnapshot, ExcessiveComponentCountFailsBeforeReserve) {
 
     auto result = duct::replication::DecodeSnapshot(writer.Bytes());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }

@@ -172,8 +172,8 @@ TEST(JobSystemParallelFor, ParallelForBodyExceptionPreservesFirstFailure) {
     auto counter = std::move(submitResult).Unwrap();
     auto waitResult = system.Wait(counter);
     ASSERT_TRUE(waitResult.IsErr());
-    EXPECT_TRUE(waitResult.GetError() == duct::ErrorCode::JobExecutionFailed);
-    EXPECT_TRUE(std::string(waitResult.GetMessage()).find("first partition failed") !=
+    EXPECT_TRUE(waitResult.GetError().Code() == duct::ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(std::string(waitResult.GetError().Message()).find("first partition failed") !=
                 std::string::npos);
 
     EXPECT_TRUE(system.Shutdown().IsOk());
@@ -195,6 +195,6 @@ TEST(JobSystemParallelFor, ParallelForBodyExceptionReturnsExecutionFailure) {
     auto counter = std::move(submitResult).Unwrap();
     auto waitResult = system.Wait(counter);
     ASSERT_TRUE(waitResult.IsErr());
-    EXPECT_TRUE(waitResult.GetError() == duct::ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(waitResult.GetError().Code() == duct::ErrorCode::JobExecutionFailed);
     EXPECT_TRUE(system.Shutdown().IsOk());
 }

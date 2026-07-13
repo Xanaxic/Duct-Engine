@@ -102,12 +102,12 @@ class TestLifecyclePath final : public IRenderFrameLifecyclePath {
             .outputSet = MakeOutputSet(),
         });
         if (token.IsErr()) {
-            return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+            return Result<void>::Err(token.GetError());
         }
         activeToken_ = std::move(token).Unwrap();
         auto serial = activeToken_->GetFrameSerial();
         if (serial.IsErr()) {
-            return Result<void>::Err(serial.GetError(), std::string(serial.GetMessage()));
+            return Result<void>::Err(serial.GetError());
         }
         activeSerial_ = serial.Unwrap();
         return Result<void>::Ok();
@@ -125,7 +125,7 @@ class TestLifecyclePath final : public IRenderFrameLifecyclePath {
         }
         auto slot = activeToken_->GetFrameSlot();
         if (slot.IsErr()) {
-            return Result<void>::Err(slot.GetError(), std::string(slot.GetMessage()));
+            return Result<void>::Err(slot.GetError());
         }
         if (context.frameSlot != slot.Unwrap().value) {
             return Result<void>::Err(ErrorCode::InvalidData, "RHI slot mismatch");
@@ -225,7 +225,7 @@ TEST(ApplicationRenderPathLifecycle, SceneProductSetupFailsWithoutRhiInsteadOfFa
     EngineContext context{};
     auto result = duct::app::ValidateSceneProductRenderSetup(context);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(ApplicationRenderPathLifecycle, AbortBeforeRhiFrameBindingRetiresTokenAndSlotImmediately) {
@@ -284,7 +284,7 @@ TEST(ApplicationRenderPathLifecycle, FrameSlotComesFromBoundRhiFrameContext) {
                                               })
                     .IsOk());
     auto slot = path.CurrentRenderFrameSlot();
-    ASSERT_TRUE(slot.IsOk()) << slot.GetMessage();
+    ASSERT_TRUE(slot.IsOk()) << slot.GetError().Message();
     EXPECT_EQ(slot.Unwrap(), 0U);
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
     EXPECT_TRUE(path.CurrentRenderFrameSlot().IsErr());
@@ -317,7 +317,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
         .ownerToken = kOwner,
     });
-    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
     auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
@@ -325,7 +325,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
-    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetError().Message();
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
@@ -350,7 +350,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactToken
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
         .ownerToken = kOwner,
     });
-    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
     auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
@@ -358,7 +358,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactToken
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
-    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetError().Message();
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
@@ -383,7 +383,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
         .ownerToken = kOwner,
     });
-    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
     auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
@@ -391,7 +391,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
-    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetError().Message();
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
@@ -416,7 +416,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
         .ownerToken = kOwner,
     });
-    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
     auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
@@ -424,7 +424,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
-    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetError().Message();
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
@@ -455,7 +455,7 @@ TEST(ApplicationRenderPathLifecycle,
         .ownerToken = kOwner,
         .retirementWaiter = &retirementWaiter,
     });
-    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
     auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
@@ -463,7 +463,7 @@ TEST(ApplicationRenderPathLifecycle,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
-    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetError().Message();
     auto token = std::move(tokenResult).Unwrap();
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
@@ -499,7 +499,7 @@ TEST(ApplicationRenderPathLifecycle,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
-    ASSERT_TRUE(nextToken.IsOk()) << nextToken.GetMessage();
+    ASSERT_TRUE(nextToken.IsOk()) << nextToken.GetError().Message();
     EXPECT_EQ(device.GetWaitForFrameCompletionCount(), 2U);
     const auto waitedContext = device.GetLastWaitForFrameCompletionContext();
     EXPECT_EQ(waitedContext.frameSlot, 0U);
@@ -520,7 +520,7 @@ TEST(ApplicationRenderPathLifecycle,
         .ownerToken = kOwner,
         .retirementWaiter = &retirementWaiter,
     });
-    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
     auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
@@ -528,7 +528,7 @@ TEST(ApplicationRenderPathLifecycle,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
-    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetMessage();
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetError().Message();
     auto token = std::move(tokenResult).Unwrap();
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
@@ -562,7 +562,7 @@ TEST(ApplicationRenderPathLifecycle,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
-    ASSERT_TRUE(nextToken.IsOk()) << nextToken.GetMessage();
+    ASSERT_TRUE(nextToken.IsOk()) << nextToken.GetError().Message();
     EXPECT_EQ(device.GetWaitForFrameCompletionCount(), 2U);
     const auto waitedContext = device.GetLastWaitForFrameCompletionContext();
     EXPECT_EQ(waitedContext.frameSlot, 0U);

@@ -35,9 +35,7 @@ auto EditorSceneDocument::BuildDocumentIdForSource(const EditorSceneDocumentSour
     case EditorSceneDocumentSourceKind::Unsaved: {
         auto id = EditorDocumentId::FromTransient(EditorDocumentType::Scene, transientHandle);
         if (auto valid = id.Validate(); valid.IsErr()) {
-            return Result<EditorDocumentId>::Err(valid.GetError(),
-                                                 "EditorSceneDocument unsaved id: " +
-                                                     std::string(valid.GetMessage()));
+            return duct::PropagateError(valid.GetError(), "EditorSceneDocument unsaved id: ");
         }
         return Result<EditorDocumentId>::Ok(std::move(id));
     }
@@ -46,9 +44,7 @@ auto EditorSceneDocument::BuildDocumentIdForSource(const EditorSceneDocumentSour
         const auto relative = source.projectRelativePath.generic_string();
         auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, relative);
         if (auto valid = id.Validate(); valid.IsErr()) {
-            return Result<EditorDocumentId>::Err(valid.GetError(),
-                                                 "EditorSceneDocument project id: " +
-                                                     std::string(valid.GetMessage()));
+            return duct::PropagateError(valid.GetError(), "EditorSceneDocument project id: ");
         }
         return Result<EditorDocumentId>::Ok(std::move(id));
     }
@@ -57,9 +53,7 @@ auto EditorSceneDocument::BuildDocumentIdForSource(const EditorSceneDocumentSour
         auto id = EditorDocumentId::FromExternalPath(EditorDocumentType::Scene,
                                                      source.absolutePath.string());
         if (auto valid = id.Validate(); valid.IsErr()) {
-            return Result<EditorDocumentId>::Err(valid.GetError(),
-                                                 "EditorSceneDocument external id: " +
-                                                     std::string(valid.GetMessage()));
+            return duct::PropagateError(valid.GetError(), "EditorSceneDocument external id: ");
         }
         return Result<EditorDocumentId>::Ok(std::move(id));
     }
@@ -77,8 +71,7 @@ auto EditorSceneDocument::Create(EditorSceneDocumentSource source, scene::SceneW
     -> Result<std::unique_ptr<EditorSceneDocument>> {
     auto id = BuildDocumentIdForSource(source, transientHandle);
     if (id.IsErr()) {
-        return Result<std::unique_ptr<EditorSceneDocument>>::Err(id.GetError(),
-                                                                 std::string(id.GetMessage()));
+        return Result<std::unique_ptr<EditorSceneDocument>>::Err(id.GetError());
     }
 
     auto displayName = DisplayNameForSource(source);
@@ -125,7 +118,7 @@ void EditorSceneDocument::MarkSaved() {
 auto EditorSceneDocument::Save() -> Result<void> {
     auto saved = SaveSceneDocument(source_, BuildSaveContext());
     if (saved.IsErr()) {
-        return Result<void>::Err(saved.GetError(), std::string(saved.GetMessage()));
+        return Result<void>::Err(saved.GetError());
     }
 
     const auto status = saved.Unwrap().status;
@@ -146,8 +139,7 @@ auto EditorSceneDocument::SaveAs(const std::optional<std::filesystem::path>& sel
     -> Result<SaveSceneDocumentResult> {
     auto saved = SaveSceneDocumentAs(source_, BuildSaveContext(), selectedPath);
     if (saved.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(saved.GetError(),
-                                                    std::string(saved.GetMessage()));
+        return Result<SaveSceneDocumentResult>::Err(saved.GetError());
     }
 
     auto result = std::move(saved).Unwrap();
@@ -161,7 +153,7 @@ auto EditorSceneDocument::SaveAs(const std::optional<std::filesystem::path>& sel
 
     auto id = BuildDocumentIdForSource(result.source, 0);
     if (id.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(id.GetError(), std::string(id.GetMessage()));
+        return Result<SaveSceneDocumentResult>::Err(id.GetError());
     }
 
     source_ = result.source;

@@ -84,9 +84,8 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return Result<render::RenderOutputSetDesc>::Err(
-            swapchainResult.GetError(),
-            "ProjectManager swapchain query failed: " + std::string(swapchainResult.GetMessage()));
+        return duct::PropagateError(swapchainResult.GetError(),
+                                    "ProjectManager swapchain query failed: ");
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
     render::RenderOutputSetDesc outputSet;
@@ -109,8 +108,7 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     -> Result<render::RenderSetupDesc> {
     auto outputSetResult = BuildProjectManagerOutputSet(engine);
     if (outputSetResult.IsErr()) {
-        return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError(),
-                                                    std::string(outputSetResult.GetMessage()));
+        return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError());
     }
     render::RenderSetupDesc desc;
     desc.pipelineId = render::RenderPipelineId{"duct.editor.project_manager"};
@@ -145,7 +143,7 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
         message += " First diagnostic: ";
         message += result.diagnostics.front().projectPath.string();
         message += " - ";
-        message += result.diagnostics.front().message;
+        message += FormatError(result.diagnostics.front().error);
     }
     return message;
 }
@@ -296,7 +294,8 @@ struct ProjectManagerRenderPath::Impl {
         auto operation = platform::BeginOpenFileDialog(
             BuildOpenProjectDialogDesc(engine.window, std::filesystem::path{openProjectPathText}));
         if (operation.IsErr()) {
-            actionError = "Open project Browse failed: " + std::string(operation.GetMessage());
+            actionError =
+                "Open project Browse failed: " + std::string(operation.GetError().Message());
             return Result<void>::Ok();
         }
         pendingDialog = PendingDialog{
@@ -319,7 +318,8 @@ struct ProjectManagerRenderPath::Impl {
         auto operation = platform::BeginSelectFolderDialog(BuildCreateProjectParentDialogDesc(
             engine.window, std::filesystem::path{createParentPathText}));
         if (operation.IsErr()) {
-            actionError = "Create project Browse failed: " + std::string(operation.GetMessage());
+            actionError =
+                "Create project Browse failed: " + std::string(operation.GetError().Message());
             return Result<void>::Ok();
         }
         pendingDialog = PendingDialog{
@@ -342,7 +342,8 @@ struct ProjectManagerRenderPath::Impl {
         auto operation = platform::BeginOpenFileDialog(BuildOpenProjectDialogDesc(
             engine.window, std::filesystem::path{importProjectPathText}));
         if (operation.IsErr()) {
-            actionError = "Import project Browse failed: " + std::string(operation.GetMessage());
+            actionError =
+                "Import project Browse failed: " + std::string(operation.GetError().Message());
             return Result<void>::Ok();
         }
         pendingDialog = PendingDialog{
@@ -365,7 +366,8 @@ struct ProjectManagerRenderPath::Impl {
         auto operation = platform::BeginSelectFolderDialog(BuildScanProjectFolderDialogDesc(
             engine.window, std::filesystem::path{scanFolderPathText}));
         if (operation.IsErr()) {
-            actionError = "Scan folder Browse failed: " + std::string(operation.GetMessage());
+            actionError =
+                "Scan folder Browse failed: " + std::string(operation.GetError().Message());
             return Result<void>::Ok();
         }
         pendingDialog = PendingDialog{
@@ -399,7 +401,7 @@ struct ProjectManagerRenderPath::Impl {
                 break;
             }
             actionError =
-                std::string(operationName) + " failed: " + std::string(polled.GetMessage());
+                std::string(operationName) + " failed: " + std::string(polled.GetError().Message());
             pendingDialog.reset();
             return Result<void>::Ok();
         }
@@ -452,9 +454,8 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto registered = lifecycle->RegisterRetirementSubscriber(uiHost.get());
         if (registered.IsErr()) {
-            return Result<void>::Err(registered.GetError(),
-                                     "ProjectManager UI retirement subscription: " +
-                                         std::string(registered.GetMessage()));
+            return duct::PropagateError(registered.GetError(),
+                                        "ProjectManager UI retirement subscription: ");
         }
         uiHostRetirementSubscriberRegistered = true;
         return Result<void>::Ok();
@@ -486,8 +487,7 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto dpiScale = engine.window->GetDisplayScale();
         if (dpiScale.IsErr()) {
-            return Result<void>::Err(dpiScale.GetError(), "ProjectManager dpi scale: " +
-                                                              std::string(dpiScale.GetMessage()));
+            return duct::PropagateError(dpiScale.GetError(), "ProjectManager dpi scale: ");
         }
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
         const bool dpiChanged = std::abs(dpiScale.Unwrap() - uiHost->DpiScale()) > 0.01F;
@@ -495,9 +495,8 @@ struct ProjectManagerRenderPath::Impl {
             if (!rebuildPending) {
                 auto requested = uiHost->RequestDpiRebuild(dpiScale.Unwrap());
                 if (requested.IsErr()) {
-                    return Result<void>::Err(requested.GetError(),
-                                             "ProjectManager DPI rebuild request: " +
-                                                 std::string(requested.GetMessage()));
+                    return duct::PropagateError(requested.GetError(),
+                                                "ProjectManager DPI rebuild request: ");
                 }
                 pendingDpiScale = dpiScale.Unwrap();
             }
@@ -508,13 +507,11 @@ struct ProjectManagerRenderPath::Impl {
             }
             auto drained = DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
-                return Result<void>::Err(drained.GetError(), "ProjectManager DPI drain: " +
-                                                                 std::string(drained.GetMessage()));
+                return duct::PropagateError(drained.GetError(), "ProjectManager DPI drain: ");
             }
             auto rebuilt = uiHost->RebuildAfterDrain(engine, *pendingDpiScale);
             if (rebuilt.IsErr()) {
-                return Result<void>::Err(rebuilt.GetError(), "ProjectManager DPI rebuild: " +
-                                                                 std::string(rebuilt.GetMessage()));
+                return duct::PropagateError(rebuilt.GetError(), "ProjectManager DPI rebuild: ");
             }
             pendingDpiScale.reset();
             return Result<void>::Ok();
@@ -525,13 +522,11 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto drained = DrainUiFramesForTransition(engine);
         if (drained.IsErr()) {
-            return Result<void>::Err(drained.GetError(), "ProjectManager resize drain: " +
-                                                             std::string(drained.GetMessage()));
+            return duct::PropagateError(drained.GetError(), "ProjectManager resize drain: ");
         }
         auto committed = uiHost->CommitPendingResizeAfterDrain();
         if (committed.IsErr()) {
-            return Result<void>::Err(committed.GetError(), "ProjectManager resize commit: " +
-                                                               std::string(committed.GetMessage()));
+            return duct::PropagateError(committed.GetError(), "ProjectManager resize commit: ");
         }
         return Result<void>::Ok();
     }
@@ -555,11 +550,11 @@ struct ProjectManagerRenderPath::Impl {
             engine.applicationControl->RequestQuit();
             return Result<void>::Ok();
         }
-        const std::string message(opened.GetMessage());
-        if (auto recorded =
-                controller.RecordRecentOpenFailure(entry.projectId, opened.GetError(), message);
+        const std::string message(opened.GetError().Message());
+        if (auto recorded = controller.RecordRecentOpenFailure(entry.projectId,
+                                                               opened.GetError().Code(), message);
             recorded.IsErr()) {
-            return Result<void>::Err(recorded.GetError(), std::string(recorded.GetMessage()));
+            return Result<void>::Err(recorded.GetError());
         }
         actionError = message;
         return Result<void>::Ok();
@@ -641,8 +636,7 @@ struct ProjectManagerRenderPath::Impl {
     [[nodiscard]] auto CloseModal(const dgui::DguiContext& context) -> Result<void> {
         auto closed = dgui::CloseCurrentPopup(context);
         if (closed.IsErr()) {
-            return Result<void>::Err(closed.GetError(), "Project Manager modal close: " +
-                                                            std::string(closed.GetMessage()));
+            return duct::PropagateError(closed.GetError(), "Project Manager modal close: ");
         }
         pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
         return Result<void>::Ok();
@@ -685,7 +679,7 @@ struct ProjectManagerRenderPath::Impl {
                 }
                 const auto fav = controller.ToggleFavorite(entry->projectId);
                 if (fav.IsErr()) {
-                    return Result<void>::Err(fav.GetError(), std::string(fav.GetMessage()));
+                    return Result<void>::Err(fav.GetError());
                 }
                 actionError.clear();
                 actionMessage.clear();
@@ -731,7 +725,7 @@ struct ProjectManagerRenderPath::Impl {
                 }
                 engine.applicationControl->RequestQuit();
             } else {
-                actionError = std::string(created.GetMessage());
+                actionError = std::string(created.GetError().Message());
             }
             return Result<void>::Ok();
         }
@@ -758,7 +752,7 @@ struct ProjectManagerRenderPath::Impl {
                     return closed;
                 }
             } else {
-                actionError = std::string(imported.GetMessage());
+                actionError = std::string(imported.GetError().Message());
             }
             return Result<void>::Ok();
         }
@@ -778,7 +772,7 @@ struct ProjectManagerRenderPath::Impl {
                     return closed;
                 }
             } else {
-                actionError = std::string(scanned.GetMessage());
+                actionError = std::string(scanned.GetError().Message());
             }
             return Result<void>::Ok();
         }
@@ -801,7 +795,7 @@ struct ProjectManagerRenderPath::Impl {
                 }
                 engine.applicationControl->RequestQuit();
             } else {
-                actionError = std::string(opened.GetMessage());
+                actionError = std::string(opened.GetError().Message());
             }
             return Result<void>::Ok();
         }
@@ -825,10 +819,10 @@ struct ProjectManagerRenderPath::Impl {
             }
             auto root = controller.ProjectRootForReveal(entry->projectId);
             if (root.IsErr()) {
-                actionError = std::string(root.GetMessage());
+                actionError = std::string(root.GetError().Message());
             } else if (auto revealed = platform::RevealPathInFileManager(root.Unwrap());
                        revealed.IsErr()) {
-                actionError = std::string(revealed.GetMessage());
+                actionError = std::string(revealed.GetError().Message());
             } else {
                 actionError.clear();
                 actionMessage = "Project location opened.";
@@ -848,7 +842,7 @@ struct ProjectManagerRenderPath::Impl {
             }
             if (auto refreshed = controller.RefreshProjectStatus(entry->projectId);
                 refreshed.IsErr()) {
-                actionError = std::string(refreshed.GetMessage());
+                actionError = std::string(refreshed.GetError().Message());
             } else {
                 actionError.clear();
                 actionMessage = "Project status refreshed.";
@@ -867,7 +861,7 @@ struct ProjectManagerRenderPath::Impl {
             }
             const auto removed = controller.RemoveRecent(entry->projectId);
             if (removed.IsErr()) {
-                return Result<void>::Err(removed.GetError(), std::string(removed.GetMessage()));
+                return Result<void>::Err(removed.GetError());
             }
             selectedProjectGuid.clear();
             actionError.clear();
@@ -878,7 +872,7 @@ struct ProjectManagerRenderPath::Impl {
             if (IsPreviewMode()) {
                 actionError = "Preview mode does not mutate project data.";
             } else if (auto reset = controller.ResetRecentIndex(); reset.IsErr()) {
-                actionError = std::string(reset.GetMessage());
+                actionError = std::string(reset.GetError().Message());
             } else {
                 actionError.clear();
                 actionMessage = "Recent project index reset.";
@@ -898,8 +892,7 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto advancedDialog = AdvancePendingDialog();
         if (advancedDialog.IsErr()) {
-            return Result<void>::Err(advancedDialog.GetError(),
-                                     std::string(advancedDialog.GetMessage()));
+            return Result<void>::Err(advancedDialog.GetError());
         }
 
         const bool customChrome =
@@ -911,8 +904,7 @@ struct ProjectManagerRenderPath::Impl {
         const float windowTopInset = visualPreview ? 0.0F : chromeInset;
         auto dguiFrameResult = uiSession.ActiveDguiFrame();
         if (dguiFrameResult.IsErr()) {
-            return Result<void>::Err(dguiFrameResult.GetError(),
-                                     std::string(dguiFrameResult.GetMessage()));
+            return Result<void>::Err(dguiFrameResult.GetError());
         }
         auto& dguiFrame = dguiFrameResult.Unwrap().get();
         auto windowResult = dgui::DguiWindowScope::Begin(
@@ -931,8 +923,7 @@ struct ProjectManagerRenderPath::Impl {
                            .noScrollWithMouse = true,
                        });
         if (windowResult.IsErr()) {
-            return Result<void>::Err(windowResult.GetError(),
-                                     std::string(windowResult.GetMessage()));
+            return Result<void>::Err(windowResult.GetError());
         }
         auto window = std::move(windowResult).Unwrap();
 
@@ -944,8 +935,7 @@ struct ProjectManagerRenderPath::Impl {
             auto model = BuildSurfaceViewModel();
             auto surfaceResult = editor::ui::DrawProjectManagerSurface(dguiFrame.Context(), model);
             if (surfaceResult.IsErr()) {
-                contentResult = Result<void>::Err(surfaceResult.GetError(),
-                                                  std::string(surfaceResult.GetMessage()));
+                contentResult = Result<void>::Err(surfaceResult.GetError());
             } else {
                 auto surfaceData = std::move(surfaceResult).Unwrap();
                 for (const auto& action : surfaceData.actions) {
@@ -960,19 +950,18 @@ struct ProjectManagerRenderPath::Impl {
         if (contentResult.IsErr()) {
             auto windowEnd = window.End();
             if (windowEnd.IsErr()) {
-                return Result<void>::Err(windowEnd.GetError(), std::string(windowEnd.GetMessage()));
+                return Result<void>::Err(windowEnd.GetError());
             }
-            return Result<void>::Err(contentResult.GetError(),
-                                     std::string(contentResult.GetMessage()));
+            return Result<void>::Err(contentResult.GetError());
         }
         auto windowEnd = window.End();
         if (windowEnd.IsErr()) {
-            return Result<void>::Err(windowEnd.GetError(), std::string(windowEnd.GetMessage()));
+            return Result<void>::Err(windowEnd.GetError());
         }
         if (!visualPreview) {
             auto chrome = DrawCustomChrome(engine, dguiFrame);
             if (chrome.IsErr()) {
-                return Result<void>::Err(chrome.GetError(), std::string(chrome.GetMessage()));
+                return Result<void>::Err(chrome.GetError());
             }
         }
         return Result<void>::Ok();
@@ -987,8 +976,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     -> Result<std::unique_ptr<ProjectManagerRenderPath>> {
     auto validate = ValidateManagerContext(context);
     if (validate.IsErr()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            validate.GetError(), std::string(validate.GetMessage()));
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(validate.GetError());
     }
     if (desc.result == nullptr) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
@@ -996,16 +984,13 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
     auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            setupDescResult.GetError(),
-            "ProjectManager RenderSetup: " + std::string(setupDescResult.GetMessage()));
+        return duct::PropagateError(setupDescResult.GetError(), "ProjectManager RenderSetup: ");
     }
     auto setupDesc = std::move(setupDescResult).Unwrap();
     auto setupValidation = render::ValidateRenderSetupDesc(setupDesc, ProjectManagerCapabilities());
     if (setupValidation.IsErr()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            setupValidation.GetError(),
-            "ProjectManager RenderSetup validation: " + std::string(setupValidation.GetMessage()));
+        return duct::PropagateError(setupValidation.GetError(),
+                                    "ProjectManager RenderSetup validation: ");
     }
     auto path = std::make_unique<ProjectManagerRenderPath>();
     path->impl_ = std::make_unique<Impl>();
@@ -1019,17 +1004,15 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
     if (chromeTokensResult.IsErr()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            chromeTokensResult.GetError(),
-            "ProjectManager chrome layout: " + std::string(chromeTokensResult.GetMessage()));
+        return duct::PropagateError(chromeTokensResult.GetError(),
+                                    "ProjectManager chrome layout: ");
     }
 
     editor_framework::EditorWindowSettings windowSettings;
     windowSettings.chromeMode = DefaultManagerChromeMode();
     auto chrome = path->impl_->chromeController.Initialize(*context.window, windowSettings);
     if (chrome.IsErr()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            chrome.GetError(), "ProjectManager chrome: " + std::string(chrome.GetMessage()));
+        return duct::PropagateError(chrome.GetError(), "ProjectManager chrome: ");
     }
 
     auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
@@ -1040,9 +1023,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
         .retirementWaiter = &path->impl_->retirementWaiter,
     });
     if (lifecycleResult.IsErr()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            lifecycleResult.GetError(),
-            "ProjectManager lifecycle: " + std::string(lifecycleResult.GetMessage()));
+        return duct::PropagateError(lifecycleResult.GetError(), "ProjectManager lifecycle: ");
     }
 
     path->impl_->shaderDir = shaderDir;
@@ -1053,16 +1034,14 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     if (desc.visualPreview) {
         auto route = ProjectManagerVisualPreviewRoute::Create(desc.visualPreviewScenario);
         if (route.IsErr()) {
-            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-                route.GetError(), std::string(route.GetMessage()));
+            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(route.GetError());
         }
         path->impl_->visualPreviewRoute =
             std::make_unique<ProjectManagerVisualPreviewRoute>(std::move(route).Unwrap());
     } else {
         auto init = path->impl_->controller.Initialize(std::move(desc.manager));
         if (init.IsErr()) {
-            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-                init.GetError(), std::string(init.GetMessage()));
+            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(init.GetError());
         }
     }
 
@@ -1099,7 +1078,7 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
 
     auto sessionResult = impl_->uiHost->BeginFrame(*engine.window, dt);
     if (sessionResult.IsErr()) {
-        return Result<void>::Err(sessionResult.GetError(), std::string(sessionResult.GetMessage()));
+        return Result<void>::Err(sessionResult.GetError());
     }
     auto uiSession = std::move(sessionResult).Unwrap();
 
@@ -1109,12 +1088,12 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
         if (aborted.IsErr()) {
             return aborted;
         }
-        return Result<void>::Err(draw.GetError(), std::string(draw.GetMessage()));
+        return Result<void>::Err(draw.GetError());
     }
 
     auto end = impl_->uiHost->FinalizeFrame(std::move(uiSession));
     if (end.IsErr()) {
-        return Result<void>::Err(end.GetError(), std::string(end.GetMessage()));
+        return Result<void>::Err(end.GetError());
     }
     return Result<void>::Ok();
 }
@@ -1129,14 +1108,17 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager requires a finalized UI frame token");
     }
-    const auto discardFinalizedUiFrame = [this](ErrorCode error,
-                                                std::string message) -> Result<void> {
+    const auto discardFinalizedUiFrameError = [this](Error error) -> Result<void> {
         auto discarded = impl_->uiHost->DiscardFinalizedFrame();
         if (discarded.IsErr()) {
-            message += "; Project Manager UI finalized frame discard failed: " +
-                       std::string(discarded.GetMessage());
+            error = std::move(error).WithRelated(std::move(discarded).TakeError().WithContext(
+                "Project Manager UI finalized frame discard failed"));
         }
-        return Result<void>::Err(error, std::move(message));
+        return Result<void>::Err(std::move(error));
+    };
+    const auto discardFinalizedUiFrame = [&](ErrorCode code, std::string message) -> Result<void> {
+        return discardFinalizedUiFrameError(
+            Error(code, std::move(message), ErrorSubsystem::Editor));
     };
 
     auto& builder = context.frameGraph.GetBuilder();
@@ -1163,27 +1145,27 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
 
     auto resizeResources = impl_->uiHost->PrepareFrameGraph(builder, renderFrameSlot);
     if (resizeResources.IsErr()) {
-        return discardFinalizedUiFrame(resizeResources.GetError(),
-                                       std::string(resizeResources.GetMessage()));
+        return discardFinalizedUiFrameError(std::move(resizeResources).TakeError());
     }
 
     auto pass = builder.BeginPass(
         "project_manager_swapchain", frame_graph::PassType::Graphics,
         [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
-            const auto discardFinalizedUiFrame = [this](ErrorCode error,
-                                                        std::string message) -> Result<void> {
+            const auto discardFinalizedUiFrameError = [this](Error error) -> Result<void> {
                 auto discarded = impl_->uiHost->DiscardFinalizedFrame();
                 if (discarded.IsErr()) {
-                    message += "; Project Manager UI finalized frame discard failed: " +
-                               std::string(discarded.GetMessage());
+                    error =
+                        std::move(error).WithRelated(std::move(discarded).TakeError().WithContext(
+                            "Project Manager UI finalized frame discard failed"));
                 }
-                return Result<void>::Err(error, std::move(message));
+                return Result<void>::Err(std::move(error));
             };
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
-                return discardFinalizedUiFrame(swapchainResult.GetError(),
-                                               "ProjectManager swapchain pass: " +
-                                                   std::string(swapchainResult.GetMessage()));
+                return discardFinalizedUiFrameError(
+                    std::move(swapchainResult)
+                        .TakeError()
+                        .WithContext("ProjectManager swapchain pass failed"));
             }
             const auto& swapchain = swapchainResult.Unwrap().get();
 
@@ -1201,9 +1183,8 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
 
             auto begin = ctx.commandList.BeginRendering(renderingInfo);
             if (begin.IsErr()) {
-                return discardFinalizedUiFrame(begin.GetError(),
-                                               "ProjectManager swapchain BeginRendering: " +
-                                                   std::string(begin.GetMessage()));
+                return discardFinalizedUiFrameError(std::move(begin).TakeError().WithContext(
+                    "ProjectManager swapchain BeginRendering failed"));
             }
             auto render = impl_->uiHost->RenderFinalizedFrame(ctx.commandList, renderFrameSlot,
                                                               impl_->activeSerial);
@@ -1214,27 +1195,26 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
             return ctx.commandList.EndRendering();
         });
     if (pass.IsErr()) {
-        return discardFinalizedUiFrame(pass.GetError(), std::string(pass.GetMessage()));
+        return discardFinalizedUiFrameError(std::move(pass).TakeError());
     }
     if (resizeResources.Unwrap().sampledResizeSnapshot.has_value()) {
         auto snapshotRead = builder.Read(
             *resizeResources.Unwrap().sampledResizeSnapshot, rhi::ResourceState::ShaderRead,
             frame_graph::FrameAccessStage::FragmentShader, frame_graph::FrameQueueIntent::Graphics);
         if (snapshotRead.IsErr()) {
-            return discardFinalizedUiFrame(snapshotRead.GetError(),
-                                           std::string(snapshotRead.GetMessage()));
+            return discardFinalizedUiFrameError(std::move(snapshotRead).TakeError());
         }
     }
     auto attachment =
         builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
     if (attachment.IsErr()) {
-        return discardFinalizedUiFrame(attachment.GetError(), std::string(attachment.GetMessage()));
+        return discardFinalizedUiFrameError(std::move(attachment).TakeError());
     }
     auto capture = impl_->uiHost->AppendResizeCapturePass(
         builder, backbuffer, impl_->setupDesc.outputSet.outputs[0].extent.width,
         impl_->setupDesc.outputSet.outputs[0].extent.height);
     if (capture.IsErr()) {
-        return discardFinalizedUiFrame(capture.GetError(), std::string(capture.GetMessage()));
+        return discardFinalizedUiFrameError(std::move(capture).TakeError());
     }
     return Result<void>::Ok();
 }
@@ -1255,7 +1235,7 @@ void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& engine, 
         *engine.rhiDevice, *engine.window, width, height, swapchain.Unwrap().get().GetFormat());
     if (resize.IsErr()) {
         DUCT_LOG_ERROR(kLogCategory, "ProjectManager resize snapshot failed: %s",
-                       std::string(resize.GetMessage()).c_str());
+                       std::string(resize.GetError().Message()).c_str());
     }
 }
 
@@ -1267,7 +1247,7 @@ void ProjectManagerRenderPath::Shutdown(app::EngineContext& engine) {
                 DUCT_LOG_FATAL(kLogCategory,
                                "Project Manager Product UI Host finalized frame discard during "
                                "shutdown failed: %s",
-                               std::string(discarded.GetMessage()).c_str());
+                               std::string(discarded.GetError().Message()).c_str());
                 std::terminate();
             }
         }
@@ -1275,7 +1255,7 @@ void ProjectManagerRenderPath::Shutdown(app::EngineContext& engine) {
         if (drained.IsErr()) {
             DUCT_LOG_FATAL(kLogCategory,
                            "Project Manager Product UI Host drain during shutdown failed: %s",
-                           std::string(drained.GetMessage()).c_str());
+                           std::string(drained.GetError().Message()).c_str());
             std::terminate();
         }
         if (impl_->uiHostRetirementSubscriberRegistered) {
@@ -1285,7 +1265,7 @@ void ProjectManagerRenderPath::Shutdown(app::EngineContext& engine) {
                 DUCT_LOG_FATAL(kLogCategory,
                                "Project Manager Product UI Host retirement unsubscribe during "
                                "shutdown failed: %s",
-                               std::string(unregistered.GetMessage()).c_str());
+                               std::string(unregistered.GetError().Message()).c_str());
                 std::terminate();
             }
             impl_->uiHostRetirementSubscriberRegistered = false;
@@ -1293,7 +1273,7 @@ void ProjectManagerRenderPath::Shutdown(app::EngineContext& engine) {
         auto shutdown = impl_->uiHost->ShutdownAfterDrain(engine);
         if (shutdown.IsErr()) {
             DUCT_LOG_FATAL(kLogCategory, "Project Manager Product UI Host shutdown failed: %s",
-                           std::string(shutdown.GetMessage()).c_str());
+                           std::string(shutdown.GetError().Message()).c_str());
             std::terminate();
         }
     }
@@ -1321,15 +1301,14 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
     impl_->activeFrameResource.reset();
     auto outputSet = BuildProjectManagerOutputSet(engine);
     if (outputSet.IsErr()) {
-        return Result<void>::Err(outputSet.GetError(), std::string(outputSet.GetMessage()));
+        return Result<void>::Err(outputSet.GetError());
     }
     impl_->setupDesc.outputSet = std::move(outputSet).Unwrap();
     auto validation =
         render::ValidateRenderSetupDesc(impl_->setupDesc, ProjectManagerCapabilities());
     if (validation.IsErr()) {
-        return Result<void>::Err(validation.GetError(),
-                                 "ProjectManager per-frame RenderSetup validation: " +
-                                     std::string(validation.GetMessage()));
+        return duct::PropagateError(validation.GetError(),
+                                    "ProjectManager per-frame RenderSetup validation: ");
     }
     auto token = impl_->lifecycle->BeginFrame(render::RenderFrameBeginDesc{
         .kind = render::RenderFrameKind::UiOnly,
@@ -1337,12 +1316,12 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
         .outputSet = impl_->setupDesc.outputSet,
     });
     if (token.IsErr()) {
-        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+        return Result<void>::Err(token.GetError());
     }
     impl_->activeToken = std::move(token).Unwrap();
     auto serial = impl_->activeToken->GetFrameSerial();
     if (serial.IsErr()) {
-        return Result<void>::Err(serial.GetError(), std::string(serial.GetMessage()));
+        return Result<void>::Err(serial.GetError());
     }
     impl_->activeSerial = serial.Unwrap();
     return Result<void>::Ok();
@@ -1503,7 +1482,7 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
     }
     auto eventResult = impl_->uiHost->ProcessEvent(event);
     if (eventResult.IsErr()) {
-        return Result<ER>::Err(eventResult.GetError(), std::string(eventResult.GetMessage()));
+        return Result<ER>::Err(eventResult.GetError());
     }
 
     switch (event.type) {

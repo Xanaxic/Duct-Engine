@@ -240,16 +240,14 @@ auto EditorChromeController::Initialize(platform::Window& window,
     }
     auto mode = window.SetChromeMode(settings.chromeMode);
     if (mode.IsErr()) {
-        return Result<void>::Err(mode.GetError(), "EditorChromeController chrome mode: " +
-                                                      std::string(mode.GetMessage()));
+        return duct::PropagateError(mode.GetError(), "EditorChromeController chrome mode: ");
     }
 
     if (settings.placement.has_value()) {
         auto placement = window.SetPlacement(*settings.placement);
         if (placement.IsErr()) {
-            return Result<void>::Err(placement.GetError(),
-                                     "EditorChromeController placement restore: " +
-                                         std::string(placement.GetMessage()));
+            return duct::PropagateError(placement.GetError(),
+                                        "EditorChromeController placement restore: ");
         }
     }
 
@@ -270,8 +268,8 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
 
     auto logicalSize = window.GetLogicalSize();
     if (logicalSize.IsErr()) {
-        return Result<void>::Err(logicalSize.GetError(), "EditorChromeController logical size: " +
-                                                             std::string(logicalSize.GetMessage()));
+        return duct::PropagateError(logicalSize.GetError(),
+                                    "EditorChromeController logical size: ");
     }
 
     const auto [width, height] = logicalSize.Unwrap();
@@ -281,8 +279,8 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
     }
     auto maximized = window.IsMaximized();
     if (maximized.IsErr()) {
-        return Result<void>::Err(maximized.GetError(), "EditorChromeController maximized state: " +
-                                                           std::string(maximized.GetMessage()));
+        return duct::PropagateError(maximized.GetError(),
+                                    "EditorChromeController maximized state: ");
     }
 
     auto stripResult =
@@ -293,14 +291,14 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
             .isMaximized = maximized.Unwrap(),
         });
     if (stripResult.IsErr()) {
-        return Result<void>::Err(stripResult.GetError(), "EditorChromeController button strip: " +
-                                                             std::string(stripResult.GetMessage()));
+        return duct::PropagateError(stripResult.GetError(),
+                                    "EditorChromeController button strip: ");
     }
     const auto strip = stripResult.Unwrap();
     auto provider = BuildHitTestProvider(width, strip);
     if (provider.IsErr()) {
-        return Result<void>::Err(provider.GetError(), "EditorChromeController hit-test provider: " +
-                                                          std::string(provider.GetMessage()));
+        return duct::PropagateError(provider.GetError(),
+                                    "EditorChromeController hit-test provider: ");
     }
     auto submitted = SubmitHitTestProvider(window, std::move(provider).Unwrap());
     if (submitted.IsErr()) {
@@ -324,9 +322,8 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
                              .noScrollWithMouse = true,
                              .noWindowPadding = true});
     if (chromeWindow.IsErr()) {
-        return Result<void>::Err(chromeWindow.GetError(),
-                                 "EditorChromeController chrome overlay: " +
-                                     std::string(chromeWindow.GetMessage()));
+        return duct::PropagateError(chromeWindow.GetError(),
+                                    "EditorChromeController chrome overlay: ");
     }
     auto overlay = std::move(chromeWindow).Unwrap();
     if (overlay.IsVisible()) {
@@ -340,8 +337,7 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
                            .isMaximized = maximized.Unwrap(),
                        }});
         if (chrome.IsErr()) {
-            return Result<void>::Err(chrome.GetError(), "EditorChromeController chrome draw: " +
-                                                            std::string(chrome.GetMessage()));
+            return duct::PropagateError(chrome.GetError(), "EditorChromeController chrome draw: ");
         }
         Result<void> action = Result<void>::Ok();
         switch (chrome.Unwrap().action) {
@@ -358,8 +354,7 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
             break;
         }
         if (action.IsErr()) {
-            return Result<void>::Err(action.GetError(), "EditorChromeController action: " +
-                                                            std::string(action.GetMessage()));
+            return duct::PropagateError(action.GetError(), "EditorChromeController action: ");
         }
     }
     return overlay.End();
@@ -372,8 +367,7 @@ auto EditorChromeController::BuildHitTestProvider(
     const EditorChromeLayoutTokens& tokens = layoutTokens_;
     auto validation = ValidateHitTestStrip(logicalWidth, tokens, strip);
     if (validation.IsErr()) {
-        return Result<platform::WindowHitTestProvider>::Err(validation.GetError(),
-                                                            std::string(validation.GetMessage()));
+        return Result<platform::WindowHitTestProvider>::Err(validation.GetError());
     }
 
     const auto width = static_cast<std::int32_t>(logicalWidth);
@@ -423,9 +417,8 @@ auto EditorChromeController::SubmitHitTestProvider(platform::Window& window,
     }
     auto submitted = window.SetHitTestProvider(std::move(provider));
     if (submitted.IsErr()) {
-        return Result<void>::Err(submitted.GetError(),
-                                 "EditorChromeController hit-test provider: " +
-                                     std::string(submitted.GetMessage()));
+        return duct::PropagateError(submitted.GetError(),
+                                    "EditorChromeController hit-test provider: ");
     }
     return Result<void>::Ok();
 }
@@ -449,9 +442,8 @@ auto EditorChromeController::CaptureSettings(platform::Window& window) const
 
     auto placement = window.GetPlacement();
     if (placement.IsErr()) {
-        return Result<editor_framework::EditorWindowSettings>::Err(
-            placement.GetError(),
-            "EditorChromeController placement capture: " + std::string(placement.GetMessage()));
+        return duct::PropagateError(placement.GetError(),
+                                    "EditorChromeController placement capture: ");
     }
     settings.placement = placement.Unwrap();
     return Result<editor_framework::EditorWindowSettings>::Ok(std::move(settings));

@@ -533,7 +533,7 @@ class BenchmarkFlushEnvironment : public ::testing::Environment {
     void TearDown() override {
         auto result = BenchmarkRecorder::Instance().FlushJson();
         if (result.IsErr()) {
-            ADD_FAILURE() << "BenchmarkRecorder::FlushJson failed: " << result.GetMessage();
+            ADD_FAILURE() << "BenchmarkRecorder::FlushJson failed: " << result.GetError().Message();
         }
     }
 };

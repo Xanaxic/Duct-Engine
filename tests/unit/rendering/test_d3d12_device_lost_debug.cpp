@@ -67,8 +67,8 @@ TEST(D3D12DeviceLost, RecordsRemovedResultOnceAndNotifiesObservers) {
         notifications += info.message;
         notifications += ";";
     });
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
-    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
 
     EXPECT_TRUE(tracker.RecordIfDeviceRemoved("IDXGISwapChain::Present", DXGI_ERROR_DEVICE_REMOVED,
                                               nullptr));
@@ -88,7 +88,7 @@ TEST(D3D12DeviceLost, OrdinaryFailureDoesNotSetLostState) {
     D3D12DeviceLostTracker tracker;
     bool called = false;
     auto observer = tracker.Register([&called](const DeviceLostInfo&) { called = true; });
-    ASSERT_TRUE(observer.IsOk()) << observer.GetMessage();
+    ASSERT_TRUE(observer.IsOk()) << observer.GetError().Message();
 
     EXPECT_FALSE(
         tracker.RecordIfDeviceRemoved("ID3D12Device::CreateRootSignature", E_INVALIDARG, nullptr));
@@ -141,10 +141,10 @@ TEST(D3D12DeviceLost, CloseFailureAttemptsRecoveryAndReturnsInvalidDataWhenDevic
         });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_TRUE(recreateCalled);
     EXPECT_FALSE(tracker.IsDeviceLost());
-    EXPECT_NE(result.GetMessage().find("ID3D12GraphicsCommandList::Close"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("ID3D12GraphicsCommandList::Close"), std::string_view::npos);
 }
 
 TEST(D3D12DeviceLost, CloseFailurePropagatesRecreateFailureMessage) {
@@ -155,9 +155,9 @@ TEST(D3D12DeviceLost, CloseFailurePropagatesRecreateFailureMessage) {
     });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("command list recreation failed"), std::string_view::npos);
-    EXPECT_NE(result.GetMessage().find("recreate failed"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("command list recreation failed"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("recreate failed"), std::string_view::npos);
     EXPECT_FALSE(tracker.IsDeviceLost());
 }
 
@@ -172,7 +172,7 @@ TEST(D3D12DeviceLost, CloseDeviceRemovedSkipsRecoveryAndMarksDeviceLost) {
                                                      });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::DeviceLost);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::DeviceLost);
     EXPECT_FALSE(recreateCalled);
     EXPECT_TRUE(tracker.IsDeviceLost());
 }
@@ -182,14 +182,14 @@ TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailurePoisonsDevice) {
     std::string notification;
     auto observer = tracker.Register(
         [&notification](const DeviceLostInfo& info) { notification = info.message; });
-    ASSERT_TRUE(observer.IsOk()) << observer.GetMessage();
+    ASSERT_TRUE(observer.IsOk()) << observer.GetError().Message();
 
     auto result = RecordSubmittedFrameFenceSignalFailure(
         tracker, "ID3D12CommandQueue::Signal(frame) failed (HRESULT=0x80004005)");
 
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::DeviceLost);
-    EXPECT_NE(result.GetMessage().find("frame lifetime cannot be tracked safely"),
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::DeviceLost);
+    EXPECT_NE(result.GetError().Message().find("frame lifetime cannot be tracked safely"),
               std::string_view::npos);
     EXPECT_TRUE(tracker.IsDeviceLost());
     EXPECT_NE(tracker.LostInfo().message.find("ExecuteCommandLists"), std::string_view::npos);
@@ -202,7 +202,7 @@ TEST(D3D12Debug, ValidationDisabledDoesNotRequireDebugLayer) {
     config.enableValidation = false;
 
     auto result = EnableD3D12DebugLayer(config);
-    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
 }
 
 TEST(D3D12Debug, ValidationEnabledReportsMissingDebugComponentsExplicitly) {
@@ -211,11 +211,11 @@ TEST(D3D12Debug, ValidationEnabledReportsMissingDebugComponentsExplicitly) {
 
     auto result = EnableD3D12DebugLayer(config);
     if (result.IsErr()) {
-        EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-        EXPECT_TRUE(result.GetMessage().find("D3D12GetDebugInterface") != std::string_view::npos ||
-                    result.GetMessage().find("dxgidebug.dll") != std::string_view::npos ||
-                    result.GetMessage().find("DXGIGetDebugInterface1") != std::string_view::npos ||
-                    result.GetMessage().find("InfoQueue") != std::string_view::npos);
+        EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+        EXPECT_TRUE(result.GetError().Message().find("D3D12GetDebugInterface") != std::string_view::npos ||
+                    result.GetError().Message().find("dxgidebug.dll") != std::string_view::npos ||
+                    result.GetError().Message().find("DXGIGetDebugInterface1") != std::string_view::npos ||
+                    result.GetError().Message().find("InfoQueue") != std::string_view::npos);
     }
 }
 

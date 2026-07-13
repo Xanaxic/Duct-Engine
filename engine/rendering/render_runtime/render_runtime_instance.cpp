@@ -33,9 +33,8 @@ auto RenderRuntimeInstance::Create(RenderRuntimeCreateDesc desc)
         .capabilities = {},
     });
     if (creation.IsErr()) {
-        return Result<std::unique_ptr<RenderRuntimeInstance>>::Err(
-            creation.GetError(), "RenderRuntimeInstance pipeline creation failed: " +
-                                     std::string(creation.GetMessage()));
+        return duct::PropagateError(creation.GetError(),
+                                    "RenderRuntimeInstance pipeline creation failed: ");
     }
     auto pipelineCreation = std::move(creation).Unwrap();
     return Result<std::unique_ptr<RenderRuntimeInstance>>::Ok(

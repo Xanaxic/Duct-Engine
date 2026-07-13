@@ -535,7 +535,7 @@ inline void QueueReusableReadback(auto& state, auto& record) {
 
 template <typename T>
 [[nodiscard]] inline auto RuntimeStateError(const Result<void>& validation) -> Result<T> {
-    return Result<T>::Err(validation.GetError(), std::string(validation.GetMessage()));
+    return Result<T>::Err(validation.GetError());
 }
 
 [[nodiscard]] inline auto ActiveDescriptorCountForScope(const auto& state,
@@ -675,8 +675,7 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
     if (desc.target.kind == GpuUploadResourceKind::Texture) {
         auto textureValidation = rhi::Validate(desc.target.textureDesc);
         if (textureValidation.IsErr()) {
-            return Result<void>::Err(textureValidation.GetError(),
-                                     std::string(textureValidation.GetMessage()));
+            return Result<void>::Err(textureValidation.GetError());
         }
         if (rhi::IsDepthFormat(desc.target.textureDesc.format)) {
             return MakeInvalidData("GpuUploadTicket: depth/stencil texture upload is unsupported");

@@ -79,8 +79,7 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     -> Result<std::unique_ptr<RHIDevice>> {
     auto adaptersResult = EnumerateAdapters(config.preferredBackend);
     if (adaptersResult.IsErr()) {
-        return Result<std::unique_ptr<RHIDevice>>::Err(adaptersResult.GetError(),
-                                                       std::string(adaptersResult.GetMessage()));
+        return Result<std::unique_ptr<RHIDevice>>::Err(adaptersResult.GetError());
     }
 
     const auto& adapters = adaptersResult.Unwrap();
@@ -93,8 +92,7 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
 
         auto presentResult = AdapterSupportsPresentation(adapter, window);
         if (presentResult.IsErr()) {
-            return Result<std::unique_ptr<RHIDevice>>::Err(presentResult.GetError(),
-                                                           std::string(presentResult.GetMessage()));
+            return Result<std::unique_ptr<RHIDevice>>::Err(presentResult.GetError());
         }
         if (presentResult.Unwrap()) {
             presentCapableAdapters.push_back(adapter);
@@ -104,7 +102,7 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     auto selectedAdapter = SelectDefaultAdapter(presentCapableAdapters);
     if (selectedAdapter.IsErr()) {
         return Result<std::unique_ptr<RHIDevice>>::Err(
-            selectedAdapter.GetError(),
+            selectedAdapter.GetError().Code(),
             "CreateRHIDevice: no adapter supports the required features and presentation");
     }
 

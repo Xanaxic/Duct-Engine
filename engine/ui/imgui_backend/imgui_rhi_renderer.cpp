@@ -51,7 +51,7 @@ auto LoadShader(rhi::RHIDevice& device, const std::string& shaderDir, const char
     const std::string path = shaderDir + "/imgui/" + filename;
     auto spirv = ReadFile(path);
     if (spirv.IsErr()) {
-        return Result<rhi::ShaderHandle>::Err(spirv.GetError(), std::string(spirv.GetMessage()));
+        return Result<rhi::ShaderHandle>::Err(spirv.GetError());
     }
     const auto bytes = std::move(spirv).Unwrap();
 
@@ -97,13 +97,13 @@ auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& 
     auto vert =
         LoadShader(device, shaderDir, "imgui.vert.spv", rhi::ShaderStage::Vertex, "imgui_vert");
     if (vert.IsErr()) {
-        return Result<void>::Err(vert.GetError(), std::string(vert.GetMessage()));
+        return Result<void>::Err(vert.GetError());
     }
     auto frag =
         LoadShader(device, shaderDir, "imgui.frag.spv", rhi::ShaderStage::Fragment, "imgui_frag");
     if (frag.IsErr()) {
         device.DestroyShaderModule(vert.Unwrap());
-        return Result<void>::Err(frag.GetError(), std::string(frag.GetMessage()));
+        return Result<void>::Err(frag.GetError());
     }
     vertShader_ = vert.Unwrap();
     fragShader_ = frag.Unwrap();
@@ -124,7 +124,7 @@ auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& 
     if (layoutResult.IsErr()) {
         device.DestroyShaderModule(fragShader_);
         device.DestroyShaderModule(vertShader_);
-        return Result<void>::Err(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
+        return Result<void>::Err(layoutResult.GetError());
     }
     pipelineLayout_ = layoutResult.Unwrap();
 
@@ -154,8 +154,7 @@ auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& 
         device.DestroyPipelineLayout(pipelineLayout_);
         device.DestroyShaderModule(fragShader_);
         device.DestroyShaderModule(vertShader_);
-        return Result<void>::Err(pipelineResult.GetError(),
-                                 std::string(pipelineResult.GetMessage()));
+        return Result<void>::Err(pipelineResult.GetError());
     }
     pipeline_ = pipelineResult.Unwrap();
 
@@ -182,7 +181,7 @@ auto ImGuiRhiRenderer::EnsureBuffers(std::uint32_t frameSlot, std::uint64_t vert
         desc.debugName = "imgui_vertex_buffer";
         auto result = device_->CreateBuffer(desc);
         if (result.IsErr()) {
-            return Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+            return Result<void>::Err(result.GetError());
         }
         // Replace only this (current, safe) slot's buffer.
         if (frame.vertexBuffer.IsValid()) {
@@ -201,7 +200,7 @@ auto ImGuiRhiRenderer::EnsureBuffers(std::uint32_t frameSlot, std::uint64_t vert
         desc.debugName = "imgui_index_buffer";
         auto result = device_->CreateBuffer(desc);
         if (result.IsErr()) {
-            return Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+            return Result<void>::Err(result.GetError());
         }
         if (frame.indexBuffer.IsValid()) {
             device_->DestroyBuffer(frame.indexBuffer);
@@ -396,7 +395,7 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
         auto descResult = registry_->ResolveForFrame(draw.texture, frameSlot, renderFrameSerial);
         if (descResult.IsErr()) {
             // Stale id / generation mismatch — explicit error, no silent skip.
-            return Result<void>::Err(descResult.GetError(), std::string(descResult.GetMessage()));
+            return Result<void>::Err(descResult.GetError());
         }
         auto bind = commandList.SetBindGroup(0, pipelineLayout_, descResult.Unwrap());
         if (bind.IsErr()) {

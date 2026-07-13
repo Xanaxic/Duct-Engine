@@ -61,7 +61,7 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
 
     const auto result = controller.BuildHitTestProvider(1280, strip);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& provider = result.Unwrap();
     EXPECT_EQ(provider.fallbackTitleBarHeight, 32);
     EXPECT_EQ(provider.fallbackResizeBorder, 6);
@@ -111,7 +111,7 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshotFromLayoutTokens) 
 
     const auto result = controller.BuildHitTestProvider(1024, strip);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& provider = result.Unwrap();
     EXPECT_EQ(provider.fallbackTitleBarHeight, 40);
     EXPECT_EQ(provider.fallbackResizeBorder, 8);
@@ -160,7 +160,7 @@ TEST(EditorChromeController, ClampsCaptionHitTestToButtonStrip) {
 
     const auto result = controller.BuildHitTestProvider(1280, strip);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& provider = result.Unwrap();
     const auto* caption = FindRegion(provider, duct::platform::WindowHitTestRegion::Caption);
     ASSERT_NE(caption, nullptr);
@@ -184,7 +184,7 @@ TEST(EditorChromeController, RejectsInvalidLayoutTokens) {
     });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorChromeController, RejectsInvalidHitTestStripSnapshot) {
@@ -210,7 +210,7 @@ TEST(EditorChromeController, RejectsInvalidHitTestStripSnapshot) {
     const auto result = controller.BuildHitTestProvider(1280, strip);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorChromeController, RejectsTooNarrowHitTestWindow) {
@@ -236,7 +236,7 @@ TEST(EditorChromeController, RejectsTooNarrowHitTestWindow) {
     const auto result = controller.BuildHitTestProvider(2, strip);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorChromeController, WindowChromeButtonStripRejectsInvalidWidth) {
@@ -246,7 +246,7 @@ TEST(EditorChromeController, WindowChromeButtonStripRejectsInvalidWidth) {
         });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 } // namespace

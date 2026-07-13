@@ -79,7 +79,7 @@ TEST(StringInterner, NullLookupFails) {
     auto result = interner.Find(duct::core::StringId::Null());
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(StringInterner, ClearInvalidatesLookup) {
@@ -92,7 +92,7 @@ TEST(StringInterner, ClearInvalidatesLookup) {
     auto lookup = interner.Find(id.Unwrap());
 
     ASSERT_TRUE(lookup.IsErr());
-    EXPECT_TRUE(lookup.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(lookup.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(StringInterner, ClearThenRebuildDoesNotReviveOldId) {
@@ -121,7 +121,7 @@ TEST(StringInterner, CollisionDifferentTextReturnsError) {
 
     ASSERT_TRUE(first.IsOk());
     ASSERT_TRUE(second.IsErr());
-    EXPECT_TRUE(second.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(second.GetError().Code() == duct::ErrorCode::AlreadyExists);
     ASSERT_TRUE(repeat.IsOk());
     EXPECT_TRUE(repeat.Unwrap() == first.Unwrap());
 }
@@ -132,7 +132,7 @@ TEST(StringInterner, ReservedNullHashReturnsError) {
     auto result = interner.Intern("not-null-text");
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(StringInterner, PersistentBoundaryIsNotIdentityAlias) {

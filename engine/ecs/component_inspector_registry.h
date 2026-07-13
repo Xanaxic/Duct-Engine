@@ -64,11 +64,11 @@ class ComponentInspectorRegistry {
                 return Result<const void*>::Ok(static_cast<const void*>(&result.Unwrap().get()));
             }
             // Entity valid but component absent -> empty view, not an error.
-            if (result.GetError() == ErrorCode::ComponentRequired) {
+            if (result.GetError().Code() == ErrorCode::ComponentRequired) {
                 return Result<const void*>::Ok(nullptr);
             }
             // Invalid/stale entity (EntityNotFound) and anything else -> propagate.
-            return Result<const void*>::Err(result.GetError(), std::string(result.GetMessage()));
+            return Result<const void*>::Err(result.GetError());
         });
     }
 

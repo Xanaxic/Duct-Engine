@@ -87,28 +87,23 @@ constexpr log::Category kLogCategory{"EditorWorkbench"};
                             const char* stableName) -> Result<void> {
         auto found = registry.Find(stableName);
         if (found.IsErr()) {
-            return Result<void>::Err(found.GetError(),
-                                     "ResolveToolActionIds: " + std::string(found.GetMessage()));
+            return duct::PropagateError(found.GetError(), "ResolveToolActionIds: ");
         }
         slot = found.Unwrap();
         return Result<void>::Ok();
     };
 
     if (auto result = assign(ids.selectTool, "duct.action.tool.select"); result.IsErr()) {
-        return Result<EditorToolActionIds>::Err(result.GetError(),
-                                                std::string(result.GetMessage()));
+        return Result<EditorToolActionIds>::Err(result.GetError());
     }
     if (auto result = assign(ids.translateTool, "duct.action.tool.translate"); result.IsErr()) {
-        return Result<EditorToolActionIds>::Err(result.GetError(),
-                                                std::string(result.GetMessage()));
+        return Result<EditorToolActionIds>::Err(result.GetError());
     }
     if (auto result = assign(ids.rotateTool, "duct.action.tool.rotate"); result.IsErr()) {
-        return Result<EditorToolActionIds>::Err(result.GetError(),
-                                                std::string(result.GetMessage()));
+        return Result<EditorToolActionIds>::Err(result.GetError());
     }
     if (auto result = assign(ids.scaleTool, "duct.action.tool.scale"); result.IsErr()) {
-        return Result<EditorToolActionIds>::Err(result.GetError(),
-                                                std::string(result.GetMessage()));
+        return Result<EditorToolActionIds>::Err(result.GetError());
     }
 
     return Result<EditorToolActionIds>::Ok(ids);
@@ -223,7 +218,7 @@ struct EditorWorkbench::Impl {
         auto saved = settingsController.Persist(window, cameraTuning, chromeController);
         if (saved.IsErr()) {
             DUCT_LOG_WARN(kLogCategory, "Failed to persist editor_settings.toml: %s",
-                          std::string(saved.GetMessage()).c_str());
+                          std::string(saved.GetError().Message()).c_str());
         }
     }
 
@@ -256,8 +251,7 @@ struct EditorWorkbench::Impl {
 
         auto resolved = inputSystem->ResolveFrame(inputDesc);
         if (resolved.IsErr()) {
-            return Result<void>::Err(resolved.GetError(), "Editor input resolve failed: " +
-                                                              std::string(resolved.GetMessage()));
+            return duct::PropagateError(resolved.GetError(), "Editor input resolve failed: ");
         }
         frameActionStates = std::move(resolved).Unwrap();
 
@@ -298,7 +292,7 @@ struct EditorWorkbench::Impl {
 
         auto cameraView = viewportController.BuildCurrentCameraView();
         if (cameraView.IsErr()) {
-            return Result<void>::Err(cameraView.GetError(), std::string(cameraView.GetMessage()));
+            return Result<void>::Err(cameraView.GetError());
         }
 
         const auto view = std::move(cameraView).Unwrap();
@@ -367,14 +361,12 @@ struct EditorWorkbench::Impl {
 
         auto loaded = layoutManager.Load(BuildLayoutLoadDesc());
         if (loaded.IsErr()) {
-            return Result<void>::Err(loaded.GetError(), "EditorWorkbench layout load: " +
-                                                            std::string(loaded.GetMessage()));
+            return duct::PropagateError(loaded.GetError(), "EditorWorkbench layout load: ");
         }
 
         auto restored = layoutManager.RestoreLoadedLayout(dockLayoutService, panelRegistry);
         if (restored.IsErr()) {
-            return Result<void>::Err(restored.GetError(), "EditorWorkbench layout restore: " +
-                                                              std::string(restored.GetMessage()));
+            return duct::PropagateError(restored.GetError(), "EditorWorkbench layout restore: ");
         }
 
         const auto report = loaded.Unwrap();
@@ -404,23 +396,19 @@ struct EditorWorkbench::Impl {
         auto viewport = std::make_unique<editor_framework::ViewportPanel>();
         viewportPanel = viewport.get();
         if (auto result = panelRegistry.Register(std::move(viewport)); result.IsErr()) {
-            return Result<void>::Err(result.GetError(),
-                                     "EditorWorkbench panels: " + std::string(result.GetMessage()));
+            return duct::PropagateError(result.GetError(), "EditorWorkbench panels: ");
         }
         if (auto result = panelRegistry.Register(std::make_unique<HierarchyPanel>());
             result.IsErr()) {
-            return Result<void>::Err(result.GetError(),
-                                     "EditorWorkbench panels: " + std::string(result.GetMessage()));
+            return duct::PropagateError(result.GetError(), "EditorWorkbench panels: ");
         }
         if (auto result = panelRegistry.Register(std::make_unique<InspectorPanel>());
             result.IsErr()) {
-            return Result<void>::Err(result.GetError(),
-                                     "EditorWorkbench panels: " + std::string(result.GetMessage()));
+            return duct::PropagateError(result.GetError(), "EditorWorkbench panels: ");
         }
         if (auto result = panelRegistry.Register(std::make_unique<ProjectPanel>());
             result.IsErr()) {
-            return Result<void>::Err(result.GetError(),
-                                     "EditorWorkbench panels: " + std::string(result.GetMessage()));
+            return duct::PropagateError(result.GetError(), "EditorWorkbench panels: ");
         }
 
         return Result<void>::Ok();
@@ -455,8 +443,7 @@ struct EditorWorkbench::Impl {
                 auto completed = documentController.CompletePendingDirtyDecision(
                     engine, EditorDirtyDecisionAction::SaveAndContinue);
                 if (completed.IsErr()) {
-                    return Result<ER>::Err(completed.GetError(),
-                                           std::string(completed.GetMessage()));
+                    return Result<ER>::Err(completed.GetError());
                 }
                 return Result<ER>::Ok(ER::Consumed);
             }
@@ -464,8 +451,7 @@ struct EditorWorkbench::Impl {
                 auto completed = documentController.CompletePendingDirtyDecision(
                     engine, EditorDirtyDecisionAction::Cancel);
                 if (completed.IsErr()) {
-                    return Result<ER>::Err(completed.GetError(),
-                                           std::string(completed.GetMessage()));
+                    return Result<ER>::Err(completed.GetError());
                 }
                 return Result<ER>::Ok(ER::Consumed);
             }
@@ -489,8 +475,7 @@ struct EditorWorkbench::Impl {
         -> Result<void> {
         auto servicesResult = BuildServices(engine.window);
         if (servicesResult.IsErr()) {
-            return Result<void>::Err(servicesResult.GetError(),
-                                     std::string(servicesResult.GetMessage()));
+            return Result<void>::Err(servicesResult.GetError());
         }
         auto services = servicesResult.Unwrap();
         return commandRouter.ExecuteByName(stableName, services);
@@ -517,17 +502,14 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
 
     auto reflectionResult = editor_framework::EditorReflectionContext::Create();
     if (reflectionResult.IsErr()) {
-        return Result<void>::Err(reflectionResult.GetError(),
-                                 "EditorWorkbench reflection: " +
-                                     std::string(reflectionResult.GetMessage()));
+        return duct::PropagateError(reflectionResult.GetError(), "EditorWorkbench reflection: ");
     }
     next->reflection.emplace(std::move(reflectionResult).Unwrap());
     next->sceneSerializer.emplace(next->reflection->Types());
 
     auto openResult = OpenEditorStartupScene(engine, *next->sceneSerializer, next->binding);
     if (openResult.IsErr()) {
-        return Result<void>::Err(openResult.GetError(), "EditorWorkbench open scene: " +
-                                                            std::string(openResult.GetMessage()));
+        return duct::PropagateError(openResult.GetError(), "EditorWorkbench open scene: ");
     }
 
     // Build project session from the engine context project.
@@ -536,9 +518,8 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
 
         auto recommendedLayout = ResolveEditorProjectRecommendedLayoutPath(*engine.project);
         if (recommendedLayout.IsErr()) {
-            return Result<void>::Err(recommendedLayout.GetError(),
-                                     "EditorWorkbench layout project path: " +
-                                         std::string(recommendedLayout.GetMessage()));
+            return duct::PropagateError(recommendedLayout.GetError(),
+                                        "EditorWorkbench layout project path: ");
         }
         next->projectRecommendedLayoutPath = std::move(recommendedLayout).Unwrap();
 
@@ -553,7 +534,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
             DUCT_LOG_INFO(kLogCategory,
                           "No user-config path for project editor layout/keymap (%s) - "
                           "using project/global/default layout sources only",
-                          std::string(userProjectConfig.GetMessage()).c_str());
+                          std::string(userProjectConfig.GetError().Message()).c_str());
         }
     }
 
@@ -563,7 +544,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         DUCT_LOG_INFO(kLogCategory,
                       "No user-config path for global editor layout (%s) - using project/default "
                       "layout sources only",
-                      std::string(globalLayout.GetMessage()).c_str());
+                      std::string(globalLayout.GetError().Message()).c_str());
     }
 
     EditorSceneDocumentSource sceneSource =
@@ -589,14 +570,12 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         next->editContext.commandStack, std::move(projectContentRoot), transientHandle,
         requiresInitialSave);
     if (docResult.IsErr()) {
-        return Result<void>::Err(docResult.GetError(), "EditorWorkbench scene document: " +
-                                                           std::string(docResult.GetMessage()));
+        return duct::PropagateError(docResult.GetError(), "EditorWorkbench scene document: ");
     }
 
     auto regResult = next->documentRegistry.Register(std::move(docResult).Unwrap());
     if (regResult.IsErr()) {
-        return Result<void>::Err(regResult.GetError(), "EditorWorkbench register document: " +
-                                                           std::string(regResult.GetMessage()));
+        return duct::PropagateError(regResult.GetError(), "EditorWorkbench register document: ");
     }
     next->documentRegistry.SetActiveDocument(regResult.Unwrap());
 
@@ -608,9 +587,8 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         .projectSession = &next->projectSession,
     });
     if (documentController.IsErr()) {
-        return Result<void>::Err(documentController.GetError(),
-                                 "EditorWorkbench document controller: " +
-                                     std::string(documentController.GetMessage()));
+        return duct::PropagateError(documentController.GetError(),
+                                    "EditorWorkbench document controller: ");
     }
 
     // Build input action/binding registries, register built-ins, and pre-resolve
@@ -619,30 +597,23 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
     auto builtinResult = editor_framework::RegisterBuiltinActionsAndBindings(
         next->actionRegistry, *next->bindingRegistry);
     if (builtinResult.IsErr()) {
-        return Result<void>::Err(builtinResult.GetError(),
-                                 "EditorWorkbench builtin actions: " +
-                                     std::string(builtinResult.GetMessage()));
+        return duct::PropagateError(builtinResult.GetError(), "EditorWorkbench builtin actions: ");
     }
     next->inputSystem.emplace(next->actionRegistry, *next->bindingRegistry);
 
     auto navIdsResult = editor_framework::ResolveViewportNavIds(next->actionRegistry);
     if (navIdsResult.IsErr()) {
-        return Result<void>::Err(navIdsResult.GetError(),
-                                 "EditorWorkbench viewport nav ids: " +
-                                     std::string(navIdsResult.GetMessage()));
+        return duct::PropagateError(navIdsResult.GetError(), "EditorWorkbench viewport nav ids: ");
     }
     next->navIds = navIdsResult.Unwrap();
 
     auto toolIdsResult = ResolveToolActionIds(next->actionRegistry);
     if (toolIdsResult.IsErr()) {
-        return Result<void>::Err(toolIdsResult.GetError(),
-                                 "EditorWorkbench tool action ids: " +
-                                     std::string(toolIdsResult.GetMessage()));
+        return duct::PropagateError(toolIdsResult.GetError(), "EditorWorkbench tool action ids: ");
     }
     next->toolManager.SetToolActionIds(toolIdsResult.Unwrap());
     if (auto toolsResult = RegisterDefaultTools(next->toolManager); toolsResult.IsErr()) {
-        return Result<void>::Err(toolsResult.GetError(),
-                                 "EditorWorkbench tools: " + std::string(toolsResult.GetMessage()));
+        return duct::PropagateError(toolsResult.GetError(), "EditorWorkbench tools: ");
     }
     auto commandRouter = next->commandRouter.Initialize(EditorCommandRouterDesc{
         .commands = &next->commandRegistry,
@@ -653,15 +624,11 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         .tools = &next->toolManager,
     });
     if (commandRouter.IsErr()) {
-        return Result<void>::Err(commandRouter.GetError(),
-                                 "EditorWorkbench command router: " +
-                                     std::string(commandRouter.GetMessage()));
+        return duct::PropagateError(commandRouter.GetError(), "EditorWorkbench command router: ");
     }
     if (auto commandsResult = next->commandRouter.RegisterBuiltinCommandsAndMenus();
         commandsResult.IsErr()) {
-        return Result<void>::Err(commandsResult.GetError(),
-                                 "EditorWorkbench commands: " +
-                                     std::string(commandsResult.GetMessage()));
+        return duct::PropagateError(commandsResult.GetError(), "EditorWorkbench commands: ");
     }
     if (auto panelResult = next->RegisterPanels(); panelResult.IsErr()) {
         return panelResult;
@@ -671,9 +638,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
     // settings are non-fatal startup diagnostics; no silent path fallback.
     auto settingsLoad = next->settingsController.Load();
     if (settingsLoad.IsErr()) {
-        return Result<void>::Err(settingsLoad.GetError(),
-                                 "EditorWorkbench settings: " +
-                                     std::string(settingsLoad.GetMessage()));
+        return duct::PropagateError(settingsLoad.GetError(), "EditorWorkbench settings: ");
     }
     auto settingsReport = settingsLoad.Unwrap();
     switch (settingsReport.status) {
@@ -697,8 +662,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         auto chrome = next->chromeController.Initialize(*engine.window,
                                                         next->settingsController.Settings().window);
         if (chrome.IsErr()) {
-            return Result<void>::Err(chrome.GetError(),
-                                     "EditorWorkbench chrome: " + std::string(chrome.GetMessage()));
+            return duct::PropagateError(chrome.GetError(), "EditorWorkbench chrome: ");
         }
     } else {
         DUCT_LOG_INFO(kLogCategory,
@@ -708,7 +672,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
 
     auto services = next->BuildServices(engine.window);
     if (services.IsErr()) {
-        return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
+        return Result<void>::Err(services.GetError());
     }
     auto serviceResult = ValidateRequiredServices(services.Unwrap());
     if (serviceResult.IsErr()) {
@@ -745,8 +709,8 @@ auto EditorWorkbench::RestoreLayoutSnapshot(const editor_framework::EditorLayout
     auto restored = impl_->layoutManager.RestoreSnapshot(snapshot, impl_->dockLayoutService,
                                                          impl_->panelRegistry);
     if (restored.IsErr()) {
-        return Result<void>::Err(restored.GetError(), "EditorWorkbench layout snapshot restore: " +
-                                                          std::string(restored.GetMessage()));
+        return duct::PropagateError(restored.GetError(),
+                                    "EditorWorkbench layout snapshot restore: ");
     }
     impl_->layoutLoaded = true;
     return Result<void>::Ok();
@@ -804,16 +768,16 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     if (services.IsErr()) {
         auto aborted = abortFrame();
         if (aborted.IsErr()) {
-            return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
+            return Result<void>::Err(aborted.GetError());
         }
-        return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
+        return Result<void>::Err(services.GetError());
     }
     impl_->frameServices = std::move(services).Unwrap();
     auto servicesResult = ValidateRequiredServices(*impl_->frameServices);
     if (servicesResult.IsErr()) {
         auto aborted = abortFrame();
         if (aborted.IsErr()) {
-            return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
+            return Result<void>::Err(aborted.GetError());
         }
         return servicesResult;
     }
@@ -828,7 +792,7 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
             navResult.IsErr()) {
             auto aborted = abortFrame();
             if (aborted.IsErr()) {
-                return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
+                return Result<void>::Err(aborted.GetError());
             }
             return navResult;
         }
@@ -840,7 +804,7 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         impl_->editContext.sceneWorld = nullptr;
         auto aborted = abortFrame();
         if (aborted.IsErr()) {
-            return Result<void>::Err(aborted.GetError(), std::string(aborted.GetMessage()));
+            return Result<void>::Err(aborted.GetError());
         }
         return submitted;
     }
@@ -870,7 +834,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
     auto pendingNativeDialog = impl_->documentController.AdvancePendingNativeDialog(engine);
     if (pendingNativeDialog.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Pending native dialog failed: %s",
-                      std::string(pendingNativeDialog.GetMessage()).c_str());
+                      std::string(pendingNativeDialog.GetError().Message()).c_str());
     }
 
     editor_framework::EditorShellDrawDesc shellDesc{
@@ -907,9 +871,8 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                                  .noScrollWithMouse = true,
                                  .noWindowPadding = true});
         if (anchorResult.IsErr()) {
-            return Result<void>::Err(anchorResult.GetError(),
-                                     "EditorWorkbench pending-close modal anchor: " +
-                                         std::string(anchorResult.GetMessage()));
+            return duct::PropagateError(anchorResult.GetError(),
+                                        "EditorWorkbench pending-close modal anchor: ");
         }
         auto anchor = std::move(anchorResult).Unwrap();
         auto pendingSurface = DrawEditorPendingCloseSurface(EditorPendingCloseSurfaceDesc{
@@ -919,8 +882,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                 pendingDocumentAction.has_value() ? &*pendingDocumentAction : nullptr,
         });
         if (pendingSurface.IsErr()) {
-            return Result<void>::Err(pendingSurface.GetError(),
-                                     std::string(pendingSurface.GetMessage()));
+            return Result<void>::Err(pendingSurface.GetError());
         }
         const auto surfaceResult = pendingSurface.Unwrap();
         if (surfaceResult.action.has_value()) {
@@ -928,21 +890,19 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                 engine, *surfaceResult.action);
             if (completed.IsErr()) {
                 DUCT_LOG_WARN(kLogCategory, "Pending dirty decision failed: %s",
-                              std::string(completed.GetMessage()).c_str());
+                              std::string(completed.GetError().Message()).c_str());
             } else {
                 auto closed = dgui::CloseCurrentPopup(servicesValue.dguiFrame->Context());
                 if (closed.IsErr()) {
-                    return Result<void>::Err(closed.GetError(),
-                                             "EditorWorkbench pending-close modal close: " +
-                                                 std::string(closed.GetMessage()));
+                    return duct::PropagateError(closed.GetError(),
+                                                "EditorWorkbench pending-close modal close: ");
                 }
             }
         }
         auto anchorEnd = anchor.End();
         if (anchorEnd.IsErr()) {
-            return Result<void>::Err(anchorEnd.GetError(),
-                                     "EditorWorkbench pending-close modal anchor: " +
-                                         std::string(anchorEnd.GetMessage()));
+            return duct::PropagateError(anchorEnd.GetError(),
+                                        "EditorWorkbench pending-close modal anchor: ");
         }
     }
 
@@ -1042,19 +1002,19 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
         case EditorShortcutAction::Save:
             if (auto saved = impl_->ExecuteCommandByName("duct.command.file.save", engine);
                 saved.IsErr()) {
-                return Result<ER>::Err(saved.GetError(), std::string(saved.GetMessage()));
+                return Result<ER>::Err(saved.GetError());
             }
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Undo:
             if (auto undone = impl_->ExecuteCommandByName("duct.command.edit.undo", engine);
                 undone.IsErr()) {
-                return Result<ER>::Err(undone.GetError(), std::string(undone.GetMessage()));
+                return Result<ER>::Err(undone.GetError());
             }
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Redo:
             if (auto redone = impl_->ExecuteCommandByName("duct.command.edit.redo", engine);
                 redone.IsErr()) {
-                return Result<ER>::Err(redone.GetError(), std::string(redone.GetMessage()));
+                return Result<ER>::Err(redone.GetError());
             }
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::None:
@@ -1115,7 +1075,7 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine) noexcept {
     if (impl_->toolManager.Transaction().IsActive()) {
         if (auto cancel = impl_->toolManager.Transaction().Cancel(); cancel.IsErr()) {
             DUCT_LOG_ERROR(kLogCategory, "Failed to cancel active editor transaction: %s",
-                           std::string(cancel.GetMessage()).c_str());
+                           std::string(cancel.GetError().Message()).c_str());
         }
     }
     impl_->editContext.sceneWorld = nullptr;

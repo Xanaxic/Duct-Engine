@@ -72,7 +72,7 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
 
     auto view = editors.GetInstance(sceneWorld.GetWorld(), entity.value(), componentTypeHash);
     if (view.IsErr()) {
-        return Result<MutableInstance>::Err(view.GetError(), std::string(view.GetMessage()));
+        return Result<MutableInstance>::Err(view.GetError());
     }
 
     auto mutableView = view.Unwrap();
@@ -94,8 +94,7 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
     case PT::Bool: {
         bool value = false;
         if (auto result = property.CopyValue(instance, &value); result.IsErr()) {
-            return Result<Command::PropertyValue>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<Command::PropertyValue>::Err(result.GetError());
         }
         return Result<Command::PropertyValue>::Ok(
             Command::PropertyValue{.type = property.type, .value = value});
@@ -103,8 +102,7 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
     case PT::Int32: {
         std::int32_t value = 0;
         if (auto result = property.CopyValue(instance, &value); result.IsErr()) {
-            return Result<Command::PropertyValue>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<Command::PropertyValue>::Err(result.GetError());
         }
         return Result<Command::PropertyValue>::Ok(
             Command::PropertyValue{.type = property.type, .value = value});
@@ -112,8 +110,7 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
     case PT::Float32: {
         float value = 0.0F;
         if (auto result = property.CopyValue(instance, &value); result.IsErr()) {
-            return Result<Command::PropertyValue>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<Command::PropertyValue>::Err(result.GetError());
         }
         return Result<Command::PropertyValue>::Ok(
             Command::PropertyValue{.type = property.type, .value = value});
@@ -121,8 +118,7 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
     case PT::Float3: {
         duct::math::float3 value{};
         if (auto result = property.CopyValue(instance, &value); result.IsErr()) {
-            return Result<Command::PropertyValue>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<Command::PropertyValue>::Err(result.GetError());
         }
         return Result<Command::PropertyValue>::Ok(
             Command::PropertyValue{.type = property.type, .value = value});
@@ -130,8 +126,7 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
     case PT::Enum: {
         std::uint64_t raw = 0;
         if (auto result = property.CopyValue(instance, &raw); result.IsErr()) {
-            return Result<Command::PropertyValue>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<Command::PropertyValue>::Err(result.GetError());
         }
         raw = core::CanonicalizeEnumRawValue(raw, property.size);
         return Result<Command::PropertyValue>::Ok(
@@ -207,7 +202,7 @@ template <typename T>
     case PT::Bool: {
         auto stored = GetStoredValue<bool>(value);
         if (stored.IsErr()) {
-            return Result<void>::Err(stored.GetError(), std::string(stored.GetMessage()));
+            return Result<void>::Err(stored.GetError());
         }
         const bool typed = stored.Unwrap();
         return editor::WriteReflectedProperty(property, instance, &typed, sceneWorld, entity,
@@ -216,7 +211,7 @@ template <typename T>
     case PT::Int32: {
         auto stored = GetStoredValue<std::int32_t>(value);
         if (stored.IsErr()) {
-            return Result<void>::Err(stored.GetError(), std::string(stored.GetMessage()));
+            return Result<void>::Err(stored.GetError());
         }
         const std::int32_t typed = stored.Unwrap();
         return editor::WriteReflectedProperty(property, instance, &typed, sceneWorld, entity,
@@ -225,7 +220,7 @@ template <typename T>
     case PT::Float32: {
         auto stored = GetStoredValue<float>(value);
         if (stored.IsErr()) {
-            return Result<void>::Err(stored.GetError(), std::string(stored.GetMessage()));
+            return Result<void>::Err(stored.GetError());
         }
         const float typed = stored.Unwrap();
         return editor::WriteReflectedProperty(property, instance, &typed, sceneWorld, entity,
@@ -234,7 +229,7 @@ template <typename T>
     case PT::Float3: {
         auto stored = GetStoredValue<duct::math::float3>(value);
         if (stored.IsErr()) {
-            return Result<void>::Err(stored.GetError(), std::string(stored.GetMessage()));
+            return Result<void>::Err(stored.GetError());
         }
         const duct::math::float3 typed = stored.Unwrap();
         return editor::WriteReflectedProperty(property, instance, &typed, sceneWorld, entity,
@@ -243,7 +238,7 @@ template <typename T>
     case PT::Enum: {
         auto stored = GetStoredValue<std::uint64_t>(value);
         if (stored.IsErr()) {
-            return Result<void>::Err(stored.GetError(), std::string(stored.GetMessage()));
+            return Result<void>::Err(stored.GetError());
         }
         const std::uint64_t raw = stored.Unwrap();
         switch (value.enumSize) {
@@ -316,26 +311,26 @@ auto SetTrivialReflectedPropertyCommand::Create(scene::SceneWorld& sceneWorld,
     }
     if (auto valid = ValidateTrivialProperty(property); valid.IsErr()) {
         return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
-            valid.GetError(), std::string(valid.GetMessage()));
+            valid.GetError());
     }
 
     auto target = ResolveMutableInstance(sceneWorld, editors, sceneId, componentTypeHash);
     if (target.IsErr()) {
         return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
-            target.GetError(), std::string(target.GetMessage()));
+            target.GetError());
     }
 
     const auto mutableInstance = target.Unwrap();
     auto oldValue = CaptureCurrentValue(property, mutableInstance.instance);
     if (oldValue.IsErr()) {
         return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
-            oldValue.GetError(), std::string(oldValue.GetMessage()));
+            oldValue.GetError());
     }
 
     auto capturedNewValue = CaptureInputValue(property, newValue);
     if (capturedNewValue.IsErr()) {
         return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
-            capturedNewValue.GetError(), std::string(capturedNewValue.GetMessage()));
+            capturedNewValue.GetError());
     }
 
     return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Ok(
@@ -355,7 +350,7 @@ auto SetTrivialReflectedPropertyCommand::Apply(editor_framework::IEditorCommandC
     auto target =
         ResolveMutableInstance(sceneCtx->World(), *editors_, sceneId_, componentTypeHash_);
     if (target.IsErr()) {
-        return Result<void>::Err(target.GetError(), std::string(target.GetMessage()));
+        return Result<void>::Err(target.GetError());
     }
     const auto mutableInstance = target.Unwrap();
     return ApplyStoredValue(property_, newValue_, mutableInstance.instance, sceneCtx->World(),
@@ -373,7 +368,7 @@ auto SetTrivialReflectedPropertyCommand::Revert(editor_framework::IEditorCommand
     auto target =
         ResolveMutableInstance(sceneCtx->World(), *editors_, sceneId_, componentTypeHash_);
     if (target.IsErr()) {
-        return Result<void>::Err(target.GetError(), std::string(target.GetMessage()));
+        return Result<void>::Err(target.GetError());
     }
     const auto mutableInstance = target.Unwrap();
     return ApplyStoredValue(property_, oldValue_, mutableInstance.instance, sceneCtx->World(),

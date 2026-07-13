@@ -47,7 +47,7 @@ auto DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entit
                                      .selected = selection.Contains(entity),
                                      .defaultOpen = depth == 0});
     if (node.IsErr()) {
-        return Result<void>::Err(node.GetError(), std::string(node.GetMessage()));
+        return Result<void>::Err(node.GetError());
     }
     auto nodeScope = std::move(node).Unwrap();
     if (nodeScope.WasClicked()) {
@@ -87,7 +87,7 @@ auto HierarchyPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<v
                              .title = kHierarchyPanelDesc.displayTitle.data(),
                              .open = ctx.panelOpen});
     if (windowResult.IsErr()) {
-        return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
+        return Result<void>::Err(windowResult.GetError());
     }
     auto window = std::move(windowResult).Unwrap();
     if (window.IsVisible()) {

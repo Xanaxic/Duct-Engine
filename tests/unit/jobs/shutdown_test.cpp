@@ -23,7 +23,7 @@ TEST(JobSystemShutdown, SubmitAfterShutdownReturnsShuttingDown) {
     auto submitResult =
         system.Submit(JobDesc{.body = [](JobContext&) {}, .debugName = "after-shutdown"});
     ASSERT_TRUE(submitResult.IsErr());
-    EXPECT_TRUE(submitResult.GetError() == ErrorCode::JobSystemShuttingDown);
+    EXPECT_TRUE(submitResult.GetError().Code() == ErrorCode::JobSystemShuttingDown);
 }
 
 TEST(JobSystemShutdown, ShutdownWaitsForPendingJobsWithoutDeadlock) {
@@ -87,7 +87,7 @@ TEST(JobSystemShutdown, PinnedBodyExceptionIsReportedByShutdownWhenUnobserved) {
 
     auto shutdownResult = system.Shutdown();
     ASSERT_TRUE(shutdownResult.IsErr());
-    EXPECT_TRUE(shutdownResult.GetError() == ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(shutdownResult.GetError().Code() == ErrorCode::JobExecutionFailed);
 }
 
 TEST(JobSystemShutdown, ShutdownWaitsForConcurrentWaitBeforeSchedulerTeardown) {

@@ -115,7 +115,7 @@ TEST(PacketCodec, ReadPastEndReturnsErr) {
 
     auto value = reader.ReadU32(); // needs 4
     ASSERT_TRUE(value.IsErr());
-    EXPECT_EQ(value.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(value.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(PacketCodec, FailedReadLeavesCursorUnchanged) {
@@ -139,7 +139,7 @@ TEST(PacketCodec, BlobLengthExceedingRemainingReturnsErrAndRestores) {
 
     auto blob = reader.ReadBlob();
     ASSERT_TRUE(blob.IsErr());
-    EXPECT_EQ(blob.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(blob.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(reader.BytesConsumed(), 0U); // prefix consumption rolled back
 }
 
@@ -187,7 +187,7 @@ TEST(PacketCodec, WriteBeyondMaxPacketBytesReturnsErr) {
 
     auto overflow = writer.WriteU8(0); // one byte past
     ASSERT_TRUE(overflow.IsErr());
-    EXPECT_EQ(overflow.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(overflow.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(writer.Size(), duct::networking::kMaxPacketBytes); // unchanged
 }
 
@@ -217,7 +217,7 @@ TEST(PacketCodec, HugeSpanSizeDoesNotOverflowCapacityCheck) {
 
     auto result = writer.WriteBytes(huge);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(writer.Size(), 1U); // unchanged — no overflow bypass, no copy
 }
 

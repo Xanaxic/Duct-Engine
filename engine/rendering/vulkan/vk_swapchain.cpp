@@ -347,7 +347,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
         }
         vkDestroySwapchainKHR(device, swapchain, nullptr);
         return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
-                                            std::string(framesResult.GetMessage()));
+                                            std::string(framesResult.GetError().Message()));
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},
@@ -377,7 +377,7 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
                             presentQueueFamily_, requestedMaxFramesInFlight_, preferredPresentMode_,
                             width, height, requireTransferSrc_, swapchain_);
     if (recreated.IsErr()) {
-        return Result<void>::Err(recreated.GetError(), std::string(recreated.GetMessage()));
+        return Result<void>::Err(recreated.GetError());
     }
 
     *this = std::move(recreated).Unwrap();
@@ -402,10 +402,9 @@ auto VulkanSwapchain::AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFe
     }
     if (!detail::CanContinueSwapchainFrame(action)) {
         if (action == detail::SwapchainResultAction::StopFrameAndRequestRecreation) {
-            return Result<std::uint32_t>::Err(ErrorCode::Unknown, "Swapchain out of date");
+            return Result<std::uint32_t>::Err(ErrorCode::SwapchainOutOfDate, "Swapchain out of date");
         }
-        return Result<std::uint32_t>::Err(VkResultToErrorCode(result),
-                                          BuildVkErrorMessage("vkAcquireNextImageKHR", result));
+        return Result<std::uint32_t>::Err(MakeVkError("vkAcquireNextImageKHR", result));
     }
 
     currentImageIndex_ = imageIndex;
@@ -441,11 +440,10 @@ auto VulkanSwapchain::Present(VkQueue presentQueue, VkSemaphore renderFinishedSe
         return Result<void>::Ok();
     }
     if (action == detail::SwapchainResultAction::StopFrameAndRequestRecreation) {
-        return Result<void>::Err(ErrorCode::Unknown, "Swapchain out of date during present");
+        return Result<void>::Err(ErrorCode::SwapchainOutOfDate, "Swapchain out of date during present");
     }
     if (result != VK_SUCCESS) {
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vkQueuePresentKHR", result));
+        return Result<void>::Err(MakeVkError("vkQueuePresentKHR", result));
     }
 
     return Result<void>::Ok();

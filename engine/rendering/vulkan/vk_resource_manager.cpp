@@ -127,8 +127,8 @@ void VulkanResourceManager::Shutdown() noexcept {
     if (allocatorReset.IsErr()) {
         DUCT_LOG_ERROR(log::Category{"Vulkan"},
                        "GPU allocator reset failed during resource manager shutdown: %.*s",
-                       static_cast<int>(allocatorReset.GetMessage().size()),
-                       allocatorReset.GetMessage().data());
+                       static_cast<int>(allocatorReset.GetError().Message().size()),
+                       allocatorReset.GetError().Message().data());
     }
 
     for (std::uint32_t index = 0; index < samplers_.size(); ++index) {
@@ -330,7 +330,7 @@ auto VulkanResourceManager::CaptureResourceLeakReport() const -> RhiResourceLeak
 
 auto VulkanResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<BufferHandle>::Err(ErrorCode::DeviceLost, DeviceLostMessage("CreateBuffer"));
@@ -338,8 +338,7 @@ auto VulkanResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<Buffe
 
     auto bufferResult = VulkanBuffer::Create(gpuAllocator_, device_, desc);
     if (bufferResult.IsErr()) {
-        return Result<BufferHandle>::Err(bufferResult.GetError(),
-                                         std::string(bufferResult.GetMessage()));
+        return Result<BufferHandle>::Err(bufferResult.GetError());
     }
     auto buffer = std::move(bufferResult).Unwrap();
     const std::string debugName = desc.debugName != nullptr ? desc.debugName : "";
@@ -390,7 +389,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
                                                         GpuMemoryDomain domain) const
     -> Result<RhiPlacedResourceRequirements> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::Unknown,
+        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::NotInitialized,
                                                           "Device not initialized");
     }
     if (IsDeviceLost()) {
@@ -407,8 +406,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
 
     auto createInfo = MakeVulkanBufferCreateInfo(desc);
     if (createInfo.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError(),
-                                                          std::string(createInfo.GetMessage()));
+        return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError());
     }
     if (const auto* cached = FindCachedPlacedBufferRequirements(desc, domain); cached != nullptr) {
         return Result<RhiPlacedResourceRequirements>::Ok(*cached);
@@ -418,7 +416,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
     const VkResult createResult = vkCreateBuffer(device_, &createInfo.Unwrap(), nullptr, &buffer);
     if (createResult != VK_SUCCESS) {
         return Result<RhiPlacedResourceRequirements>::Err(
-            VkResultToErrorCode(createResult), BuildVkErrorMessage("vkCreateBuffer", createResult));
+            MakeVkError("vkCreateBuffer", createResult));
     }
 
     VkMemoryRequirements nativeRequirements{};
@@ -428,8 +426,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
     auto coherency =
         gpuAllocator_.GetMappingCoherencyForRequirements(nativeRequirements.memoryTypeBits, domain);
     if (coherency.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(coherency.GetError(),
-                                                          std::string(coherency.GetMessage()));
+        return Result<RhiPlacedResourceRequirements>::Err(coherency.GetError());
     }
 
     RhiPlacedResourceRequirements requirements{
@@ -437,17 +434,15 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
         .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
-        .backingBlockAlignment =
-            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
-                       backingBlockAlignment_),
+        .backingBlockAlignment = (std::max)(
+            static_cast<std::uint64_t>(nativeRequirements.alignment), backingBlockAlignment_),
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
     };
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError(),
-                                                          std::string(validation.GetMessage()));
+        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError());
     }
     CachePlacedBufferRequirements(desc, domain, requirements);
     return Result<RhiPlacedResourceRequirements>::Ok(requirements);
@@ -457,7 +452,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
                                                          GpuMemoryDomain domain) const
     -> Result<RhiPlacedResourceRequirements> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::Unknown,
+        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::NotInitialized,
                                                           "Device not initialized");
     }
     if (IsDeviceLost()) {
@@ -467,8 +462,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
 
     auto createInfo = MakeVulkanImageCreateInfo(desc);
     if (createInfo.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError(),
-                                                          std::string(createInfo.GetMessage()));
+        return Result<RhiPlacedResourceRequirements>::Err(createInfo.GetError());
     }
     if (const auto* cached = FindCachedPlacedTextureRequirements(desc, domain); cached != nullptr) {
         return Result<RhiPlacedResourceRequirements>::Ok(*cached);
@@ -478,7 +472,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
     const VkResult createResult = vkCreateImage(device_, &createInfo.Unwrap(), nullptr, &image);
     if (createResult != VK_SUCCESS) {
         return Result<RhiPlacedResourceRequirements>::Err(
-            VkResultToErrorCode(createResult), BuildVkErrorMessage("vkCreateImage", createResult));
+            MakeVkError("vkCreateImage", createResult));
     }
 
     VkMemoryRequirements nativeRequirements{};
@@ -488,8 +482,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
     auto coherency =
         gpuAllocator_.GetMappingCoherencyForRequirements(nativeRequirements.memoryTypeBits, domain);
     if (coherency.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(coherency.GetError(),
-                                                          std::string(coherency.GetMessage()));
+        return Result<RhiPlacedResourceRequirements>::Err(coherency.GetError());
     }
 
     RhiPlacedResourceRequirements requirements{
@@ -497,17 +490,15 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
         .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
-        .backingBlockAlignment =
-            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
-                       backingBlockAlignment_),
+        .backingBlockAlignment = (std::max)(
+            static_cast<std::uint64_t>(nativeRequirements.alignment), backingBlockAlignment_),
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
     };
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError(),
-                                                          std::string(validation.GetMessage()));
+        return Result<RhiPlacedResourceRequirements>::Err(validation.GetError());
     }
     CachePlacedTextureRequirements(desc, domain, requirements);
     return Result<RhiPlacedResourceRequirements>::Ok(requirements);
@@ -517,8 +508,8 @@ auto VulkanResourceManager::MergePlacedRequirements(
     std::span<const RhiPlacedResourceRequirements> requirements) const
     -> Result<RhiMergedBackingRequirement> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<RhiMergedBackingRequirement>::Err(ErrorCode::Unknown,
-                                                       "Device not initialized");
+        return Result<RhiMergedBackingRequirement>::Err(ErrorCode::NotInitialized,
+                                                        "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<RhiMergedBackingRequirement>::Err(
@@ -535,9 +526,8 @@ auto VulkanResourceManager::MergePlacedRequirements(
     const auto& first = requirements.front();
     auto firstValidation = Validate(first);
     if (firstValidation.IsErr()) {
-        return Result<RhiMergedBackingRequirement>::Err(
-            firstValidation.GetError(),
-            "MergePlacedRequirements: member[0] is invalid: " + std::string(firstValidation.GetMessage()));
+        return duct::PropagateError(firstValidation.GetError(),
+                                    "MergePlacedRequirements: member[0] is invalid: ");
     }
     const RhiPlacedResourceKind kind = first.resourceKind;
     const GpuMemoryDomain domain = first.domain;
@@ -556,10 +546,9 @@ auto VulkanResourceManager::MergePlacedRequirements(
         const auto& member = requirements[i];
         auto memberValidation = Validate(member);
         if (memberValidation.IsErr()) {
-            return Result<RhiMergedBackingRequirement>::Err(
-                memberValidation.GetError(),
-                "MergePlacedRequirements: member[" + std::to_string(i) +
-                    "] is invalid: " + std::string(memberValidation.GetMessage()));
+            return duct::PropagateError(memberValidation.GetError(),
+                                        "MergePlacedRequirements: member[" + std::to_string(i) +
+                                            "] is invalid: ");
         }
         if (member.resourceKind != kind) {
             return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
@@ -604,8 +593,7 @@ auto VulkanResourceManager::MergePlacedRequirements(
     };
     auto mergedValidation = Validate(merged);
     if (mergedValidation.IsErr()) {
-        return Result<RhiMergedBackingRequirement>::Err(mergedValidation.GetError(),
-                                                       std::string(mergedValidation.GetMessage()));
+        return Result<RhiMergedBackingRequirement>::Err(mergedValidation.GetError());
     }
     return Result<RhiMergedBackingRequirement>::Ok(merged);
 }
@@ -613,7 +601,8 @@ auto VulkanResourceManager::MergePlacedRequirements(
 auto VulkanResourceManager::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<RhiBackingBlockHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<RhiBackingBlockHandle>::Err(ErrorCode::NotInitialized,
+                                                  "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<RhiBackingBlockHandle>::Err(ErrorCode::DeviceLost,
@@ -621,13 +610,11 @@ auto VulkanResourceManager::AllocateBackingBlock(const RhiBackingBlockDesc& desc
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(validation.GetError(),
-                                                  std::string(validation.GetMessage()));
+        return Result<RhiBackingBlockHandle>::Err(validation.GetError());
     }
     auto allocationResult = gpuAllocator_.AllocateBackingBlock(desc);
     if (allocationResult.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(allocationResult.GetError(),
-                                                  std::string(allocationResult.GetMessage()));
+        return Result<RhiBackingBlockHandle>::Err(allocationResult.GetError());
     }
 
     BackingBlockEntry entry;
@@ -679,7 +666,7 @@ void VulkanResourceManager::ReleaseBackingBlock(RhiBackingBlockHandle handle) no
 auto VulkanResourceManager::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
     -> Result<BufferHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
@@ -696,27 +683,23 @@ auto VulkanResourceManager::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
     }
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
-        return Result<BufferHandle>::Err(validation.GetError(),
-                                         std::string(validation.GetMessage()));
+        return Result<BufferHandle>::Err(validation.GetError());
     }
     auto requirements = GetPlacedBufferRequirements(desc.buffer, backing.desc.domain);
     if (requirements.IsErr()) {
-        return Result<BufferHandle>::Err(requirements.GetError(),
-                                         std::string(requirements.GetMessage()));
+        return Result<BufferHandle>::Err(requirements.GetError());
     }
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
         requirements.Unwrap(), RhiPlacedResourceKind::Buffer, "CreatePlacedBuffer");
     if (requirementValidation.IsErr()) {
-        return Result<BufferHandle>::Err(requirementValidation.GetError(),
-                                         std::string(requirementValidation.GetMessage()));
+        return Result<BufferHandle>::Err(requirementValidation.GetError());
     }
 
     auto bufferResult = VulkanBuffer::CreatePlaced(gpuAllocator_, device_, backing.allocation,
                                                    desc.offset, desc.buffer);
     if (bufferResult.IsErr()) {
-        return Result<BufferHandle>::Err(bufferResult.GetError(),
-                                         std::string(bufferResult.GetMessage()));
+        return Result<BufferHandle>::Err(bufferResult.GetError());
     }
     auto buffer = std::move(bufferResult).Unwrap();
     const std::string debugName = desc.buffer.debugName != nullptr ? desc.buffer.debugName : "";
@@ -745,7 +728,7 @@ auto VulkanResourceManager::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
 auto VulkanResourceManager::CreatePlacedTexture(const RhiPlacedTextureDesc& desc)
     -> Result<TextureHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
@@ -762,27 +745,23 @@ auto VulkanResourceManager::CreatePlacedTexture(const RhiPlacedTextureDesc& desc
     }
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
-        return Result<TextureHandle>::Err(validation.GetError(),
-                                          std::string(validation.GetMessage()));
+        return Result<TextureHandle>::Err(validation.GetError());
     }
     auto requirements = GetPlacedTextureRequirements(desc.texture, backing.desc.domain);
     if (requirements.IsErr()) {
-        return Result<TextureHandle>::Err(requirements.GetError(),
-                                          std::string(requirements.GetMessage()));
+        return Result<TextureHandle>::Err(requirements.GetError());
     }
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
         requirements.Unwrap(), RhiPlacedResourceKind::Texture, "CreatePlacedTexture");
     if (requirementValidation.IsErr()) {
-        return Result<TextureHandle>::Err(requirementValidation.GetError(),
-                                          std::string(requirementValidation.GetMessage()));
+        return Result<TextureHandle>::Err(requirementValidation.GetError());
     }
 
     auto textureResult = VulkanTexture::CreatePlaced(gpuAllocator_, device_, backing.allocation,
                                                      desc.offset, desc.texture);
     if (textureResult.IsErr()) {
-        return Result<TextureHandle>::Err(textureResult.GetError(),
-                                          std::string(textureResult.GetMessage()));
+        return Result<TextureHandle>::Err(textureResult.GetError());
     }
     auto texture = std::move(textureResult).Unwrap();
 
@@ -822,7 +801,7 @@ auto VulkanResourceManager::CreatePlacedTexture(const RhiPlacedTextureDesc& desc
 auto VulkanResourceManager::GetBuffer(BufferHandle handle)
     -> Result<std::reference_wrapper<VulkanBuffer>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::NotInitialized,
                                                                  "Device not initialized");
     }
     if (!handle.IsValid()) {
@@ -848,7 +827,7 @@ auto VulkanResourceManager::GetBuffer(BufferHandle handle)
 
 auto VulkanResourceManager::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BufferInfo>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BufferInfo>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (!handle.IsValid()) {
         return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: invalid handle");
@@ -875,7 +854,7 @@ auto VulkanResourceManager::GetBufferInfo(BufferHandle handle) const -> Result<B
 auto VulkanResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                         std::span<const std::byte> data) -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (!handle.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: invalid handle");
@@ -906,7 +885,7 @@ auto VulkanResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offse
 
     auto mapResult = entry.buffer.Map();
     if (mapResult.IsErr()) {
-        return Result<void>::Err(mapResult.GetError(), std::string(mapResult.GetMessage()));
+        return Result<void>::Err(mapResult.GetError());
     }
 
     auto* mappedPtr = static_cast<std::byte*>(mapResult.Unwrap()) + offset;
@@ -918,7 +897,7 @@ auto VulkanResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offse
 
 auto VulkanResourceManager::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
@@ -927,8 +906,7 @@ auto VulkanResourceManager::CreateTexture(const TextureDesc& desc) -> Result<Tex
 
     auto textureResult = VulkanTexture::Create(gpuAllocator_, device_, desc);
     if (textureResult.IsErr()) {
-        return Result<TextureHandle>::Err(textureResult.GetError(),
-                                          std::string(textureResult.GetMessage()));
+        return Result<TextureHandle>::Err(textureResult.GetError());
     }
     auto texture = std::move(textureResult).Unwrap();
 
@@ -988,7 +966,7 @@ void VulkanResourceManager::DestroyTexture(TextureHandle handle) noexcept {
 auto VulkanResourceManager::GetTexture(TextureHandle handle)
     -> Result<std::reference_wrapper<VulkanTexture>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::NotInitialized,
                                                                   "Device not initialized");
     }
     if (!handle.IsValid()) {
@@ -1014,7 +992,7 @@ auto VulkanResourceManager::GetTexture(TextureHandle handle)
 
 auto VulkanResourceManager::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<TextureInfo>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<TextureInfo>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (!handle.IsValid()) {
         return Result<TextureInfo>::Err(ErrorCode::InvalidData, "GetTextureInfo: invalid handle");
@@ -1047,7 +1025,7 @@ auto VulkanResourceManager::GetTextureInfo(TextureHandle handle) const -> Result
 
 auto VulkanResourceManager::GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<VkImageLayout>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<VkImageLayout>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (!handle.IsValid()) {
         return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
@@ -1097,7 +1075,7 @@ void VulkanResourceManager::SetTextureLayout(TextureHandle handle, VkImageLayout
 
 auto VulkanResourceManager::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<SamplerHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<SamplerHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<SamplerHandle>::Err(ErrorCode::DeviceLost,
@@ -1106,8 +1084,7 @@ auto VulkanResourceManager::CreateSampler(const SamplerDesc& desc) -> Result<Sam
 
     auto samplerResult = VulkanSampler::Create(physicalDevice_, device_, desc);
     if (samplerResult.IsErr()) {
-        return Result<SamplerHandle>::Err(samplerResult.GetError(),
-                                          std::string(samplerResult.GetMessage()));
+        return Result<SamplerHandle>::Err(samplerResult.GetError());
     }
     auto sampler = std::move(samplerResult).Unwrap();
 
@@ -1152,7 +1129,7 @@ void VulkanResourceManager::DestroySampler(SamplerHandle handle) noexcept {
 auto VulkanResourceManager::GetSampler(SamplerHandle handle)
     -> Result<std::reference_wrapper<VulkanSampler>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::NotInitialized,
                                                                   "Device not initialized");
     }
     if (!handle.IsValid()) {

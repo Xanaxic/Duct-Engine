@@ -326,9 +326,9 @@ ValidateResourceBarrierBatch(std::span<const ResourceBarrierDesc> barriers) -> R
     for (std::size_t index = 0; index < barriers.size(); ++index) {
         auto validation = ValidateResourceBarrierDesc(barriers[index]);
         if (validation.IsErr()) {
-            return Result<void>::Err(validation.GetError(),
-                                     "ResourceBarrierDesc: barrier[" + std::to_string(index) +
-                                         "] invalid: " + std::string(validation.GetMessage()));
+            return duct::PropagateError(validation.GetError(), "ResourceBarrierDesc: barrier[" +
+                                                                   std::to_string(index) +
+                                                                   "] invalid: ");
         }
     }
     return Result<void>::Ok();

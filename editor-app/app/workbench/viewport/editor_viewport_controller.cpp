@@ -16,8 +16,7 @@ namespace {
     -> Result<math::float4> {
     auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
-        return Result<math::float4>::Err(color.GetError(), std::string(label) + ": " +
-                                                               std::string(color.GetMessage()));
+        return duct::PropagateError(color.GetError(), std::string(label) + ": ");
     }
     return color;
 }
@@ -69,7 +68,7 @@ auto EditorViewportController::SubmitSceneCameraView(
     auto view = BuildEditorSceneCameraView(camera_, lastValidCameraSize_->width,
                                            lastValidCameraSize_->height);
     if (view.IsErr()) {
-        return Result<void>::Err(view.GetError(), std::string(view.GetMessage()));
+        return Result<void>::Err(view.GetError());
     }
     return scenePreview.SetExternalCameraView(view.Unwrap());
 }
@@ -109,8 +108,7 @@ auto EditorViewportController::ApplyViewportRenderSize(
 
     auto resized = scenePreview.SetViewportRenderSize(target.width, target.height);
     if (resized.IsErr()) {
-        return Result<EditorViewportSize>::Err(resized.GetError(),
-                                               std::string(resized.GetMessage()));
+        return Result<EditorViewportSize>::Err(resized.GetError());
     }
     lastAppliedRenderSize_ = target;
     return Result<EditorViewportSize>::Ok(target);
@@ -129,29 +127,25 @@ auto EditorViewportController::BuildAnalyticGridOverlayConfig(
     const ui_theme::UiThemeRuntimeStore& theme) const
     -> Result<render_overlays::AnalyticGridOverlayConfig> {
     auto config = gridConfig_;
-    auto minor = ResolveThemeColor(theme, ui_theme::UiColorRole::GridMinor,
-                                   "Editor grid minor color");
+    auto minor =
+        ResolveThemeColor(theme, ui_theme::UiColorRole::GridMinor, "Editor grid minor color");
     if (minor.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
-            minor.GetError(), std::string(minor.GetMessage()));
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(minor.GetError());
     }
-    auto major = ResolveThemeColor(theme, ui_theme::UiColorRole::GridMajor,
-                                   "Editor grid major color");
+    auto major =
+        ResolveThemeColor(theme, ui_theme::UiColorRole::GridMajor, "Editor grid major color");
     if (major.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
-            major.GetError(), std::string(major.GetMessage()));
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(major.GetError());
     }
     auto axisX =
         ResolveThemeColor(theme, ui_theme::UiColorRole::GizmoX, "Editor grid X axis color");
     if (axisX.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
-            axisX.GetError(), std::string(axisX.GetMessage()));
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(axisX.GetError());
     }
     auto axisZ =
         ResolveThemeColor(theme, ui_theme::UiColorRole::GizmoZ, "Editor grid Z axis color");
     if (axisZ.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
-            axisZ.GetError(), std::string(axisZ.GetMessage()));
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(axisZ.GetError());
     }
 
     config.minorColor = render_overlays::ToAnalyticGridOverlayColor(minor.Unwrap());
@@ -160,8 +154,7 @@ auto EditorViewportController::BuildAnalyticGridOverlayConfig(
     config.axisZColor = render_overlays::ToAnalyticGridOverlayColor(axisZ.Unwrap());
     auto validation = render_overlays::ValidateAnalyticGridOverlayConfig(config);
     if (validation.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
-            validation.GetError(), std::string(validation.GetMessage()));
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(validation.GetError());
     }
     return Result<render_overlays::AnalyticGridOverlayConfig>::Ok(config);
 }

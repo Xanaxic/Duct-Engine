@@ -33,7 +33,7 @@ TEST(MarkTransformDirty, MissingTransformDirtyComponentIsComponentRequired) {
 
     auto r = duct::scene::MarkTransformDirty(world, e);
     ASSERT_TRUE(r.IsErr());
-    EXPECT_EQ(r.GetError(), duct::ErrorCode::ComponentRequired);
+    EXPECT_EQ(r.GetError().Code(), duct::ErrorCode::ComponentRequired);
 }
 
 TEST(MarkTransformDirty, MissingQueueSingletonIsComponentRequired) {
@@ -44,7 +44,7 @@ TEST(MarkTransformDirty, MissingQueueSingletonIsComponentRequired) {
 
     auto r = duct::scene::MarkTransformDirty(world, e);
     ASSERT_TRUE(r.IsErr());
-    EXPECT_EQ(r.GetError(), duct::ErrorCode::ComponentRequired);
+    EXPECT_EQ(r.GetError().Code(), duct::ErrorCode::ComponentRequired);
 }
 
 TEST(MarkTransformDirty, InvalidEntityIsEntityNotFound) {
@@ -55,5 +55,5 @@ TEST(MarkTransformDirty, InvalidEntityIsEntityNotFound) {
 
     auto r = duct::scene::MarkTransformDirty(world, e);
     ASSERT_TRUE(r.IsErr());
-    EXPECT_EQ(r.GetError(), duct::ErrorCode::EntityNotFound);
+    EXPECT_EQ(r.GetError().Code(), duct::ErrorCode::EntityNotFound);
 }

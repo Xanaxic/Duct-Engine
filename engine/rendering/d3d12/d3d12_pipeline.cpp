@@ -271,7 +271,7 @@ namespace {
         auto validation = Validate(vertexBuffer);
         if (validation.IsErr()) {
             return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
-                validation.GetError(), std::string(validation.GetMessage()));
+                validation.GetError());
         }
         if (vertexBuffer.binding > std::numeric_limits<UINT>::max()) {
             return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
@@ -411,14 +411,12 @@ auto D3D12GraphicsPipeline::Create(ID3D12Device& device, const D3D12GraphicsPipe
     -> Result<D3D12GraphicsPipeline> {
     auto validation = ValidatePipelineDesc(desc);
     if (validation.IsErr()) {
-        return Result<D3D12GraphicsPipeline>::Err(validation.GetError(),
-                                                  std::string(validation.GetMessage()));
+        return Result<D3D12GraphicsPipeline>::Err(validation.GetError());
     }
 
     auto inputLayoutResult = BuildInputLayout(desc.vertexBuffers, desc.vertexShader->Reflection());
     if (inputLayoutResult.IsErr()) {
-        return Result<D3D12GraphicsPipeline>::Err(inputLayoutResult.GetError(),
-                                                  std::string(inputLayoutResult.GetMessage()));
+        return Result<D3D12GraphicsPipeline>::Err(inputLayoutResult.GetError());
     }
     std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements = std::move(inputLayoutResult).Unwrap();
 

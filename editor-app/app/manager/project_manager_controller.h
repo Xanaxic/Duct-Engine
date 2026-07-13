@@ -35,8 +35,7 @@ struct ProjectManagerActionResult {
 
 struct ProjectManagerScanDiagnostic {
     std::filesystem::path projectPath;
-    ErrorCode error = ErrorCode::Unknown;
-    std::string message;
+    Error error;
 };
 
 struct ProjectManagerScanResult {
@@ -69,6 +68,8 @@ class ProjectManagerController {
         -> Result<ProjectManagerActionResult>;
     [[nodiscard]] auto RecordRecentOpenFailure(core::ProjectId projectId, ErrorCode error,
                                                std::string diagnostic) -> Result<void>;
+    [[nodiscard]] auto RecordRecentOpenFailure(core::ProjectId projectId, const Error& error)
+        -> Result<void>;
     [[nodiscard]] auto RefreshProjectStatus(core::ProjectId projectId) -> Result<void>;
     [[nodiscard]] auto ToggleFavorite(core::ProjectId projectId) -> Result<void>;
     [[nodiscard]] auto RemoveRecent(core::ProjectId projectId) -> Result<void>;

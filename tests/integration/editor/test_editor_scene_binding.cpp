@@ -66,7 +66,7 @@ auto MakeOneEntitySceneBytes() -> std::vector<std::byte> {
     EXPECT_TRUE(sceneWorld.SetName(entity, "SavedRoot").IsOk());
 
     auto bytes = serializer.Save(sceneWorld);
-    EXPECT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    EXPECT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     return bytes.Unwrap();
 }
 
@@ -105,7 +105,7 @@ TEST(EditorSceneBinding, OpensExistingDefaultSceneWithoutEditorCameraEntity) {
     engine.sceneWorld = &sceneWorld;
 
     auto result = duct::editor::OpenProjectDefaultScene(engine, serializer, binding);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     EXPECT_EQ(world.GetEntityCount(), 1u);
     EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 1u);
@@ -131,7 +131,7 @@ TEST(EditorSceneBinding, MissingDefaultSceneCreatesEmptyInitialSaveDocument) {
     engine.sceneWorld = &sceneWorld;
 
     auto result = duct::editor::OpenProjectDefaultScene(engine, serializer, binding);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     EXPECT_EQ(world.GetEntityCount(), 0u);
     EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
@@ -142,16 +142,16 @@ TEST(EditorSceneBinding, MissingDefaultSceneCreatesEmptyInitialSaveDocument) {
     EXPECT_TRUE(duct::editor::CanSaveEditorScene(engine, binding));
 
     auto savePath = duct::editor::ResolveEditorDefaultSceneSavePath(engine);
-    ASSERT_TRUE(savePath.IsOk()) << savePath.GetMessage();
+    ASSERT_TRUE(savePath.IsOk()) << savePath.GetError().Message();
     auto bytes = serializer.Save(sceneWorld);
-    ASSERT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     WriteBinaryFile(savePath.Unwrap(), bytes.Unwrap());
     ASSERT_TRUE(std::filesystem::exists(savePath.Unwrap()));
 
     duct::ecs::World reloadedWorld;
     duct::scene::SceneWorld reloadedSceneWorld(reloadedWorld);
     auto reloadResult = serializer.Load(reloadedSceneWorld, bytes.Unwrap());
-    ASSERT_TRUE(reloadResult.IsOk()) << reloadResult.GetMessage();
+    ASSERT_TRUE(reloadResult.IsOk()) << reloadResult.GetError().Message();
     EXPECT_EQ(reloadedWorld.GetEntityCount(), 0u);
     EXPECT_EQ(CountEditorCameraEntities(reloadedWorld), 0u);
 }
@@ -190,7 +190,7 @@ TEST(EditorSceneBinding, NoProjectStartupKeepsTrueEmptySceneAndDisablesSave) {
     engine.sceneWorld = &sceneWorld;
 
     auto startupResult = duct::editor::OpenEditorStartupScene(engine, serializer, binding);
-    ASSERT_TRUE(startupResult.IsOk()) << startupResult.GetMessage();
+    ASSERT_TRUE(startupResult.IsOk()) << startupResult.GetError().Message();
 
     EXPECT_EQ(world.GetEntityCount(), 0u);
     EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
@@ -201,6 +201,6 @@ TEST(EditorSceneBinding, NoProjectStartupKeepsTrueEmptySceneAndDisablesSave) {
 
     auto projectOnlyResult = duct::editor::OpenProjectDefaultScene(engine, serializer, binding);
     ASSERT_TRUE(projectOnlyResult.IsErr());
-    EXPECT_EQ(projectOnlyResult.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(projectOnlyResult.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(world.GetEntityCount(), 0u);
 }

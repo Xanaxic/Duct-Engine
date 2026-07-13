@@ -83,13 +83,13 @@ void InitActiveFrameService(VulkanCopyService& service, CopyServiceProbe& probe)
         .graphicsQueueFamily = 0,
         .callbacks = MakeCallbacks(probe),
     });
-    EXPECT_TRUE(init.IsOk()) << init.GetMessage();
+    EXPECT_TRUE(init.IsOk()) << init.GetError().Message();
 }
 
 void ExpectActiveFrameError(const Result<void>& result) {
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string_view(result.GetMessage()).find("frame is in progress") !=
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_TRUE(std::string_view(result.GetError().Message()).find("frame is in progress") !=
                 std::string_view::npos);
 }
 

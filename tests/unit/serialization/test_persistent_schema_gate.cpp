@@ -164,8 +164,8 @@ TEST(PersistentSchemaGate, PersistentRejectsEntityHandleBeforeWrite) {
 
     const auto result = writer.WriteObject(&component, RuntimeHandleComponent::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string(result.GetMessage()).find("runtime handles are forbidden") !=
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("runtime handles are forbidden") !=
                 std::string::npos);
 }
 
@@ -180,8 +180,8 @@ TEST(PersistentSchemaGate, PersistentRejectsParserDerivedTypeName) {
 
     const auto result = writer.WriteObject(&component, ParserNamedComponent::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string(result.GetMessage()).find("stable type name") != std::string::npos);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("stable type name") != std::string::npos);
 }
 
 TEST(PersistentSchemaGate, TestOnlyAllowsParserDerivedTypeNameExplicitly) {
@@ -298,7 +298,7 @@ TEST(PersistentSchemaGate, StoredTypeNameMismatchStillRejected) {
     PersistentPilotComponent restored;
     const auto result = reader.ReadObject(&restored, PersistentPilotComponent::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(PersistentSchemaGate, UnsupportedPersistentSchemaReturnsErr) {
@@ -320,8 +320,8 @@ TEST(PersistentSchemaGate, UnsupportedPersistentSchemaReturnsErr) {
     const auto result = duct::serial::ValidateSerializationSchema(
         desc, duct::serial::SerializationSchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string(result.GetMessage()).find("no binary serialization codec") !=
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("no binary serialization codec") !=
                 std::string::npos);
 }
 
@@ -336,8 +336,8 @@ TEST(PersistentSchemaGate, EnumPropertyRequiresRegisteredEnumMetadata) {
     const auto result = writer.WriteObject(
         &component, duct::core::StableTypeHash("duct::test::MissingEnumMetadataComponent"));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("enum metadata is not registered"),
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("enum metadata is not registered"),
               std::string::npos);
 }
 
@@ -348,8 +348,8 @@ TEST(PersistentSchemaGate, EnumSchemaValidationWithoutRegistryRequiresTypeRegist
         desc, duct::serial::SerializationSchemaKind::Persistent);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("enum schema validation requires TypeRegistry"),
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("enum schema validation requires TypeRegistry"),
               std::string::npos);
 }
 
@@ -372,7 +372,7 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsMissingAccessor) {
     const auto result = duct::serial::ValidateSerializationSchema(
         desc, duct::serial::SerializationSchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(std::string(result.GetMessage()).find("accessor is not registered") !=
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("accessor is not registered") !=
                 std::string::npos);
 }
 
@@ -399,7 +399,7 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsUndersizedCodecStorage) {
     const auto result = duct::serial::ValidateSerializationSchema(
         desc, duct::serial::SerializationSchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(std::string(result.GetMessage()).find("binary codec width") != std::string::npos);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("binary codec width") != std::string::npos);
 }
 
 TEST(PersistentSchemaGate, MalformedSchemaRejectsStringOffsetTrivialCopy) {
@@ -425,7 +425,7 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsStringOffsetTrivialCopy) {
     const auto result = duct::serial::ValidateSerializationSchema(
         desc, duct::serial::SerializationSchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(std::string(result.GetMessage()).find("OffsetTrivialCopy") != std::string::npos);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("OffsetTrivialCopy") != std::string::npos);
 }
 
 TEST(PersistentSchemaGate, MalformedSchemaRejectsOffsetOverflow) {
@@ -451,7 +451,7 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsOffsetOverflow) {
     const auto result = duct::serial::ValidateSerializationSchema(
         desc, duct::serial::SerializationSchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(std::string(result.GetMessage()).find("extends beyond component size") !=
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("extends beyond component size") !=
                 std::string::npos);
 }
 
@@ -478,7 +478,7 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsOversizedPropertyStorage) {
     const auto result = duct::serial::ValidateSerializationSchema(
         desc, duct::serial::SerializationSchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(std::string(result.GetMessage()).find("extends beyond component size") !=
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("extends beyond component size") !=
                 std::string::npos);
 }
 
@@ -502,5 +502,5 @@ TEST(PersistentSchemaGate, CorruptedPayloadReturnsErrWithoutDefaultFallback) {
     PersistentPilotComponent restored;
     const auto result = reader.ReadObject(&restored, PersistentPilotComponent::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }

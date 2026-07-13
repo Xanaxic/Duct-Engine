@@ -47,7 +47,7 @@ TEST(Sdl3EventConverter, TextInput_SimpleAscii) {
     std::vector<Event> out;
     auto result = ConvertEvent(sdl, out);
 
-    EXPECT_TRUE(result.IsOk()) << std::string(result.IsErr() ? result.GetMessage() : "");
+    EXPECT_TRUE(result.IsOk()) << std::string(result.IsErr() ? result.GetError().Message() : "");
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].type, EventType::TextInput);
     EXPECT_EQ(out[0].windowId, 1u);
@@ -121,7 +121,7 @@ TEST(Sdl3EventConverter, TextInput_SplitsIntoMultipleEvents) {
     SDL_Event sdl = MakeSdlTextInputEvent(longText.c_str());
     std::vector<Event> out;
     auto result = ConvertEvent(sdl, out);
-    ASSERT_TRUE(result.IsOk()) << std::string(result.IsErr() ? result.GetMessage() : "");
+    ASSERT_TRUE(result.IsOk()) << std::string(result.IsErr() ? result.GetError().Message() : "");
 
     // Must have produced exactly 2 events.
     ASSERT_EQ(out.size(), 2u);
@@ -454,13 +454,13 @@ TEST(WindowTextInputLive, StartStopSuccessPath) {
     // Enable text input — success path returns Ok and IsTextInputEnabled() flips true.
     auto enableResult = window->SetTextInputEnabled(true);
     EXPECT_TRUE(enableResult.IsOk())
-        << (enableResult.IsErr() ? std::string(enableResult.GetMessage()) : "");
+        << (enableResult.IsErr() ? std::string(enableResult.GetError().Message()) : "");
     EXPECT_TRUE(window->IsTextInputEnabled());
 
     // Disable text input — success path returns Ok and IsTextInputEnabled() flips false.
     auto disableResult = window->SetTextInputEnabled(false);
     EXPECT_TRUE(disableResult.IsOk())
-        << (disableResult.IsErr() ? std::string(disableResult.GetMessage()) : "");
+        << (disableResult.IsErr() ? std::string(disableResult.GetError().Message()) : "");
     EXPECT_FALSE(window->IsTextInputEnabled());
 }
 
@@ -476,7 +476,7 @@ TEST(WindowTextInputLive, SetTextInputAreaSuccessPath) {
     duct::platform::TextInputRect rect{10, 20, 120, 24};
     auto areaResult = window->SetTextInputArea(rect, /*cursorPos=*/5);
     EXPECT_TRUE(areaResult.IsOk())
-        << (areaResult.IsErr() ? std::string(areaResult.GetMessage()) : "");
+        << (areaResult.IsErr() ? std::string(areaResult.GetError().Message()) : "");
 
     EXPECT_TRUE(window->SetTextInputEnabled(false).IsOk());
 }
@@ -491,7 +491,7 @@ TEST(WindowTextInputLive, DisplayScaleSuccessPath) {
     // never the 0.0f sentinel that maps to Err.
     auto scaleResult = window->GetDisplayScale();
     EXPECT_TRUE(scaleResult.IsOk())
-        << (scaleResult.IsErr() ? std::string(scaleResult.GetMessage()) : "");
+        << (scaleResult.IsErr() ? std::string(scaleResult.GetError().Message()) : "");
     if (scaleResult.IsOk()) {
         EXPECT_GT(scaleResult.Unwrap(), 0.0f);
     }

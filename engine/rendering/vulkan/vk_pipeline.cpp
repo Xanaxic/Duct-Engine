@@ -65,8 +65,7 @@ auto VulkanPipelineLayout::Create(VkDevice device,
     VkPipelineLayout layout = VK_NULL_HANDLE;
     const VkResult result = vkCreatePipelineLayout(device, &createInfo, nullptr, &layout);
     if (result != VK_SUCCESS) {
-        return Result<VulkanPipelineLayout>::Err(
-            VkResultToErrorCode(result), BuildVkErrorMessage("vkCreatePipelineLayout", result));
+        return Result<VulkanPipelineLayout>::Err(MakeVkError("vkCreatePipelineLayout", result));
     }
 
     // Debug naming (best-effort)
@@ -297,8 +296,7 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     VkResult result = vkCreateGraphicsPipelines(info.device, VK_NULL_HANDLE, 1, &pipelineInfo,
                                                 nullptr, &pipeline);
     if (result != VK_SUCCESS) {
-        return Result<VulkanGraphicsPipeline>::Err(
-            VkResultToErrorCode(result), BuildVkErrorMessage("vkCreateGraphicsPipelines", result));
+        return Result<VulkanGraphicsPipeline>::Err(MakeVkError("vkCreateGraphicsPipelines", result));
     }
 
     // Debug naming (best-effort)

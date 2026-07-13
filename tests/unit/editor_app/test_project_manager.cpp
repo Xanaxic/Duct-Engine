@@ -45,7 +45,7 @@ auto CreateProject(duct::tests::TempDir& temp, std::string_view name) -> duct::c
             .projectName = std::string{name},
             .targetParentDir = temp.Path(),
         });
-    EXPECT_TRUE(created.IsOk()) << created.GetMessage();
+    EXPECT_TRUE(created.IsOk()) << created.GetError().Message();
     return created.Unwrap();
 }
 
@@ -72,7 +72,7 @@ TEST(ProjectManagerController, MissingIndexLoadsReadyEmpty) {
         .indexPath = temp.Path() / "recent_projects.toml",
     });
 
-    ASSERT_TRUE(init.IsOk()) << init.GetMessage();
+    ASSERT_TRUE(init.IsOk()) << init.GetError().Message();
     EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::ReadyEmpty);
     EXPECT_TRUE(controller.Index().entries.empty());
 }
@@ -87,7 +87,7 @@ TEST(ProjectManagerController, CorruptIndexIsVisibleState) {
     duct::editor::ProjectManagerController controller;
     auto init = controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath});
 
-    ASSERT_TRUE(init.IsOk()) << init.GetMessage();
+    ASSERT_TRUE(init.IsOk()) << init.GetError().Message();
     EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
     EXPECT_NE(controller.LastError().find("Recent projects index failed"), std::string::npos);
 }
@@ -105,7 +105,7 @@ TEST(ProjectManagerController, OpenProjectUpdatesIndexByStableProjectId) {
 
     auto opened = controller.OpenProjectPath(project.projectPath);
 
-    ASSERT_TRUE(opened.IsOk()) << opened.GetMessage();
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
     EXPECT_EQ(opened.Unwrap().project.id, project.id);
     EXPECT_TRUE(opened.Unwrap().indexWarning.empty());
     ASSERT_EQ(controller.Index().entries.size(), 1U);
@@ -127,7 +127,7 @@ TEST(ProjectManagerController, ImportProjectUpdatesIndexWithoutLaunchingPolicy) 
 
     auto imported = controller.ImportProjectPath(project.projectPath);
 
-    ASSERT_TRUE(imported.IsOk()) << imported.GetMessage();
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
     EXPECT_EQ(imported.Unwrap().project.id, project.id);
     ASSERT_EQ(controller.Index().entries.size(), 1U);
     EXPECT_EQ(controller.Index().entries[0].projectId, project.id);
@@ -146,7 +146,7 @@ TEST(ProjectManagerController, CreateProjectUpdatesIndexAndReturnsValidatedProje
 
     auto created = controller.CreateProject("CreatedProject", temp.Path());
 
-    ASSERT_TRUE(created.IsOk()) << created.GetMessage();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     const auto project = created.Unwrap().project;
     ASSERT_FALSE(project.id.IsNull());
     ASSERT_EQ(controller.Index().entries.size(), 1U);
@@ -178,7 +178,7 @@ TEST(ProjectManagerController, ScanFolderImportsValidProjectsAndReportsCorruptFi
 
     auto scanned = controller.ScanProjectFolder(temp.Path());
 
-    ASSERT_TRUE(scanned.IsOk()) << scanned.GetMessage();
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     const auto scan = scanned.Unwrap();
     EXPECT_EQ(scan.scannedProjectFiles, 3U);
     EXPECT_EQ(scan.importedProjects, 2U);
@@ -209,7 +209,7 @@ TEST(ProjectManagerController, ScanFolderRequiresRepairBeforeWritingCorruptIndex
     auto scanned = controller.ScanProjectFolder(project.projectRoot);
 
     ASSERT_TRUE(scanned.IsErr());
-    EXPECT_EQ(scanned.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(scanned.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(ReadText(indexPath), "not a project index");
 }
 
@@ -242,7 +242,7 @@ TEST(ProjectManagerController, CorruptIndexOpenDoesNotOverwriteRecoverableFile) 
 
     auto opened = controller.OpenProjectPath(project.projectPath);
 
-    ASSERT_TRUE(opened.IsOk()) << opened.GetMessage();
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
     EXPECT_EQ(opened.Unwrap().project.id, project.id);
     EXPECT_NE(opened.Unwrap().indexWarning.find("repair"), std::string::npos);
     EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
@@ -262,7 +262,7 @@ TEST(ProjectManagerController, CorruptIndexCreateDoesNotOverwriteRecoverableFile
 
     auto created = controller.CreateProject("CreatedWithCorruptIndex", temp.Path());
 
-    ASSERT_TRUE(created.IsOk()) << created.GetMessage();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     EXPECT_FALSE(created.Unwrap().project.id.IsNull());
     EXPECT_NE(created.Unwrap().indexWarning.find("repair"), std::string::npos);
     EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
@@ -281,7 +281,7 @@ TEST(ProjectManagerController, ResetRecentIndexExplicitlyReplacesCorruptIndex) {
 
     auto reset = controller.ResetRecentIndex();
 
-    ASSERT_TRUE(reset.IsOk()) << reset.GetMessage();
+    ASSERT_TRUE(reset.IsOk()) << reset.GetError().Message();
     EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::ReadyEmpty);
     EXPECT_TRUE(controller.Index().entries.empty());
     EXPECT_TRUE(controller.LastError().empty());
@@ -307,7 +307,7 @@ TEST(ProjectManagerController, CreatedProjectCanLaunchWhenIndexSaveFails) {
 
     auto created = controller.CreateProject("CreatedDespiteIndexFailure", temp.Path());
 
-    ASSERT_TRUE(created.IsOk()) << created.GetMessage();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     EXPECT_FALSE(created.Unwrap().project.id.IsNull());
     EXPECT_NE(created.Unwrap().indexWarning.find("recent projects index"), std::string::npos);
     EXPECT_TRUE(std::filesystem::exists(created.Unwrap().project.projectPath));
@@ -329,7 +329,7 @@ TEST(ProjectManagerController, LoadedProjectCanLaunchWhenIndexSaveFails) {
 
     auto opened = controller.OpenProjectPath(project.projectPath);
 
-    ASSERT_TRUE(opened.IsOk()) << opened.GetMessage();
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
     EXPECT_EQ(opened.Unwrap().project.id, project.id);
     EXPECT_NE(opened.Unwrap().indexWarning.find("recent projects index"), std::string::npos);
     EXPECT_TRUE(controller.Index().entries.empty());
@@ -382,16 +382,14 @@ TEST(ProjectManagerController, RecentOpenFailureClassifiesMissingAndCorruptProje
     auto missing = controller.OpenProjectPath(missingProject.projectPath);
     ASSERT_TRUE(missing.IsErr());
     ASSERT_TRUE(controller
-                    .RecordRecentOpenFailure(missingProject.id, missing.GetError(),
-                                             std::string(missing.GetMessage()))
+                    .RecordRecentOpenFailure(missingProject.id, missing.GetError())
                     .IsOk());
 
     WriteText(corruptProject.projectPath, "[project]\nversion = 1\n");
     auto corrupt = controller.OpenProjectPath(corruptProject.projectPath);
     ASSERT_TRUE(corrupt.IsErr());
     ASSERT_TRUE(controller
-                    .RecordRecentOpenFailure(corruptProject.id, corrupt.GetError(),
-                                             std::string(corrupt.GetMessage()))
+                    .RecordRecentOpenFailure(corruptProject.id, corrupt.GetError())
                     .IsOk());
 
     const auto missingIt =
@@ -425,14 +423,14 @@ TEST(ProjectManagerController, RefreshProjectStatusUpdatesRecentRowState) {
 
     WriteText(project.projectPath, "[project]\nversion = 1\n");
     auto corruptRefresh = controller.RefreshProjectStatus(project.id);
-    ASSERT_TRUE(corruptRefresh.IsOk()) << corruptRefresh.GetMessage();
+    ASSERT_TRUE(corruptRefresh.IsOk()) << corruptRefresh.GetError().Message();
     ASSERT_EQ(controller.Index().entries.size(), 1U);
     EXPECT_EQ(controller.Index().entries[0].state,
               duct::editor_project::EditorProjectIndexEntryState::Corrupt);
 
     WriteText(project.projectPath, originalManifest);
     auto validRefresh = controller.RefreshProjectStatus(project.id);
-    ASSERT_TRUE(validRefresh.IsOk()) << validRefresh.GetMessage();
+    ASSERT_TRUE(validRefresh.IsOk()) << validRefresh.GetError().Message();
     EXPECT_EQ(controller.Index().entries[0].state,
               duct::editor_project::EditorProjectIndexEntryState::Valid);
 }
@@ -451,7 +449,7 @@ TEST(ProjectManagerController, ProjectRootForRevealUsesStableProjectId) {
 
     auto root = controller.ProjectRootForReveal(project.id);
 
-    ASSERT_TRUE(root.IsOk()) << root.GetMessage();
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
     EXPECT_EQ(root.Unwrap(), std::filesystem::weakly_canonical(project.projectRoot));
 }
 

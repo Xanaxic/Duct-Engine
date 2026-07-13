@@ -15,13 +15,12 @@ auto EditorTransaction::Begin(IEditorDocument& document, EditorTransactionDesc /
             "EditorTransaction::Begin: a transaction is already active — Cancel() first");
     }
     document_ = &document;
-    preview_  = nullptr;
-    active_   = true;
+    preview_ = nullptr;
+    active_ = true;
     return Result<void>::Ok();
 }
 
-auto EditorTransaction::Preview(std::unique_ptr<IEditorPreviewMutation> mutation)
-    -> Result<void> {
+auto EditorTransaction::Preview(std::unique_ptr<IEditorPreviewMutation> mutation) -> Result<void> {
     if (!active_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorTransaction::Preview: no active transaction");
@@ -35,18 +34,17 @@ auto EditorTransaction::Preview(std::unique_ptr<IEditorPreviewMutation> mutation
     if (preview_ != nullptr) {
         auto revertResult = preview_->Revert();
         if (revertResult.IsErr()) {
-            return Result<void>::Err(revertResult.GetError(),
-                                     "EditorTransaction::Preview: Revert of previous preview "
-                                     "failed: " + std::string(revertResult.GetMessage()));
+            return duct::PropagateError(revertResult.GetError(),
+                                        "EditorTransaction::Preview: Revert of previous preview "
+                                        "failed: ");
         }
         preview_.reset();
     }
 
     auto applyResult = mutation->Apply();
     if (applyResult.IsErr()) {
-        return Result<void>::Err(applyResult.GetError(),
-                                 "EditorTransaction::Preview: Apply failed: " +
-                                     std::string(applyResult.GetMessage()));
+        return duct::PropagateError(applyResult.GetError(),
+                                    "EditorTransaction::Preview: Apply failed: ");
     }
 
     preview_ = std::move(mutation);
@@ -70,22 +68,20 @@ auto EditorTransaction::Commit(std::unique_ptr<IEditorCommand> command) -> Resul
             // Exit active state even on error to avoid stuck transaction.
             active_ = false;
             preview_.reset();
-            return Result<void>::Err(revertResult.GetError(),
-                                     "EditorTransaction::Commit: Revert of preview failed: " +
-                                         std::string(revertResult.GetMessage()));
+            return duct::PropagateError(revertResult.GetError(),
+                                        "EditorTransaction::Commit: Revert of preview failed: ");
         }
         preview_.reset();
     }
 
     // Execute the command through the document's command stack.
     // This calls command.Apply(ctx) and pushes it to the undo stack.
-    auto execResult = document_->CommandStack().Execute(std::move(command),
-                                                        document_->CommandContext());
+    auto execResult =
+        document_->CommandStack().Execute(std::move(command), document_->CommandContext());
     if (execResult.IsErr()) {
         active_ = false;
-        return Result<void>::Err(execResult.GetError(),
-                                 "EditorTransaction::Commit: Execute failed: " +
-                                     std::string(execResult.GetMessage()));
+        return duct::PropagateError(execResult.GetError(),
+                                    "EditorTransaction::Commit: Execute failed: ");
     }
 
     active_ = false;
@@ -104,9 +100,8 @@ auto EditorTransaction::Cancel() -> Result<void> {
             // Exit active state even on error.
             active_ = false;
             preview_.reset();
-            return Result<void>::Err(revertResult.GetError(),
-                                     "EditorTransaction::Cancel: Revert of preview failed: " +
-                                         std::string(revertResult.GetMessage()));
+            return duct::PropagateError(revertResult.GetError(),
+                                        "EditorTransaction::Cancel: Revert of preview failed: ");
         }
         preview_.reset();
     }

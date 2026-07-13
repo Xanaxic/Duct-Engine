@@ -136,7 +136,7 @@ TEST(SimulationDomain, StepPropagatesSchedulerExecuteErrors) {
 
     auto stepResult = domain.Step(1.0F / 60.0F, 1);
     EXPECT_TRUE(stepResult.IsErr());
-    EXPECT_EQ(stepResult.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(stepResult.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(SimulationDomain, StepReturnsFirstSystemErrorInRegistrationOrder) {
@@ -151,6 +151,6 @@ TEST(SimulationDomain, StepReturnsFirstSystemErrorInRegistrationOrder) {
 
     auto stepResult = domain.Step(1.0F / 60.0F, 1);
     ASSERT_TRUE(stepResult.IsErr());
-    EXPECT_EQ(stepResult.GetError(), ErrorCode::InvalidData);
-    EXPECT_EQ(stepResult.GetMessage(), "first failure");
+    EXPECT_EQ(stepResult.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(stepResult.GetError().Message(), "first failure");
 }

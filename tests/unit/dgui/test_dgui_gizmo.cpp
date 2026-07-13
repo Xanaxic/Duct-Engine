@@ -67,11 +67,11 @@ struct DguiFrameFixture {
     DguiFrameFixture() {
         StubFontResolver fonts;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetMessage();
+        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetMessage();
+        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         auto appliedTheme = theme.Apply(tokens.Unwrap());
-        EXPECT_TRUE(appliedTheme.IsOk()) << appliedTheme.GetMessage();
+        EXPECT_TRUE(appliedTheme.IsOk()) << appliedTheme.GetError().Message();
 
         std::array<duct::ui_runtime::UiIconAtlasDesc,
                    duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
@@ -87,7 +87,7 @@ struct DguiFrameFixture {
         }
         auto appliedIcons =
             icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
-        EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetMessage();
+        EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetError().Message();
 
         const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
             .role = duct::ui_runtime::UiTextureRole::IconAtlas,
@@ -97,7 +97,7 @@ struct DguiFrameFixture {
         policyDesc.availability = &availability;
         policyDesc.availabilityCount = 1;
         auto initializedPolicy = texturePolicy.Initialize(policyDesc);
-        EXPECT_TRUE(initializedPolicy.IsOk()) << initializedPolicy.GetMessage();
+        EXPECT_TRUE(initializedPolicy.IsOk()) << initializedPolicy.GetError().Message();
 
         ui = duct::ui_runtime::UiDrawContext{
             .theme = &theme,
@@ -128,14 +128,14 @@ TEST(DguiGizmo, InvalidOperationIsRejectedBeforeNativeContext) {
     auto result = duct::dgui::DrawGizmo(duct::dgui::DguiFrame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(result.GetMessage().find("operation"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("operation"), std::string_view::npos);
 }
 
 TEST(DguiGizmo, MissingContextIsExplicitError) {
     auto result = duct::dgui::DrawGizmo(duct::dgui::DguiFrame{}.Context(), ValidGizmoDesc());
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(result.GetMessage().find("DguiContext"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("DguiContext"), std::string_view::npos);
 }
 
 TEST(DguiGizmo, InvalidViewWidgetSizeIsRejected) {
@@ -147,7 +147,7 @@ TEST(DguiGizmo, InvalidViewWidgetSizeIsRejected) {
     auto result = duct::dgui::DrawViewGizmo(duct::dgui::DguiFrame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(result.GetMessage().find("widget size"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("widget size"), std::string_view::npos);
 }
 
 TEST(DguiGizmo, ValidGizmoUsesPrivateNativeBridge) {
@@ -155,7 +155,7 @@ TEST(DguiGizmo, ValidGizmoUsesPrivateNativeBridge) {
     DguiFrameFixture fixture;
     duct::dgui::DguiRuntime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     ImGui::NewFrame();
@@ -165,9 +165,9 @@ TEST(DguiGizmo, ValidGizmoUsesPrivateNativeBridge) {
     auto result = duct::dgui::DrawGizmo(frame.Context(), ValidGizmoDesc());
     ImGui::End();
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     ImGui::Render();
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(result.Unwrap().changed);
 }

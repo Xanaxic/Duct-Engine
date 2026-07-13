@@ -17,8 +17,7 @@ auto GpuRuntime::AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::Sam
 
     auto createResult = state_->device->CreateSampler(desc);
     if (createResult.IsErr()) {
-        return Result<rhi::SamplerHandle>::Err(createResult.GetError(),
-                                               std::string(createResult.GetMessage()));
+        return Result<rhi::SamplerHandle>::Err(createResult.GetError());
     }
     State::SamplerCacheRecord record;
     record.desc = desc;

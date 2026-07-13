@@ -582,8 +582,7 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
     aiMatrix4x4 identity;
     auto traverseResult = TraverseNode(scene, scene->mRootNode, identity, result, options);
     if (traverseResult.IsErr()) {
-        return duct::Result<MeshImportResult>::Err(traverseResult.GetError(),
-                                                   std::string(traverseResult.GetMessage()));
+        return duct::Result<MeshImportResult>::Err(traverseResult.GetError());
     }
 
     if (result.vertices.empty()) {
@@ -608,7 +607,7 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
     auto embeddedTexturesResult = ExtractEmbeddedTextures(*scene);
     if (embeddedTexturesResult.IsErr()) {
         return duct::Result<MeshImportResult>::Err(
-            embeddedTexturesResult.GetError(), std::string(embeddedTexturesResult.GetMessage()));
+            embeddedTexturesResult.GetError());
     }
 
     // Extract material slots before moving warnings.

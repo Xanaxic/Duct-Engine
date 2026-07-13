@@ -66,11 +66,11 @@ TEST(VfsReadErrors, HighPriorityMissingFallsBackToLowForTextAndBinary) {
     VFS vfs = MakeMountedVfs(high.Path(), low.Path());
 
     auto text = vfs.ReadText("/assets/shared.txt");
-    ASSERT_TRUE(text.IsOk()) << text.GetMessage();
+    ASSERT_TRUE(text.IsOk()) << text.GetError().Message();
     EXPECT_EQ(text.Unwrap(), "low text");
 
     auto binary = vfs.ReadBinary("/assets/shared.bin");
-    ASSERT_TRUE(binary.IsOk()) << binary.GetMessage();
+    ASSERT_TRUE(binary.IsOk()) << binary.GetError().Message();
     EXPECT_EQ(binary.Unwrap(), bytes);
 }
 
@@ -85,11 +85,11 @@ TEST(VfsReadErrors, MissingIntermediateDirectoryFallsBackToLowForTextAndBinary) 
     VFS vfs = MakeMountedVfs(high.Path(), low.Path());
 
     auto text = vfs.ReadText("/assets/nested/shared.txt");
-    ASSERT_TRUE(text.IsOk()) << text.GetMessage();
+    ASSERT_TRUE(text.IsOk()) << text.GetError().Message();
     EXPECT_EQ(text.Unwrap(), "low nested text");
 
     auto binary = vfs.ReadBinary("/assets/nested/shared.bin");
-    ASSERT_TRUE(binary.IsOk()) << binary.GetMessage();
+    ASSERT_TRUE(binary.IsOk()) << binary.GetError().Message();
     EXPECT_EQ(binary.Unwrap(), bytes);
 }
 
@@ -104,7 +104,7 @@ TEST(VfsReadErrors, HighPriorityDirectoryBlocksLowPriorityText) {
     auto result = vfs.ReadText("/assets/shared.txt");
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(VfsReadErrors, HighPriorityDirectoryBlocksLowPriorityBinary) {
@@ -118,7 +118,7 @@ TEST(VfsReadErrors, HighPriorityDirectoryBlocksLowPriorityBinary) {
     auto result = vfs.ReadBinary("/assets/shared.bin");
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(VfsReadErrors, HighPriorityDanglingSymlinkBlocksLowPriorityTextAndBinary) {
@@ -144,11 +144,11 @@ TEST(VfsReadErrors, HighPriorityDanglingSymlinkBlocksLowPriorityTextAndBinary) {
 
     auto text = vfs.ReadText("/assets/shared.txt");
     ASSERT_TRUE(text.IsErr());
-    EXPECT_EQ(text.GetError(), ErrorCode::InvalidPath);
+    EXPECT_EQ(text.GetError().Code(), ErrorCode::InvalidPath);
 
     auto binary = vfs.ReadBinary("/assets/shared.bin");
     ASSERT_TRUE(binary.IsErr());
-    EXPECT_EQ(binary.GetError(), ErrorCode::InvalidPath);
+    EXPECT_EQ(binary.GetError().Code(), ErrorCode::InvalidPath);
 }
 
 TEST(VfsReadErrors, HighPriorityIntermediateDanglingSymlinkBlocksLowPriorityContent) {
@@ -170,11 +170,11 @@ TEST(VfsReadErrors, HighPriorityIntermediateDanglingSymlinkBlocksLowPriorityCont
 
     auto text = vfs.ReadText("/assets/pkg/shared.txt");
     ASSERT_TRUE(text.IsErr());
-    EXPECT_EQ(text.GetError(), ErrorCode::InvalidPath);
+    EXPECT_EQ(text.GetError().Code(), ErrorCode::InvalidPath);
 
     auto binary = vfs.ReadBinary("/assets/pkg/shared.bin");
     ASSERT_TRUE(binary.IsErr());
-    EXPECT_EQ(binary.GetError(), ErrorCode::InvalidPath);
+    EXPECT_EQ(binary.GetError().Code(), ErrorCode::InvalidPath);
 }
 
 TEST(VfsReadErrors, HighPriorityIntermediateFileBlocksLowPriorityContent) {
@@ -189,11 +189,11 @@ TEST(VfsReadErrors, HighPriorityIntermediateFileBlocksLowPriorityContent) {
 
     auto text = vfs.ReadText("/assets/pkg/shared.txt");
     ASSERT_TRUE(text.IsErr());
-    EXPECT_EQ(text.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(text.GetError().Code(), ErrorCode::InvalidData);
 
     auto binary = vfs.ReadBinary("/assets/pkg/shared.bin");
     ASSERT_TRUE(binary.IsErr());
-    EXPECT_EQ(binary.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(binary.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(VfsReadErrors, ExistsRejectsSymlinkEscapingMountRoot) {
@@ -215,7 +215,7 @@ TEST(VfsReadErrors, ExistsRejectsSymlinkEscapingMountRoot) {
 
     auto read = vfs.ReadText("/assets/escape.txt");
     ASSERT_TRUE(read.IsErr());
-    EXPECT_EQ(read.GetError(), ErrorCode::InvalidPath);
+    EXPECT_EQ(read.GetError().Code(), ErrorCode::InvalidPath);
 }
 
 TEST(VfsReadErrors, TraversalInvalidPathForTextAndBinary) {
@@ -226,11 +226,11 @@ TEST(VfsReadErrors, TraversalInvalidPathForTextAndBinary) {
 
     auto text = vfs.ReadText("/assets/../secret.txt");
     ASSERT_TRUE(text.IsErr());
-    EXPECT_EQ(text.GetError(), ErrorCode::InvalidPath);
+    EXPECT_EQ(text.GetError().Code(), ErrorCode::InvalidPath);
 
     auto binary = vfs.ReadBinary("/assets/nested/../../secret.bin");
     ASSERT_TRUE(binary.IsErr());
-    EXPECT_EQ(binary.GetError(), ErrorCode::InvalidPath);
+    EXPECT_EQ(binary.GetError().Code(), ErrorCode::InvalidPath);
 }
 
 TEST(VfsReadErrors, NoMountReturnsFileNotFoundForTextAndBinary) {
@@ -238,11 +238,11 @@ TEST(VfsReadErrors, NoMountReturnsFileNotFoundForTextAndBinary) {
 
     auto text = vfs.ReadText("/assets/missing.txt");
     ASSERT_TRUE(text.IsErr());
-    EXPECT_EQ(text.GetError(), ErrorCode::FileNotFound);
+    EXPECT_EQ(text.GetError().Code(), ErrorCode::FileNotFound);
 
     auto binary = vfs.ReadBinary("/assets/missing.bin");
     ASSERT_TRUE(binary.IsErr());
-    EXPECT_EQ(binary.GetError(), ErrorCode::FileNotFound);
+    EXPECT_EQ(binary.GetError().Code(), ErrorCode::FileNotFound);
 }
 
 TEST(VfsReadErrors, AllMatchingMountsMissingReturnFileNotFoundForTextAndBinary) {
@@ -253,11 +253,11 @@ TEST(VfsReadErrors, AllMatchingMountsMissingReturnFileNotFoundForTextAndBinary) 
 
     auto text = vfs.ReadText("/assets/missing.txt");
     ASSERT_TRUE(text.IsErr());
-    EXPECT_EQ(text.GetError(), ErrorCode::FileNotFound);
+    EXPECT_EQ(text.GetError().Code(), ErrorCode::FileNotFound);
 
     auto binary = vfs.ReadBinary("/assets/missing.bin");
     ASSERT_TRUE(binary.IsErr());
-    EXPECT_EQ(binary.GetError(), ErrorCode::FileNotFound);
+    EXPECT_EQ(binary.GetError().Code(), ErrorCode::FileNotFound);
 }
 
 TEST(VfsReadErrors, SamePriorityFirstMountedWinsForTextAndBinary) {
@@ -276,11 +276,11 @@ TEST(VfsReadErrors, SamePriorityFirstMountedWinsForTextAndBinary) {
     ASSERT_TRUE(vfs.Mount({"/assets", second.Path(), 5}).IsOk());
 
     auto text = vfs.ReadText("/assets/shared.txt");
-    ASSERT_TRUE(text.IsOk()) << text.GetMessage();
+    ASSERT_TRUE(text.IsOk()) << text.GetError().Message();
     EXPECT_EQ(text.Unwrap(), "first text");
 
     auto binary = vfs.ReadBinary("/assets/shared.bin");
-    ASSERT_TRUE(binary.IsOk()) << binary.GetMessage();
+    ASSERT_TRUE(binary.IsOk()) << binary.GetError().Message();
     EXPECT_EQ(binary.Unwrap(), firstBytes);
 }
 

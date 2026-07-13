@@ -24,7 +24,7 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
 }
 
 struct LogScope {
@@ -42,7 +42,7 @@ struct LogScope {
 TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     LogScope logScope;
     auto logResult = duct::log::Init();
-    ASSERT_TRUE(logResult.IsOk()) << logResult.GetMessage();
+    ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
     logScope.active = true;
 
     duct::platform::PlatformInitDesc platformDesc;
@@ -81,7 +81,7 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
         }
 
         auto presentResult = duct::rhi::AdapterSupportsPresentation(adapter, window);
-        ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
+        ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetError().Message();
         if (presentResult.Unwrap()) {
             presentCapableAdapters.push_back(adapter);
         }
@@ -92,7 +92,7 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     }
 
     auto selectedAdapterResult = duct::rhi::SelectDefaultAdapter(presentCapableAdapters);
-    ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetMessage();
+    ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetError().Message();
 
     duct::rhi::RHIConfig config;
     config.enableValidation = true;
@@ -101,7 +101,7 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     config.preferredBackend = duct::rhi::Backend::Vulkan;
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), window);
-    ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetMessage();
+    ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
     auto device = std::move(deviceResult).Unwrap();
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::Vulkan);
 
@@ -118,12 +118,12 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     cubeDesc.debugName = "integration_env_cube";
 
     auto textureResult = device->CreateTexture(cubeDesc);
-    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
     const duct::rhi::TextureHandle cubeTexture = textureResult.Unwrap();
 
     auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = device.get()});
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
 
     bool uploadOk = true;
@@ -149,15 +149,15 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
             auto uploadResult = gpuRuntime.UploadTexture2D(upload);
             if (uploadResult.IsErr()) {
                 uploadOk = false;
-                uploadError.assign(uploadResult.GetMessage().begin(),
-                                   uploadResult.GetMessage().end());
+                uploadError.assign(uploadResult.GetError().Message().begin(),
+                                   uploadResult.GetError().Message().end());
                 break;
             }
             auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
             if (consumeResult.IsErr()) {
                 uploadOk = false;
-                uploadError.assign(consumeResult.GetMessage().begin(),
-                                   consumeResult.GetMessage().end());
+                uploadError.assign(consumeResult.GetError().Message().begin(),
+                                   consumeResult.GetError().Message().end());
                 break;
             }
         }

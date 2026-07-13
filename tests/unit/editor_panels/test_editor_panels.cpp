@@ -57,15 +57,15 @@ class PanelUiFixture final {
     PanelUiFixture() {
         TestFontResolver fonts;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetMessage();
+        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetMessage();
+        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         auto appliedTheme = theme.Apply(tokens.Unwrap());
-        EXPECT_TRUE(appliedTheme.IsOk()) << appliedTheme.GetMessage();
+        EXPECT_TRUE(appliedTheme.IsOk()) << appliedTheme.GetError().Message();
 
         auto appliedIcons =
             icons.ApplyAtlases(MakeTestAtlases(), duct::ui_runtime::GeneratedEditorIconManifest());
-        EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetMessage();
+        EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetError().Message();
 
         const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
             .role = duct::ui_runtime::UiTextureRole::IconAtlas,
@@ -75,7 +75,7 @@ class PanelUiFixture final {
         policyDesc.availability = &availability;
         policyDesc.availabilityCount = 1;
         auto initialized = texturePolicy.Initialize(policyDesc);
-        EXPECT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+        EXPECT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
 
         draw = duct::ui_runtime::UiDrawContext{
             .theme = &theme,
@@ -99,8 +99,7 @@ class PanelFrameRunner final {
         auto frameResult = duct::dgui::test::BeginFrame(runtime_, fixture_.draw);
         if (frameResult.IsErr()) {
             duct::dgui::test::EndNativeFrame();
-            return duct::Result<void>::Err(frameResult.GetError(),
-                                           std::string(frameResult.GetMessage()));
+            return duct::Result<void>::Err(frameResult.GetError());
         }
         auto frame = std::move(frameResult).Unwrap();
         auto result = draw(frame);
@@ -115,7 +114,7 @@ class PanelFrameRunner final {
         auto ended = frame.End();
         duct::dgui::test::EndNativeFrame();
         if (ended.IsErr()) {
-            return duct::Result<void>::Err(ended.GetError(), std::string(ended.GetMessage()));
+            return duct::Result<void>::Err(ended.GetError());
         }
         return duct::Result<void>::Ok();
     }
@@ -162,7 +161,7 @@ TEST(EditorPanels, InspectorDrawsNoComponentsStateThroughARealDguiFrame) {
         return panel.Draw(context);
     });
 
-    EXPECT_TRUE(drawn.IsOk()) << drawn.GetMessage();
+    EXPECT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(open);
 }
 
@@ -236,7 +235,7 @@ TEST(EditorPanels, ViewportUsesOneImageRectAndShowsUnavailableOutputExplicitly) 
         };
         return panel.Draw(context);
     });
-    EXPECT_TRUE(unavailable.IsOk()) << unavailable.GetMessage();
+    EXPECT_TRUE(unavailable.IsOk()) << unavailable.GetError().Message();
     EXPECT_EQ(panel.ContentWidth(), 0U);
     EXPECT_EQ(panel.ContentHeight(), 0U);
 
@@ -250,7 +249,7 @@ TEST(EditorPanels, ViewportUsesOneImageRectAndShowsUnavailableOutputExplicitly) 
         };
         return panel.Draw(context);
     });
-    ASSERT_TRUE(available.IsOk()) << available.GetMessage();
+    ASSERT_TRUE(available.IsOk()) << available.GetError().Message();
     const auto rect = panel.ViewportRect();
     const auto& image = panel.ViewportImageInteraction();
     EXPECT_FLOAT_EQ(image.rect.min.x, rect.x);
@@ -277,5 +276,5 @@ TEST(EditorPanels, ViewportRejectsAnInvalidAvailableTextureHandle) {
     });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }

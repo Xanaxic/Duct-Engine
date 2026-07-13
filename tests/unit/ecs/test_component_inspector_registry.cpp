@@ -59,7 +59,7 @@ TEST(ComponentInspectorRegistry, UnregisteredTypeReturnsComponentTypeNotFound) {
 
     auto view = inspector.GetInstance(world, entity, kHealthHash); // never registered
     ASSERT_TRUE(view.IsErr());
-    EXPECT_EQ(view.GetError(), ErrorCode::ComponentTypeNotFound);
+    EXPECT_EQ(view.GetError().Code(), ErrorCode::ComponentTypeNotFound);
 }
 
 TEST(ComponentInspectorRegistry, ValidEntityWithoutComponentReturnsEmptyView) {
@@ -84,12 +84,12 @@ TEST(ComponentInspectorRegistry, InvalidEntityPropagatesEntityNotFound) {
 
     auto view = inspector.GetInstance(world, entity, kHealthHash);
     ASSERT_TRUE(view.IsErr());
-    EXPECT_EQ(view.GetError(), ErrorCode::EntityNotFound);
+    EXPECT_EQ(view.GetError().Code(), ErrorCode::EntityNotFound);
 
     // A null handle is likewise not found.
     auto nullView = inspector.GetInstance(world, ecs::EntityHandle::Null(), kHealthHash);
     ASSERT_TRUE(nullView.IsErr());
-    EXPECT_EQ(nullView.GetError(), ErrorCode::EntityNotFound);
+    EXPECT_EQ(nullView.GetError().Code(), ErrorCode::EntityNotFound);
 }
 
 TEST(ComponentInspectorRegistry, DuplicateRegistrationRejected) {
@@ -97,7 +97,7 @@ TEST(ComponentInspectorRegistry, DuplicateRegistrationRejected) {
     ASSERT_TRUE(inspector.RegisterComponent<Health>(kHealthHash).IsOk());
     auto again = inspector.RegisterComponent<Health>(kHealthHash);
     ASSERT_TRUE(again.IsErr());
-    EXPECT_EQ(again.GetError(), ErrorCode::AlreadyExists);
+    EXPECT_EQ(again.GetError().Code(), ErrorCode::AlreadyExists);
 }
 
 TEST(ComponentInspectorRegistry, ZeroHashAndEmptyAccessorRejected) {

@@ -54,7 +54,7 @@ TEST(GpuProgress, AlreadyCompletedTokenRequiresNoCurrentFrameInProgress) {
 
     auto beforeFrame = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         GpuQueueClass::Graphics, "before_frame");
-    ASSERT_TRUE(beforeFrame.IsOk()) << beforeFrame.GetMessage();
+    ASSERT_TRUE(beforeFrame.IsOk()) << beforeFrame.GetError().Message();
 
     ASSERT_TRUE(device.BeginFrame().IsOk());
     auto duringFrame = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
@@ -64,7 +64,7 @@ TEST(GpuProgress, AlreadyCompletedTokenRequiresNoCurrentFrameInProgress) {
 
     auto afterAbort = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         GpuQueueClass::Graphics, "after_abort");
-    EXPECT_TRUE(afterAbort.IsOk()) << afterAbort.GetMessage();
+    EXPECT_TRUE(afterAbort.IsOk()) << afterAbort.GetError().Message();
 }
 
 } // namespace

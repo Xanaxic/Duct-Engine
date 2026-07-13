@@ -16,7 +16,7 @@ auto EditorInteractiveResizeController::CreateSnapshot(rhi::RHIDevice& device,
                                                        rhi::Format format) -> Result<Snapshot> {
     auto logical = window.GetLogicalSize();
     if (logical.IsErr()) {
-        return Result<Snapshot>::Err(logical.GetError(), std::string(logical.GetMessage()));
+        return Result<Snapshot>::Err(logical.GetError());
     }
     auto texture = device.CreateTexture(rhi::TextureDesc{
         .width = width,
@@ -26,7 +26,7 @@ auto EditorInteractiveResizeController::CreateSnapshot(rhi::RHIDevice& device,
         .debugName = "editor_interactive_resize_snapshot",
     });
     if (texture.IsErr()) {
-        return Result<Snapshot>::Err(texture.GetError(), std::string(texture.GetMessage()));
+        return Result<Snapshot>::Err(texture.GetError());
     }
     return Result<Snapshot>::Ok(Snapshot{
         .texture = texture.Unwrap(),
@@ -47,12 +47,12 @@ auto EditorInteractiveResizeController::Initialize(rhi::RHIDevice& device,
     }
     auto framebuffer = window.GetFramebufferSize();
     if (framebuffer.IsErr()) {
-        return Result<void>::Err(framebuffer.GetError(), std::string(framebuffer.GetMessage()));
+        return Result<void>::Err(framebuffer.GetError());
     }
     auto snapshot = CreateSnapshot(device, window, framebuffer.Unwrap().first,
                                    framebuffer.Unwrap().second, format);
     if (snapshot.IsErr()) {
-        return Result<void>::Err(snapshot.GetError(), std::string(snapshot.GetMessage()));
+        return Result<void>::Err(snapshot.GetError());
     }
 
     rhi::SamplerDesc samplerDesc{};
@@ -66,13 +66,13 @@ auto EditorInteractiveResizeController::Initialize(rhi::RHIDevice& device,
     auto sampler = device.CreateSampler(samplerDesc);
     if (sampler.IsErr()) {
         device.DestroyTexture(snapshot.Unwrap().texture);
-        return Result<void>::Err(sampler.GetError(), std::string(sampler.GetMessage()));
+        return Result<void>::Err(sampler.GetError());
     }
     auto textureId = imgui.RegisterTexture(snapshot.Unwrap().texture, sampler.Unwrap());
     if (textureId.IsErr()) {
         device.DestroySampler(sampler.Unwrap());
         device.DestroyTexture(snapshot.Unwrap().texture);
-        return Result<void>::Err(textureId.GetError(), std::string(textureId.GetMessage()));
+        return Result<void>::Err(textureId.GetError());
     }
 
     current_ = snapshot.Unwrap();
@@ -136,7 +136,7 @@ auto EditorInteractiveResizeController::OnFramebufferResized(rhi::RHIDevice& dev
     }
     auto snapshot = CreateSnapshot(device, window, width, height, format);
     if (snapshot.IsErr()) {
-        return Result<void>::Err(snapshot.GetError(), std::string(snapshot.GetMessage()));
+        return Result<void>::Err(snapshot.GetError());
     }
     pending_ = snapshot.Unwrap();
     if (state_ == EditorInteractiveResizeState::Idle) {
@@ -278,7 +278,7 @@ auto EditorInteractiveResizeController::CommitPendingAfterDrain(imgui_backend::I
 
     auto replaced = imgui.ReplaceTextureAfterDrain(textureId_, pending_->texture, sampler_);
     if (replaced.IsErr()) {
-        return Result<void>::Err(replaced.GetError(), std::string(replaced.GetMessage()));
+        return Result<void>::Err(replaced.GetError());
     }
 
     const rhi::TextureHandle oldTexture = current_.texture;
@@ -298,7 +298,7 @@ auto EditorInteractiveResizeController::CommitPendingAfterDrain(imgui_backend::I
     auto replacement = CreateSnapshot(*device_, *window_, deferred.width, deferred.height,
                                       deferred.format);
     if (replacement.IsErr()) {
-        return Result<void>::Err(replacement.GetError(), std::string(replacement.GetMessage()));
+        return Result<void>::Err(replacement.GetError());
     }
     pending_ = replacement.Unwrap();
     state_ = EditorInteractiveResizeState::CapturePending;

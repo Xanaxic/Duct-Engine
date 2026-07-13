@@ -89,25 +89,25 @@ TEST(AssetManifest, ResolveManifestAssetTypeHashRejectsMismatchedKindAndTypeName
         duct::resource::ManifestAssetKind::Mesh,
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     ASSERT_TRUE(meshMismatch.IsErr());
-    EXPECT_TRUE(meshMismatch.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(meshMismatch.GetError().Code() == duct::ErrorCode::InvalidData);
 
     auto materialMismatch = duct::resource::ResolveManifestAssetTypeHash(
         duct::resource::ManifestAssetKind::Material,
         duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     ASSERT_TRUE(materialMismatch.IsErr());
-    EXPECT_TRUE(materialMismatch.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(materialMismatch.GetError().Code() == duct::ErrorCode::InvalidData);
 
     auto textureMismatch = duct::resource::ResolveManifestAssetTypeHash(
         duct::resource::ManifestAssetKind::AlbedoTexture,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     ASSERT_TRUE(textureMismatch.IsErr());
-    EXPECT_TRUE(textureMismatch.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(textureMismatch.GetError().Code() == duct::ErrorCode::InvalidData);
 
     auto environmentMismatch = duct::resource::ResolveManifestAssetTypeHash(
         duct::resource::ManifestAssetKind::EnvironmentMap,
         duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     ASSERT_TRUE(environmentMismatch.IsErr());
-    EXPECT_TRUE(environmentMismatch.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(environmentMismatch.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U1: Valid mesh-only manifest
@@ -213,8 +213,8 @@ TEST(AssetManifest, BadVersionRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string(result.GetMessage()).find("Unsupported manifest version") !=
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("Unsupported manifest version") !=
                 std::string::npos);
 }
 
@@ -227,8 +227,8 @@ TEST(AssetManifest, EmptyAssetsRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string(result.GetMessage()).find("at least one asset") != std::string::npos);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("at least one asset") != std::string::npos);
 }
 
 // U6: Null AssetId rejected
@@ -258,7 +258,7 @@ TEST(AssetManifest, NullAssetIdRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U6b: Manifest v3 entries must carry artifactId.
@@ -278,8 +278,8 @@ TEST(AssetManifest, MissingArtifactIdRejected) {
 
     auto result = duct::resource::ValidateAssetManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string(result.GetMessage()).find("artifactId") != std::string::npos);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("artifactId") != std::string::npos);
 }
 
 // U7: Root must exist
@@ -299,7 +299,7 @@ TEST(AssetManifest, RootMustExist_ReferencesUnknown) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U8: Root must reference mesh
@@ -321,7 +321,7 @@ TEST(AssetManifest, RootMustReferenceMesh) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U8b: Root mesh AssetId must have correct typeName (kind match is not enough)
@@ -344,7 +344,7 @@ TEST(AssetManifest, RootMustReferenceMesh_WithWrongTypeName) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U9: Duplicate AssetId rejected
@@ -374,7 +374,7 @@ TEST(AssetManifest, DuplicateAssetIdRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U10: Duplicate path rejected
@@ -403,7 +403,7 @@ TEST(AssetManifest, DuplicatePathRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U11: Empty typeName rejected
@@ -422,7 +422,7 @@ TEST(AssetManifest, EmptyTypeNameRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U12: Empty path rejected
@@ -442,7 +442,7 @@ TEST(AssetManifest, EmptyPathRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U13: Absolute path rejected
@@ -463,8 +463,8 @@ TEST(AssetManifest, AbsolutePathRejected) {
 
         auto result = ValidateTestManifest(manifest);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-        EXPECT_TRUE(std::string(result.GetMessage()).find("relative") != std::string::npos);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(std::string(result.GetError().Message()).find("relative") != std::string::npos);
     }
 }
 
@@ -486,8 +486,8 @@ TEST(AssetManifest, PathTraversalRejected) {
 
         auto result = ValidateTestManifest(manifest);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-        EXPECT_TRUE(std::string(result.GetMessage()).find("traversal") != std::string::npos);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(std::string(result.GetError().Message()).find("traversal") != std::string::npos);
     }
     {
         AssetManifest manifest;
@@ -505,8 +505,8 @@ TEST(AssetManifest, PathTraversalRejected) {
 
         auto result = ValidateTestManifest(manifest);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-        EXPECT_TRUE(std::string(result.GetMessage()).find("traversal") != std::string::npos);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(std::string(result.GetError().Message()).find("traversal") != std::string::npos);
     }
 }
 
@@ -546,7 +546,7 @@ TEST(AssetManifest, BackslashRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U16: Empty path components rejected
@@ -567,7 +567,7 @@ TEST(AssetManifest, EmptyPathComponentsRejected) {
 
         auto result = ValidateTestManifest(manifest);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     }
     {
         AssetManifest manifest;
@@ -585,7 +585,7 @@ TEST(AssetManifest, EmptyPathComponentsRejected) {
 
         auto result = ValidateTestManifest(manifest);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     }
 }
 
@@ -616,7 +616,7 @@ TEST(AssetManifest, UnknownKindRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U18: Unknown typeName rejected
@@ -635,7 +635,7 @@ TEST(AssetManifest, UnknownTypeNameRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U19: Kind/type mismatch rejected
@@ -656,7 +656,7 @@ TEST(AssetManifest, KindTypeMismatchRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U19b: Duplicate kind/slot rejected
@@ -685,7 +685,7 @@ TEST(AssetManifest, DuplicateKindSlotRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U20: Dependency fromAssetId not in assets
@@ -720,7 +720,7 @@ TEST(AssetManifest, DepFromNotInAssets) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U21: Dependency toAssetId not in assets
@@ -746,7 +746,7 @@ TEST(AssetManifest, DepToNotInAssets) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U22: Self-dependency rejected
@@ -772,7 +772,7 @@ TEST(AssetManifest, SelfDependencyRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U23: Unsupported dependency usage rejected
@@ -818,12 +818,12 @@ TEST(AssetManifest, UnsupportedUsageRejected) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 
     manifest.dependencies[0].usage = static_cast<duct::resource::ManifestDependencyUsage>(42);
     auto invalidEnumResult = ValidateTestManifest(manifest);
     ASSERT_TRUE(invalidEnumResult.IsErr());
-    EXPECT_TRUE(invalidEnumResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(invalidEnumResult.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U24: Invalid dependency shape rejected: mesh -> texture
@@ -858,7 +858,7 @@ TEST(AssetManifest, InvalidShape_MeshToTex) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U24b: Invalid dependency shape rejected: material -> mesh
@@ -893,7 +893,7 @@ TEST(AssetManifest, InvalidShape_MatToMesh) {
 
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // U25: RegisterManifestAssets populates registry under VFS root
@@ -1020,7 +1020,7 @@ TEST(AssetManifest, RegistrationConflict) {
 
     auto result2 = RegisterTestManifestAssets(manifest2, registry, "/other");
     ASSERT_TRUE(result2.IsErr());
-    EXPECT_TRUE(result2.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result2.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 // U28: Invalid virtual root rejected
@@ -1045,25 +1045,25 @@ TEST(AssetManifest, InvalidVirtualRoot) {
     {
         auto result = RegisterTestManifestAssets(manifest, registry, "");
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
     }
     // Missing leading /
     {
         auto result = RegisterTestManifestAssets(manifest, registry, "assets");
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
     }
     // Path traversal
     {
         auto result = RegisterTestManifestAssets(manifest, registry, "/assets/../x");
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
     }
     // Empty components
     {
         auto result = RegisterTestManifestAssets(manifest, registry, "/assets//x");
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
     }
     // Root "/" alone is OK
     {
@@ -1100,7 +1100,7 @@ TEST(AssetManifest, InvalidManifestDoesNotPartiallyRegister) {
 
     auto result = RegisterTestManifestAssets(manifest, registry, "/assets");
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(registry.GetEntryCount() == 0);
 }
 
@@ -1140,7 +1140,7 @@ TEST(AssetManifest, RegistrationConflictDoesNotPartiallyRegister) {
 
     auto result = RegisterTestManifestAssets(manifest, registry, "/assets");
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
     EXPECT_TRUE(registry.GetEntryCount() == 1);
     EXPECT_TRUE(!registry.IsRegistered(meshId));
 }

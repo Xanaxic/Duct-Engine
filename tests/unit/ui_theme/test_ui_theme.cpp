@@ -64,14 +64,14 @@ TEST(UiTheme, PreviewSourceUsesTheApprovedSurfaceRamp) {
 TEST(UiTheme, SourceFactoryRejectsUnknownThemeWithoutFallback) {
     const auto result = MakeThemeSource(static_cast<UiThemeId>(99));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(UiTheme, ResolvingConvertsSrgbOnceAndScalesGeometry) {
     RecordingFontResolver resolver;
     const auto source = MakePreviewGraphiteSource();
     const auto result = ResolveThemeTokens(source, resolver, 2.0F);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& runtime = result.Unwrap();
 
     const auto expected = MakeLinearColorFromSrgb8(0x1F, 0x1F, 0x1F);
@@ -91,7 +91,7 @@ TEST(UiTheme, ResolverFailureIsPropagatedAndInvalidBindingIsRejected) {
     const auto source = MakePreviewGraphiteSource();
     const auto failed = ResolveThemeTokens(source, failing, 1.0F);
     ASSERT_TRUE(failed.IsErr());
-    EXPECT_EQ(failed.GetError(), duct::ErrorCode::ResourceNotFound);
+    EXPECT_EQ(failed.GetError().Code(), duct::ErrorCode::ResourceNotFound);
 
     class InvalidResolver final : public IUiFontResolver {
       public:
@@ -101,12 +101,12 @@ TEST(UiTheme, ResolverFailureIsPropagatedAndInvalidBindingIsRejected) {
     } invalid;
     const auto invalidResult = ResolveThemeTokens(source, invalid, 1.0F);
     ASSERT_TRUE(invalidResult.IsErr());
-    EXPECT_EQ(invalidResult.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(invalidResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(UiTheme, RuntimeStoreRequiresAppliedThemeAndExposesTypedLookups) {
     UiThemeRuntimeStore store;
-    EXPECT_EQ(TryColor(store, UiColorRole::SurfaceCanvas).GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(TryColor(store, UiColorRole::SurfaceCanvas).GetError().Code(), duct::ErrorCode::InvalidData);
 
     RecordingFontResolver resolver;
     const auto resolved = ResolveThemeTokens(MakePreviewGraphiteSource(), resolver, 1.0F);
@@ -124,7 +124,7 @@ TEST(UiTheme, RuntimeStoreRequiresAppliedThemeAndExposesTypedLookups) {
     EXPECT_TRUE(font.Unwrap().handle.IsValid());
 
     store.Reset();
-    EXPECT_EQ(TryFont(store, UiFontRole::Heading).GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(TryFont(store, UiFontRole::Heading).GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(UiTheme, ColorRoundTripPreservesSrgbAuthoringChannels) {

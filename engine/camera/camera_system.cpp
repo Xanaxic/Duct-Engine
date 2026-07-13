@@ -166,7 +166,7 @@ void CameraSystem::OnUpdate() {
 
     if (projResult.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Projection matrix failed for camera entity %u: %s",
-                     best.entity.index, std::string(projResult.GetMessage()).c_str());
+                     best.entity.index, std::string(projResult.GetError().Message()).c_str());
         world_.SetSingleton<duct::scene::SceneCameraView>(duct::scene::SceneCameraView{});
         return;
     }

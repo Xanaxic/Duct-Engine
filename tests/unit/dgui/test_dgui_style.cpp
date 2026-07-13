@@ -65,15 +65,15 @@ class ImGuiContextGuard {
     StubFontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError(), "MakeThemeStore: source failed");
+        return duct::Result<void>::Err(source.GetError().Code(), "MakeThemeStore: source failed");
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, dpiScale);
     if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError(), "MakeThemeStore: token resolve failed");
+        return duct::Result<void>::Err(tokens.GetError().Code(), "MakeThemeStore: token resolve failed");
     }
     auto applied = store.Apply(tokens.Unwrap());
     if (applied.IsErr()) {
-        return duct::Result<void>::Err(applied.GetError(), "MakeThemeStore: store apply failed");
+        return duct::Result<void>::Err(applied.GetError().Code(), "MakeThemeStore: store apply failed");
     }
     return duct::Result<void>::Ok();
 }
@@ -92,7 +92,7 @@ class ImGuiContextGuard {
         };
     }
     auto applied = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
-    EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
+    EXPECT_TRUE(applied.IsOk()) << applied.GetError().Message();
     return icons;
 }
 
@@ -108,7 +108,7 @@ class ImGuiContextGuard {
     desc.availability = availability;
     desc.availabilityCount = 1;
     auto initialized = policy.Initialize(desc);
-    EXPECT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    EXPECT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     return policy;
 }
 
@@ -121,19 +121,19 @@ TEST(DguiStyle, EmptyThemeStoreReturnsErr) {
     auto result = duct::dgui::ResolveDguiStyle(store);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("empty"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("empty"), std::string_view::npos);
 }
 
 TEST(DguiStyle, ResolvesSemanticRolesWithNonZeroAlpha) {
     duct::ui_theme::UiThemeRuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
-    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_NE(store.Current(), nullptr);
 
     auto style = duct::dgui::ResolveDguiStyle(store);
 
-    ASSERT_TRUE(style.IsOk()) << style.GetMessage();
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     for (std::size_t i = 0; i < style.Unwrap().surfaces.size(); ++i) {
         EXPECT_GT(style.Unwrap().surfaces[i].w, 0.0F) << "surface role " << i;
     }
@@ -155,16 +155,16 @@ TEST(DguiStyle, MetricsScaleWithThemeDpi) {
     duct::ui_theme::UiThemeRuntimeStore twoX;
     auto appliedOneX = ApplyThemeStore(oneX, 1.0F);
     auto appliedTwoX = ApplyThemeStore(twoX, 2.0F);
-    ASSERT_TRUE(appliedOneX.IsOk()) << appliedOneX.GetMessage();
-    ASSERT_TRUE(appliedTwoX.IsOk()) << appliedTwoX.GetMessage();
+    ASSERT_TRUE(appliedOneX.IsOk()) << appliedOneX.GetError().Message();
+    ASSERT_TRUE(appliedTwoX.IsOk()) << appliedTwoX.GetError().Message();
     ASSERT_NE(oneX.Current(), nullptr);
     ASSERT_NE(twoX.Current(), nullptr);
 
     auto styleOneX = duct::dgui::ResolveDguiStyle(oneX);
     auto styleTwoX = duct::dgui::ResolveDguiStyle(twoX);
 
-    ASSERT_TRUE(styleOneX.IsOk()) << styleOneX.GetMessage();
-    ASSERT_TRUE(styleTwoX.IsOk()) << styleTwoX.GetMessage();
+    ASSERT_TRUE(styleOneX.IsOk()) << styleOneX.GetError().Message();
+    ASSERT_TRUE(styleTwoX.IsOk()) << styleTwoX.GetError().Message();
     EXPECT_FLOAT_EQ(styleTwoX.Unwrap().metrics.grid, styleOneX.Unwrap().metrics.grid * 2.0F);
     EXPECT_FLOAT_EQ(styleTwoX.Unwrap().metrics.rowHeight,
                     styleOneX.Unwrap().metrics.rowHeight * 2.0F);
@@ -180,7 +180,7 @@ TEST(DguiContext, NullDrawContextMembersReturnErr) {
     duct::ui_runtime::UiTexturePolicy policy = MakeTexturePolicy();
     duct::ui_theme::UiThemeRuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
-    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_NE(store.Current(), nullptr);
 
     EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime,
@@ -203,7 +203,7 @@ TEST(DguiContext, NullDrawContextMembersReturnErr) {
                                                                      .texturePolicy = &policy,
                                                                  });
     ASSERT_TRUE(emptyIconResult.IsErr());
-    EXPECT_NE(emptyIconResult.GetMessage().find("icon"), std::string_view::npos);
+    EXPECT_NE(emptyIconResult.GetError().Message().find("icon"), std::string_view::npos);
     EXPECT_TRUE(duct::dgui::test::BeginFrame(runtime,
                                              duct::ui_runtime::UiDrawContext{
                                                  .theme = &store,
@@ -218,7 +218,7 @@ TEST(DguiContext, ValidDrawContextReturnsResolvedStyle) {
     duct::dgui::DguiRuntime runtime;
     duct::ui_theme::UiThemeRuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
-    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_NE(store.Current(), nullptr);
     duct::ui_runtime::UiIconRegistry icons = MakeIconRegistry();
     duct::ui_runtime::UiTexturePolicy policy = MakeTexturePolicy();
@@ -230,7 +230,7 @@ TEST(DguiContext, ValidDrawContextReturnsResolvedStyle) {
 
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui);
 
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     ASSERT_NE(frame.Context().Ui(), nullptr);
     EXPECT_NE(frame.Context().Ui(), &ui);
@@ -239,5 +239,5 @@ TEST(DguiContext, ValidDrawContextReturnsResolvedStyle) {
     EXPECT_EQ(frame.Context().Ui()->texturePolicy, &policy);
     EXPECT_GT(frame.Context().Style().metrics.grid, 0.0F);
     auto aborted = frame.Abort();
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
 }

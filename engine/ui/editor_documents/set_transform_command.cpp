@@ -37,9 +37,8 @@ auto SetTransformCommand::WriteTransform(editor_framework::IEditorCommandContext
     // SetTransform marks the entity dirty so ComputeWorldTransforms runs next frame.
     auto setResult = world.SetTransform(*handleOpt, transform);
     if (setResult.IsErr()) {
-        return Result<void>::Err(setResult.GetError(),
-                                 "SetTransformCommand: SetTransform failed: " +
-                                     std::string(setResult.GetMessage()));
+        return duct::PropagateError(setResult.GetError(),
+                                    "SetTransformCommand: SetTransform failed: ");
     }
 
     return Result<void>::Ok();

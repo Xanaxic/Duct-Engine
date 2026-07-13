@@ -33,61 +33,49 @@ namespace {
 auto EncodeSnapshot(const SnapshotPayload& snapshot) -> Result<std::vector<std::byte>> {
     networking::PacketWriter writer;
     if (auto result = WriteHeader(writer, PacketKind::Snapshot); result.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                   std::string(result.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(result.GetError());
     }
     if (auto result = writer.WriteU64(snapshot.tick.Value()); result.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                   std::string(result.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(result.GetError());
     }
     if (auto result = CheckCountFitsU32(snapshot.entities.size(), "Snapshot entity");
         result.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                   std::string(result.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(result.GetError());
     }
     if (auto result = writer.WriteU32(static_cast<std::uint32_t>(snapshot.entities.size()));
         result.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                   std::string(result.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(result.GetError());
     }
 
     for (const auto& entity : snapshot.entities) {
         if (auto result = WriteNetworkEntityId(writer, entity.networkId); result.IsErr()) {
-            return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(result.GetError());
         }
         if (auto result = CheckCountFitsU32(entity.components.size(), "Snapshot component");
             result.IsErr()) {
-            return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(result.GetError());
         }
         if (auto result = writer.WriteU32(static_cast<std::uint32_t>(entity.components.size()));
             result.IsErr()) {
-            return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(result.GetError());
         }
         for (const auto& component : entity.components) {
             if (auto result = writer.WriteU64(component.typeHash); result.IsErr()) {
-                return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                           std::string(result.GetMessage()));
+                return Result<std::vector<std::byte>>::Err(result.GetError());
             }
             if (auto result = writer.WriteU64(component.schemaHash); result.IsErr()) {
-                return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                           std::string(result.GetMessage()));
+                return Result<std::vector<std::byte>>::Err(result.GetError());
             }
             if (auto result = CheckCountFitsU32(component.payload.size(), "Snapshot payload byte");
                 result.IsErr()) {
-                return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                           std::string(result.GetMessage()));
+                return Result<std::vector<std::byte>>::Err(result.GetError());
             }
             if (auto result = writer.WriteU32(static_cast<std::uint32_t>(component.payload.size()));
                 result.IsErr()) {
-                return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                           std::string(result.GetMessage()));
+                return Result<std::vector<std::byte>>::Err(result.GetError());
             }
             if (auto result = writer.WriteBytes(component.payload); result.IsErr()) {
-                return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                           std::string(result.GetMessage()));
+                return Result<std::vector<std::byte>>::Err(result.GetError());
             }
         }
     }
@@ -105,8 +93,7 @@ auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload>
     networking::PacketReader reader(bytes);
     auto kindResult = ReadHeader(reader);
     if (kindResult.IsErr()) {
-        return Result<SnapshotPayload>::Err(kindResult.GetError(),
-                                            std::string(kindResult.GetMessage()));
+        return Result<SnapshotPayload>::Err(kindResult.GetError());
     }
     if (kindResult.Unwrap() != PacketKind::Snapshot) {
         return Result<SnapshotPayload>::Err(ErrorCode::InvalidData,
@@ -115,13 +102,11 @@ auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload>
 
     auto tickResult = reader.ReadU64();
     if (tickResult.IsErr()) {
-        return Result<SnapshotPayload>::Err(tickResult.GetError(),
-                                            std::string(tickResult.GetMessage()));
+        return Result<SnapshotPayload>::Err(tickResult.GetError());
     }
     auto entityCountResult = reader.ReadU32();
     if (entityCountResult.IsErr()) {
-        return Result<SnapshotPayload>::Err(entityCountResult.GetError(),
-                                            std::string(entityCountResult.GetMessage()));
+        return Result<SnapshotPayload>::Err(entityCountResult.GetError());
     }
 
     SnapshotPayload snapshot;
@@ -130,21 +115,18 @@ auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload>
     auto entityCountValidation =
         ValidateCountFitsRemaining(reader, entityCount, 8, "Snapshot entity");
     if (entityCountValidation.IsErr()) {
-        return Result<SnapshotPayload>::Err(entityCountValidation.GetError(),
-                                            std::string(entityCountValidation.GetMessage()));
+        return Result<SnapshotPayload>::Err(entityCountValidation.GetError());
     }
     snapshot.entities.reserve(entityCount);
 
     for (std::uint32_t entityIndex = 0; entityIndex < entityCount; ++entityIndex) {
         auto networkId = ReadNetworkEntityId(reader);
         if (networkId.IsErr()) {
-            return Result<SnapshotPayload>::Err(networkId.GetError(),
-                                                std::string(networkId.GetMessage()));
+            return Result<SnapshotPayload>::Err(networkId.GetError());
         }
         auto componentCount = reader.ReadU32();
         if (componentCount.IsErr()) {
-            return Result<SnapshotPayload>::Err(componentCount.GetError(),
-                                                std::string(componentCount.GetMessage()));
+            return Result<SnapshotPayload>::Err(componentCount.GetError());
         }
 
         SnapshotEntityPayload entity;
@@ -154,31 +136,26 @@ auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload>
             reader, componentCountValue, 20, "Snapshot component");
         if (componentCountValidation.IsErr()) {
             return Result<SnapshotPayload>::Err(
-                componentCountValidation.GetError(),
-                std::string(componentCountValidation.GetMessage()));
+                componentCountValidation.GetError());
         }
         entity.components.reserve(componentCountValue);
         for (std::uint32_t componentIndex = 0; componentIndex < componentCountValue;
              ++componentIndex) {
             auto typeHash = reader.ReadU64();
             if (typeHash.IsErr()) {
-                return Result<SnapshotPayload>::Err(typeHash.GetError(),
-                                                    std::string(typeHash.GetMessage()));
+                return Result<SnapshotPayload>::Err(typeHash.GetError());
             }
             auto schemaHash = reader.ReadU64();
             if (schemaHash.IsErr()) {
-                return Result<SnapshotPayload>::Err(schemaHash.GetError(),
-                                                    std::string(schemaHash.GetMessage()));
+                return Result<SnapshotPayload>::Err(schemaHash.GetError());
             }
             auto payloadSize = reader.ReadU32();
             if (payloadSize.IsErr()) {
-                return Result<SnapshotPayload>::Err(payloadSize.GetError(),
-                                                    std::string(payloadSize.GetMessage()));
+                return Result<SnapshotPayload>::Err(payloadSize.GetError());
             }
             auto payloadBytes = reader.ReadBytes(payloadSize.Unwrap());
             if (payloadBytes.IsErr()) {
-                return Result<SnapshotPayload>::Err(payloadBytes.GetError(),
-                                                    std::string(payloadBytes.GetMessage()));
+                return Result<SnapshotPayload>::Err(payloadBytes.GetError());
             }
             auto payloadSpan = payloadBytes.Unwrap();
             entity.components.push_back(SnapshotComponentPayload{

@@ -2,12 +2,13 @@
 #include "world.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace duct::ecs {
 
 class ECB::Impl {
-public:
+  public:
     World& world;
     // One command list per logical stream. Sequential execution records only
     // into stream 0.
@@ -38,8 +39,7 @@ auto ECB::DestroyEntity(EntityHandle entity, std::size_t streamIndex) -> Result<
 
 auto ECB::ValidateStreamIndex(std::size_t streamIndex) const -> Result<void> {
     if (streamIndex >= impl_->streams.size()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ECB stream index is out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "ECB stream index is out of range");
     }
     return Result<void>::Ok();
 }
@@ -57,29 +57,22 @@ auto ECB::Enqueue(std::size_t streamIndex, Command&& command) -> Result<void> {
 auto ECB::Playback() -> Result<void> {
     // Deterministic merge: stream 0 fully, then stream 1, etc.; within a stream,
     // submission order. Independent of how commands were distributed by workers.
-    std::string failures;
     std::size_t failureCount = 0;
-    ErrorCode firstError = ErrorCode::Unknown;
-    bool hasFirstError = false;
+    std::optional<Error> firstError;
 
-    const auto recordFailure = [&](std::size_t streamIdx, std::size_t cmdIdx,
-                                   const Command& cmd, ErrorCode code,
-                                   std::string_view message) {
+    const auto recordFailure = [&](std::size_t streamIdx, std::size_t cmdIdx, const Command& cmd,
+                                   Error error) {
         ++failureCount;
-        if (!hasFirstError) {
-            firstError = code;
-            hasFirstError = true;
+        error = std::move(error).WithContext(
+            "ECB stream " + std::to_string(streamIdx) + " command " + std::to_string(cmdIdx) +
+            " op " + std::to_string(static_cast<int>(cmd.op)) + " component " +
+            std::to_string(cmd.componentType) + " entity " + std::to_string(cmd.entity.index) +
+            ":" + std::to_string(cmd.entity.generation));
+        if (!firstError.has_value()) {
+            firstError = std::move(error);
+        } else {
+            *firstError = std::move(*firstError).WithRelated(std::move(error));
         }
-        if (!failures.empty()) {
-            failures += "; ";
-        }
-        failures += "[stream " + std::to_string(streamIdx) + " cmd " +
-                    std::to_string(cmdIdx) + " op " +
-                    std::to_string(static_cast<int>(cmd.op)) + " comp " +
-                    std::to_string(cmd.componentType) + " entity " +
-                    std::to_string(cmd.entity.index) + ":" +
-                    std::to_string(cmd.entity.generation) + "] " +
-                    std::string(message);
     };
 
     for (std::size_t s = 0; s < impl_->streams.size(); ++s) {
@@ -94,21 +87,21 @@ auto ECB::Playback() -> Result<void> {
             case Op::DestroyEntity: {
                 auto result = impl_->world.DestroyEntity(cmd.entity);
                 if (result.IsErr()) {
-                    recordFailure(s, c, cmd, result.GetError(), result.GetMessage());
+                    recordFailure(s, c, cmd, std::move(result).TakeError());
                 }
                 break;
             }
             case Op::AddComponent: {
                 auto result = cmd.applyAdd(impl_->world, cmd.entity, cmd.data.get());
                 if (result.IsErr()) {
-                    recordFailure(s, c, cmd, result.GetError(), result.GetMessage());
+                    recordFailure(s, c, cmd, std::move(result).TakeError());
                 }
                 break;
             }
             case Op::RemoveComponent: {
                 auto result = cmd.remove(impl_->world, cmd.entity);
                 if (result.IsErr()) {
-                    recordFailure(s, c, cmd, result.GetError(), result.GetMessage());
+                    recordFailure(s, c, cmd, std::move(result).TakeError());
                 }
                 break;
             }
@@ -118,10 +111,10 @@ auto ECB::Playback() -> Result<void> {
 
     Clear();
 
-    if (failureCount > 0) {
-        return Result<void>::Err(firstError,
-                                 std::to_string(failureCount) +
-                                     " ECB command(s) failed during playback: " + failures);
+    if (firstError.has_value()) {
+        return Result<void>::Err(std::move(*firstError)
+                                     .WithContext(std::to_string(failureCount) +
+                                                  " ECB command(s) failed during playback"));
     }
     return Result<void>::Ok();
 }

@@ -91,25 +91,24 @@ struct RuntimePipelineRegistration {
         duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
     auto registerResult = registration.registry.Register(std::move(forwardProvider));
     if (registerResult.IsErr()) {
-        return duct::Result<RuntimePipelineRegistration>::Err(
-            registerResult.GetError(), "forward runtime provider registration failed: " +
-                                           std::string(registerResult.GetMessage()));
+        return duct::PropagateError(registerResult.GetError(),
+                                    "forward runtime provider registration failed: ");
     }
     return duct::Result<RuntimePipelineRegistration>::Ok(std::move(registration));
 }
 
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
-    const auto msg = result.GetMessage();
+    const auto msg = result.GetError().Message();
     std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
-                step.data(), static_cast<unsigned>(result.GetError()), static_cast<int>(msg.size()),
-                msg.data());
+                step.data(), static_cast<unsigned>(result.GetError().Code()),
+                static_cast<int>(msg.size()), msg.data());
 }
 
 void PrintResultError(std::string_view step, const duct::Result<void>& result) {
-    const auto msg = result.GetMessage();
+    const auto msg = result.GetError().Message();
     std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
-                step.data(), static_cast<unsigned>(result.GetError()), static_cast<int>(msg.size()),
-                msg.data());
+                step.data(), static_cast<unsigned>(result.GetError().Code()),
+                static_cast<int>(msg.size()), msg.data());
 }
 
 auto MountEngineResources(duct::io::VFS& vfs, duct::resource::AssetRegistry& assets)
@@ -154,8 +153,7 @@ struct TestRuntimeFrame {
             .ownerToken = kTestRenderOwner,
         });
     if (lifecycleResult.IsErr()) {
-        return duct::Result<TestRuntimeFrame>::Err(lifecycleResult.GetError(),
-                                                   std::string(lifecycleResult.GetMessage()));
+        return duct::Result<TestRuntimeFrame>::Err(lifecycleResult.GetError());
     }
 
     auto lifecycle =
@@ -167,20 +165,17 @@ struct TestRuntimeFrame {
         .outputSet = outputSet,
     });
     if (tokenResult.IsErr()) {
-        return duct::Result<TestRuntimeFrame>::Err(tokenResult.GetError(),
-                                                   std::string(tokenResult.GetMessage()));
+        return duct::Result<TestRuntimeFrame>::Err(tokenResult.GetError());
     }
     auto token = std::move(tokenResult).Unwrap();
     auto serialResult = token.GetFrameSerial();
     if (serialResult.IsErr()) {
-        return duct::Result<TestRuntimeFrame>::Err(serialResult.GetError(),
-                                                   std::string(serialResult.GetMessage()));
+        return duct::Result<TestRuntimeFrame>::Err(serialResult.GetError());
     }
     auto snapshotResult =
         duct::render::CreateRenderFrameSnapshot(kind, serialResult.Unwrap(), outputSet, 0.0, 0.0);
     if (snapshotResult.IsErr()) {
-        return duct::Result<TestRuntimeFrame>::Err(snapshotResult.GetError(),
-                                                   std::string(snapshotResult.GetMessage()));
+        return duct::Result<TestRuntimeFrame>::Err(snapshotResult.GetError());
     }
 
     return duct::Result<TestRuntimeFrame>::Ok(TestRuntimeFrame{
@@ -195,11 +190,11 @@ struct TestRuntimeFrame {
 [[nodiscard]] auto BeginTestRuntimeFrameGraph(TestRuntimeFrame& frame) -> duct::Result<void> {
     auto acquire = frame.lifecycle->AcquireOutputs(frame.token);
     if (acquire.IsErr()) {
-        return duct::Result<void>::Err(acquire.GetError(), std::string(acquire.GetMessage()));
+        return duct::Result<void>::Err(acquire.GetError());
     }
     auto graphBegin = frame.lifecycle->BeginGraphBuild(frame.token);
     if (graphBegin.IsErr()) {
-        return duct::Result<void>::Err(graphBegin.GetError(), std::string(graphBegin.GetMessage()));
+        return duct::Result<void>::Err(graphBegin.GetError());
     }
     return duct::Result<void>::Ok();
 }
@@ -208,23 +203,22 @@ struct TestRuntimeFrame {
                                          TestRuntimeFrame& frame) -> duct::Result<void> {
     auto runtimeEnd = runtime.EndFrame(frame.serial, false);
     if (runtimeEnd.IsErr()) {
-        return duct::Result<void>::Err(runtimeEnd.GetError(), std::string(runtimeEnd.GetMessage()));
+        return duct::Result<void>::Err(runtimeEnd.GetError());
     }
 
     auto abort =
         frame.lifecycle->Abort(frame.token, duct::render::RenderFrameAbortReason::ValidationFailed);
     if (abort.IsErr()) {
-        return duct::Result<void>::Err(abort.GetError(), std::string(abort.GetMessage()));
+        return duct::Result<void>::Err(abort.GetError());
     }
 
     auto retire = frame.lifecycle->RetireFrame(frame.serial);
     if (retire.IsErr()) {
-        return duct::Result<void>::Err(retire.GetError(), std::string(retire.GetMessage()));
+        return duct::Result<void>::Err(retire.GetError());
     }
     auto fenceRetired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
     if (fenceRetired.IsErr()) {
-        return duct::Result<void>::Err(fenceRetired.GetError(),
-                                       std::string(fenceRetired.GetMessage()));
+        return duct::Result<void>::Err(fenceRetired.GetError());
     }
     return duct::Result<void>::Ok();
 }
@@ -233,11 +227,11 @@ struct TestRuntimeFrame {
                                           TestRuntimeFrame& frame) -> duct::Result<void> {
     auto submit = frame.lifecycle->Submit(frame.token);
     if (submit.IsErr()) {
-        return duct::Result<void>::Err(submit.GetError(), std::string(submit.GetMessage()));
+        return duct::Result<void>::Err(submit.GetError());
     }
     auto runtimeEnd = runtime.EndFrame(frame.serial, true);
     if (runtimeEnd.IsErr()) {
-        return duct::Result<void>::Err(runtimeEnd.GetError(), std::string(runtimeEnd.GetMessage()));
+        return duct::Result<void>::Err(runtimeEnd.GetError());
     }
     return duct::Result<void>::Ok();
 }
@@ -246,11 +240,11 @@ struct TestRuntimeFrame {
     -> duct::Result<void> {
     auto present = frame.lifecycle->Present();
     if (present.IsErr()) {
-        return duct::Result<void>::Err(present.GetError(), std::string(present.GetMessage()));
+        return duct::Result<void>::Err(present.GetError());
     }
     auto retire = frame.lifecycle->RetireFrame(frame.serial);
     if (retire.IsErr()) {
-        return duct::Result<void>::Err(retire.GetError(), std::string(retire.GetMessage()));
+        return duct::Result<void>::Err(retire.GetError());
     }
     return duct::Result<void>::Ok();
 }
@@ -259,7 +253,7 @@ struct TestRuntimeFrame {
     -> duct::Result<void> {
     auto retired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
     if (retired.IsErr()) {
-        return duct::Result<void>::Err(retired.GetError(), std::string(retired.GetMessage()));
+        return duct::Result<void>::Err(retired.GetError());
     }
     return duct::Result<void>::Ok();
 }
@@ -369,9 +363,8 @@ auto ValidateScenePreviewHasNoDefaultEnvironment(duct::ecs::World& world) -> duc
 
     auto environmentDataResult = world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
     if (environmentDataResult.IsErr()) {
-        return duct::Result<void>::Err(environmentDataResult.GetError(),
-                                       "scene preview missing RenderEnvironmentData after Tick: " +
-                                           std::string(environmentDataResult.GetMessage()));
+        return duct::PropagateError(environmentDataResult.GetError(),
+                                    "scene preview missing RenderEnvironmentData after Tick: ");
     }
 
     const auto& environmentData = environmentDataResult.Unwrap().get();
@@ -390,15 +383,13 @@ auto MakeExternalCameraView() -> duct::Result<duct::scene::SceneCameraView> {
                                                       duct::math::float3{0.0F, 0.0F, 0.0F},
                                                       duct::math::float3{0.0F, 1.0F, 0.0F});
     if (viewMatrix.IsErr()) {
-        return duct::Result<duct::scene::SceneCameraView>::Err(
-            viewMatrix.GetError(), std::string(viewMatrix.GetMessage()));
+        return duct::Result<duct::scene::SceneCameraView>::Err(viewMatrix.GetError());
     }
 
     auto projectionMatrix =
         duct::math::float4x4::TryPerspective(duct::math::kPi / 3.0F, 16.0F / 9.0F, 0.1F, 100.0F);
     if (projectionMatrix.IsErr()) {
-        return duct::Result<duct::scene::SceneCameraView>::Err(
-            projectionMatrix.GetError(), std::string(projectionMatrix.GetMessage()));
+        return duct::Result<duct::scene::SceneCameraView>::Err(projectionMatrix.GetError());
     }
 
     duct::scene::SceneCameraView view;
@@ -431,7 +422,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
         PrintResultError("ShaderLibrary::LoadFromPackageRoot external", shaderLibrary);
-        return IsShaderConfigError(shaderLibrary.GetError()) ? 2 : 1;
+        return IsShaderConfigError(shaderLibrary.GetError().Code()) ? 2 : 1;
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
     auto pipelineRegistrationResult = CreateForwardPipelineRegistration();
@@ -452,7 +443,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         });
     if (scenePathResult.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Create external", scenePathResult);
-        return IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
+        return IsShaderConfigError(scenePathResult.GetError().Code()) ? 2 : 1;
     }
     auto scenePath = std::move(scenePathResult).Unwrap();
 
@@ -631,7 +622,7 @@ auto RunSceneRendererIntegration() -> int {
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
     if (shaderLibrary.IsErr()) {
         PrintResultError("ShaderLibrary::LoadFromPackageRoot", shaderLibrary);
-        const int exitCode = IsShaderConfigError(shaderLibrary.GetError()) ? 2 : 1;
+        const int exitCode = IsShaderConfigError(shaderLibrary.GetError().Code()) ? 2 : 1;
         (void)duct::log::Shutdown();
         return exitCode;
     }
@@ -639,7 +630,8 @@ auto RunSceneRendererIntegration() -> int {
     auto pipelineRegistrationResult = CreateForwardPipelineRegistration();
     if (pipelineRegistrationResult.IsErr()) {
         PrintResultError("CreateForwardPipelineRegistration", pipelineRegistrationResult);
-        const int exitCode = IsShaderConfigError(pipelineRegistrationResult.GetError()) ? 2 : 1;
+        const int exitCode =
+            IsShaderConfigError(pipelineRegistrationResult.GetError().Code()) ? 2 : 1;
         (void)duct::log::Shutdown();
         return exitCode;
     }
@@ -661,7 +653,7 @@ auto RunSceneRendererIntegration() -> int {
         });
     if (scenePathResult.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Create", scenePathResult);
-        const int exitCode = IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
+        const int exitCode = IsShaderConfigError(scenePathResult.GetError().Code()) ? 2 : 1;
         (void)duct::log::Shutdown();
         return exitCode;
     }
@@ -686,7 +678,7 @@ auto RunSceneRendererIntegration() -> int {
         (void)duct::log::Shutdown();
         return 1;
     }
-    const std::string mismatchMessage{mismatchedSwapchainSize.GetMessage()};
+    const std::string mismatchMessage{mismatchedSwapchainSize.GetError().Message()};
     if (mismatchMessage.find("swapchain output requires") == std::string::npos) {
         PrintResultError("SetViewportRenderSize(640,360)", mismatchedSwapchainSize);
         scenePath.reset();

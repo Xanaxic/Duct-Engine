@@ -218,7 +218,7 @@ TEST(ImGuiTextureRegistry, DefaultE7BudgetRejectsFourthTexture) {
     // Fourth registration must be rejected — no silent pool growth.
     auto fourth = registry.Register(d.texture, d.sampler);
     ASSERT_TRUE(fourth.IsErr());
-    EXPECT_EQ(fourth.GetError(), duct::ErrorCode::DescriptorPoolExhausted);
+    EXPECT_EQ(fourth.GetError().Code(), duct::ErrorCode::DescriptorPoolExhausted);
 }
 
 TEST(ImGuiTextureRegistry, CustomBudgetAllowsConfiguredTextureCountOnly) {
@@ -240,7 +240,7 @@ TEST(ImGuiTextureRegistry, CustomBudgetAllowsConfiguredTextureCountOnly) {
 
     auto sixth = registry.Register(f.texture, f.sampler);
     ASSERT_TRUE(sixth.IsErr());
-    EXPECT_EQ(sixth.GetError(), duct::ErrorCode::DescriptorPoolExhausted);
+    EXPECT_EQ(sixth.GetError().Code(), duct::ErrorCode::DescriptorPoolExhausted);
 }
 
 TEST(ImGuiTextureRegistry, ZeroMaxTexturesRejected) {
@@ -259,7 +259,7 @@ TEST(ImGuiTextureRegistry, ResolveRejectsZeroRenderSerial) {
 
     auto result = registry.ResolveForFrame(id, /*currentFrameSlot=*/0, /*renderFrameSerial=*/0);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ImGuiTextureRegistry, UnregisterWaitsForLastRealDrawRetirement) {

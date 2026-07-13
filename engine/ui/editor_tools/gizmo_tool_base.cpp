@@ -116,9 +116,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
 
     auto worldMatResult = duct::scene::ComposeWorldMatrix(*localTransform, parentWorld);
     if (worldMatResult.IsErr()) {
-        return Result<void>::Err(worldMatResult.GetError(),
-                                 "GizmoToolBase::Tick: ComposeWorldMatrix failed: " +
-                                     std::string(worldMatResult.GetMessage()));
+        return duct::PropagateError(worldMatResult.GetError(),
+                                    "GizmoToolBase::Tick: ComposeWorldMatrix failed: ");
     }
     duct::math::float4x4 worldMatrix = std::move(worldMatResult).Unwrap();
 
@@ -142,9 +141,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
 
     auto gizmoResult = gizmo_.Draw(drawDesc);
     if (gizmoResult.IsErr()) {
-        return Result<void>::Err(gizmoResult.GetError(),
-                                 "GizmoToolBase::Tick: EditorGizmo::Draw failed: " +
-                                     std::string(gizmoResult.GetMessage()));
+        return duct::PropagateError(gizmoResult.GetError(),
+                                    "GizmoToolBase::Tick: EditorGizmo::Draw failed: ");
     }
 
     const auto& gr = gizmoResult.Unwrap();
@@ -170,10 +168,9 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         auto decomposeResult =
             duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, parentWorld);
         if (decomposeResult.IsErr()) {
-            return Result<void>::Err(
+            return duct::PropagateError(
                 decomposeResult.GetError(),
-                "GizmoToolBase::Tick: DecomposeWorldMatrixToLocal (preview) failed: " +
-                    std::string(decomposeResult.GetMessage()));
+                "GizmoToolBase::Tick: DecomposeWorldMatrixToLocal (preview) failed: ");
         }
         const duct::scene::Transform previewTransform = std::move(decomposeResult).Unwrap();
 
@@ -193,10 +190,9 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         auto decomposeResult =
             duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, parentWorld);
         if (decomposeResult.IsErr()) {
-            return Result<void>::Err(
+            return duct::PropagateError(
                 decomposeResult.GetError(),
-                "GizmoToolBase::Tick: DecomposeWorldMatrixToLocal (commit) failed: " +
-                    std::string(decomposeResult.GetMessage()));
+                "GizmoToolBase::Tick: DecomposeWorldMatrixToLocal (commit) failed: ");
         }
         const duct::scene::Transform afterTransform = std::move(decomposeResult).Unwrap();
 

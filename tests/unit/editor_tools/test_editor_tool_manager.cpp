@@ -90,11 +90,11 @@ TEST(EditorToolManager, ActivateCancelsActiveTransactionBeforeSwitchingTool) {
 
     FakeDocument document;
     auto begin = manager.Transaction().Begin(document, {"Fake"});
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     ASSERT_TRUE(manager.Transaction().IsActive());
 
     auto switched = manager.Activate("two");
-    ASSERT_TRUE(switched.IsOk()) << switched.GetMessage();
+    ASSERT_TRUE(switched.IsOk()) << switched.GetError().Message();
     EXPECT_FALSE(manager.Transaction().IsActive());
     EXPECT_EQ(manager.ActiveToolName(), "two");
 }

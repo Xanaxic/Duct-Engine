@@ -52,7 +52,7 @@ struct ReplicationE2EFixture {
         EXPECT_TRUE(Transform::RegisterReflection(reflection).IsOk());
         EXPECT_TRUE(componentSet.RegisterReplicatedComponent<Transform>().IsOk());
         auto schemaResult = duct::replication::BuildReplicationSchema(typeRegistry, componentSet);
-        EXPECT_TRUE(schemaResult.IsOk()) << schemaResult.GetMessage();
+        EXPECT_TRUE(schemaResult.IsOk()) << schemaResult.GetError().Message();
         schema = schemaResult.Unwrap();
     }
 };
@@ -63,7 +63,7 @@ auto ApplyAnnounceThroughTransport(LoopbackTransport& transport, SceneWorld& cli
     const AnnounceEntry entry{.networkId = networkId, .sceneId = sceneId};
     auto bytes = duct::replication::EncodeAnnounce({&entry, 1});
     if (bytes.IsErr()) {
-        return duct::Result<void>::Err(bytes.GetError(), std::string(bytes.GetMessage()));
+        return duct::Result<void>::Err(bytes.GetError());
     }
 
     auto sendResult = transport.Send(ConnectionId{1}, ChannelId{0}, bytes.Unwrap());
@@ -73,7 +73,7 @@ auto ApplyAnnounceThroughTransport(LoopbackTransport& transport, SceneWorld& cli
 
     auto packet = transport.Poll();
     if (packet.IsErr()) {
-        return duct::Result<void>::Err(packet.GetError(), std::string(packet.GetMessage()));
+        return duct::Result<void>::Err(packet.GetError());
     }
     if (!packet.Unwrap().has_value()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -96,8 +96,8 @@ TEST(ReplicationE2E, DomainStepsCarryIntegratedTransformSnapshotAfterAnnounce) {
     const SceneEntityId sceneId{0xA001ULL, 0xB002ULL};
     auto hostEntity = hostScene.CreateEntityWithId(sceneId);
     auto clientEntity = clientScene.CreateEntityWithId(sceneId);
-    ASSERT_TRUE(hostEntity.IsOk()) << hostEntity.GetMessage();
-    ASSERT_TRUE(clientEntity.IsOk()) << clientEntity.GetMessage();
+    ASSERT_TRUE(hostEntity.IsOk()) << hostEntity.GetError().Message();
+    ASSERT_TRUE(clientEntity.IsOk()) << clientEntity.GetError().Message();
 
     ASSERT_TRUE(hostWorld
                     .AddComponent<Velocity>(hostEntity.Unwrap(),
@@ -173,7 +173,7 @@ TEST(ReplicationE2E, SnapshotWithoutAnnounceFailsThroughDomainStep) {
 
     const SceneEntityId sceneId{0xC001ULL, 0xD002ULL};
     auto hostEntity = hostScene.CreateEntityWithId(sceneId);
-    ASSERT_TRUE(hostEntity.IsOk()) << hostEntity.GetMessage();
+    ASSERT_TRUE(hostEntity.IsOk()) << hostEntity.GetError().Message();
 
     ReplicationIdMap hostIds;
     ReplicationIdMap clientIds;
@@ -196,5 +196,5 @@ TEST(ReplicationE2E, SnapshotWithoutAnnounceFailsThroughDomainStep) {
     ASSERT_TRUE(hostDomain.Step(1.0F / 60.0F, 5).IsOk());
     auto applyResult = clientDomain.Step(1.0F / 60.0F, 5);
     ASSERT_TRUE(applyResult.IsErr());
-    EXPECT_EQ(applyResult.GetError(), duct::ErrorCode::EntityNotFound);
+    EXPECT_EQ(applyResult.GetError().Code(), duct::ErrorCode::EntityNotFound);
 }

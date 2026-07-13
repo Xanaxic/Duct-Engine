@@ -101,7 +101,7 @@ TEST(RhiBacking, RequirementsBuildBackingBlockDescWithoutCallerGuessing) {
     };
 
     auto backing = MakeRhiBackingBlockDescForPlacedResource(requirements, 4096, "query backing");
-    ASSERT_TRUE(backing.IsOk()) << backing.GetMessage();
+    ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
     const RhiBackingBlockDesc desc = backing.Unwrap();
     EXPECT_EQ(desc.size, 4096u);
     EXPECT_EQ(desc.alignment, 512u);
@@ -136,7 +136,7 @@ TEST(RhiBacking, MockDeviceQueriesPlacedRequirementsFromDeviceLimits) {
     };
     auto bufferRequirements =
         device.GetPlacedBufferRequirements(buffer, GpuMemoryDomain::TransientFrame);
-    ASSERT_TRUE(bufferRequirements.IsOk()) << bufferRequirements.GetMessage();
+    ASSERT_TRUE(bufferRequirements.IsOk()) << bufferRequirements.GetError().Message();
     const auto bufferReq = bufferRequirements.Unwrap();
     EXPECT_EQ(bufferReq.resourceKind, RhiPlacedResourceKind::Buffer);
     EXPECT_EQ(bufferReq.requiredAllocationSize, 512u);
@@ -158,7 +158,7 @@ TEST(RhiBacking, MockDeviceQueriesPlacedRequirementsFromDeviceLimits) {
     };
     auto textureRequirements =
         device.GetPlacedTextureRequirements(texture, GpuMemoryDomain::DeviceLocal);
-    ASSERT_TRUE(textureRequirements.IsOk()) << textureRequirements.GetMessage();
+    ASSERT_TRUE(textureRequirements.IsOk()) << textureRequirements.GetError().Message();
     const auto textureReq = textureRequirements.Unwrap();
     EXPECT_EQ(textureReq.resourceKind, RhiPlacedResourceKind::Texture);
     EXPECT_EQ(textureReq.requiredAllocationSize, 1024u);
@@ -180,16 +180,16 @@ TEST(RhiBacking, MockDeviceAllocatesPlacedBuffersWithoutNativeAllocatorExposure)
     };
     auto requirements = device.GetPlacedBufferRequirements(
         buffer, duct::rhi::GpuMemoryDomainForMemoryUsage(buffer.memoryUsage));
-    ASSERT_TRUE(requirements.IsOk()) << requirements.GetMessage();
+    ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
     const RhiPlacedResourceRequirements requirementDesc = requirements.Unwrap();
 
     auto backingDesc =
         MakeRhiBackingBlockDescForPlacedResource(requirementDesc, 4096, "mock backing block");
-    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetMessage();
+    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
     const RhiBackingBlockDesc block = backingDesc.Unwrap();
 
     auto blockResult = device.AllocateBackingBlock(block);
-    ASSERT_TRUE(blockResult.IsOk()) << blockResult.GetMessage();
+    ASSERT_TRUE(blockResult.IsOk()) << blockResult.GetError().Message();
     const auto blockHandle = blockResult.Unwrap();
     EXPECT_TRUE(blockHandle.IsValid());
 
@@ -206,7 +206,7 @@ TEST(RhiBacking, MockDeviceAllocatesPlacedBuffersWithoutNativeAllocatorExposure)
     };
 
     auto bufferResult = device.CreatePlacedBuffer(placed);
-    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetMessage();
+    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetError().Message();
     EXPECT_TRUE(bufferResult.Unwrap().IsValid());
 
     device.ReleaseBackingBlock(blockHandle);
@@ -301,7 +301,7 @@ TEST(RhiMergePlacedRequirements, VulkanMaskIntersectionNonEmptyAcceptsGroup) {
 
     std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
     auto result = device.MergePlacedRequirements(group);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& merged = result.Unwrap();
     EXPECT_TRUE(merged.compatible);
     EXPECT_EQ(merged.memoryCompatibilityMask, 0b0110);
@@ -340,7 +340,7 @@ TEST(RhiMergePlacedRequirements, D3D12FamilyKeyMatchAcceptsGroup) {
 
     std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
     auto result = device.MergePlacedRequirements(group);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& merged = result.Unwrap();
     EXPECT_TRUE(merged.compatible);
     EXPECT_EQ(merged.memoryCompatibilityMask, 0b0010);
@@ -410,7 +410,7 @@ TEST(RhiAliasingBarrier, MockCommandListRecordsAliasingBarrierInOrder) {
     // barrier, proving the mock preserves submission order without a GPU.
     std::array<duct::rhi::ResourceBarrierDesc, 2> barriers{aliasingBarrier, textureBarrier};
     auto result = cmdList.TransitionResources(barriers);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     ASSERT_EQ(cmdList.recordedBarriers.size(), 2u);
     EXPECT_EQ(cmdList.recordedBarriers[0].kind, duct::rhi::ResourceBarrierKind::Aliasing);
     EXPECT_EQ(cmdList.recordedBarriers[1].kind, duct::rhi::ResourceBarrierKind::Texture);

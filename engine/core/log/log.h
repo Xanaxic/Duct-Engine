@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace duct::log {
@@ -40,8 +41,8 @@ struct LogHealth {
     std::uint64_t sinkFlushFailureCount = 0;
     std::uint64_t lostEntryCount = 0;
     bool hasError = false;
-    ErrorCode firstErrorCode = ErrorCode::Unknown;
-    ErrorCode lastErrorCode = ErrorCode::Unknown;
+    std::optional<ErrorCode> firstErrorCode;
+    std::optional<ErrorCode> lastErrorCode;
     std::string firstErrorMessage{};
     std::string lastErrorMessage{};
 };

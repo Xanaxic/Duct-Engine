@@ -116,8 +116,7 @@ struct ParsedEntry {
 [[nodiscard]] auto ParseState(std::string_view value) -> Result<EditorProjectIndexEntryState> {
     auto text = ParseQuotedString(value);
     if (text.IsErr()) {
-        return Result<EditorProjectIndexEntryState>::Err(text.GetError(),
-                                                         std::string(text.GetMessage()));
+        return Result<EditorProjectIndexEntryState>::Err(text.GetError());
     }
 
     const auto lower = ToLowerAscii(std::move(text).Unwrap());
@@ -191,7 +190,7 @@ struct ParsedEntry {
     }
     auto state = ValidateEntryState(entry.state);
     if (state.IsErr()) {
-        return Result<void>::Err(state.GetError(), prefix + std::string(state.GetMessage()));
+        return duct::PropagateError(state.GetError(), prefix);
     }
     return Result<void>::Ok();
 }
@@ -227,7 +226,7 @@ struct ParsedEntry {
                                      std::size_t lineNumber) -> Result<void> {
     auto finished = FinishParsedEntry(parsed, lineNumber);
     if (finished.IsErr()) {
-        return Result<void>::Err(finished.GetError(), std::string(finished.GetMessage()));
+        return Result<void>::Err(finished.GetError());
     }
 
     auto entry = std::move(finished).Unwrap();
@@ -314,8 +313,7 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProject
             if (currentEntry.has_value()) {
                 auto append = AppendParsedEntry(index, *currentEntry, lineNumber);
                 if (append.IsErr()) {
-                    return Result<EditorProjectIndex>::Err(append.GetError(),
-                                                           std::string(append.GetMessage()));
+                    return Result<EditorProjectIndex>::Err(append.GetError());
                 }
             }
             currentEntry = ParsedEntry{};
@@ -439,8 +437,7 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProject
     if (currentEntry.has_value()) {
         auto append = AppendParsedEntry(index, *currentEntry, lineNumber == 0 ? 1 : lineNumber);
         if (append.IsErr()) {
-            return Result<EditorProjectIndex>::Err(append.GetError(),
-                                                   std::string(append.GetMessage()));
+            return Result<EditorProjectIndex>::Err(append.GetError());
         }
     }
 
@@ -495,11 +492,11 @@ auto UpsertProjectIndexEntry(EditorProjectIndex& index, EditorProjectIndexEntry 
 
     auto canonicalFile = CanonicalizeExistingPath(entry.projectFilePath, "projectFilePath");
     if (canonicalFile.IsErr()) {
-        return Result<void>::Err(canonicalFile.GetError(), std::string(canonicalFile.GetMessage()));
+        return Result<void>::Err(canonicalFile.GetError());
     }
     auto canonicalRoot = CanonicalizeExistingPath(entry.projectRootPath, "projectRootPath");
     if (canonicalRoot.IsErr()) {
-        return Result<void>::Err(canonicalRoot.GetError(), std::string(canonicalRoot.GetMessage()));
+        return Result<void>::Err(canonicalRoot.GetError());
     }
     entry.projectFilePath = std::move(canonicalFile).Unwrap();
     entry.projectRootPath = std::move(canonicalRoot).Unwrap();

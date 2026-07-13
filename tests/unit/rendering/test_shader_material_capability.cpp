@@ -7,7 +7,7 @@ TEST(ShaderMaterialCapability, CurrentForwardContractSupportsOnlyStandardPBR) {
     duct::resource::MaterialResource material;
     auto validation = duct::render_assets::material::ValidateForwardStandardPBRMaterial(material);
 
-    ASSERT_TRUE(validation.IsOk()) << validation.GetMessage();
+    ASSERT_TRUE(validation.IsOk()) << validation.GetError().Message();
     EXPECT_TRUE(material.GetMaterialModel() == duct::resource::MaterialModelId::StandardPBR);
 }
 
@@ -22,7 +22,7 @@ TEST(ShaderMaterialCapability, ForwardContractAcceptsBaselineAlphaModes) {
         auto validation =
             duct::render_assets::material::ValidateForwardStandardPBRMaterial(material);
 
-        EXPECT_TRUE(validation.IsOk()) << validation.GetMessage();
+        EXPECT_TRUE(validation.IsOk()) << validation.GetError().Message();
     }
 }
 

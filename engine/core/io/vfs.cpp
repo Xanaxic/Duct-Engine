@@ -199,7 +199,7 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
                 ValidateNotFoundCandidateCanFallback(root, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
                 return Result<std::filesystem::path>::Err(
-                    fallbackValidation.GetError(), std::string(fallbackValidation.GetMessage()));
+                    fallbackValidation.GetError());
             }
             return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
                                                       "VFS read candidate does not exist: '" +
@@ -223,7 +223,7 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
                 ValidateNotFoundCandidateCanFallback(root, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
                 return Result<std::filesystem::path>::Err(
-                    fallbackValidation.GetError(), std::string(fallbackValidation.GetMessage()));
+                    fallbackValidation.GetError());
             }
             return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
                                                       "VFS read candidate does not exist: '" +
@@ -237,8 +237,7 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
         const auto fallbackValidation =
             ValidateNotFoundCandidateCanFallback(root, relativePart, physicalPath);
         if (fallbackValidation.IsErr()) {
-            return Result<std::filesystem::path>::Err(fallbackValidation.GetError(),
-                                                      std::string(fallbackValidation.GetMessage()));
+            return Result<std::filesystem::path>::Err(fallbackValidation.GetError());
         }
         return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
                                                   "VFS read candidate does not exist: '" +
@@ -438,7 +437,7 @@ auto VFS::Exists(std::string_view virtualPath) const -> bool {
         if (candidate.IsOk()) {
             return true;
         }
-        if (candidate.GetError() == ErrorCode::FileNotFound) {
+        if (candidate.GetError().Code() == ErrorCode::FileNotFound) {
             continue;
         }
         return false;
@@ -476,8 +475,7 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
                 const auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
-                    return Result<std::string>::Err(fallbackValidation.GetError(),
-                                                    std::string(fallbackValidation.GetMessage()));
+                    return Result<std::string>::Err(fallbackValidation.GetError());
                 }
                 resolved = physicalPath.lexically_normal();
                 if (IsPathTraversal(resolved, mount->physicalRoot)) {
@@ -504,8 +502,7 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
                 const auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
-                    return Result<std::string>::Err(fallbackValidation.GetError(),
-                                                    std::string(fallbackValidation.GetMessage()));
+                    return Result<std::string>::Err(fallbackValidation.GetError());
                 }
                 continue;
             }
@@ -517,8 +514,7 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
             const auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
                 mount->physicalRoot, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
-                return Result<std::string>::Err(fallbackValidation.GetError(),
-                                                std::string(fallbackValidation.GetMessage()));
+                return Result<std::string>::Err(fallbackValidation.GetError());
             }
             continue;
         }
@@ -597,8 +593,7 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
                     return Result<std::vector<std::byte>>::Err(
-                        fallbackValidation.GetError(),
-                        std::string(fallbackValidation.GetMessage()));
+                        fallbackValidation.GetError());
                 }
                 resolved = physicalPath.lexically_normal();
                 if (IsPathTraversal(resolved, mount->physicalRoot)) {
@@ -626,8 +621,7 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
                     return Result<std::vector<std::byte>>::Err(
-                        fallbackValidation.GetError(),
-                        std::string(fallbackValidation.GetMessage()));
+                        fallbackValidation.GetError());
                 }
                 continue;
             }
@@ -640,7 +634,7 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
                 mount->physicalRoot, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
                 return Result<std::vector<std::byte>>::Err(
-                    fallbackValidation.GetError(), std::string(fallbackValidation.GetMessage()));
+                    fallbackValidation.GetError());
             }
             continue;
         }

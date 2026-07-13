@@ -96,16 +96,14 @@ Result<void> AsyncLogSink::EmergencyFlush() {
             auto entry = owned.AsEntry();
             auto writeResult = sink_->Write(entry);
             if (writeResult.IsErr() && firstFailure.IsOk()) {
-                firstFailure = Result<void>::Err(writeResult.GetError(),
-                                                 std::string{writeResult.GetMessage()});
+                firstFailure = Result<void>::Err(writeResult.GetError());
                 firstFailureSource = LogSinkFailureSource::Write;
             }
         }
 
         auto flushResult = sink_->Flush();
         if (flushResult.IsErr() && firstFailure.IsOk()) {
-            firstFailure =
-                Result<void>::Err(flushResult.GetError(), std::string{flushResult.GetMessage()});
+            firstFailure = Result<void>::Err(flushResult.GetError());
         }
     }
 
@@ -192,23 +190,22 @@ void AsyncLogSink::RecordFailureLocked(const Result<void>& result, LogSinkFailur
     if (result.IsOk()) {
         return;
     }
-    if (hasPendingFailure_) {
+    if (pendingError_.has_value()) {
         return;
     }
-    hasPendingFailure_ = true;
-    pendingErrorCode_ = result.GetError();
-    pendingErrorMessage_ = std::string{result.GetMessage()};
+    pendingError_ = result.GetError();
     pendingFailureSource_ = source;
 }
 
 Result<void> AsyncLogSink::TakePendingFailureLocked() {
-    if (!hasPendingFailure_) {
+    if (!pendingError_.has_value()) {
         return Result<void>::Ok();
     }
 
-    hasPendingFailure_ = false;
     lastFailureSource_ = pendingFailureSource_;
-    return Result<void>::Err(pendingErrorCode_, pendingErrorMessage_);
+    auto error = std::move(*pendingError_);
+    pendingError_.reset();
+    return Result<void>::Err(std::move(error));
 }
 
 } // namespace duct::log

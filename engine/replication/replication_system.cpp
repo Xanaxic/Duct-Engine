@@ -49,36 +49,31 @@ void ReplicationCaptureSystem::OnUpdate() {
 
     auto schemaValidation = ValidateTransformOnlySystemSchema(*schema_);
     if (schemaValidation.IsErr()) {
-        lastError_ = Result<void>::Err(schemaValidation.GetError(),
-                                       std::string(schemaValidation.GetMessage()));
+        lastError_ = Result<void>::Err(schemaValidation.GetError());
         return;
     }
 
     auto stepResult = world_.GetSingleton<time::SimulationStep>();
     if (stepResult.IsErr()) {
-        lastError_ = Result<void>::Err(stepResult.GetError(),
-                                       std::string(stepResult.GetMessage()));
+        lastError_ = Result<void>::Err(stepResult.GetError());
         return;
     }
 
     const auto tick = networking::NetworkTick{stepResult.Unwrap().get().tick};
     auto snapshotResult = CaptureSnapshot(world_, *schema_, *componentSet_, *idMap_, tick);
     if (snapshotResult.IsErr()) {
-        lastError_ = Result<void>::Err(snapshotResult.GetError(),
-                                       std::string(snapshotResult.GetMessage()));
+        lastError_ = Result<void>::Err(snapshotResult.GetError());
         return;
     }
     auto bytesResult = EncodeSnapshot(snapshotResult.Unwrap());
     if (bytesResult.IsErr()) {
-        lastError_ = Result<void>::Err(bytesResult.GetError(),
-                                       std::string(bytesResult.GetMessage()));
+        lastError_ = Result<void>::Err(bytesResult.GetError());
         return;
     }
     auto bytes = bytesResult.Unwrap();
     auto sendResult = transport_->Send(kLoopbackPeer, kReplicationChannel, bytes);
     if (sendResult.IsErr()) {
-        lastError_ = Result<void>::Err(sendResult.GetError(),
-                                       std::string(sendResult.GetMessage()));
+        lastError_ = Result<void>::Err(sendResult.GetError());
     }
 }
 
@@ -111,15 +106,13 @@ void ReplicationApplySystem::OnUpdate() {
 
     auto schemaValidation = ValidateTransformOnlySystemSchema(*schema_);
     if (schemaValidation.IsErr()) {
-        lastError_ = Result<void>::Err(schemaValidation.GetError(),
-                                       std::string(schemaValidation.GetMessage()));
+        lastError_ = Result<void>::Err(schemaValidation.GetError());
         return;
     }
 
     auto packetResult = transport_->Poll();
     if (packetResult.IsErr()) {
-        lastError_ = Result<void>::Err(packetResult.GetError(),
-                                       std::string(packetResult.GetMessage()));
+        lastError_ = Result<void>::Err(packetResult.GetError());
         return;
     }
     auto packet = packetResult.Unwrap();
@@ -129,8 +122,7 @@ void ReplicationApplySystem::OnUpdate() {
 
     auto applyResult = ApplySnapshot(packet->bytes, world_, *schema_, *componentSet_, *idMap_);
     if (applyResult.IsErr()) {
-        lastError_ = Result<void>::Err(applyResult.GetError(),
-                                       std::string(applyResult.GetMessage()));
+        lastError_ = Result<void>::Err(applyResult.GetError());
     }
 }
 

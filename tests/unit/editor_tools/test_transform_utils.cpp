@@ -55,10 +55,10 @@ TEST(TransformUtils, RootEntityRoundTrip) {
     const float4x4 parentWorld = float4x4::Identity();
 
     auto worldResult = ComposeWorldMatrix(local, parentWorld);
-    ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetMessage();
+    ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetError().Message();
 
     auto decompResult = DecomposeWorldMatrixToLocal(worldResult.Unwrap(), parentWorld);
-    ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetMessage();
+    ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetError().Message();
 
     EXPECT_TRUE(TransformNear(decompResult.Unwrap(), local))
         << "Round-trip failed for root entity (parentWorld=Identity)";
@@ -78,10 +78,10 @@ TEST(TransformUtils, ParentedEntityRoundTrip) {
     local.scale = {1.0F, 1.0F, 1.0F};
 
     auto worldResult = ComposeWorldMatrix(local, parentWorld);
-    ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetMessage();
+    ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetError().Message();
 
     auto decompResult = DecomposeWorldMatrixToLocal(worldResult.Unwrap(), parentWorld);
-    ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetMessage();
+    ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetError().Message();
 
     EXPECT_TRUE(TransformNear(decompResult.Unwrap(), local))
         << "Round-trip failed for parented entity";
@@ -99,10 +99,10 @@ TEST(TransformUtils, ParentedWithScaleRoundTrip) {
     local.scale = {1.0F, 2.0F, 1.0F};
 
     auto worldResult = ComposeWorldMatrix(local, parentWorld);
-    ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetMessage();
+    ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetError().Message();
 
     auto decompResult = DecomposeWorldMatrixToLocal(worldResult.Unwrap(), parentWorld);
-    ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetMessage();
+    ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetError().Message();
 
     EXPECT_TRUE(TransformNear(decompResult.Unwrap(), local))
         << "Round-trip failed for parented entity with non-uniform parent scale";
@@ -194,7 +194,7 @@ TEST(TransformUtils, DecomposeSingularParentReturnsErr) {
     auto decompResult = DecomposeWorldMatrixToLocal(worldResult.Unwrap(), singularParent);
     EXPECT_TRUE(decompResult.IsErr())
         << "DecomposeWorldMatrixToLocal should return Err for a singular parentWorld";
-    EXPECT_EQ(decompResult.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(decompResult.GetError().Code(), ErrorCode::InvalidData);
 }
 
 } // namespace

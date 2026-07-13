@@ -68,9 +68,9 @@ struct ControllerHarness {
         auto doc = duct::editor::EditorSceneDocument::Create(
             duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), sceneWorld,
             serializer, commandStack, ProjectContentRoot(), 41, requiresInitialSave);
-        EXPECT_TRUE(doc.IsOk()) << doc.GetMessage();
+        EXPECT_TRUE(doc.IsOk()) << doc.GetError().Message();
         auto handle = documents.Register(std::move(doc).Unwrap());
-        EXPECT_TRUE(handle.IsOk()) << handle.GetMessage();
+        EXPECT_TRUE(handle.IsOk()) << handle.GetError().Message();
         documents.SetActiveDocument(handle.Unwrap());
         binding = duct::editor::EditorSceneBinding{
             .requiresInitialSave = requiresInitialSave,
@@ -84,9 +84,9 @@ struct ControllerHarness {
         auto doc = duct::editor::EditorSceneDocument::Create(
             duct::editor::EditorSceneDocumentSource::ProjectSceneFile(absolutePath, relativePath),
             sceneWorld, serializer, commandStack, ProjectContentRoot(), 0, false);
-        EXPECT_TRUE(doc.IsOk()) << doc.GetMessage();
+        EXPECT_TRUE(doc.IsOk()) << doc.GetError().Message();
         auto handle = documents.Register(std::move(doc).Unwrap());
-        EXPECT_TRUE(handle.IsOk()) << handle.GetMessage();
+        EXPECT_TRUE(handle.IsOk()) << handle.GetError().Message();
         documents.SetActiveDocument(handle.Unwrap());
         binding = duct::editor::EditorSceneBinding{
             .scenePath = absolutePath,
@@ -112,13 +112,13 @@ struct ControllerHarness {
     for (std::size_t i = 0; i < entityCount; ++i) {
         auto entity = sceneWorld.CreateEntity();
         if (entity.IsErr()) {
-            return duct::Result<void>::Err(entity.GetError(), std::string(entity.GetMessage()));
+            return duct::Result<void>::Err(entity.GetError());
         }
     }
 
     auto bytes = serializer.Save(sceneWorld);
     if (bytes.IsErr()) {
-        return duct::Result<void>::Err(bytes.GetError(), std::string(bytes.GetMessage()));
+        return duct::Result<void>::Err(bytes.GetError());
     }
     const auto& payload = bytes.Unwrap();
     return duct::editor::WriteBinaryFileAtomic(path, std::span<const std::byte>{payload});
@@ -134,7 +134,7 @@ TEST(EditorSceneDocumentController, UnsavedSaveReturnsSaveAsRequired) {
 
     auto saved = controller.SaveActiveScene();
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap(), duct::editor::SaveSceneDocumentStatus::SaveAsRequired);
     EXPECT_TRUE(harness.binding.scenePath.empty());
     EXPECT_TRUE(harness.binding.requiresInitialSave);
@@ -148,7 +148,7 @@ TEST(EditorSceneDocumentController, SaveAsCancelKeepsUnsavedDocument) {
 
     auto saved = controller.SaveActiveSceneAs(std::nullopt);
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap(), duct::editor::SaveSceneDocumentStatus::Cancelled);
     EXPECT_EQ(harness.documents.ActiveDocument(), handle);
     ASSERT_NE(harness.documents.GetActiveDocument(), nullptr);
@@ -169,7 +169,7 @@ TEST(EditorSceneDocumentController, SaveAsInsideProjectRekeysDocumentAndBinding)
 
     auto saved = controller.SaveActiveSceneAs(target);
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap(), duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_TRUE(harness.documents.Find(oldId).IsErr());
     ASSERT_EQ(harness.documents.ActiveDocument(), handle);
@@ -196,7 +196,7 @@ TEST(EditorSceneDocumentController, OpenSceneRejectsDirtyActiveDocument) {
     auto opened = controller.OpenScene(target);
 
     ASSERT_TRUE(opened.IsErr());
-    EXPECT_EQ(opened.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(opened.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(harness.world.GetEntityCount(), 0U);
     EXPECT_TRUE(harness.documents.GetActiveDocument()->IsDirty());
 }
@@ -215,7 +215,7 @@ TEST(EditorSceneDocumentController, OpenSceneReplaceDirtyPolicyCommitsSelectedSc
 
     auto opened = controller.OpenScene(target, duct::editor::OpenSceneDirtyPolicy::ReplaceDirty);
 
-    ASSERT_TRUE(opened.IsOk()) << opened.GetMessage();
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
     EXPECT_EQ(opened.Unwrap().status, duct::editor::OpenSceneDocumentStatus::Opened);
     EXPECT_EQ(harness.world.GetEntityCount(), 2U);
     auto* active = harness.documents.GetActiveDocument();
@@ -266,7 +266,7 @@ TEST(EditorSceneDocumentController, OpenSceneLoadsIntoTempWorldThenReplacesDocum
 
     auto opened = controller.OpenScene(target);
 
-    ASSERT_TRUE(opened.IsOk()) << opened.GetMessage();
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
     EXPECT_EQ(opened.Unwrap().status, duct::editor::OpenSceneDocumentStatus::Opened);
     EXPECT_EQ(harness.world.GetEntityCount(), 2U);
     EXPECT_FALSE(harness.selection.HasSelection());
@@ -293,9 +293,9 @@ TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
         duct::editor::EditorSceneDocumentSource::Unsaved("Scratch.ductscene"),
         harness.sceneWorld, harness.serializer, harness.commandStack, harness.ProjectContentRoot(),
         9001, true);
-    ASSERT_TRUE(inactiveDirtyDoc.IsOk()) << inactiveDirtyDoc.GetMessage();
+    ASSERT_TRUE(inactiveDirtyDoc.IsOk()) << inactiveDirtyDoc.GetError().Message();
     auto inactiveHandle = harness.documents.Register(std::move(inactiveDirtyDoc).Unwrap());
-    ASSERT_TRUE(inactiveHandle.IsOk()) << inactiveHandle.GetMessage();
+    ASSERT_TRUE(inactiveHandle.IsOk()) << inactiveHandle.GetError().Message();
     harness.documents.SetActiveDocument(active);
 
     duct::editor_framework::EditContext editContext;
@@ -308,7 +308,7 @@ TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
         .binding = &harness.binding,
         .projectSession = &harness.projectSession,
     });
-    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
 
     EXPECT_TRUE(controller.HasUnsavedDocument());
     EXPECT_FALSE(controller.CanSaveSceneNow());

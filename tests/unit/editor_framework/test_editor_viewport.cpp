@@ -286,7 +286,7 @@ TEST(EditorSettings, MissingFileReturnsDefaults) {
     std::filesystem::remove(path, ec);
 
     auto result = duct::editor_framework::LoadEditorSettings(path);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     const auto& s = result.Unwrap();
     // Should equal defaults.
@@ -325,10 +325,10 @@ TEST(EditorSettings, WriteReadRoundTrip) {
     };
 
     auto saveResult = duct::editor_framework::SaveEditorSettingsAtomic(written, path);
-    ASSERT_TRUE(saveResult.IsOk()) << saveResult.GetMessage();
+    ASSERT_TRUE(saveResult.IsOk()) << saveResult.GetError().Message();
 
     auto loadResult = duct::editor_framework::LoadEditorSettings(path);
-    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
 
     const auto& read = loadResult.Unwrap();
     EXPECT_NEAR(read.viewportCamera.moveSpeed, written.viewportCamera.moveSpeed, 1e-5F);
@@ -385,7 +385,7 @@ TEST(EditorSettings, MissingFieldsFilledWithDefaults) {
     }
 
     auto result = duct::editor_framework::LoadEditorSettings(path);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     const auto& s = result.Unwrap();
     EXPECT_NEAR(s.viewportCamera.moveSpeed, 7.5F, 1e-5F);

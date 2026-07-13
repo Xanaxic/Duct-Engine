@@ -64,21 +64,21 @@ void WriteText(const std::filesystem::path& path, const std::string& content) {
             .displayTitle = "Viewport",
             .defaultDockSlot = duct::editor_framework::EditorDockSlot::Center,
             .openByDefault = true}));
-    EXPECT_TRUE(viewport.IsOk()) << viewport.GetMessage();
+    EXPECT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
     auto inspector =
         panels.Register(std::make_unique<NullPanel>(duct::editor_framework::EditorPanelDesc{
             .stableName = "duct.inspector",
             .displayTitle = "Inspector",
             .defaultDockSlot = duct::editor_framework::EditorDockSlot::Right,
             .openByDefault = true}));
-    EXPECT_TRUE(inspector.IsOk()) << inspector.GetMessage();
+    EXPECT_TRUE(inspector.IsOk()) << inspector.GetError().Message();
     auto project =
         panels.Register(std::make_unique<NullPanel>(duct::editor_framework::EditorPanelDesc{
             .stableName = "duct.project",
             .displayTitle = "Project",
             .defaultDockSlot = duct::editor_framework::EditorDockSlot::Bottom,
             .openByDefault = false}));
-    EXPECT_TRUE(project.IsOk()) << project.GetMessage();
+    EXPECT_TRUE(project.IsOk()) << project.GetError().Message();
     return panels;
 }
 
@@ -95,7 +95,7 @@ TEST(EditorLayoutManager, SaveWritesVersionTwoDuctEnvelope) {
             .globalUserLayoutPath = global,
             .target = duct::editor_framework::EditorLayoutSaveDesc::Target::GlobalUser},
         MakeSnapshot());
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
 
     const auto savedText = ReadText(global);
     EXPECT_NE(savedText.find("duct.editor.layout\nversion=2\n"), std::string::npos);
@@ -108,7 +108,7 @@ TEST(EditorLayoutManager, SaveWritesVersionTwoDuctEnvelope) {
     duct::editor_framework::EditorLayoutManager reloaded;
     auto report =
         reloaded.Load(duct::editor_framework::EditorLayoutLoadDesc{.globalUserLayoutPath = global});
-    ASSERT_TRUE(report.IsOk()) << report.GetMessage();
+    ASSERT_TRUE(report.IsOk()) << report.GetError().Message();
     EXPECT_TRUE(report.Unwrap().loaded);
     EXPECT_EQ(report.Unwrap().source,
               duct::editor_framework::EditorLayoutLoadReport::Source::GlobalUser);
@@ -126,7 +126,7 @@ TEST(EditorLayoutManager, LegacyNativeLayoutReportsRecoveryWithoutOverwritingFil
     auto report =
         layout.Load(duct::editor_framework::EditorLayoutLoadDesc{.globalUserLayoutPath = global});
 
-    ASSERT_TRUE(report.IsOk()) << report.GetMessage();
+    ASSERT_TRUE(report.IsOk()) << report.GetError().Message();
     EXPECT_EQ(report.Unwrap().source,
               duct::editor_framework::EditorLayoutLoadReport::Source::BuiltInDefault);
     EXPECT_TRUE(report.Unwrap().recovered);
@@ -150,7 +150,7 @@ TEST(EditorLayoutManager, InvalidUserLayoutFallsBackToProjectRecommendedLayout) 
             .globalUserLayoutPath = recommended,
             .target = duct::editor_framework::EditorLayoutSaveDesc::Target::GlobalUser},
         MakeSnapshot());
-    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetError().Message();
 
     duct::editor_framework::EditorLayoutManager layout;
     auto report = layout.Load(duct::editor_framework::EditorLayoutLoadDesc{
@@ -159,7 +159,7 @@ TEST(EditorLayoutManager, InvalidUserLayoutFallsBackToProjectRecommendedLayout) 
                 .projectRecommendedLayoutPath = recommended, .userProjectLayoutPath = userProject},
         .globalUserLayoutPath = root / "global.ini"});
 
-    ASSERT_TRUE(report.IsOk()) << report.GetMessage();
+    ASSERT_TRUE(report.IsOk()) << report.GetError().Message();
     EXPECT_EQ(report.Unwrap().source,
               duct::editor_framework::EditorLayoutLoadReport::Source::ProjectRecommended);
     EXPECT_TRUE(report.Unwrap().loaded);
@@ -173,7 +173,7 @@ TEST(EditorLayoutManager, InvalidUserLayoutFallsBackToProjectRecommendedLayout) 
 TEST(EditorPanelRegistry, OpenStateResetsToDescriptorDefault) {
     auto panels = MakePanels();
     auto inspector = panels.Find("duct.inspector");
-    ASSERT_TRUE(inspector.IsOk()) << inspector.GetMessage();
+    ASSERT_TRUE(inspector.IsOk()) << inspector.GetError().Message();
 
     ASSERT_TRUE(panels.IsOpen(inspector.Unwrap()).Unwrap());
     ASSERT_TRUE(panels.SetOpen(inspector.Unwrap(), false).IsOk());

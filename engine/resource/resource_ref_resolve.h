@@ -31,8 +31,7 @@ template <typename T>
 
     auto typeResult = assets.GetRegisteredTypeHash(ref.assetId);
     if (!typeResult) {
-        return Result<ResourceHandle<T>>::Err(typeResult.GetError(),
-                                              std::string(typeResult.GetMessage()));
+        return Result<ResourceHandle<T>>::Err(typeResult.GetError());
     }
 
     if (typeResult.Unwrap() != ResourceTraits<T>::GetTypeHash()) {
@@ -42,8 +41,7 @@ template <typename T>
 
     auto pathResult = assets.GetPath(ref.assetId);
     if (!pathResult) {
-        return Result<ResourceHandle<T>>::Err(pathResult.GetError(),
-                                              std::string(pathResult.GetMessage()));
+        return Result<ResourceHandle<T>>::Err(pathResult.GetError());
     }
     std::string_view path = std::move(pathResult).Unwrap();
 
@@ -53,15 +51,13 @@ template <typename T>
         ref.CacheHandle(handle);
         return Result<ResourceHandle<T>>::Ok(handle);
     }
-    if (foundResult.GetError() != ErrorCode::ResourceNotFound) {
-        return Result<ResourceHandle<T>>::Err(foundResult.GetError(),
-                                              std::string(foundResult.GetMessage()));
+    if (foundResult.GetError().Code() != ErrorCode::ResourceNotFound) {
+        return Result<ResourceHandle<T>>::Err(foundResult.GetError());
     }
 
     auto loadResult = resources.Load<T>(path);
     if (!loadResult) {
-        return Result<ResourceHandle<T>>::Err(loadResult.GetError(),
-                                              std::string(loadResult.GetMessage()));
+        return Result<ResourceHandle<T>>::Err(loadResult.GetError());
     }
 
     auto handle = std::move(loadResult).Unwrap();

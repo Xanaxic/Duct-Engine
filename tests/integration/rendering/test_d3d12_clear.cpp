@@ -18,7 +18,7 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
 }
 
 struct ClearFrameOutcome {
@@ -41,7 +41,7 @@ struct ClearFrameOutcome {
             };
         }
         return {
-            testing::AssertionFailure() << presentResult.GetMessage(),
+            testing::AssertionFailure() << presentResult.GetError().Message(),
         };
     }
     std::printf("[PASS] %s cleared.\n", label);
@@ -52,7 +52,7 @@ struct ClearFrameOutcome {
 
 TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     auto logResult = duct::log::Init();
-    ASSERT_TRUE(logResult.IsOk()) << logResult.GetMessage();
+    ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
 
     duct::platform::PlatformInitDesc platformDesc;
     platformDesc.appName = "Duct Test - D3D12 Clear";
@@ -101,7 +101,7 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     EXPECT_TRUE(featureProfile.supportsCombinedImageSampler);
 
     auto swapchainResult = device->GetSwapchain();
-    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetMessage();
+    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetError().Message();
     const duct::rhi::RHISwapchain& swapchain = swapchainResult.Unwrap().get();
     EXPECT_GE(swapchain.GetImageCount(), 2u);
     EXPECT_EQ(swapchain.GetFormat(), duct::rhi::Format::R8G8B8A8_UNorm);

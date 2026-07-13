@@ -55,7 +55,7 @@ static auto MakeSimpleMesh() -> duct::resource::MeshResource {
 static auto MakeValidBytes() -> std::vector<std::byte> {
     auto result = duct::resource::WriteMeshToBytes(MakeSimpleMesh());
     if (result.IsErr()) {
-        ADD_FAILURE() << result.GetMessage();
+        ADD_FAILURE() << result.GetError().Message();
         return {};
     }
     return std::move(result).Unwrap();
@@ -345,7 +345,7 @@ TEST(MeshResource, LoadFromBytesBadMagic) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesUnsupportedVersion) {
@@ -354,7 +354,7 @@ TEST(MeshResource, LoadFromBytesUnsupportedVersion) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, MeshAssetSchemaDescriptorsPresent) {
@@ -460,13 +460,13 @@ TEST(MeshResource, MeshAssetRoundtripsSkinningAndMorphMetadata) {
                                                       base.GetVertices().end()),
         std::vector<std::uint32_t>(base.GetIndices().begin(), base.GetIndices().end()),
         std::move(asset), std::move(streamPayloads));
-    ASSERT_TRUE(cooked.IsOk()) << cooked.GetMessage();
+    ASSERT_TRUE(cooked.IsOk()) << cooked.GetError().Message();
     auto writeResult = duct::resource::WriteMeshToBytes(cooked.Unwrap());
-    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
 
     auto loadResult = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
         writeResult.Unwrap());
-    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     const auto& loaded = loadResult.Unwrap();
     EXPECT_TRUE(loaded.HasSkinningData());
     EXPECT_TRUE(loaded.HasMorphTargetData());
@@ -505,7 +505,7 @@ TEST(MeshResource, MeshAssetRejectsStreamPayloadSizeMismatch) {
         std::move(asset), std::vector<std::vector<std::byte>>{std::move(streamPayload)});
 
     ASSERT_TRUE(cooked.IsErr());
-    EXPECT_TRUE(cooked.GetMessage().find("payload size") != std::string_view::npos);
+    EXPECT_TRUE(cooked.GetError().Message().find("payload size") != std::string_view::npos);
 }
 
 TEST(MeshResource, MeshAssetRejectsDeformingMeshWithoutPoseOwnership) {
@@ -565,7 +565,7 @@ TEST(MeshResource, MeshAssetRejectsDeformingMeshWithoutPoseOwnership) {
         });
 
     ASSERT_TRUE(cooked.IsErr());
-    EXPECT_TRUE(cooked.GetMessage().find("pose ownership") != std::string_view::npos);
+    EXPECT_TRUE(cooked.GetError().Message().find("pose ownership") != std::string_view::npos);
 }
 
 TEST(MeshResource, LoadFromBytesNonZeroFlags) {
@@ -574,7 +574,7 @@ TEST(MeshResource, LoadFromBytesNonZeroFlags) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesNonZeroReserved) {
@@ -583,7 +583,7 @@ TEST(MeshResource, LoadFromBytesNonZeroReserved) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesZeroVertices) {
@@ -592,7 +592,7 @@ TEST(MeshResource, LoadFromBytesZeroVertices) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesZeroIndices) {
@@ -601,7 +601,7 @@ TEST(MeshResource, LoadFromBytesZeroIndices) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesNonTriangleIndexCount) {
@@ -610,7 +610,7 @@ TEST(MeshResource, LoadFromBytesNonTriangleIndexCount) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesTruncatedData) {
@@ -619,7 +619,7 @@ TEST(MeshResource, LoadFromBytesTruncatedData) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(truncated);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesRejectsTrailingData) {
@@ -628,7 +628,7 @@ TEST(MeshResource, LoadFromBytesRejectsTrailingData) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesIndexOutOfBounds) {
@@ -640,7 +640,7 @@ TEST(MeshResource, LoadFromBytesIndexOutOfBounds) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesBadSubMeshRanges) {
@@ -663,7 +663,7 @@ TEST(MeshResource, LoadFromBytesBadSubMeshRanges) {
         duct::resource::MeshResource mesh(std::move(verts), std::move(indices), std::move(subs));
         auto result = duct::resource::WriteMeshToBytes(mesh);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     }
 
     // Gap
@@ -685,7 +685,7 @@ TEST(MeshResource, LoadFromBytesBadSubMeshRanges) {
         duct::resource::MeshResource mesh(std::move(verts), std::move(indices), std::move(subs));
         auto result = duct::resource::WriteMeshToBytes(mesh);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     }
 
     // Zero count
@@ -705,7 +705,7 @@ TEST(MeshResource, LoadFromBytesBadSubMeshRanges) {
         duct::resource::MeshResource mesh(std::move(verts), std::move(indices), std::move(subs));
         auto result = duct::resource::WriteMeshToBytes(mesh);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     }
 }
 
@@ -719,7 +719,7 @@ TEST(MeshResource, LoadFromBytesNonFiniteVertex) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesInvalidAABBMinGtMax) {
@@ -732,7 +732,7 @@ TEST(MeshResource, LoadFromBytesInvalidAABBMinGtMax) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MeshResource, LoadFromBytesAABBDoesNotContainPositions) {
@@ -745,7 +745,7 @@ TEST(MeshResource, LoadFromBytesAABBDoesNotContainPositions) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // --- Roundtrip tests ---
@@ -899,8 +899,8 @@ TEST(MeshResource, MeshResourceLoadFromBytesError) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(dummy);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-    auto msg = result.GetMessage();
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+    auto msg = result.GetError().Message();
     EXPECT_TRUE(msg.find("Data too small") != std::string_view::npos ||
                 msg.find("header") != std::string_view::npos);
 }

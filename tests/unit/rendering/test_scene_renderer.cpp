@@ -68,7 +68,7 @@ static_assert(alignof(MaterialUniformsForTest) == 16);
 [[nodiscard]] auto CreateRuntime(MockDevice& device) -> duct::gpu_runtime::GpuRuntime {
     auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
-    EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     return std::move(runtimeResult).Unwrap();
 }
 
@@ -345,7 +345,7 @@ TEST(SceneRenderer, MaterialAlphaModeMapsToRenderQueue) {
 
         duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
         auto result = renderer.OnUpdate();
-        ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+        ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
         const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
         ASSERT_EQ(renderItems.size(), 1U);
@@ -567,8 +567,8 @@ TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    EXPECT_EQ(std::string(result.GetMessage()), "SubMesh 0 has zero index count");
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(std::string(result.GetError().Message()), "SubMesh 0 has zero index count");
 
     EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
 
@@ -883,7 +883,7 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
     auto result = renderer.OnUpdate();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::ResourceTypeMismatch);
 
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.hardResourceErrorCount, 1U);

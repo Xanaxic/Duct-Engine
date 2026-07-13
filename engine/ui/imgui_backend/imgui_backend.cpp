@@ -47,15 +47,13 @@ constexpr log::Category kLogCategory{"ImGuiBackend"};
     -> Result<UiTextureHandle> {
     auto loadResult = asset.LoadPngRgba8(device, path, debugName, format);
     if (loadResult.IsErr()) {
-        return Result<UiTextureHandle>::Err(loadResult.GetError(),
-                                            std::string(loadResult.GetMessage()));
+        return Result<UiTextureHandle>::Err(loadResult.GetError());
     }
 
     auto idResult = registry.Register(asset.GetTexture(), asset.GetSampler());
     if (idResult.IsErr()) {
         asset.Shutdown();
-        return Result<UiTextureHandle>::Err(idResult.GetError(),
-                                            std::string(idResult.GetMessage()));
+        return Result<UiTextureHandle>::Err(idResult.GetError());
     }
     return idResult;
 }
@@ -146,7 +144,7 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
         impl_->fontRegistry_.Clear();
         impl_->input_.Shutdown();
         impl_->context_.Destroy();
-        return Result<void>::Err(fontIdResult.GetError(), std::string(fontIdResult.GetMessage()));
+        return Result<void>::Err(fontIdResult.GetError());
     }
     impl_->fontTextureId_ = fontIdResult.Unwrap();
 
@@ -171,8 +169,7 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
             impl_->fontRegistry_.Clear();
             impl_->input_.Shutdown();
             impl_->context_.Destroy();
-            return Result<void>::Err(iconIdResult.GetError(),
-                                     std::string(iconIdResult.GetMessage()));
+            return Result<void>::Err(iconIdResult.GetError());
         }
         impl_->iconAtlasTextureIds_.push_back(iconIdResult.Unwrap());
         impl_->iconAtlases_.push_back(std::move(atlas));
@@ -244,8 +241,7 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
 
     auto metrics = impl_->input_.NewFrame(window, deltaSeconds);
     if (metrics.IsErr()) {
-        return Result<ui_runtime::UiHostFrameToken>::Err(metrics.GetError(),
-                                                         std::string(metrics.GetMessage()));
+        return Result<ui_runtime::UiHostFrameToken>::Err(metrics.GetError());
     }
     ImGui::NewFrame();
     impl_->frameStarted_ = true;
@@ -276,20 +272,18 @@ auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::UiHostFrameTok
     auto imeResult = impl_->input_.UpdateImeState(window);
     if (cursorResult.IsErr()) {
         if (imeResult.IsErr()) {
-            const std::string imeMessage{imeResult.GetMessage()};
+            const std::string imeMessage{imeResult.GetError().Message()};
             DUCT_LOG_WARN(kLogCategory, "ImGuiBackend::EndFrame also failed to update IME: %s",
                           imeMessage.c_str());
         }
         impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
         impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
-        return Result<UiBackendFinalizedFrameToken>::Err(cursorResult.GetError(),
-                                                         std::string(cursorResult.GetMessage()));
+        return Result<UiBackendFinalizedFrameToken>::Err(cursorResult.GetError());
     }
     if (imeResult.IsErr()) {
         impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
         impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
-        return Result<UiBackendFinalizedFrameToken>::Err(imeResult.GetError(),
-                                                         std::string(imeResult.GetMessage()));
+        return Result<UiBackendFinalizedFrameToken>::Err(imeResult.GetError());
     }
     impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
     impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{token.Serial()};

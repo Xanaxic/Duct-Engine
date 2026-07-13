@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
         auto path = duct::rendering_lab::RenderingLabRenderPath::Create(context, shaderDir);
         if (path.IsErr()) {
             return duct::Result<std::unique_ptr<duct::app::IRenderPath>>::Err(
-                path.GetError(), std::string(path.GetMessage()));
+                path.GetError());
         }
         return duct::Result<std::unique_ptr<duct::app::IRenderPath>>::Ok(std::move(path).Unwrap());
     };
@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
     auto app = duct::app::Application::Create(desc);
     if (app.IsErr()) {
         std::fprintf(stderr, "rendering_lab create failed: %s\n",
-                     std::string(app.GetMessage()).c_str());
+                     std::string(app.GetError().Message()).c_str());
         return 1;
     }
 
@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
     auto run = application.Run();
     if (run.IsErr()) {
         std::fprintf(stderr, "rendering_lab run failed: %s\n",
-                     std::string(run.GetMessage()).c_str());
+                     std::string(run.GetError().Message()).c_str());
         return 1;
     }
     return 0;

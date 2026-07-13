@@ -31,7 +31,7 @@ namespace {
 [[nodiscard]] auto MakeTempDir(std::string_view label) -> std::optional<duct::tests::TempDir> {
     auto result = duct::tests::TempDir::Create(label);
     if (result.IsErr()) {
-        ADD_FAILURE() << result.GetMessage();
+        ADD_FAILURE() << result.GetError().Message();
         return std::nullopt;
     }
     return std::move(result).Unwrap();
@@ -67,7 +67,7 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
 [[nodiscard]] auto ParseTestAssetId(std::string_view text) -> duct::core::AssetId {
     auto result = duct::core::ParseAssetId(text);
     if (result.IsErr()) {
-        ADD_FAILURE() << result.GetMessage();
+        ADD_FAILURE() << result.GetError().Message();
         return {};
     }
     return std::move(result).Unwrap();
@@ -95,7 +95,7 @@ RecordMeshArtifact(duct::asset_database::AssetDatabase& database, duct::core::As
     auto result = database.RecordArtifact(assetId, SourceHash(sourceText), std::string(profile),
                                           "pc", "ductmesh.v2", outputPath);
     if (result.IsErr()) {
-        ADD_FAILURE() << result.GetMessage();
+        ADD_FAILURE() << result.GetError().Message();
         return {};
     }
     return std::move(result).Unwrap();
@@ -411,7 +411,7 @@ TEST(AssetDatabase, V1AssetDatabaseRejected) {
         R"({"assetId":"550e8400-e29b-41d4-a716-446655440000","sourcePath":"assets/a.glb","kind":"mesh","slot":0,"typeName":"duct.resource.MeshResource","latestOutputPath":"generated/a.ductmesh"}]})");
     auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(AssetDatabase, LegacySchema2AssetDatabaseRejected) {
@@ -420,7 +420,7 @@ TEST(AssetDatabase, LegacySchema2AssetDatabaseRejected) {
         R"({"assetId":"550e8400-e29b-41d4-a716-446655440000","sourcePath":"assets/a.glb","kind":"mesh","slot":0,"subassetKey":"","typeName":"duct.resource.MeshResource","latestOutputPath":"generated/a.ductmesh"}]})");
     auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(AssetDatabase, DuplicateSourceSubassetRejected) {
@@ -445,7 +445,7 @@ TEST(AssetDatabase, DuplicateSourceSubassetRejected) {
         R"(","importerProfile":"gltf-default-v1","platform":"pc","format":"ductmesh.v2"}]})");
     auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(AssetDatabase, ArtifactIdMismatchRejected) {
@@ -465,8 +465,8 @@ TEST(AssetDatabase, ArtifactIdMismatchRejected) {
 
     auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string(result.GetMessage()).find("artifactId") != std::string::npos);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("artifactId") != std::string::npos);
 }
 
 TEST(AssetDatabase, SourceMetaGoldenRead) {
@@ -496,7 +496,7 @@ TEST(AssetDatabase, SourceMetaUnknownVersionRejected) {
         R"({"metaVersion":99,"assetId":"550e8400-e29b-41d4-a716-446655440000","subassets":{},"checksum":"crc32:00000000"})");
     auto result = duct::asset_database::LoadSourceMeta(sourcePath);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(AssetDatabase, SourceMetaChecksumMismatchRejected) {
@@ -509,5 +509,5 @@ TEST(AssetDatabase, SourceMetaChecksumMismatchRejected) {
         R"({"metaVersion":1,"assetId":"550e8400-e29b-41d4-a716-446655440000","subassets":{},"checksum":"crc32:00000000"})");
     auto result = duct::asset_database::LoadSourceMeta(sourcePath);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }

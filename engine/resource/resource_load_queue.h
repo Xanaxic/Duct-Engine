@@ -26,7 +26,7 @@ class ResourceRegistry;
 /// If the caller unloads the resource handle, GetProgress still returns Ready.
 /// Future async implementations should reconcile with registry state.
 class ResourceLoadQueue {
-public:
+  public:
     explicit ResourceLoadQueue(ResourceRegistry& resources, const AssetRegistry& assets);
 
     ResourceLoadQueue(const ResourceLoadQueue&) = delete;
@@ -43,14 +43,13 @@ public:
 
     [[nodiscard]] auto DrainReady() -> Result<void>;
 
-private:
+  private:
     struct StoredRequest {
         std::uint64_t ticketId = 0;
         ResourceLoadRequest request;
         ResourceLoadState state = ResourceLoadState::Pending;
         float progress01 = 0.0f;
-        std::optional<duct::ErrorCode> error;
-        std::string message;
+        std::optional<duct::Error> error;
         std::uint64_t loadedTypeHash = 0;
     };
 
@@ -62,8 +61,7 @@ private:
     [[nodiscard]] auto LoadPendingRequest(StoredRequest& stored) -> Result<void>;
     void CheckOwnerThread() const;
 
-    template <typename T>
-    void RegisterDefaultLoader();
+    template <typename T> void RegisterDefaultLoader();
 
     template <typename T>
     [[nodiscard]] static auto LoadTypedRequest(ResourceLoadQueue& queue, StoredRequest& stored)
@@ -89,23 +87,27 @@ auto ResourceLoadQueue::GetReadyHandle(ResourceLoadTicket ticket) const
     const auto* stored = FindRequest(ticket);
     if (!stored) {
         return Result<ResourceHandle<T>>::Err(duct::ErrorCode::InvalidData,
-                                               "GetReadyHandle: invalid or unknown ticket");
+                                              "GetReadyHandle: invalid or unknown ticket");
     }
 
     if (stored->state == ResourceLoadState::Cancelled) {
         return Result<ResourceHandle<T>>::Err(duct::ErrorCode::InvalidData,
-                                               "GetReadyHandle: request was cancelled");
+                                              "GetReadyHandle: request was cancelled");
     }
 
     if (stored->state == ResourceLoadState::Failed) {
-        return Result<ResourceHandle<T>>::Err(
-            stored->error.value_or(duct::ErrorCode::Unknown),
-            stored->message);
+        if (!stored->error.has_value()) {
+            return Result<ResourceHandle<T>>::Err(
+                duct::ErrorCode::InvalidState,
+                "GetReadyHandle: failed request has no recorded error",
+                duct::ErrorSubsystem::Resource);
+        }
+        return Result<ResourceHandle<T>>::Err(*stored->error);
     }
 
     if (stored->state != ResourceLoadState::Ready) {
         return Result<ResourceHandle<T>>::Err(duct::ErrorCode::InvalidData,
-                                               "GetReadyHandle: request is not ready");
+                                              "GetReadyHandle: request is not ready");
     }
 
     if (stored->request.expectedTypeHash != ResourceTraits<T>::GetTypeHash() ||
@@ -117,8 +119,7 @@ auto ResourceLoadQueue::GetReadyHandle(ResourceLoadTicket ticket) const
 
     auto pathResult = assets_->GetPath(stored->request.assetId);
     if (!pathResult) {
-        return Result<ResourceHandle<T>>::Err(pathResult.GetError(),
-                                               std::string(pathResult.GetMessage()));
+        return Result<ResourceHandle<T>>::Err(pathResult.GetError());
     }
     return resources_->FindLoaded<T>(std::move(pathResult).Unwrap());
 }

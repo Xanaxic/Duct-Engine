@@ -79,7 +79,8 @@ void VulkanDescriptorBinder::Shutdown() noexcept {
 auto VulkanDescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BindGroupLayoutHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BindGroupLayoutHandle>::Err(ErrorCode::NotInitialized,
+                                                  "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<BindGroupLayoutHandle>::Err(ErrorCode::DeviceLost,
@@ -88,8 +89,7 @@ auto VulkanDescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& de
 
     auto layoutResult = VulkanDescriptorLayout::Create(device_, desc);
     if (layoutResult.IsErr()) {
-        return Result<BindGroupLayoutHandle>::Err(layoutResult.GetError(),
-                                                  std::string(layoutResult.GetMessage()));
+        return Result<BindGroupLayoutHandle>::Err(layoutResult.GetError());
     }
 
     auto layout = std::move(layoutResult).Unwrap();
@@ -133,8 +133,7 @@ auto VulkanDescriptorBinder::GetDescriptorLayout(BindGroupLayoutHandle handle)
     -> Result<std::reference_wrapper<VulkanDescriptorLayout>> {
     auto entryResult = GetDescriptorLayoutEntry(handle, "GetDescriptorLayout");
     if (entryResult.IsErr()) {
-        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
-            entryResult.GetError(), std::string(entryResult.GetMessage()));
+        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(entryResult.GetError());
     }
     return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Ok(
         std::ref(entryResult.Unwrap().get().layout));
@@ -143,7 +142,7 @@ auto VulkanDescriptorBinder::GetDescriptorLayout(BindGroupLayoutHandle handle)
 auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
     -> Result<BindGroupHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BindGroupHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<BindGroupHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<BindGroupHandle>::Err(ErrorCode::DeviceLost,
@@ -152,15 +151,13 @@ auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
 
     auto layoutResult = GetDescriptorLayout(layout);
     if (layoutResult.IsErr()) {
-        return Result<BindGroupHandle>::Err(layoutResult.GetError(),
-                                            std::string(layoutResult.GetMessage()));
+        return Result<BindGroupHandle>::Err(layoutResult.GetError());
     }
 
     if (!descriptorPoolManager_.IsValid()) {
         auto managerResult = VulkanDescriptorPoolManager::Create(device_);
         if (managerResult.IsErr()) {
-            return Result<BindGroupHandle>::Err(managerResult.GetError(),
-                                                std::string(managerResult.GetMessage()));
+            return Result<BindGroupHandle>::Err(managerResult.GetError());
         }
         descriptorPoolManager_ = std::move(managerResult).Unwrap();
     }
@@ -168,8 +165,7 @@ auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
     VkDescriptorSetLayout vkLayout = layoutResult.Unwrap().get().GetVkDescriptorSetLayout();
     auto setResult = descriptorPoolManager_.Allocate(vkLayout);
     if (setResult.IsErr()) {
-        return Result<BindGroupHandle>::Err(setResult.GetError(),
-                                            std::string(setResult.GetMessage()));
+        return Result<BindGroupHandle>::Err(setResult.GetError());
     }
 
     const auto allocation = setResult.Unwrap();
@@ -222,8 +218,7 @@ void VulkanDescriptorBinder::FreeBindGroup(BindGroupHandle set) noexcept {
 auto VulkanDescriptorBinder::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet> {
     auto entryResult = GetDescriptorSetEntry(handle, "GetDescriptorSet");
     if (entryResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(entryResult.GetError(),
-                                            std::string(entryResult.GetMessage()));
+        return Result<VkDescriptorSet>::Err(entryResult.GetError());
     }
     return Result<VkDescriptorSet>::Ok(entryResult.Unwrap().get().vkSet);
 }
@@ -233,22 +228,19 @@ auto VulkanDescriptorBinder::ValidateBindGroupBinding(
     BindGroupHandle bindGroup) -> Result<VkDescriptorSet> {
     auto bindGroupEntryResult = GetDescriptorSetEntry(bindGroup, "SetBindGroup");
     if (bindGroupEntryResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(bindGroupEntryResult.GetError(),
-                                            std::string(bindGroupEntryResult.GetMessage()));
+        return Result<VkDescriptorSet>::Err(bindGroupEntryResult.GetError());
     }
     const auto& bindGroupEntry = bindGroupEntryResult.Unwrap().get();
 
     auto layoutEntryResult = GetDescriptorLayoutEntry(bindGroupEntry.layout, "SetBindGroup");
     if (layoutEntryResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(layoutEntryResult.GetError(),
-                                            std::string(layoutEntryResult.GetMessage()));
+        return Result<VkDescriptorSet>::Err(layoutEntryResult.GetError());
     }
 
     auto compatibility = detail::ValidateBindGroupLayoutSlotCompatibility(
         pipelineLayoutSlots, groupIndex, bindGroupEntry.layout);
     if (compatibility.IsErr()) {
-        return Result<VkDescriptorSet>::Err(compatibility.GetError(),
-                                            std::string(compatibility.GetMessage()));
+        return Result<VkDescriptorSet>::Err(compatibility.GetError());
     }
 
     return Result<VkDescriptorSet>::Ok(bindGroupEntry.vkSet);
@@ -257,7 +249,7 @@ auto VulkanDescriptorBinder::ValidateBindGroupBinding(
 auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes)
     -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("UpdateBindGroup"));
@@ -279,14 +271,12 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
     for (const auto& write : writes) {
         auto setEntryResult = GetDescriptorSetEntry(write.bindGroup, "UpdateBindGroup");
         if (setEntryResult.IsErr()) {
-            return Result<void>::Err(setEntryResult.GetError(),
-                                     std::string(setEntryResult.GetMessage()));
+            return Result<void>::Err(setEntryResult.GetError());
         }
         const auto& setEntry = setEntryResult.Unwrap().get();
         auto layoutEntryResult = GetDescriptorLayoutEntry(setEntry.layout, "UpdateBindGroup");
         if (layoutEntryResult.IsErr()) {
-            return Result<void>::Err(layoutEntryResult.GetError(),
-                                     std::string(layoutEntryResult.GetMessage()));
+            return Result<void>::Err(layoutEntryResult.GetError());
         }
         const auto& layoutEntry = layoutEntryResult.Unwrap().get();
 
@@ -307,8 +297,7 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
 
         auto descriptorTypeResult = ToVkWriteDescriptorType(bindingEntry->type);
         if (descriptorTypeResult.IsErr()) {
-            return Result<void>::Err(descriptorTypeResult.GetError(),
-                                     std::string(descriptorTypeResult.GetMessage()));
+            return Result<void>::Err(descriptorTypeResult.GetError());
         }
 
         VkWriteDescriptorSet vkWrite{};
@@ -323,16 +312,12 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
         case BindingType::UniformBuffer: {
             auto bufferResult = callbacks_.getBuffer(write.buffer.buffer);
             if (bufferResult.IsErr()) {
-                return Result<void>::Err(bufferResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(bufferResult.GetMessage()));
+                return duct::PropagateError(bufferResult.GetError(), "UpdateBindGroup: ");
             }
             auto& buffer = bufferResult.Unwrap().get();
             auto bufferInfoResult = callbacks_.getBufferInfo(write.buffer.buffer);
             if (bufferInfoResult.IsErr()) {
-                return Result<void>::Err(bufferInfoResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(bufferInfoResult.GetMessage()));
+                return duct::PropagateError(bufferInfoResult.GetError(), "UpdateBindGroup: ");
             }
             const auto rhiBufferInfo = bufferInfoResult.Unwrap();
             if (!HasAnyFlag(rhiBufferInfo.usage, BufferUsage::Uniform)) {
@@ -363,16 +348,12 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
         case BindingType::CombinedImageSampler: {
             auto textureResult = callbacks_.getTexture(write.image.texture);
             if (textureResult.IsErr()) {
-                return Result<void>::Err(textureResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(textureResult.GetMessage()));
+                return duct::PropagateError(textureResult.GetError(), "UpdateBindGroup: ");
             }
             auto& texture = textureResult.Unwrap().get();
             auto textureInfoResult = callbacks_.getTextureInfo(write.image.texture);
             if (textureInfoResult.IsErr()) {
-                return Result<void>::Err(textureInfoResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(textureInfoResult.GetMessage()));
+                return duct::PropagateError(textureInfoResult.GetError(), "UpdateBindGroup: ");
             }
             const auto textureInfo = textureInfoResult.Unwrap();
             if (!HasAnyFlag(textureInfo.usage, TextureUsage::Sampled)) {
@@ -383,9 +364,7 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
 
             auto samplerResult = callbacks_.getSampler(write.image.sampler);
             if (samplerResult.IsErr()) {
-                return Result<void>::Err(samplerResult.GetError(),
-                                         "UpdateBindGroup: " +
-                                             std::string(samplerResult.GetMessage()));
+                return duct::PropagateError(samplerResult.GetError(), "UpdateBindGroup: ");
             }
             auto& sampler = samplerResult.Unwrap().get();
 
@@ -430,7 +409,7 @@ auto VulkanDescriptorBinder::GetDescriptorLayoutEntry(BindGroupLayoutHandle hand
                                                       const char* operation)
     -> Result<std::reference_wrapper<DescriptorLayoutEntry>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(ErrorCode::NotInitialized,
                                                                           "Device not initialized");
     }
     if (!handle.IsValid()) {
@@ -462,7 +441,7 @@ auto VulkanDescriptorBinder::GetDescriptorLayoutEntry(BindGroupLayoutHandle hand
 auto VulkanDescriptorBinder::GetDescriptorSetEntry(BindGroupHandle handle, const char* operation)
     -> Result<std::reference_wrapper<DescriptorSetEntry>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(ErrorCode::Unknown,
+        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(ErrorCode::NotInitialized,
                                                                        "Device not initialized");
     }
     if (!handle.IsValid()) {

@@ -23,11 +23,11 @@ auto DuctStatusPill(const dgui::DguiContext& context, const DuctStatusPillDesc& 
     const float padding = context.Style().metrics.padSm;
     auto textSize = dgui::MeasureText(context, desc.label, ui_theme::UiFontRole::Small);
     if (textSize.IsErr()) {
-        return Result<void>::Err(textSize.GetError(), std::string(textSize.GetMessage()));
+        return Result<void>::Err(textSize.GetError());
     }
     auto cursor = dgui::CursorScreenPosition(context);
     if (cursor.IsErr()) {
-        return Result<void>::Err(cursor.GetError(), std::string(cursor.GetMessage()));
+        return Result<void>::Err(cursor.GetError());
     }
     const dgui::DguiRect rect{
         .min = cursor.Unwrap(),

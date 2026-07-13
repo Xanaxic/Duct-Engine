@@ -37,8 +37,7 @@ auto ComponentInspectorRegistry::GetInstance(const World& world, EntityHandle en
     auto resolved = it->second(world, entity);
     if (resolved.IsErr()) {
         // Propagate EntityNotFound (and any other access error) verbatim.
-        return Result<ComponentInstanceView>::Err(resolved.GetError(),
-                                                  std::string(resolved.GetMessage()));
+        return Result<ComponentInstanceView>::Err(resolved.GetError());
     }
 
     // Ok(nullptr) -> entity valid but component absent (empty view).

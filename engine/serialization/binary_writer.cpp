@@ -28,10 +28,6 @@ enum class DocumentState : std::uint8_t {
     Finalized,
 };
 
-template <typename T> auto AsVoidErr(const duct::Result<T>& r) -> duct::Result<void> {
-    return duct::Result<void>::Err(r.GetError(), std::string(r.GetMessage()));
-}
-
 template <typename T>
 auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* object)
     -> duct::Result<T> {
@@ -59,8 +55,7 @@ auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* obje
         T value{};
         auto getterResult = prop.access.getter(object, &value);
         if (getterResult.IsErr()) {
-            return duct::Result<T>::Err(getterResult.GetError(),
-                                        std::string(getterResult.GetMessage()));
+            return duct::Result<T>::Err(getterResult.GetError());
         }
         return duct::Result<T>::Ok(std::move(value));
     }
@@ -77,7 +72,7 @@ auto WriteWithPropertyValue(const duct::core::PropertyInfo& prop, const void* ob
     -> duct::Result<void> {
     auto valueResult = ReadPropertyForWrite<T>(prop, object);
     if (valueResult.IsErr()) {
-        return AsVoidErr(valueResult);
+        return duct::Result<void>::Err(valueResult.GetError());
     }
     write(valueResult.Unwrap());
     return duct::Result<void>::Ok();
@@ -96,7 +91,7 @@ auto ReadEnumRawValueForWrite(const duct::core::TypeRegistry& registry,
     auto enumResult =
         detail::ValidateRegisteredEnumRawValue(registry, prop, rawValue, "WritePropertyValue");
     if (enumResult.IsErr()) {
-        return duct::Result<T>::Err(enumResult.GetError(), std::string(enumResult.GetMessage()));
+        return duct::Result<T>::Err(enumResult.GetError());
     }
 
     return valueResult;
@@ -111,14 +106,9 @@ class BinaryWriter::Impl {
     std::unordered_map<std::uint64_t, std::uint16_t> typeIndexMap;
     std::uint32_t objectCount = 0;
     DocumentState state = DocumentState::Idle;
-    std::optional<duct::ErrorInfo> lastError;
 
     Impl(duct::core::TypeRegistry& r, BinaryWriterLimits writerLimits)
         : registry(r), limits(writerLimits) {}
-
-    void SetError(duct::ErrorCode code, std::string message) {
-        lastError = duct::ErrorInfo{code, std::move(message)};
-    }
 };
 
 BinaryWriter::BinaryWriter(duct::core::TypeRegistry& registry)
@@ -134,7 +124,6 @@ void BinaryWriter::BeginDocument() {
     impl_->typeIndexMap.clear();
     impl_->objectCount = 0;
     impl_->state = DocumentState::Building;
-    impl_->lastError.reset();
     impl_->buffer.resize(sizeof(BinaryHeader), std::byte{0});
 }
 
@@ -168,9 +157,9 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash) -> du
 auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
                                SerializationSchemaKind schemaKind) -> duct::Result<void> {
     if (impl_->state != DocumentState::Building) {
-        impl_->SetError(duct::ErrorCode::InvalidData,
-                        "WriteObject requires an active document; call BeginDocument first");
-        return duct::Result<void>::Err(impl_->lastError->code, impl_->lastError->message);
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidState,
+            "WriteObject requires an active document; call BeginDocument first");
     }
 
     if (object == nullptr) {
@@ -180,9 +169,8 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
 
     if (impl_->objectCount == std::numeric_limits<std::uint32_t>::max() ||
         impl_->objectCount >= impl_->limits.maxObjectCount) {
-        impl_->SetError(duct::ErrorCode::InvalidData,
-                        "WriteObject: object count exceeds u32 format limit");
-        return duct::Result<void>::Err(impl_->lastError->code, impl_->lastError->message);
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "WriteObject: object count exceeds u32 format limit");
     }
 
     auto typeResult = impl_->registry.GetComponentType(typeHash);
@@ -199,7 +187,7 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
 
     auto tiResult = EnsureTypeRegistered(typeHash);
     if (tiResult.IsErr())
-        return AsVoidErr(tiResult);
+        return duct::Result<void>::Err(tiResult.GetError());
     auto typeIndex = tiResult.Unwrap();
 
     if (typeDesc.schemaVersion > std::numeric_limits<std::uint16_t>::max()) {
@@ -232,9 +220,8 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
     if (payloadBytes > std::numeric_limits<std::uint32_t>::max() ||
         payloadBytes > impl_->limits.maxObjectPayloadBytes) {
         impl_->buffer.resize(payloadStart);
-        impl_->SetError(duct::ErrorCode::InvalidData,
-                        "WriteObject: object payload exceeds u32 format limit");
-        return duct::Result<void>::Err(impl_->lastError->code, impl_->lastError->message);
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "WriteObject: object payload exceeds u32 format limit");
     }
 
     auto dataSize = static_cast<std::uint32_t>(payloadBytes);
@@ -250,10 +237,9 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
 
 auto BinaryWriter::EndDocument() -> duct::Result<std::vector<std::byte>> {
     if (impl_->state != DocumentState::Building) {
-        impl_->SetError(duct::ErrorCode::InvalidData,
-                        "EndDocument requires an active document; call BeginDocument first");
-        return duct::Result<std::vector<std::byte>>::Err(impl_->lastError->code,
-                                                         impl_->lastError->message);
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::InvalidState,
+            "EndDocument requires an active document; call BeginDocument first");
     }
 
     // Avoid potential alignment UB: impl_->buffer is std::vector<std::byte> (byte-aligned).
@@ -274,10 +260,8 @@ auto BinaryWriter::EndDocument() -> duct::Result<std::vector<std::byte>> {
     for (const auto& [hash, name] : typeEntries) {
         WriteU64(hash);
         if (name.length() > std::numeric_limits<std::uint16_t>::max()) {
-            impl_->lastError =
-                duct::ErrorInfo{duct::ErrorCode::InvalidData, "Type name too long for u16"};
-            return duct::Result<std::vector<std::byte>>::Err(impl_->lastError->code,
-                                                             impl_->lastError->message);
+            return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
+                                                             "Type name too long for u16");
         }
         WriteU16(static_cast<std::uint16_t>(name.length()));
         WriteBytes(name.data(), name.length());
@@ -314,10 +298,6 @@ auto BinaryWriter::EndDocument() -> duct::Result<std::vector<std::byte>> {
 
     impl_->state = DocumentState::Finalized;
     return duct::Result<std::vector<std::byte>>::Ok(std::move(impl_->buffer));
-}
-
-auto BinaryWriter::GetLastError() const -> std::optional<duct::ErrorInfo> {
-    return impl_->lastError;
 }
 
 auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, const void* data)
@@ -373,7 +353,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::String: {
         auto stringResult = ReadPropertyForWrite<std::string>(prop, data);
         if (stringResult.IsErr()) {
-            return AsVoidErr(stringResult);
+            return duct::Result<void>::Err(stringResult.GetError());
         }
         const auto& str = stringResult.Unwrap();
         if (str.length() > std::numeric_limits<std::uint32_t>::max()) {
@@ -387,7 +367,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::Float2: {
         auto valueResult = ReadPropertyForWrite<duct::math::float2>(prop, data);
         if (valueResult.IsErr()) {
-            return AsVoidErr(valueResult);
+            return duct::Result<void>::Err(valueResult.GetError());
         }
         const auto& value = valueResult.Unwrap();
         std::array<float, 2> f{value.x, value.y};
@@ -401,7 +381,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::Float3: {
         auto valueResult = ReadPropertyForWrite<duct::math::float3>(prop, data);
         if (valueResult.IsErr()) {
-            return AsVoidErr(valueResult);
+            return duct::Result<void>::Err(valueResult.GetError());
         }
         const auto& value = valueResult.Unwrap();
         std::array<float, 3> f{value.x, value.y, value.z};
@@ -415,7 +395,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::Float4: {
         auto valueResult = ReadPropertyForWrite<duct::math::float4>(prop, data);
         if (valueResult.IsErr()) {
-            return AsVoidErr(valueResult);
+            return duct::Result<void>::Err(valueResult.GetError());
         }
         const auto& value = valueResult.Unwrap();
         std::array<float, 4> f{value.x, value.y, value.z, value.w};
@@ -429,7 +409,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     case duct::core::PropertyType::Quat: {
         auto valueResult = ReadPropertyForWrite<duct::math::Quat>(prop, data);
         if (valueResult.IsErr()) {
-            return AsVoidErr(valueResult);
+            return duct::Result<void>::Err(valueResult.GetError());
         }
         const auto& value = valueResult.Unwrap();
         std::array<float, 4> f{value.x, value.y, value.z, value.w};
@@ -466,7 +446,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         case 1: {
             auto valueResult = ReadEnumRawValueForWrite<std::uint8_t>(impl_->registry, prop, data);
             if (valueResult.IsErr()) {
-                return AsVoidErr(valueResult);
+                return duct::Result<void>::Err(valueResult.GetError());
             }
             impl_->buffer.push_back(static_cast<std::byte>(valueResult.Unwrap()));
             return duct::Result<void>::Ok();
@@ -474,7 +454,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         case 2: {
             auto valueResult = ReadEnumRawValueForWrite<std::uint16_t>(impl_->registry, prop, data);
             if (valueResult.IsErr()) {
-                return AsVoidErr(valueResult);
+                return duct::Result<void>::Err(valueResult.GetError());
             }
             WriteU16(valueResult.Unwrap());
             return duct::Result<void>::Ok();
@@ -482,7 +462,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         case 4: {
             auto valueResult = ReadEnumRawValueForWrite<std::uint32_t>(impl_->registry, prop, data);
             if (valueResult.IsErr()) {
-                return AsVoidErr(valueResult);
+                return duct::Result<void>::Err(valueResult.GetError());
             }
             WriteU32(valueResult.Unwrap());
             return duct::Result<void>::Ok();
@@ -490,7 +470,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         case 8: {
             auto valueResult = ReadEnumRawValueForWrite<std::uint64_t>(impl_->registry, prop, data);
             if (valueResult.IsErr()) {
-                return AsVoidErr(valueResult);
+                return duct::Result<void>::Err(valueResult.GetError());
             }
             WriteU64(valueResult.Unwrap());
             return duct::Result<void>::Ok();

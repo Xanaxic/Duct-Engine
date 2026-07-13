@@ -41,7 +41,7 @@ TEST(DguiFrameStats, WithoutCurrentContextReturnsErr) {
     auto stats = duct::dgui::CollectDguiFrameStats();
 
     ASSERT_TRUE(stats.IsErr());
-    EXPECT_EQ(stats.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(stats.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(DguiFrameStats, WithoutRenderedDrawDataReturnsErr) {
@@ -50,7 +50,7 @@ TEST(DguiFrameStats, WithoutRenderedDrawDataReturnsErr) {
     auto stats = duct::dgui::CollectDguiFrameStats();
 
     ASSERT_TRUE(stats.IsErr());
-    EXPECT_EQ(stats.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(stats.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(DguiFrameStats, RenderedFrameReturnsCounts) {
@@ -65,7 +65,7 @@ TEST(DguiFrameStats, RenderedFrameReturnsCounts) {
 
     auto stats = duct::dgui::CollectDguiFrameStats();
 
-    ASSERT_TRUE(stats.IsOk()) << stats.GetMessage();
+    ASSERT_TRUE(stats.IsOk()) << stats.GetError().Message();
     EXPECT_GE(stats.Unwrap().cmdLists, 0);
     EXPECT_GE(stats.Unwrap().drawCommands, 0);
     EXPECT_GE(stats.Unwrap().totalVertices, 0);

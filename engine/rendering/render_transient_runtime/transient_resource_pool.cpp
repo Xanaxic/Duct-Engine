@@ -76,7 +76,7 @@ auto TransientResourcePool::SubscribeTo(render::RenderFrameLifecycle& lifecycle)
     }
     auto result = lifecycle.RegisterRetirementSubscriber(this);
     if (result.IsErr()) {
-        return Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+        return Result<void>::Err(result.GetError());
     }
     subscribedLifecycle_ = &lifecycle;
     return Result<void>::Ok();
@@ -90,7 +90,7 @@ auto TransientResourcePool::UnsubscribeFrom(render::RenderFrameLifecycle& lifecy
     }
     auto result = lifecycle.UnregisterRetirementSubscriber(this);
     if (result.IsErr()) {
-        return Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+        return Result<void>::Err(result.GetError());
     }
     subscribedLifecycle_ = nullptr;
     return Result<void>::Ok();
@@ -245,10 +245,10 @@ auto TransientResourcePool::ReleaseActiveLedgerRecords(TransientSlotEntry& entry
         if (record.allocation.IsValid()) {
             auto release = sink.Release(record.allocation, token);
             if (release.IsErr()) {
-                return Result<void>::Err(
+                return duct::PropagateError(
                     release.GetError(),
                     "TransientResourcePool: ledger release failed for resource " +
-                        std::to_string(record.resource) + ": " + std::string(release.GetMessage()));
+                        std::to_string(record.resource) + ": ");
             }
             record.allocation = {};
         }
@@ -270,7 +270,7 @@ auto TransientResourcePool::Submit(render::RenderFrameSlot slot, ITransientLedge
             entry.state == TransientSlotState::ActiveReused) {
             auto release = ReleaseActiveLedgerRecords(entry, sink, token);
             if (release.IsErr()) {
-                return Result<void>::Err(release.GetError(), std::string(release.GetMessage()));
+                return Result<void>::Err(release.GetError());
             }
             entry.state = TransientSlotState::SubmittedPending;
             submittedAny = true;
@@ -290,7 +290,7 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
                                                   rhi::GpuRetirementToken token) -> Result<void> {
     auto releaseLedger = ReleaseActiveLedgerRecords(entry, sink, token);
     if (releaseLedger.IsErr()) {
-        return Result<void>::Err(releaseLedger.GetError(), std::string(releaseLedger.GetMessage()));
+        return Result<void>::Err(releaseLedger.GetError());
     }
     for (auto& placed : entry.placedResources) {
         if (placed.kind == frame_graph::FrameGraphResourceKind::TransientTexture &&
@@ -332,7 +332,7 @@ auto TransientResourcePool::ReleaseSlotResources(render::RenderFrameSlot slot,
     for (auto& entry : slots_[slot.value].entries) {
         auto release = ReleaseEntryResources(entry, device, sink, token);
         if (release.IsErr()) {
-            return Result<void>::Err(release.GetError(), std::string(release.GetMessage()));
+            return Result<void>::Err(release.GetError());
         }
     }
     slots_[slot.value].entries.clear();
@@ -353,14 +353,14 @@ auto TransientResourcePool::AbortSlotResources(render::RenderFrameSlot slot, rhi
         if (entry.state == TransientSlotState::ActiveReused) {
             auto release = ReleaseActiveLedgerRecords(entry, sink, token);
             if (release.IsErr()) {
-                return Result<void>::Err(release.GetError(), std::string(release.GetMessage()));
+                return Result<void>::Err(release.GetError());
             }
             entry.state = TransientSlotState::CachedRetired;
             abortedAny = true;
         } else if (entry.state == TransientSlotState::ActiveFresh) {
             auto release = ReleaseEntryResources(entry, device, sink, token);
             if (release.IsErr()) {
-                return Result<void>::Err(release.GetError(), std::string(release.GetMessage()));
+                return Result<void>::Err(release.GetError());
             }
             abortedAny = true;
         }
@@ -394,7 +394,7 @@ void TransientResourcePool::Destroy(rhi::RHIDevice& device, ITransientLedgerSink
             auto release = ReleaseEntryResources(entry, device, sink, alreadyCompletedToken);
             if (release.IsErr()) {
                 DUCT_LOG_ERROR(kLogCategory, "Destroy ledger release failed: %s",
-                               std::string(release.GetMessage()).c_str());
+                               std::string(release.GetError().Message()).c_str());
             }
         }
         frameSlot.entries.clear();

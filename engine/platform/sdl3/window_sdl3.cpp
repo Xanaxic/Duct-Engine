@@ -213,7 +213,7 @@ auto Window::Minimize() -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
     }
     if (!SDL_MinimizeWindow(impl_->window_)) {
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_MinimizeWindow failed: ") + SDL_GetError());
     }
     return Result<void>::Ok();
@@ -233,7 +233,7 @@ auto Window::MaximizeOrRestore() -> Result<void> {
         maximized ? SDL_RestoreWindow(impl_->window_) : SDL_MaximizeWindow(impl_->window_);
     if (!result) {
         return Result<void>::Err(
-            ErrorCode::Unknown,
+            ErrorCode::PlatformFailure,
             std::string(maximized ? "SDL_RestoreWindow failed: " : "SDL_MaximizeWindow failed: ") +
                 SDL_GetError());
     }
@@ -249,20 +249,19 @@ auto Window::RequestClose() -> Result<void> {
         if (impl_->hwnd_ == nullptr) {
             auto hwndResult = win32::ResolveWindowHwnd(impl_->window_);
             if (hwndResult.IsErr()) {
-                return Result<void>::Err(hwndResult.GetError(),
-                                         std::string(hwndResult.GetMessage()));
+                return Result<void>::Err(hwndResult.GetError());
             }
             impl_->hwnd_ = hwndResult.Unwrap();
         }
         if (!PostMessageW(impl_->hwnd_, WM_CLOSE, 0, 0)) {
-            return Result<void>::Err(ErrorCode::Unknown, win32::Win32ErrorMessage("PostMessageW"));
+            return Result<void>::Err(ErrorCode::PlatformFailure, win32::Win32ErrorMessage("PostMessageW"));
         }
         return Result<void>::Ok();
     }
 #endif
     const SDL_WindowID windowId = SDL_GetWindowID(impl_->window_);
     if (windowId == 0) {
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_GetWindowID failed: ") + SDL_GetError());
     }
 
@@ -270,7 +269,7 @@ auto Window::RequestClose() -> Result<void> {
     event.window.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
     event.window.windowID = windowId;
     if (!SDL_PushEvent(&event)) {
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_PushEvent close request failed: ") +
                                      SDL_GetError());
     }
@@ -297,13 +296,13 @@ auto Window::GetPlacement() const -> Result<WindowPlacement> {
     int y = 0;
     if (!SDL_GetWindowPosition(impl_->window_, &x, &y)) {
         return Result<WindowPlacement>::Err(
-            ErrorCode::Unknown, std::string("SDL_GetWindowPosition failed: ") + SDL_GetError());
+            ErrorCode::PlatformFailure, std::string("SDL_GetWindowPosition failed: ") + SDL_GetError());
     }
     int width = 0;
     int height = 0;
     if (!SDL_GetWindowSize(impl_->window_, &width, &height)) {
         return Result<WindowPlacement>::Err(
-            ErrorCode::Unknown, std::string("SDL_GetWindowSize failed: ") + SDL_GetError());
+            ErrorCode::PlatformFailure, std::string("SDL_GetWindowSize failed: ") + SDL_GetError());
     }
     bool maximized = (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0;
 #if defined(_WIN32)
@@ -331,17 +330,17 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
 
     if ((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0) {
         if (!SDL_RestoreWindow(impl_->window_)) {
-            return Result<void>::Err(ErrorCode::Unknown,
+            return Result<void>::Err(ErrorCode::PlatformFailure,
                                      std::string("SDL_RestoreWindow failed: ") + SDL_GetError());
         }
     }
     if (!SDL_SetWindowPosition(impl_->window_, placement.x, placement.y)) {
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_SetWindowPosition failed: ") + SDL_GetError());
     }
     if (!SDL_SetWindowSize(impl_->window_, static_cast<int>(placement.width),
                            static_cast<int>(placement.height))) {
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_SetWindowSize failed: ") + SDL_GetError());
     }
 #if defined(_WIN32)
@@ -350,7 +349,7 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
     }
 #endif
     if (placement.maximized && !SDL_MaximizeWindow(impl_->window_)) {
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_MaximizeWindow failed: ") + SDL_GetError());
     }
 #if defined(_WIN32)
@@ -371,7 +370,7 @@ auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Res
     }
     if (!SDL_SetWindowMinimumSize(impl_->window_, static_cast<int>(constraints.minimumWidth),
                                   static_cast<int>(constraints.minimumHeight))) {
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_SetWindowMinimumSize failed: ") + SDL_GetError());
     }
     impl_->sizeConstraints_ = constraints;
@@ -411,12 +410,12 @@ auto Window::SetTextInputEnabled(bool enabled) -> Result<void> {
 
     if (enabled) {
         if (!SDL_StartTextInput(impl_->window_)) {
-            return Result<void>::Err(ErrorCode::Unknown,
+            return Result<void>::Err(ErrorCode::PlatformFailure,
                                      std::string("SDL_StartTextInput failed: ") + SDL_GetError());
         }
     } else {
         if (!SDL_StopTextInput(impl_->window_)) {
-            return Result<void>::Err(ErrorCode::Unknown,
+            return Result<void>::Err(ErrorCode::PlatformFailure,
                                      std::string("SDL_StopTextInput failed: ") + SDL_GetError());
         }
     }
@@ -437,7 +436,7 @@ auto Window::SetTextInputArea(const TextInputRect& rect, std::int32_t cursorPos)
 
     SDL_Rect sdlRect{rect.x, rect.y, rect.width, rect.height};
     if (!SDL_SetTextInputArea(impl_->window_, &sdlRect, cursorPos)) {
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_SetTextInputArea failed: ") + SDL_GetError());
     }
     return Result<void>::Ok();
@@ -451,7 +450,7 @@ auto Window::GetDisplayScale() const -> Result<float> {
     const float scale = SDL_GetWindowDisplayScale(impl_->window_);
     if (scale == 0.0f) {
         return Result<float>::Err(
-            ErrorCode::Unknown, std::string("SDL_GetWindowDisplayScale failed: ") + SDL_GetError());
+            ErrorCode::PlatformFailure, std::string("SDL_GetWindowDisplayScale failed: ") + SDL_GetError());
     }
     return Result<float>::Ok(scale);
 }

@@ -1,11 +1,10 @@
 #pragma once
 
+#include "engine/core/error/error.h"
 #include "engine/core/identity/asset_id.h"
-#include "engine/core/error/error_code.h"
 
 #include <cstdint>
 #include <optional>
-#include <string>
 
 namespace duct::resource {
 
@@ -26,8 +25,7 @@ struct ResourceLoadProgress {
     ResourceLoadState state = ResourceLoadState::Pending;
     duct::core::AssetId assetId{};
     float progress01 = 0.0f;
-    std::optional<duct::ErrorCode> error;
-    std::string message;
+    std::optional<duct::Error> error;
 };
 
 } // namespace duct::resource

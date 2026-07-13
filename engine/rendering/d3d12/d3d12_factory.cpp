@@ -15,7 +15,7 @@ auto CreateD3D12Device(const RHIConfig& config, const AdapterInfo& adapter,
     auto deviceResult = d3d12::D3D12Device::Create(config, adapter, window);
     if (deviceResult.IsErr()) {
         return Result<std::unique_ptr<RHIDevice>>::Err(
-            deviceResult.GetError(), std::string(deviceResult.GetMessage()));
+            deviceResult.GetError());
     }
 
     std::unique_ptr<RHIDevice> device = std::move(deviceResult).Unwrap();
@@ -30,7 +30,7 @@ auto D3D12AdapterSupportsPresentation(const AdapterInfo& adapter,
                                       const platform::Window& window) -> Result<bool> {
     auto hwndResult = d3d12::GetWin32Hwnd(window);
     if (hwndResult.IsErr()) {
-        return Result<bool>::Err(hwndResult.GetError(), std::string(hwndResult.GetMessage()));
+        return Result<bool>::Err(hwndResult.GetError());
     }
     return d3d12::AdapterSupportsPresentation(adapter);
 }

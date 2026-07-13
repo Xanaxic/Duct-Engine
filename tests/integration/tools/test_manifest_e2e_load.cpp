@@ -99,7 +99,7 @@ struct LoadedResourceSet {
 auto CreateTempDir() -> std::optional<duct::tests::TempDir> {
     auto result = duct::tests::TempDir::Create("e2eload");
     if (result.IsErr()) {
-        ADD_FAILURE() << result.GetMessage();
+        ADD_FAILURE() << result.GetError().Message();
         return std::nullopt;
     }
     return std::move(result).Unwrap();
@@ -108,7 +108,7 @@ auto CreateTempDir() -> std::optional<duct::tests::TempDir> {
 auto RequireSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uint32_t slot,
                               std::string_view kind) -> std::filesystem::path {
     auto result = duct::asset_importer::MakeSidecarOutputPath(meshOutputPath, slot, kind);
-    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     if (result.IsErr()) {
         return {};
     }
@@ -393,7 +393,7 @@ auto LoadAndMount(const ImportedAssetSet& imported, duct::io::VFS& vfs,
     auto mountResult =
         duct::asset_manifest_io::LoadAndMountManifest(vfs, assets, imported.manifestVfsPath);
     if (mountResult.IsErr()) {
-        ADD_FAILURE() << mountResult.GetMessage();
+        ADD_FAILURE() << mountResult.GetError().Message();
         return {};
     }
     return std::move(mountResult).Unwrap();
@@ -428,7 +428,7 @@ auto LoadMountedResource(duct::resource::ResourceRegistry& resources,
     auto loadResult = duct::resource::LoadResourceNow<T>(
         resources, assets, duct::resource::ResourceLoadRequest::FromMountedAsset(mountedAsset));
     if (loadResult.IsErr()) {
-        ADD_FAILURE() << loadResult.GetMessage();
+        ADD_FAILURE() << loadResult.GetError().Message();
         return {};
     }
     auto handle = std::move(loadResult).Unwrap();

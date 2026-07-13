@@ -49,14 +49,13 @@ void VelocityIntegrator::OnUpdate() {
             // Single dirty-protocol source — never re-implement queueing here.
             if (auto markResult = scene::MarkTransformDirty(world_, entity); markResult.IsErr()) {
                 if (lastError_.IsOk()) {
-                    lastError_ = duct::Result<void>::Err(markResult.GetError(),
-                                                         std::string(markResult.GetMessage()));
+                    lastError_ = duct::Result<void>::Err(markResult.GetError());
                 }
                 DUCT_LOG_ERROR(kLogCategory,
                                "MarkTransformDirty failed for entity %u: %.*s — render domain "
                                "will not see this displacement",
-                               entity.index, static_cast<int>(markResult.GetMessage().size()),
-                               markResult.GetMessage().data());
+                               entity.index, static_cast<int>(markResult.GetError().Message().size()),
+                               markResult.GetError().Message().data());
             }
         });
 }

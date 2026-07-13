@@ -22,8 +22,8 @@ namespace {
     return false;
 }
 
-[[nodiscard]] bool PassHasDepthAttachmentUse(
-    const FrameGraphBuilder::PassDeclaration& pass) noexcept {
+[[nodiscard]] bool
+PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexcept {
     return PassHasUseKind(pass, FrameGraphUseKind::DepthAttachment) ||
            PassHasUseKind(pass, FrameGraphUseKind::DepthReadAttachment);
 }
@@ -231,16 +231,15 @@ namespace {
     for (const auto& barrier : barriers) {
         auto desc = ResolveBarrierDesc(plan, physicalization, barrier);
         if (desc.IsErr()) {
-            return Result<void>::Err(desc.GetError(), std::string(desc.GetMessage()));
+            return Result<void>::Err(desc.GetError());
         }
         resolved.push_back(desc.Unwrap());
     }
 
     auto transition = commandList.TransitionResources(resolved);
     if (transition.IsErr()) {
-        return Result<void>::Err(transition.GetError(),
-                                 "FrameGraph::Execute: resource barrier batch failed: " +
-                                     std::string(transition.GetMessage()));
+        return duct::PropagateError(transition.GetError(),
+                                    "FrameGraph::Execute: resource barrier batch failed: ");
     }
     return Result<void>::Ok();
 }
@@ -422,8 +421,7 @@ auto ExecuteContext::ResolveAttachmentFinalState(ResourceHandle resource) const
 auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Result<ResourceHandle> {
     auto validation = ValidateTransientTextureDesc(desc);
     if (validation.IsErr()) {
-        return Result<ResourceHandle>::Err(validation.GetError(),
-                                           std::string(validation.GetMessage()));
+        return Result<ResourceHandle>::Err(validation.GetError());
     }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
@@ -439,8 +437,7 @@ auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Resu
 auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> Result<ResourceHandle> {
     auto validation = ValidateTransientBufferDesc(desc);
     if (validation.IsErr()) {
-        return Result<ResourceHandle>::Err(validation.GetError(),
-                                           std::string(validation.GetMessage()));
+        return Result<ResourceHandle>::Err(validation.GetError());
     }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
@@ -989,10 +986,11 @@ auto FrameGraph::Compile() -> Result<void> {
         compiled_ = false;
         FrameGraphCompilePlan failedPlan;
         failedPlan.debugDump = FrameGraphDebugDump{
-            .text = "FrameGraphDebugDump\nfailure: " + std::string(plan.GetMessage()) + "\n"};
+            .text =
+                "FrameGraphDebugDump\nfailure: " + std::string(plan.GetError().Message()) + "\n"};
         compilePlan_ = failedPlan;
         lastDebugDump_ = failedPlan.debugDump;
-        return Result<void>::Err(plan.GetError(), std::string(plan.GetMessage()));
+        return Result<void>::Err(plan.GetError());
     }
 
     compilePlan_ = std::move(plan).Unwrap();
@@ -1022,22 +1020,23 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
                          const FrameGraphPhysicalization& physicalization) -> Result<void> {
     auto planResult = GetCompilePlan();
     if (planResult.IsErr()) {
-        return Result<void>::Err(planResult.GetError(), std::string(planResult.GetMessage()));
+        return Result<void>::Err(planResult.GetError());
     }
 
     const auto& plan = planResult.Unwrap().get();
     if (plan.passes.empty()) {
         return Result<void>::Ok();
     }
-    auto failWithDebugDump = [this, &plan](ErrorCode error, std::string message) -> Result<void> {
-        lastDebugDump_ = BuildFrameGraphDebugDump(plan, message);
-        return Result<void>::Err(error, std::move(message));
+    auto failWithDebugDump = [this, &plan](Error error) -> Result<void> {
+        lastDebugDump_ = BuildFrameGraphDebugDump(plan, FormatError(error));
+        return Result<void>::Err(std::move(error));
     };
     if (!plan.queuePlan.syncPoints.empty()) {
         return failWithDebugDump(
-            ErrorCode::InvalidData,
-            "FrameGraph::Execute: queue sync plan requires an async queue consumer before "
-            "execution");
+            Error(ErrorCode::InvalidData,
+                  "FrameGraph::Execute: queue sync plan requires an async queue consumer before "
+                  "execution",
+                  ErrorSubsystem::Rendering));
     }
 
     const auto& declarations = builder_.GetDeclarations();
@@ -1073,9 +1072,9 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
                 auto validation = rhi::ValidateResourceBarrierDesc(desc);
                 if (validation.IsErr()) {
                     return failWithDebugDump(
-                        validation.GetError(),
-                        "FrameGraph::Execute: aliasing barrier validation failed: " +
-                            std::string(validation.GetMessage()));
+                        std::move(validation)
+                            .TakeError()
+                            .WithContext("FrameGraph::Execute aliasing barrier validation failed"));
                 }
                 aliasBarriers.push_back(desc);
             }
@@ -1083,9 +1082,9 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
                 auto aliasTransition = commandList.TransitionResources(aliasBarriers);
                 if (aliasTransition.IsErr()) {
                     return failWithDebugDump(
-                        aliasTransition.GetError(),
-                        "FrameGraph::Execute: aliasing barrier batch failed: " +
-                            std::string(aliasTransition.GetMessage()));
+                        std::move(aliasTransition)
+                            .TakeError()
+                            .WithContext("FrameGraph::Execute aliasing barrier batch failed"));
                 }
             }
         }
@@ -1093,23 +1092,22 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
         auto barriers =
             ExecuteBarriersBeforePass(plan, physicalization, commandList, pass.passIndex);
         if (barriers.IsErr()) {
-            return failWithDebugDump(barriers.GetError(), std::string(barriers.GetMessage()));
+            return failWithDebugDump(barriers.GetError());
         }
 
         auto result = declaration.execute(ctx);
         if (result.IsErr()) {
             DUCT_LOG_ERROR(duct::log::Category{"FrameGraph"}, "Pass '%s' failed: %.*s",
-                           pass.name.c_str(), static_cast<int>(result.GetMessage().size()),
-                           result.GetMessage().data());
-            return failWithDebugDump(result.GetError(),
-                                     "FrameGraph: pass '" + pass.name +
-                                         "' failed: " + std::string(result.GetMessage()));
+                           pass.name.c_str(), static_cast<int>(result.GetError().Message().size()),
+                           result.GetError().Message().data());
+            return failWithDebugDump(std::move(result).TakeError().WithContext(
+                "FrameGraph pass '" + pass.name + "' failed"));
         }
     }
 
     auto finalBarriers = ExecuteFinalBarriers(plan, physicalization, commandList);
     if (finalBarriers.IsErr()) {
-        return failWithDebugDump(finalBarriers.GetError(), std::string(finalBarriers.GetMessage()));
+        return failWithDebugDump(finalBarriers.GetError());
     }
 
     return Result<void>::Ok();

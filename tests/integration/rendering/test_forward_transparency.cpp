@@ -93,9 +93,9 @@ struct LogScope {
     auto platformResult = duct::platform::Platform::Create(platformDesc);
     if (platformResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
-        result.error = platformResult.GetError();
+        result.error = platformResult.GetError().Code();
         result.step = "Platform::Create";
-        result.message = platformResult.GetMessage();
+        result.message = platformResult.GetError().Message();
         return result;
     }
     result.context.platform.emplace(std::move(platformResult).Unwrap());
@@ -109,9 +109,9 @@ struct LogScope {
     auto windowResult = result.context.platform->CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
-        result.error = windowResult.GetError();
+        result.error = windowResult.GetError().Code();
         result.step = "Platform::CreateWindow";
-        result.message = windowResult.GetMessage();
+        result.message = windowResult.GetError().Message();
         return result;
     }
     result.context.window.emplace(std::move(windowResult).Unwrap());
@@ -123,9 +123,9 @@ struct LogScope {
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
     if (deviceResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
-        result.error = deviceResult.GetError();
+        result.error = deviceResult.GetError().Code();
         result.step = "CreateRHIDevice";
-        result.message = deviceResult.GetMessage();
+        result.message = deviceResult.GetError().Message();
         return result;
     }
     result.context.device = std::move(deviceResult).Unwrap();
@@ -142,9 +142,9 @@ struct LogScope {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = result.context.device.get()});
     if (runtimeResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
-        result.error = runtimeResult.GetError();
+        result.error = runtimeResult.GetError().Code();
         result.step = "GpuRuntime::Create";
-        result.message = runtimeResult.GetMessage();
+        result.message = runtimeResult.GetError().Message();
         return result;
     }
     result.context.gpuRuntime =
@@ -200,9 +200,7 @@ struct ForwardTransparencyRuntimeFrame {
             .ownerToken = kRenderOwner,
         });
     if (lifecycleResult.IsErr()) {
-        return duct::Result<ForwardTransparencyRuntimeFrame>::Err(
-            lifecycleResult.GetError(),
-            "RenderFrameLifecycle::Create: " + std::string(lifecycleResult.GetMessage()));
+        return duct::PropagateError(lifecycleResult.GetError(), "RenderFrameLifecycle::Create: ");
     }
 
     auto lifecycle =
@@ -214,23 +212,17 @@ struct ForwardTransparencyRuntimeFrame {
         .outputSet = outputSet,
     });
     if (tokenResult.IsErr()) {
-        return duct::Result<ForwardTransparencyRuntimeFrame>::Err(
-            tokenResult.GetError(),
-            "RenderFrameLifecycle::BeginFrame: " + std::string(tokenResult.GetMessage()));
+        return duct::PropagateError(tokenResult.GetError(), "RenderFrameLifecycle::BeginFrame: ");
     }
     auto token = std::move(tokenResult).Unwrap();
     auto serialResult = token.GetFrameSerial();
     if (serialResult.IsErr()) {
-        return duct::Result<ForwardTransparencyRuntimeFrame>::Err(
-            serialResult.GetError(),
-            "FrameToken::GetFrameSerial: " + std::string(serialResult.GetMessage()));
+        return duct::PropagateError(serialResult.GetError(), "FrameToken::GetFrameSerial: ");
     }
     auto snapshotResult = duct::render::CreateRenderFrameSnapshot(
         duct::render::RenderFrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
     if (snapshotResult.IsErr()) {
-        return duct::Result<ForwardTransparencyRuntimeFrame>::Err(
-            snapshotResult.GetError(),
-            "CreateRenderFrameSnapshot: " + std::string(snapshotResult.GetMessage()));
+        return duct::PropagateError(snapshotResult.GetError(), "CreateRenderFrameSnapshot: ");
     }
 
     return duct::Result<ForwardTransparencyRuntimeFrame>::Ok(ForwardTransparencyRuntimeFrame{
@@ -258,10 +250,10 @@ void RegisterMesh(duct::resource::ResourceRegistry& resources,
                   duct::resource::AssetRegistry& assets, AssetId assetId, const char* path,
                   MeshResource mesh) {
     auto resourceResult = resources.RegisterLoaded<MeshResource>(path, std::move(mesh));
-    ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetMessage();
+    ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetError().Message();
     auto assetResult = assets.RegisterAsset(
         assetId, path, duct::resource::ResourceTraits<MeshResource>::GetTypeHash());
-    ASSERT_TRUE(assetResult.IsOk()) << assetResult.GetMessage();
+    ASSERT_TRUE(assetResult.IsOk()) << assetResult.GetError().Message();
 }
 
 void RegisterMaterial(duct::resource::ResourceRegistry& resources,
@@ -270,22 +262,22 @@ void RegisterMaterial(duct::resource::ResourceRegistry& resources,
     MaterialResource material(baseColor, 0.0f, 1.0f, 1.0f, float3{0.0f, 0.0f, 0.0f},
                               duct::resource::MaterialTextureSlots{}, alphaMode, 0.5f, false);
     auto resourceResult = resources.RegisterLoaded<MaterialResource>(path, std::move(material));
-    ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetMessage();
+    ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetError().Message();
     auto assetResult = assets.RegisterAsset(
         assetId, path, duct::resource::ResourceTraits<MaterialResource>::GetTypeHash());
-    ASSERT_TRUE(assetResult.IsOk()) << assetResult.GetMessage();
+    ASSERT_TRUE(assetResult.IsOk()) << assetResult.GetError().Message();
 }
 
 void AddRenderable(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world,
                    AssetId meshAssetId, AssetId materialAssetId, float z) {
     auto entityResult = sceneWorld.CreateEntity();
-    ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetMessage();
+    ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetError().Message();
     const auto entity = entityResult.Unwrap();
 
     duct::scene::Transform transform;
     transform.position = float3{0.0f, 0.0f, z};
     auto transformResult = sceneWorld.SetTransform(entity, transform);
-    ASSERT_TRUE(transformResult.IsOk()) << transformResult.GetMessage();
+    ASSERT_TRUE(transformResult.IsOk()) << transformResult.GetError().Message();
 
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.meshRef.assetId = meshAssetId;
@@ -295,7 +287,7 @@ void AddRenderable(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world,
 
 void AddAmbientOnlyLight(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world) {
     auto entityResult = sceneWorld.CreateEntity();
-    ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetMessage();
+    ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetError().Message();
     auto& light =
         world.AddComponent<duct::scene::DirectionalLight>(entityResult.Unwrap()).Unwrap().get();
     light.directionTowardLight = float3{0.0f, 0.0f, 1.0f};
@@ -308,8 +300,7 @@ void AddAmbientOnlyLight(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& 
     auto view = float4x4::TryLookAt(float3{0.0f, 0.0f, 5.0f}, float3{0.0f, 0.0f, 0.0f},
                                     float3{0.0f, 1.0f, 0.0f});
     if (view.IsErr()) {
-        return duct::Result<duct::scene::SceneCameraView>::Err(view.GetError(),
-                                                               std::string(view.GetMessage()));
+        return duct::Result<duct::scene::SceneCameraView>::Err(view.GetError());
     }
 
     duct::scene::SceneCameraView camera;
@@ -393,9 +384,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     readbackDesc.debugName = "forward_transparency_viewport_readback";
     auto readbackBufferResult = device.CreateBuffer(readbackDesc);
     if (readbackBufferResult.IsErr()) {
-        return duct::Result<ViewportReadback>::Err(
-            readbackBufferResult.GetError(),
-            "CreateBuffer(readback): " + std::string(readbackBufferResult.GetMessage()));
+        return duct::PropagateError(readbackBufferResult.GetError(), "CreateBuffer(readback): ");
     }
     const auto readbackBuffer = readbackBufferResult.Unwrap();
 
@@ -410,8 +399,8 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     region.depth = 1;
     auto copy = device.CopyTextureToBuffer(viewport, readbackBuffer, region);
     if (copy.IsErr()) {
-        return fail(copy.GetError(),
-                    "CopyTextureToBuffer(ViewportColor): " + std::string(copy.GetMessage()));
+        return fail(copy.GetError().Code(), "CopyTextureToBuffer(ViewportColor): " +
+                                                std::string(copy.GetError().Message()));
     }
 
     ViewportReadback image;
@@ -420,8 +409,8 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     image.pixels.assign(static_cast<std::size_t>(readbackDesc.size), std::byte{0});
     auto read = device.ReadBuffer(readbackBuffer, 0, std::span<std::byte>(image.pixels));
     if (read.IsErr()) {
-        return fail(read.GetError(),
-                    "ReadBuffer(ViewportColor): " + std::string(read.GetMessage()));
+        return fail(read.GetError().Code(),
+                    "ReadBuffer(ViewportColor): " + std::string(read.GetError().Message()));
     }
     device.DestroyBuffer(readbackBuffer);
     return duct::Result<ViewportReadback>::Ok(std::move(image));
@@ -436,8 +425,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
     auto frameResult = BeginRuntimeFrame();
     if (frameResult.IsErr()) {
-        return duct::Result<ViewportReadback>::Err(frameResult.GetError(),
-                                                   std::string(frameResult.GetMessage()));
+        return duct::Result<ViewportReadback>::Err(frameResult.GetError());
     }
     auto frame = std::move(frameResult).Unwrap();
     bool runtimeFrameBegun = false;
@@ -457,25 +445,29 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
     auto cameraSet = runtime.SetExternalCameraView(cameraView);
     if (cameraSet.IsErr()) {
-        return abortCpuFrame(cameraSet.GetError(),
-                             "SetExternalCameraView: " + std::string(cameraSet.GetMessage()));
+        return abortCpuFrame(cameraSet.GetError().Code(),
+                             "SetExternalCameraView: " +
+                                 std::string(cameraSet.GetError().Message()));
     }
     auto runtimeBegin = runtime.BeginFrame(frame.snapshot, frame.token);
     if (runtimeBegin.IsErr()) {
-        return abortCpuFrame(runtimeBegin.GetError(), "RenderRuntimeInstance::BeginFrame: " +
-                                                          std::string(runtimeBegin.GetMessage()));
+        return abortCpuFrame(runtimeBegin.GetError().Code(),
+                             "RenderRuntimeInstance::BeginFrame: " +
+                                 std::string(runtimeBegin.GetError().Message()));
     }
     runtimeFrameBegun = true;
     auto extract = runtime.Extract(frame.snapshot, frame.frameContext);
     if (extract.IsErr()) {
-        return abortCpuFrame(extract.GetError(), "RenderRuntimeInstance::Extract: " +
-                                                     std::string(extract.GetMessage()));
+        return abortCpuFrame(extract.GetError().Code(),
+                             "RenderRuntimeInstance::Extract: " +
+                                 std::string(extract.GetError().Message()));
     }
 
     auto beginRhi = device.BeginFrame();
     if (beginRhi.IsErr()) {
-        return abortCpuFrame(beginRhi.GetError(),
-                             "RHIDevice::BeginFrame: " + std::string(beginRhi.GetMessage()));
+        return abortCpuFrame(beginRhi.GetError().Code(),
+                             "RHIDevice::BeginFrame: " +
+                                 std::string(beginRhi.GetError().Message()));
     }
 
     auto abortFrame = [&device, &abortCpuFrame](
@@ -486,30 +478,34 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
     auto frameResource = device.GetFrameResourceContext();
     if (frameResource.IsErr()) {
-        return abortFrame(frameResource.GetError(),
-                          "GetFrameResourceContext: " + std::string(frameResource.GetMessage()));
+        return abortFrame(frameResource.GetError().Code(),
+                          "GetFrameResourceContext: " +
+                              std::string(frameResource.GetError().Message()));
     }
     auto commandListResult = device.BeginCommandList();
     if (commandListResult.IsErr()) {
-        return abortFrame(commandListResult.GetError(),
-                          "BeginCommandList: " + std::string(commandListResult.GetMessage()));
+        return abortFrame(commandListResult.GetError().Code(),
+                          "BeginCommandList: " +
+                              std::string(commandListResult.GetError().Message()));
     }
     auto* commandList = commandListResult.Unwrap();
     auto commandBegin = commandList->Begin();
     if (commandBegin.IsErr()) {
-        return abortFrame(commandBegin.GetError(),
-                          "RHICommandList::Begin: " + std::string(commandBegin.GetMessage()));
+        return abortFrame(commandBegin.GetError().Code(),
+                          "RHICommandList::Begin: " +
+                              std::string(commandBegin.GetError().Message()));
     }
 
     auto acquire = frame.lifecycle->AcquireOutputs(frame.token);
     if (acquire.IsErr()) {
-        return abortFrame(acquire.GetError(), "RenderFrameLifecycle::AcquireOutputs: " +
-                                                  std::string(acquire.GetMessage()));
+        return abortFrame(acquire.GetError().Code(), "RenderFrameLifecycle::AcquireOutputs: " +
+                                                         std::string(acquire.GetError().Message()));
     }
     auto graphBegin = frame.lifecycle->BeginGraphBuild(frame.token);
     if (graphBegin.IsErr()) {
-        return abortFrame(graphBegin.GetError(), "RenderFrameLifecycle::BeginGraphBuild: " +
-                                                     std::string(graphBegin.GetMessage()));
+        return abortFrame(graphBegin.GetError().Code(),
+                          "RenderFrameLifecycle::BeginGraphBuild: " +
+                              std::string(graphBegin.GetError().Message()));
     }
 
     duct::frame_graph::FrameGraph graph;
@@ -519,72 +515,69 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     };
     auto buildGraph = runtime.BuildFrameGraph(frame.snapshot, frame.frameContext, graphContext);
     if (buildGraph.IsErr()) {
-        return abortFrame(buildGraph.GetError(), "RenderRuntimeInstance::BuildFrameGraph: " +
-                                                     std::string(buildGraph.GetMessage()));
+        return abortFrame(buildGraph.GetError().Code(),
+                          "RenderRuntimeInstance::BuildFrameGraph: " +
+                              std::string(buildGraph.GetError().Message()));
     }
     auto compile = graph.Compile();
     if (compile.IsErr()) {
-        return abortFrame(compile.GetError(),
-                          "FrameGraph::Compile: " + std::string(compile.GetMessage()));
+        return abortFrame(compile.GetError().Code(),
+                          "FrameGraph::Compile: " + std::string(compile.GetError().Message()));
     }
     auto plan = graph.GetCompilePlan();
     if (plan.IsErr()) {
-        return abortFrame(plan.GetError(),
-                          "FrameGraph::GetCompilePlan: " + std::string(plan.GetMessage()));
+        return abortFrame(plan.GetError().Code(),
+                          "FrameGraph::GetCompilePlan: " + std::string(plan.GetError().Message()));
     }
     auto planValidation = ValidateTransparencyCompilePlan(plan.Unwrap().get());
     if (planValidation.IsErr()) {
-        return abortFrame(planValidation.GetError(), std::string(planValidation.GetMessage()));
+        return abortFrame(planValidation.GetError().Code(),
+                          std::string(planValidation.GetError().Message()));
     }
 
     auto execute = graph.Execute(device, *commandList, {});
     if (execute.IsErr()) {
-        return abortFrame(execute.GetError(),
-                          "FrameGraph::Execute: " + std::string(execute.GetMessage()));
+        return abortFrame(execute.GetError().Code(),
+                          "FrameGraph::Execute: " + std::string(execute.GetError().Message()));
     }
     auto commandEnd = commandList->End();
     if (commandEnd.IsErr()) {
-        return abortFrame(commandEnd.GetError(),
-                          "RHICommandList::End: " + std::string(commandEnd.GetMessage()));
+        return abortFrame(commandEnd.GetError().Code(),
+                          "RHICommandList::End: " + std::string(commandEnd.GetError().Message()));
     }
 
     auto lifecycleSubmit = frame.lifecycle->Submit(frame.token);
     if (lifecycleSubmit.IsErr()) {
-        return abortFrame(lifecycleSubmit.GetError(),
+        return abortFrame(lifecycleSubmit.GetError().Code(),
                           "RenderFrameLifecycle::Submit: " +
-                              std::string(lifecycleSubmit.GetMessage()));
+                              std::string(lifecycleSubmit.GetError().Message()));
     }
     auto runtimeEnd = runtime.EndFrame(frame.serial, true);
     if (runtimeEnd.IsErr()) {
-        return abortFrame(runtimeEnd.GetError(), "RenderRuntimeInstance::EndFrame: " +
-                                                     std::string(runtimeEnd.GetMessage()));
+        return abortFrame(runtimeEnd.GetError().Code(),
+                          "RenderRuntimeInstance::EndFrame: " +
+                              std::string(runtimeEnd.GetError().Message()));
     }
     runtimeFrameBegun = false;
 
     auto submit = device.SubmitAndPresent(*commandList);
     if (submit.IsErr()) {
-        return duct::Result<ViewportReadback>::Err(
-            submit.GetError(), "RHIDevice::SubmitAndPresent: " + std::string(submit.GetMessage()));
+        return duct::PropagateError(submit.GetError(), "RHIDevice::SubmitAndPresent: ");
     }
     auto present = frame.lifecycle->Present();
     if (present.IsErr()) {
-        return duct::Result<ViewportReadback>::Err(present.GetError(),
-                                                   "RenderFrameLifecycle::Present: " +
-                                                       std::string(present.GetMessage()));
+        return duct::PropagateError(present.GetError(), "RenderFrameLifecycle::Present: ");
     }
     auto retire = frame.lifecycle->RetireFrame(frame.serial);
     if (retire.IsErr()) {
-        return duct::Result<ViewportReadback>::Err(retire.GetError(),
-                                                   "RenderFrameLifecycle::RetireFrame: " +
-                                                       std::string(retire.GetMessage()));
+        return duct::PropagateError(retire.GetError(), "RenderFrameLifecycle::RetireFrame: ");
     }
 
     device.WaitIdle();
     auto gpuRetired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
     if (gpuRetired.IsErr()) {
-        return duct::Result<ViewportReadback>::Err(gpuRetired.GetError(),
-                                                   "RenderFrameLifecycle::MarkGpuFenceRetired: " +
-                                                       std::string(gpuRetired.GetMessage()));
+        return duct::PropagateError(gpuRetired.GetError(),
+                                    "RenderFrameLifecycle::MarkGpuFenceRetired: ");
     }
     return ReadViewportColor(device, runtime);
 }
@@ -609,7 +602,7 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 #endif
     duct::tests::rendering::InstallGpuTestCrashHandler();
     auto logResult = duct::log::Init();
-    ASSERT_TRUE(logResult.IsOk()) << logResult.GetMessage();
+    ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
     LogScope logScope{.active = true};
 
     auto setup =
@@ -654,7 +647,7 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     duct::scene::ComputeWorldTransforms computeWorldTransforms(world);
     duct::jobs::JobSystem jobSystem;
     auto jobInit = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
-    ASSERT_TRUE(jobInit.IsOk()) << jobInit.GetMessage();
+    ASSERT_TRUE(jobInit.IsOk()) << jobInit.GetError().Message();
 
     const AssetId fullQuadMeshId{0x1101, 0};
     const AssetId blockerMeshId{0x1102, 0};
@@ -681,13 +674,13 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     AddRenderable(sceneWorld, world, fullQuadMeshId, redMaterialId, -1.0f);
 
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
-    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetMessage();
+    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto shaderService = std::move(shaderLibrary).Unwrap();
 
     duct::render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
     auto provider = duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
     auto providerRegistration = pipelineRegistry.Register(std::move(provider));
-    ASSERT_TRUE(providerRegistration.IsOk()) << providerRegistration.GetMessage();
+    ASSERT_TRUE(providerRegistration.IsOk()) << providerRegistration.GetError().Message();
 
     duct::render_runtime::RenderRuntimeContext runtimeContext{
         .window = &window,
@@ -716,15 +709,15 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
             .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
             .pipelineRegistry = &pipelineRegistry,
         });
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     auto viewportSize = runtime->SetViewportRenderSize(kCaptureWidth, kCaptureHeight);
-    ASSERT_TRUE(viewportSize.IsOk()) << viewportSize.GetMessage();
+    ASSERT_TRUE(viewportSize.IsOk()) << viewportSize.GetError().Message();
 
     auto cameraView = MakeExternalCameraView();
-    ASSERT_TRUE(cameraView.IsOk()) << cameraView.GetMessage();
+    ASSERT_TRUE(cameraView.IsOk()) << cameraView.GetError().Message();
     auto image = RenderAndReadViewport(platform, device, *runtime, cameraView.Unwrap());
-    ASSERT_TRUE(image.IsOk()) << image.GetMessage();
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
 
     const auto viewport = std::move(image).Unwrap();
     ASSERT_EQ(viewport.width, kCaptureWidth);
@@ -750,5 +743,5 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 
     runtime->Shutdown();
     auto shutdown = jobSystem.Shutdown();
-    EXPECT_TRUE(shutdown.IsOk()) << shutdown.GetMessage();
+    EXPECT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
 }

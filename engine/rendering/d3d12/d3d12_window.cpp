@@ -9,8 +9,7 @@ namespace duct::rhi::d3d12 {
 auto GetWin32Hwnd(const platform::Window& window) -> Result<HWND> {
     auto nativeHandle = window.GetNativeHandle();
     if (nativeHandle.IsErr()) {
-        return Result<HWND>::Err(nativeHandle.GetError(),
-                                 std::string(nativeHandle.GetMessage()));
+        return Result<HWND>::Err(nativeHandle.GetError());
     }
 
     auto* sdlWindow = static_cast<SDL_Window*>(nativeHandle.Unwrap());

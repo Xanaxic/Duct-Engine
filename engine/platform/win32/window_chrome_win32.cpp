@@ -76,7 +76,7 @@ auto RequiredOverlappedStylePresent(HWND hwnd) noexcept -> bool {
 auto ResolveWindowHwnd(SDL_Window* window) -> Result<HWND> {
     SDL_PropertiesID properties = SDL_GetWindowProperties(window);
     if (properties == 0) {
-        return Result<HWND>::Err(ErrorCode::Unknown,
+        return Result<HWND>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_GetWindowProperties failed: ") + SDL_GetError());
     }
     auto* hwnd = static_cast<HWND>(

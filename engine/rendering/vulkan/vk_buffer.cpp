@@ -37,8 +37,7 @@ namespace duct::rhi::vulkan {
 auto MakeVulkanBufferCreateInfo(const BufferDesc& desc) -> Result<VkBufferCreateInfo> {
     auto validateResult = Validate(desc);
     if (validateResult.IsErr()) {
-        return Result<VkBufferCreateInfo>::Err(validateResult.GetError(),
-                                               std::string(validateResult.GetMessage()));
+        return Result<VkBufferCreateInfo>::Err(validateResult.GetError());
     }
 
     VkBufferCreateInfo bufferInfo{};
@@ -108,8 +107,7 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
 
     auto bufferInfo = MakeVulkanBufferCreateInfo(desc);
     if (bufferInfo.IsErr()) {
-        return Result<VulkanBuffer>::Err(bufferInfo.GetError(),
-                                         std::string(bufferInfo.GetMessage()));
+        return Result<VulkanBuffer>::Err(bufferInfo.GetError());
     }
 
     VkBuffer buffer = VK_NULL_HANDLE;
@@ -126,8 +124,7 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
                 });
     if (allocationResult.IsErr()) {
         vkDestroyBuffer(device, buffer, nullptr);
-        return Result<VulkanBuffer>::Err(allocationResult.GetError(),
-                                         std::string(allocationResult.GetMessage()));
+        return Result<VulkanBuffer>::Err(allocationResult.GetError());
     }
     auto allocation = std::move(allocationResult).Unwrap();
 
@@ -135,8 +132,7 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
     if (bindResult.IsErr()) {
         allocator.Release(allocation);
         vkDestroyBuffer(device, buffer, nullptr);
-        return Result<VulkanBuffer>::Err(bindResult.GetError(),
-                                         std::string(bindResult.GetMessage()));
+        return Result<VulkanBuffer>::Err(bindResult.GetError());
     }
 
     // 4. Debug naming (best-effort)
@@ -158,8 +154,7 @@ auto VulkanBuffer::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
                                 const BufferDesc& desc) -> Result<VulkanBuffer> {
     auto validateResult = Validate(desc);
     if (validateResult.IsErr()) {
-        return Result<VulkanBuffer>::Err(validateResult.GetError(),
-                                         std::string(validateResult.GetMessage()));
+        return Result<VulkanBuffer>::Err(validateResult.GetError());
     }
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !allocator.SupportsBufferDeviceAddress()) {
@@ -170,15 +165,13 @@ auto VulkanBuffer::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
 
     auto bufferInfo = MakeVulkanBufferCreateInfo(desc);
     if (bufferInfo.IsErr()) {
-        return Result<VulkanBuffer>::Err(bufferInfo.GetError(),
-                                         std::string(bufferInfo.GetMessage()));
+        return Result<VulkanBuffer>::Err(bufferInfo.GetError());
     }
 
     auto bufferResult =
         allocator.CreateAliasingBuffer(backingAllocation, offset, bufferInfo.Unwrap());
     if (bufferResult.IsErr()) {
-        return Result<VulkanBuffer>::Err(bufferResult.GetError(),
-                                         std::string(bufferResult.GetMessage()));
+        return Result<VulkanBuffer>::Err(bufferResult.GetError());
     }
     VkBuffer buffer = bufferResult.Unwrap();
     if (desc.debugName) {
@@ -202,7 +195,7 @@ auto VulkanBuffer::Map() -> Result<void*> {
 
     auto mapResult = allocator_->Map(allocation_);
     if (mapResult.IsErr()) {
-        return Result<void*>::Err(mapResult.GetError(), std::string(mapResult.GetMessage()));
+        return Result<void*>::Err(mapResult.GetError());
     }
     mappedPtr_ = mapResult.Unwrap();
     mapped_ = true;

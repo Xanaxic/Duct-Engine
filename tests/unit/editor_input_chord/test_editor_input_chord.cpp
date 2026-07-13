@@ -24,7 +24,7 @@ using duct::platform::MouseButton;
 TEST(FormatChord, SingleKey) {
     InputChord c{.kind = InputTriggerKind::Key, .key = KeyCode::A};
     auto r = FormatChord(c);
-    ASSERT_TRUE(r.IsOk()) << r.GetMessage();
+    ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_EQ(r.Unwrap(), "A");
 }
 
@@ -77,14 +77,14 @@ TEST(FormatChord, UnknownKeyReturnsErr) {
 
 TEST(ParseChord, SingleKey) {
     auto r = ParseChord("A");
-    ASSERT_TRUE(r.IsOk()) << r.GetMessage();
+    ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_EQ(r.Unwrap().kind, InputTriggerKind::Key);
     EXPECT_EQ(r.Unwrap().key, KeyCode::A);
 }
 
 TEST(ParseChord, CtrlS) {
     auto r = ParseChord("Ctrl+S");
-    ASSERT_TRUE(r.IsOk()) << r.GetMessage();
+    ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_EQ(r.Unwrap().kind, InputTriggerKind::Key);
     EXPECT_EQ(r.Unwrap().key, KeyCode::S);
     EXPECT_EQ(static_cast<std::uint8_t>(r.Unwrap().modifiers),
@@ -93,7 +93,7 @@ TEST(ParseChord, CtrlS) {
 
 TEST(ParseChord, CtrlShiftZ) {
     auto r = ParseChord("Ctrl+Shift+Z");
-    ASSERT_TRUE(r.IsOk()) << r.GetMessage();
+    ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_EQ(r.Unwrap().key, KeyCode::Z);
     EXPECT_TRUE(static_cast<bool>(r.Unwrap().modifiers & EditorModifierFlag::Ctrl));
     EXPECT_TRUE(static_cast<bool>(r.Unwrap().modifiers & EditorModifierFlag::Shift));
@@ -101,34 +101,34 @@ TEST(ParseChord, CtrlShiftZ) {
 
 TEST(ParseChord, MouseRight) {
     auto r = ParseChord("MouseRight");
-    ASSERT_TRUE(r.IsOk()) << r.GetMessage();
+    ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_EQ(r.Unwrap().kind, InputTriggerKind::MouseButton);
     EXPECT_EQ(r.Unwrap().mouseButton, MouseButton::Right);
 }
 
 TEST(ParseChord, RmbAlias) {
     auto r = ParseChord("RMB");
-    ASSERT_TRUE(r.IsOk()) << r.GetMessage();
+    ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_EQ(r.Unwrap().kind, InputTriggerKind::MouseButton);
     EXPECT_EQ(r.Unwrap().mouseButton, MouseButton::Right);
 }
 
 TEST(ParseChord, WheelY) {
     auto r = ParseChord("WheelY");
-    ASSERT_TRUE(r.IsOk()) << r.GetMessage();
+    ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_EQ(r.Unwrap().kind, InputTriggerKind::Axis);
     EXPECT_EQ(r.Unwrap().axisSource, InputAxisSource::MouseWheelY);
 }
 
 TEST(ParseChord, WheelAlias) {
     auto r = ParseChord("Wheel");
-    ASSERT_TRUE(r.IsOk()) << r.GetMessage();
+    ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_EQ(r.Unwrap().kind, InputTriggerKind::Axis);
 }
 
 TEST(ParseChord, HeldMouseButtonGate) {
     auto r = ParseChord("RMB+LShift");
-    ASSERT_TRUE(r.IsOk()) << r.GetMessage();
+    ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_TRUE(r.Unwrap().hasHeldMouseButton);
     EXPECT_EQ(r.Unwrap().heldMouseButton, MouseButton::Right);
     EXPECT_EQ(r.Unwrap().kind, InputTriggerKind::Key);
@@ -138,7 +138,7 @@ TEST(ParseChord, HeldMouseButtonGate) {
 TEST(ParseChord, UnknownTriggerReturnsErr) {
     auto r = ParseChord("FooBar");
     ASSERT_TRUE(r.IsErr());
-    EXPECT_EQ(r.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(r.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(ParseChord, EmptyReturnsErr) {
@@ -159,7 +159,7 @@ TEST(ChordRoundTrip, CtrlS) {
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());
-    ASSERT_TRUE(parsed.IsOk()) << parsed.GetMessage();
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
     EXPECT_EQ(parsed.Unwrap(), original);
 }
 
@@ -169,7 +169,7 @@ TEST(ChordRoundTrip, CtrlShiftY) {
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());
-    ASSERT_TRUE(parsed.IsOk()) << parsed.GetMessage();
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
     EXPECT_EQ(parsed.Unwrap(), original);
 }
 
@@ -179,7 +179,7 @@ TEST(ChordRoundTrip, Axis) {
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());
-    ASSERT_TRUE(parsed.IsOk()) << parsed.GetMessage();
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
     EXPECT_EQ(parsed.Unwrap(), original);
 }
 
@@ -189,7 +189,7 @@ TEST(ChordRoundTrip, MouseButtonWithGate) {
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());
-    ASSERT_TRUE(parsed.IsOk()) << parsed.GetMessage();
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
     EXPECT_EQ(parsed.Unwrap(), original);
 }
 
@@ -198,6 +198,6 @@ TEST(ChordRoundTrip, F1) {
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());
-    ASSERT_TRUE(parsed.IsOk()) << parsed.GetMessage();
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
     EXPECT_EQ(parsed.Unwrap(), original);
 }

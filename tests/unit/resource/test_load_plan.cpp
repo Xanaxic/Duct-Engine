@@ -202,7 +202,7 @@ TEST(LoadPlan, DanglingFromAssetId) {
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(LoadPlan, DanglingToAssetId) {
@@ -213,7 +213,7 @@ TEST(LoadPlan, DanglingToAssetId) {
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(LoadPlan, DuplicateMountedAsset) {
@@ -225,7 +225,7 @@ TEST(LoadPlan, DuplicateMountedAsset) {
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(LoadPlan, SelfLoop) {
@@ -236,7 +236,7 @@ TEST(LoadPlan, SelfLoop) {
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(LoadPlan, Cycle) {
@@ -251,5 +251,5 @@ TEST(LoadPlan, Cycle) {
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }

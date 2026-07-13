@@ -69,12 +69,12 @@ namespace detail {
                                                 std::uint32_t baseY) {
     auto x = TryRadicalInverse(index, baseX);
     if (x.IsErr()) {
-        return Result<float2>::Err(x.GetError(), std::string(x.GetMessage()));
+        return Result<float2>::Err(x.GetError());
     }
 
     auto y = TryRadicalInverse(index, baseY);
     if (y.IsErr()) {
-        return Result<float2>::Err(y.GetError(), std::string(y.GetMessage()));
+        return Result<float2>::Err(y.GetError());
     }
 
     return Result<float2>::Ok(float2{x.Unwrap(), y.Unwrap()});

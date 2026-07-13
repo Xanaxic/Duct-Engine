@@ -129,7 +129,7 @@ TEST(ImportManifestBuild, EscapingPathsRejected) {
     auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
                                       manifestPath);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
 }
 
 // BU4: Slots propagated to entries
@@ -332,5 +332,5 @@ TEST(ImportManifestBuild, ValidationErrorsPropagate) {
     auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
                                       manifestPath);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }

@@ -112,8 +112,7 @@ auto VulkanCommandList::Begin() -> Result<void> {
 
     VkResult result = vkBeginCommandBuffer(commandBuffer_, &beginInfo);
     if (result != VK_SUCCESS) {
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vkBeginCommandBuffer", result));
+        return Result<void>::Err(MakeVkError("vkBeginCommandBuffer", result));
     }
 
     isRecording_ = true;
@@ -130,8 +129,7 @@ auto VulkanCommandList::End() -> Result<void> {
 
     VkResult result = vkEndCommandBuffer(commandBuffer_);
     if (result != VK_SUCCESS) {
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vkEndCommandBuffer", result));
+        return Result<void>::Err(MakeVkError("vkEndCommandBuffer", result));
     }
 
     isRecording_ = false;
@@ -164,8 +162,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         const TextureHandle textureHandle = info.colorAttachment.target.texture;
         auto textureInfo = device_.GetTextureInfo(textureHandle);
         if (textureInfo.IsErr()) {
-            return Result<void>::Err(textureInfo.GetError(),
-                                     "BeginRendering: " + std::string(textureInfo.GetMessage()));
+            return duct::PropagateError(textureInfo.GetError(), "BeginRendering: ");
         }
         const TextureInfo infoValue = textureInfo.Unwrap();
         if (!HasAnyFlag(infoValue.usage, TextureUsage::ColorAttachment)) {
@@ -185,8 +182,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
 
         auto textureResult = device_.GetTexture(textureHandle);
         if (textureResult.IsErr()) {
-            return Result<void>::Err(textureResult.GetError(),
-                                     "BeginRendering: " + std::string(textureResult.GetMessage()));
+            return duct::PropagateError(textureResult.GetError(), "BeginRendering: ");
         }
         if (auto pendingLayout =
                 detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
@@ -195,9 +191,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         } else {
             auto layoutResult = device_.GetTextureLayout(textureHandle);
             if (layoutResult.IsErr()) {
-                return Result<void>::Err(layoutResult.GetError(),
-                                         "BeginRendering: " +
-                                             std::string(layoutResult.GetMessage()));
+                return duct::PropagateError(layoutResult.GetError(), "BeginRendering: ");
             }
             oldLayout = layoutResult.Unwrap();
         }
@@ -240,9 +234,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
 
         auto depthInfoResult = device_.GetTextureInfo(depthHandle);
         if (depthInfoResult.IsErr()) {
-            return Result<void>::Err(depthInfoResult.GetError(),
-                                     "BeginRendering: " +
-                                         std::string(depthInfoResult.GetMessage()));
+            return duct::PropagateError(depthInfoResult.GetError(), "BeginRendering: ");
         }
         const TextureInfo depthInfo = depthInfoResult.Unwrap();
         auto depthValidation = detail::ValidateDepthAttachment(info, depthInfo);
@@ -252,9 +244,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
 
         auto depthTextureResult = device_.GetTexture(depthHandle);
         if (depthTextureResult.IsErr()) {
-            return Result<void>::Err(depthTextureResult.GetError(),
-                                     "BeginRendering: " +
-                                         std::string(depthTextureResult.GetMessage()));
+            return duct::PropagateError(depthTextureResult.GetError(), "BeginRendering: ");
         }
         auto& depthTextureRef = depthTextureResult.Unwrap().get();
 
@@ -265,9 +255,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         } else {
             auto layoutResult = device_.GetTextureLayout(depthHandle);
             if (layoutResult.IsErr()) {
-                return Result<void>::Err(layoutResult.GetError(),
-                                         "BeginRendering: " +
-                                             std::string(layoutResult.GetMessage()));
+                return duct::PropagateError(layoutResult.GetError(), "BeginRendering: ");
             }
             depthOldLayout = layoutResult.Unwrap();
         }
@@ -450,15 +438,11 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
         const TextureHandle textureHandle = barrier.texture.texture;
         auto textureInfo = device_.GetTextureInfo(textureHandle);
         if (textureInfo.IsErr()) {
-            return Result<void>::Err(textureInfo.GetError(),
-                                     "TransitionResources: " +
-                                         std::string(textureInfo.GetMessage()));
+            return duct::PropagateError(textureInfo.GetError(), "TransitionResources: ");
         }
         auto textureResult = device_.GetTexture(textureHandle);
         if (textureResult.IsErr()) {
-            return Result<void>::Err(textureResult.GetError(),
-                                     "TransitionResources: " +
-                                         std::string(textureResult.GetMessage()));
+            return duct::PropagateError(textureResult.GetError(), "TransitionResources: ");
         }
 
         VkImageLayout oldLayout = requestedOldLayout;
@@ -469,9 +453,7 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
         } else {
             auto layoutResult = device_.GetTextureLayout(textureHandle);
             if (layoutResult.IsErr()) {
-                return Result<void>::Err(layoutResult.GetError(),
-                                         "TransitionResources: " +
-                                             std::string(layoutResult.GetMessage()));
+                return duct::PropagateError(layoutResult.GetError(), "TransitionResources: ");
             }
             oldLayout = layoutResult.Unwrap();
         }
@@ -499,15 +481,13 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
 
     auto destinationInfoResult = device_.GetTextureInfo(destination);
     if (destinationInfoResult.IsErr()) {
-        return Result<void>::Err(destinationInfoResult.GetError(),
-                                 "CopyTextureRegion destination: " +
-                                     std::string(destinationInfoResult.GetMessage()));
+        return duct::PropagateError(destinationInfoResult.GetError(),
+                                    "CopyTextureRegion destination: ");
     }
     auto destinationTextureResult = device_.GetTexture(destination);
     if (destinationTextureResult.IsErr()) {
-        return Result<void>::Err(destinationTextureResult.GetError(),
-                                 "CopyTextureRegion destination: " +
-                                     std::string(destinationTextureResult.GetMessage()));
+        return duct::PropagateError(destinationTextureResult.GetError(),
+                                    "CopyTextureRegion destination: ");
     }
     const TextureInfo destinationInfo = destinationInfoResult.Unwrap();
     if (!HasAnyFlag(destinationInfo.usage, TextureUsage::TransferDst)) {
@@ -558,7 +538,7 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
         } else {
             auto layout = device_.GetTextureLayout(source.texture);
             if (layout.IsErr()) {
-                return Result<void>::Err(layout.GetError(), std::string(layout.GetMessage()));
+                return Result<void>::Err(layout.GetError());
             }
             sourceLayout = layout.Unwrap();
         }
@@ -571,7 +551,7 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
     } else {
         auto layout = device_.GetTextureLayout(destination);
         if (layout.IsErr()) {
-            return Result<void>::Err(layout.GetError(), std::string(layout.GetMessage()));
+            return Result<void>::Err(layout.GetError());
         }
         destinationLayout = layout.Unwrap();
     }
@@ -659,16 +639,14 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
         if (desc.before.kind == RhiAliasedResourceKind::Texture) {
             auto beforeTexture = device_.GetTexture(desc.before.texture);
             if (beforeTexture.IsErr()) {
-                return Result<void>::Err(beforeTexture.GetError(),
-                                         "TransitionResources aliasing: " +
-                                             std::string(beforeTexture.GetMessage()));
+                return duct::PropagateError(beforeTexture.GetError(),
+                                            "TransitionResources aliasing: ");
             }
         } else if (desc.before.kind == RhiAliasedResourceKind::Buffer) {
             auto beforeBuffer = device_.GetBuffer(desc.before.buffer);
             if (beforeBuffer.IsErr()) {
-                return Result<void>::Err(beforeBuffer.GetError(),
-                                         "TransitionResources aliasing: " +
-                                             std::string(beforeBuffer.GetMessage()));
+                return duct::PropagateError(beforeBuffer.GetError(),
+                                            "TransitionResources aliasing: ");
             }
         }
     }
@@ -676,15 +654,11 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
     if (desc.after.kind == RhiAliasedResourceKind::Texture) {
         auto textureInfo = device_.GetTextureInfo(desc.after.texture);
         if (textureInfo.IsErr()) {
-            return Result<void>::Err(textureInfo.GetError(),
-                                     "TransitionResources aliasing: " +
-                                         std::string(textureInfo.GetMessage()));
+            return duct::PropagateError(textureInfo.GetError(), "TransitionResources aliasing: ");
         }
         auto textureResult = device_.GetTexture(desc.after.texture);
         if (textureResult.IsErr()) {
-            return Result<void>::Err(textureResult.GetError(),
-                                     "TransitionResources aliasing: " +
-                                         std::string(textureResult.GetMessage()));
+            return duct::PropagateError(textureResult.GetError(), "TransitionResources aliasing: ");
         }
         auto& texture = textureResult.Unwrap().get();
         const VkImageAspectFlags aspect = detail::DepthAspectForFormat(textureInfo.Unwrap().format);
@@ -704,9 +678,7 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
     if (desc.after.kind == RhiAliasedResourceKind::Buffer) {
         auto bufferResult = device_.GetBuffer(desc.after.buffer);
         if (bufferResult.IsErr()) {
-            return Result<void>::Err(bufferResult.GetError(),
-                                     "TransitionResources aliasing: " +
-                                         std::string(bufferResult.GetMessage()));
+            return duct::PropagateError(bufferResult.GetError(), "TransitionResources aliasing: ");
         }
         auto& buffer = bufferResult.Unwrap().get();
         VkBufferMemoryBarrier2 barrier{};
@@ -751,8 +723,7 @@ auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
 
     auto vulkanPipeline = device_.GetGraphicsPipeline(pipeline);
     if (vulkanPipeline.IsErr()) {
-        return Result<void>::Err(vulkanPipeline.GetError(),
-                                 std::string(vulkanPipeline.GetMessage()));
+        return Result<void>::Err(vulkanPipeline.GetError());
     }
     auto& pipelineRef = vulkanPipeline.Unwrap().get();
 
@@ -813,7 +784,7 @@ auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offse
 
     auto vulkanBuffer = device_.GetBuffer(buffer);
     if (vulkanBuffer.IsErr()) {
-        return Result<void>::Err(vulkanBuffer.GetError(), std::string(vulkanBuffer.GetMessage()));
+        return Result<void>::Err(vulkanBuffer.GetError());
     }
 
     VkBuffer vkBuf = vulkanBuffer.Unwrap().get().GetVkBuffer();
@@ -832,12 +803,12 @@ auto VulkanCommandList::SetBindGroup(std::uint32_t groupIndex, PipelineHandle pi
 
     auto vkSet = device_.ValidateBindGroupBinding(groupIndex, pipelineLayout, bindGroup);
     if (vkSet.IsErr()) {
-        return Result<void>::Err(vkSet.GetError(), std::string(vkSet.GetMessage()));
+        return Result<void>::Err(vkSet.GetError());
     }
 
     auto layout = device_.GetPipelineLayout(pipelineLayout);
     if (layout.IsErr()) {
-        return Result<void>::Err(layout.GetError(), std::string(layout.GetMessage()));
+        return Result<void>::Err(layout.GetError());
     }
 
     VkDescriptorSet vkDescSet = vkSet.Unwrap();
@@ -861,7 +832,7 @@ auto VulkanCommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_t offset
 
     auto vulkanBuffer = device_.GetBuffer(buffer);
     if (vulkanBuffer.IsErr()) {
-        return Result<void>::Err(vulkanBuffer.GetError(), std::string(vulkanBuffer.GetMessage()));
+        return Result<void>::Err(vulkanBuffer.GetError());
     }
 
     // v0: uint32 index type only.
@@ -935,7 +906,7 @@ auto VulkanCommandList::PushConstants(PipelineHandle pipelineLayout, ShaderStage
 
     auto layout = device_.GetPipelineLayout(pipelineLayout);
     if (layout.IsErr()) {
-        return Result<void>::Err(layout.GetError(), std::string(layout.GetMessage()));
+        return Result<void>::Err(layout.GetError());
     }
     auto& pipelineLayoutRef = layout.Unwrap().get();
 

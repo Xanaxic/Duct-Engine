@@ -47,7 +47,7 @@ TEST(EditorProjectTemplate, CreateGeneratesValidProject) {
     };
 
     auto result = CreateProjectFromTemplate(desc);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& project = result.Unwrap();
 
     EXPECT_FALSE(project.id.IsNull());
@@ -62,7 +62,7 @@ TEST(EditorProjectTemplate, CreateProducesAllExpectedFiles) {
     };
 
     auto result = CreateProjectFromTemplate(desc);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto projectDir = temp.Path() / "FileProject";
 
     std::error_code ec;
@@ -81,12 +81,12 @@ TEST(EditorProjectTemplate, CreateRoundTripsThroughLoadProject) {
     };
 
     auto createResult = CreateProjectFromTemplate(desc);
-    ASSERT_TRUE(createResult.IsOk()) << createResult.GetMessage();
+    ASSERT_TRUE(createResult.IsOk()) << createResult.GetError().Message();
     const auto& created = createResult.Unwrap();
 
     // Load the created project back.
     auto loaded = LoadProject(created.projectPath.string().c_str());
-    ASSERT_TRUE(loaded.IsOk()) << loaded.GetMessage();
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     const auto& loaded2 = loaded.Unwrap();
 
     EXPECT_EQ(duct::core::FormatGuid(loaded2.id), duct::core::FormatGuid(created.id));
@@ -102,7 +102,7 @@ TEST(EditorProjectTemplate, DefaultSceneRoundTripsAsZeroEntities) {
     };
 
     auto createResult = CreateProjectFromTemplate(desc);
-    ASSERT_TRUE(createResult.IsOk()) << createResult.GetMessage();
+    ASSERT_TRUE(createResult.IsOk()) << createResult.GetError().Message();
     const auto scenePath = createResult.Unwrap().contentRoot / "Scenes" / "Main.ductscene";
 
     duct::core::TypeRegistry typeRegistry;
@@ -111,7 +111,7 @@ TEST(EditorProjectTemplate, DefaultSceneRoundTripsAsZeroEntities) {
     duct::scene::SceneSerializer serializer(typeRegistry);
     auto loadResult = serializer.Load(sceneWorld, ReadBinaryFile(scenePath));
 
-    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     EXPECT_EQ(world.GetEntityCount(), 0u);
     EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
 }
@@ -125,7 +125,7 @@ TEST(EditorProjectTemplate, EmptyProjectNameReturnsErr) {
 
     auto result = CreateProjectFromTemplate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorProjectTemplate, PathUnsafeProjectNameReturnsErr) {
@@ -137,7 +137,7 @@ TEST(EditorProjectTemplate, PathUnsafeProjectNameReturnsErr) {
 
     auto result = CreateProjectFromTemplate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorProjectTemplate, ReservedProjectNameReturnsErr) {
@@ -149,7 +149,7 @@ TEST(EditorProjectTemplate, ReservedProjectNameReturnsErr) {
 
     auto result = CreateProjectFromTemplate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorProjectTemplate, EmptyParentDirReturnsErr) {
@@ -160,7 +160,7 @@ TEST(EditorProjectTemplate, EmptyParentDirReturnsErr) {
 
     auto result = CreateProjectFromTemplate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorProjectTemplate, ExistingNonEmptyDirReturnsErr) {
@@ -179,5 +179,5 @@ TEST(EditorProjectTemplate, ExistingNonEmptyDirReturnsErr) {
 
     auto result = CreateProjectFromTemplate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
 }

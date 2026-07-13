@@ -9,9 +9,7 @@ auto BuildSceneFrameUniforms(const RenderViewData& view, const RenderLightingDat
                              bool hasEnvironmentLighting) -> Result<SceneFrameUniforms> {
     auto inverseResult = view.viewProjectionMatrix.TryInverse();
     if (inverseResult.IsErr()) {
-        return Result<SceneFrameUniforms>::Err(inverseResult.GetError(),
-                                               "BuildSceneFrameUniforms: " +
-                                                   std::string(inverseResult.GetMessage()));
+        return duct::PropagateError(inverseResult.GetError(), "BuildSceneFrameUniforms: ");
     }
 
     SceneFrameUniforms uniforms;

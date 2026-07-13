@@ -61,7 +61,7 @@ auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
                              .title = kViewportPanelDesc.displayTitle.data(),
                              .open = ctx.panelOpen});
     if (windowResult.IsErr()) {
-        return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
+        return Result<void>::Err(windowResult.GetError());
     }
     auto window = std::move(windowResult).Unwrap();
     if (window.IsVisible()) {
@@ -77,7 +77,7 @@ auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
         auto cursor = dgui::CursorScreenPosition(dguiContext);
         if (available.IsErr() || cursor.IsErr()) {
             const auto& error = available.IsErr() ? available : cursor;
-            return Result<void>::Err(error.GetError(), std::string(error.GetMessage()));
+            return Result<void>::Err(error.GetError());
         }
         contentWidth_ =
             static_cast<std::uint32_t>(std::max(0.0F, std::floor(available.Unwrap().x)));
@@ -96,7 +96,7 @@ auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
             return surface;
         auto canvas = dgui::DguiCanvas::Create(*ctx.services->dguiFrame);
         if (canvas.IsErr()) {
-            return Result<void>::Err(canvas.GetError(), std::string(canvas.GetMessage()));
+            return Result<void>::Err(canvas.GetError());
         }
         auto image = canvas.Unwrap().ViewportImage(dgui::DguiViewportImageDesc{
             .id = dgui::DguiId{.value = "duct.editor.viewport.image"},
@@ -104,7 +104,7 @@ auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
             .rect = ToDguiRect(contentRect_),
         });
         if (image.IsErr()) {
-            return Result<void>::Err(image.GetError(), std::string(image.GetMessage()));
+            return Result<void>::Err(image.GetError());
         }
         imageInteraction_ = image.Unwrap();
     }

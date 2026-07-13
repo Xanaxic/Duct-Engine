@@ -15,7 +15,7 @@ namespace {
 
 [[nodiscard]] auto MakeTempDir(std::string_view label) -> duct::tests::TempDir {
     auto result = duct::tests::TempDir::Create(label);
-    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     return std::move(result).Unwrap();
 }
 
@@ -36,7 +36,7 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
 
 TEST(ApplicationResourceRootPolicy, BuiltInModesDeclareEngineResourceRequirements) {
     auto scene = duct::app::BuiltInRenderPathRequiresEngineResources("scene");
-    ASSERT_TRUE(scene.IsOk()) << scene.GetMessage();
+    ASSERT_TRUE(scene.IsOk()) << scene.GetError().Message();
     EXPECT_TRUE(scene.Unwrap());
 }
 
@@ -44,7 +44,7 @@ TEST(ApplicationResourceRootPolicy, NonSceneBuiltInModeCannotChooseAResourceRequ
     for (const std::string mode : {"clear", "triangle", "textured_quad", "missing_mode"}) {
         auto result = duct::app::BuiltInRenderPathRequiresEngineResources(mode);
         ASSERT_TRUE(result.IsErr()) << mode;
-        EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+        EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     }
 }
 
@@ -63,7 +63,7 @@ TEST(ApplicationResourceRootPolicy, ExplicitEngineResourceRootTakesPrecedence) {
     desc.engineResourceRoot = overrideRootString.c_str();
 
     auto result = duct::app::ResolveEngineResourceRoot(desc, config, temp.Subpath("engine.toml"));
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), Canonical(overrideRoot));
 }
 
@@ -79,7 +79,7 @@ TEST(ApplicationResourceRootPolicy, ConfigEngineResourceRootIsRelativeToConfigFi
 
     duct::app::ApplicationDesc desc;
     auto result = duct::app::ResolveEngineResourceRoot(desc, config, configDir / "engine.toml");
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), Canonical(resourceRoot));
 }
 
@@ -92,7 +92,7 @@ TEST(ApplicationResourceRootPolicy, MissingEngineResourceRootReturnsInvalidPath)
     duct::app::ApplicationDesc desc;
     auto result = duct::app::ResolveEngineResourceRoot(desc, config, temp.Subpath("engine.toml"));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(ApplicationCreateResourceRoot, RenderingDisabledDoesNotRequireEngineResources) {
@@ -105,14 +105,14 @@ TEST(ApplicationCreateResourceRoot, RenderingDisabledDoesNotRequireEngineResourc
 
     auto app = duct::app::Application::Create(desc);
     if (app.IsErr() &&
-        std::string(app.GetMessage()).find("Failed to create platform") != std::string::npos) {
+        std::string(app.GetError().Message()).find("Failed to create platform") != std::string::npos) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
     if (app.IsErr() &&
-        std::string(app.GetMessage()).find("Failed to create window") != std::string::npos) {
+        std::string(app.GetError().Message()).find("Failed to create window") != std::string::npos) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
-    ASSERT_TRUE(app.IsOk()) << app.GetMessage();
+    ASSERT_TRUE(app.IsOk()) << app.GetError().Message();
 }
 
 TEST(ApplicationControl, RequestQuitBeforeRunExitsCleanly) {
@@ -125,21 +125,21 @@ TEST(ApplicationControl, RequestQuitBeforeRunExitsCleanly) {
 
     auto appResult = duct::app::Application::Create(desc);
     if (appResult.IsErr() &&
-        std::string(appResult.GetMessage()).find("Failed to create platform") !=
+        std::string(appResult.GetError().Message()).find("Failed to create platform") !=
             std::string::npos) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
     if (appResult.IsErr() &&
-        std::string(appResult.GetMessage()).find("Failed to create window") != std::string::npos) {
+        std::string(appResult.GetError().Message()).find("Failed to create window") != std::string::npos) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
-    ASSERT_TRUE(appResult.IsOk()) << appResult.GetMessage();
+    ASSERT_TRUE(appResult.IsOk()) << appResult.GetError().Message();
 
     auto app = std::move(appResult).Unwrap();
     app.RequestQuit();
 
     auto run = app.Run();
-    EXPECT_TRUE(run.IsOk()) << run.GetMessage();
+    EXPECT_TRUE(run.IsOk()) << run.GetError().Message();
 }
 
 TEST(ApplicationCreateResourceRoot,
@@ -152,8 +152,8 @@ TEST(ApplicationCreateResourceRoot,
 
     auto app = duct::app::Application::Create(desc);
     ASSERT_TRUE(app.IsErr());
-    EXPECT_EQ(app.GetError(), duct::ErrorCode::InvalidPath);
-    EXPECT_NE(std::string(app.GetMessage()).find("Engine resource root is not configured"),
+    EXPECT_EQ(app.GetError().Code(), duct::ErrorCode::InvalidPath);
+    EXPECT_NE(std::string(app.GetError().Message()).find("Engine resource root is not configured"),
               std::string::npos);
 }
 
@@ -176,7 +176,7 @@ mode = "scene"
 
     auto app = duct::app::Application::Create(desc);
     ASSERT_TRUE(app.IsErr());
-    EXPECT_EQ(app.GetError(), duct::ErrorCode::InvalidPath);
-    EXPECT_NE(std::string(app.GetMessage()).find("Engine resource root is not configured"),
+    EXPECT_EQ(app.GetError().Code(), duct::ErrorCode::InvalidPath);
+    EXPECT_NE(std::string(app.GetError().Message()).find("Engine resource root is not configured"),
               std::string::npos);
 }

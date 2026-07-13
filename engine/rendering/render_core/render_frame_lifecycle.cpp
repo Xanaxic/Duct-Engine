@@ -16,8 +16,7 @@ auto FrameToken::GetFrameSlot() const -> Result<RenderFrameSlot> {
                                             "FrameToken: token is not associated with a lifecycle");
     }
     if (auto validation = lifecycle_->ValidateToken(*this); validation.IsErr()) {
-        return Result<RenderFrameSlot>::Err(validation.GetError(),
-                                            std::string(validation.GetMessage()));
+        return Result<RenderFrameSlot>::Err(validation.GetError());
     }
     return Result<RenderFrameSlot>::Ok(slot_);
 }
@@ -28,8 +27,7 @@ auto FrameToken::GetFrameSerial() const -> Result<RenderFrameSerial> {
             ErrorCode::InvalidData, "FrameToken: token is not associated with a lifecycle");
     }
     if (auto validation = lifecycle_->ValidateToken(*this); validation.IsErr()) {
-        return Result<RenderFrameSerial>::Err(validation.GetError(),
-                                              std::string(validation.GetMessage()));
+        return Result<RenderFrameSerial>::Err(validation.GetError());
     }
     return Result<RenderFrameSerial>::Ok(serial_);
 }
@@ -45,8 +43,7 @@ auto FrameToken::GetResourceIdentity(const RenderOutputId& outputId) const
                                                         "FrameToken: outputId must be non-empty");
     }
     if (auto validation = lifecycle_->ValidateToken(*this); validation.IsErr()) {
-        return Result<RenderFrameResourceIdentity>::Err(validation.GetError(),
-                                                        std::string(validation.GetMessage()));
+        return Result<RenderFrameResourceIdentity>::Err(validation.GetError());
     }
     return Result<RenderFrameResourceIdentity>::Ok(
         RenderFrameResourceIdentity{serial_, slot_, outputId});
@@ -82,8 +79,7 @@ auto RenderFrameLifecycle::Create(const RenderFrameLifecycleDesc& desc)
     -> Result<RenderFrameLifecycle> {
     if (auto configResult = ValidateFramesInFlightConfig(desc.framesInFlight);
         configResult.IsErr()) {
-        return Result<RenderFrameLifecycle>::Err(configResult.GetError(),
-                                                 std::string(configResult.GetMessage()));
+        return Result<RenderFrameLifecycle>::Err(configResult.GetError());
     }
     if (desc.ownerThreadPolicy == OwnerThreadAccessPolicy::SingleOwnerThread &&
         desc.ownerToken.ownerId == 0) {
@@ -119,9 +115,8 @@ auto RenderFrameLifecycle::ValidateOwner(OwnerThreadToken token) const -> Result
 auto RenderFrameLifecycle::BeginFrame(const RenderFrameBeginDesc& desc) -> Result<FrameToken> {
     if (auto ownerResult = ValidateOwner(desc.ownerToken); ownerResult.IsErr()) {
         diagnostics_.Add(RenderDiagnosticSeverity::Error, "render.owner_thread_violation",
-                         std::string(ownerResult.GetMessage()));
-        return Result<FrameToken>::Err(ownerResult.GetError(),
-                                       std::string(ownerResult.GetMessage()));
+                         std::string(ownerResult.GetError().Message()));
+        return Result<FrameToken>::Err(ownerResult.GetError());
     }
     if (state_ == RenderFrameLifecycleState::DeviceLost) {
         return Result<FrameToken>::Err(ErrorCode::DeviceLost,
@@ -129,20 +124,18 @@ auto RenderFrameLifecycle::BeginFrame(const RenderFrameBeginDesc& desc) -> Resul
     }
     if (state_ != RenderFrameLifecycleState::Idle) {
         auto err = FailTransition("BeginFrame");
-        return Result<FrameToken>::Err(err.GetError(), std::string(err.GetMessage()));
+        return Result<FrameToken>::Err(err.GetError());
     }
     if (auto outputResult = ValidateRenderOutputSet(desc.outputSet, nullptr);
         outputResult.IsErr()) {
-        return Result<FrameToken>::Err(outputResult.GetError(),
-                                       std::string(outputResult.GetMessage()));
+        return Result<FrameToken>::Err(outputResult.GetError());
     }
     const std::uint32_t slotIndex =
         static_cast<std::uint32_t>((nextSerial_.value - 1U) % slotInUse_.size());
     activeSlot_ = RenderFrameSlot{slotIndex};
 
     if (auto pressureResult = ResolveBackPressureBeforeFrame(activeSlot_); pressureResult.IsErr()) {
-        return Result<FrameToken>::Err(pressureResult.GetError(),
-                                       std::string(pressureResult.GetMessage()));
+        return Result<FrameToken>::Err(pressureResult.GetError());
     }
 
     if (!ActiveSlotAvailable(activeSlot_)) {

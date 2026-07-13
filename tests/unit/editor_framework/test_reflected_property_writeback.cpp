@@ -17,7 +17,7 @@ TEST(ReflectedPropertyWriteback, WritesValueAndMarksTransformDirty) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     auto ctxResult = duct::editor_framework::EditorReflectionContext::Create();
-    ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetMessage();
+    ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetError().Message();
     auto context = std::move(ctxResult).Unwrap();
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
@@ -39,7 +39,7 @@ TEST(ReflectedPropertyWriteback, WritesValueAndMarksTransformDirty) {
     auto wrote = duct::editor::WriteReflectedProperty(*positionProp, view.Unwrap().instance,
                                                       &newPosition, sceneWorld, entity,
                                                       duct::scene::Transform::StaticTypeHash());
-    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetError().Message();
 
     EXPECT_FLOAT_EQ(world.GetComponent<duct::scene::Transform>(entity).Unwrap().get().position.x,
                     7.0F);
@@ -50,7 +50,7 @@ TEST(ReflectedPropertyWriteback, TransformScaleWriteAlsoMarksDirty) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     auto ctxResult = duct::editor_framework::EditorReflectionContext::Create();
-    ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetMessage();
+    ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetError().Message();
     auto context = std::move(ctxResult).Unwrap();
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
@@ -74,7 +74,7 @@ TEST(ReflectedPropertyWriteback, TransformScaleWriteAlsoMarksDirty) {
     auto wrote = duct::editor::WriteReflectedProperty(*scaleProp, view.Unwrap().instance, &newScale,
                                                       sceneWorld, entity,
                                                       duct::scene::Transform::StaticTypeHash());
-    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetError().Message();
     EXPECT_TRUE(world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value);
 }
 
@@ -82,7 +82,7 @@ TEST(ReflectedPropertyWriteback, TransformWritePreflightFailureDoesNotMutateValu
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     auto ctxResult = duct::editor_framework::EditorReflectionContext::Create();
-    ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetMessage();
+    ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetError().Message();
     auto context = std::move(ctxResult).Unwrap();
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
@@ -107,7 +107,7 @@ TEST(ReflectedPropertyWriteback, TransformWritePreflightFailureDoesNotMutateValu
                                                       duct::scene::Transform::StaticTypeHash());
 
     ASSERT_TRUE(wrote.IsErr());
-    EXPECT_EQ(wrote.GetError(), duct::ErrorCode::ComponentRequired);
+    EXPECT_EQ(wrote.GetError().Code(), duct::ErrorCode::ComponentRequired);
     EXPECT_FLOAT_EQ(world.GetComponent<duct::scene::Transform>(entity).Unwrap().get().position.x,
                     0.0F);
 }
@@ -116,7 +116,7 @@ TEST(ReflectedPropertyWriteback, NonTransformWriteDoesNotMarkTransformDirty) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     auto ctxResult = duct::editor_framework::EditorReflectionContext::Create();
-    ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetMessage();
+    ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetError().Message();
     auto context = std::move(ctxResult).Unwrap();
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
@@ -139,7 +139,7 @@ TEST(ReflectedPropertyWriteback, NonTransformWriteDoesNotMarkTransformDirty) {
     auto wrote =
         duct::editor::WriteReflectedProperty(*fovProp, &camera, &newFov, sceneWorld, entity,
                                              duct::camera::CameraComponent::StaticTypeHash());
-    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetError().Message();
     EXPECT_FLOAT_EQ(camera.fovY, 1.2F);
     EXPECT_FALSE(world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value);
 }

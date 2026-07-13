@@ -52,7 +52,7 @@ template <typename T>
     -> Result<std::string> {
     auto value = property.GetValue<T>(instance);
     if (value.IsErr()) {
-        return Result<std::string>::Err(value.GetError(), std::string(value.GetMessage()));
+        return Result<std::string>::Err(value.GetError());
     }
     if constexpr (std::is_same_v<T, bool>) {
         return Result<std::string>::Ok(value.Unwrap() ? "true" : "false");
@@ -65,7 +65,7 @@ template <typename T>
     -> Result<std::string> {
     auto value = property.GetValue<math::float3>(instance);
     if (value.IsErr()) {
-        return Result<std::string>::Err(value.GetError(), std::string(value.GetMessage()));
+        return Result<std::string>::Err(value.GetError());
     }
     const auto vector = value.Unwrap();
     std::ostringstream out;
@@ -79,16 +79,16 @@ template <typename T>
     std::uint64_t rawValue = 0;
     auto copied = property.CopyValue(instance, &rawValue);
     if (copied.IsErr()) {
-        return Result<std::string>::Err(copied.GetError(), std::string(copied.GetMessage()));
+        return Result<std::string>::Err(copied.GetError());
     }
     auto enumType = types.GetEnumType(property.enumHash);
     if (enumType.IsErr()) {
-        return Result<std::string>::Err(enumType.GetError(), std::string(enumType.GetMessage()));
+        return Result<std::string>::Err(enumType.GetError());
     }
     const std::uint64_t raw = core::CanonicalizeEnumRawValue(rawValue, property.size);
     auto name = enumType.Unwrap().get().GetName(raw);
     if (name.IsErr()) {
-        return Result<std::string>::Err(name.GetError(), std::string(name.GetMessage()));
+        return Result<std::string>::Err(name.GetError());
     }
     return Result<std::string>::Ok(std::string{name.Unwrap()});
 }
@@ -130,7 +130,7 @@ template <typename T>
     auto command = editor_documents::SetTrivialReflectedPropertyCommand::Create(
         *context.sceneWorld, reflection.Editors(), sceneId, componentTypeHash, property, &value);
     if (command.IsErr()) {
-        return Result<void>::Err(command.GetError(), std::string(command.GetMessage()));
+        return Result<void>::Err(command.GetError());
     }
     editor_documents::SceneCommandContext commandContext(*context.sceneWorld);
     return context.commandStack.Execute(std::move(command).Unwrap(), commandContext, mergeKey);
@@ -146,11 +146,11 @@ template <typename T, typename DrawFn>
     -> Result<void> {
     auto value = property.GetValue<T>(instance);
     if (value.IsErr()) {
-        return Result<void>::Err(value.GetError(), std::string(value.GetMessage()));
+        return Result<void>::Err(value.GetError());
     }
     auto drawn = draw(value.Unwrap());
     if (drawn.IsErr()) {
-        return Result<void>::Err(drawn.GetError(), std::string(drawn.GetMessage()));
+        return Result<void>::Err(drawn.GetError());
     }
     auto edit = drawn.Unwrap();
     if (!edit.interaction.edited) {
@@ -188,13 +188,13 @@ ExecuteInspectorEnumEdit(editor_framework::EditContext& context,
     std::uint64_t currentRaw = 0;
     auto copied = property.CopyValue(instance, &currentRaw);
     if (copied.IsErr()) {
-        return Result<void>::Err(copied.GetError(), std::string(copied.GetMessage()));
+        return Result<void>::Err(copied.GetError());
     }
     const std::uint64_t canonicalCurrent =
         core::CanonicalizeEnumRawValue(currentRaw, property.size);
     auto enumType = reflection.Types().GetEnumType(property.enumHash);
     if (enumType.IsErr()) {
-        return Result<void>::Err(enumType.GetError(), std::string(enumType.GetMessage()));
+        return Result<void>::Err(enumType.GetError());
     }
 
     auto label = dgui::SeparatorText(dguiContext, property.name);
@@ -210,7 +210,7 @@ ExecuteInspectorEnumEdit(editor_framework::EditContext& context,
                                                 .selected = option.rawValue == canonicalCurrent,
                                             });
         if (selected.IsErr()) {
-            return Result<void>::Err(selected.GetError(), std::string(selected.GetMessage()));
+            return Result<void>::Err(selected.GetError());
         }
         if (!selected.Unwrap().interaction.pressed) {
             continue;
@@ -246,7 +246,7 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
     if (!property.CanWrite()) {
         auto formatted = FormatPropertyValue(reflection.Types(), property, instance);
         if (formatted.IsErr()) {
-            return Result<void>::Err(formatted.GetError(), std::string(formatted.GetMessage()));
+            return Result<void>::Err(formatted.GetError());
         }
         return dgui::LabelValue(dguiContext, property.name, formatted.Unwrap());
     }
@@ -298,7 +298,7 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
     default: {
         auto formatted = FormatPropertyValue(reflection.Types(), property, instance);
         if (formatted.IsErr()) {
-            return Result<void>::Err(formatted.GetError(), std::string(formatted.GetMessage()));
+            return Result<void>::Err(formatted.GetError());
         }
         return dgui::LabelValue(dguiContext, property.name, formatted.Unwrap());
     }
@@ -325,16 +325,16 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
                                        : sceneWorld.GetName(entity);
     auto entityHeading = dgui::SeparatorText(dguiContext, "Entity");
     if (entityHeading.IsErr()) {
-        return Result<void>::Err(entityHeading.GetError(), std::string(entityHeading.GetMessage()));
+        return Result<void>::Err(entityHeading.GetError());
     }
     auto entityNameRow = dgui::LabelValue(dguiContext, "Name", entityName);
     if (entityNameRow.IsErr()) {
-        return Result<void>::Err(entityNameRow.GetError(), std::string(entityNameRow.GetMessage()));
+        return Result<void>::Err(entityNameRow.GetError());
     }
     auto entityIdRow =
         dgui::LabelValue(dguiContext, "Scene ID", core::FormatGuid(selectedSceneId.value()));
     if (entityIdRow.IsErr()) {
-        return Result<void>::Err(entityIdRow.GetError(), std::string(entityIdRow.GetMessage()));
+        return Result<void>::Err(entityIdRow.GetError());
     }
 
     const auto& world = sceneWorld.GetWorld();
@@ -349,8 +349,9 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
         }
         auto view = inspector.GetInstance(world, entity, desc.typeHash);
         if (view.IsErr()) {
-            drawResult = Result<void>::Err(view.GetError(),
-                                           "InspectorPanel: " + std::string(view.GetMessage()));
+            auto error = view.GetError();
+            drawResult = Result<void>::Err(
+                std::move(error).WithContext("InspectorPanel component lookup failed"));
             return;
         }
         const auto componentView = view.Unwrap();
@@ -371,9 +372,9 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
             auto row = DrawInspectorProperty(dguiContext, context, reflection,
                                              selectedSceneId.value(), desc, property, instance);
             if (row.IsErr()) {
-                drawResult =
-                    Result<void>::Err(row.GetError(), "InspectorPanel property '" + property.name +
-                                                          "': " + std::string(row.GetMessage()));
+                auto error = row.GetError();
+                drawResult = Result<void>::Err(std::move(error).WithContext(
+                    "InspectorPanel property '" + property.name + "' failed"));
                 return;
             }
         }
@@ -408,7 +409,7 @@ auto InspectorPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<v
                              .title = kInspectorPanelDesc.displayTitle.data(),
                              .open = ctx.panelOpen});
     if (windowResult.IsErr()) {
-        return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
+        return Result<void>::Err(windowResult.GetError());
     }
     auto window = std::move(windowResult).Unwrap();
     if (window.IsVisible()) {

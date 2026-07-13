@@ -57,7 +57,7 @@ auto EncodeReplicatedValue(networking::PacketWriter& writer, core::PropertyType 
         // explicit field-by-field LE, never a raw component memcpy.
         auto valueResult = CopyFromStorage<duct::math::float3>(storage, "Float3");
         if (valueResult.IsErr()) {
-            return Result<void>::Err(valueResult.GetError(), std::string(valueResult.GetMessage()));
+            return Result<void>::Err(valueResult.GetError());
         }
         const auto value = valueResult.Unwrap();
         if (auto result = writer.WriteF32(value.x); result.IsErr())
@@ -71,7 +71,7 @@ auto EncodeReplicatedValue(networking::PacketWriter& writer, core::PropertyType 
         // explicit float fields to keep the wire layout independent of padding.
         auto valueResult = CopyFromStorage<duct::math::Quat>(storage, "Quat");
         if (valueResult.IsErr()) {
-            return Result<void>::Err(valueResult.GetError(), std::string(valueResult.GetMessage()));
+            return Result<void>::Err(valueResult.GetError());
         }
         const auto value = valueResult.Unwrap();
         if (auto result = writer.WriteF32(value.x); result.IsErr())
@@ -94,29 +94,29 @@ auto DecodeReplicatedValue(networking::PacketReader& reader, core::PropertyType 
     case core::PropertyType::Float3: {
         auto x = reader.ReadF32();
         if (x.IsErr())
-            return Result<std::vector<std::byte>>::Err(x.GetError(), std::string(x.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(x.GetError());
         auto y = reader.ReadF32();
         if (y.IsErr())
-            return Result<std::vector<std::byte>>::Err(y.GetError(), std::string(y.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(y.GetError());
         auto z = reader.ReadF32();
         if (z.IsErr())
-            return Result<std::vector<std::byte>>::Err(z.GetError(), std::string(z.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(z.GetError());
         return CopyToStorage(duct::math::float3{x.Unwrap(), y.Unwrap(), z.Unwrap()}, storageSize,
                              "Float3");
     }
     case core::PropertyType::Quat: {
         auto x = reader.ReadF32();
         if (x.IsErr())
-            return Result<std::vector<std::byte>>::Err(x.GetError(), std::string(x.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(x.GetError());
         auto y = reader.ReadF32();
         if (y.IsErr())
-            return Result<std::vector<std::byte>>::Err(y.GetError(), std::string(y.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(y.GetError());
         auto z = reader.ReadF32();
         if (z.IsErr())
-            return Result<std::vector<std::byte>>::Err(z.GetError(), std::string(z.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(z.GetError());
         auto w = reader.ReadF32();
         if (w.IsErr())
-            return Result<std::vector<std::byte>>::Err(w.GetError(), std::string(w.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(w.GetError());
         return CopyToStorage(duct::math::Quat{x.Unwrap(), y.Unwrap(), z.Unwrap(), w.Unwrap()},
                              storageSize, "Quat");
     }

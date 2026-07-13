@@ -26,8 +26,7 @@ namespace {
     -> Result<dgui::DguiInteractionResult> {
     auto interaction = canvas.HitTarget(dgui::DguiHitTargetDesc{.id = id, .rect = rect});
     if (interaction.IsErr()) {
-        return Result<dgui::DguiInteractionResult>::Err(interaction.GetError(),
-                                                         std::string(interaction.GetMessage()));
+        return Result<dgui::DguiInteractionResult>::Err(interaction.GetError());
     }
     auto surface = dgui::DrawSurface(
         context, dgui::DguiSurfaceDesc{.rect = rect,
@@ -37,14 +36,12 @@ namespace {
                                        .stroke = dgui::DguiStrokeRole::Subtle,
                                        .radius = 0.0F});
     if (surface.IsErr()) {
-        return Result<dgui::DguiInteractionResult>::Err(surface.GetError(),
-                                                         std::string(surface.GetMessage()));
+        return Result<dgui::DguiInteractionResult>::Err(surface.GetError());
     }
     auto text = dgui::DrawTextClipped(context, rect, dgui::DguiTextRole::Primary, label,
                                       dgui::DguiTextAlign::Center);
     if (text.IsErr()) {
-        return Result<dgui::DguiInteractionResult>::Err(text.GetError(),
-                                                         std::string(text.GetMessage()));
+        return Result<dgui::DguiInteractionResult>::Err(text.GetError());
     }
     return interaction;
 }
@@ -100,13 +97,11 @@ auto DuctWindowChrome(dgui::DguiFrame& frame, const DuctWindowChromeDesc& desc)
     }
     auto geometry = DuctWindowChromeButtonStrip(desc.strip);
     if (geometry.IsErr()) {
-        return Result<DuctWindowChromeResult>::Err(geometry.GetError(),
-                                                   std::string(geometry.GetMessage()));
+        return Result<DuctWindowChromeResult>::Err(geometry.GetError());
     }
     auto canvasResult = dgui::DguiCanvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return Result<DuctWindowChromeResult>::Err(canvasResult.GetError(),
-                                                   std::string(canvasResult.GetMessage()));
+        return Result<DuctWindowChromeResult>::Err(canvasResult.GetError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
     const dgui::DguiContext& context = frame.Context();
@@ -118,14 +113,12 @@ auto DuctWindowChrome(dgui::DguiFrame& frame, const DuctWindowChromeDesc& desc)
                                        .stroke = dgui::DguiStrokeRole::Strong,
                                        .radius = 0.0F});
     if (titleSurface.IsErr()) {
-        return Result<DuctWindowChromeResult>::Err(titleSurface.GetError(),
-                                                   std::string(titleSurface.GetMessage()));
+        return Result<DuctWindowChromeResult>::Err(titleSurface.GetError());
     }
 
     auto scopeResult = dgui::DguiIdScope::Begin(context, desc.id);
     if (scopeResult.IsErr()) {
-        return Result<DuctWindowChromeResult>::Err(scopeResult.GetError(),
-                                                   std::string(scopeResult.GetMessage()));
+        return Result<DuctWindowChromeResult>::Err(scopeResult.GetError());
     }
     auto scope = std::move(scopeResult).Unwrap();
     const std::array<std::pair<dgui::DguiId, const char*>, 3> buttons{{
@@ -145,7 +138,7 @@ auto DuctWindowChrome(dgui::DguiFrame& frame, const DuctWindowChromeDesc& desc)
                                             buttons[index].second);
         if (interaction.IsErr()) {
             return Result<DuctWindowChromeResult>::Err(
-                interaction.GetError(), std::string(interaction.GetMessage()));
+                interaction.GetError());
         }
         if (!interaction.Unwrap().pressed) {
             continue;
@@ -156,8 +149,7 @@ auto DuctWindowChrome(dgui::DguiFrame& frame, const DuctWindowChromeDesc& desc)
     }
     auto scopeEnd = scope.End();
     if (scopeEnd.IsErr()) {
-        return Result<DuctWindowChromeResult>::Err(scopeEnd.GetError(),
-                                                   std::string(scopeEnd.GetMessage()));
+        return Result<DuctWindowChromeResult>::Err(scopeEnd.GetError());
     }
     return Result<DuctWindowChromeResult>::Ok(DuctWindowChromeResult{
         .action = action,

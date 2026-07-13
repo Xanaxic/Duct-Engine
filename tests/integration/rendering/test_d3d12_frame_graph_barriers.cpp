@@ -22,7 +22,7 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
 }
 
 struct LiveD3D12Device {
@@ -35,8 +35,7 @@ struct LiveD3D12Device {
     auto platformResult = duct::platform::Platform::Create(
         duct::platform::PlatformInitDesc{.appName = "Duct D3D12 FrameGraph Barrier Test"});
     if (platformResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(platformResult.GetError(),
-                                                  std::string(platformResult.GetMessage()));
+        return duct::Result<LiveD3D12Device>::Err(platformResult.GetError());
     }
     auto platform = std::move(platformResult).Unwrap();
 
@@ -49,8 +48,7 @@ struct LiveD3D12Device {
         .highDpi = false,
     });
     if (windowResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(windowResult.GetError(),
-                                                  std::string(windowResult.GetMessage()));
+        return duct::Result<LiveD3D12Device>::Err(windowResult.GetError());
     }
     auto window = std::move(windowResult).Unwrap();
 
@@ -62,8 +60,7 @@ struct LiveD3D12Device {
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
     if (deviceResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(deviceResult.GetError(),
-                                                  std::string(deviceResult.GetMessage()));
+        return duct::Result<LiveD3D12Device>::Err(deviceResult.GetError());
     }
 
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
@@ -134,16 +131,16 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
     auto texture = device.CreateTexture(MakeTextureDesc());
-    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
     auto buffer = device.CreateBuffer(MakeBufferDesc());
-    ASSERT_TRUE(buffer.IsOk()) << buffer.GetMessage();
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
 
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
@@ -183,9 +180,9 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
                     .IsOk());
 
     const auto compile = graph.Compile();
-    ASSERT_TRUE(compile.IsOk()) << compile.GetMessage();
+    ASSERT_TRUE(compile.IsOk()) << compile.GetError().Message();
     const auto plan = graph.GetCompilePlan();
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     bool hasTextureBarrier = false;
     bool hasBufferBarrier = false;
     for (const duct::frame_graph::FrameGraphBarrier& barrier : plan.Unwrap().get().barriers) {
@@ -204,18 +201,18 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
 
     ASSERT_TRUE(device.BeginFrame().IsOk());
     auto commandList = device.BeginCommandList();
-    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
     ASSERT_TRUE(cmd->Begin().IsOk());
 
     auto execute = graph.Execute(device, *cmd, {});
-    ASSERT_TRUE(execute.IsOk()) << execute.GetMessage();
+    ASSERT_TRUE(execute.IsOk()) << execute.GetError().Message();
     EXPECT_TRUE(texturePassExecuted);
     EXPECT_TRUE(bufferPassExecuted);
     ASSERT_TRUE(cmd->End().IsOk());
     auto submit = device.SubmitAndPresent(*cmd);
-    ASSERT_TRUE(submit.IsOk()) << submit.GetMessage();
+    ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
     device.WaitIdle();
 
     device.DestroyBuffer(buffer.Unwrap());
@@ -227,7 +224,7 @@ TEST(D3D12FrameGraphBarriers, AccelerationStructureBarrierFailsBeforeCommonFallb
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -251,17 +248,17 @@ TEST(D3D12FrameGraphBarriers, AccelerationStructureBarrierFailsBeforeCommonFallb
 
     ASSERT_TRUE(device.BeginFrame().IsOk());
     auto commandList = device.BeginCommandList();
-    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
     ASSERT_TRUE(cmd->Begin().IsOk());
 
     auto execute = graph.Execute(device, *cmd, {});
     ASSERT_TRUE(execute.IsErr());
-    EXPECT_EQ(execute.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string_view(execute.GetMessage()).find("physical acceleration-structure handle"),
+    EXPECT_EQ(execute.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string_view(execute.GetError().Message()).find("physical acceleration-structure handle"),
               std::string_view::npos);
-    EXPECT_EQ(std::string_view(execute.GetMessage()).find("Common"), std::string_view::npos);
+    EXPECT_EQ(std::string_view(execute.GetError().Message()).find("Common"), std::string_view::npos);
     EXPECT_NE(graph.GetLastDebugDump().text.find("physical acceleration-structure handle"),
               std::string::npos);
 

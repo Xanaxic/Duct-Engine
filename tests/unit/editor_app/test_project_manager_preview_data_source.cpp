@@ -21,7 +21,7 @@ TEST(ProjectManagerVisualPreviewScenario, ParsesEverySupportedScenario) {
 
     for (const char* id : kScenarioIds) {
         auto parsed = ParseProjectManagerVisualPreviewScenario(id);
-        EXPECT_TRUE(parsed.IsOk()) << id << ": " << parsed.GetMessage();
+        EXPECT_TRUE(parsed.IsOk()) << id << ": " << parsed.GetError().Message();
     }
     EXPECT_TRUE(ParseProjectManagerVisualPreviewScenario("unknown").IsErr());
 }
@@ -31,7 +31,7 @@ TEST(ProjectManagerVisualPreviewScenario, InitializesDeterministicVisualStateOnl
     auto initialized = InitializeProjectManagerVisualPreviewScenario(
         ProjectManagerVisualPreviewScenario::DeleteTemplateConfirmation, state);
 
-    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 1);
     EXPECT_EQ(state.templateFilter, 2);
     EXPECT_TRUE(state.confirmationOpen);
@@ -46,7 +46,7 @@ TEST(ProjectManagerVisualPreviewScenario, ProjectsPreservesApprovedDefaultState)
     auto initialized = InitializeProjectManagerVisualPreviewScenario(
         ProjectManagerVisualPreviewScenario::Projects, state);
 
-    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 0);
     EXPECT_FALSE(state.settingsOpen);
     EXPECT_FALSE(state.confirmationOpen);

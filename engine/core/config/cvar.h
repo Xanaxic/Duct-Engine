@@ -61,8 +61,7 @@ class CVarRegistry {
     [[nodiscard]] auto GetAs(std::string_view name) -> Result<std::reference_wrapper<CVar<T>>> {
         auto cvar = Get(name);
         if (cvar.IsErr()) {
-            return Result<std::reference_wrapper<CVar<T>>>::Err(cvar.GetError(),
-                                                                std::string(cvar.GetMessage()));
+            return Result<std::reference_wrapper<CVar<T>>>::Err(cvar.GetError());
         }
 
         auto* typed = dynamic_cast<CVar<T>*>(&cvar.Unwrap().get());
@@ -112,7 +111,7 @@ template <typename T> class CVar : public CVarBase {
           snapshotValue_(std::make_unique<T>(*value_)) {
         const Result<void> registered = CVarRegistry::Instance().Register(this);
         if (registered.IsErr()) {
-            Fatal("CVar", registered.GetMessage());
+            Fatal("CVar", registered.GetError().Message());
         }
     }
 

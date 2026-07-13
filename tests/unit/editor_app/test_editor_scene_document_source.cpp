@@ -58,7 +58,7 @@ TEST(EditorSceneDocumentSource, UnsavedSaveReturnsSaveAsRequiredWithoutWriting) 
 
     auto saved = duct::editor::SaveSceneDocument(source, harness.Context(temp.Path()));
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::SaveAsRequired);
     EXPECT_EQ(saved.Unwrap().source.kind, duct::editor::EditorSceneDocumentSourceKind::Unsaved);
     EXPECT_FALSE(std::filesystem::exists(temp.Subpath("Untitled.ductscene")));
@@ -70,7 +70,7 @@ TEST(EditorSceneDocumentSource, SaveAsCancelIsNonErrorAndKeepsSource) {
 
     auto saved = duct::editor::SaveSceneDocumentAs(source, harness.Context(), std::nullopt);
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Cancelled);
     EXPECT_EQ(saved.Unwrap().source.kind, duct::editor::EditorSceneDocumentSourceKind::Unsaved);
     EXPECT_EQ(saved.Unwrap().source.suggestedName, "Untitled.ductscene");
@@ -85,7 +85,7 @@ TEST(EditorSceneDocumentSource, SaveAsInsideProjectContentWritesProjectSceneFile
 
     auto saved = duct::editor::SaveSceneDocumentAs(source, harness.Context(contentRoot), target);
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_EQ(saved.Unwrap().source.kind,
               duct::editor::EditorSceneDocumentSourceKind::ProjectSceneFile);
@@ -96,7 +96,7 @@ TEST(EditorSceneDocumentSource, SaveAsInsideProjectContentWritesProjectSceneFile
     duct::ecs::World loadedWorld;
     duct::scene::SceneWorld loadedSceneWorld(loadedWorld);
     auto loaded = harness.serializer.Load(loadedSceneWorld, ReadBinaryFile(target));
-    ASSERT_TRUE(loaded.IsOk()) << loaded.GetMessage();
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     EXPECT_EQ(loadedWorld.GetEntityCount(), 0u);
 }
 
@@ -109,7 +109,7 @@ TEST(EditorSceneDocumentSource, SaveAsOutsideProjectContentWritesExternalSceneFi
 
     auto saved = duct::editor::SaveSceneDocumentAs(source, harness.Context(contentRoot), target);
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_EQ(saved.Unwrap().source.kind,
               duct::editor::EditorSceneDocumentSourceKind::ExternalSceneFile);
@@ -129,7 +129,7 @@ TEST(EditorSceneDocumentSource, SaveProjectSceneFileWritesExistingTarget) {
 
     auto saved = duct::editor::SaveSceneDocument(source, harness.Context(contentRoot));
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_TRUE(std::filesystem::exists(target));
 }
@@ -142,7 +142,7 @@ TEST(EditorSceneDocumentSource, SaveExternalSceneFileWritesExistingTarget) {
 
     auto saved = duct::editor::SaveSceneDocument(source, harness.Context());
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_TRUE(std::filesystem::exists(target));
 }
@@ -155,5 +155,5 @@ TEST(EditorSceneDocumentSource, MissingSerializerIsExplicitError) {
     auto saved = duct::editor::SaveSceneDocument(source, context);
 
     ASSERT_TRUE(saved.IsErr());
-    EXPECT_EQ(saved.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(saved.GetError().Code(), duct::ErrorCode::InvalidData);
 }

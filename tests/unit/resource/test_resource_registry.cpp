@@ -68,7 +68,9 @@ auto duct::resource::ResourceTraits<ReentrantLoadResource>::LoadFromBytes(
     std::span<const std::byte> /*data*/) -> duct::Result<ReentrantLoadResource> {
     if (gReentrantRegistry != nullptr && !gReentrantPath.empty()) {
         auto nestedLoad = gReentrantRegistry->Load<ReentrantLoadResource>(gReentrantPath);
-        (void)nestedLoad;
+        if (nestedLoad.IsErr()) {
+            return duct::Result<ReentrantLoadResource>::Err(std::move(nestedLoad).TakeError());
+        }
     }
     return duct::Result<ReentrantLoadResource>::Ok(ReentrantLoadResource());
 }
@@ -175,7 +177,7 @@ TEST(ResourceRegistry, RegistryLoadSamePathDifferentType) {
 
     auto r2 = registry.Load<OtherRawData>("/test/test.bin");
     ASSERT_TRUE(r2.IsErr());
-    EXPECT_TRUE(r2.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(r2.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 
     RemoveTempDir(tempDir);
 }
@@ -187,7 +189,7 @@ TEST(ResourceRegistry, RegistryGetNullHandle) {
     auto result = registry.Get<duct::resource::RawData>(
         duct::resource::ResourceHandle<duct::resource::RawData>::Null());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 }
 
 TEST(ResourceRegistry, RegistryGetStaleHandle) {
@@ -207,7 +209,7 @@ TEST(ResourceRegistry, RegistryGetStaleHandle) {
 
     auto getResult = registry.Get<duct::resource::RawData>(handle);
     ASSERT_TRUE(getResult.IsErr());
-    EXPECT_TRUE(getResult.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(getResult.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
 }
@@ -364,7 +366,7 @@ TEST(ResourceRegistry, RegisterLoadedDuplicateSameType) {
     auto r2 =
         registry.RegisterLoaded<duct::resource::RawData>("/test/dup.bin", std::move(rawData2));
     ASSERT_TRUE(r2.IsErr());
-    EXPECT_TRUE(r2.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(r2.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 TEST(ResourceRegistry, RegisterLoadedDuplicateDifferentType) {
@@ -378,7 +380,7 @@ TEST(ResourceRegistry, RegisterLoadedDuplicateDifferentType) {
     OtherRawData other(99);
     auto r2 = registry.RegisterLoaded<OtherRawData>("/test/dup2.bin", std::move(other));
     ASSERT_TRUE(r2.IsErr());
-    EXPECT_TRUE(r2.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(r2.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
 TEST(ResourceRegistry, RegisterLoadedInvalidPath) {
@@ -387,7 +389,7 @@ TEST(ResourceRegistry, RegisterLoadedInvalidPath) {
     duct::resource::RawData rawData;
     auto result = registry.RegisterLoaded<duct::resource::RawData>("", std::move(rawData));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
 }
 
 TEST(ResourceRegistry, RegisterLoadedWrongTypeHash) {
@@ -397,7 +399,7 @@ TEST(ResourceRegistry, RegisterLoadedWrongTypeHash) {
     auto result =
         registry.RegisterLoaded<WrongHashTestResource>("/test/hash_mismatch", std::move(resource));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
 TEST(ResourceRegistry, RegisterLoadedThenFindLoadedNoAddRef) {
@@ -445,7 +447,7 @@ TEST(ResourceRegistry, FindLoadedMissing) {
     duct::resource::ResourceRegistry registry(vfs);
     auto result = registry.FindLoaded<duct::resource::RawData>("/test/nonexistent.bin");
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 }
 
 TEST(ResourceRegistry, FindLoadedWrongType) {
@@ -459,7 +461,7 @@ TEST(ResourceRegistry, FindLoadedWrongType) {
 
     auto findResult = registry.FindLoaded<OtherRawData>("/test/wrong_type.bin");
     ASSERT_TRUE(findResult.IsErr());
-    EXPECT_TRUE(findResult.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(findResult.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
 TEST(ResourceRegistry, FindLoadedNoRefCount) {
@@ -492,7 +494,7 @@ TEST(ResourceRegistry, RegistryLoadMissingFile) {
 
     auto result = registry.Load<duct::resource::RawData>("/nonexistent/file.bin");
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 }
 
 TEST(ResourceRegistry, RegistryIsValid) {
@@ -535,7 +537,7 @@ TEST(ResourceRegistry, RegistryUnloadStaleHandleFails) {
 
     auto unload2 = registry.Unload<duct::resource::RawData>(handle);
     ASSERT_TRUE(unload2.IsErr());
-    EXPECT_TRUE(unload2.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(unload2.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
 }
@@ -575,15 +577,15 @@ TEST(ResourceRegistry, RegistryLoadInvalidPaths) {
 
     auto r1 = registry.Load<duct::resource::RawData>("");
     ASSERT_TRUE(r1.IsErr());
-    EXPECT_TRUE(r1.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(r1.GetError().Code() == duct::ErrorCode::InvalidPath);
 
     auto r2 = registry.Load<duct::resource::RawData>("/");
     ASSERT_TRUE(r2.IsErr());
-    EXPECT_TRUE(r2.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(r2.GetError().Code() == duct::ErrorCode::InvalidPath);
 
     auto r3 = registry.Load<duct::resource::RawData>("/test/../escape.bin");
     ASSERT_TRUE(r3.IsErr());
-    EXPECT_TRUE(r3.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(r3.GetError().Code() == duct::ErrorCode::InvalidPath);
 }
 
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
@@ -600,10 +602,9 @@ TEST(ResourceRegistry, CrossThreadAccessAsserts) {
         },
         "cross-thread access detected");
 }
+#endif
 
-TEST(ResourceRegistry, ReentrantSamePathLoadAsserts) {
-    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
-
+TEST(ResourceRegistry, ReentrantSamePathLoadReturnsInvalidState) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "reentrant.bin", "reentrant");
 
@@ -614,10 +615,13 @@ TEST(ResourceRegistry, ReentrantSamePathLoadAsserts) {
     gReentrantRegistry = &registry;
     gReentrantPath = "/test/reentrant.bin";
 
-    EXPECT_DEATH((void)registry.Load<ReentrantLoadResource>(gReentrantPath), "already loading");
+    auto result = registry.Load<ReentrantLoadResource>(gReentrantPath);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);
+    EXPECT_NE(duct::FormatError(result.GetError()).find("already in progress"), std::string::npos);
 
     gReentrantRegistry = nullptr;
     gReentrantPath.clear();
     RemoveTempDir(tempDir);
 }
-#endif

@@ -76,7 +76,7 @@ TEST(CoreIdentityGenerationalPoolBenchmark, RecordsTiming) {
         handles.reserve(kResolveSetSize);
         for (std::size_t i = 0; i < kResolveSetSize; ++i) {
             auto handleResult = pool.Acquire(MakePayload(static_cast<int>(i)));
-            ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+            ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
             handles.push_back(handleResult.Unwrap());
         }
 
@@ -103,12 +103,12 @@ TEST(CoreIdentityGenerationalPoolBenchmark, RecordsTiming) {
     {
         duct::core::GenerationalPool<Payload> pool;
         auto handleResult = pool.Acquire(MakePayload(7));
-        ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+        ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
         const duct::core::GenerationalIndex staleHandle = handleResult.Unwrap();
         auto releaseResult = pool.Release(staleHandle);
-        ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetMessage();
+        ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetError().Message();
         auto reusedResult = pool.Acquire(MakePayload(8));
-        ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetMessage();
+        ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetError().Message();
 
         const auto summary =
             duct::bench::Measure<kBatches>(kFailureIterations, [&](int iterations) {
@@ -121,7 +121,7 @@ TEST(CoreIdentityGenerationalPoolBenchmark, RecordsTiming) {
                         break;
                     }
                     checksum +=
-                        static_cast<double>(static_cast<std::uint32_t>(valueResult.GetError()));
+                        static_cast<double>(static_cast<std::uint32_t>(valueResult.GetError().Code()));
                 }
                 return checksum;
             });
@@ -137,7 +137,7 @@ TEST(CoreIdentityGenerationalPoolBenchmark, RecordsTiming) {
         handles.reserve(kReuseSetSize);
         for (std::size_t i = 0; i < kReuseSetSize; ++i) {
             auto handleResult = pool.Acquire(MakePayload(static_cast<int>(i)));
-            ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+            ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
             handles.push_back(handleResult.Unwrap());
         }
 

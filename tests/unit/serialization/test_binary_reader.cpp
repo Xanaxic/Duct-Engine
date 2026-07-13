@@ -326,7 +326,7 @@ TEST(BinaryReader, MagicMismatch) {
     serial::BinaryReader reader(typeRegistry);
     auto res = reader.BeginDocument(data);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(BinaryReader, RejectsNonZeroHeaderFlags) {
@@ -345,8 +345,8 @@ TEST(BinaryReader, RejectsNonZeroHeaderFlags) {
     serial::BinaryReader reader(typeRegistry);
     auto res = reader.BeginDocument(data);
     ASSERT_TRUE(res.IsErr());
-    EXPECT_EQ(res.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(std::string(res.GetMessage()).find("flags"), std::string::npos);
+    EXPECT_EQ(res.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(res.GetError().Message()).find("flags"), std::string::npos);
 }
 
 TEST(BinaryReader, RejectsNonZeroReservedHeaderBytes) {
@@ -365,8 +365,8 @@ TEST(BinaryReader, RejectsNonZeroReservedHeaderBytes) {
     serial::BinaryReader reader(typeRegistry);
     auto res = reader.BeginDocument(data);
     ASSERT_TRUE(res.IsErr());
-    EXPECT_EQ(res.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(std::string(res.GetMessage()).find("reserved"), std::string::npos);
+    EXPECT_EQ(res.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(res.GetError().Message()).find("reserved"), std::string::npos);
 }
 
 // Test 4: typeHash not registered returns error
@@ -389,7 +389,7 @@ TEST(BinaryReader, TypeHashNotRegistered) {
     TestData restored;
     auto res = reader.ReadObject(&restored, TestData::StaticTypeHash());
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::ComponentTypeNotFound);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::ComponentTypeNotFound);
 }
 
 TEST(BinaryReader, StoredTypeNameMismatchRejected) {
@@ -415,7 +415,7 @@ TEST(BinaryReader, StoredTypeNameMismatchRejected) {
     TestData restored;
     auto result = reader.ReadObject(&restored, TestData::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 // Test 5: Empty data returns error
@@ -477,7 +477,7 @@ TEST(BinaryReader, HugeTypeCountRejected) {
     serial::BinaryReader reader(typeRegistry);
     auto res = reader.BeginDocument(data);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::InvalidData);
 }
 
 // Test 8: Transient properties are not serialized and keep caller defaults
@@ -573,7 +573,7 @@ TEST(BinaryReader, ObjectPayloadCannotConsumeFooter) {
     ASSERT_TRUE(reader.BeginDocument(data).IsOk());
     auto res = reader.ReadObject(&restored, kFooterBoundaryTypeHash);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::InvalidData);
 }
 
 // Test 10: Quat binary round-trip preserves x/y/z/w
@@ -680,7 +680,7 @@ TEST(BinaryReader, CallbackSetterFailureLeavesTargetPartiallyAppliedAndCursorUna
     auto result = reader.ReadObject(&restored, kFailingCallbackAccessTypeHash);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(restored.value, 21);
     EXPECT_EQ(restored.valueSetterCount, 1);
     EXPECT_EQ(restored.cachedDouble, 42);
@@ -712,7 +712,7 @@ TEST(BinaryReader, StringLengthCannotReadPastObjectPayload) {
     auto result = reader.ReadObject(&restored, kIntAndStringTypeHash);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(restored.prefix, -1);
     EXPECT_EQ(restored.text, "unchanged");
 }

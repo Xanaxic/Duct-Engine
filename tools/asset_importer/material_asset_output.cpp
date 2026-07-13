@@ -246,8 +246,7 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
     -> Result<duct::core::Sha256Digest> {
     auto encodingNameResult = EmbeddedTextureEncodingName(texture.encoding);
     if (encodingNameResult.IsErr()) {
-        return Result<duct::core::Sha256Digest>::Err(encodingNameResult.GetError(),
-                                                     std::string(encodingNameResult.GetMessage()));
+        return Result<duct::core::Sha256Digest>::Err(encodingNameResult.GetError());
     }
 
     std::vector<std::byte> payload;
@@ -312,15 +311,13 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
 
         auto decodeResult = DecodeEmbeddedTexture(*embedded);
         if (decodeResult.IsErr()) {
-            return Result<ResolvedTextureSource>::Err(decodeResult.GetError(),
-                                                      std::string(decodeResult.GetMessage()));
+            return Result<ResolvedTextureSource>::Err(decodeResult.GetError());
         }
 
         ResolvedTextureSource source;
         auto embeddedHashResult = HashEmbeddedTextureSource(*embedded);
         if (embeddedHashResult.IsErr()) {
-            return Result<ResolvedTextureSource>::Err(embeddedHashResult.GetError(),
-                                                      std::string(embeddedHashResult.GetMessage()));
+            return Result<ResolvedTextureSource>::Err(embeddedHashResult.GetError());
         }
 
         source.decoded = std::move(decodeResult).Unwrap();
@@ -330,19 +327,17 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
 
     auto resolveResult = ResolveTextureUriToFile(inputPath, std::string(uri));
     if (resolveResult.IsErr()) {
-        return Result<ResolvedTextureSource>::Err(resolveResult.GetError(),
-                                                  std::string(resolveResult.GetMessage()));
+        return Result<ResolvedTextureSource>::Err(resolveResult.GetError());
     }
     auto texturePath = std::move(resolveResult).Unwrap();
     auto textureSourceHashResult = ReadSourceContentHash(texturePath);
     if (textureSourceHashResult.IsErr()) {
         return Result<ResolvedTextureSource>::Err(
-            textureSourceHashResult.GetError(), std::string(textureSourceHashResult.GetMessage()));
+            textureSourceHashResult.GetError());
     }
     auto decodeResult = DecodeImageFileToRgba8(texturePath);
     if (decodeResult.IsErr()) {
-        return Result<ResolvedTextureSource>::Err(decodeResult.GetError(),
-                                                  std::string(decodeResult.GetMessage()));
+        return Result<ResolvedTextureSource>::Err(decodeResult.GetError());
     }
 
     ResolvedTextureSource source;
@@ -383,8 +378,7 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
     // Percent-decode
     auto decodedResult = PercentDecode(uri);
     if (decodedResult.IsErr()) {
-        return Result<std::filesystem::path>::Err(decodedResult.GetError(),
-                                                  std::string(decodedResult.GetMessage()));
+        return Result<std::filesystem::path>::Err(decodedResult.GetError());
     }
     std::string decoded = std::move(decodedResult).Unwrap();
 
@@ -490,8 +484,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
             auto sourceResult = ResolveTextureSourceToRgba8(importResult, inputPath, uri);
             if (sourceResult.IsErr()) {
-                return Result<SidecarOutputResult>::Err(sourceResult.GetError(),
-                                                        std::string(sourceResult.GetMessage()));
+                return Result<SidecarOutputResult>::Err(sourceResult.GetError());
             }
             auto source = std::move(sourceResult).Unwrap();
 
@@ -501,14 +494,13 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
             auto writeResult = duct::resource::WriteTextureToBytes(textureResource);
             if (writeResult.IsErr()) {
-                return Result<SidecarOutputResult>::Err(writeResult.GetError(),
-                                                        std::string(writeResult.GetMessage()));
+                return Result<SidecarOutputResult>::Err(writeResult.GetError());
             }
             auto texOutputPathResult = MakeSidecarOutputPath(
                 outputMeshPath, slot, duct::resource::ManifestAssetKindName(role.manifestKind));
             if (texOutputPathResult.IsErr()) {
                 return Result<SidecarOutputResult>::Err(
-                    texOutputPathResult.GetError(), std::string(texOutputPathResult.GetMessage()));
+                    texOutputPathResult.GetError());
             }
             auto texOutputPath = std::move(texOutputPathResult).Unwrap();
 
@@ -518,8 +510,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                     duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName()),
                 texOutputPath);
             if (textureIdResult.IsErr()) {
-                return Result<SidecarOutputResult>::Err(textureIdResult.GetError(),
-                                                        std::string(textureIdResult.GetMessage()));
+                return Result<SidecarOutputResult>::Err(textureIdResult.GetError());
             }
             auto textureAssetId = std::move(textureIdResult).Unwrap();
             slots.*(role.materialSlotField) =
@@ -528,7 +519,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
             auto textureFormatResult = ArtifactFormatName(role.manifestKind);
             if (textureFormatResult.IsErr()) {
                 return Result<SidecarOutputResult>::Err(
-                    textureFormatResult.GetError(), std::string(textureFormatResult.GetMessage()));
+                    textureFormatResult.GetError());
             }
 
             auto texBytes = std::move(writeResult).Unwrap();
@@ -538,7 +529,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 texOutputPath);
             if (texArtifactResult.IsErr()) {
                 return Result<SidecarOutputResult>::Err(
-                    texArtifactResult.GetError(), std::string(texArtifactResult.GetMessage()));
+                    texArtifactResult.GetError());
             }
             auto texArtifactId = std::move(texArtifactResult).Unwrap();
 
@@ -561,15 +552,13 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
         auto matWriteResult = duct::resource::WriteMaterialToBytes(matResource);
         if (matWriteResult.IsErr()) {
-            return Result<SidecarOutputResult>::Err(matWriteResult.GetError(),
-                                                    std::string(matWriteResult.GetMessage()));
+            return Result<SidecarOutputResult>::Err(matWriteResult.GetError());
         }
 
         auto matBytes = std::move(matWriteResult).Unwrap();
         auto matOutputPathResult = MakeSidecarOutputPath(outputMeshPath, slot, "material");
         if (matOutputPathResult.IsErr()) {
-            return Result<SidecarOutputResult>::Err(matOutputPathResult.GetError(),
-                                                    std::string(matOutputPathResult.GetMessage()));
+            return Result<SidecarOutputResult>::Err(matOutputPathResult.GetError());
         }
         auto matOutputPath = std::move(matOutputPathResult).Unwrap();
         auto materialIdResult = assetDatabase.FindOrCreateAsset(
@@ -578,22 +567,19 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName()),
             matOutputPath);
         if (materialIdResult.IsErr()) {
-            return Result<SidecarOutputResult>::Err(materialIdResult.GetError(),
-                                                    std::string(materialIdResult.GetMessage()));
+            return Result<SidecarOutputResult>::Err(materialIdResult.GetError());
         }
         auto matAssetId = materialIdResult.Unwrap();
         auto materialFormatResult = ArtifactFormatName(duct::resource::ManifestAssetKind::Material);
         if (materialFormatResult.IsErr()) {
-            return Result<SidecarOutputResult>::Err(materialFormatResult.GetError(),
-                                                    std::string(materialFormatResult.GetMessage()));
+            return Result<SidecarOutputResult>::Err(materialFormatResult.GetError());
         }
         auto matArtifactResult = assetDatabase.RecordArtifact(
             matAssetId, sourceContentHash, std::string(importerProfile),
             std::string(kImporterPlatform), std::string(materialFormatResult.Unwrap()),
             matOutputPath);
         if (matArtifactResult.IsErr()) {
-            return Result<SidecarOutputResult>::Err(matArtifactResult.GetError(),
-                                                    std::string(matArtifactResult.GetMessage()));
+            return Result<SidecarOutputResult>::Err(matArtifactResult.GetError());
         }
         auto matArtifactId = std::move(matArtifactResult).Unwrap();
 
@@ -681,8 +667,7 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId
     {
         auto meshPathResult = computeRelativePath(outputMeshPath);
         if (meshPathResult.IsErr()) {
-            return Result<AssetManifest>::Err(meshPathResult.GetError(),
-                                              std::string(meshPathResult.GetMessage()));
+            return Result<AssetManifest>::Err(meshPathResult.GetError());
         }
         ManifestEntry meshEntry;
         meshEntry.assetId = meshAssetId;
@@ -699,8 +684,7 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId
     for (const auto& info : sidecarInfos) {
         auto relPathResult = computeRelativePath(info.outputPath);
         if (relPathResult.IsErr()) {
-            return Result<AssetManifest>::Err(relPathResult.GetError(),
-                                              std::string(relPathResult.GetMessage()));
+            return Result<AssetManifest>::Err(relPathResult.GetError());
         }
 
         ManifestEntry entry;
@@ -750,8 +734,7 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId
     // 5. Validate before returning
     auto validationResult = duct::resource::ValidateAssetManifest(manifest);
     if (validationResult.IsErr()) {
-        return Result<AssetManifest>::Err(validationResult.GetError(),
-                                          std::string(validationResult.GetMessage()));
+        return Result<AssetManifest>::Err(validationResult.GetError());
     }
 
     return Result<AssetManifest>::Ok(std::move(manifest));

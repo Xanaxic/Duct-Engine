@@ -31,7 +31,7 @@ using duct::math::float4;
 [[nodiscard]] CVarSnapshot BuildSnapshotOrFail() {
     auto snapshot = CVarRegistry::Instance().BuildSnapshot();
     if (snapshot.IsErr()) {
-        ADD_FAILURE() << snapshot.GetMessage();
+        ADD_FAILURE() << snapshot.GetError().Message();
         return CVarSnapshot{};
     }
     return std::move(snapshot).Unwrap();

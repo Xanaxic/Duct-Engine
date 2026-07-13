@@ -113,7 +113,7 @@ auto VulkanFrameExecutor::GetLastSubmittedFrameSlot() const noexcept -> std::uin
 
 auto VulkanFrameExecutor::BeginFrame() -> Result<void> {
     if (!IsInitialized()) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("BeginFrame"));
@@ -137,8 +137,7 @@ auto VulkanFrameExecutor::BeginFrame() -> Result<void> {
         const VkResult waitIdleResult = vkDeviceWaitIdle(device_);
         if (waitIdleResult != VK_SUCCESS) {
             RecordVkFailure("vkDeviceWaitIdle", waitIdleResult);
-            return Result<void>::Err(VkResultToErrorCode(waitIdleResult),
-                                     BuildVkErrorMessage("vkDeviceWaitIdle", waitIdleResult));
+            return Result<void>::Err(MakeVkError("vkDeviceWaitIdle", waitIdleResult));
         }
         gpuIdle_ = true;
         callbacks_.flushAllRetiredObjects();
@@ -161,8 +160,7 @@ auto VulkanFrameExecutor::BeginFrame() -> Result<void> {
         vkWaitForFences(device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
     if (waitResult != VK_SUCCESS) {
         RecordVkFailure("vkWaitForFences", waitResult);
-        return Result<void>::Err(VkResultToErrorCode(waitResult),
-                                 BuildVkErrorMessage("vkWaitForFences", waitResult));
+        return Result<void>::Err(MakeVkError("vkWaitForFences", waitResult));
     }
     callbacks_.flushRetirementBucket(currentFrameSlot_);
     if (currentFrameSlot_ < submittedFrameProgress_.size()) {
@@ -180,21 +178,20 @@ auto VulkanFrameExecutor::BeginFrame() -> Result<void> {
     auto acquireResult =
         swapchain.AcquireNextImage(frameData.imageAvailableSemaphore, VK_NULL_HANDLE);
     if (acquireResult.IsErr()) {
-        if (acquireResult.GetError() == ErrorCode::DeviceLost) {
+        if (acquireResult.GetError().Code() == ErrorCode::DeviceLost) {
             RecordDeviceLost("VulkanDevice::BeginFrame: swapchain image acquire reported "
                              "device lost");
         }
         if (swapchain.NeedsRecreation()) {
             RequestSwapchainRecreationFromCurrentExtent();
         }
-        return Result<void>::Err(acquireResult.GetError(), std::string(acquireResult.GetMessage()));
+        return Result<void>::Err(acquireResult.GetError());
     }
 
     const VkResult resetResult = vkResetFences(device_, 1, &frameData.inFlightFence);
     if (resetResult != VK_SUCCESS) {
         RecordVkFailure("vkResetFences", resetResult);
-        return Result<void>::Err(VkResultToErrorCode(resetResult),
-                                 BuildVkErrorMessage("vkResetFences", resetResult));
+        return Result<void>::Err(MakeVkError("vkResetFences", resetResult));
     }
     frameInProgress_ = true;
     ++frameSerial_;
@@ -216,8 +213,8 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
     auto abortPoolResult = EnsureAbortCommandPool();
     if (abortPoolResult.IsErr()) {
         DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame command pool setup failed: %.*s",
-                       static_cast<int>(abortPoolResult.GetMessage().size()),
-                       abortPoolResult.GetMessage().data());
+                       static_cast<int>(abortPoolResult.GetError().Message().size()),
+                       abortPoolResult.GetError().Message().data());
         result = VK_ERROR_INITIALIZATION_FAILED;
     } else {
         VkCommandBufferAllocateInfo allocInfo{};
@@ -288,8 +285,8 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
         auto fenceRecoveryResult = RecreateFrameFenceSignaled(device_, frameData);
         if (fenceRecoveryResult.IsErr()) {
             DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame fence recovery failed: %.*s",
-                           static_cast<int>(fenceRecoveryResult.GetMessage().size()),
-                           fenceRecoveryResult.GetMessage().data());
+                           static_cast<int>(fenceRecoveryResult.GetError().Message().size()),
+                           fenceRecoveryResult.GetError().Message().data());
         }
         if (cmdBuf != VK_NULL_HANDLE) {
             vkFreeCommandBuffers(device_, abortCommandPool_, 1, &cmdBuf);
@@ -313,15 +310,15 @@ void VulkanFrameExecutor::AbortFrame() noexcept {
 
     auto presentResult = swapchain_->Present(presentQueue_, renderFinishedSem);
     if (presentResult.IsErr()) {
-        if (presentResult.GetError() == ErrorCode::DeviceLost) {
+        if (presentResult.GetError().Code() == ErrorCode::DeviceLost) {
             RecordDeviceLost("VulkanDevice::AbortFrame: present reported device lost");
         }
         if (swapchain_->NeedsRecreation()) {
             RequestSwapchainRecreationFromCurrentExtent();
         }
         DUCT_LOG_WARN(log::Category{"Vulkan"}, "AbortFrame present failed: %.*s",
-                      static_cast<int>(presentResult.GetMessage().size()),
-                      presentResult.GetMessage().data());
+                      static_cast<int>(presentResult.GetError().Message().size()),
+                      presentResult.GetError().Message().data());
     }
 
     const VkResult waitResult =
@@ -375,7 +372,7 @@ void VulkanFrameExecutor::MarkDeviceIdleAfterExternalWait() noexcept {
 
 auto VulkanFrameExecutor::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
     if (!IsInitialized()) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<void>::Err(ErrorCode::DeviceLost,
@@ -419,8 +416,7 @@ auto VulkanFrameExecutor::WaitForFrameCompletion(FrameResourceContext context) -
         vkWaitForFences(device_, 1, &frameData->inFlightFence, VK_TRUE, UINT64_MAX);
     if (waitResult != VK_SUCCESS) {
         RecordVkFailure("vkWaitForFences", waitResult);
-        return Result<void>::Err(VkResultToErrorCode(waitResult),
-                                 BuildVkErrorMessage("vkWaitForFences", waitResult));
+        return Result<void>::Err(MakeVkError("vkWaitForFences", waitResult));
     }
 
     callbacks_.flushRetirementBucket(context.frameSlot);
@@ -451,7 +447,7 @@ auto VulkanFrameExecutor::IsGpuProgressRetired(GpuProgressValue value) const noe
 auto VulkanFrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
     GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<GpuRetirementToken>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<GpuRetirementToken>::Err(ErrorCode::DeviceLost,
@@ -493,9 +489,7 @@ auto VulkanFrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchr
         }
         if (fenceStatus != VK_SUCCESS) {
             RecordVkFailure("vkGetFenceStatus", fenceStatus);
-            return Result<GpuRetirementToken>::Err(
-                VkResultToErrorCode(fenceStatus),
-                BuildVkErrorMessage("vkGetFenceStatus", fenceStatus));
+            return Result<GpuRetirementToken>::Err(MakeVkError("vkGetFenceStatus", fenceStatus));
         }
         const auto progress = submittedFrameProgress_[frameSlot];
         if (progress.value > completedGpuProgress_.value) {
@@ -532,7 +526,8 @@ void VulkanFrameExecutor::OnFramebufferResize(std::uint32_t width, std::uint32_t
 
 auto VulkanFrameExecutor::GetFrameResourceContext() const -> Result<FrameResourceContext> {
     if (!IsInitialized()) {
-        return Result<FrameResourceContext>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<FrameResourceContext>::Err(ErrorCode::NotInitialized,
+                                                 "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<FrameResourceContext>::Err(ErrorCode::DeviceLost,
@@ -553,7 +548,7 @@ auto VulkanFrameExecutor::GetFrameResourceContext() const -> Result<FrameResourc
 
 auto VulkanFrameExecutor::BeginCommandList() -> Result<RHICommandList*> {
     if (!IsInitialized()) {
-        return Result<RHICommandList*>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<RHICommandList*>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<RHICommandList*>::Err(ErrorCode::DeviceLost,
@@ -565,8 +560,7 @@ auto VulkanFrameExecutor::BeginCommandList() -> Result<RHICommandList*> {
     VkResult result = vkResetCommandPool(device_, frameData.commandPool, 0);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkResetCommandPool", result);
-        return Result<RHICommandList*>::Err(VkResultToErrorCode(result),
-                                            BuildVkErrorMessage("vkResetCommandPool", result));
+        return Result<RHICommandList*>::Err(MakeVkError("vkResetCommandPool", result));
     }
 
     currentCommandList_ = std::make_unique<VulkanCommandList>(
@@ -579,7 +573,7 @@ auto VulkanFrameExecutor::BeginCommandList() -> Result<RHICommandList*> {
 
 auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     if (!IsInitialized()) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("SubmitAndPresent"));
@@ -627,13 +621,11 @@ auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList) -> Result<vo
         currentCommandList_.reset();
         auto fenceRecoveryResult = RecreateFrameFenceSignaled(device_, frameData);
         if (fenceRecoveryResult.IsErr()) {
-            return Result<void>::Err(fenceRecoveryResult.GetError(),
-                                     BuildVkErrorMessage("vkQueueSubmit2", submitResult) +
-                                         "; frame fence recovery failed: " +
-                                         std::string(fenceRecoveryResult.GetMessage()));
+            return duct::PropagateError(fenceRecoveryResult.GetError(),
+                                        BuildVkErrorMessage("vkQueueSubmit2", submitResult) +
+                                            "; frame fence recovery failed: ");
         }
-        return Result<void>::Err(VkResultToErrorCode(submitResult),
-                                 BuildVkErrorMessage("vkQueueSubmit2", submitResult));
+        return Result<void>::Err(MakeVkError("vkQueueSubmit2", submitResult));
     }
     gpuIdle_ = false;
     swapchain_->SetCurrentImageLayout(vkCmdList->GetCurrentSwapchainImageLayout());
@@ -653,7 +645,7 @@ auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList) -> Result<vo
 
     auto presentResult = swapchain_->Present(presentQueue_, renderFinishedSem);
     if (presentResult.IsErr()) {
-        if (presentResult.GetError() == ErrorCode::DeviceLost) {
+        if (presentResult.GetError().Code() == ErrorCode::DeviceLost) {
             RecordDeviceLost("VulkanDevice::SubmitAndPresent: present reported device lost");
         }
         if (swapchain_->NeedsRecreation()) {
@@ -691,8 +683,7 @@ auto VulkanFrameExecutor::EnsureAbortCommandPool() -> Result<void> {
     if (result != VK_SUCCESS) {
         abortCommandPool_ = VK_NULL_HANDLE;
         RecordVkFailure("vkCreateCommandPool", result);
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vkCreateCommandPool", result));
+        return Result<void>::Err(MakeVkError("vkCreateCommandPool", result));
     }
     return Result<void>::Ok();
 }

@@ -46,7 +46,7 @@ TEST(BinaryWriter, SerializeSimpleComponent) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     auto writeRes = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
-    ASSERT_TRUE(writeRes.IsOk()) << writeRes.GetMessage();
+    ASSERT_TRUE(writeRes.IsOk()) << writeRes.GetError().Message();
 
     auto data = writer.EndDocument().Unwrap();
     // Header(32) + typeTable(u32 + u64 + u16 + name + ...) + objectCount(u32) + object fields
@@ -87,7 +87,7 @@ TEST(BinaryWriter, WriteNullObject) {
     writer.BeginDocument();
     auto res = writer.WriteObject(nullptr, SimpleComponent::StaticTypeHash());
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::InvalidData);
 }
 
 // Test 4: WriteObject with unregistered typeHash returns error
@@ -97,7 +97,7 @@ TEST(BinaryWriter, WriteUnregisteredType) {
     writer.BeginDocument();
     auto res = writer.WriteObject(&typeRegistry, 0xDEADBEEF);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::ComponentTypeNotFound);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::ComponentTypeNotFound);
 }
 
 // Test 5: Verify EndDocument produces valid header
@@ -111,7 +111,7 @@ TEST(BinaryWriter, EndDocumentHeader) {
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&obj, SimpleComponent::StaticTypeHash()).IsOk());
     auto dataResult = writer.EndDocument();
-    ASSERT_TRUE(dataResult.IsOk()) << dataResult.GetMessage();
+    ASSERT_TRUE(dataResult.IsOk()) << dataResult.GetError().Message();
     auto data = dataResult.Unwrap();
 
     serial::BinaryHeader header{};
@@ -131,7 +131,7 @@ TEST(BinaryWriter, WriteObjectWithoutBeginReturnsErr) {
 
     auto result = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidState);
 }
 
 TEST(BinaryWriter, EndDocumentWithoutBeginReturnsErr) {
@@ -140,7 +140,7 @@ TEST(BinaryWriter, EndDocumentWithoutBeginReturnsErr) {
 
     auto result = writer.EndDocument();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidState);
 }
 
 TEST(BinaryWriter, EndDocumentTwiceReturnsErr) {
@@ -149,11 +149,11 @@ TEST(BinaryWriter, EndDocumentTwiceReturnsErr) {
     writer.BeginDocument();
 
     auto first = writer.EndDocument();
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
 
     auto second = writer.EndDocument();
     ASSERT_TRUE(second.IsErr());
-    EXPECT_TRUE(second.GetError() == ErrorCode::InvalidData);
+    EXPECT_EQ(second.GetError().Code(), ErrorCode::InvalidState);
 }
 
 TEST(BinaryWriter, WriteAfterEndReturnsErr) {
@@ -168,7 +168,7 @@ TEST(BinaryWriter, WriteAfterEndReturnsErr) {
     SimpleComponent obj{2.0f};
     auto result = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidState);
 }
 
 TEST(BinaryWriter, ObjectPayloadLimitReturnsErrBeforeWritingBadSize) {
@@ -184,7 +184,7 @@ TEST(BinaryWriter, ObjectPayloadLimitReturnsErrBeforeWritingBadSize) {
     SimpleComponent obj{3.0f};
     auto result = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(BinaryWriter, ObjectCountLimitReturnsErrBeforeOverflow) {
@@ -203,7 +203,7 @@ TEST(BinaryWriter, ObjectCountLimitReturnsErrBeforeOverflow) {
 
     auto result = writer.WriteObject(&second, SimpleComponent::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(BinaryWriter, WriteObjectRejectsTypeNamesThatCannotBeEncoded) {
@@ -223,5 +223,5 @@ TEST(BinaryWriter, WriteObjectRejectsTypeNamesThatCannotBeEncoded) {
 
     auto writeResult = writer.WriteObject(&object, 0x12345678ULL);
     ASSERT_TRUE(writeResult.IsErr());
-    EXPECT_TRUE(writeResult.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(writeResult.GetError().Code() == ErrorCode::InvalidData);
 }

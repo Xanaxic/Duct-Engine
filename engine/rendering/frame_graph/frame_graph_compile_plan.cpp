@@ -1050,14 +1050,13 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
         if (IsTextureKind(resource.kind)) {
             const auto validation = ValidateTextureDesc(resource.desc, resource.handle);
             if (validation.IsErr()) {
-                return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                          std::string(validation.GetMessage()));
+                return Result<FrameGraphCompilePlan>::Err(validation.GetError());
             }
             const auto importedValidation =
                 ValidateImportedTextureDesc(resource.desc, resource.kind, resource.handle);
             if (importedValidation.IsErr()) {
                 return Result<FrameGraphCompilePlan>::Err(
-                    importedValidation.GetError(), std::string(importedValidation.GetMessage()));
+                    importedValidation.GetError());
             }
             if (resource.kind == FrameGraphResourceKind::ImportedTexture &&
                 !resource.texture.IsValid()) {
@@ -1071,7 +1070,7 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
                     resource.desc, resource.historyDesc, resource.handle);
                 if (historyValidation.IsErr()) {
                     return Result<FrameGraphCompilePlan>::Err(
-                        historyValidation.GetError(), std::string(historyValidation.GetMessage()));
+                        historyValidation.GetError());
                 }
                 if (!resource.texture.IsValid()) {
                     return Result<FrameGraphCompilePlan>::Err(
@@ -1084,16 +1083,14 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
         if (IsBufferKind(resource.kind) && resource.kind != FrameGraphResourceKind::ScratchBuffer) {
             const auto validation = ValidateBufferDesc(resource.bufferDesc, resource.handle);
             if (validation.IsErr()) {
-                return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                          std::string(validation.GetMessage()));
+                return Result<FrameGraphCompilePlan>::Err(validation.GetError());
             }
             if (resource.kind == FrameGraphResourceKind::ImportedBuffer) {
                 const auto importedValidation =
                     ValidateImportedBufferDesc(resource.bufferDesc, resource.handle);
                 if (importedValidation.IsErr()) {
                     return Result<FrameGraphCompilePlan>::Err(
-                        importedValidation.GetError(),
-                        std::string(importedValidation.GetMessage()));
+                        importedValidation.GetError());
                 }
                 if (!resource.buffer.IsValid()) {
                     return Result<FrameGraphCompilePlan>::Err(
@@ -1107,7 +1104,7 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
                     resource.bufferDesc, resource.historyDesc, resource.handle);
                 if (historyValidation.IsErr()) {
                     return Result<FrameGraphCompilePlan>::Err(
-                        historyValidation.GetError(), std::string(historyValidation.GetMessage()));
+                        historyValidation.GetError());
                 }
                 if (!resource.buffer.IsValid()) {
                     return Result<FrameGraphCompilePlan>::Err(
@@ -1229,13 +1226,12 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             const auto validation = ValidateResourceHandle(builder, use.resource, declaration.name,
                                                            UsageName(use.kind));
             if (validation.IsErr()) {
-                return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                          std::string(validation.GetMessage()));
+                return Result<FrameGraphCompilePlan>::Err(validation.GetError());
             }
             const auto intentValidation = ValidateUseIntent(use, declaration.name);
             if (intentValidation.IsErr()) {
                 return Result<FrameGraphCompilePlan>::Err(
-                    intentValidation.GetError(), std::string(intentValidation.GetMessage()));
+                    intentValidation.GetError());
             }
             pass.uses.push_back(use);
             NoteUse(plan, use, passIndex);
@@ -1272,24 +1268,21 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
     auto scratchValidation = ValidateScratchAndAccelerationStructures(plan);
     if (scratchValidation.IsErr()) {
         plan.debugDump =
-            BuildFrameGraphDebugDump(plan, std::string(scratchValidation.GetMessage()));
-        return Result<FrameGraphCompilePlan>::Err(scratchValidation.GetError(),
-                                                  std::string(scratchValidation.GetMessage()));
+            BuildFrameGraphDebugDump(plan, std::string(scratchValidation.GetError().Message()));
+        return Result<FrameGraphCompilePlan>::Err(scratchValidation.GetError());
     }
     auto readBeforeWriteValidation = ValidateReadBeforeWrite(plan);
     if (readBeforeWriteValidation.IsErr()) {
         plan.debugDump =
-            BuildFrameGraphDebugDump(plan, std::string(readBeforeWriteValidation.GetMessage()));
+            BuildFrameGraphDebugDump(plan, std::string(readBeforeWriteValidation.GetError().Message()));
         return Result<FrameGraphCompilePlan>::Err(
-            readBeforeWriteValidation.GetError(),
-            std::string(readBeforeWriteValidation.GetMessage()));
+            readBeforeWriteValidation.GetError());
     }
     auto finalStateValidation = ValidateOutputFinalStates(plan);
     if (finalStateValidation.IsErr()) {
         plan.debugDump =
-            BuildFrameGraphDebugDump(plan, std::string(finalStateValidation.GetMessage()));
-        return Result<FrameGraphCompilePlan>::Err(finalStateValidation.GetError(),
-                                                  std::string(finalStateValidation.GetMessage()));
+            BuildFrameGraphDebugDump(plan, std::string(finalStateValidation.GetError().Message()));
+        return Result<FrameGraphCompilePlan>::Err(finalStateValidation.GetError());
     }
     AnalyzePassCulling(plan);
     RecomputeLifetimeIntervalsPostCull(plan);

@@ -35,7 +35,7 @@ template <typename T>
     auto typeResult = assets.GetRegisteredTypeHash(ref.assetId);
     if (typeResult.IsErr()) {
         return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            typeResult.GetError(), std::string(typeResult.GetMessage()));
+            typeResult.GetError());
     }
     if (typeResult.Unwrap() != duct::resource::ResourceTraits<T>::GetTypeHash()) {
         return duct::Result<duct::resource::ResourceHandle<T>>::Err(
@@ -47,14 +47,14 @@ template <typename T>
     auto pathResult = assets.GetPath(ref.assetId);
     if (pathResult.IsErr()) {
         return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            pathResult.GetError(), std::string(pathResult.GetMessage()));
+            pathResult.GetError());
     }
     std::string_view path = std::move(pathResult).Unwrap();
 
     auto foundResult = resources.FindLoaded<T>(path);
     if (foundResult.IsErr()) {
         return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            foundResult.GetError(), std::string(foundResult.GetMessage()));
+            foundResult.GetError());
     }
 
     auto handle = std::move(foundResult).Unwrap();

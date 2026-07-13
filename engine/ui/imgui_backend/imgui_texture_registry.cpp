@@ -47,7 +47,7 @@ auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t fram
 
     auto layoutResult = device.CreateBindGroupLayout(layoutDesc);
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
+        return Result<void>::Err(layoutResult.GetError());
     }
 
     device_ = &device;
@@ -158,8 +158,7 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
             for (std::uint32_t freed = 0; freed < slot; ++freed) {
                 device_->FreeBindGroup(entry.bindGroups[freed]);
             }
-            return Result<UiTextureHandle>::Err(bindGroupResult.GetError(),
-                                                std::string(bindGroupResult.GetMessage()));
+            return Result<UiTextureHandle>::Err(bindGroupResult.GetError());
         }
         entry.bindGroups[slot] = bindGroupResult.Unwrap();
         auto writeResult = WriteSlot(entry, slot);
@@ -167,8 +166,7 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
             for (std::uint32_t freed = 0; freed <= slot; ++freed) {
                 device_->FreeBindGroup(entry.bindGroups[freed]);
             }
-            return Result<UiTextureHandle>::Err(writeResult.GetError(),
-                                                std::string(writeResult.GetMessage()));
+            return Result<UiTextureHandle>::Err(writeResult.GetError());
         }
     }
 
@@ -212,7 +210,7 @@ auto ImGuiTextureRegistry::Update(UiTextureHandle id, rhi::TextureHandle texture
     -> Result<void> {
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {
-        return Result<void>::Err(indexResult.GetError(), std::string(indexResult.GetMessage()));
+        return Result<void>::Err(indexResult.GetError());
     }
     if (!texture.IsValid() || !sampler.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -240,7 +238,7 @@ auto ImGuiTextureRegistry::ReplaceAllSlotsAfterDrain(UiTextureHandle id, rhi::Te
                                                      rhi::SamplerHandle sampler) -> Result<void> {
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {
-        return Result<void>::Err(indexResult.GetError(), std::string(indexResult.GetMessage()));
+        return Result<void>::Err(indexResult.GetError());
     }
     if (!texture.IsValid() || !sampler.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -269,8 +267,7 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t cur
     }
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {
-        return Result<rhi::BindGroupHandle>::Err(indexResult.GetError(),
-                                                 std::string(indexResult.GetMessage()));
+        return Result<rhi::BindGroupHandle>::Err(indexResult.GetError());
     }
     if (currentFrameSlot >= framesInFlight_) {
         return Result<rhi::BindGroupHandle>::Err(ErrorCode::InvalidData,
@@ -284,8 +281,7 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t cur
     if (entry.slotDirty[currentFrameSlot]) {
         auto writeResult = WriteSlot(entry, currentFrameSlot);
         if (writeResult.IsErr()) {
-            return Result<rhi::BindGroupHandle>::Err(writeResult.GetError(),
-                                                     std::string(writeResult.GetMessage()));
+            return Result<rhi::BindGroupHandle>::Err(writeResult.GetError());
         }
     }
 
@@ -306,7 +302,7 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t cur
 auto ImGuiTextureRegistry::RequestUnregister(UiTextureHandle id) -> Result<void> {
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {
-        return Result<void>::Err(indexResult.GetError(), std::string(indexResult.GetMessage()));
+        return Result<void>::Err(indexResult.GetError());
     }
 
     const std::uint32_t index = static_cast<std::uint32_t>(indexResult.Unwrap());

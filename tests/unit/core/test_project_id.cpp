@@ -10,7 +10,7 @@ TEST(ProjectId, StrongGuidTypeParsesCanonicalUuid) {
     EXPECT_EQ(text, "8f657739-57db-4fc8-b0a8-46fd018ae5e8");
 
     auto parsed = duct::core::ParseProjectId(text);
-    ASSERT_TRUE(parsed.IsOk()) << parsed.GetMessage();
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
     EXPECT_EQ(parsed.Unwrap(), id);
 }
 

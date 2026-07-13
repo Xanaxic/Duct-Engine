@@ -247,7 +247,7 @@ TEST(RhiShaderPipeline, GraphicsPipelineDescDepthFormatAsColorFails) {
     };
     auto result = duct::rhi::Validate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(RhiShaderPipeline, GraphicsPipelineDescDefaultTopology) {
@@ -302,7 +302,7 @@ TEST(RhiShaderPipeline, DepthTestEnabledWithUndefinedFormatFails) {
     // depthAttachmentFormat stays Undefined
     auto result = duct::rhi::Validate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(RhiShaderPipeline, DepthTestEnabledWithColorFormatFails) {
@@ -316,7 +316,7 @@ TEST(RhiShaderPipeline, DepthTestEnabledWithColorFormatFails) {
     desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm;
     auto result = duct::rhi::Validate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(RhiShaderPipeline, DepthWriteEnabledWithUndefinedFormatFails) {
@@ -329,7 +329,7 @@ TEST(RhiShaderPipeline, DepthWriteEnabledWithUndefinedFormatFails) {
     desc.depthStencil.depthWriteEnable = true;
     auto result = duct::rhi::Validate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(RhiShaderPipeline, DepthTestAndWriteWithD32SFloatIsValid) {
@@ -358,7 +358,7 @@ TEST(RhiShaderPipeline, DepthAttachmentFormatColorFormatFails) {
     desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm;
     auto result = duct::rhi::Validate(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 } // namespace

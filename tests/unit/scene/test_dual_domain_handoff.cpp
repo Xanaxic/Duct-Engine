@@ -31,7 +31,7 @@ TEST(DualDomainHandoff, SimulationMovementReachesRenderWorldMatrix) {
     // Entity moving at +2 units/s on X, starting at origin, dirty so the first
     // render flush establishes its baseline LocalToWorld.
     auto entityResult = sceneWorld.CreateEntity();
-    ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetMessage();
+    ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetError().Message();
     auto e = entityResult.Unwrap();
     ASSERT_TRUE(world.AddComponent<Velocity>(e, Velocity{{2.0F, 0.0F, 0.0F}}).IsOk());
 

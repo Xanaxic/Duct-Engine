@@ -21,7 +21,7 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
 }
 
 struct LiveD3D12Device {
@@ -34,8 +34,7 @@ struct LiveD3D12Device {
     auto platformResult = duct::platform::Platform::Create(
         duct::platform::PlatformInitDesc{.appName = "Duct D3D12 Ray Tracing Unsupported Test"});
     if (platformResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(platformResult.GetError(),
-                                                  std::string(platformResult.GetMessage()));
+        return duct::Result<LiveD3D12Device>::Err(platformResult.GetError());
     }
     auto platform = std::move(platformResult).Unwrap();
 
@@ -48,8 +47,7 @@ struct LiveD3D12Device {
         .highDpi = false,
     });
     if (windowResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(windowResult.GetError(),
-                                                  std::string(windowResult.GetMessage()));
+        return duct::Result<LiveD3D12Device>::Err(windowResult.GetError());
     }
     auto window = std::move(windowResult).Unwrap();
 
@@ -61,8 +59,7 @@ struct LiveD3D12Device {
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
     if (deviceResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(deviceResult.GetError(),
-                                                  std::string(deviceResult.GetMessage()));
+        return duct::Result<LiveD3D12Device>::Err(deviceResult.GetError());
     }
 
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
@@ -90,7 +87,7 @@ TEST(D3D12RayTracingUnsupportedOrSmoke,
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -106,12 +103,12 @@ TEST(D3D12RayTracingUnsupportedOrSmoke,
 
     auto accelerationStructure = device.CreateAccelerationStructure(desc);
     ASSERT_TRUE(accelerationStructure.IsErr());
-    EXPECT_EQ(accelerationStructure.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string_view(accelerationStructure.GetMessage())
+    EXPECT_EQ(accelerationStructure.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string_view(accelerationStructure.GetError().Message())
                   .find("native acceleration-structure allocation"),
               std::string_view::npos);
-    EXPECT_NE(std::string_view(accelerationStructure.GetMessage()).find("DXR build ownership"),
+    EXPECT_NE(std::string_view(accelerationStructure.GetError().Message()).find("DXR build ownership"),
               std::string_view::npos);
-    EXPECT_EQ(std::string_view(accelerationStructure.GetMessage()).find("Common"),
+    EXPECT_EQ(std::string_view(accelerationStructure.GetError().Message()).find("Common"),
               std::string_view::npos);
 }

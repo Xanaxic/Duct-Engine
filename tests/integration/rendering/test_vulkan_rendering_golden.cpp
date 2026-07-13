@@ -46,7 +46,7 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
 }
 
 struct LogScope {
@@ -96,7 +96,7 @@ constexpr float kClearA = static_cast<float>(kExpectedA) / 255.0F;
 TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     LogScope logScope;
     auto logResult = duct::log::Init();
-    ASSERT_TRUE(logResult.IsOk()) << logResult.GetMessage();
+    ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
     logScope.active = true;
 
     duct::platform::PlatformInitDesc platformDesc;
@@ -134,7 +134,7 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
             continue;
         }
         auto presentResult = duct::rhi::AdapterSupportsPresentation(adapter, window);
-        ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
+        ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetError().Message();
         if (presentResult.Unwrap()) {
             presentCapableAdapters.push_back(adapter);
         }
@@ -145,7 +145,7 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     }
 
     auto selectedAdapterResult = duct::rhi::SelectDefaultAdapter(presentCapableAdapters);
-    ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetMessage();
+    ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetError().Message();
 
     duct::rhi::RHIConfig config;
     config.enableValidation = true;
@@ -154,12 +154,12 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     config.preferredBackend = duct::rhi::Backend::Vulkan;
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), window);
-    ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetMessage();
+    ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
     auto device = std::move(deviceResult).Unwrap();
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::Vulkan);
 
     auto swapchainResult = device->GetSwapchain();
-    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetMessage();
+    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetError().Message();
     const auto& swapchain = swapchainResult.Unwrap().get();
 
     constexpr duct::rhi::Format kColorFormat = duct::rhi::Format::R8G8B8A8_UNorm;
@@ -179,7 +179,7 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     texDesc.debugName = "golden_offscreen_color";
 
     auto textureResult = device->CreateTexture(texDesc);
-    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
     const duct::rhi::TextureHandle offscreen = textureResult.Unwrap();
 
     // Readback buffer: GpuToCpu + TransferDst, sized to the tightly-packed region (D6).
@@ -190,7 +190,7 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     readbackDesc.debugName = "golden_readback_dst";
 
     auto readbackBufferResult = device->CreateBuffer(readbackDesc);
-    ASSERT_TRUE(readbackBufferResult.IsOk()) << readbackBufferResult.GetMessage();
+    ASSERT_TRUE(readbackBufferResult.IsOk()) << readbackBufferResult.GetError().Message();
     const duct::rhi::BufferHandle readbackBuffer = readbackBufferResult.Unwrap();
 
     // ── Render the deterministic clear into the offscreen texture via the public FrameGraph ──
@@ -210,11 +210,11 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     }
 
     auto cmdListResult = device->BeginCommandList();
-    ASSERT_TRUE(cmdListResult.IsOk()) << cmdListResult.GetMessage();
+    ASSERT_TRUE(cmdListResult.IsOk()) << cmdListResult.GetError().Message();
     auto* cmdList = cmdListResult.Unwrap();
 
     auto recBegin = cmdList->Begin();
-    ASSERT_TRUE(recBegin.IsOk()) << recBegin.GetMessage();
+    ASSERT_TRUE(recBegin.IsOk()) << recBegin.GetError().Message();
 
     duct::frame_graph::FrameGraph graph;
     auto passResult = graph.GetBuilder().BeginPass(
@@ -245,13 +245,13 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
             }
             return ctx.commandList.EndRendering();
         });
-    ASSERT_TRUE(passResult.IsOk()) << passResult.GetMessage();
+    ASSERT_TRUE(passResult.IsOk()) << passResult.GetError().Message();
 
     auto compileResult = graph.Compile();
-    ASSERT_TRUE(compileResult.IsOk()) << compileResult.GetMessage();
+    ASSERT_TRUE(compileResult.IsOk()) << compileResult.GetError().Message();
 
     auto executeResult = graph.Execute(*device, *cmdList, {});
-    ASSERT_TRUE(executeResult.IsOk()) << executeResult.GetMessage();
+    ASSERT_TRUE(executeResult.IsOk()) << executeResult.GetError().Message();
 
     duct::rhi::RenderingInfo presentInfo;
     presentInfo.colorAttachment.target.kind =
@@ -265,15 +265,15 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     presentInfo.renderHeight = swapchain.GetHeight();
 
     auto presentBegin = cmdList->BeginRendering(presentInfo);
-    ASSERT_TRUE(presentBegin.IsOk()) << presentBegin.GetMessage();
+    ASSERT_TRUE(presentBegin.IsOk()) << presentBegin.GetError().Message();
     auto presentEnd = cmdList->EndRendering();
-    ASSERT_TRUE(presentEnd.IsOk()) << presentEnd.GetMessage();
+    ASSERT_TRUE(presentEnd.IsOk()) << presentEnd.GetError().Message();
 
     auto recEnd = cmdList->End();
-    ASSERT_TRUE(recEnd.IsOk()) << recEnd.GetMessage();
+    ASSERT_TRUE(recEnd.IsOk()) << recEnd.GetError().Message();
 
     auto submitResult = device->SubmitAndPresent(*cmdList);
-    ASSERT_TRUE(submitResult.IsOk()) << submitResult.GetMessage();
+    ASSERT_TRUE(submitResult.IsOk()) << submitResult.GetError().Message();
 
     // Ensure the render submit has fully completed before the synchronous readback copy.
     device->WaitIdle();
@@ -294,12 +294,12 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
 
     auto copyToBufferResult =
         device->CopyTextureToBuffer(offscreen, readbackBuffer, readbackRegion);
-    ASSERT_TRUE(copyToBufferResult.IsOk()) << copyToBufferResult.GetMessage();
+    ASSERT_TRUE(copyToBufferResult.IsOk()) << copyToBufferResult.GetError().Message();
 
     std::vector<std::byte> readbackPixels(kReadbackBytes, std::byte{0});
     auto readResult =
         device->ReadBuffer(readbackBuffer, 0, std::span<std::byte>(readbackPixels));
-    ASSERT_TRUE(readResult.IsOk()) << readResult.GetMessage();
+    ASSERT_TRUE(readResult.IsOk()) << readResult.GetError().Message();
 
     // Build the expected tightly-packed region: every pixel is the clear color.
     std::array<std::uint8_t, kBytesPerPixel> expectedPixel{kExpectedR, kExpectedG, kExpectedB,

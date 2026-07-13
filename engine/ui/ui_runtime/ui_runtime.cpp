@@ -43,28 +43,23 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
 
     auto source = ui_theme::MakeThemeSource(desc.themeId);
     if (source.IsErr()) {
-        return Result<void>::Err(source.GetError(), "EditorUiRuntime theme source: " +
-                                                        std::string(source.GetMessage()));
+        return duct::PropagateError(source.GetError(), "EditorUiRuntime theme source: ");
     }
 
-    auto runtime =
-        ui_theme::ResolveThemeTokens(source.Unwrap(), *desc.fontResolver, desc.dpiScale);
+    auto runtime = ui_theme::ResolveThemeTokens(source.Unwrap(), *desc.fontResolver, desc.dpiScale);
     if (runtime.IsErr()) {
-        return Result<void>::Err(runtime.GetError(), "EditorUiRuntime theme resolve: " +
-                                                         std::string(runtime.GetMessage()));
+        return duct::PropagateError(runtime.GetError(), "EditorUiRuntime theme resolve: ");
     }
 
     const auto& tokens = runtime.Unwrap();
     auto storeResult = themeStore_.Apply(tokens);
     if (storeResult.IsErr()) {
-        return Result<void>::Err(storeResult.GetError(), "EditorUiRuntime theme store: " +
-                                                             std::string(storeResult.GetMessage()));
+        return duct::PropagateError(storeResult.GetError(), "EditorUiRuntime theme store: ");
     }
 
     auto iconResult = iconRegistry_.ApplyAtlases(desc.iconAtlases, desc.iconManifest);
     if (iconResult.IsErr()) {
-        return Result<void>::Err(iconResult.GetError(), "EditorUiRuntime icon registry: " +
-                                                            std::string(iconResult.GetMessage()));
+        return duct::PropagateError(iconResult.GetError(), "EditorUiRuntime icon registry: ");
     }
 
     if (desc.texturePolicy.availability == nullptr && desc.texturePolicy.availabilityCount != 0) {
@@ -86,9 +81,7 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
     texturePolicyDesc.availabilityCount = availability.size();
     auto policyResult = texturePolicy_.Initialize(texturePolicyDesc);
     if (policyResult.IsErr()) {
-        return Result<void>::Err(policyResult.GetError(),
-                                 "EditorUiRuntime texture policy: " +
-                                     std::string(policyResult.GetMessage()));
+        return duct::PropagateError(policyResult.GetError(), "EditorUiRuntime texture policy: ");
     }
 
     initialized_ = true;
@@ -136,8 +129,7 @@ auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
     });
 }
 
-auto EditorUiRuntime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src)
-    -> Result<void> {
+auto EditorUiRuntime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> Result<void> {
     if (!initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorUiRuntime::ReapplyTheme requires prior Initialize");
@@ -149,15 +141,14 @@ auto EditorUiRuntime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src)
 
     auto runtime = ui_theme::ResolveThemeTokens(src, *fontResolver_, dpiScale_);
     if (runtime.IsErr()) {
-        return Result<void>::Err(runtime.GetError(), "EditorUiRuntime::ReapplyTheme resolve: " +
-                                                         std::string(runtime.GetMessage()));
+        return duct::PropagateError(runtime.GetError(), "EditorUiRuntime::ReapplyTheme resolve: ");
     }
 
     const auto& tokens = runtime.Unwrap();
     auto storeResult = themeStore_.Apply(tokens);
     if (storeResult.IsErr()) {
-        return Result<void>::Err(storeResult.GetError(), "EditorUiRuntime::ReapplyTheme store: " +
-                                                             std::string(storeResult.GetMessage()));
+        return duct::PropagateError(storeResult.GetError(),
+                                    "EditorUiRuntime::ReapplyTheme store: ");
     }
 
     return Result<void>::Ok();

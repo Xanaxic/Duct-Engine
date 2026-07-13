@@ -11,7 +11,7 @@ TEST(RhiDeviceLost, EmptyObserverIsRejected) {
     auto result = registry.Register({});
 
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(RhiDeviceLost, ObserversAreNotifiedOnceInRegistrationOrder) {

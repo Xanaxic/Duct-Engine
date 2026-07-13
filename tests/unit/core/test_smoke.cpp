@@ -16,5 +16,5 @@ TEST(Smoke, MigratedCases) {
     EXPECT_TRUE(okResult.Unwrap() == 42);
     auto errorResult = duct::Result<std::string>::Err(duct::ErrorCode::Unknown, "expected");
     EXPECT_TRUE(errorResult.IsErr());
-    EXPECT_TRUE(errorResult.GetMessage() == "expected");
+    EXPECT_TRUE(errorResult.GetError().Message() == "expected");
 }

@@ -26,11 +26,11 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
     FontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError(), std::string(source.GetMessage()));
+        return duct::Result<void>::Err(source.GetError());
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError(), std::string(tokens.GetMessage()));
+        return duct::Result<void>::Err(tokens.GetError());
     }
     return store.Apply(tokens.Unwrap());
 }
@@ -43,17 +43,17 @@ TEST(ProjectManagerVisualPreviewStyle, EmptyThemeReturnsErr) {
     auto colors = duct::editor::ResolveProjectManagerVisualPreviewColors(theme);
 
     ASSERT_TRUE(colors.IsErr());
-    EXPECT_EQ(colors.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(colors.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerVisualPreviewStyle, ResolvesPreviewGraphiteSemanticColors) {
     duct::ui_theme::UiThemeRuntimeStore theme;
     auto applied = ApplyPreviewGraphite(theme);
-    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
     auto colors = duct::editor::ResolveProjectManagerVisualPreviewColors(theme);
 
-    ASSERT_TRUE(colors.IsOk()) << colors.GetMessage();
+    ASSERT_TRUE(colors.IsOk()) << colors.GetError().Message();
     EXPECT_NE(colors.Unwrap().canvas, 0U);
     EXPECT_NE(colors.Unwrap().modal, 0U);
     EXPECT_NE(colors.Unwrap().danger, 0U);
@@ -68,7 +68,7 @@ TEST(ProjectManagerVisualPreviewRuntime, RejectsInvalidDpiScale) {
     auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(fonts, 0.0F);
 
     ASSERT_TRUE(resolved.IsErr());
-    EXPECT_EQ(resolved.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(resolved.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerVisualPreviewRuntime, ResolvesScaledFontBindings) {
@@ -76,7 +76,7 @@ TEST(ProjectManagerVisualPreviewRuntime, ResolvesScaledFontBindings) {
 
     auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(fonts, 1.5F);
 
-    ASSERT_TRUE(resolved.IsOk()) << resolved.GetMessage();
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
     EXPECT_TRUE(resolved.Unwrap().heading.handle.IsValid());
     EXPECT_TRUE(resolved.Unwrap().ui.handle.IsValid());
     EXPECT_TRUE(resolved.Unwrap().small.handle.IsValid());

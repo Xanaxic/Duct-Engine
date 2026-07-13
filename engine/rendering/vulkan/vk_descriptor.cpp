@@ -54,8 +54,7 @@ auto VulkanDescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& 
     // Validate descriptor.
     auto validationResult = rhi::Validate(desc);
     if (validationResult.IsErr()) {
-        return Result<VulkanDescriptorLayout>::Err(validationResult.GetError(),
-                                                   std::string(validationResult.GetMessage()));
+        return Result<VulkanDescriptorLayout>::Err(validationResult.GetError());
     }
 
     // Convert bindings to Vulkan types.
@@ -79,9 +78,7 @@ auto VulkanDescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& 
     VkDescriptorSetLayout layout = VK_NULL_HANDLE;
     const VkResult result = vkCreateDescriptorSetLayout(device, &createInfo, nullptr, &layout);
     if (result != VK_SUCCESS) {
-        return Result<VulkanDescriptorLayout>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkCreateDescriptorSetLayout", result));
+        return Result<VulkanDescriptorLayout>::Err(MakeVkError("vkCreateDescriptorSetLayout", result));
     }
 
     // Debug naming (best-effort).

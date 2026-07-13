@@ -27,7 +27,7 @@ auto CVarSnapshot::Count() const noexcept -> std::size_t {
 auto CVarSnapshotStore::PublishFromRegistry(const CVarRegistry& registry) -> Result<void> {
     auto snapshot = registry.BuildSnapshot();
     if (snapshot.IsErr()) {
-        return Result<void>::Err(snapshot.GetError(), std::string{snapshot.GetMessage()});
+        return Result<void>::Err(snapshot.GetError());
     }
 
     std::shared_ptr<const CVarSnapshot> sharedSnapshot =

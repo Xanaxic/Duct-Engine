@@ -53,7 +53,7 @@ TEST(ProjectConfig, LoadProjectParsesV1ManifestAndResolvesPaths) {
     const auto projectPath = WriteValidProject(temp);
 
     auto result = duct::config::LoadProject(projectPath.string().c_str());
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& project = result.Unwrap();
 
     EXPECT_EQ(duct::core::FormatGuid(project.id), kProjectId);
@@ -66,7 +66,7 @@ TEST(ProjectConfig, LoadProjectParsesV1ManifestAndResolvesPaths) {
               std::filesystem::weakly_canonical(temp.Subpath("engine.toml")));
 
     auto defaultScene = duct::config::ResolveProjectDefaultScenePath(project);
-    ASSERT_TRUE(defaultScene.IsOk()) << defaultScene.GetMessage();
+    ASSERT_TRUE(defaultScene.IsOk()) << defaultScene.GetError().Message();
     EXPECT_EQ(defaultScene.Unwrap(), (std::filesystem::weakly_canonical(temp.Subpath("content")) /
                                       "scenes/editor_default.scene")
                                          .lexically_normal());
@@ -80,7 +80,7 @@ TEST(ProjectConfig, EngineConfigMayUseExplicitRelativePath) {
         WriteValidProject(temp, "engine_config = \"config/project_engine.toml\"\n");
 
     auto result = duct::config::LoadProject(projectPath.string().c_str());
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap().engineConfigPath,
               std::filesystem::weakly_canonical(temp.Subpath("config/project_engine.toml")));
 }
@@ -93,13 +93,13 @@ TEST(ProjectConfig, MissingEngineConfigIsFatalInProjectMode) {
 
     auto result = duct::config::LoadProject(projectPath.string().c_str());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileNotFound);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
 }
 
 TEST(ProjectConfig, MissingFileReturnsFileNotFound) {
     auto result = duct::config::LoadProject("Z:/definitely/not/here.ductproj");
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileNotFound);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
 }
 
 TEST(ProjectConfig, MissingRequiredKeyReturnsError) {
@@ -117,7 +117,7 @@ TEST(ProjectConfig, MissingRequiredKeyReturnsError) {
 
     auto result = duct::config::LoadProject(projectPath.string().c_str());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileCorrupted);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted);
 }
 
 TEST(ProjectConfig, UnknownKeyAndVersionAreRejected) {
@@ -125,7 +125,7 @@ TEST(ProjectConfig, UnknownKeyAndVersionAreRejected) {
     const auto unknownPath = WriteValidProject(temp, "unexpected = \"x\"\n");
     auto unknown = duct::config::LoadProject(unknownPath.string().c_str());
     ASSERT_TRUE(unknown.IsErr());
-    EXPECT_EQ(unknown.GetError(), duct::ErrorCode::FileCorrupted);
+    EXPECT_EQ(unknown.GetError().Code(), duct::ErrorCode::FileCorrupted);
 
     auto tempVersion = duct::tests::TempDir::Create("project_config_version").Unwrap();
     std::filesystem::create_directories(tempVersion.Subpath("content"));
@@ -141,7 +141,7 @@ TEST(ProjectConfig, UnknownKeyAndVersionAreRejected) {
                                "default_scene = \"scenes/editor_default.scene\"\n");
     auto version = duct::config::LoadProject(versionPath.string().c_str());
     ASSERT_TRUE(version.IsErr());
-    EXPECT_EQ(version.GetError(), duct::ErrorCode::FileCorrupted);
+    EXPECT_EQ(version.GetError().Code(), duct::ErrorCode::FileCorrupted);
 }
 
 TEST(ProjectConfig, BadGuidAndNullGuidAreRejected) {
@@ -157,7 +157,7 @@ TEST(ProjectConfig, BadGuidAndNullGuidAreRejected) {
                        "default_scene = \"scenes/editor_default.scene\"\n");
     auto bad = duct::config::LoadProject(badPath.string().c_str());
     ASSERT_TRUE(bad.IsErr());
-    EXPECT_EQ(bad.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(bad.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto tempNull = duct::tests::TempDir::Create("project_config_null_guid").Unwrap();
     std::filesystem::create_directories(tempNull.Subpath("content"));
@@ -171,7 +171,7 @@ TEST(ProjectConfig, BadGuidAndNullGuidAreRejected) {
                         "default_scene = \"scenes/editor_default.scene\"\n");
     auto nullId = duct::config::LoadProject(nullPath.string().c_str());
     ASSERT_TRUE(nullId.IsErr());
-    EXPECT_EQ(nullId.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(nullId.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectConfig, ContentRootMustExistAndStayUnderProjectRoot) {
@@ -181,7 +181,7 @@ TEST(ProjectConfig, ContentRootMustExistAndStayUnderProjectRoot) {
     WriteText(missingPath, ValidProjectText());
     auto missing = duct::config::LoadProject(missingPath.string().c_str());
     ASSERT_TRUE(missing.IsErr());
-    EXPECT_EQ(missing.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(missing.GetError().Code(), duct::ErrorCode::InvalidPath);
 
     auto tempTraversal = duct::tests::TempDir::Create("project_config_traversal_content").Unwrap();
     std::filesystem::create_directories(tempTraversal.Subpath("content"));
@@ -197,7 +197,7 @@ TEST(ProjectConfig, ContentRootMustExistAndStayUnderProjectRoot) {
                                  "default_scene = \"scenes/editor_default.scene\"\n");
     auto traversal = duct::config::LoadProject(traversalPath.string().c_str());
     ASSERT_TRUE(traversal.IsErr());
-    EXPECT_EQ(traversal.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(traversal.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(ProjectConfig, DefaultSceneMustBeRelativeAndStayUnderContentRoot) {
@@ -215,7 +215,7 @@ TEST(ProjectConfig, DefaultSceneMustBeRelativeAndStayUnderContentRoot) {
                                "default_scene = \"../escape.scene\"\n");
     auto result = duct::config::LoadProject(projectPath.string().c_str());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(ProjectConfig, ResolveProjectContentPathRejectsTraversal) {
@@ -224,14 +224,14 @@ TEST(ProjectConfig, ResolveProjectContentPathRejectsTraversal) {
     auto project = duct::config::LoadProject(projectPath.string().c_str()).Unwrap();
 
     auto ok = duct::config::ResolveProjectContentPath(project, "scenes/new.scene");
-    ASSERT_TRUE(ok.IsOk()) << ok.GetMessage();
+    ASSERT_TRUE(ok.IsOk()) << ok.GetError().Message();
     EXPECT_EQ(ok.Unwrap(),
               (std::filesystem::weakly_canonical(temp.Subpath("content")) / "scenes/new.scene")
                   .lexically_normal());
 
     auto bad = duct::config::ResolveProjectContentPath(project, "../outside.scene");
     ASSERT_TRUE(bad.IsErr());
-    EXPECT_EQ(bad.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(bad.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 // ============ SaveProjectManifest / WriteProjectManifestAtomic ============
@@ -242,17 +242,17 @@ TEST(ProjectConfig, SaveRoundTripsThroughLoad) {
 
     // Load a valid project first.
     auto loaded = duct::config::LoadProject(projectPath.string().c_str());
-    ASSERT_TRUE(loaded.IsOk()) << loaded.GetMessage();
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     const auto original = loaded.Unwrap();
 
     // Save it to a new path.
     const auto savedPath = temp.Subpath("saved.ductproj");
     auto saved = duct::config::SaveProjectManifest(original, savedPath);
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
 
     // Load the saved manifest and verify round-trip.
     auto reloaded = duct::config::LoadProject(savedPath.string().c_str());
-    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetMessage();
+    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetError().Message();
     const auto& rt = reloaded.Unwrap();
     EXPECT_EQ(duct::core::FormatGuid(rt.id), kProjectId);
     EXPECT_EQ(rt.name, "Sample");
@@ -263,14 +263,14 @@ TEST(ProjectConfig, SaveEscapedStringsRoundTripThroughLoad) {
     auto temp = duct::tests::TempDir::Create("project_config_save_escaped").Unwrap();
     const auto projectPath = WriteValidProject(temp);
     auto loaded = duct::config::LoadProject(projectPath.string().c_str());
-    ASSERT_TRUE(loaded.IsOk()) << loaded.GetMessage();
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
 
     auto project = loaded.Unwrap();
     project.name = "Sample \"Quoted\" # Name \\\\ Slash";
 
     const auto savedPath = temp.Subpath("escaped.ductproj");
     auto saved = duct::config::SaveProjectManifest(project, savedPath);
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
 
     const std::string savedText = ReadText(savedPath);
     EXPECT_NE(savedText.find("name = \"Sample \\\"Quoted\\\" # Name \\\\\\\\ Slash\""),
@@ -278,7 +278,7 @@ TEST(ProjectConfig, SaveEscapedStringsRoundTripThroughLoad) {
         << savedText;
 
     auto reloaded = duct::config::LoadProject(savedPath.string().c_str());
-    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetMessage();
+    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetError().Message();
     EXPECT_EQ(reloaded.Unwrap().name, project.name);
 }
 
@@ -294,7 +294,7 @@ TEST(ProjectConfig, SaveNullIdReturnsErr) {
     const auto path = temp.Subpath("null.ductproj");
     auto result = duct::config::SaveProjectManifest(project, path);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 
     // No file should have been produced.
     std::error_code ec;
@@ -312,7 +312,7 @@ TEST(ProjectConfig, SaveEmptyNameReturnsErr) {
     const auto savePath = temp.Subpath("bad.ductproj");
     auto result = duct::config::SaveProjectManifest(project, savePath);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectConfig, SaveEmptyPathReturnsErr) {
@@ -323,7 +323,7 @@ TEST(ProjectConfig, SaveEmptyPathReturnsErr) {
 
     auto result = duct::config::SaveProjectManifest(loaded.Unwrap(), "");
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(ProjectConfig, WriteAtomicCreatesValidFile) {
@@ -334,7 +334,7 @@ TEST(ProjectConfig, WriteAtomicCreatesValidFile) {
 
     const auto atomicPath = temp.Subpath("atomic.ductproj");
     auto result = duct::config::WriteProjectManifestAtomic(loaded.Unwrap(), atomicPath);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     std::error_code ec;
     ASSERT_TRUE(std::filesystem::exists(atomicPath, ec));
@@ -342,7 +342,7 @@ TEST(ProjectConfig, WriteAtomicCreatesValidFile) {
 
     // Load the atomically-written file.
     auto reloaded = duct::config::LoadProject(atomicPath.string().c_str());
-    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetMessage();
+    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetError().Message();
     EXPECT_EQ(reloaded.Unwrap().name, "Sample");
 }
 
@@ -357,11 +357,11 @@ TEST(ProjectConfig, WriteAtomicOverwritesExistingFile) {
     WriteText(targetPath, "STALE CONTENT\n");
 
     auto result = duct::config::WriteProjectManifestAtomic(loaded.Unwrap(), targetPath);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     // Verify it was fully replaced (loadable, not stale).
     auto reloaded = duct::config::LoadProject(targetPath.string().c_str());
-    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetMessage();
+    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetError().Message();
     EXPECT_EQ(reloaded.Unwrap().name, "Sample");
 }
 
@@ -371,7 +371,7 @@ TEST(ProjectConfig, WriteAtomicNullIdReturnsErr) {
     const auto path = temp.Subpath("null.ductproj");
     auto result = duct::config::WriteProjectManifestAtomic(project, path);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     std::error_code ec;
     EXPECT_FALSE(std::filesystem::exists(path, ec));
 }

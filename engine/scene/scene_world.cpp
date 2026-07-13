@@ -101,20 +101,18 @@ auto SceneWorld::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {
     auto transformResult = world_->AddComponent<Transform>(entity);
     if (transformResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
-        return duct::Result<duct::ecs::EntityHandle>::Err(transformResult.GetError(),
-                                                          std::string(transformResult.GetMessage()));
+        return duct::Result<duct::ecs::EntityHandle>::Err(transformResult.GetError());
     }
     auto localToWorldResult = world_->AddComponent<LocalToWorld>(entity);
     if (localToWorldResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
         return duct::Result<duct::ecs::EntityHandle>::Err(
-            localToWorldResult.GetError(), std::string(localToWorldResult.GetMessage()));
+            localToWorldResult.GetError());
     }
     auto dirtyResult = world_->AddComponent<TransformDirty>(entity);
     if (dirtyResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
-        return duct::Result<duct::ecs::EntityHandle>::Err(dirtyResult.GetError(),
-                                                          std::string(dirtyResult.GetMessage()));
+        return duct::Result<duct::ecs::EntityHandle>::Err(dirtyResult.GetError());
     }
 
     // Mint a fresh persistent identity. A random v4 GUID is correct here: it is
@@ -123,15 +121,13 @@ auto SceneWorld::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {
     auto sceneIdResult = world_->AddComponent<SceneId>(entity, SceneId{id});
     if (sceneIdResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
-        return duct::Result<duct::ecs::EntityHandle>::Err(sceneIdResult.GetError(),
-                                                          std::string(sceneIdResult.GetMessage()));
+        return duct::Result<duct::ecs::EntityHandle>::Err(sceneIdResult.GetError());
     }
 
     auto markResult = MarkTransformDirty(entity);
     if (markResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
-        return duct::Result<duct::ecs::EntityHandle>::Err(markResult.GetError(),
-                                                          std::string(markResult.GetMessage()));
+        return duct::Result<duct::ecs::EntityHandle>::Err(markResult.GetError());
     }
 
     // Commit the identity index only once the entity is fully constructed.
@@ -158,33 +154,29 @@ auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
     auto transformResult = world_->AddComponent<Transform>(entity);
     if (transformResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
-        return duct::Result<duct::ecs::EntityHandle>::Err(transformResult.GetError(),
-                                                          std::string(transformResult.GetMessage()));
+        return duct::Result<duct::ecs::EntityHandle>::Err(transformResult.GetError());
     }
     auto localToWorldResult = world_->AddComponent<LocalToWorld>(entity);
     if (localToWorldResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
         return duct::Result<duct::ecs::EntityHandle>::Err(
-            localToWorldResult.GetError(), std::string(localToWorldResult.GetMessage()));
+            localToWorldResult.GetError());
     }
     auto dirtyResult = world_->AddComponent<TransformDirty>(entity);
     if (dirtyResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
-        return duct::Result<duct::ecs::EntityHandle>::Err(dirtyResult.GetError(),
-                                                          std::string(dirtyResult.GetMessage()));
+        return duct::Result<duct::ecs::EntityHandle>::Err(dirtyResult.GetError());
     }
     auto sceneIdResult = world_->AddComponent<SceneId>(entity, SceneId{id});
     if (sceneIdResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
-        return duct::Result<duct::ecs::EntityHandle>::Err(sceneIdResult.GetError(),
-                                                          std::string(sceneIdResult.GetMessage()));
+        return duct::Result<duct::ecs::EntityHandle>::Err(sceneIdResult.GetError());
     }
 
     auto markResult = MarkTransformDirty(entity);
     if (markResult.IsErr()) {
         (void)world_->DestroyEntity(entity);
-        return duct::Result<duct::ecs::EntityHandle>::Err(markResult.GetError(),
-                                                          std::string(markResult.GetMessage()));
+        return duct::Result<duct::ecs::EntityHandle>::Err(markResult.GetError());
     }
 
     idToEntity_[id] = entity;

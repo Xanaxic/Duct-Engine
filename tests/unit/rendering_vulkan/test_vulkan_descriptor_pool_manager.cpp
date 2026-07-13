@@ -146,7 +146,7 @@ TEST(VulkanDescriptorPoolManager, RejectsZeroMaxPools) {
     const auto result = ValidateDescriptorPoolBudget(budget);
 
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(VulkanDescriptorPoolManager, RejectsZeroPerPoolDescriptorCounts) {
@@ -159,7 +159,7 @@ TEST(VulkanDescriptorPoolManager, RejectsZeroPerPoolDescriptorCounts) {
     for (const auto& budget : budgets) {
         const auto result = ValidateDescriptorPoolBudget(budget);
         EXPECT_TRUE(result.IsErr());
-        EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+        EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     }
 }
 
@@ -179,15 +179,15 @@ TEST(VulkanDescriptorPoolManager, GrowsToSecondPoolWhenFirstPoolIsExhausted) {
     state.maxSetsPerPool = 1;
     auto managerResult =
         VulkanDescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 1), MakeCallbacks(state));
-    ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetMessage();
+    ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();
     auto manager = std::move(managerResult).Unwrap();
 
     auto first = manager.Allocate(kFakeLayout);
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     EXPECT_EQ(first.Unwrap().poolIndex, 0U);
 
     auto second = manager.Allocate(kFakeLayout);
-    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     EXPECT_EQ(second.Unwrap().poolIndex, 1U);
     EXPECT_EQ(manager.PoolCount(), 2U);
 }
@@ -197,7 +197,7 @@ TEST(VulkanDescriptorPoolManager, ExhaustionReportsBudgetAfterMaxPools) {
     state.maxSetsPerPool = 1;
     auto managerResult =
         VulkanDescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 1), MakeCallbacks(state));
-    ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetMessage();
+    ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();
     auto manager = std::move(managerResult).Unwrap();
 
     ASSERT_TRUE(manager.Allocate(kFakeLayout).IsOk());
@@ -205,8 +205,8 @@ TEST(VulkanDescriptorPoolManager, ExhaustionReportsBudgetAfterMaxPools) {
     const auto exhausted = manager.Allocate(kFakeLayout);
 
     EXPECT_TRUE(exhausted.IsErr());
-    EXPECT_EQ(exhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
-    const std::string message{exhausted.GetMessage()};
+    EXPECT_EQ(exhausted.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
+    const std::string message{exhausted.GetError().Message()};
     EXPECT_NE(message.find("pools=2/2"), std::string::npos);
     EXPECT_NE(message.find("setsPerPool=1"), std::string::npos);
 }
@@ -217,12 +217,12 @@ TEST(VulkanDescriptorPoolManager, FragmentedPoolCanGrowToNextPool) {
     state.forcedAllocateResults.push_back(VK_ERROR_FRAGMENTED_POOL);
     auto managerResult =
         VulkanDescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 2), MakeCallbacks(state));
-    ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetMessage();
+    ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();
     auto manager = std::move(managerResult).Unwrap();
 
     const auto allocation = manager.Allocate(kFakeLayout);
 
-    ASSERT_TRUE(allocation.IsOk()) << allocation.GetMessage();
+    ASSERT_TRUE(allocation.IsOk()) << allocation.GetError().Message();
     EXPECT_EQ(allocation.Unwrap().poolIndex, 1U);
     EXPECT_EQ(manager.PoolCount(), 2U);
 }
@@ -232,12 +232,12 @@ TEST(VulkanDescriptorPoolManager, FreesDescriptorSetBackToOwningPool) {
     state.maxSetsPerPool = 1;
     auto managerResult =
         VulkanDescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 1), MakeCallbacks(state));
-    ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetMessage();
+    ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();
     auto manager = std::move(managerResult).Unwrap();
 
     ASSERT_TRUE(manager.Allocate(kFakeLayout).IsOk());
     auto second = manager.Allocate(kFakeLayout);
-    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
 
     manager.Free(second.Unwrap());
 
@@ -265,8 +265,8 @@ TEST(VulkanDescriptorPoolManager, BindlessBaselineRequiresDescriptorIndexingFeat
     const auto result = ValidateVulkanBindlessBaseline(support, requirement);
 
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    const std::string message{result.GetMessage()};
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    const std::string message{result.GetError().Message()};
     EXPECT_NE(message.find("BindlessSampledTextures"), std::string::npos);
     EXPECT_NE(message.find("SampledImage"), std::string::npos);
     EXPECT_NE(message.find("descriptorBindingSampledImageUpdateAfterBind"), std::string::npos);

@@ -29,7 +29,7 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
 }
 
 struct LiveD3D12Device {
@@ -42,8 +42,7 @@ struct LiveD3D12Device {
     auto platformResult = duct::platform::Platform::Create(
         duct::platform::PlatformInitDesc{.appName = "Duct D3D12 Resource Draw Test"});
     if (platformResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(platformResult.GetError(),
-                                                  std::string(platformResult.GetMessage()));
+        return duct::Result<LiveD3D12Device>::Err(platformResult.GetError());
     }
     auto platform = std::move(platformResult).Unwrap();
 
@@ -56,8 +55,7 @@ struct LiveD3D12Device {
         .highDpi = false,
     });
     if (windowResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(windowResult.GetError(),
-                                                  std::string(windowResult.GetMessage()));
+        return duct::Result<LiveD3D12Device>::Err(windowResult.GetError());
     }
     auto window = std::move(windowResult).Unwrap();
 
@@ -69,8 +67,7 @@ struct LiveD3D12Device {
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
     if (deviceResult.IsErr()) {
-        return duct::Result<LiveD3D12Device>::Err(deviceResult.GetError(),
-                                                  std::string(deviceResult.GetMessage()));
+        return duct::Result<LiveD3D12Device>::Err(deviceResult.GetError());
     }
 
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
@@ -316,7 +313,7 @@ MakeBufferDesc(duct::rhi::MemoryUsage memoryUsage = duct::rhi::MemoryUsage::GpuO
     auto validation = duct::rhi::Validate(desc);
     if (validation.IsErr()) {
         return duct::Result<duct::rhi::RhiBackingBlockDesc>::Err(
-            validation.GetError(), std::string(validation.GetMessage()));
+            validation.GetError());
     }
     return duct::Result<duct::rhi::RhiBackingBlockDesc>::Ok(desc);
 }
@@ -327,54 +324,54 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
     auto noFrameCommandList = device.BeginCommandList();
     ASSERT_TRUE(noFrameCommandList.IsErr());
-    EXPECT_EQ(noFrameCommandList.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(noFrameCommandList.GetMessage().find("BeginFrame"), std::string_view::npos);
+    EXPECT_EQ(noFrameCommandList.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(noFrameCommandList.GetError().Message().find("BeginFrame"), std::string_view::npos);
 
     auto beginFrame = device.BeginFrame();
-    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
 
     auto commandList = device.BeginCommandList();
-    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
 
     auto drawBeforeBegin = cmd->Draw(3);
     ASSERT_TRUE(drawBeforeBegin.IsErr());
-    EXPECT_NE(drawBeforeBegin.GetMessage().find("not recording"), std::string_view::npos);
+    EXPECT_NE(drawBeforeBegin.GetError().Message().find("not recording"), std::string_view::npos);
 
     auto begin = cmd->Begin();
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
 
     auto beginAgain = cmd->Begin();
     ASSERT_TRUE(beginAgain.IsErr());
-    EXPECT_NE(beginAgain.GetMessage().find("already"), std::string_view::npos);
+    EXPECT_NE(beginAgain.GetError().Message().find("already"), std::string_view::npos);
 
     auto drawOutsidePass = cmd->Draw(3);
     ASSERT_TRUE(drawOutsidePass.IsErr());
-    EXPECT_NE(drawOutsidePass.GetMessage().find("rendering"), std::string_view::npos);
+    EXPECT_NE(drawOutsidePass.GetError().Message().find("rendering"), std::string_view::npos);
 
     auto endRenderingWithoutBegin = cmd->EndRendering();
     ASSERT_TRUE(endRenderingWithoutBegin.IsErr());
-    EXPECT_NE(endRenderingWithoutBegin.GetMessage().find("rendering"), std::string_view::npos);
+    EXPECT_NE(endRenderingWithoutBegin.GetError().Message().find("rendering"), std::string_view::npos);
 
     auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
-    ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetMessage();
+    ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetError().Message();
 
     auto endWhileRendering = cmd->End();
     ASSERT_TRUE(endWhileRendering.IsErr());
-    EXPECT_NE(endWhileRendering.GetMessage().find("EndRendering"), std::string_view::npos);
+    EXPECT_NE(endWhileRendering.GetError().Message().find("EndRendering"), std::string_view::npos);
 
     auto endRendering = cmd->EndRendering();
-    ASSERT_TRUE(endRendering.IsOk()) << endRendering.GetMessage();
+    ASSERT_TRUE(endRendering.IsOk()) << endRendering.GetError().Message();
     auto end = cmd->End();
-    ASSERT_TRUE(end.IsOk()) << end.GetMessage();
+    ASSERT_TRUE(end.IsOk()) << end.GetError().Message();
 
     device.AbortFrame();
 }
@@ -383,22 +380,22 @@ TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsNonExecutableCommandList) 
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
     auto beginFrame = device.BeginFrame();
-    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
 
     auto commandList = device.BeginCommandList();
-    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     ASSERT_NE(commandList.Unwrap(), nullptr);
 
     auto submit = device.SubmitAndPresent(*commandList.Unwrap());
     ASSERT_TRUE(submit.IsErr());
-    EXPECT_EQ(submit.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(submit.GetMessage().find("executable"), std::string_view::npos);
+    EXPECT_EQ(submit.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(submit.GetError().Message().find("executable"), std::string_view::npos);
 
     device.AbortFrame();
 }
@@ -407,7 +404,7 @@ TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor)
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -424,31 +421,31 @@ TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor)
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
         .debugName = "phase7 unwritten descriptor layout",
     });
-    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetError().Message();
 
     auto bindGroup = device.AllocateBindGroup(bindGroupLayout.Unwrap());
-    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetError().Message();
 
     const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
     auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
         .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
         .debugName = "phase7 unwritten descriptor pipeline layout",
     });
-    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
 
     auto beginFrame = device.BeginFrame();
-    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
 
     auto commandList = device.BeginCommandList();
-    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
 
     ASSERT_TRUE(cmd->Begin().IsOk());
     auto bind = cmd->SetBindGroup(0, pipelineLayout.Unwrap(), bindGroup.Unwrap());
     ASSERT_TRUE(bind.IsErr());
-    EXPECT_EQ(bind.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(bind.GetMessage().find("has not been written"), std::string_view::npos);
+    EXPECT_EQ(bind.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(bind.GetError().Message().find("has not been written"), std::string_view::npos);
 
     device.AbortFrame();
     device.FreeBindGroup(bindGroup.Unwrap());
@@ -461,27 +458,27 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListClearSubmitSucceeds) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
     auto beginFrame = device.BeginFrame();
-    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
 
     auto commandList = device.BeginCommandList();
-    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
 
     ASSERT_TRUE(cmd->Begin().IsOk());
     auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
-    ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetMessage();
+    ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetError().Message();
     ASSERT_TRUE(cmd->EndRendering().IsOk());
     ASSERT_TRUE(cmd->End().IsOk());
 
     auto submit = device.SubmitAndPresent(*cmd);
-    ASSERT_TRUE(submit.IsOk()) << submit.GetMessage();
+    ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
     device.WaitIdle();
 }
 
@@ -489,7 +486,7 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -503,38 +500,38 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
     auto vertexShader = device.CreateShaderModule(
         MakeD3D12ShaderDesc(std::span<const std::byte>(vertexBytecode),
                             duct::rhi::ShaderStage::Vertex, "VSMain", "phase7 draw vertex shader"));
-    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetMessage())) {
-        GTEST_SKIP() << vertexShader.GetMessage();
+    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetError().Message())) {
+        GTEST_SKIP() << vertexShader.GetError().Message();
     }
-    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetMessage();
+    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetError().Message();
 
     auto fragmentShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
         std::span<const std::byte>(pixelBytecode), duct::rhi::ShaderStage::Fragment, "PSMain",
         "phase7 draw fragment shader"));
-    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetMessage())) {
+    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetError().Message())) {
         device.DestroyShaderModule(vertexShader.Unwrap());
-        GTEST_SKIP() << fragmentShader.GetMessage();
+        GTEST_SKIP() << fragmentShader.GetError().Message();
     }
-    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetMessage();
+    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetError().Message();
 
     const auto entries = MakeD3D12FixtureLayoutEntries();
     auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
         .debugName = "phase7 draw bind group layout",
     });
-    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetError().Message();
 
     const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
     auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
         .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
         .debugName = "phase7 draw pipeline layout",
     });
-    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
     auto alternatePipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
         .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
         .debugName = "phase7 alternate draw pipeline layout",
     });
-    ASSERT_TRUE(alternatePipelineLayout.IsOk()) << alternatePipelineLayout.GetMessage();
+    ASSERT_TRUE(alternatePipelineLayout.IsOk()) << alternatePipelineLayout.GetError().Message();
 
     const auto vertexBuffers = MakeD3D12FixtureVertexBuffers();
     auto graphicsPipeline = device.CreateGraphicsPipeline(duct::rhi::GraphicsPipelineDesc{
@@ -545,7 +542,7 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
         .vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(vertexBuffers),
         .debugName = "phase7 draw graphics pipeline",
     });
-    ASSERT_TRUE(graphicsPipeline.IsOk()) << graphicsPipeline.GetMessage();
+    ASSERT_TRUE(graphicsPipeline.IsOk()) << graphicsPipeline.GetError().Message();
 
     struct Vertex {
         float position[3];
@@ -563,16 +560,16 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
         .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
         .debugName = "phase7 draw vertex buffer",
     });
-    ASSERT_TRUE(vertexBuffer.IsOk()) << vertexBuffer.GetMessage();
+    ASSERT_TRUE(vertexBuffer.IsOk()) << vertexBuffer.GetError().Message();
     auto vertexUpload = device.CreateBuffer(
         MakeTransferBufferDesc(vertexBytes.size_bytes(), duct::rhi::BufferUsage::TransferSrc,
                                duct::rhi::MemoryUsage::CpuToGpu, "phase7 draw vertex upload"));
-    ASSERT_TRUE(vertexUpload.IsOk()) << vertexUpload.GetMessage();
+    ASSERT_TRUE(vertexUpload.IsOk()) << vertexUpload.GetError().Message();
     auto writeVertices = device.WriteBuffer(vertexUpload.Unwrap(), 0, vertexBytes);
-    ASSERT_TRUE(writeVertices.IsOk()) << writeVertices.GetMessage();
+    ASSERT_TRUE(writeVertices.IsOk()) << writeVertices.GetError().Message();
     auto copyVertices = device.CopyBuffer(vertexUpload.Unwrap(), vertexBuffer.Unwrap(), 0, 0,
                                           vertexBytes.size_bytes());
-    ASSERT_TRUE(copyVertices.IsOk()) << copyVertices.GetMessage();
+    ASSERT_TRUE(copyVertices.IsOk()) << copyVertices.GetError().Message();
 
     auto uniformBuffer = device.CreateBuffer(duct::rhi::BufferDesc{
         .size = 256,
@@ -580,31 +577,31 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
         .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
         .debugName = "phase7 draw uniform buffer",
     });
-    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetMessage();
+    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetError().Message();
     const std::array<std::byte, 256> uniformData{};
     auto uniformUpload = device.CreateBuffer(
         MakeTransferBufferDesc(uniformData.size(), duct::rhi::BufferUsage::TransferSrc,
                                duct::rhi::MemoryUsage::CpuToGpu, "phase7 draw uniform upload"));
-    ASSERT_TRUE(uniformUpload.IsOk()) << uniformUpload.GetMessage();
+    ASSERT_TRUE(uniformUpload.IsOk()) << uniformUpload.GetError().Message();
     auto writeUniform =
         device.WriteBuffer(uniformUpload.Unwrap(), 0, std::span<const std::byte>(uniformData));
-    ASSERT_TRUE(writeUniform.IsOk()) << writeUniform.GetMessage();
+    ASSERT_TRUE(writeUniform.IsOk()) << writeUniform.GetError().Message();
     auto copyUniform =
         device.CopyBuffer(uniformUpload.Unwrap(), uniformBuffer.Unwrap(), 0, 0, uniformData.size());
-    ASSERT_TRUE(copyUniform.IsOk()) << copyUniform.GetMessage();
+    ASSERT_TRUE(copyUniform.IsOk()) << copyUniform.GetError().Message();
     device.DestroyBuffer(uniformUpload.Unwrap());
     device.DestroyBuffer(vertexUpload.Unwrap());
 
     auto texture = device.CreateTexture(MakeTexture2DDesc());
-    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
     duct::rhi::SamplerDesc samplerDesc{};
     samplerDesc.maxLod = 1.0f;
     samplerDesc.debugName = "phase7 draw sampler";
     auto sampler = device.CreateSampler(samplerDesc);
-    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
 
     auto bindGroup = device.AllocateBindGroup(bindGroupLayout.Unwrap());
-    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetError().Message();
     const std::array<duct::rhi::BindGroupWrite, 2> writes{{
         duct::rhi::BindGroupWrite{
             .bindGroup = bindGroup.Unwrap(),
@@ -629,12 +626,12 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
         },
     }};
     auto update = device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(writes));
-    ASSERT_TRUE(update.IsOk()) << update.GetMessage();
+    ASSERT_TRUE(update.IsOk()) << update.GetError().Message();
 
     auto beginFrame = device.BeginFrame();
-    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetMessage();
+    ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
     auto commandList = device.BeginCommandList();
-    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
     ASSERT_TRUE(cmd->Begin().IsOk());
@@ -668,10 +665,10 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
     }};
     auto transition =
         cmd->TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc>(barriers));
-    ASSERT_TRUE(transition.IsOk()) << transition.GetMessage();
+    ASSERT_TRUE(transition.IsOk()) << transition.GetError().Message();
 
     auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
-    ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetMessage();
+    ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetError().Message();
     ASSERT_TRUE(cmd->SetViewport(duct::rhi::Viewport{.x = 0.0f,
                                                      .y = 0.0f,
                                                      .width = 64.0f,
@@ -685,8 +682,8 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
     auto mismatchedBind =
         cmd->SetBindGroup(0, alternatePipelineLayout.Unwrap(), bindGroup.Unwrap());
     ASSERT_TRUE(mismatchedBind.IsErr());
-    EXPECT_EQ(mismatchedBind.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(mismatchedBind.GetMessage().find("bound graphics pipeline"), std::string_view::npos);
+    EXPECT_EQ(mismatchedBind.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(mismatchedBind.GetError().Message().find("bound graphics pipeline"), std::string_view::npos);
     ASSERT_TRUE(cmd->SetVertexBuffer(vertexBuffer.Unwrap()).IsOk());
     ASSERT_TRUE(cmd->SetBindGroup(0, pipelineLayout.Unwrap(), bindGroup.Unwrap()).IsOk());
     ASSERT_TRUE(cmd->Draw(3).IsOk());
@@ -694,7 +691,7 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
     ASSERT_TRUE(cmd->End().IsOk());
 
     auto submit = device.SubmitAndPresent(*cmd);
-    ASSERT_TRUE(submit.IsOk()) << submit.GetMessage();
+    ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
 
     device.DestroyGraphicsPipeline(graphicsPipeline.Unwrap());
     device.DestroyPipelineLayout(alternatePipelineLayout.Unwrap());
@@ -716,27 +713,27 @@ TEST(D3D12ResourceDrawIntegration,
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
     auto buffer = device.CreateBuffer(MakeBufferDesc());
-    ASSERT_TRUE(buffer.IsOk()) << buffer.GetMessage();
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
     auto bufferInfo = device.GetBufferInfo(buffer.Unwrap());
-    ASSERT_TRUE(bufferInfo.IsOk()) << bufferInfo.GetMessage();
+    ASSERT_TRUE(bufferInfo.IsOk()) << bufferInfo.GetError().Message();
     EXPECT_EQ(bufferInfo.Unwrap().size, 4096u);
 
     auto texture2d = device.CreateTexture(MakeTexture2DDesc());
-    ASSERT_TRUE(texture2d.IsOk()) << texture2d.GetMessage();
+    ASSERT_TRUE(texture2d.IsOk()) << texture2d.GetError().Message();
     auto textureInfo = device.GetTextureInfo(texture2d.Unwrap());
-    ASSERT_TRUE(textureInfo.IsOk()) << textureInfo.GetMessage();
+    ASSERT_TRUE(textureInfo.IsOk()) << textureInfo.GetError().Message();
     EXPECT_EQ(textureInfo.Unwrap().dimension, duct::rhi::TextureDimension::Texture2D);
 
     auto textureCube = device.CreateTexture(MakeTextureCubeDesc());
-    ASSERT_TRUE(textureCube.IsOk()) << textureCube.GetMessage();
+    ASSERT_TRUE(textureCube.IsOk()) << textureCube.GetError().Message();
     auto cubeInfo = device.GetTextureInfo(textureCube.Unwrap());
-    ASSERT_TRUE(cubeInfo.IsOk()) << cubeInfo.GetMessage();
+    ASSERT_TRUE(cubeInfo.IsOk()) << cubeInfo.GetError().Message();
     EXPECT_EQ(cubeInfo.Unwrap().arrayLayers, 6u);
     EXPECT_EQ(cubeInfo.Unwrap().dimension, duct::rhi::TextureDimension::TextureCube);
 
@@ -744,17 +741,17 @@ TEST(D3D12ResourceDrawIntegration,
     samplerDesc.maxLod = 8.0f;
     samplerDesc.debugName = "phase3 sampler";
     auto sampler = device.CreateSampler(samplerDesc);
-    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
 
     const duct::rhi::BufferDesc placedBufferDesc = MakeBufferDesc();
     auto requirements = device.GetPlacedBufferRequirements(placedBufferDesc,
                                                            duct::rhi::GpuMemoryDomain::DeviceLocal);
-    ASSERT_TRUE(requirements.IsOk()) << requirements.GetMessage();
+    ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
     const auto requirementDesc = requirements.Unwrap();
     auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::RhiPlacedResourceKind::Buffer);
-    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetMessage();
+    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
     auto backing = device.AllocateBackingBlock(backingDesc.Unwrap());
-    ASSERT_TRUE(backing.IsOk()) << backing.GetMessage();
+    ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
 
     duct::rhi::RhiPlacedBufferDesc placedBuffer{
         .backingBlock = backing.Unwrap(),
@@ -768,7 +765,7 @@ TEST(D3D12ResourceDrawIntegration,
         .physicalAliasingEnabled = true,
     };
     auto placed = device.CreatePlacedBuffer(placedBuffer);
-    ASSERT_TRUE(placed.IsOk()) << placed.GetMessage();
+    ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
 
     device.DestroyBuffer(placed.Unwrap());
     device.ReleaseBackingBlock(backing.Unwrap());
@@ -783,7 +780,7 @@ TEST(D3D12ResourceDrawIntegration, InvalidResourceDescriptionsFailExplicitly) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -801,20 +798,20 @@ TEST(D3D12ResourceDrawIntegration, InvalidResourceDescriptionsFailExplicitly) {
     invalidUsage.usage = duct::rhi::TextureUsage::Storage;
     auto storage = device.CreateTexture(invalidUsage);
     ASSERT_TRUE(storage.IsErr());
-    EXPECT_NE(storage.GetMessage().find("Storage"), std::string_view::npos);
+    EXPECT_NE(storage.GetError().Message().find("Storage"), std::string_view::npos);
 
     duct::rhi::TextureDesc invalidSamples = MakeTexture2DDesc();
     invalidSamples.samples = 2;
     auto multisample = device.CreateTexture(invalidSamples);
     ASSERT_TRUE(multisample.IsErr());
-    EXPECT_NE(multisample.GetMessage().find("samples must be 1"), std::string_view::npos);
+    EXPECT_NE(multisample.GetError().Message().find("samples must be 1"), std::string_view::npos);
 
     duct::rhi::SamplerDesc invalidSampler{};
     invalidSampler.minFilter = static_cast<duct::rhi::FilterMode>(255);
     auto sampler = device.CreateSampler(invalidSampler);
     ASSERT_TRUE(sampler.IsErr());
-    EXPECT_EQ(sampler.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(sampler.GetMessage().find("filter mode"), std::string_view::npos);
+    EXPECT_EQ(sampler.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(sampler.GetError().Message().find("filter mode"), std::string_view::npos);
 }
 
 TEST(D3D12ResourceDrawIntegration,
@@ -822,7 +819,7 @@ TEST(D3D12ResourceDrawIntegration,
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -846,22 +843,22 @@ TEST(D3D12ResourceDrawIntegration,
         .debugName = "phase6a d3d12 layout",
     };
     auto layout = device.CreateBindGroupLayout(layoutDesc);
-    ASSERT_TRUE(layout.IsOk()) << layout.GetMessage();
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     const duct::rhi::BindGroupLayoutHandle layoutHandle = layout.Unwrap();
     EXPECT_TRUE(layoutHandle.IsValid());
 
     auto uniformBuffer = device.CreateBuffer(MakeUniformBufferDesc());
-    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetMessage();
+    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetError().Message();
     auto texture = device.CreateTexture(MakeTexture2DDesc());
-    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
     duct::rhi::SamplerDesc samplerDesc{};
     samplerDesc.maxLod = 1.0f;
     samplerDesc.debugName = "phase6 bind group sampler";
     auto sampler = device.CreateSampler(samplerDesc);
-    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
 
     auto bindGroup = device.AllocateBindGroup(layoutHandle);
-    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetError().Message();
     const duct::rhi::BindGroupHandle bindGroupHandle = bindGroup.Unwrap();
     EXPECT_TRUE(bindGroupHandle.IsValid());
 
@@ -889,21 +886,21 @@ TEST(D3D12ResourceDrawIntegration,
         },
     }};
     auto update = device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(writes));
-    ASSERT_TRUE(update.IsOk()) << update.GetMessage();
+    ASSERT_TRUE(update.IsOk()) << update.GetError().Message();
 
     device.FreeBindGroup(bindGroupHandle);
     auto staleUpdate =
         device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&writes[0], 1));
     ASSERT_TRUE(staleUpdate.IsErr());
-    EXPECT_EQ(staleUpdate.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(staleUpdate.GetMessage().find("stale or destroyed BindGroup handle"),
+    EXPECT_EQ(staleUpdate.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(staleUpdate.GetError().Message().find("stale or destroyed BindGroup handle"),
               std::string_view::npos);
 
     device.DestroyBindGroupLayout(layoutHandle);
     auto staleLookup = device.AllocateBindGroup(layoutHandle);
     ASSERT_TRUE(staleLookup.IsErr());
-    EXPECT_EQ(staleLookup.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(staleLookup.GetMessage().find("stale or destroyed BindGroupLayout handle"),
+    EXPECT_EQ(staleLookup.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(staleLookup.GetError().Message().find("stale or destroyed BindGroupLayout handle"),
               std::string_view::npos);
 
     device.DestroySampler(sampler.Unwrap());
@@ -916,7 +913,7 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateAcceptsTextureCubeSample
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -933,19 +930,19 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateAcceptsTextureCubeSample
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
         .debugName = "phase6 cube sampled image layout",
     });
-    ASSERT_TRUE(layout.IsOk()) << layout.GetMessage();
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
 
     auto texture = device.CreateTexture(MakeTextureCubeDesc());
-    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
 
     duct::rhi::SamplerDesc samplerDesc{};
     samplerDesc.maxLod = 1.0f;
     samplerDesc.debugName = "phase6 cube sampled image sampler";
     auto sampler = device.CreateSampler(samplerDesc);
-    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
 
     auto bindGroup = device.AllocateBindGroup(layout.Unwrap());
-    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetError().Message();
 
     const duct::rhi::BindGroupWrite write{
         .bindGroup = bindGroup.Unwrap(),
@@ -958,7 +955,7 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateAcceptsTextureCubeSample
             },
     };
     auto update = device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&write, 1));
-    ASSERT_TRUE(update.IsOk()) << update.GetMessage();
+    ASSERT_TRUE(update.IsOk()) << update.GetError().Message();
 
     device.FreeBindGroup(bindGroup.Unwrap());
     device.DestroySampler(sampler.Unwrap());
@@ -971,7 +968,7 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationRejectsInvalidLa
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -995,8 +992,8 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationRejectsInvalidLa
         .debugName = "phase6a duplicate layout",
     });
     ASSERT_TRUE(duplicate.IsErr());
-    EXPECT_EQ(duplicate.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(duplicate.GetMessage().find("duplicate binding"), std::string_view::npos);
+    EXPECT_EQ(duplicate.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(duplicate.GetError().Message().find("duplicate binding"), std::string_view::npos);
 
     const std::array<duct::rhi::BindGroupLayoutEntry, 1> invalidTypeEntries{{
         {
@@ -1011,15 +1008,15 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationRejectsInvalidLa
         .debugName = "phase6a invalid binding type layout",
     });
     ASSERT_TRUE(invalidType.IsErr());
-    EXPECT_EQ(invalidType.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(invalidType.GetMessage().find("unsupported binding type"), std::string_view::npos);
+    EXPECT_EQ(invalidType.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(invalidType.GetError().Message().find("unsupported binding type"), std::string_view::npos);
 }
 
 TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExplicitly) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -1036,14 +1033,14 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExpl
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
         .debugName = "phase6 invalid write layout",
     });
-    ASSERT_TRUE(layout.IsOk()) << layout.GetMessage();
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
 
     auto bindGroup = device.AllocateBindGroup(layout.Unwrap());
-    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetError().Message();
     auto uniformBuffer = device.CreateBuffer(MakeUniformBufferDesc());
-    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetMessage();
+    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetError().Message();
     auto vertexBuffer = device.CreateBuffer(MakeBufferDesc());
-    ASSERT_TRUE(vertexBuffer.IsOk()) << vertexBuffer.GetMessage();
+    ASSERT_TRUE(vertexBuffer.IsOk()) << vertexBuffer.GetError().Message();
 
     duct::rhi::BindGroupWrite missingBinding{
         .bindGroup = bindGroup.Unwrap(),
@@ -1059,8 +1056,8 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExpl
     auto missing =
         device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&missingBinding, 1));
     ASSERT_TRUE(missing.IsErr());
-    EXPECT_EQ(missing.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(missing.GetMessage().find("binding is not declared"), std::string_view::npos);
+    EXPECT_EQ(missing.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(missing.GetError().Message().find("binding is not declared"), std::string_view::npos);
 
     duct::rhi::BindGroupWrite typeMismatch = missingBinding;
     typeMismatch.binding = 0;
@@ -1068,8 +1065,8 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExpl
     auto mismatch =
         device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&typeMismatch, 1));
     ASSERT_TRUE(mismatch.IsErr());
-    EXPECT_EQ(mismatch.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(mismatch.GetMessage().find("write type does not match"), std::string_view::npos);
+    EXPECT_EQ(mismatch.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(mismatch.GetError().Message().find("write type does not match"), std::string_view::npos);
 
     duct::rhi::BindGroupWrite unaligned = missingBinding;
     unaligned.binding = 0;
@@ -1077,8 +1074,8 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExpl
     auto unalignedResult =
         device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&unaligned, 1));
     ASSERT_TRUE(unalignedResult.IsErr());
-    EXPECT_EQ(unalignedResult.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(unalignedResult.GetMessage().find("256-byte aligned"), std::string_view::npos);
+    EXPECT_EQ(unalignedResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(unalignedResult.GetError().Message().find("256-byte aligned"), std::string_view::npos);
 
     duct::rhi::BindGroupWrite missingUsage = missingBinding;
     missingUsage.binding = 0;
@@ -1086,8 +1083,8 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExpl
     auto usage =
         device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&missingUsage, 1));
     ASSERT_TRUE(usage.IsErr());
-    EXPECT_EQ(usage.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(usage.GetMessage().find("Uniform usage"), std::string_view::npos);
+    EXPECT_EQ(usage.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(usage.GetError().Message().find("Uniform usage"), std::string_view::npos);
 
     device.FreeBindGroup(bindGroup.Unwrap());
     device.DestroyBindGroupLayout(layout.Unwrap());
@@ -1100,7 +1097,7 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupFreeRejectsActiveFrameRelease)
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -1117,11 +1114,11 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupFreeRejectsActiveFrameRelease)
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
         .debugName = "phase6 active frame free layout",
     });
-    ASSERT_TRUE(layout.IsOk()) << layout.GetMessage();
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     auto bindGroup = device.AllocateBindGroup(layout.Unwrap());
-    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetMessage();
+    ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetError().Message();
     auto uniformBuffer = device.CreateBuffer(MakeUniformBufferDesc());
-    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetMessage();
+    ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetError().Message();
 
     ASSERT_TRUE(device.BeginFrame().IsOk());
     device.FreeBindGroup(bindGroup.Unwrap());
@@ -1139,7 +1136,7 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupFreeRejectsActiveFrameRelease)
             },
     };
     auto update = device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&write, 1));
-    ASSERT_TRUE(update.IsOk()) << update.GetMessage();
+    ASSERT_TRUE(update.IsOk()) << update.GetError().Message();
 
     device.FreeBindGroup(bindGroup.Unwrap());
     device.DestroyBindGroupLayout(layout.Unwrap());
@@ -1151,7 +1148,7 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutSucceedsWithCreatedBindGr
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -1168,7 +1165,7 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutSucceedsWithCreatedBindGr
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
         .debugName = "public pipeline layout bind group layout",
     });
-    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetError().Message();
 
     const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
     auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
@@ -1176,7 +1173,7 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutSucceedsWithCreatedBindGr
         .debugName = "public d3d12 pipeline layout",
     });
 
-    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
     EXPECT_TRUE(pipelineLayout.Unwrap().IsValid());
 
     device.DestroyPipelineLayout(pipelineLayout.Unwrap());
@@ -1188,7 +1185,7 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutSucceedsWithPushConstants
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -1205,7 +1202,7 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutSucceedsWithPushConstants
         .debugName = "public d3d12 push constant pipeline layout",
     });
 
-    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
     EXPECT_TRUE(pipelineLayout.Unwrap().IsValid());
 
     device.DestroyPipelineLayout(pipelineLayout.Unwrap());
@@ -1216,7 +1213,7 @@ TEST(D3D12ResourceDrawIntegration, PublicShaderModuleCreatesAndDestroysDxilFixtu
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -1228,10 +1225,10 @@ TEST(D3D12ResourceDrawIntegration, PublicShaderModuleCreatesAndDestroysDxilFixtu
     auto shader = device.CreateShaderModule(
         MakeD3D12ShaderDesc(std::span<const std::byte>(bytecode), duct::rhi::ShaderStage::Vertex,
                             "VSMain", "public d3d12 vertex shader"));
-    if (shader.IsErr() && IsMissingDxCompiler(shader.GetMessage())) {
-        GTEST_SKIP() << shader.GetMessage();
+    if (shader.IsErr() && IsMissingDxCompiler(shader.GetError().Message())) {
+        GTEST_SKIP() << shader.GetError().Message();
     }
-    ASSERT_TRUE(shader.IsOk()) << shader.GetMessage();
+    ASSERT_TRUE(shader.IsOk()) << shader.GetError().Message();
     EXPECT_TRUE(shader.Unwrap().IsValid());
 
     device.DestroyShaderModule(shader.Unwrap());
@@ -1242,7 +1239,7 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineCreatesFromDxilFixtures
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -1256,33 +1253,33 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineCreatesFromDxilFixtures
     auto vertexShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
         std::span<const std::byte>(vertexBytecode), duct::rhi::ShaderStage::Vertex, "VSMain",
         "public d3d12 pso vertex shader"));
-    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetMessage())) {
-        GTEST_SKIP() << vertexShader.GetMessage();
+    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetError().Message())) {
+        GTEST_SKIP() << vertexShader.GetError().Message();
     }
-    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetMessage();
+    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetError().Message();
 
     auto fragmentShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
         std::span<const std::byte>(pixelBytecode), duct::rhi::ShaderStage::Fragment, "PSMain",
         "public d3d12 pso fragment shader"));
-    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetMessage())) {
+    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetError().Message())) {
         device.DestroyShaderModule(vertexShader.Unwrap());
-        GTEST_SKIP() << fragmentShader.GetMessage();
+        GTEST_SKIP() << fragmentShader.GetError().Message();
     }
-    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetMessage();
+    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetError().Message();
 
     const auto entries = MakeD3D12FixtureLayoutEntries();
     auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
         .debugName = "public d3d12 pso bind group layout",
     });
-    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetError().Message();
 
     const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
     auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
         .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
         .debugName = "public d3d12 pso pipeline layout",
     });
-    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
 
     const auto vertexBuffers = MakeD3D12FixtureVertexBuffers();
     auto graphicsPipeline = device.CreateGraphicsPipeline(duct::rhi::GraphicsPipelineDesc{
@@ -1293,7 +1290,7 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineCreatesFromDxilFixtures
         .vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(vertexBuffers),
         .debugName = "public d3d12 graphics pipeline",
     });
-    ASSERT_TRUE(graphicsPipeline.IsOk()) << graphicsPipeline.GetMessage();
+    ASSERT_TRUE(graphicsPipeline.IsOk()) << graphicsPipeline.GetError().Message();
     EXPECT_TRUE(graphicsPipeline.Unwrap().IsValid());
 
     device.DestroyGraphicsPipeline(graphicsPipeline.Unwrap());
@@ -1308,7 +1305,7 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineRejectsDestroyedShaderM
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -1322,34 +1319,34 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineRejectsDestroyedShaderM
     auto vertexShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
         std::span<const std::byte>(vertexBytecode), duct::rhi::ShaderStage::Vertex, "VSMain",
         "public d3d12 stale pso vertex shader"));
-    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetMessage())) {
-        GTEST_SKIP() << vertexShader.GetMessage();
+    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetError().Message())) {
+        GTEST_SKIP() << vertexShader.GetError().Message();
     }
-    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetMessage();
+    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetError().Message();
     const duct::rhi::ShaderHandle staleVertexShader = vertexShader.Unwrap();
 
     auto fragmentShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
         std::span<const std::byte>(pixelBytecode), duct::rhi::ShaderStage::Fragment, "PSMain",
         "public d3d12 stale pso fragment shader"));
-    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetMessage())) {
+    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetError().Message())) {
         device.DestroyShaderModule(staleVertexShader);
-        GTEST_SKIP() << fragmentShader.GetMessage();
+        GTEST_SKIP() << fragmentShader.GetError().Message();
     }
-    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetMessage();
+    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetError().Message();
 
     const auto entries = MakeD3D12FixtureLayoutEntries();
     auto bindGroupLayout = device.CreateBindGroupLayout(duct::rhi::BindGroupLayoutDesc{
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
         .debugName = "public d3d12 stale shader bind group layout",
     });
-    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetError().Message();
 
     const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
     auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
         .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
         .debugName = "public d3d12 stale shader pipeline layout",
     });
-    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
 
     device.DestroyShaderModule(staleVertexShader);
 
@@ -1364,8 +1361,8 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineRejectsDestroyedShaderM
     });
 
     ASSERT_TRUE(graphicsPipeline.IsErr());
-    EXPECT_EQ(graphicsPipeline.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(graphicsPipeline.GetMessage().find("stale or destroyed ShaderModule handle"),
+    EXPECT_EQ(graphicsPipeline.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(graphicsPipeline.GetError().Message().find("stale or destroyed ShaderModule handle"),
               std::string_view::npos);
 
     device.DestroyPipelineLayout(pipelineLayout.Unwrap());
@@ -1378,7 +1375,7 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutRejectsStaleBindGroupLayo
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -1395,7 +1392,7 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutRejectsStaleBindGroupLayo
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
         .debugName = "stale pipeline layout bind group layout",
     });
-    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetError().Message();
     const duct::rhi::BindGroupLayoutHandle staleLayout = bindGroupLayout.Unwrap();
     device.DestroyBindGroupLayout(staleLayout);
 
@@ -1406,8 +1403,8 @@ TEST(D3D12ResourceDrawIntegration, PublicPipelineLayoutRejectsStaleBindGroupLayo
     });
 
     ASSERT_TRUE(pipelineLayout.IsErr());
-    EXPECT_EQ(pipelineLayout.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(pipelineLayout.GetMessage().find("stale or destroyed BindGroupLayout handle"),
+    EXPECT_EQ(pipelineLayout.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(pipelineLayout.GetError().Message().find("stale or destroyed BindGroupLayout handle"),
               std::string_view::npos);
 }
 
@@ -1415,7 +1412,7 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineRejectsMismatchedPipeli
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -1429,19 +1426,19 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineRejectsMismatchedPipeli
     auto vertexShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
         std::span<const std::byte>(vertexBytecode), duct::rhi::ShaderStage::Vertex, "VSMain",
         "public d3d12 mismatch vertex shader"));
-    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetMessage())) {
-        GTEST_SKIP() << vertexShader.GetMessage();
+    if (vertexShader.IsErr() && IsMissingDxCompiler(vertexShader.GetError().Message())) {
+        GTEST_SKIP() << vertexShader.GetError().Message();
     }
-    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetMessage();
+    ASSERT_TRUE(vertexShader.IsOk()) << vertexShader.GetError().Message();
 
     auto fragmentShader = device.CreateShaderModule(MakeD3D12ShaderDesc(
         std::span<const std::byte>(pixelBytecode), duct::rhi::ShaderStage::Fragment, "PSMain",
         "public d3d12 mismatch fragment shader"));
-    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetMessage())) {
+    if (fragmentShader.IsErr() && IsMissingDxCompiler(fragmentShader.GetError().Message())) {
         device.DestroyShaderModule(vertexShader.Unwrap());
-        GTEST_SKIP() << fragmentShader.GetMessage();
+        GTEST_SKIP() << fragmentShader.GetError().Message();
     }
-    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetMessage();
+    ASSERT_TRUE(fragmentShader.IsOk()) << fragmentShader.GetError().Message();
 
     const std::array<duct::rhi::BindGroupLayoutEntry, 1> incompleteEntries{{
         duct::rhi::BindGroupLayoutEntry{
@@ -1455,14 +1452,14 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineRejectsMismatchedPipeli
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(incompleteEntries),
         .debugName = "public d3d12 incomplete pso bind group layout",
     });
-    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetMessage();
+    ASSERT_TRUE(bindGroupLayout.IsOk()) << bindGroupLayout.GetError().Message();
 
     const std::array<duct::rhi::BindGroupLayoutHandle, 1> layouts{bindGroupLayout.Unwrap()};
     auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
         .bindGroupLayouts = std::span<const duct::rhi::BindGroupLayoutHandle>(layouts),
         .debugName = "public d3d12 incomplete pso pipeline layout",
     });
-    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
 
     const auto vertexBuffers = MakeD3D12FixtureVertexBuffers();
     auto graphicsPipeline = device.CreateGraphicsPipeline(duct::rhi::GraphicsPipelineDesc{
@@ -1475,8 +1472,8 @@ TEST(D3D12ResourceDrawIntegration, PublicGraphicsPipelineRejectsMismatchedPipeli
     });
 
     ASSERT_TRUE(graphicsPipeline.IsErr());
-    EXPECT_EQ(graphicsPipeline.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(graphicsPipeline.GetMessage().find("does not cover shader reflection"),
+    EXPECT_EQ(graphicsPipeline.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(graphicsPipeline.GetError().Message().find("does not cover shader reflection"),
               std::string_view::npos);
 
     device.DestroyPipelineLayout(pipelineLayout.Unwrap());
@@ -1491,7 +1488,7 @@ TEST(D3D12ResourceDrawIntegration,
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -1499,7 +1496,7 @@ TEST(D3D12ResourceDrawIntegration,
     auto pipelineLayout = device.CreatePipelineLayout(duct::rhi::PipelineLayoutDesc{
         .debugName = "destroyed public d3d12 pipeline layout",
     });
-    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetMessage();
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
     const duct::rhi::PipelineHandle stalePipelineLayout = pipelineLayout.Unwrap();
     device.DestroyPipelineLayout(stalePipelineLayout);
 
@@ -1512,8 +1509,8 @@ TEST(D3D12ResourceDrawIntegration,
     });
 
     ASSERT_TRUE(graphicsPipeline.IsErr());
-    EXPECT_EQ(graphicsPipeline.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(graphicsPipeline.GetMessage().find("stale or destroyed PipelineLayout handle"),
+    EXPECT_EQ(graphicsPipeline.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(graphicsPipeline.GetError().Message().find("stale or destroyed PipelineLayout handle"),
               std::string_view::npos);
     EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
@@ -1522,26 +1519,26 @@ TEST(D3D12ResourceDrawIntegration, DeviceShutdownReleasesUndestroyedResourceReco
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
     auto buffer = device.CreateBuffer(MakeBufferDesc());
-    ASSERT_TRUE(buffer.IsOk()) << buffer.GetMessage();
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
 
     auto texture = device.CreateTexture(MakeTexture2DDesc());
-    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
 
     const duct::rhi::BufferDesc placedBufferDesc = MakeBufferDesc();
     auto requirements = device.GetPlacedBufferRequirements(placedBufferDesc,
                                                            duct::rhi::GpuMemoryDomain::DeviceLocal);
-    ASSERT_TRUE(requirements.IsOk()) << requirements.GetMessage();
+    ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
     const auto requirementDesc = requirements.Unwrap();
     auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::RhiPlacedResourceKind::Buffer);
-    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetMessage();
+    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
     auto backing = device.AllocateBackingBlock(backingDesc.Unwrap());
-    ASSERT_TRUE(backing.IsOk()) << backing.GetMessage();
+    ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
 
     duct::rhi::RhiPlacedBufferDesc placedBuffer{
         .backingBlock = backing.Unwrap(),
@@ -1555,7 +1552,7 @@ TEST(D3D12ResourceDrawIntegration, DeviceShutdownReleasesUndestroyedResourceReco
         .physicalAliasingEnabled = true,
     };
     auto placed = device.CreatePlacedBuffer(placedBuffer);
-    ASSERT_TRUE(placed.IsOk()) << placed.GetMessage();
+    ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
 
     EXPECT_TRUE(device.CaptureResourceLeakReport().HasLeaks());
 }
@@ -1564,7 +1561,7 @@ TEST(D3D12ResourceDrawIntegration, PlacedResourceValidationRejectsIncompatibleBa
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     auto& device = *setup.Unwrap().device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
@@ -1572,12 +1569,12 @@ TEST(D3D12ResourceDrawIntegration, PlacedResourceValidationRejectsIncompatibleBa
     const duct::rhi::BufferDesc placedBufferDesc = MakeBufferDesc();
     auto requirements = device.GetPlacedBufferRequirements(placedBufferDesc,
                                                            duct::rhi::GpuMemoryDomain::DeviceLocal);
-    ASSERT_TRUE(requirements.IsOk()) << requirements.GetMessage();
+    ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
     const auto requirementDesc = requirements.Unwrap();
     auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::RhiPlacedResourceKind::Texture);
-    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetMessage();
+    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
     auto textureOnlyBacking = device.AllocateBackingBlock(backingDesc.Unwrap());
-    ASSERT_TRUE(textureOnlyBacking.IsOk()) << textureOnlyBacking.GetMessage();
+    ASSERT_TRUE(textureOnlyBacking.IsOk()) << textureOnlyBacking.GetError().Message();
 
     duct::rhi::RhiPlacedBufferDesc placedBuffer{
         .backingBlock = textureOnlyBacking.Unwrap(),
@@ -1592,7 +1589,7 @@ TEST(D3D12ResourceDrawIntegration, PlacedResourceValidationRejectsIncompatibleBa
     };
     auto placed = device.CreatePlacedBuffer(placedBuffer);
     ASSERT_TRUE(placed.IsErr());
-    EXPECT_NE(placed.GetMessage().find("does not allow"), std::string_view::npos);
+    EXPECT_NE(placed.GetError().Message().find("does not allow"), std::string_view::npos);
 
     device.ReleaseBackingBlock(textureOnlyBacking.Unwrap());
 }
@@ -1601,7 +1598,7 @@ TEST(D3D12ResourceDrawIntegration, BufferWriteReadRoundTripsOnCpuVisibleReadback
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -1611,14 +1608,14 @@ TEST(D3D12ResourceDrawIntegration, BufferWriteReadRoundTripsOnCpuVisibleReadback
     auto buffer = device.CreateBuffer(
         MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferDst,
                                duct::rhi::MemoryUsage::GpuToCpu, "phase4 readback write/read"));
-    ASSERT_TRUE(buffer.IsOk()) << buffer.GetMessage();
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
 
     auto write = device.WriteBuffer(buffer.Unwrap(), 0, std::span<const std::byte>(source));
-    ASSERT_TRUE(write.IsOk()) << write.GetMessage();
+    ASSERT_TRUE(write.IsOk()) << write.GetError().Message();
 
     std::vector<std::byte> out(source.size());
     auto read = device.ReadBuffer(buffer.Unwrap(), 0, std::span<std::byte>(out));
-    ASSERT_TRUE(read.IsOk()) << read.GetMessage();
+    ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
     EXPECT_EQ(out, source);
 
     device.DestroyBuffer(buffer.Unwrap());
@@ -1629,7 +1626,7 @@ TEST(D3D12ResourceDrawIntegration, BufferToBufferCopyRoundTripsThroughReadback) 
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -1639,19 +1636,19 @@ TEST(D3D12ResourceDrawIntegration, BufferToBufferCopyRoundTripsThroughReadback) 
     auto upload = device.CreateBuffer(
         MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferSrc,
                                duct::rhi::MemoryUsage::CpuToGpu, "phase4 copy upload"));
-    ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+    ASSERT_TRUE(upload.IsOk()) << upload.GetError().Message();
     auto readback = device.CreateBuffer(
         MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferDst,
                                duct::rhi::MemoryUsage::GpuToCpu, "phase4 copy readback"));
-    ASSERT_TRUE(readback.IsOk()) << readback.GetMessage();
+    ASSERT_TRUE(readback.IsOk()) << readback.GetError().Message();
 
     ASSERT_TRUE(device.WriteBuffer(upload.Unwrap(), 0, std::span<const std::byte>(source)).IsOk());
     auto copy = device.CopyBuffer(upload.Unwrap(), readback.Unwrap(), 0, 0, source.size());
-    ASSERT_TRUE(copy.IsOk()) << copy.GetMessage();
+    ASSERT_TRUE(copy.IsOk()) << copy.GetError().Message();
 
     std::vector<std::byte> out(source.size());
     auto read = device.ReadBuffer(readback.Unwrap(), 0, std::span<std::byte>(out));
-    ASSERT_TRUE(read.IsOk()) << read.GetMessage();
+    ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
     EXPECT_EQ(out, source);
 
     device.DestroyBuffer(readback.Unwrap());
@@ -1663,7 +1660,7 @@ TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExpli
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -1675,13 +1672,13 @@ TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExpli
     auto write =
         device.WriteBuffer(duct::rhi::BufferHandle{}, 0, std::span<const std::byte>(&writeByte, 1));
     ASSERT_TRUE(write.IsErr());
-    EXPECT_EQ(write.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(write.GetMessage().find("active frame"), std::string_view::npos);
+    EXPECT_EQ(write.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(write.GetError().Message().find("active frame"), std::string_view::npos);
 
     auto copy = device.CopyBuffer(duct::rhi::BufferHandle{}, duct::rhi::BufferHandle{}, 0, 0, 1);
     ASSERT_TRUE(copy.IsErr());
-    EXPECT_EQ(copy.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(copy.GetMessage().find("FrameGraph"), std::string_view::npos);
+    EXPECT_EQ(copy.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(copy.GetError().Message().find("FrameGraph"), std::string_view::npos);
 
     duct::rhi::BufferTextureCopyRegion region{};
     region.width = 1;
@@ -1690,20 +1687,20 @@ TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExpli
     auto upload =
         device.CopyBufferToTexture(duct::rhi::BufferHandle{}, duct::rhi::TextureHandle{}, region);
     ASSERT_TRUE(upload.IsErr());
-    EXPECT_EQ(upload.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(upload.GetMessage().find("active frame"), std::string_view::npos);
+    EXPECT_EQ(upload.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(upload.GetError().Message().find("active frame"), std::string_view::npos);
 
     std::byte readByte{};
     auto read = device.ReadBuffer(duct::rhi::BufferHandle{}, 0, std::span<std::byte>(&readByte, 1));
     ASSERT_TRUE(read.IsErr());
-    EXPECT_EQ(read.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(read.GetMessage().find("active frame"), std::string_view::npos);
+    EXPECT_EQ(read.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(read.GetError().Message().find("active frame"), std::string_view::npos);
 
     auto readback =
         device.CopyTextureToBuffer(duct::rhi::TextureHandle{}, duct::rhi::BufferHandle{}, region);
     ASSERT_TRUE(readback.IsErr());
-    EXPECT_EQ(readback.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(readback.GetMessage().find("active frame"), std::string_view::npos);
+    EXPECT_EQ(readback.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(readback.GetError().Message().find("active frame"), std::string_view::npos);
 
     device.AbortFrame();
 }
@@ -1729,7 +1726,7 @@ TEST(D3D12ResourceDrawIntegration, UploadTextureThenReadBackRoundTripsSupportedC
         auto setup = CreateLiveD3D12Device();
         if (setup.IsErr()) {
             PrintResultError("CreateLiveD3D12Device", setup);
-            GTEST_SKIP() << setup.GetMessage();
+            GTEST_SKIP() << setup.GetError().Message();
         }
         LiveD3D12Device live = std::move(setup).Unwrap();
         auto& device = *live.device;
@@ -1744,14 +1741,14 @@ TEST(D3D12ResourceDrawIntegration, UploadTextureThenReadBackRoundTripsSupportedC
         auto upload = device.CreateBuffer(
             MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferSrc,
                                    duct::rhi::MemoryUsage::CpuToGpu, "phase4 texture upload"));
-        ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+        ASSERT_TRUE(upload.IsOk()) << upload.GetError().Message();
         auto texture = device.CreateTexture(
             MakeTransferTexture2DDesc(testCase.width, testCase.height, testCase.format));
-        ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+        ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
         auto readback = device.CreateBuffer(
             MakeTransferBufferDesc(source.size(), duct::rhi::BufferUsage::TransferDst,
                                    duct::rhi::MemoryUsage::GpuToCpu, "phase4 texture readback"));
-        ASSERT_TRUE(readback.IsOk()) << readback.GetMessage();
+        ASSERT_TRUE(readback.IsOk()) << readback.GetError().Message();
 
         ASSERT_TRUE(
             device.WriteBuffer(upload.Unwrap(), 0, std::span<const std::byte>(source)).IsOk());
@@ -1763,13 +1760,13 @@ TEST(D3D12ResourceDrawIntegration, UploadTextureThenReadBackRoundTripsSupportedC
         region.depth = 1;
 
         auto uploadCopy = device.CopyBufferToTexture(upload.Unwrap(), texture.Unwrap(), region);
-        ASSERT_TRUE(uploadCopy.IsOk()) << uploadCopy.GetMessage();
+        ASSERT_TRUE(uploadCopy.IsOk()) << uploadCopy.GetError().Message();
         auto readbackCopy = device.CopyTextureToBuffer(texture.Unwrap(), readback.Unwrap(), region);
-        ASSERT_TRUE(readbackCopy.IsOk()) << readbackCopy.GetMessage();
+        ASSERT_TRUE(readbackCopy.IsOk()) << readbackCopy.GetError().Message();
 
         std::vector<std::byte> out(source.size());
         auto read = device.ReadBuffer(readback.Unwrap(), 0, std::span<std::byte>(out));
-        ASSERT_TRUE(read.IsOk()) << read.GetMessage();
+        ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
         EXPECT_EQ(ExtractTightRows(out, testCase.width, testCase.height, testCase.bytesPerPixel,
                                    rowTexels),
                   ExtractTightRows(source, testCase.width, testCase.height, testCase.bytesPerPixel,
@@ -1786,7 +1783,7 @@ TEST(D3D12ResourceDrawIntegration, TextureUploadRejectsUnalignedTightRowsExplici
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -1794,10 +1791,10 @@ TEST(D3D12ResourceDrawIntegration, TextureUploadRejectsUnalignedTightRowsExplici
     auto upload = device.CreateBuffer(
         MakeTransferBufferDesc(64, duct::rhi::BufferUsage::TransferSrc,
                                duct::rhi::MemoryUsage::CpuToGpu, "phase4 row pitch upload"));
-    ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+    ASSERT_TRUE(upload.IsOk()) << upload.GetError().Message();
     auto texture =
         device.CreateTexture(MakeTransferTexture2DDesc(4, 4, duct::rhi::Format::R8G8B8A8_UNorm));
-    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
 
     duct::rhi::BufferTextureCopyRegion region{};
     region.width = 4;
@@ -1805,8 +1802,8 @@ TEST(D3D12ResourceDrawIntegration, TextureUploadRejectsUnalignedTightRowsExplici
     region.depth = 1;
     auto copy = device.CopyBufferToTexture(upload.Unwrap(), texture.Unwrap(), region);
     ASSERT_TRUE(copy.IsErr());
-    EXPECT_EQ(copy.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(copy.GetMessage().find("256-byte aligned"), std::string_view::npos);
+    EXPECT_EQ(copy.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(copy.GetError().Message().find("256-byte aligned"), std::string_view::npos);
 
     device.DestroyTexture(texture.Unwrap());
     device.DestroyBuffer(upload.Unwrap());
@@ -1817,7 +1814,7 @@ TEST(D3D12ResourceDrawIntegration, CopyBufferToTextureRejectsMissingTransferUsag
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
-        GTEST_SKIP() << setup.GetMessage();
+        GTEST_SKIP() << setup.GetError().Message();
     }
     LiveD3D12Device live = std::move(setup).Unwrap();
     auto& device = *live.device;
@@ -1825,10 +1822,10 @@ TEST(D3D12ResourceDrawIntegration, CopyBufferToTextureRejectsMissingTransferUsag
     auto upload = device.CreateBuffer(MakeTransferBufferDesc(256, duct::rhi::BufferUsage::Vertex,
                                                              duct::rhi::MemoryUsage::CpuToGpu,
                                                              "phase4 missing transfer upload"));
-    ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+    ASSERT_TRUE(upload.IsOk()) << upload.GetError().Message();
     auto texture =
         device.CreateTexture(MakeTransferTexture2DDesc(64, 1, duct::rhi::Format::R8G8B8A8_UNorm));
-    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
 
     duct::rhi::BufferTextureCopyRegion region{};
     region.width = 64;
@@ -1836,8 +1833,8 @@ TEST(D3D12ResourceDrawIntegration, CopyBufferToTextureRejectsMissingTransferUsag
     region.depth = 1;
     auto copy = device.CopyBufferToTexture(upload.Unwrap(), texture.Unwrap(), region);
     ASSERT_TRUE(copy.IsErr());
-    EXPECT_EQ(copy.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(copy.GetMessage().find("TransferSrc"), std::string_view::npos);
+    EXPECT_EQ(copy.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(copy.GetError().Message().find("TransferSrc"), std::string_view::npos);
 
     device.DestroyTexture(texture.Unwrap());
     device.DestroyBuffer(upload.Unwrap());

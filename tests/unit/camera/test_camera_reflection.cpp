@@ -175,7 +175,7 @@ TEST(CameraReflection, BinarySerializationRoundTripsProjectionEnum) {
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, CameraComponent::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
-    ASSERT_TRUE(data.IsOk()) << data.GetMessage();
+    ASSERT_TRUE(data.IsOk()) << data.GetError().Message();
 
     CameraComponent restored;
     restored.projection = ProjectionType::Perspective;

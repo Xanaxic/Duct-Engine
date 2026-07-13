@@ -155,7 +155,7 @@ using Microsoft::WRL::ComPtr;
                               std::vector<AdapterInfo>& adapters) -> Result<void> {
     auto infoResult = BuildAdapterInfo(adapter, ordinal);
     if (infoResult.IsErr()) {
-        return Result<void>::Err(infoResult.GetError(), std::string(infoResult.GetMessage()));
+        return Result<void>::Err(infoResult.GetError());
     }
 
     AdapterInfo info = std::move(infoResult).Unwrap();
@@ -170,8 +170,7 @@ using Microsoft::WRL::ComPtr;
 auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>> {
     auto factoryResult = CreateFactory();
     if (factoryResult.IsErr()) {
-        return Result<std::vector<AdapterInfo>>::Err(factoryResult.GetError(),
-                                                     std::string(factoryResult.GetMessage()));
+        return Result<std::vector<AdapterInfo>>::Err(factoryResult.GetError());
     }
 
     ComPtr<IDXGIFactory6> factory = std::move(factoryResult).Unwrap();
@@ -192,8 +191,7 @@ auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>> {
         auto addResult =
             AddAdapter(*adapter.Get(), static_cast<std::uint32_t>(adapters.size()), adapters);
         if (addResult.IsErr()) {
-            return Result<std::vector<AdapterInfo>>::Err(addResult.GetError(),
-                                                         std::string(addResult.GetMessage()));
+            return Result<std::vector<AdapterInfo>>::Err(addResult.GetError());
         }
     }
 
@@ -203,8 +201,7 @@ auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>> {
         auto addResult = AddAdapter(*warpAdapter.Get(), static_cast<std::uint32_t>(adapters.size()),
                                     adapters);
         if (addResult.IsErr()) {
-            return Result<std::vector<AdapterInfo>>::Err(addResult.GetError(),
-                                                         std::string(addResult.GetMessage()));
+            return Result<std::vector<AdapterInfo>>::Err(addResult.GetError());
         }
     }
 
@@ -224,8 +221,7 @@ auto AdapterSupportsPresentation(const AdapterInfo& adapter) -> Result<bool> {
 
     auto resolvedResult = FindAdapterWithInfo(adapter);
     if (resolvedResult.IsErr()) {
-        return Result<bool>::Err(resolvedResult.GetError(),
-                                 std::string(resolvedResult.GetMessage()));
+        return Result<bool>::Err(resolvedResult.GetError());
     }
     return Result<bool>::Ok(resolvedResult.Unwrap().info.supportsRequiredFeatures);
 }
@@ -233,8 +229,7 @@ auto AdapterSupportsPresentation(const AdapterInfo& adapter) -> Result<bool> {
 auto ValidateSelectedAdapter(const AdapterInfo& adapter) -> Result<void> {
     auto adapterResult = FindAdapter(adapter);
     if (adapterResult.IsErr()) {
-        return Result<void>::Err(adapterResult.GetError(),
-                                 std::string(adapterResult.GetMessage()));
+        return Result<void>::Err(adapterResult.GetError());
     }
     return Result<void>::Ok();
 }
@@ -247,8 +242,7 @@ auto FindAdapter(const AdapterInfo& adapter) -> Result<ComPtr<IDXGIAdapter1>> {
 
     auto resolvedResult = FindAdapterWithInfo(adapter);
     if (resolvedResult.IsErr()) {
-        return Result<ComPtr<IDXGIAdapter1>>::Err(resolvedResult.GetError(),
-                                                  std::string(resolvedResult.GetMessage()));
+        return Result<ComPtr<IDXGIAdapter1>>::Err(resolvedResult.GetError());
     }
 
     ResolvedD3D12Adapter resolved = std::move(resolvedResult).Unwrap();
@@ -268,8 +262,7 @@ auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adap
 
     auto factoryResult = CreateFactory();
     if (factoryResult.IsErr()) {
-        return Result<ResolvedD3D12Adapter>::Err(factoryResult.GetError(),
-                                                 std::string(factoryResult.GetMessage()));
+        return Result<ResolvedD3D12Adapter>::Err(factoryResult.GetError());
     }
 
     ComPtr<IDXGIFactory6> factory = std::move(factoryResult).Unwrap();
@@ -291,7 +284,7 @@ auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adap
             *candidateAdapter.Get(), static_cast<std::uint32_t>(seenAdapters.size()));
         if (candidateResult.IsErr()) {
             return Result<ResolvedD3D12Adapter>::Err(
-                candidateResult.GetError(), std::string(candidateResult.GetMessage()));
+                candidateResult.GetError());
         }
         AdapterInfo candidate = std::move(candidateResult).Unwrap();
         if (ContainsAdapterLuid(seenAdapters, candidate)) {
@@ -314,7 +307,7 @@ auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adap
             BuildAdapterInfo(*warpAdapter.Get(), static_cast<std::uint32_t>(seenAdapters.size()));
         if (candidateResult.IsErr()) {
             return Result<ResolvedD3D12Adapter>::Err(
-                candidateResult.GetError(), std::string(candidateResult.GetMessage()));
+                candidateResult.GetError());
         }
         AdapterInfo candidate = std::move(candidateResult).Unwrap();
         if (!ContainsAdapterLuid(seenAdapters, candidate) &&

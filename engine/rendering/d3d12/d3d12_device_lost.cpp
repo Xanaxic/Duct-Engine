@@ -98,8 +98,8 @@ auto HandleD3D12CommandListCloseFailure(
     auto recreateResult = recreateClosedCommandList();
     if (recreateResult.IsErr()) {
         message += "; command list recreation failed: ";
-        message += recreateResult.GetMessage();
-        return Result<void>::Err(recreateResult.GetError(), std::move(message));
+        message += recreateResult.GetError().Message();
+        return Result<void>::Err(recreateResult.GetError().Code(), std::move(message));
     }
 
     return Result<void>::Err(ErrorCode::InvalidData, std::move(message));

@@ -125,13 +125,11 @@ auto ReadSceneEntityId(std::span<const std::byte> data, std::size_t& offset)
     -> duct::Result<duct::core::SceneEntityId> {
     auto hiRes = ReadU64(data, offset);
     if (hiRes.IsErr()) {
-        return duct::Result<duct::core::SceneEntityId>::Err(hiRes.GetError(),
-                                                            std::string(hiRes.GetMessage()));
+        return duct::Result<duct::core::SceneEntityId>::Err(hiRes.GetError());
     }
     auto loRes = ReadU64(data, offset);
     if (loRes.IsErr()) {
-        return duct::Result<duct::core::SceneEntityId>::Err(loRes.GetError(),
-                                                            std::string(loRes.GetMessage()));
+        return duct::Result<duct::core::SceneEntityId>::Err(loRes.GetError());
     }
     return duct::Result<duct::core::SceneEntityId>::Ok(
         duct::core::SceneEntityId{hiRes.Unwrap(), loRes.Unwrap()});
@@ -140,8 +138,7 @@ auto ReadSceneEntityId(std::span<const std::byte> data, std::size_t& offset)
 auto ReadString(std::span<const std::byte> data, std::size_t& offset) -> duct::Result<std::string> {
     auto lengthResult = ReadU32(data, offset);
     if (lengthResult.IsErr()) {
-        return duct::Result<std::string>::Err(lengthResult.GetError(),
-                                              std::string(lengthResult.GetMessage()));
+        return duct::Result<std::string>::Err(lengthResult.GetError());
     }
     auto length = lengthResult.Unwrap();
     if (offset + length > data.size()) {
@@ -178,8 +175,7 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     serial::ReflectionRegistry refReg(*registry_);
     auto regResult = Transform::RegisterReflection(refReg);
     if (regResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(regResult.GetError(),
-                                                         std::string(regResult.GetMessage()));
+        return duct::Result<std::vector<std::byte>>::Err(regResult.GetError());
     }
 
     auto& world = sceneWorld.GetWorld();
@@ -274,14 +270,13 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
         }
         auto writeRes = transformWriter.WriteObject(transform, Transform::StaticTypeHash());
         if (writeRes.IsErr()) {
-            return duct::Result<std::vector<std::byte>>::Err(writeRes.GetError(),
-                                                             std::string(writeRes.GetMessage()));
+            return duct::Result<std::vector<std::byte>>::Err(writeRes.GetError());
         }
     }
     auto transformDataResult = transformWriter.EndDocument();
     if (transformDataResult.IsErr()) {
         return duct::Result<std::vector<std::byte>>::Err(
-            transformDataResult.GetError(), std::string(transformDataResult.GetMessage()));
+            transformDataResult.GetError());
     }
     auto transformData = std::move(transformDataResult).Unwrap();
     if (transformData.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -292,8 +287,7 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     // Register MeshRenderer reflection (idempotent)
     auto meshRegResult = MeshRenderer::RegisterReflection(refReg);
     if (meshRegResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(meshRegResult.GetError(),
-                                                         std::string(meshRegResult.GetMessage()));
+        return duct::Result<std::vector<std::byte>>::Err(meshRegResult.GetError());
     }
 
     // Build MeshRenderer section using BinaryWriter
@@ -306,7 +300,7 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             auto writeRes = meshWriter.WriteObject(meshRenderer, MeshRenderer::StaticTypeHash());
             if (writeRes.IsErr()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+                    writeRes.GetError());
             }
         } else {
             // Write a default MeshRenderer placeholder so we always have entityCount objects.
@@ -314,14 +308,13 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             auto writeRes = meshWriter.WriteObject(&defaultMR, MeshRenderer::StaticTypeHash());
             if (writeRes.IsErr()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+                    writeRes.GetError());
             }
         }
     }
     auto meshDataResult = meshWriter.EndDocument();
     if (meshDataResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(meshDataResult.GetError(),
-                                                         std::string(meshDataResult.GetMessage()));
+        return duct::Result<std::vector<std::byte>>::Err(meshDataResult.GetError());
     }
     auto meshData = std::move(meshDataResult).Unwrap();
     if (meshData.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -332,8 +325,7 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     // Register DirectionalLight reflection (idempotent)
     auto lightRegResult = DirectionalLight::RegisterReflection(refReg);
     if (lightRegResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(lightRegResult.GetError(),
-                                                         std::string(lightRegResult.GetMessage()));
+        return duct::Result<std::vector<std::byte>>::Err(lightRegResult.GetError());
     }
 
     // Build DirectionalLight section using BinaryWriter. Like MeshRenderer, write one
@@ -347,7 +339,7 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             auto writeRes = lightWriter.WriteObject(light, DirectionalLight::StaticTypeHash());
             if (writeRes.IsErr()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+                    writeRes.GetError());
             }
         } else {
             DirectionalLight defaultLight;
@@ -355,14 +347,13 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
                 lightWriter.WriteObject(&defaultLight, DirectionalLight::StaticTypeHash());
             if (writeRes.IsErr()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+                    writeRes.GetError());
             }
         }
     }
     auto lightDataResult = lightWriter.EndDocument();
     if (lightDataResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(lightDataResult.GetError(),
-                                                         std::string(lightDataResult.GetMessage()));
+        return duct::Result<std::vector<std::byte>>::Err(lightDataResult.GetError());
     }
     auto lightData = std::move(lightDataResult).Unwrap();
     if (lightData.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -373,7 +364,7 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     auto environmentRegResult = EnvironmentComponent::RegisterReflection(refReg);
     if (environmentRegResult.IsErr()) {
         return duct::Result<std::vector<std::byte>>::Err(
-            environmentRegResult.GetError(), std::string(environmentRegResult.GetMessage()));
+            environmentRegResult.GetError());
     }
 
     // Store one object per entity so metadata flags decide component presence;
@@ -388,7 +379,7 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
                 environmentWriter.WriteObject(environment, EnvironmentComponent::StaticTypeHash());
             if (writeRes.IsErr()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+                    writeRes.GetError());
             }
         } else {
             EnvironmentComponent defaultEnvironment;
@@ -396,14 +387,14 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
                                                           EnvironmentComponent::StaticTypeHash());
             if (writeRes.IsErr()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+                    writeRes.GetError());
             }
         }
     }
     auto environmentDataResult = environmentWriter.EndDocument();
     if (environmentDataResult.IsErr()) {
         return duct::Result<std::vector<std::byte>>::Err(
-            environmentDataResult.GetError(), std::string(environmentDataResult.GetMessage()));
+            environmentDataResult.GetError());
     }
     auto environmentData = std::move(environmentDataResult).Unwrap();
     if (environmentData.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -469,14 +460,14 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             auto appendResult = AppendString(data, rec.name);
             if (appendResult.IsErr()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    appendResult.GetError(), std::string(appendResult.GetMessage()));
+                    appendResult.GetError());
             }
         }
         if (rec.hasTag) {
             auto appendResult = AppendString(data, rec.tag);
             if (appendResult.IsErr()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    appendResult.GetError(), std::string(appendResult.GetMessage()));
+                    appendResult.GetError());
             }
         }
     }
@@ -495,8 +486,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     }
     auto initialRebuildRes = sceneWorld.RebuildIndices();
     if (initialRebuildRes.IsErr()) {
-        return duct::Result<void>::Err(initialRebuildRes.GetError(),
-                                       std::string(initialRebuildRes.GetMessage()));
+        return duct::Result<void>::Err(initialRebuildRes.GetError());
     }
 
     // Validate minimum header size
@@ -510,7 +500,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     // Read header
     auto magicRes = ReadU32(data, offset);
     if (magicRes.IsErr()) {
-        return duct::Result<void>::Err(magicRes.GetError(), std::string(magicRes.GetMessage()));
+        return duct::Result<void>::Err(magicRes.GetError());
     }
     if (magicRes.Unwrap() != kSceneMagic) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Invalid scene magic");
@@ -518,7 +508,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
     auto versionRes = ReadU32(data, offset);
     if (versionRes.IsErr()) {
-        return duct::Result<void>::Err(versionRes.GetError(), std::string(versionRes.GetMessage()));
+        return duct::Result<void>::Err(versionRes.GetError());
     }
     auto version = versionRes.Unwrap();
     if (version != kSceneVersion) {
@@ -528,15 +518,13 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
     auto entityCountRes = ReadU32(data, offset);
     if (entityCountRes.IsErr()) {
-        return duct::Result<void>::Err(entityCountRes.GetError(),
-                                       std::string(entityCountRes.GetMessage()));
+        return duct::Result<void>::Err(entityCountRes.GetError());
     }
     auto entityCount = entityCountRes.Unwrap();
 
     auto transformSizeRes = ReadU32(data, offset);
     if (transformSizeRes.IsErr()) {
-        return duct::Result<void>::Err(transformSizeRes.GetError(),
-                                       std::string(transformSizeRes.GetMessage()));
+        return duct::Result<void>::Err(transformSizeRes.GetError());
     }
     auto transformSectionSize = transformSizeRes.Unwrap();
 
@@ -557,7 +545,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     for (std::uint32_t i = 0; i < entityCount; ++i) {
         auto idRes = ReadSceneEntityId(data, offset);
         if (idRes.IsErr()) {
-            return duct::Result<void>::Err(idRes.GetError(), std::string(idRes.GetMessage()));
+            return duct::Result<void>::Err(idRes.GetError());
         }
         auto id = idRes.Unwrap();
         if (id.IsNull()) {
@@ -581,7 +569,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     serial::ReflectionRegistry refReg(*registry_);
     auto regResult = Transform::RegisterReflection(refReg);
     if (regResult.IsErr()) {
-        return duct::Result<void>::Err(regResult.GetError(), std::string(regResult.GetMessage()));
+        return duct::Result<void>::Err(regResult.GetError());
     }
 
     // Read transform section via BinaryReader
@@ -589,7 +577,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     std::span<const std::byte> transformSpan(data.data() + offset, transformSectionSize);
     auto beginRes = transformReader.BeginDocument(transformSpan);
     if (beginRes.IsErr()) {
-        return duct::Result<void>::Err(beginRes.GetError(), std::string(beginRes.GetMessage()));
+        return duct::Result<void>::Err(beginRes.GetError());
     }
     if (transformReader.GetObjectCount() != entityCount) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -597,8 +585,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     }
     auto checksumRes = transformReader.ValidateChecksum();
     if (checksumRes.IsErr()) {
-        return duct::Result<void>::Err(checksumRes.GetError(),
-                                       std::string(checksumRes.GetMessage()));
+        return duct::Result<void>::Err(checksumRes.GetError());
     }
 
     offset += transformSectionSize;
@@ -609,14 +596,12 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         // Register MeshRenderer reflection (idempotent)
         auto meshRegResult = MeshRenderer::RegisterReflection(refReg);
         if (meshRegResult.IsErr()) {
-            return duct::Result<void>::Err(meshRegResult.GetError(),
-                                           std::string(meshRegResult.GetMessage()));
+            return duct::Result<void>::Err(meshRegResult.GetError());
         }
 
         auto meshSizeRes = ReadU32(data, offset);
         if (meshSizeRes.IsErr()) {
-            return duct::Result<void>::Err(meshSizeRes.GetError(),
-                                           std::string(meshSizeRes.GetMessage()));
+            return duct::Result<void>::Err(meshSizeRes.GetError());
         }
         auto meshSectionSize = meshSizeRes.Unwrap();
 
@@ -629,8 +614,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         std::span<const std::byte> meshSpan(data.data() + offset, meshSectionSize);
         auto meshBeginRes = meshReader.BeginDocument(meshSpan);
         if (meshBeginRes.IsErr()) {
-            return duct::Result<void>::Err(meshBeginRes.GetError(),
-                                           std::string(meshBeginRes.GetMessage()));
+            return duct::Result<void>::Err(meshBeginRes.GetError());
         }
         if (meshReader.GetObjectCount() != entityCount) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -638,8 +622,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
         auto meshChecksumRes = meshReader.ValidateChecksum();
         if (meshChecksumRes.IsErr()) {
-            return duct::Result<void>::Err(meshChecksumRes.GetError(),
-                                           std::string(meshChecksumRes.GetMessage()));
+            return duct::Result<void>::Err(meshChecksumRes.GetError());
         }
 
         loadedMeshRenderers.resize(entityCount);
@@ -647,8 +630,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             auto readRes =
                 meshReader.ReadObject(&loadedMeshRenderers[i], MeshRenderer::StaticTypeHash());
             if (readRes.IsErr()) {
-                return duct::Result<void>::Err(readRes.GetError(),
-                                               std::string(readRes.GetMessage()));
+                return duct::Result<void>::Err(readRes.GetError());
             }
         }
         if (!meshReader.HasReadAllObjects()) {
@@ -664,14 +646,12 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     {
         auto lightRegResult = DirectionalLight::RegisterReflection(refReg);
         if (lightRegResult.IsErr()) {
-            return duct::Result<void>::Err(lightRegResult.GetError(),
-                                           std::string(lightRegResult.GetMessage()));
+            return duct::Result<void>::Err(lightRegResult.GetError());
         }
 
         auto lightSizeRes = ReadU32(data, offset);
         if (lightSizeRes.IsErr()) {
-            return duct::Result<void>::Err(lightSizeRes.GetError(),
-                                           std::string(lightSizeRes.GetMessage()));
+            return duct::Result<void>::Err(lightSizeRes.GetError());
         }
         auto lightSectionSize = lightSizeRes.Unwrap();
 
@@ -684,8 +664,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         std::span<const std::byte> lightSpan(data.data() + offset, lightSectionSize);
         auto lightBeginRes = lightReader.BeginDocument(lightSpan);
         if (lightBeginRes.IsErr()) {
-            return duct::Result<void>::Err(lightBeginRes.GetError(),
-                                           std::string(lightBeginRes.GetMessage()));
+            return duct::Result<void>::Err(lightBeginRes.GetError());
         }
         if (lightReader.GetObjectCount() != entityCount) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -693,8 +672,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
         auto lightChecksumRes = lightReader.ValidateChecksum();
         if (lightChecksumRes.IsErr()) {
-            return duct::Result<void>::Err(lightChecksumRes.GetError(),
-                                           std::string(lightChecksumRes.GetMessage()));
+            return duct::Result<void>::Err(lightChecksumRes.GetError());
         }
 
         loadedDirectionalLights.resize(entityCount);
@@ -702,8 +680,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             auto readRes = lightReader.ReadObject(&loadedDirectionalLights[i],
                                                   DirectionalLight::StaticTypeHash());
             if (readRes.IsErr()) {
-                return duct::Result<void>::Err(readRes.GetError(),
-                                               std::string(readRes.GetMessage()));
+                return duct::Result<void>::Err(readRes.GetError());
             }
         }
         if (!lightReader.HasReadAllObjects()) {
@@ -720,14 +697,12 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     {
         auto environmentRegResult = EnvironmentComponent::RegisterReflection(refReg);
         if (environmentRegResult.IsErr()) {
-            return duct::Result<void>::Err(environmentRegResult.GetError(),
-                                           std::string(environmentRegResult.GetMessage()));
+            return duct::Result<void>::Err(environmentRegResult.GetError());
         }
 
         auto environmentSizeRes = ReadU32(data, offset);
         if (environmentSizeRes.IsErr()) {
-            return duct::Result<void>::Err(environmentSizeRes.GetError(),
-                                           std::string(environmentSizeRes.GetMessage()));
+            return duct::Result<void>::Err(environmentSizeRes.GetError());
         }
         auto environmentSectionSize = environmentSizeRes.Unwrap();
 
@@ -740,8 +715,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         std::span<const std::byte> environmentSpan(data.data() + offset, environmentSectionSize);
         auto environmentBeginRes = environmentReader.BeginDocument(environmentSpan);
         if (environmentBeginRes.IsErr()) {
-            return duct::Result<void>::Err(environmentBeginRes.GetError(),
-                                           std::string(environmentBeginRes.GetMessage()));
+            return duct::Result<void>::Err(environmentBeginRes.GetError());
         }
         if (environmentReader.GetObjectCount() != entityCount) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -749,8 +723,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
         auto environmentChecksumRes = environmentReader.ValidateChecksum();
         if (environmentChecksumRes.IsErr()) {
-            return duct::Result<void>::Err(environmentChecksumRes.GetError(),
-                                           std::string(environmentChecksumRes.GetMessage()));
+            return duct::Result<void>::Err(environmentChecksumRes.GetError());
         }
 
         loadedEnvironments.resize(entityCount);
@@ -758,8 +731,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             auto readRes = environmentReader.ReadObject(&loadedEnvironments[i],
                                                         EnvironmentComponent::StaticTypeHash());
             if (readRes.IsErr()) {
-                return duct::Result<void>::Err(readRes.GetError(),
-                                               std::string(readRes.GetMessage()));
+                return duct::Result<void>::Err(readRes.GetError());
             }
         }
         if (!environmentReader.HasReadAllObjects()) {
@@ -770,10 +742,15 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         offset += environmentSectionSize;
     }
 
-    auto failAfterMutation = [&](duct::ErrorCode code, std::string message) -> duct::Result<void> {
+    auto failAfterMutation = [&](duct::Error error) -> duct::Result<void> {
         world.Clear();
-        (void)sceneWorld.RebuildIndices();
-        return duct::Result<void>::Err(code, std::move(message));
+        auto rebuild = sceneWorld.RebuildIndices();
+        error = std::move(error).WithContext("Scene deserialization mutation was rolled back");
+        if (rebuild.IsErr()) {
+            error = std::move(error).WithRelated(
+                std::move(rebuild).TakeError().WithContext("Scene index rebuild after rollback failed"));
+        }
+        return duct::Result<void>::Err(std::move(error));
     };
 
     // Create entities and apply transforms
@@ -783,7 +760,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     for (std::uint32_t i = 0; i < entityCount; ++i) {
         auto entityRes = sceneWorld.CreateEntityWithId(sceneIds[i]);
         if (entityRes.IsErr()) {
-            return failAfterMutation(entityRes.GetError(), std::string(entityRes.GetMessage()));
+            return failAfterMutation(entityRes.GetError());
         }
         auto entity = entityRes.Unwrap();
         createdEntities.push_back(entity);
@@ -791,30 +768,35 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         Transform loadedTransform;
         auto readRes = transformReader.ReadObject(&loadedTransform, Transform::StaticTypeHash());
         if (readRes.IsErr()) {
-            return failAfterMutation(readRes.GetError(), std::string(readRes.GetMessage()));
+            return failAfterMutation(readRes.GetError());
         }
 
         auto& existingTransform = world.GetComponent<Transform>(entity).Unwrap().get();
         existingTransform = loadedTransform;
     }
     if (!transformReader.HasReadAllObjects()) {
-        return failAfterMutation(duct::ErrorCode::InvalidData,
-                                 "Transform section contains unread object payload");
+        return failAfterMutation(
+            duct::Error(duct::ErrorCode::InvalidData,
+                        "Transform section contains unread object payload",
+                        duct::ErrorSubsystem::Serialization));
     }
 
     // Read metadata
     for (std::uint32_t i = 0; i < entityCount; ++i) {
         if (offset >= data.size()) {
-            return failAfterMutation(duct::ErrorCode::InvalidData, "Metadata truncated");
+            return failAfterMutation(duct::Error(duct::ErrorCode::InvalidData, "Metadata truncated",
+                                                 duct::ErrorSubsystem::Serialization));
         }
 
         auto flagsRes = ReadU8(data, offset);
         if (flagsRes.IsErr()) {
-            return failAfterMutation(flagsRes.GetError(), std::string(flagsRes.GetMessage()));
+            return failAfterMutation(flagsRes.GetError());
         }
         auto flags = flagsRes.Unwrap();
         if ((flags & static_cast<std::uint8_t>(~kKnownMetadataFlags)) != 0) {
-            return failAfterMutation(duct::ErrorCode::InvalidData, "Unknown scene metadata flags");
+            return failAfterMutation(
+                duct::Error(duct::ErrorCode::InvalidData, "Unknown scene metadata flags",
+                            duct::ErrorSubsystem::Serialization));
         }
 
         auto entity = createdEntities[i];
@@ -822,44 +804,43 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         if ((flags & kFlagHasParent) != 0) {
             auto parentIdRes = ReadSceneEntityId(data, offset);
             if (parentIdRes.IsErr()) {
-                return failAfterMutation(parentIdRes.GetError(),
-                                         std::string(parentIdRes.GetMessage()));
+                return failAfterMutation(parentIdRes.GetError());
             }
             auto parentId = parentIdRes.Unwrap();
 
             auto it = idToRecord.find(parentId);
             if (it == idToRecord.end()) {
-                return failAfterMutation(duct::ErrorCode::InvalidData,
-                                         "Parent SceneEntityId not found in scene");
+                return failAfterMutation(
+                    duct::Error(duct::ErrorCode::InvalidData,
+                                "Parent SceneEntityId not found in scene",
+                                duct::ErrorSubsystem::Serialization));
             }
 
             auto setParentRes = sceneWorld.SetParent(entity, createdEntities[it->second]);
             if (setParentRes.IsErr()) {
-                return failAfterMutation(setParentRes.GetError(),
-                                         std::string(setParentRes.GetMessage()));
+                return failAfterMutation(setParentRes.GetError());
             }
         }
 
         if ((flags & kFlagHasName) != 0) {
             auto nameRes = ReadString(data, offset);
             if (nameRes.IsErr()) {
-                return failAfterMutation(nameRes.GetError(), std::string(nameRes.GetMessage()));
+                return failAfterMutation(nameRes.GetError());
             }
             auto setNameRes = sceneWorld.SetName(entity, nameRes.Unwrap());
             if (setNameRes.IsErr()) {
-                return failAfterMutation(setNameRes.GetError(),
-                                         std::string(setNameRes.GetMessage()));
+                return failAfterMutation(setNameRes.GetError());
             }
         }
 
         if ((flags & kFlagHasTag) != 0) {
             auto tagRes = ReadString(data, offset);
             if (tagRes.IsErr()) {
-                return failAfterMutation(tagRes.GetError(), std::string(tagRes.GetMessage()));
+                return failAfterMutation(tagRes.GetError());
             }
             auto setTagRes = sceneWorld.SetTag(entity, tagRes.Unwrap());
             if (setTagRes.IsErr()) {
-                return failAfterMutation(setTagRes.GetError(), std::string(setTagRes.GetMessage()));
+                return failAfterMutation(setTagRes.GetError());
             }
         }
 
@@ -867,7 +848,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             auto& mr = loadedMeshRenderers[i];
             auto addResult = world.AddComponent<MeshRenderer>(entity, std::move(mr));
             if (addResult.IsErr()) {
-                return failAfterMutation(addResult.GetError(), std::string(addResult.GetMessage()));
+                return failAfterMutation(addResult.GetError());
             }
         }
 
@@ -875,7 +856,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             auto& light = loadedDirectionalLights[i];
             auto addResult = world.AddComponent<DirectionalLight>(entity, std::move(light));
             if (addResult.IsErr()) {
-                return failAfterMutation(addResult.GetError(), std::string(addResult.GetMessage()));
+                return failAfterMutation(addResult.GetError());
             }
         }
 
@@ -884,21 +865,22 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             auto addResult =
                 world.AddComponent<EnvironmentComponent>(entity, std::move(environment));
             if (addResult.IsErr()) {
-                return failAfterMutation(addResult.GetError(), std::string(addResult.GetMessage()));
+                return failAfterMutation(addResult.GetError());
             }
         }
     }
 
     // Reject trailing garbage
     if (offset != data.size()) {
-        return failAfterMutation(duct::ErrorCode::InvalidData,
-                                 "Trailing data after scene metadata");
+        return failAfterMutation(duct::Error(duct::ErrorCode::InvalidData,
+                                             "Trailing data after scene metadata",
+                                             duct::ErrorSubsystem::Serialization));
     }
 
     // Rebuild indices for consistency
     auto rebuildRes = sceneWorld.RebuildIndices();
     if (rebuildRes.IsErr()) {
-        return failAfterMutation(rebuildRes.GetError(), std::string(rebuildRes.GetMessage()));
+        return failAfterMutation(rebuildRes.GetError());
     }
 
     return duct::Result<void>::Ok();

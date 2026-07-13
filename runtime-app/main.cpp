@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
         printf("FATAL: Failed to create application: %s\n",
-               appResult.GetMessage().data());
+               appResult.GetError().Message().data());
         return 1;
     }
 
@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
     auto runResult = app.Run();
     if (runResult.IsErr()) {
         printf("FATAL: Application run failed: %s\n",
-               runResult.GetMessage().data());
+               runResult.GetError().Message().data());
         return 1;
     }
 

@@ -17,13 +17,14 @@ namespace {
            kind == FrameGraphResourceKind::TransientBuffer;
 }
 
-[[nodiscard]] auto IsUnsupportedTransientPhysicalizationKind(
-    FrameGraphResourceKind kind) noexcept -> bool {
+[[nodiscard]] auto IsUnsupportedTransientPhysicalizationKind(FrameGraphResourceKind kind) noexcept
+    -> bool {
     return kind == FrameGraphResourceKind::ScratchBuffer ||
            kind == FrameGraphResourceKind::AccelerationStructure;
 }
 
-[[nodiscard]] auto MakeRhiTextureDesc(const FrameGraphResourceRecord& resource) -> rhi::TextureDesc {
+[[nodiscard]] auto MakeRhiTextureDesc(const FrameGraphResourceRecord& resource)
+    -> rhi::TextureDesc {
     rhi::TextureDesc desc{};
     desc.width = resource.width;
     desc.height = resource.height;
@@ -140,17 +141,16 @@ struct PlannableResource {
     return !(a.lastUsePassIndex < b.firstUsePassIndex || b.lastUsePassIndex < a.firstUsePassIndex);
 }
 
-[[nodiscard]] auto CanAliasBackingRange(
-    const PlannableResource& resource) noexcept -> bool {
+[[nodiscard]] auto CanAliasBackingRange(const PlannableResource& resource) noexcept -> bool {
     return resource.initPolicy != FrameGraphTransientInitializationPolicy::Uninitialized;
 }
 
 // Check whether a candidate can join an existing alias group: intervals must not overlap with any
 // current member, and the RHI must accept the merged requirements.
-[[nodiscard]] auto
-TryMergeIntoGroup(rhi::RHIDevice& device,
-                  const std::vector<PlannableResource>& groupMembers,
-                  const PlannableResource& candidate) -> std::optional<rhi::RhiMergedBackingRequirement> {
+[[nodiscard]] auto TryMergeIntoGroup(rhi::RHIDevice& device,
+                                     const std::vector<PlannableResource>& groupMembers,
+                                     const PlannableResource& candidate)
+    -> std::optional<rhi::RhiMergedBackingRequirement> {
     if (!CanAliasBackingRange(candidate)) {
         return std::nullopt;
     }
@@ -202,11 +202,10 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
         }
         auto reqResult = QueryPlacedRequirements(device, resource);
         if (reqResult.IsErr()) {
-            return Result<FrameGraphPhysicalizationPlan>::Err(
-                reqResult.GetError(),
-                "BuildPhysicalizationPlan: resource " + resource.name + " (" +
-                    std::to_string(resource.handle) + ") placed requirement query failed: " +
-                    std::string(reqResult.GetMessage()));
+            return duct::PropagateError(reqResult.GetError(),
+                                        "BuildPhysicalizationPlan: resource " + resource.name +
+                                            " (" + std::to_string(resource.handle) +
+                                            ") placed requirement query failed: ");
         }
         const auto initPolicy = ComputeInitializationPolicy(plan, resource);
         rhi::TextureDesc textureDesc{};
@@ -228,17 +227,20 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
         });
     }
 
-    // Deterministic sort: first-use ascending, then required size descending, then handle ascending.
-    std::sort(plannable.begin(), plannable.end(), [](const PlannableResource& a,
-                                                      const PlannableResource& b) {
-        if (a.interval.firstUsePassIndex != b.interval.firstUsePassIndex) {
-            return a.interval.firstUsePassIndex < b.interval.firstUsePassIndex;
-        }
-        if (a.requirements.requiredAllocationSize != b.requirements.requiredAllocationSize) {
-            return a.requirements.requiredAllocationSize > b.requirements.requiredAllocationSize;
-        }
-        return a.handle < b.handle;
-    });
+    // Deterministic sort: first-use ascending, then required size descending, then handle
+    // ascending.
+    std::sort(plannable.begin(), plannable.end(),
+              [](const PlannableResource& a, const PlannableResource& b) {
+                  if (a.interval.firstUsePassIndex != b.interval.firstUsePassIndex) {
+                      return a.interval.firstUsePassIndex < b.interval.firstUsePassIndex;
+                  }
+                  if (a.requirements.requiredAllocationSize !=
+                      b.requirements.requiredAllocationSize) {
+                      return a.requirements.requiredAllocationSize >
+                             b.requirements.requiredAllocationSize;
+                  }
+                  return a.handle < b.handle;
+              });
 
     // Greedy linear-scan placement. Each alias group holds non-overlapping resources whose merged
     // requirements the RHI accepts. A resource whose first-use initialization is Uninitialized
@@ -314,10 +316,10 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
             }
             if (member == nullptr) {
                 return Result<FrameGraphPhysicalizationPlan>::Err(
-                    ErrorCode::InvalidData,
-                    "BuildPhysicalizationPlan: group " + std::to_string(group.groupIndex) +
-                        " member " + std::to_string(memberHandle) +
-                        " has no placed requirement record");
+                    ErrorCode::InvalidData, "BuildPhysicalizationPlan: group " +
+                                                std::to_string(group.groupIndex) + " member " +
+                                                std::to_string(memberHandle) +
+                                                " has no placed requirement record");
             }
             const bool aliases = group.members.size() > 1;
             if (aliases) {

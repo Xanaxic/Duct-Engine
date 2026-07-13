@@ -737,8 +737,7 @@ MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& re
     -> Result<RhiBackingBlockDesc> {
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
-        return Result<RhiBackingBlockDesc>::Err(validation.GetError(),
-                                                std::string(validation.GetMessage()));
+        return Result<RhiBackingBlockDesc>::Err(validation.GetError());
     }
     if (blockSize < requirements.requiredAllocationSize) {
         return Result<RhiBackingBlockDesc>::Err(
@@ -761,8 +760,7 @@ MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& re
     };
     auto backingValidation = Validate(desc);
     if (backingValidation.IsErr()) {
-        return Result<RhiBackingBlockDesc>::Err(backingValidation.GetError(),
-                                                std::string(backingValidation.GetMessage()));
+        return Result<RhiBackingBlockDesc>::Err(backingValidation.GetError());
     }
     return Result<RhiBackingBlockDesc>::Ok(desc);
 }

@@ -66,7 +66,7 @@ struct SceneRendererVisFixture {
         device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
         auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
             duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
-        EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+        EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
         gpuRuntime =
             std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
         auto materialLayout = CreateMockMaterialBindGroupLayout(device);

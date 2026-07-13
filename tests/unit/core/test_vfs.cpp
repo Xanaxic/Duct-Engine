@@ -84,11 +84,11 @@ TEST(Vfs, PathTraversal) {
     // Direct ".." traversal
     auto result1 = vfs.Resolve("/config/../secret.txt");
     ASSERT_TRUE(result1.IsErr());
-    EXPECT_TRUE(result1.GetError() == ErrorCode::InvalidPath);
+    EXPECT_TRUE(result1.GetError().Code() == ErrorCode::InvalidPath);
     // Deeper traversal
     auto result2 = vfs.Resolve("/config/foo/../../etc/passwd");
     ASSERT_TRUE(result2.IsErr());
-    EXPECT_TRUE(result2.GetError() == ErrorCode::InvalidPath);
+    EXPECT_TRUE(result2.GetError().Code() == ErrorCode::InvalidPath);
     // Traversal at root level
     auto result3 = vfs.Resolve("/../../../etc/passwd");
     EXPECT_TRUE(result3.IsErr());
@@ -186,7 +186,7 @@ TEST(Vfs, Unmount) {
     // Unmounting again should return error
     auto unmountAgain = vfs.Unmount("/temp");
     ASSERT_TRUE(unmountAgain.IsErr());
-    EXPECT_TRUE(unmountAgain.GetError() == ErrorCode::FileNotFound);
+    EXPECT_TRUE(unmountAgain.GetError().Code() == ErrorCode::FileNotFound);
     RemoveTempDir(dir);
 }
 
@@ -241,15 +241,15 @@ TEST(Vfs, InvalidMount) {
     // Empty virtual root
     auto result1 = vfs.Mount({"", "/some/path", 0});
     ASSERT_TRUE(result1.IsErr());
-    EXPECT_TRUE(result1.GetError() == ErrorCode::InvalidPath);
+    EXPECT_TRUE(result1.GetError().Code() == ErrorCode::InvalidPath);
     // Empty physical root
     auto result2 = vfs.Mount({"/config", "", 0});
     ASSERT_TRUE(result2.IsErr());
-    EXPECT_TRUE(result2.GetError() == ErrorCode::InvalidPath);
+    EXPECT_TRUE(result2.GetError().Code() == ErrorCode::InvalidPath);
     // Non-existent physical root
     auto result3 = vfs.Mount({"/config", "/nonexistent_dir_that_does_not_exist_12345", 0});
     ASSERT_TRUE(result3.IsErr());
-    EXPECT_TRUE(result3.GetError() == ErrorCode::InvalidPath);
+    EXPECT_TRUE(result3.GetError().Code() == ErrorCode::InvalidPath);
 }
 
 // ---------------------------------------------------------------------------

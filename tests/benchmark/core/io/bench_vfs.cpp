@@ -48,7 +48,7 @@ void WriteText(const std::filesystem::path& path, const std::string& content) {
         roots.emplace_back(
             ("duct_bench_vfs_root_" + std::to_string(count) + "_" + std::to_string(i)).c_str());
         auto mount = vfs.Mount({"/assets", roots.back().Path(), count - i});
-        EXPECT_TRUE(mount.IsOk()) << mount.GetMessage();
+        EXPECT_TRUE(mount.IsOk()) << mount.GetError().Message();
     }
     return vfs;
 }
@@ -151,7 +151,7 @@ TEST(CoreIoVfsBenchmark, RecordsTiming) {
                         failureMessage = "missing read unexpectedly succeeded";
                         break;
                     }
-                    checksum += missing.GetError() == duct::ErrorCode::FileNotFound ? 1.0 : 10.0;
+                    checksum += missing.GetError().Code() == duct::ErrorCode::FileNotFound ? 1.0 : 10.0;
                 }
                 return checksum;
             });

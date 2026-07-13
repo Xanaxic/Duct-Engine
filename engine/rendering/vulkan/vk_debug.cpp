@@ -35,9 +35,7 @@ auto VulkanDebugMessenger::Create(VkInstance instance,
         vkCreateDebugUtilsMessengerEXT(instance, &createInfo, nullptr, &messenger);
 
     if (result != VK_SUCCESS) {
-        return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkCreateDebugUtilsMessengerEXT", result));
+        return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(MakeVkError("vkCreateDebugUtilsMessengerEXT", result));
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Debug messenger registered");

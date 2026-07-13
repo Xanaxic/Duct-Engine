@@ -264,9 +264,9 @@ void DestroyResourcesForTest(duct::gpu_runtime::GpuRuntime& runtime,
     auto token =
         runtime.GetDevice().IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
             duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
-    ASSERT_TRUE(token.IsOk()) << token.GetMessage();
+    ASSERT_TRUE(token.IsOk()) << token.GetError().Message();
     auto destroy = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
-    EXPECT_TRUE(destroy.IsOk()) << destroy.GetMessage();
+    EXPECT_TRUE(destroy.IsOk()) << destroy.GetError().Message();
 }
 
 TEST(Postprocess, ValidDescAddsPass) {
@@ -302,10 +302,10 @@ TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
     desc.ldrOutput.resource = ldrResource;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
 
     const auto& compiledPlan = plan.Unwrap().get();
     ASSERT_EQ(compiledPlan.passes.size(), 1U);
@@ -325,7 +325,7 @@ TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
 TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
@@ -380,7 +380,7 @@ TEST(Postprocess, InvalidHdrTextureFails) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, InvalidResourcesFail) {
@@ -391,7 +391,7 @@ TEST(Postprocess, InvalidResourcesFail) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, UnboundInputFails) {
@@ -402,7 +402,7 @@ TEST(Postprocess, UnboundInputFails) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, OutputFormatMismatchFails) {
@@ -413,7 +413,7 @@ TEST(Postprocess, OutputFormatMismatchFails) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, ZeroHdrInputWidthFails) {
@@ -424,7 +424,7 @@ TEST(Postprocess, ZeroHdrInputWidthFails) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, ZeroHdrInputHeightFails) {
@@ -435,7 +435,7 @@ TEST(Postprocess, ZeroHdrInputHeightFails) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, ZeroLdrOutputWidthFails) {
@@ -446,7 +446,7 @@ TEST(Postprocess, ZeroLdrOutputWidthFails) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, ZeroLdrOutputHeightFails) {
@@ -457,7 +457,7 @@ TEST(Postprocess, ZeroLdrOutputHeightFails) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, MismatchedDimensionsFail) {
@@ -468,7 +468,7 @@ TEST(Postprocess, MismatchedDimensionsFail) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, UndefinedHdrInputFormatFails) {
@@ -479,7 +479,7 @@ TEST(Postprocess, UndefinedHdrInputFormatFails) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, UndefinedLdrOutputFormatFails) {
@@ -490,7 +490,7 @@ TEST(Postprocess, UndefinedLdrOutputFormatFails) {
 
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, PostProcessImageDefaults) {
@@ -531,7 +531,7 @@ TEST(Postprocess, TonemapPassDescDefaults) {
 TEST(Postprocess, CreateAndDestroyResources) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
@@ -564,7 +564,7 @@ TEST(Postprocess, CreateAndDestroyResources) {
 TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
@@ -589,18 +589,18 @@ TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
 TEST(Postprocess, CreateResourcesRejectsUndefinedOutputFormat) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     TonemapPassCreateDesc createDesc;
     auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
-    EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(createResult.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, CreateResourcesRejectsMissingShaderBytecodeFormat) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     const auto shaderBytes = MakeTestSpirvBytes();
     TonemapPassCreateDesc createDesc;
@@ -610,14 +610,14 @@ TEST(Postprocess, CreateResourcesRejectsMissingShaderBytecodeFormat) {
 
     auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
-    EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
-    EXPECT_NE(std::string(createResult.GetMessage()).find("bytecode format"), std::string::npos);
+    EXPECT_TRUE(createResult.GetError().Code() == ErrorCode::InvalidData);
+    EXPECT_NE(std::string(createResult.GetError().Message()).find("bytecode format"), std::string::npos);
 }
 
 TEST(Postprocess, CreateResourcesRejectsDxilForVulkanBackend) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     const auto shaderBytes = MakeTestDxilBytes();
     TonemapPassCreateDesc createDesc;
@@ -629,8 +629,8 @@ TEST(Postprocess, CreateResourcesRejectsDxilForVulkanBackend) {
 
     auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
-    EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
-    EXPECT_NE(std::string(createResult.GetMessage()).find("does not match RHI backend"),
+    EXPECT_TRUE(createResult.GetError().Code() == ErrorCode::InvalidData);
+    EXPECT_NE(std::string(createResult.GetError().Message()).find("does not match RHI backend"),
               std::string::npos);
 }
 
@@ -638,22 +638,22 @@ TEST(Postprocess, CreateResourcesRejectsSpirvForD3D12Backend) {
     MockDevice device;
     device.SetBackend(Backend::D3D12);
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
 
     auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
-    EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
-    EXPECT_NE(std::string(createResult.GetMessage()).find("does not match RHI backend"),
+    EXPECT_TRUE(createResult.GetError().Code() == ErrorCode::InvalidData);
+    EXPECT_NE(std::string(createResult.GetError().Message()).find("does not match RHI backend"),
               std::string::npos);
 }
 
 TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
@@ -687,7 +687,7 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
 TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
@@ -722,7 +722,7 @@ TEST(Postprocess, TonemapPassRejectsImplicitSwapchainImport) {
     auto result = AddTonemapPass(graph, resources, desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(std::string(result.GetMessage()).find("swapchain ldrOutput must be imported"),
+    EXPECT_NE(std::string(result.GetError().Message()).find("swapchain ldrOutput must be imported"),
               std::string::npos);
 }
 
@@ -736,7 +736,7 @@ TEST(Postprocess, TonemapPassRejectsImplicitSwapchainImport) {
 TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;
@@ -769,7 +769,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
 TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
     FrameGraph graph;

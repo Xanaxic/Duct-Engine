@@ -17,7 +17,7 @@ auto ValidateGeometryBackendCompatibility(const resource::MeshResource& mesh,
                                           const GeometryBackendSupport& support) -> Result<void> {
     auto schema = resource::ValidateMeshAsset(mesh);
     if (schema.IsErr()) {
-        return Result<void>::Err(schema.GetError(), std::string(schema.GetMessage()));
+        return Result<void>::Err(schema.GetError());
     }
     if (!support.staticPbr) {
         return Result<void>::Err(ErrorCode::InvalidData,

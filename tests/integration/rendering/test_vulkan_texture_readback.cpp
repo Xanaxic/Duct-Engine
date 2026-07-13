@@ -42,7 +42,7 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
 }
 
 struct LogScope {
@@ -79,7 +79,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
   protected:
     void SetUp() override {
         auto logResult = duct::log::Init();
-        ASSERT_TRUE(logResult.IsOk()) << logResult.GetMessage();
+        ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
         logScope_.active = true;
 
         duct::platform::PlatformInitDesc platformDesc;
@@ -117,7 +117,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
                 continue;
             }
             auto presentResult = duct::rhi::AdapterSupportsPresentation(adapter, *window_);
-            ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
+            ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetError().Message();
             if (presentResult.Unwrap()) {
                 presentCapableAdapters.push_back(adapter);
             }
@@ -128,7 +128,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
         }
 
         auto selectedAdapterResult = duct::rhi::SelectDefaultAdapter(presentCapableAdapters);
-        ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetMessage();
+        ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetError().Message();
 
         duct::rhi::RHIConfig config;
         config.enableValidation = true;
@@ -138,7 +138,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
 
         auto deviceResult =
             duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), *window_);
-        ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetMessage();
+        ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
         device_ = std::move(deviceResult).Unwrap();
         ASSERT_NE(device_, nullptr);
         ASSERT_EQ(device_->GetBackend(), duct::rhi::Backend::Vulkan);
@@ -189,7 +189,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
         texDesc.debugName = debugName;
 
         auto textureResult = device_->CreateTexture(texDesc);
-        ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+        ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
         const duct::rhi::TextureHandle texture = textureResult.Unwrap();
 
         // Upload staging buffer: CpuToGpu + TransferSrc.
@@ -200,12 +200,12 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
         uploadDesc.debugName = "readback_upload";
 
         auto uploadBufferResult = device_->CreateBuffer(uploadDesc);
-        ASSERT_TRUE(uploadBufferResult.IsOk()) << uploadBufferResult.GetMessage();
+        ASSERT_TRUE(uploadBufferResult.IsOk()) << uploadBufferResult.GetError().Message();
         const duct::rhi::BufferHandle uploadBuffer = uploadBufferResult.Unwrap();
 
         auto writeResult =
             device_->WriteBuffer(uploadBuffer, 0, std::span<const std::byte>(sourcePixels));
-        ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+        ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
 
         duct::rhi::BufferTextureCopyRegion uploadRegion{};
         uploadRegion.bufferOffset = 0;
@@ -218,7 +218,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
         uploadRegion.depth = 1;
 
         auto uploadCopyResult = device_->CopyBufferToTexture(uploadBuffer, texture, uploadRegion);
-        ASSERT_TRUE(uploadCopyResult.IsOk()) << uploadCopyResult.GetMessage();
+        ASSERT_TRUE(uploadCopyResult.IsOk()) << uploadCopyResult.GetError().Message();
 
         // Readback buffer: GpuToCpu + TransferDst.
         duct::rhi::BufferDesc readbackDesc{};
@@ -228,7 +228,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
         readbackDesc.debugName = "readback_dst";
 
         auto readbackBufferResult = device_->CreateBuffer(readbackDesc);
-        ASSERT_TRUE(readbackBufferResult.IsOk()) << readbackBufferResult.GetMessage();
+        ASSERT_TRUE(readbackBufferResult.IsOk()) << readbackBufferResult.GetError().Message();
         const duct::rhi::BufferHandle readbackBuffer = readbackBufferResult.Unwrap();
 
         // Texture -> readback buffer from the same subresource, tightly packed (D6).
@@ -244,13 +244,13 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
 
         auto copyToBufferResult =
             device_->CopyTextureToBuffer(texture, readbackBuffer, readbackRegion);
-        ASSERT_TRUE(copyToBufferResult.IsOk()) << copyToBufferResult.GetMessage();
+        ASSERT_TRUE(copyToBufferResult.IsOk()) << copyToBufferResult.GetError().Message();
 
         // Read the bytes out into a CPU span and compare byte-for-byte.
         std::vector<std::byte> readbackPixels(imageBytes, std::byte{0});
         auto readResult =
             device_->ReadBuffer(readbackBuffer, 0, std::span<std::byte>(readbackPixels));
-        ASSERT_TRUE(readResult.IsOk()) << readResult.GetMessage();
+        ASSERT_TRUE(readResult.IsOk()) << readResult.GetError().Message();
 
         EXPECT_EQ(readbackPixels, sourcePixels)
             << "byte mismatch for " << debugName << " (layer " << targetArrayLayer << ", mip "

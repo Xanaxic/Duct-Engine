@@ -21,7 +21,7 @@ class EngineBuiltinResourcesTest : public ::testing::Test {
     void SetUp() override {
         auto mountResult = duct::app::MountEngineResourcesAndRegisterBuiltinAssets(
             assetRegistry_, vfs_, DUCT_ENGINE_RESOURCE_DIR);
-        EXPECT_TRUE(mountResult.IsOk()) << mountResult.GetMessage();
+        EXPECT_TRUE(mountResult.IsOk()) << mountResult.GetError().Message();
         registry_ = std::make_unique<duct::resource::ResourceRegistry>(vfs_);
     }
 
@@ -35,24 +35,24 @@ TEST_F(EngineBuiltinResourcesTest, PreviewSceneResourcesLoadFromEngineMount) {
 
     auto mesh =
         registry_->Load<duct::resource::MeshResource>(duct::scene_renderer::kPreviewMeshVfsPath);
-    ASSERT_TRUE(mesh.IsOk()) << mesh.GetMessage();
+    ASSERT_TRUE(mesh.IsOk()) << mesh.GetError().Message();
 
     auto texture = registry_->Load<duct::resource::TextureResource>(
         duct::scene_renderer::kPreviewTextureVfsPath);
-    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
 
     auto material = registry_->Load<duct::resource::MaterialResource>(
         duct::scene_renderer::kPreviewMaterialVfsPath);
-    ASSERT_TRUE(material.IsOk()) << material.GetMessage();
+    ASSERT_TRUE(material.IsOk()) << material.GetError().Message();
 
     auto materialResource = registry_->Get(material.Unwrap());
-    ASSERT_TRUE(materialResource.IsOk()) << materialResource.GetMessage();
+    ASSERT_TRUE(materialResource.IsOk()) << materialResource.GetError().Message();
     EXPECT_TRUE(materialResource.Unwrap().get().GetAlbedoMap().assetId ==
                 duct::scene_renderer::kPreviewTextureAssetId);
 
     auto registeredTexturePath =
         assetRegistry_.GetPath(duct::scene_renderer::kPreviewTextureAssetId);
-    ASSERT_TRUE(registeredTexturePath.IsOk()) << registeredTexturePath.GetMessage();
+    ASSERT_TRUE(registeredTexturePath.IsOk()) << registeredTexturePath.GetError().Message();
     EXPECT_TRUE(registeredTexturePath.Unwrap() == duct::scene_renderer::kPreviewTextureVfsPath);
 }
 
@@ -61,10 +61,10 @@ TEST_F(EngineBuiltinResourcesTest, DefaultEnvironmentLoadsFromEngineMount) {
 
     auto environment = registry_->Load<duct::resource::EnvironmentResource>(
         duct::scene_renderer::kDefaultEnvironmentVfsPath);
-    ASSERT_TRUE(environment.IsOk()) << environment.GetMessage();
+    ASSERT_TRUE(environment.IsOk()) << environment.GetError().Message();
 
     auto environmentResource = registry_->Get(environment.Unwrap());
-    ASSERT_TRUE(environmentResource.IsOk()) << environmentResource.GetMessage();
+    ASSERT_TRUE(environmentResource.IsOk()) << environmentResource.GetError().Message();
     EXPECT_GT(environmentResource.Unwrap().get().GetPrefilterMipLevels(), 1U);
 }
 
@@ -73,10 +73,10 @@ TEST_F(EngineBuiltinResourcesTest, BrdfLutLoadsFromEngineMount) {
 
     auto texture =
         registry_->Load<duct::resource::TextureResource>(duct::scene_renderer::kBrdfLutVfsPath);
-    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
 
     auto textureResource = registry_->Get(texture.Unwrap());
-    ASSERT_TRUE(textureResource.IsOk()) << textureResource.GetMessage();
+    ASSERT_TRUE(textureResource.IsOk()) << textureResource.GetError().Message();
     const auto& brdfLut = textureResource.Unwrap().get();
     EXPECT_EQ(brdfLut.GetWidth(), 256U);
     EXPECT_EQ(brdfLut.GetHeight(), 256U);
@@ -86,7 +86,7 @@ TEST_F(EngineBuiltinResourcesTest, BrdfLutLoadsFromEngineMount) {
 
     auto registeredType =
         assetRegistry_.GetRegisteredTypeHash(duct::scene_renderer::kBrdfLutAssetId);
-    ASSERT_TRUE(registeredType.IsOk()) << registeredType.GetMessage();
+    ASSERT_TRUE(registeredType.IsOk()) << registeredType.GetError().Message();
     EXPECT_EQ(registeredType.Unwrap(),
               duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
 }

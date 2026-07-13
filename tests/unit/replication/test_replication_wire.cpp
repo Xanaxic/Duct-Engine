@@ -16,7 +16,7 @@ TEST(ReplicationWire, HeaderRoundTripsAndRejectsUnknownKind) {
 
     PacketReader reader(writer.Bytes());
     auto kind = duct::replication::ReadHeader(reader);
-    ASSERT_TRUE(kind.IsOk()) << kind.GetMessage();
+    ASSERT_TRUE(kind.IsOk()) << kind.GetError().Message();
     EXPECT_EQ(kind.Unwrap(), PacketKind::Snapshot);
 
     const std::array<std::byte, 3> unknown{
@@ -31,7 +31,7 @@ TEST(ReplicationWire, VersionMismatchFails) {
     PacketReader reader(bytes);
     auto result = duct::replication::ReadHeader(reader);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ReplicationWire, IdsUseExplicitLittleEndianFieldOrder) {
@@ -55,10 +55,10 @@ TEST(ReplicationWire, IdsUseExplicitLittleEndianFieldOrder) {
 
     PacketReader reader(writer.Bytes());
     auto networkId = duct::replication::ReadNetworkEntityId(reader);
-    ASSERT_TRUE(networkId.IsOk()) << networkId.GetMessage();
+    ASSERT_TRUE(networkId.IsOk()) << networkId.GetError().Message();
     EXPECT_EQ(networkId.Unwrap(), NetworkEntityId{0x11223344U});
     auto sceneId = duct::replication::ReadSceneEntityId(reader);
-    ASSERT_TRUE(sceneId.IsOk()) << sceneId.GetMessage();
+    ASSERT_TRUE(sceneId.IsOk()) << sceneId.GetError().Message();
     EXPECT_EQ(sceneId.Unwrap().hi, 0x0102030405060708ULL);
     EXPECT_EQ(sceneId.Unwrap().lo, 0x1112131415161718ULL);
 }
@@ -70,5 +70,5 @@ TEST(ReplicationWire, ZeroNetworkEntityIdIsRejectedAtDecodeBoundary) {
 
     auto networkId = duct::replication::ReadNetworkEntityId(reader);
     ASSERT_TRUE(networkId.IsErr());
-    EXPECT_EQ(networkId.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(networkId.GetError().Code(), duct::ErrorCode::InvalidData);
 }

@@ -92,11 +92,11 @@ void PrintError(std::string_view step, ErrorCode code, std::string_view message)
 }
 
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
-    PrintError(step, result.GetError(), result.GetMessage());
+    PrintError(step, result.GetError().Code(), result.GetError().Message());
 }
 
 [[maybe_unused]] void PrintResultError(std::string_view step, const duct::Result<void>& result) {
-    PrintError(step, result.GetError(), result.GetMessage());
+    PrintError(step, result.GetError().Code(), result.GetError().Message());
 }
 
 auto EnsureTransformDirtyQueue(duct::ecs::World& world) -> duct::scene::TransformDirtyQueue& {
@@ -179,14 +179,14 @@ struct LoadedMesh {
     LoadedMesh(const MeshResource& mesh, const std::string& filename) : registry(vfs) {
         auto tempDirResult = duct::tests::TempDir::Create("scene_renderer_e2e");
         if (tempDirResult.IsErr()) {
-            ADD_FAILURE() << tempDirResult.GetMessage();
+            ADD_FAILURE() << tempDirResult.GetError().Message();
             return;
         }
         tempDir.emplace(std::move(tempDirResult).Unwrap());
 
         auto writeResult = duct::resource::WriteMeshToBytes(mesh);
         if (writeResult.IsErr()) {
-            ADD_FAILURE() << writeResult.GetMessage();
+            ADD_FAILURE() << writeResult.GetError().Message();
             return;
         }
         auto bytes = std::move(writeResult).Unwrap();
@@ -197,13 +197,13 @@ struct LoadedMesh {
         mount.physicalRoot = tempDir->Path();
         auto mountResult = vfs.Mount(mount);
         if (mountResult.IsErr()) {
-            ADD_FAILURE() << mountResult.GetMessage();
+            ADD_FAILURE() << mountResult.GetError().Message();
             return;
         }
 
         auto loadResult = registry.Load<duct::resource::MeshResource>("/test/" + filename);
         if (loadResult.IsErr()) {
-            ADD_FAILURE() << loadResult.GetMessage();
+            ADD_FAILURE() << loadResult.GetError().Message();
             return;
         }
         handle = std::move(loadResult).Unwrap();
@@ -375,7 +375,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     auto materialLayout = std::move(layoutResult).Unwrap();
     auto environmentLayoutResult =
         duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
+    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
     duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, materialLayout,
@@ -513,7 +513,7 @@ void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
     auto materialLayout = std::move(layoutResult).Unwrap();
     auto environmentLayoutResult =
         duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
+    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
     duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, materialLayout,

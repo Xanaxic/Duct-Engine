@@ -32,21 +32,18 @@ struct D3D12DeviceTestSetup {
 [[nodiscard]] auto CreateD3D12DeviceTestSetup() -> Result<D3D12DeviceTestSetup> {
     auto adaptersResult = duct::rhi::d3d12::EnumerateAdapterInfos();
     if (adaptersResult.IsErr()) {
-        return Result<D3D12DeviceTestSetup>::Err(adaptersResult.GetError(),
-                                                 std::string(adaptersResult.GetMessage()));
+        return Result<D3D12DeviceTestSetup>::Err(adaptersResult.GetError());
     }
     auto adapterResult = duct::rhi::SelectDefaultAdapter(adaptersResult.Unwrap());
     if (adapterResult.IsErr()) {
-        return Result<D3D12DeviceTestSetup>::Err(adapterResult.GetError(),
-                                                 std::string(adapterResult.GetMessage()));
+        return Result<D3D12DeviceTestSetup>::Err(adapterResult.GetError());
     }
 
     auto platformResult = duct::platform::Platform::Create(duct::platform::PlatformInitDesc{
         .appName = "Duct Test - D3D12 Descriptor Config",
     });
     if (platformResult.IsErr()) {
-        return Result<D3D12DeviceTestSetup>::Err(platformResult.GetError(),
-                                                 std::string(platformResult.GetMessage()));
+        return Result<D3D12DeviceTestSetup>::Err(platformResult.GetError());
     }
     duct::platform::Platform platform = std::move(platformResult).Unwrap();
 
@@ -58,8 +55,7 @@ struct D3D12DeviceTestSetup {
         .highDpi = false,
     });
     if (windowResult.IsErr()) {
-        return Result<D3D12DeviceTestSetup>::Err(windowResult.GetError(),
-                                                 std::string(windowResult.GetMessage()));
+        return Result<D3D12DeviceTestSetup>::Err(windowResult.GetError());
     }
 
     return Result<D3D12DeviceTestSetup>::Ok(D3D12DeviceTestSetup{
@@ -81,7 +77,7 @@ struct D3D12DeviceTestSetup {
 TEST(D3D12DescriptorDeviceConfig, CustomDescriptorHeapBudgetIsReportedByRhiDiagnostics) {
     auto setupResult = CreateD3D12DeviceTestSetup();
     if (setupResult.IsErr()) {
-        GTEST_SKIP() << setupResult.GetMessage();
+        GTEST_SKIP() << setupResult.GetError().Message();
     }
     D3D12DeviceTestSetup setup = std::move(setupResult).Unwrap();
 
@@ -89,7 +85,7 @@ TEST(D3D12DescriptorDeviceConfig, CustomDescriptorHeapBudgetIsReportedByRhiDiagn
         MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 3, .samplerDescriptors = 2}),
         setup.adapter, setup.window);
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     auto device = std::move(deviceResult).Unwrap();
 
@@ -106,7 +102,7 @@ TEST(D3D12DescriptorDeviceConfig, CustomDescriptorHeapBudgetIsReportedByRhiDiagn
 TEST(D3D12DescriptorDeviceConfig, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
     auto setupResult = CreateD3D12DeviceTestSetup();
     if (setupResult.IsErr()) {
-        GTEST_SKIP() << setupResult.GetMessage();
+        GTEST_SKIP() << setupResult.GetError().Message();
     }
     D3D12DeviceTestSetup setup = std::move(setupResult).Unwrap();
 
@@ -114,7 +110,7 @@ TEST(D3D12DescriptorDeviceConfig, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
         MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 1, .samplerDescriptors = 1}),
         setup.adapter, setup.window);
     if (controlDevice.IsErr()) {
-        GTEST_SKIP() << controlDevice.GetMessage();
+        GTEST_SKIP() << controlDevice.GetError().Message();
     }
     auto control = std::move(controlDevice).Unwrap();
     control.reset();
@@ -123,8 +119,8 @@ TEST(D3D12DescriptorDeviceConfig, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
         MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 0, .samplerDescriptors = 1}),
         setup.adapter, setup.window);
     ASSERT_TRUE(zeroView.IsErr());
-    EXPECT_EQ(zeroView.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(zeroView.GetMessage().find("viewDescriptors must be > 0"), std::string_view::npos);
+    EXPECT_EQ(zeroView.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(zeroView.GetError().Message().find("viewDescriptors must be > 0"), std::string_view::npos);
 }
 
 } // namespace

@@ -58,10 +58,10 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
         metrics_.CaptureMaterialCacheSnapshot(residencyMetrics.residentMaterialCount,
                                               residencyMetrics.residentMaterialBytes);
     };
-    auto failGpu = [&](duct::ErrorCode code, std::string message) -> duct::Result<void> {
+    auto failGpu = [&](duct::Error error) -> duct::Result<void> {
         ++metrics_.hardGpuErrorCount;
         captureMaterialMetrics();
-        return duct::Result<void>::Err(code, std::move(message));
+        return duct::Result<void>::Err(std::move(error));
     };
 
     // Read RenderViewData singleton.
@@ -81,33 +81,29 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     auto fallbackAlbedoResource = duct::render_assets::material::MakeStandardPBRFallbackTexture(
         duct::resource::MaterialTextureSlot::BaseColor);
     if (fallbackAlbedoResource.IsErr()) {
-        return failGpu(fallbackAlbedoResource.GetError(),
-                       std::string(fallbackAlbedoResource.GetMessage()));
+        return failGpu(std::move(fallbackAlbedoResource).TakeError());
     }
     auto fallbackNormalResource = duct::render_assets::material::MakeStandardPBRFallbackTexture(
         duct::resource::MaterialTextureSlot::Normal);
     if (fallbackNormalResource.IsErr()) {
-        return failGpu(fallbackNormalResource.GetError(),
-                       std::string(fallbackNormalResource.GetMessage()));
+        return failGpu(std::move(fallbackNormalResource).TakeError());
     }
     auto fallbackMrResource = duct::render_assets::material::MakeStandardPBRFallbackTexture(
         duct::resource::MaterialTextureSlot::MetallicRoughness);
     if (fallbackMrResource.IsErr()) {
-        return failGpu(fallbackMrResource.GetError(), std::string(fallbackMrResource.GetMessage()));
+        return failGpu(std::move(fallbackMrResource).TakeError());
     }
     auto fallbackEmissiveResource = duct::render_assets::material::MakeStandardPBRFallbackTexture(
         duct::resource::MaterialTextureSlot::Emissive);
     if (fallbackEmissiveResource.IsErr()) {
-        return failGpu(fallbackEmissiveResource.GetError(),
-                       std::string(fallbackEmissiveResource.GetMessage()));
+        return failGpu(std::move(fallbackEmissiveResource).TakeError());
     }
 
     auto fallbackAlbedoResult = residency_->CreateExplicitTextureEntry(
         fallbackAlbedoResource.Unwrap(), "standard_pbr_policy_fallback_base_color",
         duct::resource::MaterialTextureSlot::BaseColor);
     if (fallbackAlbedoResult.IsErr()) {
-        return failGpu(fallbackAlbedoResult.GetError(),
-                       std::string(fallbackAlbedoResult.GetMessage()));
+        return failGpu(std::move(fallbackAlbedoResult).TakeError());
     }
     const auto& fallbackAlbedoEntry = fallbackAlbedoResult.Unwrap().get();
 
@@ -115,8 +111,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
         fallbackNormalResource.Unwrap(), "standard_pbr_policy_fallback_normal",
         duct::resource::MaterialTextureSlot::Normal);
     if (fallbackNormalResult.IsErr()) {
-        return failGpu(fallbackNormalResult.GetError(),
-                       std::string(fallbackNormalResult.GetMessage()));
+        return failGpu(std::move(fallbackNormalResult).TakeError());
     }
     const auto& fallbackNormalEntry = fallbackNormalResult.Unwrap().get();
 
@@ -124,7 +119,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
         fallbackMrResource.Unwrap(), "standard_pbr_policy_fallback_metallic_roughness",
         duct::resource::MaterialTextureSlot::MetallicRoughness);
     if (fallbackMrResult.IsErr()) {
-        return failGpu(fallbackMrResult.GetError(), std::string(fallbackMrResult.GetMessage()));
+        return failGpu(std::move(fallbackMrResult).TakeError());
     }
     const auto& fallbackMrEntry = fallbackMrResult.Unwrap().get();
 
@@ -132,8 +127,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
         fallbackEmissiveResource.Unwrap(), "standard_pbr_policy_fallback_emissive",
         duct::resource::MaterialTextureSlot::Emissive);
     if (fallbackEmissiveResult.IsErr()) {
-        return failGpu(fallbackEmissiveResult.GetError(),
-                       std::string(fallbackEmissiveResult.GetMessage()));
+        return failGpu(std::move(fallbackEmissiveResult).TakeError());
     }
     const auto& fallbackEmissiveEntry = fallbackEmissiveResult.Unwrap().get();
 
@@ -167,9 +161,9 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             textureRef, *assetRegistry_, *resourceRegistry_);
         if (texResolve.IsErr()) {
             ++metrics_.hardResourceErrorCount;
-            gpuError = duct::Result<void>::Err(texResolve.GetError(),
-                                               std::string(role) + " texture resolve failed: " +
-                                                   std::string(texResolve.GetMessage()));
+            auto error = texResolve.GetError();
+            gpuError = duct::Result<void>::Err(
+                std::move(error).WithContext(std::string(role) + " texture resolve failed"));
             return nullptr;
         }
 
@@ -177,9 +171,9 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
         auto texGetResult = resourceRegistry_->Get<duct::resource::TextureResource>(texHandle);
         if (texGetResult.IsErr()) {
             ++metrics_.hardResourceErrorCount;
-            gpuError = duct::Result<void>::Err(texGetResult.GetError(),
-                                               std::string(role) + " texture lookup failed: " +
-                                                   std::string(texGetResult.GetMessage()));
+            auto error = texGetResult.GetError();
+            gpuError = duct::Result<void>::Err(
+                std::move(error).WithContext(std::string(role) + " texture lookup failed"));
             return nullptr;
         }
 
@@ -188,9 +182,9 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             duct::render_assets::material::ExpectedStandardPBRTextureColorSpace(slot);
         if (colorSpaceResult.IsErr()) {
             ++metrics_.hardResourceErrorCount;
-            gpuError = duct::Result<void>::Err(colorSpaceResult.GetError(),
-                                               std::string(role) + " texture policy failed: " +
-                                                   std::string(colorSpaceResult.GetMessage()));
+            auto error = colorSpaceResult.GetError();
+            gpuError = duct::Result<void>::Err(
+                std::move(error).WithContext(std::string(role) + " texture policy failed"));
             return nullptr;
         }
 
@@ -202,8 +196,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                                            });
         if (uploadResult.IsErr()) {
             ++metrics_.hardGpuErrorCount;
-            gpuError = duct::Result<void>::Err(uploadResult.GetError(),
-                                               std::string(uploadResult.GetMessage()));
+            gpuError = duct::Result<void>::Err(uploadResult.GetError());
             return nullptr;
         }
         return &uploadResult.Unwrap().get();
@@ -272,9 +265,9 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             auto meshResolve = FindLoadedMeshResource<duct::resource::MeshResource>(
                 meshRenderer.meshRef, *assetRegistry_, *resourceRegistry_);
             if (meshResolve.IsErr()) {
-                if (IsOptionalResourceMissing(meshResolve.GetError())) {
+                if (IsOptionalResourceMissing(meshResolve.GetError().Code())) {
                     DUCT_LOG_WARN(kLogCategory, "Mesh resolve failed, skipping: %s",
-                                  std::string(meshResolve.GetMessage()).c_str());
+                                  std::string(meshResolve.GetError().Message()).c_str());
                     ++metrics_.skippedMissingMeshCount;
                     ++metrics_.skippedMissingResourceCount;
                     ++renderItemBatch_.GetDiagnostics().skippedMissingResourceCount;
@@ -284,17 +277,16 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 }
 
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(meshResolve.GetError(),
-                                                   std::string(meshResolve.GetMessage()));
+                gpuError = duct::Result<void>::Err(meshResolve.GetError());
                 return;
             }
             auto meshHandle = std::move(meshResolve).Unwrap();
 
             auto meshGetResult = resourceRegistry_->Get<duct::resource::MeshResource>(meshHandle);
             if (meshGetResult.IsErr()) {
-                if (IsOptionalResourceMissing(meshGetResult.GetError())) {
+                if (IsOptionalResourceMissing(meshGetResult.GetError().Code())) {
                     DUCT_LOG_WARN(kLogCategory, "Mesh not loaded, skipping: %s",
-                                  std::string(meshGetResult.GetMessage()).c_str());
+                                  std::string(meshGetResult.GetError().Message()).c_str());
                     ++metrics_.skippedMissingMeshCount;
                     ++metrics_.skippedMissingResourceCount;
                     ++renderItemBatch_.GetDiagnostics().skippedMissingResourceCount;
@@ -304,8 +296,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 }
 
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(meshGetResult.GetError(),
-                                                   std::string(meshGetResult.GetMessage()));
+                gpuError = duct::Result<void>::Err(meshGetResult.GetError());
                 return;
             }
             auto& mesh = meshGetResult.Unwrap().get();
@@ -313,8 +304,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             auto buffersResult = residency_->GetOrUploadMesh(meshHandle, mesh);
             if (buffersResult.IsErr()) {
                 ++metrics_.hardGpuErrorCount;
-                gpuError = duct::Result<void>::Err(buffersResult.GetError(),
-                                                   std::string(buffersResult.GetMessage()));
+                gpuError = duct::Result<void>::Err(buffersResult.GetError());
                 return;
             }
             (void)buffersResult.Unwrap().get();
@@ -338,8 +328,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 meshRenderer.materialRef, *assetRegistry_, *resourceRegistry_);
             if (matResolve.IsErr()) {
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(matResolve.GetError(),
-                                                   std::string(matResolve.GetMessage()));
+                gpuError = duct::Result<void>::Err(matResolve.GetError());
                 addVisibility(VisibilityClassification::SkippedInvalidResource,
                               VisibilityReason::InvalidResource);
                 return;
@@ -349,8 +338,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             auto matGetResult = resourceRegistry_->Get<duct::resource::MaterialResource>(matHandle);
             if (matGetResult.IsErr()) {
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(matGetResult.GetError(),
-                                                   std::string(matGetResult.GetMessage()));
+                gpuError = duct::Result<void>::Err(matGetResult.GetError());
                 addVisibility(VisibilityClassification::SkippedInvalidResource,
                               VisibilityReason::InvalidResource);
                 return;
@@ -386,8 +374,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 matHandle, *material, *albedoEntry, *normalEntry, *mrEntry, *emissiveEntry);
             if (matUploadResult.IsErr()) {
                 ++metrics_.hardGpuErrorCount;
-                gpuError = duct::Result<void>::Err(matUploadResult.GetError(),
-                                                   std::string(matUploadResult.GetMessage()));
+                gpuError = duct::Result<void>::Err(matUploadResult.GetError());
                 return;
             }
             (void)matUploadResult.Unwrap().get();
@@ -398,8 +385,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             auto renderQueueResult = RenderQueueFromAlphaMode(material->GetAlphaMode());
             if (renderQueueResult.IsErr()) {
                 ++metrics_.hardResourceErrorCount;
-                gpuError = duct::Result<void>::Err(renderQueueResult.GetError(),
-                                                   std::string(renderQueueResult.GetMessage()));
+                gpuError = duct::Result<void>::Err(renderQueueResult.GetError());
                 addVisibility(VisibilityClassification::SkippedInvalidResource,
                               VisibilityReason::InvalidResource);
                 return;

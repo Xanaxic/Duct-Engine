@@ -69,7 +69,7 @@ TEST(ChecksumAndVersion, CrcRejectsBitFlip) {
     ASSERT_TRUE(reader.BeginDocument(blob).IsOk()); // header is still valid
     auto res = reader.ValidateChecksum();
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::InvalidData);
 }
 
 // Test A2-b: A file with version field != kBinaryFormatVersion must return
@@ -88,7 +88,7 @@ TEST(ChecksumAndVersion, VersionMismatchReturnsSchemaError) {
     serial::BinaryReader reader(reg);
     auto res = reader.BeginDocument(blob);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::SchemaVersionMismatch);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::SchemaVersionMismatch);
 }
 
 // Test A2-c: A file with a future version also returns SchemaVersionMismatch.
@@ -105,5 +105,5 @@ TEST(ChecksumAndVersion, FutureVersionReturnsSchemaError) {
     serial::BinaryReader reader(reg);
     auto res = reader.BeginDocument(blob);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::SchemaVersionMismatch);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::SchemaVersionMismatch);
 }

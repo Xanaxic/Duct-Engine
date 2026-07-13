@@ -97,7 +97,7 @@ TEST(RawDataResource, RawDataLoadMissingFile) {
 
     auto result = registry.Load<duct::resource::RawData>("/no/such/file.bin");
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 }
 
 TEST(RawDataResource, RawDataTraits) {

@@ -69,7 +69,7 @@ TEST(ImGuiFontAtlas, BuildUploadsRgbaTextureAndSampler) {
     MockDevice device;
     ImGuiFontAtlas atlas;
     auto result = atlas.Build(device, owner.Get());
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     EXPECT_GT(atlas.GetWidth(), 0u);
     EXPECT_GT(atlas.GetHeight(), 0u);
@@ -115,7 +115,7 @@ TEST(ImGuiFontRegistry, MissingFontFileReturnsErr) {
     auto result = registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1});
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileNotFound);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
     owner.Destroy();
 }
 
@@ -142,7 +142,7 @@ TEST(ImGuiFontRegistry, DuplicateFamilyStyleSizeReturnsErr) {
     auto result = registry.AddFontAssets(owner.Get(), fonts);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     owner.Destroy();
 }
 
@@ -202,7 +202,7 @@ TEST(ImGuiFontRegistry, ClearReusesLogicalSlotWithNewGeneration) {
         .style = "Regular",
         .sizePx = 14.0F,
     });
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
 
     registry.Clear();
 
@@ -213,7 +213,7 @@ TEST(ImGuiFontRegistry, ClearReusesLogicalSlotWithNewGeneration) {
         .style = "Regular",
         .sizePx = 14.0F,
     });
-    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
 
     EXPECT_EQ(second.Unwrap().handle.slot, first.Unwrap().handle.slot);
     EXPECT_EQ(second.Unwrap().handle.generation, first.Unwrap().handle.generation + 1U);
@@ -226,7 +226,7 @@ TEST(BuildDuctGraphiteFontAssets, ResolvesRepoFontsThroughVfs) {
 
     auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 2.0F);
 
-    ASSERT_TRUE(fonts.IsOk()) << fonts.GetMessage();
+    ASSERT_TRUE(fonts.IsOk()) << fonts.GetError().Message();
     ASSERT_EQ(fonts.Unwrap().size(), 8u);
     EXPECT_EQ(fonts.Unwrap()[0].family, "Inter");
     EXPECT_EQ(fonts.Unwrap()[0].style, "SemiBold");
@@ -249,7 +249,7 @@ TEST(BuildDuctGraphiteFontAssets, InvalidDpiReturnsErr) {
     auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 0.0F);
 
     ASSERT_TRUE(fonts.IsErr());
-    EXPECT_EQ(fonts.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(fonts.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ImGuiIconAtlas, LoadUploadsPngTextureAndSampler) {
@@ -259,7 +259,7 @@ TEST(ImGuiIconAtlas, LoadUploadsPngTextureAndSampler) {
     auto result =
         atlas.Load(device, RepoRoot() / "resources/engine/ui/icons/duct_editor_icons.png");
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(atlas.GetWidth(), 512u);
     EXPECT_EQ(atlas.GetHeight(), 98u);
     EXPECT_TRUE(atlas.GetTexture().IsValid());
@@ -278,7 +278,7 @@ TEST(ImGuiIconAtlas, MissingFileReturnsErr) {
     auto result = atlas.Load(device, "resources/engine/ui/icons/missing.png");
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileNotFound);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
 }
 
 } // namespace

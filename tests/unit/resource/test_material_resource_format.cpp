@@ -82,7 +82,7 @@ auto MakeMaterialWithoutAlbedoRef() -> duct::resource::MaterialResource {
 auto MakeValidBytes() -> std::vector<std::byte> {
     auto result = duct::resource::WriteMaterialToBytes(MakeMaterialWithAlbedoRef());
     if (result.IsErr()) {
-        ADD_FAILURE() << result.GetMessage();
+        ADD_FAILURE() << result.GetError().Message();
         return {};
     }
     return std::move(result).Unwrap();
@@ -91,7 +91,7 @@ auto MakeValidBytes() -> std::vector<std::byte> {
 auto MakeValidBytesNoRef() -> std::vector<std::byte> {
     auto result = duct::resource::WriteMaterialToBytes(MakeMaterialWithoutAlbedoRef());
     if (result.IsErr()) {
-        ADD_FAILURE() << result.GetMessage();
+        ADD_FAILURE() << result.GetError().Message();
         return {};
     }
     return std::move(result).Unwrap();
@@ -160,7 +160,7 @@ TEST(MaterialResourceFormat, BadMagic) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // M4: Bad version rejected
@@ -170,7 +170,7 @@ TEST(MaterialResourceFormat, BadVersion) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // M5: Non-zero flags rejected
@@ -180,7 +180,7 @@ TEST(MaterialResourceFormat, NonZeroFlags) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // M6: Non-zero reserved rejected
@@ -190,7 +190,7 @@ TEST(MaterialResourceFormat, NonZeroReserved) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // M7: Non-finite baseColorFactor rejected
@@ -202,7 +202,7 @@ TEST(MaterialResourceFormat, NonFiniteFactor) {
                                          std::move(slots));
     auto result = duct::resource::WriteMaterialToBytes(mat);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 
     // Also test loading a file with NaN written by manually corrupting
     auto bytes = MakeValidBytes();
@@ -214,7 +214,7 @@ TEST(MaterialResourceFormat, NonFiniteFactor) {
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsErr());
-    EXPECT_TRUE(loadResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(loadResult.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // M8: Size mismatch (too small, too large)
@@ -227,7 +227,7 @@ TEST(MaterialResourceFormat, SizeMismatch) {
         auto result =
             duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(small);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     }
 
     // Too large
@@ -236,7 +236,7 @@ TEST(MaterialResourceFormat, SizeMismatch) {
         auto result =
             duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
         ASSERT_TRUE(result.IsErr());
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     }
 }
 
@@ -268,13 +268,13 @@ TEST(MaterialResourceFormat, RuntimeRejectsLegacyV0WithoutMigration) {
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsErr());
-    EXPECT_TRUE(loadResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(loadResult.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MaterialResourceFormat, MigrationConvertsLegacyV0ToCurrentSchema) {
     auto bytes = MakeV0Bytes();
     auto migrateResult = duct::resource::MigrateMaterialBytesToCurrent(bytes);
-    ASSERT_TRUE(migrateResult.IsOk()) << migrateResult.GetMessage();
+    ASSERT_TRUE(migrateResult.IsOk()) << migrateResult.GetError().Message();
     auto [loaded, report] = std::move(migrateResult).Unwrap();
     EXPECT_TRUE(report.migrated);
     EXPECT_TRUE(report.sourceFormatVersion == 1U);

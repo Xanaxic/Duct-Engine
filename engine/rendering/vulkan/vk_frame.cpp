@@ -20,8 +20,7 @@ auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint3
         if (result != VK_SUCCESS) {
             // Clean up all frames allocated so far (including partial i).
             DestroyFrameData(device, frames);
-            return Result<std::vector<VulkanFrameData>>::Err(
-                VkResultToErrorCode(result), BuildVkErrorMessage("vkCreateCommandPool", result));
+            return Result<std::vector<VulkanFrameData>>::Err(MakeVkError("vkCreateCommandPool", result));
         }
 
         // ── Command buffer ──────────────────────────────────────
@@ -34,9 +33,7 @@ auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint3
         result = vkAllocateCommandBuffers(device, &allocInfo, &frames[i].commandBuffer);
         if (result != VK_SUCCESS) {
             DestroyFrameData(device, frames);
-            return Result<std::vector<VulkanFrameData>>::Err(
-                VkResultToErrorCode(result),
-                BuildVkErrorMessage("vkAllocateCommandBuffers", result));
+            return Result<std::vector<VulkanFrameData>>::Err(MakeVkError("vkAllocateCommandBuffers", result));
         }
 
         // ── Sync primitives ─────────────────────────────────────
@@ -47,9 +44,7 @@ auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint3
             vkCreateSemaphore(device, &semaphoreInfo, nullptr, &frames[i].imageAvailableSemaphore);
         if (result != VK_SUCCESS) {
             DestroyFrameData(device, frames);
-            return Result<std::vector<VulkanFrameData>>::Err(
-                VkResultToErrorCode(result),
-                BuildVkErrorMessage("vkCreateSemaphore(imageAvailable)", result));
+            return Result<std::vector<VulkanFrameData>>::Err(MakeVkError("vkCreateSemaphore(imageAvailable)", result));
         }
 
         VkFenceCreateInfo fenceInfo{};
@@ -59,8 +54,7 @@ auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint3
         result = vkCreateFence(device, &fenceInfo, nullptr, &frames[i].inFlightFence);
         if (result != VK_SUCCESS) {
             DestroyFrameData(device, frames);
-            return Result<std::vector<VulkanFrameData>>::Err(
-                VkResultToErrorCode(result), BuildVkErrorMessage("vkCreateFence", result));
+            return Result<std::vector<VulkanFrameData>>::Err(MakeVkError("vkCreateFence", result));
         }
     }
 
@@ -80,9 +74,7 @@ auto RecreateFrameFenceSignaled(VkDevice device, VulkanFrameData& frame) -> Resu
     VkFence replacementFence = VK_NULL_HANDLE;
     const VkResult result = vkCreateFence(device, &fenceInfo, nullptr, &replacementFence);
     if (result != VK_SUCCESS) {
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vkCreateFence(signaled frame recovery)",
-                                                     result));
+        return Result<void>::Err(MakeVkError("vkCreateFence(signaled frame recovery)", result));
     }
 
     if (frame.inFlightFence != VK_NULL_HANDLE) {

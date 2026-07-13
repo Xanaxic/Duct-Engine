@@ -524,7 +524,7 @@ void TestImportAnimationRejected() {
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
@@ -536,7 +536,7 @@ void TestImportBonesRejected() {
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
@@ -548,7 +548,7 @@ void TestImportMorphTargetsRejected() {
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }

@@ -43,7 +43,7 @@ class SetTransformCommandTest : public ::testing::Test {
 
     auto CreateEntity() -> ecs::EntityHandle {
         auto result = sceneWorld_->CreateEntity();
-        EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+        EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
         return result.Unwrap();
     }
 
@@ -78,7 +78,7 @@ TEST_F(SetTransformCommandTest, ApplyWritesAfterTransform) {
     auto ctx = MakeCtx();
 
     auto applyResult = cmd.Apply(ctx);
-    ASSERT_TRUE(applyResult.IsOk()) << applyResult.GetMessage();
+    ASSERT_TRUE(applyResult.IsOk()) << applyResult.GetError().Message();
 
     const auto* transform = World().TryGetComponent<scene::Transform>(entity);
     ASSERT_NE(transform, nullptr);
@@ -104,7 +104,7 @@ TEST_F(SetTransformCommandTest, RevertRestoresBeforeTransform) {
     // Apply then revert.
     (void)cmd.Apply(ctx);
     auto revertResult = cmd.Revert(ctx);
-    ASSERT_TRUE(revertResult.IsOk()) << revertResult.GetMessage();
+    ASSERT_TRUE(revertResult.IsOk()) << revertResult.GetError().Message();
 
     const auto* transform = World().TryGetComponent<scene::Transform>(entity);
     ASSERT_NE(transform, nullptr);
@@ -130,11 +130,11 @@ TEST_F(SetTransformCommandTest, NonSceneContextReturnsErr) {
 
     auto applyResult = cmd.Apply(materialCtx);
     EXPECT_TRUE(applyResult.IsErr());
-    EXPECT_EQ(applyResult.GetError(), ErrorCode::ComponentTypeMismatch);
+    EXPECT_EQ(applyResult.GetError().Code(), ErrorCode::ComponentTypeMismatch);
 
     auto revertResult = cmd.Revert(materialCtx);
     EXPECT_TRUE(revertResult.IsErr());
-    EXPECT_EQ(revertResult.GetError(), ErrorCode::ComponentTypeMismatch);
+    EXPECT_EQ(revertResult.GetError().Code(), ErrorCode::ComponentTypeMismatch);
 }
 
 TEST_F(SetTransformCommandTest, SceneTypedWrongContextReturnsErr) {
@@ -146,7 +146,7 @@ TEST_F(SetTransformCommandTest, SceneTypedWrongContextReturnsErr) {
 
     auto applyResult = cmd.Apply(wrongCtx);
     EXPECT_TRUE(applyResult.IsErr());
-    EXPECT_EQ(applyResult.GetError(), ErrorCode::ComponentTypeMismatch);
+    EXPECT_EQ(applyResult.GetError().Code(), ErrorCode::ComponentTypeMismatch);
 }
 
 TEST_F(SetTransformCommandTest, EntityNotFoundReturnsErr) {
@@ -158,7 +158,7 @@ TEST_F(SetTransformCommandTest, EntityNotFoundReturnsErr) {
 
     auto applyResult = cmd.Apply(ctx);
     EXPECT_TRUE(applyResult.IsErr());
-    EXPECT_EQ(applyResult.GetError(), ErrorCode::EntityNotFound);
+    EXPECT_EQ(applyResult.GetError().Code(), ErrorCode::EntityNotFound);
 }
 
 TEST_F(SetTransformCommandTest, AddressingBySceneEntityId) {

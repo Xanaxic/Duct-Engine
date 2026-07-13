@@ -104,7 +104,7 @@ TEST(ReflectionPropertyAccess, ReadOnlyBlocksSetter) {
     EXPECT_FALSE(property.CanWrite());
     auto write = property.SetValue<int>(&sample, 99);
     ASSERT_TRUE(write.IsErr());
-    EXPECT_TRUE(write.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(write.GetError().Code() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(sample.count == 4);
 }
 
@@ -117,11 +117,11 @@ TEST(ReflectionPropertyAccess, HiddenBlocksReadAndWrite) {
 
     auto read = property.GetValue<int>(&sample);
     ASSERT_TRUE(read.IsErr());
-    EXPECT_TRUE(read.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(read.GetError().Code() == duct::ErrorCode::InvalidData);
 
     auto write = property.SetValue<int>(&sample, 99);
     ASSERT_TRUE(write.IsErr());
-    EXPECT_TRUE(write.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(write.GetError().Code() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(sample.count == 4);
 }
 

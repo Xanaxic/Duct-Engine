@@ -121,7 +121,7 @@ TEST(EditorCommandStack, ExecuteFailureDoesNotMutateStack) {
 
     auto result = stack.Execute(std::make_unique<AddValueCommand>(value, 1, true), ctx);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(value, 0);
     EXPECT_FALSE(stack.CanUndo());
     EXPECT_FALSE(stack.IsDirty());

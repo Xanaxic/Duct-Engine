@@ -563,7 +563,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
             return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
-                validation.GetError(), std::string(validation.GetMessage()));
+                validation.GetError());
         }
         if (duct::rhi::HasAnyFlag(desc.usage, duct::rhi::BufferUsage::DeviceAddressable) &&
             !featureProfile_.supportsBufferDeviceAddress) {
@@ -595,7 +595,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
             return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
-                validation.GetError(), std::string(validation.GetMessage()));
+                validation.GetError());
         }
         if (desc.usage == duct::rhi::TextureUsage::None) {
             return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
@@ -604,8 +604,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         auto bytes = MockTextureAllocationBytes(desc);
         if (bytes.IsErr()) {
-            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
-                bytes.GetError(), std::string(bytes.GetMessage()));
+            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(bytes.GetError());
         }
 
         const std::uint64_t alignment =
@@ -636,9 +635,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         const auto& first = requirements.front();
         auto firstValidation = duct::rhi::Validate(first);
         if (firstValidation.IsErr()) {
-            return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
-                firstValidation.GetError(), "mock MergePlacedRequirements: member[0] is invalid: " +
-                                                std::string(firstValidation.GetMessage()));
+            return duct::PropagateError(firstValidation.GetError(),
+                                        "mock MergePlacedRequirements: member[0] is invalid: ");
         }
         const auto kind = first.resourceKind;
         const auto domain = first.domain;
@@ -659,10 +657,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
             const auto& member = requirements[i];
             auto memberValidation = duct::rhi::Validate(member);
             if (memberValidation.IsErr()) {
-                return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
-                    memberValidation.GetError(),
-                    "mock MergePlacedRequirements: member[" + std::to_string(i) +
-                        "] is invalid: " + std::string(memberValidation.GetMessage()));
+                return duct::PropagateError(memberValidation.GetError(),
+                                            "mock MergePlacedRequirements: member[" +
+                                                std::to_string(i) + "] is invalid: ");
             }
             if (member.resourceKind != kind) {
                 return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(
@@ -723,7 +720,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         auto mergedValidation = duct::rhi::Validate(merged);
         if (mergedValidation.IsErr()) {
             return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
-                mergedValidation.GetError(), std::string(mergedValidation.GetMessage()));
+                mergedValidation.GetError());
         }
         return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(merged);
     }
@@ -743,8 +740,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
-                validation.GetError(), std::string(validation.GetMessage()));
+            return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(validation.GetError());
         }
 
         const std::uint32_t index = nextBackingBlockIndex_++;
@@ -785,22 +781,19 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
         auto validation = duct::rhi::Validate(desc, backingBlocks_[desc.backingBlock.index].desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::BufferHandle>::Err(validation.GetError(),
-                                                              std::string(validation.GetMessage()));
+            return duct::Result<duct::rhi::BufferHandle>::Err(validation.GetError());
         }
         auto requirements = GetPlacedBufferRequirements(
             desc.buffer, backingBlocks_[desc.backingBlock.index].desc.domain);
         if (requirements.IsErr()) {
-            return duct::Result<duct::rhi::BufferHandle>::Err(
-                requirements.GetError(), std::string(requirements.GetMessage()));
+            return duct::Result<duct::rhi::BufferHandle>::Err(requirements.GetError());
         }
         auto requirementValidation = duct::rhi::ValidatePlacedAllocationRequirements(
             desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
             requirements.Unwrap(), duct::rhi::RhiPlacedResourceKind::Buffer,
             "mock CreatePlacedBuffer");
         if (requirementValidation.IsErr()) {
-            return duct::Result<duct::rhi::BufferHandle>::Err(
-                requirementValidation.GetError(), std::string(requirementValidation.GetMessage()));
+            return duct::Result<duct::rhi::BufferHandle>::Err(requirementValidation.GetError());
         }
 
         auto bufferResult = CreateBuffer(desc.buffer);
@@ -836,22 +829,19 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
         auto validation = duct::rhi::Validate(desc, backingBlocks_[desc.backingBlock.index].desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::TextureHandle>::Err(
-                validation.GetError(), std::string(validation.GetMessage()));
+            return duct::Result<duct::rhi::TextureHandle>::Err(validation.GetError());
         }
         auto requirements = GetPlacedTextureRequirements(
             desc.texture, backingBlocks_[desc.backingBlock.index].desc.domain);
         if (requirements.IsErr()) {
-            return duct::Result<duct::rhi::TextureHandle>::Err(
-                requirements.GetError(), std::string(requirements.GetMessage()));
+            return duct::Result<duct::rhi::TextureHandle>::Err(requirements.GetError());
         }
         auto requirementValidation = duct::rhi::ValidatePlacedAllocationRequirements(
             desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
             requirements.Unwrap(), duct::rhi::RhiPlacedResourceKind::Texture,
             "mock CreatePlacedTexture");
         if (requirementValidation.IsErr()) {
-            return duct::Result<duct::rhi::TextureHandle>::Err(
-                requirementValidation.GetError(), std::string(requirementValidation.GetMessage()));
+            return duct::Result<duct::rhi::TextureHandle>::Err(requirementValidation.GetError());
         }
 
         auto textureResult = CreateTexture(desc.texture);
@@ -968,8 +958,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         auto requiredSizeResult = MockBufferTextureRequiredSize(region, bytesPerPixel);
         if (requiredSizeResult.IsErr()) {
-            return duct::Result<void>::Err(requiredSizeResult.GetError(),
-                                           std::string(requiredSizeResult.GetMessage()));
+            return duct::Result<void>::Err(requiredSizeResult.GetError());
         }
         const std::uint64_t requiredSize = requiredSizeResult.Unwrap();
         const auto& srcStorage = srcBuffer.storage;
@@ -980,8 +969,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         auto dstOffsetResult = MockTextureStorageOffset(texture.desc, region, bytesPerPixel);
         if (dstOffsetResult.IsErr()) {
-            return duct::Result<void>::Err(dstOffsetResult.GetError(),
-                                           std::string(dstOffsetResult.GetMessage()));
+            return duct::Result<void>::Err(dstOffsetResult.GetError());
         }
         const auto dstOffset = dstOffsetResult.Unwrap();
         const auto dstRowStride = static_cast<std::size_t>(MockMipExtent(
@@ -1102,8 +1090,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         const auto copySize = rowCopyBytes * static_cast<std::size_t>(region.height);
         auto srcOffsetResult = MockTextureStorageOffset(texture.desc, region, bytesPerPixel);
         if (srcOffsetResult.IsErr()) {
-            return duct::Result<void>::Err(srcOffsetResult.GetError(),
-                                           std::string(srcOffsetResult.GetMessage()));
+            return duct::Result<void>::Err(srcOffsetResult.GetError());
         }
         const auto srcOffset = srcOffsetResult.Unwrap();
         const auto srcRowStride = static_cast<std::size_t>(MockMipExtent(
@@ -1206,8 +1193,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         -> duct::Result<duct::rhi::BindGroupLayoutHandle> override {
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::BindGroupLayoutHandle>::Err(
-                validation.GetError(), std::string(validation.GetMessage()));
+            return duct::Result<duct::rhi::BindGroupLayoutHandle>::Err(validation.GetError());
         }
         const std::uint32_t index = nextLayoutIndex_++;
         if (index >= layouts_.size()) {
@@ -1337,8 +1323,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         -> duct::Result<duct::rhi::ShaderHandle> override {
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::ShaderHandle>::Err(validation.GetError(),
-                                                              std::string(validation.GetMessage()));
+            return duct::Result<duct::rhi::ShaderHandle>::Err(validation.GetError());
         }
         if (featureProfile_.backend == duct::rhi::Backend::Vulkan &&
             desc.format != duct::rhi::ShaderBytecodeFormat::Spirv) {
@@ -1377,8 +1362,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         -> duct::Result<duct::rhi::AccelerationStructureHandle> override {
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::AccelerationStructureHandle>::Err(
-                validation.GetError(), std::string(validation.GetMessage()));
+            return duct::Result<duct::rhi::AccelerationStructureHandle>::Err(validation.GetError());
         }
         if (!featureProfile_.supportsAccelerationStructures) {
             return duct::Result<duct::rhi::AccelerationStructureHandle>::Err(

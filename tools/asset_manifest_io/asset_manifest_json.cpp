@@ -4,8 +4,8 @@
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/artifact_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/resource/asset_manifest.h"
 
 #include <cstdint>
@@ -37,8 +37,7 @@ namespace {
     }
     auto assetIdResult = duct::core::ParseAssetId(jEntry["assetId"].get<std::string>());
     if (assetIdResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestEntry>::Err(
-            assetIdResult.GetError(), prefix + std::string(assetIdResult.GetMessage()));
+        return duct::PropagateError(assetIdResult.GetError(), prefix);
     }
     entry.assetId = std::move(assetIdResult).Unwrap();
 
@@ -46,11 +45,9 @@ namespace {
         return duct::Result<duct::resource::ManifestEntry>::Err(
             duct::ErrorCode::InvalidData, prefix + "missing or invalid artifactId");
     }
-    auto artifactIdResult =
-        duct::core::ParseArtifactId(jEntry["artifactId"].get<std::string>());
+    auto artifactIdResult = duct::core::ParseArtifactId(jEntry["artifactId"].get<std::string>());
     if (artifactIdResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestEntry>::Err(
-            artifactIdResult.GetError(), prefix + std::string(artifactIdResult.GetMessage()));
+        return duct::PropagateError(artifactIdResult.GetError(), prefix);
     }
     entry.artifactId = std::move(artifactIdResult).Unwrap();
 
@@ -75,8 +72,7 @@ namespace {
     }
     auto kindResult = duct::resource::ParseManifestAssetKind(jEntry["kind"].get<std::string>());
     if (kindResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestEntry>::Err(
-            kindResult.GetError(), prefix + std::string(kindResult.GetMessage()));
+        return duct::PropagateError(kindResult.GetError(), prefix);
     }
     entry.kind = std::move(kindResult).Unwrap();
 
@@ -112,8 +108,7 @@ namespace {
     }
     auto fromResult = duct::core::ParseAssetId(jDep["fromAssetId"].get<std::string>());
     if (fromResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestDependency>::Err(
-            fromResult.GetError(), prefix + std::string(fromResult.GetMessage()));
+        return duct::PropagateError(fromResult.GetError(), prefix);
     }
     dep.fromAssetId = std::move(fromResult).Unwrap();
 
@@ -124,8 +119,7 @@ namespace {
     }
     auto toResult = duct::core::ParseAssetId(jDep["toAssetId"].get<std::string>());
     if (toResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestDependency>::Err(
-            toResult.GetError(), prefix + std::string(toResult.GetMessage()));
+        return duct::PropagateError(toResult.GetError(), prefix);
     }
     dep.toAssetId = std::move(toResult).Unwrap();
 
@@ -137,8 +131,7 @@ namespace {
     auto usageResult =
         duct::resource::ParseManifestDependencyUsage(jDep["usage"].get<std::string>());
     if (usageResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestDependency>::Err(
-            usageResult.GetError(), prefix + std::string(usageResult.GetMessage()));
+        return duct::PropagateError(usageResult.GetError(), prefix);
     }
     dep.usage = std::move(usageResult).Unwrap();
 
@@ -192,8 +185,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     }
     auto rootIdResult = duct::core::ParseAssetId(j["rootMeshAssetId"].get<std::string>());
     if (rootIdResult.IsErr()) {
-        return duct::Result<duct::resource::AssetManifest>::Err(
-            rootIdResult.GetError(), std::string(rootIdResult.GetMessage()));
+        return duct::Result<duct::resource::AssetManifest>::Err(rootIdResult.GetError());
     }
     manifest.rootMeshAssetId = std::move(rootIdResult).Unwrap();
 
@@ -206,8 +198,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     for (std::size_t i = 0; i < jAssets.size(); ++i) {
         auto entryResult = ParseJsonAssetEntry(jAssets[i], i);
         if (entryResult.IsErr()) {
-            return duct::Result<duct::resource::AssetManifest>::Err(
-                entryResult.GetError(), std::string(entryResult.GetMessage()));
+            return duct::Result<duct::resource::AssetManifest>::Err(entryResult.GetError());
         }
         manifest.assets.push_back(std::move(entryResult).Unwrap());
     }
@@ -223,8 +214,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
             for (std::size_t i = 0; i < jDeps.size(); ++i) {
                 auto depResult = ParseJsonDependency(jDeps[i], i);
                 if (depResult.IsErr()) {
-                    return duct::Result<duct::resource::AssetManifest>::Err(
-                        depResult.GetError(), std::string(depResult.GetMessage()));
+                    return duct::Result<duct::resource::AssetManifest>::Err(depResult.GetError());
                 }
                 manifest.dependencies.push_back(std::move(depResult).Unwrap());
             }
@@ -234,8 +224,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     // Validate the parsed manifest
     auto validationResult = duct::resource::ValidateAssetManifest(manifest);
     if (validationResult.IsErr()) {
-        return duct::Result<duct::resource::AssetManifest>::Err(
-            validationResult.GetError(), std::string(validationResult.GetMessage()));
+        return duct::Result<duct::resource::AssetManifest>::Err(validationResult.GetError());
     }
 
     return duct::Result<duct::resource::AssetManifest>::Ok(std::move(manifest));
@@ -246,8 +235,7 @@ auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
     // Validate before writing
     auto validationResult = duct::resource::ValidateAssetManifest(manifest);
     if (validationResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(
-            validationResult.GetError(), std::string(validationResult.GetMessage()));
+        return duct::Result<std::vector<std::byte>>::Err(validationResult.GetError());
     }
 
     nlohmann::ordered_json j;

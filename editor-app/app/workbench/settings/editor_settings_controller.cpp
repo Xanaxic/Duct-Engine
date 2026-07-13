@@ -19,7 +19,7 @@ auto EditorSettingsController::Load() -> Result<EditorSettingsLoadReport> {
     if (pathResult.IsErr()) {
         return Result<EditorSettingsLoadReport>::Ok(EditorSettingsLoadReport{
             .status = EditorSettingsLoadStatus::DefaultsNoPath,
-            .message = std::string(pathResult.GetMessage()),
+            .message = std::string(pathResult.GetError().Message()),
         });
     }
 
@@ -29,7 +29,7 @@ auto EditorSettingsController::Load() -> Result<EditorSettingsLoadReport> {
     if (loaded.IsErr()) {
         return Result<EditorSettingsLoadReport>::Ok(EditorSettingsLoadReport{
             .status = EditorSettingsLoadStatus::DefaultsLoadFailed,
-            .message = std::string(loaded.GetMessage()),
+            .message = std::string(loaded.GetError().Message()),
         });
     }
 
@@ -51,15 +51,14 @@ auto EditorSettingsController::Persist(platform::Window* window,
     if (window != nullptr && chromeController.IsInitialized()) {
         auto captured = chromeController.CaptureSettings(*window);
         if (captured.IsErr()) {
-            return Result<void>::Err(captured.GetError(), "EditorSettingsController window: " +
-                                                              std::string(captured.GetMessage()));
+            return duct::PropagateError(captured.GetError(), "EditorSettingsController window: ");
         }
         settings_.window = std::move(captured).Unwrap();
     }
 
     auto saved = editor_framework::SaveEditorSettingsAtomic(settings_, settingsPath_);
     if (saved.IsErr()) {
-        return Result<void>::Err(saved.GetError(), std::string(saved.GetMessage()));
+        return Result<void>::Err(saved.GetError());
     }
     return Result<void>::Ok();
 }

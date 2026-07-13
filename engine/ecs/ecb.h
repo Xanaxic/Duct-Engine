@@ -93,7 +93,7 @@ private:
         auto& value = *static_cast<T*>(data);
         auto result = world.AddComponent<T>(entity, std::move(value));
         if (result.IsErr()) {
-            return Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+            return Result<void>::Err(result.GetError());
         }
         return Result<void>::Ok();
     }

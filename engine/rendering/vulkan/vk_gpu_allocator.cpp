@@ -563,8 +563,7 @@ auto VulkanGpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<VulkanGpuAllocation> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<VulkanGpuAllocation>::Err(validation.GetError(),
-                                                std::string(validation.GetMessage()));
+        return Result<VulkanGpuAllocation>::Err(validation.GetError());
     }
 
     VkMemoryRequirements requirements{};
@@ -612,8 +611,7 @@ auto VulkanGpuAllocator::BindBufferMemory(VulkanGpuAllocation& allocation, VkBuf
     }
     const VkResult result = vmaBindBufferMemory(allocator_, allocation.GetVmaAllocation(), buffer);
     if (result != VK_SUCCESS) {
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vmaBindBufferMemory", result));
+        return Result<void>::Err(MakeVkError("vmaBindBufferMemory", result));
     }
     return Result<void>::Ok();
 }
@@ -626,8 +624,7 @@ auto VulkanGpuAllocator::BindImageMemory(VulkanGpuAllocation& allocation, VkImag
     }
     const VkResult result = vmaBindImageMemory(allocator_, allocation.GetVmaAllocation(), image);
     if (result != VK_SUCCESS) {
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vmaBindImageMemory", result));
+        return Result<void>::Err(MakeVkError("vmaBindImageMemory", result));
     }
     return Result<void>::Ok();
 }
@@ -643,8 +640,7 @@ auto VulkanGpuAllocator::Map(VulkanGpuAllocation& allocation) -> Result<void*> {
     void* data = nullptr;
     const VkResult result = vmaMapMemory(allocator_, allocation.GetVmaAllocation(), &data);
     if (result != VK_SUCCESS) {
-        return Result<void*>::Err(VkResultToErrorCode(result),
-                                  BuildVkErrorMessage("vmaMapMemory", result));
+        return Result<void*>::Err(MakeVkError("vmaMapMemory", result));
     }
     return Result<void*>::Ok(data);
 }
@@ -666,8 +662,7 @@ auto VulkanGpuAllocator::CreateAliasingBuffer(VulkanGpuAllocation& allocation, V
     const VkResult result = vmaCreateAliasingBuffer2(allocator_, allocation.GetVmaAllocation(),
                                                      offset, &bufferInfo, &buffer);
     if (result != VK_SUCCESS) {
-        return Result<VkBuffer>::Err(VkResultToErrorCode(result),
-                                     BuildVkErrorMessage("vmaCreateAliasingBuffer2", result));
+        return Result<VkBuffer>::Err(MakeVkError("vmaCreateAliasingBuffer2", result));
     }
     return Result<VkBuffer>::Ok(buffer);
 }
@@ -683,8 +678,7 @@ auto VulkanGpuAllocator::CreateAliasingImage(VulkanGpuAllocation& allocation, Vk
     const VkResult result = vmaCreateAliasingImage2(allocator_, allocation.GetVmaAllocation(),
                                                     offset, &imageInfo, &image);
     if (result != VK_SUCCESS) {
-        return Result<VkImage>::Err(VkResultToErrorCode(result),
-                                    BuildVkErrorMessage("vmaCreateAliasingImage2", result));
+        return Result<VkImage>::Err(MakeVkError("vmaCreateAliasingImage2", result));
     }
     return Result<VkImage>::Ok(image);
 }

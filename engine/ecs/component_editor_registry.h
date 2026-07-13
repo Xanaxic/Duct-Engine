@@ -47,10 +47,10 @@ class ComponentEditorRegistry {
             if (result.IsOk()) {
                 return Result<void*>::Ok(static_cast<void*>(&result.Unwrap().get()));
             }
-            if (result.GetError() == ErrorCode::ComponentRequired) {
+            if (result.GetError().Code() == ErrorCode::ComponentRequired) {
                 return Result<void*>::Ok(nullptr);
             }
-            return Result<void*>::Err(result.GetError(), std::string(result.GetMessage()));
+            return Result<void*>::Err(result.GetError());
         });
     }
 

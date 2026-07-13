@@ -83,16 +83,14 @@ auto ForwardRenderPipelineInstance::Create(ForwardRenderPipelineCreateDesc desc)
     -> Result<std::unique_ptr<ForwardRenderPipelineInstance>> {
     auto validation = ValidateForwardCreateDesc(desc);
     if (validation.IsErr()) {
-        return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Err(
-            validation.GetError(), std::string(validation.GetMessage()));
+        return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Err(validation.GetError());
     }
 
     auto backend =
         TraditionalGeometryBackend::Create(desc.runtime, desc.shaderLibrary, desc.options);
     if (backend.IsErr()) {
-        return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Err(
-            backend.GetError(), "Forward traditional geometry backend creation failed: " +
-                                    std::string(backend.GetMessage()));
+        return duct::PropagateError(backend.GetError(),
+                                    "Forward traditional geometry backend creation failed: ");
     }
 
     return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Ok(
@@ -116,8 +114,7 @@ auto ForwardRenderPipelineInstance::Extract(const render::RenderExtractContext&)
     }
     auto tick = backend_->Tick(runtime_);
     if (tick.IsErr()) {
-        return Result<void>::Err(tick.GetError(), "ForwardRenderPipeline extraction failed: " +
-                                                      std::string(tick.GetMessage()));
+        return duct::PropagateError(tick.GetError(), "ForwardRenderPipeline extraction failed: ");
     }
     return frameState_.CompleteExtract();
 }
@@ -136,8 +133,7 @@ auto ForwardRenderPipelineInstance::BuildGraph(const render::RenderGraphBuildCon
     };
     auto build = backend_->BuildFrameGraph(graphContext);
     if (build.IsErr()) {
-        return Result<void>::Err(build.GetError(), "ForwardRenderPipeline graph build failed: " +
-                                                       std::string(build.GetMessage()));
+        return duct::PropagateError(build.GetError(), "ForwardRenderPipeline graph build failed: ");
     }
     return frameState_.CompleteBuildGraph();
 }
@@ -180,7 +176,7 @@ void ForwardRenderPipelineInstance::Shutdown() {
             } else {
                 DUCT_LOG_ERROR(kLogCategory,
                                "Forward transient pool shutdown token creation failed: %s",
-                               std::string(token.GetMessage()).c_str());
+                               std::string(token.GetError().Message()).c_str());
                 if (frameLifecycle_ != nullptr) {
                     (void)transientPool_->UnsubscribeFrom(*frameLifecycle_);
                 }
@@ -324,10 +320,9 @@ auto ForwardRenderPipelineInstance::BindFrameLifecycle(render::RenderFrameLifecy
     }
     auto subscribe = transientPool_->SubscribeTo(lifecycle);
     if (subscribe.IsErr()) {
-        return Result<void>::Err(subscribe.GetError(),
-                                 "ForwardRenderPipeline transient pool lifecycle subscription "
-                                 "failed: " +
-                                     std::string(subscribe.GetMessage()));
+        return duct::PropagateError(subscribe.GetError(),
+                                    "ForwardRenderPipeline transient pool lifecycle subscription "
+                                    "failed: ");
     }
     frameLifecycle_ = &lifecycle;
     return Result<void>::Ok();
@@ -348,9 +343,8 @@ auto ForwardRenderPipelineInstance::EnsureTransientRuntime(rhi::FrameResourceCon
     if (transientPool_->SlotCount() == 0) {
         auto init = transientPool_->Initialize(frameResource.framesInFlight, {});
         if (init.IsErr()) {
-            return Result<void>::Err(init.GetError(),
-                                     "ForwardRenderPipeline transient pool init failed: " +
-                                         std::string(init.GetMessage()));
+            return duct::PropagateError(init.GetError(),
+                                        "ForwardRenderPipeline transient pool init failed: ");
         }
     } else if (transientPool_->SlotCount() != frameResource.framesInFlight) {
         return Result<void>::Err(
@@ -367,10 +361,9 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
     -> Result<frame_graph::FrameGraphPhysicalization> {
     auto planResult = graph.GetCompilePlan();
     if (planResult.IsErr()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+        return duct::PropagateError(
             planResult.GetError(),
-            "ForwardRenderPipeline physicalization requires a compiled frame graph: " +
-                std::string(planResult.GetMessage()));
+            "ForwardRenderPipeline physicalization requires a compiled frame graph: ");
     }
     const auto& compilePlan = planResult.Unwrap().get();
     frame_graph::FrameGraphTransientBudgetInput budget{
@@ -381,10 +374,8 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
     auto physicalizationPlan =
         frame_graph::BuildPhysicalizationPlan(compilePlan, *runtime_.rhiDevice, budget);
     if (physicalizationPlan.IsErr()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
-            physicalizationPlan.GetError(),
-            "ForwardRenderPipeline BuildPhysicalizationPlan failed: " +
-                std::string(physicalizationPlan.GetMessage()));
+        return duct::PropagateError(physicalizationPlan.GetError(),
+                                    "ForwardRenderPipeline BuildPhysicalizationPlan failed: ");
     }
     const auto& plan = physicalizationPlan.Unwrap();
     if (plan.aliasGroups.empty() && plan.allocations.empty()) {
@@ -393,8 +384,7 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
 
     auto ensure = EnsureTransientRuntime(frameResource);
     if (ensure.IsErr()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
-            ensure.GetError(), std::string(ensure.GetMessage()));
+        return Result<frame_graph::FrameGraphPhysicalization>::Err(ensure.GetError());
     }
 
     render_transient_runtime::PhysicalizePolicy policy{
@@ -410,9 +400,8 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
         compilePlan, plan, *transientPool_, *runtime_.rhiDevice, *ledgerSink_,
         render::RenderFrameSlot{.value = frameResource.frameSlot}, rollbackToken, policy);
     if (result.IsErr()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
-            result.GetError(),
-            "ForwardRenderPipeline Physicalize failed: " + std::string(result.GetMessage()));
+        return duct::PropagateError(result.GetError(),
+                                    "ForwardRenderPipeline Physicalize failed: ");
     }
     return Result<frame_graph::FrameGraphPhysicalization>::Ok(
         std::move(result.Unwrap().physicalization));
@@ -490,8 +479,7 @@ auto ForwardRenderPipeline::CreateInstance(const render::RenderPipelineCreateCon
 
     auto instance = ForwardRenderPipelineInstance::Create(services->Desc());
     if (instance.IsErr()) {
-        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
-            instance.GetError(), std::string(instance.GetMessage()));
+        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(instance.GetError());
     }
     std::unique_ptr<render::RenderPipelineInstance> base = std::move(instance).Unwrap();
     return Result<std::unique_ptr<render::RenderPipelineInstance>>::Ok(std::move(base));

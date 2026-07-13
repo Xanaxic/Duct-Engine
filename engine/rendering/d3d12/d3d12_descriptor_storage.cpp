@@ -107,21 +107,18 @@ auto D3D12DescriptorStorage::Create(ID3D12Device& device, D3D12DescriptorStorage
     -> Result<D3D12DescriptorStorage> {
     auto budgetResult = ValidateBudget(budget);
     if (budgetResult.IsErr()) {
-        return Result<D3D12DescriptorStorage>::Err(budgetResult.GetError(),
-                                                   std::string(budgetResult.GetMessage()));
+        return Result<D3D12DescriptorStorage>::Err(budgetResult.GetError());
     }
 
     auto viewHeapResult = CreateHeap(device, D3D12DescriptorHeapKind::View, budget.viewDescriptors);
     if (viewHeapResult.IsErr()) {
-        return Result<D3D12DescriptorStorage>::Err(viewHeapResult.GetError(),
-                                                   std::string(viewHeapResult.GetMessage()));
+        return Result<D3D12DescriptorStorage>::Err(viewHeapResult.GetError());
     }
 
     auto samplerHeapResult =
         CreateHeap(device, D3D12DescriptorHeapKind::Sampler, budget.samplerDescriptors);
     if (samplerHeapResult.IsErr()) {
-        return Result<D3D12DescriptorStorage>::Err(samplerHeapResult.GetError(),
-                                                   std::string(samplerHeapResult.GetMessage()));
+        return Result<D3D12DescriptorStorage>::Err(samplerHeapResult.GetError());
     }
 
     return Result<D3D12DescriptorStorage>::Ok(D3D12DescriptorStorage(

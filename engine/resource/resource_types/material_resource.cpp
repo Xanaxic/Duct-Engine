@@ -117,8 +117,7 @@ auto MaterialResource::GetEmissiveMap() const noexcept -> const ResourceRef<Text
 auto WriteMaterialToBytes(const MaterialResource& material) -> Result<std::vector<std::byte>> {
     auto validation = ValidateMaterial(material);
     if (validation.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(validation.GetError(),
-                                                   std::string(validation.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(validation.GetError());
     }
 
     const auto& factor = material.GetAlbedoFactor();
@@ -319,7 +318,7 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
     auto validation = ValidateMaterial(material);
     if (validation.IsErr()) {
         return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
-            validation.GetError(), std::string(validation.GetMessage()));
+            validation.GetError());
     }
 
     MaterialMigrationReport report;
@@ -461,8 +460,7 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
                               doubleSided);
     auto validation = ValidateMaterial(material);
     if (validation.IsErr()) {
-        return duct::Result<MaterialResource>::Err(validation.GetError(),
-                                                   std::string(validation.GetMessage()));
+        return duct::Result<MaterialResource>::Err(validation.GetError());
     }
 
     return duct::Result<MaterialResource>::Ok(std::move(material));

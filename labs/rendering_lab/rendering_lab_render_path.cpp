@@ -64,8 +64,7 @@ auto RenderingLabRenderPath::Create(app::EngineContext& context, const std::stri
     -> Result<std::unique_ptr<RenderingLabRenderPath>> {
     auto contextResult = app::ValidateRenderDeviceContext(context);
     if (contextResult.IsErr()) {
-        return Result<std::unique_ptr<RenderingLabRenderPath>>::Err(
-            contextResult.GetError(), std::string(contextResult.GetMessage()));
+        return Result<std::unique_ptr<RenderingLabRenderPath>>::Err(contextResult.GetError());
     }
 
     auto path = std::make_unique<RenderingLabRenderPath>();
@@ -73,8 +72,7 @@ auto RenderingLabRenderPath::Create(app::EngineContext& context, const std::stri
 
     auto activeResult = path->impl_->ActiveDesc();
     if (activeResult.IsErr()) {
-        return Result<std::unique_ptr<RenderingLabRenderPath>>::Err(
-            activeResult.GetError(), std::string(activeResult.GetMessage()));
+        return Result<std::unique_ptr<RenderingLabRenderPath>>::Err(activeResult.GetError());
     }
     const auto& active = activeResult.Unwrap().get();
     DUCT_LOG_INFO(kLogCategory, "Rendering Lab render path created: %.*s",
@@ -93,7 +91,7 @@ auto RenderingLabRenderPath::Tick(app::EngineContext&) -> Result<void> {
 auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
     auto activeResult = impl_->ActiveDesc();
     if (activeResult.IsErr()) {
-        return Result<void>::Err(activeResult.GetError(), std::string(activeResult.GetMessage()));
+        return Result<void>::Err(activeResult.GetError());
     }
     const auto& active = activeResult.Unwrap().get();
     auto& builder = context.frameGraph.GetBuilder();
@@ -106,9 +104,8 @@ auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& contex
     }
     auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return Result<void>::Err(swapchainResult.GetError(),
-                                 "RenderingLab swapchain declaration failed: " +
-                                     std::string(swapchainResult.GetMessage()));
+        return duct::PropagateError(swapchainResult.GetError(),
+                                    "RenderingLab swapchain declaration failed: ");
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
     const auto backbuffer = builder.ImportBackbuffer(
@@ -130,9 +127,8 @@ auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& contex
         [active](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
-                return Result<void>::Err(swapchainResult.GetError(),
-                                         "RenderingLab swapchain pass: " +
-                                             std::string(swapchainResult.GetMessage()));
+                return duct::PropagateError(swapchainResult.GetError(),
+                                            "RenderingLab swapchain pass: ");
             }
             const auto& swapchain = swapchainResult.Unwrap().get();
 
@@ -149,16 +145,13 @@ auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& contex
 
             auto beginResult = ctx.commandList.BeginRendering(renderingInfo);
             if (beginResult.IsErr()) {
-                return Result<void>::Err(beginResult.GetError(),
-                                         "RenderingLab begin rendering: " +
-                                             std::string(beginResult.GetMessage()));
+                return duct::PropagateError(beginResult.GetError(),
+                                            "RenderingLab begin rendering: ");
             }
 
             auto endResult = ctx.commandList.EndRendering();
             if (endResult.IsErr()) {
-                return Result<void>::Err(endResult.GetError(),
-                                         "RenderingLab end rendering: " +
-                                             std::string(endResult.GetMessage()));
+                return duct::PropagateError(endResult.GetError(), "RenderingLab end rendering: ");
             }
             return Result<void>::Ok();
         });
@@ -183,7 +176,7 @@ auto RenderingLabRenderPath::ActiveScreen() const noexcept -> RenderingLabScreen
 auto RenderingLabRenderPath::SetActiveScreen(RenderingLabScreen screen) -> Result<void> {
     auto screenResult = FindRenderingLabScreen(screen);
     if (screenResult.IsErr()) {
-        return Result<void>::Err(screenResult.GetError(), std::string(screenResult.GetMessage()));
+        return Result<void>::Err(screenResult.GetError());
     }
     impl_->activeScreen = screen;
     return Result<void>::Ok();

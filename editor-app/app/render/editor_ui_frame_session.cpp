@@ -11,7 +11,9 @@
 namespace duct::editor {
 
 namespace {
-[[noreturn]] void TerminateActiveUiSession() noexcept { std::terminate(); }
+[[noreturn]] void TerminateActiveUiSession() noexcept {
+    std::terminate();
+}
 } // namespace
 
 EditorUiFrameSession::~EditorUiFrameSession() {
@@ -21,9 +23,9 @@ EditorUiFrameSession::~EditorUiFrameSession() {
 }
 
 EditorUiFrameSession::EditorUiFrameSession(EditorUiFrameSession&& other) noexcept
-    : owner_(other.owner_), backend_(other.backend_), window_(other.window_), dguiRuntime_(other.dguiRuntime_),
-      hostToken_(other.hostToken_), dguiFrame_(std::move(other.dguiFrame_)),
-      active_(other.active_) {
+    : owner_(other.owner_), backend_(other.backend_), window_(other.window_),
+      dguiRuntime_(other.dguiRuntime_), hostToken_(other.hostToken_),
+      dguiFrame_(std::move(other.dguiFrame_)), active_(other.active_) {
     other.owner_ = nullptr;
     other.backend_ = nullptr;
     other.window_ = nullptr;
@@ -64,8 +66,7 @@ auto EditorUiFrameSession::Begin(EditorProductUiHost& owner, imgui_backend::ImGu
     -> Result<EditorUiFrameSession> {
     auto begun = backend.BeginFrame(window, deltaSeconds);
     if (begun.IsErr()) {
-        return Result<EditorUiFrameSession>::Err(begun.GetError(),
-                                                  std::string(begun.GetMessage()));
+        return Result<EditorUiFrameSession>::Err(begun.GetError());
     }
 
     const auto hostToken = begun.Unwrap();
@@ -73,26 +74,22 @@ auto EditorUiFrameSession::Begin(EditorProductUiHost& owner, imgui_backend::ImGu
     if (drawContext.IsErr()) {
         auto aborted = backend.AbortFrame(hostToken);
         if (aborted.IsErr()) {
-            return Result<EditorUiFrameSession>::Err(
-                aborted.GetError(), "EditorUiFrameSession backend abort after draw context "
-                                    "failure: " +
-                                        std::string(aborted.GetMessage()));
+            return duct::PropagateError(aborted.GetError(),
+                                        "EditorUiFrameSession backend abort after draw context "
+                                        "failure: ");
         }
-        return Result<EditorUiFrameSession>::Err(drawContext.GetError(),
-                                                  std::string(drawContext.GetMessage()));
+        return Result<EditorUiFrameSession>::Err(drawContext.GetError());
     }
 
     auto dguiFrame = dguiRuntime.BeginFrame(hostToken, drawContext.Unwrap());
     if (dguiFrame.IsErr()) {
         auto aborted = backend.AbortFrame(hostToken);
         if (aborted.IsErr()) {
-            return Result<EditorUiFrameSession>::Err(
-                aborted.GetError(), "EditorUiFrameSession backend abort after DGUI begin "
-                                    "failure: " +
-                                        std::string(aborted.GetMessage()));
+            return duct::PropagateError(aborted.GetError(),
+                                        "EditorUiFrameSession backend abort after DGUI begin "
+                                        "failure: ");
         }
-        return Result<EditorUiFrameSession>::Err(dguiFrame.GetError(),
-                                                  std::string(dguiFrame.GetMessage()));
+        return Result<EditorUiFrameSession>::Err(dguiFrame.GetError());
     }
 
     EditorUiFrameSession session;
@@ -118,8 +115,7 @@ auto EditorUiFrameSession::ActiveDguiFrame() -> Result<std::reference_wrapper<dg
     return Result<std::reference_wrapper<dgui::DguiFrame>>::Ok(*dguiFrame_);
 }
 
-auto EditorUiFrameSession::End()
-    -> Result<imgui_backend::UiBackendFinalizedFrameToken> {
+auto EditorUiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFrameToken> {
     if (!active_ || backend_ == nullptr || window_ == nullptr || !hostToken_.IsValid() ||
         !dguiFrame_.has_value()) {
         return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
@@ -129,20 +125,18 @@ auto EditorUiFrameSession::End()
     if (semanticTokenResult.IsErr()) {
         auto aborted = Abort();
         if (aborted.IsErr()) {
-            return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
-                aborted.GetError(), "EditorUiFrameSession abort after DGUI end failure: " +
-                                        std::string(aborted.GetMessage()));
+            return duct::PropagateError(aborted.GetError(),
+                                        "EditorUiFrameSession abort after DGUI end failure: ");
         }
         return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
-            semanticTokenResult.GetError(), std::string(semanticTokenResult.GetMessage()));
+            semanticTokenResult.GetError());
     }
     const auto semanticToken = semanticTokenResult.Unwrap();
     if (!semanticToken.IsValid() || semanticToken.Serial() != hostToken_.Serial()) {
         auto aborted = Abort();
         if (aborted.IsErr()) {
-            return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
-                aborted.GetError(), "EditorUiFrameSession abort after semantic token mismatch: " +
-                                        std::string(aborted.GetMessage()));
+            return duct::PropagateError(
+                aborted.GetError(), "EditorUiFrameSession abort after semantic token mismatch: ");
         }
         return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
             ErrorCode::InvalidData,
@@ -157,8 +151,7 @@ auto EditorUiFrameSession::End()
         dguiRuntime_ = nullptr;
         hostToken_ = ui_runtime::UiHostFrameToken{};
         dguiFrame_.reset();
-        return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
-            ended.GetError(), std::string(ended.GetMessage()));
+        return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(ended.GetError());
     }
     active_ = false;
     owner_ = nullptr;
@@ -179,7 +172,7 @@ auto EditorUiFrameSession::Abort() -> Result<void> {
     if (dguiFrame_.has_value()) {
         auto dguiAbort = dguiFrame_->Abort();
         if (dguiAbort.IsErr()) {
-            result = Result<void>::Err(dguiAbort.GetError(), std::string(dguiAbort.GetMessage()));
+            result = Result<void>::Err(dguiAbort.GetError());
         }
     }
     auto aborted = backend_->AbortFrame(hostToken_);

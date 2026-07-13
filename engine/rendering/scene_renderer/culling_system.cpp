@@ -59,8 +59,7 @@ auto CullingSystem::Run() -> duct::Result<void> {
                 auto add = world_->AddComponent<scene::RenderVisibility>(e);
                 if (add.IsErr()) {
                     if (resetError.IsOk()) {
-                        resetError = duct::Result<void>::Err(add.GetError(),
-                                                             std::string(add.GetMessage()));
+                        resetError = duct::Result<void>::Err(add.GetError());
                     }
                 } else {
                     vis = &add.Unwrap().get();
@@ -103,21 +102,19 @@ auto CullingSystem::Run() -> duct::Result<void> {
             auto meshResolve = FindLoadedMeshResource<resource::MeshResource>(
                 mr.meshRef, *assetRegistry_, *resourceRegistry_);
             if (meshResolve.IsErr()) {
-                if (IsOptionalResourceMissing(meshResolve.GetError())) {
+                if (IsOptionalResourceMissing(meshResolve.GetError().Code())) {
                     return; // Not loaded yet: keep visible=true.
                 }
-                gatherError = duct::Result<void>::Err(meshResolve.GetError(),
-                                                      std::string(meshResolve.GetMessage()));
+                gatherError = duct::Result<void>::Err(meshResolve.GetError());
                 return;
             }
             auto handle = std::move(meshResolve).Unwrap();
             auto meshGet = resourceRegistry_->Get<resource::MeshResource>(handle);
             if (meshGet.IsErr()) {
-                if (IsOptionalResourceMissing(meshGet.GetError())) {
+                if (IsOptionalResourceMissing(meshGet.GetError().Code())) {
                     return;
                 }
-                gatherError = duct::Result<void>::Err(meshGet.GetError(),
-                                                      std::string(meshGet.GetMessage()));
+                gatherError = duct::Result<void>::Err(meshGet.GetError());
                 return;
             }
             const auto& mesh = meshGet.Unwrap().get();
@@ -147,7 +144,7 @@ auto CullingSystem::Run() -> duct::Result<void> {
     };
     auto submit = jobSystem_->ParallelFor(std::move(desc));
     if (submit.IsErr()) {
-        return duct::Result<void>::Err(submit.GetError(), std::string(submit.GetMessage()));
+        return duct::Result<void>::Err(submit.GetError());
     }
     auto waitResult = jobSystem_->Wait(submit.Unwrap());
     if (waitResult.IsErr()) {

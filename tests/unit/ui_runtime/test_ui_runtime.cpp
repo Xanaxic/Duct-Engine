@@ -61,7 +61,7 @@ TEST(EditorUiRuntime, InvalidDpiReturnsErr) {
     duct::ui_runtime::EditorUiRuntime runtime;
     auto result = runtime.Initialize(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorUiRuntime, GraphiteThemeAndDrawContextResolve) {
@@ -77,7 +77,7 @@ TEST(EditorUiRuntime, GraphiteThemeAndDrawContextResolve) {
         EXPECT_TRUE(font.handle.IsValid());
     }
     auto draw = runtime.CreateDrawContext();
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
     EXPECT_EQ(draw.Unwrap().theme, &runtime.ThemeStore());
     EXPECT_EQ(draw.Unwrap().icons, &runtime.IconRegistry());
     EXPECT_EQ(draw.Unwrap().texturePolicy, &runtime.TexturePolicy());
@@ -103,7 +103,7 @@ TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
         icons.ApplyAtlases(kGeneratedTestAtlases, duct::ui_runtime::GeneratedEditorIconManifest())
             .IsOk());
     auto result = icons.Icon(duct::ui_theme::EditorIconRole::DuctLogo);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap().texture, kGeneratedTestAtlases[0].texture);
     EXPECT_EQ(result.Unwrap().pixelWidth, 48u);
 }
@@ -115,7 +115,7 @@ TEST(UiIconRegistry, RejectsOutOfRangeRole) {
             .IsOk());
     auto result = icons.Icon(static_cast<duct::ui_theme::EditorIconRole>(999));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(UiTexturePolicy, RequiredIconRoleNeedsAvailability) {
@@ -140,5 +140,5 @@ TEST(UiTexturePolicy, DuplicateAvailabilityReturnsErr) {
                                                .availabilityCount = 2};
     auto result = policy.Initialize(desc);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(result.GetMessage().find("duplicate"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("duplicate"), std::string_view::npos);
 }

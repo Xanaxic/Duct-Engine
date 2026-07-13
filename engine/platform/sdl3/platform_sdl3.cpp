@@ -38,7 +38,7 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     }
 
     if (!SDL_Init(flags)) {
-        return Result<Platform>::Err(ErrorCode::Unknown,
+        return Result<Platform>::Err(ErrorCode::PlatformFailure,
                                      std::string("SDL_Init failed: ") + SDL_GetError());
     }
 
@@ -47,7 +47,7 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     impl->interactiveResizeEventType_ = SDL_RegisterEvents(1);
     if (impl->interactiveResizeEventType_ < SDL_EVENT_USER) {
         SDL_Quit();
-        return Result<Platform>::Err(ErrorCode::Unknown,
+        return Result<Platform>::Err(ErrorCode::PlatformFailure,
                                      std::string("SDL_RegisterEvents failed: ") + SDL_GetError());
     }
     return Result<Platform>::Ok(Platform(std::move(impl)));
@@ -72,7 +72,7 @@ Platform::~Platform() {
 
 auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (!impl_ || !impl_->sdlInitialized_) {
-        return Result<Window>::Err(ErrorCode::Unknown, "Platform not initialized");
+        return Result<Window>::Err(ErrorCode::NotInitialized, "Platform not initialized");
     }
 
     if (desc.width == 0 || desc.height == 0) {
@@ -101,7 +101,7 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     SDL_DestroyProperties(props);
 
     if (!sdlWindow) {
-        return Result<Window>::Err(ErrorCode::Unknown,
+        return Result<Window>::Err(ErrorCode::PlatformFailure,
                                    std::string("SDL_CreateWindowWithProperties failed: ") +
                                        SDL_GetError());
     }
@@ -109,9 +109,8 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     Window window{std::make_unique<Window::Impl>(sdlWindow, impl_->interactiveResizeEventType_)};
     auto constraints = window.SetSizeConstraints(desc.sizeConstraints);
     if (constraints.IsErr()) {
-        return Result<Window>::Err(constraints.GetError(),
-                                   "CreateWindow size constraints failed: " +
-                                       std::string(constraints.GetMessage()));
+        return duct::PropagateError(constraints.GetError(),
+                                    "CreateWindow size constraints failed: ");
     }
     if (desc.sizeConstraints.minimumWidth == 0 || desc.sizeConstraints.minimumHeight == 0) {
         return Result<Window>::Err(ErrorCode::InvalidData,
@@ -120,9 +119,7 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (desc.chromeMode != WindowChromeMode::NativeDecorated) {
         auto chromeMode = window.SetChromeMode(desc.chromeMode);
         if (chromeMode.IsErr()) {
-            return Result<Window>::Err(chromeMode.GetError(),
-                                       "CreateWindow chrome mode failed: " +
-                                           std::string(chromeMode.GetMessage()));
+            return duct::PropagateError(chromeMode.GetError(), "CreateWindow chrome mode failed: ");
         }
     }
     return Result<Window>::Ok(std::move(window));
@@ -174,10 +171,10 @@ auto Platform::PollEvents() -> Result<void> {
         if (convertResult.IsErr()) {
             if (!hadError) {
                 hadError = true;
-                firstError = std::string(convertResult.GetMessage());
+                firstError = std::string(convertResult.GetError().Message());
             }
             DUCT_LOG_WARN(log::Category{"Platform"}, "SDL event converter error: %s",
-                          std::string(convertResult.GetMessage()).c_str());
+                          std::string(convertResult.GetError().Message()).c_str());
             continue;
         }
 
@@ -190,10 +187,10 @@ auto Platform::PollEvents() -> Result<void> {
             if (pushResult.IsErr()) {
                 if (!hadError) {
                     hadError = true;
-                    firstError = std::string(pushResult.GetMessage());
+                    firstError = std::string(pushResult.GetError().Message());
                 }
                 DUCT_LOG_WARN(log::Category{"Platform"}, "Event queue overflow: %s",
-                              std::string(pushResult.GetMessage()).c_str());
+                              std::string(pushResult.GetError().Message()).c_str());
                 queueFull = true;
                 break;
             }
@@ -214,7 +211,7 @@ auto Platform::PollEvents() -> Result<void> {
         });
         if (pushResult.IsErr() && !hadError) {
             hadError = true;
-            firstError = std::string(pushResult.GetMessage());
+            firstError = std::string(pushResult.GetError().Message());
         }
     }
 #endif
@@ -222,7 +219,7 @@ auto Platform::PollEvents() -> Result<void> {
     impl_->frameEvents_ = impl_->eventQueue_.Drain();
 
     if (hadError) {
-        return Result<void>::Err(ErrorCode::Unknown, std::move(firstError));
+        return Result<void>::Err(ErrorCode::PlatformFailure, std::move(firstError));
     }
     return Result<void>::Ok();
 }

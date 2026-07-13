@@ -114,7 +114,7 @@ TEST(EngineConfig, MalformedValuesReturnError) {
                     "width = nope\n");
     auto result = LoadEngineConfig(path.string().c_str());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
 
@@ -144,7 +144,7 @@ TEST(EngineConfig, LegacyRenderModesReturnError) {
         WriteFile(path, "[rendering]\nmode = \"" + mode + "\"\n");
         auto result = LoadEngineConfig(path.string().c_str());
         ASSERT_TRUE(result.IsErr()) << mode;
-        EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+        EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     }
     std::filesystem::remove(path);
 }
@@ -155,7 +155,7 @@ TEST(EngineConfig, EmptyShaderDirReturnsError) {
                     "shader_dir = \"\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
 
@@ -175,7 +175,7 @@ TEST(EngineConfig, EmptyEngineResourceDirReturnsError) {
                     "engine_resource_dir = \"\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
 
@@ -185,7 +185,7 @@ TEST(EngineConfig, InvalidVsyncReturnsError) {
                     "vsync = \"banana\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
 
@@ -210,7 +210,7 @@ TEST(EngineConfig, InvalidTickRateReturnsError) {
                     "tick_rate = 0\n");
     auto result = LoadEngineConfig(path.string().c_str());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
 
@@ -220,6 +220,6 @@ TEST(EngineConfig, TickRateAboveAccumulatorRangeReturnsError) {
                     "tick_rate = 1001\n");
     auto result = LoadEngineConfig(path.string().c_str());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }

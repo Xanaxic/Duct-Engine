@@ -12,7 +12,7 @@ using namespace duct;
 static auto GetLightingData(ecs::World& world) -> scene_renderer::RenderLightingData {
     auto result = world.GetSingleton<scene_renderer::RenderLightingData>();
     if (result.IsErr()) {
-        ADD_FAILURE() << result.GetMessage();
+        ADD_FAILURE() << result.GetError().Message();
         return {};
     }
     return result.Unwrap().get();

@@ -14,13 +14,11 @@ auto WriteHeader(networking::PacketWriter& writer, PacketKind kind) -> Result<vo
 auto ReadHeader(networking::PacketReader& reader) -> Result<PacketKind> {
     auto kindResult = reader.ReadU8();
     if (kindResult.IsErr()) {
-        return Result<PacketKind>::Err(kindResult.GetError(),
-                                       std::string(kindResult.GetMessage()));
+        return Result<PacketKind>::Err(kindResult.GetError());
     }
     auto versionResult = reader.ReadU16();
     if (versionResult.IsErr()) {
-        return Result<PacketKind>::Err(versionResult.GetError(),
-                                       std::string(versionResult.GetMessage()));
+        return Result<PacketKind>::Err(versionResult.GetError());
     }
     if (versionResult.Unwrap() != kReplicationWireVersion) {
         return Result<PacketKind>::Err(ErrorCode::InvalidData,
@@ -48,7 +46,7 @@ auto ReadNetworkEntityId(networking::PacketReader& reader)
     auto valueResult = reader.ReadU32();
     if (valueResult.IsErr()) {
         return Result<networking::NetworkEntityId>::Err(
-            valueResult.GetError(), std::string(valueResult.GetMessage()));
+            valueResult.GetError());
     }
     const networking::NetworkEntityId id{valueResult.Unwrap()};
     if (id == networking::kInvalidNetworkEntityId) {
@@ -69,13 +67,11 @@ auto WriteSceneEntityId(networking::PacketWriter& writer,
 auto ReadSceneEntityId(networking::PacketReader& reader) -> Result<core::SceneEntityId> {
     auto hiResult = reader.ReadU64();
     if (hiResult.IsErr()) {
-        return Result<core::SceneEntityId>::Err(hiResult.GetError(),
-                                                std::string(hiResult.GetMessage()));
+        return Result<core::SceneEntityId>::Err(hiResult.GetError());
     }
     auto loResult = reader.ReadU64();
     if (loResult.IsErr()) {
-        return Result<core::SceneEntityId>::Err(loResult.GetError(),
-                                                std::string(loResult.GetMessage()));
+        return Result<core::SceneEntityId>::Err(loResult.GetError());
     }
     return Result<core::SceneEntityId>::Ok(core::SceneEntityId{hiResult.Unwrap(),
                                                                loResult.Unwrap()});

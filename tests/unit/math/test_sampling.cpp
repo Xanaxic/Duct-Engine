@@ -27,7 +27,7 @@ void TestLowDiscrepancySequences() {
 
     EXPECT_TRUE(NearlyEqual(Halton2D(1U), float2{0.5F, 1.0F / 3.0F}));
     EXPECT_TRUE(NearlyEqual(Halton2D(2U), float2{0.25F, 2.0F / 3.0F}));
-    EXPECT_TRUE(TryHalton2D(1U, 1U, 3U).GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(TryHalton2D(1U, 1U, 3U).GetError().Code() == ErrorCode::InvalidData);
 
     EXPECT_TRUE(NearlyEqual(Hammersley2D(0U, 4U), float2{0.0F, 0.0F}));
     EXPECT_TRUE(NearlyEqual(Hammersley2D(1U, 4U), float2{0.25F, 0.5F}));
@@ -36,9 +36,9 @@ void TestLowDiscrepancySequences() {
     const std::uint32_t maxCount = std::numeric_limits<std::uint32_t>::max();
     EXPECT_TRUE(Hammersley2D(maxCount - 1U, maxCount).x < 1.0F);
 
-    EXPECT_TRUE(TryRadicalInverse(0U, 1U).GetError() == ErrorCode::InvalidData);
-    EXPECT_TRUE(TryHammersley2D(4U, 4U).GetError() == ErrorCode::InvalidData);
-    EXPECT_TRUE(TryHammersley2D(0U, 0U).GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(TryRadicalInverse(0U, 1U).GetError().Code() == ErrorCode::InvalidData);
+    EXPECT_TRUE(TryHammersley2D(4U, 4U).GetError().Code() == ErrorCode::InvalidData);
+    EXPECT_TRUE(TryHammersley2D(0U, 0U).GetError().Code() == ErrorCode::InvalidData);
 }
 
 void TestGeometricSamples() {

@@ -28,7 +28,7 @@ TEST(ReplicationSchema, ComponentSetRequiresExplicitRegistration) {
     ASSERT_TRUE(set.RegisterReplicatedComponent<Transform>().IsOk());
     EXPECT_TRUE(set.Contains(Transform::StaticTypeHash()));
     EXPECT_EQ(set.RegisteredTypeHashes().size(), 1U);
-    EXPECT_EQ(set.RegisterReplicatedComponent<Transform>().GetError(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(set.RegisterReplicatedComponent<Transform>().GetError().Code(), duct::ErrorCode::AlreadyExists);
 }
 
 TEST(ReplicationSchema, BuildSelectsReplicatedTransformPropertiesOnly) {
@@ -38,7 +38,7 @@ TEST(ReplicationSchema, BuildSelectsReplicatedTransformPropertiesOnly) {
     ASSERT_TRUE(set.RegisterReplicatedComponent<Transform>().IsOk());
 
     auto schemaResult = BuildReplicationSchema(typeRegistry, set);
-    ASSERT_TRUE(schemaResult.IsOk()) << schemaResult.GetMessage();
+    ASSERT_TRUE(schemaResult.IsOk()) << schemaResult.GetError().Message();
     const auto& components = schemaResult.Unwrap().Components();
     ASSERT_EQ(components.size(), 1U);
     const auto& transform = components[0];
@@ -60,8 +60,8 @@ TEST(ReplicationSchema, ReplicatedMetadataWithoutComponentSetRegistrationFailsAu
 
     auto schemaResult = BuildReplicationSchema(typeRegistry, emptySet);
     ASSERT_TRUE(schemaResult.IsErr());
-    EXPECT_EQ(schemaResult.GetError(), duct::ErrorCode::ComponentTypeNotFound);
-    const std::string message{schemaResult.GetMessage()};
+    EXPECT_EQ(schemaResult.GetError().Code(), duct::ErrorCode::ComponentTypeNotFound);
+    const std::string message{schemaResult.GetError().Message()};
     EXPECT_NE(message.find("Transform"), std::string::npos);
     EXPECT_NE(message.find("typeHash"), std::string::npos);
 }
@@ -72,5 +72,5 @@ TEST(ReplicationSchema, EmptyComponentSetIsInvalidEvenWithoutReplicatedMetadata)
 
     auto schemaResult = BuildReplicationSchema(typeRegistry, emptySet);
     ASSERT_TRUE(schemaResult.IsErr());
-    EXPECT_EQ(schemaResult.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(schemaResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }

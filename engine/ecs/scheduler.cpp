@@ -94,14 +94,20 @@ auto AccessConflicts(const SystemAccess& a, const SystemAccess& b) -> bool {
     };
 
     // write/write or read/write on components.
-    if (overlaps(a.writes, b.writes)) return true;
-    if (overlaps(a.writes, b.reads)) return true;
-    if (overlaps(a.reads, b.writes)) return true;
+    if (overlaps(a.writes, b.writes))
+        return true;
+    if (overlaps(a.writes, b.reads))
+        return true;
+    if (overlaps(a.reads, b.writes))
+        return true;
 
     // write/write or read/write on resources.
-    if (overlaps(a.writesResource, b.writesResource)) return true;
-    if (overlaps(a.writesResource, b.readsResource)) return true;
-    if (overlaps(a.readsResource, b.writesResource)) return true;
+    if (overlaps(a.writesResource, b.writesResource))
+        return true;
+    if (overlaps(a.writesResource, b.readsResource))
+        return true;
+    if (overlaps(a.readsResource, b.writesResource))
+        return true;
 
     return false;
 }
@@ -142,7 +148,8 @@ auto Scheduler::Build() -> Result<void> {
 
         // Deduplicating edge insert.
         const auto addEdge = [&](SystemId from, SystemId to) {
-            if (from == to) return;
+            if (from == to)
+                return;
             auto& outs = adjacency[from];
             if (std::find(outs.begin(), outs.end(), to) == outs.end()) {
                 outs.push_back(to);
@@ -186,19 +193,19 @@ auto Scheduler::Build() -> Result<void> {
             const auto& access = impl_->systems[id].access;
             for (auto other : access.before) {
                 if (!inThisStage(other)) {
-                    return Result<void>::Err(
-                        ErrorCode::InvalidData,
-                        "System " + std::to_string(id) + " declares before=" +
-                            std::to_string(other) + " which is not in the same stage");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "System " + std::to_string(id) +
+                                                 " declares before=" + std::to_string(other) +
+                                                 " which is not in the same stage");
                 }
                 addEdge(id, other);
             }
             for (auto other : access.after) {
                 if (!inThisStage(other)) {
-                    return Result<void>::Err(
-                        ErrorCode::InvalidData,
-                        "System " + std::to_string(id) + " declares after=" +
-                            std::to_string(other) + " which is not in the same stage");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "System " + std::to_string(id) +
+                                                 " declares after=" + std::to_string(other) +
+                                                 " which is not in the same stage");
                 }
                 addEdge(other, id);
             }
@@ -233,7 +240,8 @@ auto Scheduler::Build() -> Result<void> {
 
         std::vector<SystemId> ready;
         for (auto id : stageSystems) {
-            if (remaining[id] == 0) ready.push_back(id);
+            if (remaining[id] == 0)
+                ready.push_back(id);
         }
         std::sort(ready.begin(), ready.end());
 
@@ -259,7 +267,8 @@ auto Scheduler::Build() -> Result<void> {
             std::string cyclePath;
             std::unordered_set<SystemId> inCycle;
             for (auto id : stageSystems) {
-                if (remaining[id] > 0) inCycle.insert(id);
+                if (remaining[id] > 0)
+                    inCycle.insert(id);
             }
             // Walk edges among cycle nodes to produce a readable path.
             if (!inCycle.empty()) {
@@ -275,7 +284,8 @@ auto Scheduler::Build() -> Result<void> {
                             break;
                         }
                     }
-                    if (nextNode == cur) break;
+                    if (nextNode == cur)
+                        break;
                     cur = nextNode;
                     if (cur == start) {
                         cyclePath += std::to_string(start);
@@ -283,10 +293,9 @@ auto Scheduler::Build() -> Result<void> {
                     }
                 }
             }
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Cycle detected in stage " + std::to_string(stageIdx) +
-                    " among before/after constraints: " + cyclePath);
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Cycle detected in stage " + std::to_string(stageIdx) +
+                                         " among before/after constraints: " + cyclePath);
         }
 
         impl_->stageBuckets[stageIdx] = std::move(buckets);
@@ -319,11 +328,9 @@ auto Scheduler::Execute() -> Result<void> {
             if (bucketNeedsSync && !impl_->ecb.IsEmpty()) {
                 auto playback = impl_->ecb.Playback();
                 if (playback.IsErr()) {
-                    return Result<void>::Err(
-                        playback.GetError(),
-                        "ECB sync-point playback failed in stage " +
-                            std::to_string(stageIdx) + ": " +
-                            std::string(playback.GetMessage()));
+                    return duct::PropagateError(playback.GetError(),
+                                                "ECB sync-point playback failed in stage " +
+                                                    std::to_string(stageIdx) + ": ");
                 }
             }
         }
@@ -333,9 +340,7 @@ auto Scheduler::Execute() -> Result<void> {
     if (!impl_->ecb.IsEmpty()) {
         auto playback = impl_->ecb.Playback();
         if (playback.IsErr()) {
-            return Result<void>::Err(playback.GetError(),
-                                     "ECB end-of-frame playback failed: " +
-                                         std::string(playback.GetMessage()));
+            return duct::PropagateError(playback.GetError(), "ECB end-of-frame playback failed: ");
         }
     }
 
@@ -346,8 +351,7 @@ auto Scheduler::BucketCount(Stage stage) const -> std::size_t {
     return impl_->stageBuckets[impl_->StageIndex(stage)].size();
 }
 
-auto Scheduler::BucketSystems(Stage stage, std::size_t bucketIndex) const
-    -> std::vector<SystemId> {
+auto Scheduler::BucketSystems(Stage stage, std::size_t bucketIndex) const -> std::vector<SystemId> {
     const auto& buckets = impl_->stageBuckets[impl_->StageIndex(stage)];
     if (bucketIndex >= buckets.size()) {
         return {};

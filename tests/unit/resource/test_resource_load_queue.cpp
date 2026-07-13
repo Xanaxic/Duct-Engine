@@ -177,7 +177,7 @@ TEST(ResourceLoadQueue, GetReadyHandleRejectsMismatchedType) {
     // Request with RawData typeHash but try to GetReadyHandle<MeshResource>
     auto wrongResult = queue.GetReadyHandle<duct::resource::MeshResource>(ticket);
     ASSERT_TRUE(wrongResult.IsErr());
-    EXPECT_TRUE(wrongResult.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(wrongResult.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 
     RemoveTempDir(tempDir);
 }
@@ -195,7 +195,7 @@ TEST(ResourceLoadQueue, GetProgressInvalidTicket) {
     ResourceLoadTicket bogus{999999};
     auto result = queue.GetProgress(bogus);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
@@ -255,7 +255,7 @@ TEST(ResourceLoadQueue, GetReadyHandlePendingTicketReturnsError) {
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
     ASSERT_TRUE(handleResult.IsErr());
-    EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(handleResult.GetError().Code() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
@@ -322,7 +322,7 @@ TEST(ResourceLoadQueue, FailedLoadPreservesErrorAndMessage) {
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
     ASSERT_TRUE(handleResult.IsErr());
-    EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(handleResult.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 
     // Progress should reflect Failed state with preserved error
     auto progressResult = queue.GetProgress(ticket);
@@ -330,13 +330,13 @@ TEST(ResourceLoadQueue, FailedLoadPreservesErrorAndMessage) {
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Failed);
     EXPECT_TRUE(progress.error.has_value());
-    EXPECT_TRUE(progress.error.value() == duct::ErrorCode::ResourceNotFound);
-    EXPECT_TRUE(!progress.message.empty());
+    EXPECT_TRUE(progress.error->Code() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_FALSE(progress.error->Message().empty());
 
     // A second GetReadyHandle should return the same error
     auto handleResult2 = queue.GetReadyHandle<RawData>(ticket);
     ASSERT_TRUE(handleResult2.IsErr());
-    EXPECT_TRUE(handleResult2.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(handleResult2.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
 }
@@ -415,7 +415,7 @@ TEST(ResourceLoadQueue, GetReadyHandleOnCancelledTicketReturnsError) {
     // GetReadyHandle should reject cancelled request
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
     ASSERT_TRUE(handleResult.IsErr());
-    EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(handleResult.GetError().Code() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
@@ -445,7 +445,7 @@ TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
     ASSERT_TRUE(handleResult.IsErr());
-    EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(handleResult.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 
     // Verify state is Failed
     auto progressResult = queue.GetProgress(ticket);
@@ -453,7 +453,7 @@ TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Failed);
     EXPECT_TRUE(progress.error.has_value());
-    EXPECT_TRUE(progress.error.value() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(progress.error->Code() == duct::ErrorCode::ResourceNotFound);
 
     // Cancel on failed ticket should be a no-op
     auto cancelResult = queue.Cancel(ticket);
@@ -465,7 +465,7 @@ TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
     auto progress2 = std::move(progressResult2).Unwrap();
     EXPECT_TRUE(progress2.state == ResourceLoadState::Failed);
     EXPECT_TRUE(progress2.error.has_value());
-    EXPECT_TRUE(progress2.error.value() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(progress2.error->Code() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
 }

@@ -234,8 +234,8 @@ bool HasVulkanCapableGPU() {
 // ── Result error printer ──────────────────────────────────────────────
 
 void PrintResultError(std::string_view step, const duct::Result<void>& result) {
-    auto code = result.GetError();
-    auto msg = result.GetMessage();
+    auto code = result.GetError().Code();
+    auto msg = result.GetError().Message();
     DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s", step.data(),
                    static_cast<unsigned>(code), static_cast<int>(msg.size()), msg.data());
     std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(), static_cast<unsigned>(code),
@@ -243,8 +243,8 @@ void PrintResultError(std::string_view step, const duct::Result<void>& result) {
 }
 
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
-    auto code = result.GetError();
-    auto msg = result.GetMessage();
+    auto code = result.GetError().Code();
+    auto msg = result.GetError().Message();
     DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s", step.data(),
                    static_cast<unsigned>(code), static_cast<int>(msg.size()), msg.data());
     std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(), static_cast<unsigned>(code),
@@ -275,15 +275,15 @@ auto RunTexturedQuadIntegration() -> int {
 
     auto vertSpirvResult = ReadSpirvFile(vertPath);
     if (vertSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(vertSpirvResult.GetMessage().size()),
-                     vertSpirvResult.GetMessage().data());
+        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(vertSpirvResult.GetError().Message().size()),
+                     vertSpirvResult.GetError().Message().data());
         return 2;
     }
 
     auto fragSpirvResult = ReadSpirvFile(fragPath);
     if (fragSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(fragSpirvResult.GetMessage().size()),
-                     fragSpirvResult.GetMessage().data());
+        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(fragSpirvResult.GetError().Message().size()),
+                     fragSpirvResult.GetError().Message().data());
         return 2;
     }
 
@@ -365,8 +365,8 @@ auto RunTexturedQuadIntegration() -> int {
     auto swapchainResult = device->GetSwapchain();
     if (swapchainResult.IsErr()) {
         std::printf("[FAIL] Swapchain query failed: %.*s\n",
-                    static_cast<int>(swapchainResult.GetMessage().size()),
-                    swapchainResult.GetMessage().data());
+                    static_cast<int>(swapchainResult.GetError().Message().size()),
+                    swapchainResult.GetError().Message().data());
         (void)duct::log::Shutdown();
         return 1;
     }
@@ -665,8 +665,8 @@ auto RunTexturedQuadIntegration() -> int {
         auto beginResult = device->BeginFrame();
         if (beginResult.IsErr()) {
             std::printf("[SKIP] BeginFrame (frame %d) failed: %.*s\n", framesRendered + 1,
-                        static_cast<int>(beginResult.GetMessage().size()),
-                        beginResult.GetMessage().data());
+                        static_cast<int>(beginResult.GetError().Message().size()),
+                        beginResult.GetError().Message().data());
             skipped = true;
             break;
         }
@@ -830,15 +830,15 @@ auto RunGpuRetirementIntegration() -> int {
 
     auto vertSpirvResult = ReadSpirvFile(vertPath);
     if (vertSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(vertSpirvResult.GetMessage().size()),
-                     vertSpirvResult.GetMessage().data());
+        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(vertSpirvResult.GetError().Message().size()),
+                     vertSpirvResult.GetError().Message().data());
         return 2;
     }
 
     auto fragSpirvResult = ReadSpirvFile(fragPath);
     if (fragSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(fragSpirvResult.GetMessage().size()),
-                     fragSpirvResult.GetMessage().data());
+        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(fragSpirvResult.GetError().Message().size()),
+                     fragSpirvResult.GetError().Message().data());
         return 2;
     }
 
@@ -1121,8 +1121,7 @@ auto RunGpuRetirementIntegration() -> int {
         auto cmdListResult = device->BeginCommandList();
         if (cmdListResult.IsErr()) {
             device->AbortFrame();
-            return duct::Result<void>::Err(cmdListResult.GetError(),
-                                           std::string(cmdListResult.GetMessage()));
+            return duct::Result<void>::Err(cmdListResult.GetError());
         }
         auto* cmdList = cmdListResult.Unwrap();
 

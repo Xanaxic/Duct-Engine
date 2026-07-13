@@ -110,7 +110,7 @@ TEST(EditorDocumentId, ExternalPathRequiresAbsolutePath) {
     auto result = id.Validate();
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorDocumentId, EmptyIdentityIsInvalid) {
@@ -121,7 +121,7 @@ TEST(EditorDocumentId, EmptyIdentityIsInvalid) {
 
     auto result = id.Validate();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorDocumentId, ZeroTransientHandleIsRejected) {
@@ -130,7 +130,7 @@ TEST(EditorDocumentId, ZeroTransientHandleIsRejected) {
 
     auto result = id.Validate();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorDocumentId, AmbiguousIdentityIsRejected) {
@@ -143,37 +143,37 @@ TEST(EditorDocumentId, AmbiguousIdentityIsRejected) {
 
     auto result = ambiguous.Validate();
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorDocumentId, AbsolutePathIsRejected) {
     auto result = EditorDocumentId::ValidateRelativePath("/absolute/path/Main.ductscene");
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorDocumentId, WindowsDriveAbsolutePathIsRejected) {
     auto result = EditorDocumentId::ValidateRelativePath("C:\\Scenes\\Main.ductscene");
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorDocumentId, DotDotSegmentIsRejected) {
     auto result = EditorDocumentId::ValidateRelativePath("Scenes/../Other/Main.ductscene");
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorDocumentId, LeadingDotDotIsRejected) {
     auto result = EditorDocumentId::ValidateRelativePath("../Main.ductscene");
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorDocumentId, TrailingDotDotIsRejected) {
     auto result = EditorDocumentId::ValidateRelativePath("Scenes/..");
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorDocumentId, ValidRelativePathAccepted) {
@@ -205,11 +205,11 @@ TEST(EditorDocumentRegistry, RegisterAndFindByIdSucceeds) {
     auto id =
         EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Main.ductscene");
     auto result = reg.Register(std::make_unique<MockDocument>(id));
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(result.Unwrap().IsValid());
 
     auto found = reg.Find(id);
-    ASSERT_TRUE(found.IsOk()) << found.GetMessage();
+    ASSERT_TRUE(found.IsOk()) << found.GetError().Message();
     EXPECT_EQ(found.Unwrap(), result.Unwrap());
 }
 
@@ -219,10 +219,10 @@ TEST(EditorDocumentRegistry, RegisterAndFindByExternalPathSucceeds) {
         std::filesystem::absolute("External/Main.ductscene").lexically_normal().string();
     auto id = EditorDocumentId::FromExternalPath(EditorDocumentType::Scene, path);
     auto result = reg.Register(std::make_unique<MockDocument>(id));
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     auto found = reg.Find(id);
-    ASSERT_TRUE(found.IsOk()) << found.GetMessage();
+    ASSERT_TRUE(found.IsOk()) << found.GetError().Message();
     EXPECT_EQ(found.Unwrap(), result.Unwrap());
 }
 
@@ -235,7 +235,7 @@ TEST(EditorDocumentRegistry, DuplicateIdReturnsErr) {
     // Registering again with same id must fail.
     auto second = reg.Register(std::make_unique<MockDocument>(id));
     EXPECT_TRUE(second.IsErr());
-    EXPECT_EQ(second.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(second.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorDocumentRegistry, FindUnknownIdReturnsErr) {
@@ -253,7 +253,7 @@ TEST(EditorDocumentRegistry, GetByHandleReturnsDocument) {
     auto handle = reg.Register(std::make_unique<MockDocument>(id)).Unwrap();
 
     auto doc = reg.Get(handle);
-    ASSERT_TRUE(doc.IsOk()) << doc.GetMessage();
+    ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
     EXPECT_NE(doc.Unwrap(), nullptr);
     EXPECT_EQ(doc.Unwrap()->Id(), id);
 }
@@ -297,7 +297,7 @@ TEST(EditorDocumentRegistry, RefreshDocumentIdentityRekeysExistingHandle) {
 
     auto refreshed = reg.RefreshDocumentIdentity(handle, oldId);
 
-    ASSERT_TRUE(refreshed.IsOk()) << refreshed.GetMessage();
+    ASSERT_TRUE(refreshed.IsOk()) << refreshed.GetError().Message();
     EXPECT_TRUE(reg.Find(oldId).IsErr());
     ASSERT_TRUE(reg.Find(newId).IsOk());
     EXPECT_EQ(reg.Find(newId).Unwrap(), handle);
@@ -320,7 +320,7 @@ TEST(EditorDocumentRegistry, RefreshDocumentIdentityRejectsDuplicateNewIdentity)
     auto refreshed = reg.RefreshDocumentIdentity(handle, oldId);
 
     ASSERT_TRUE(refreshed.IsErr());
-    EXPECT_EQ(refreshed.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(refreshed.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorDocumentRegistry, ReplaceDocumentKeepsHandleAndActiveState) {
@@ -333,7 +333,7 @@ TEST(EditorDocumentRegistry, ReplaceDocumentKeepsHandleAndActiveState) {
 
     auto replaced = reg.ReplaceDocument(handle, std::make_unique<MockDocument>(newId));
 
-    ASSERT_TRUE(replaced.IsOk()) << replaced.GetMessage();
+    ASSERT_TRUE(replaced.IsOk()) << replaced.GetError().Message();
     EXPECT_TRUE(reg.Find(oldId).IsErr());
     ASSERT_TRUE(reg.Find(newId).IsOk());
     EXPECT_EQ(reg.Find(newId).Unwrap(), handle);
@@ -354,7 +354,7 @@ TEST(EditorDocumentRegistry, CanReplaceDocumentRejectsDuplicateWithoutMutating) 
     auto canReplace = reg.CanReplaceDocument(handle, candidate);
 
     ASSERT_TRUE(canReplace.IsErr());
-    EXPECT_EQ(canReplace.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(canReplace.GetError().Code(), duct::ErrorCode::InvalidData);
     ASSERT_TRUE(reg.Find(oldId).IsOk());
     EXPECT_EQ(reg.Find(oldId).Unwrap(), handle);
 }
@@ -370,7 +370,7 @@ TEST(EditorDocumentRegistry, ReplaceDocumentRejectsDuplicateNewIdentity) {
     auto replaced = reg.ReplaceDocument(handle, std::make_unique<MockDocument>(duplicateId));
 
     ASSERT_TRUE(replaced.IsErr());
-    EXPECT_EQ(replaced.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(replaced.GetError().Code(), duct::ErrorCode::InvalidData);
     ASSERT_TRUE(reg.Find(oldId).IsOk());
     EXPECT_EQ(reg.Find(oldId).Unwrap(), handle);
 }
@@ -385,7 +385,7 @@ TEST(EditorDocumentRegistry, RegisterEmptyIdentityReturnsErr) {
     EditorDocumentRegistry reg;
     auto result = reg.Register(std::make_unique<MockDocument>(EditorDocumentId{}));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorDocumentRegistry, DifferentDocumentTypesCanHaveSamePath) {
@@ -422,7 +422,7 @@ TEST(EditorDocumentRegistry, UnregisterNonActiveDocumentRemovesIdentityAndKeepsO
 
     auto removed = reg.Unregister(first);
 
-    ASSERT_TRUE(removed.IsOk()) << removed.GetMessage();
+    ASSERT_TRUE(removed.IsOk()) << removed.GetError().Message();
     EXPECT_EQ(reg.DocumentCount(), 1U);
     EXPECT_TRUE(reg.Find(id1).IsErr());
     ASSERT_TRUE(reg.Find(id2).IsOk());
@@ -440,7 +440,7 @@ TEST(EditorDocumentRegistry, UnregisterActiveDocumentClearsActiveHandle) {
 
     auto removed = reg.Unregister(handle);
 
-    ASSERT_TRUE(removed.IsOk()) << removed.GetMessage();
+    ASSERT_TRUE(removed.IsOk()) << removed.GetError().Message();
     EXPECT_EQ(reg.DocumentCount(), 0U);
     EXPECT_FALSE(reg.ActiveDocument().IsValid());
     EXPECT_EQ(reg.GetActiveDocument(), nullptr);

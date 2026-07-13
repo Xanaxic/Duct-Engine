@@ -9,6 +9,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -60,9 +61,7 @@ class AsyncLogSink final : public LogSink {
     bool stopping_ = false;
     bool stopped_ = false;
     bool processing_ = false;
-    bool hasPendingFailure_ = false;
-    ErrorCode pendingErrorCode_ = ErrorCode::Unknown;
-    std::string pendingErrorMessage_;
+    std::optional<Error> pendingError_;
     LogSinkFailureSource pendingFailureSource_ = LogSinkFailureSource::Flush;
     LogSinkFailureSource lastFailureSource_ = LogSinkFailureSource::Flush;
     std::uint64_t lostCount_ = 0;

@@ -79,14 +79,12 @@ namespace {
                               bool hasIcon, bool iconOnly) -> Result<DuctButtonResult> {
     auto valid = ValidateDesc(context, desc, hasIcon);
     if (valid.IsErr()) {
-        return Result<DuctButtonResult>::Err(valid.GetError(),
-                                              std::string(valid.GetMessage()));
+        return Result<DuctButtonResult>::Err(valid.GetError());
     }
     auto drawn = iconOnly ? dgui::IconButton(context, MakeDguiDesc(desc, true))
                           : dgui::Button(context, MakeDguiDesc(desc, hasIcon));
     if (drawn.IsErr()) {
-        return Result<DuctButtonResult>::Err(drawn.GetError(),
-                                              std::string(drawn.GetMessage()));
+        return Result<DuctButtonResult>::Err(drawn.GetError());
     }
     return Result<DuctButtonResult>::Ok(DuctButtonResult{
         .clicked = drawn.Unwrap().interaction.pressed,

@@ -36,7 +36,7 @@ using duct::tests::rendering::MockDevice;
 [[nodiscard]] auto CreateRuntime(MockDevice& device) -> duct::gpu_runtime::GpuRuntime {
     auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
-    EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     return std::move(runtimeResult).Unwrap();
 }
 
@@ -61,7 +61,7 @@ TEST(GpuMeshUpload, ValidateMeshValid) {
 TEST(GpuMeshUpload, ValidateMeshEmptyVertices) {
     MeshResource mesh({}, {0, 1, 2});
     auto r = duct::gpu_upload::ValidateMeshForUpload(mesh);
-    EXPECT_TRUE(r.IsErr() && r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr() && r.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(GpuMeshUpload, ValidateMeshEmptyIndices) {
@@ -73,7 +73,7 @@ TEST(GpuMeshUpload, ValidateMeshEmptyIndices) {
         },
         std::vector<std::uint32_t>{});
     auto r = duct::gpu_upload::ValidateMeshForUpload(mesh);
-    EXPECT_TRUE(r.IsErr() && r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr() && r.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(GpuMeshUpload, ValidateMeshIndexCountNotDiv3) {
@@ -85,7 +85,7 @@ TEST(GpuMeshUpload, ValidateMeshIndexCountNotDiv3) {
         },
         std::vector<std::uint32_t>{0, 1, 2, 0});
     auto r = duct::gpu_upload::ValidateMeshForUpload(mesh);
-    EXPECT_TRUE(r.IsErr() && r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr() && r.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(GpuMeshUpload, ValidateMeshIndexOutOfBounds) {
@@ -97,7 +97,7 @@ TEST(GpuMeshUpload, ValidateMeshIndexOutOfBounds) {
         },
         std::vector<std::uint32_t>{0, 1, 3});
     auto r = duct::gpu_upload::ValidateMeshForUpload(mesh);
-    EXPECT_TRUE(r.IsErr() && r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr() && r.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(GpuMeshUpload, ValidateMeshSubmeshOffsetNotDiv3) {
@@ -111,7 +111,7 @@ TEST(GpuMeshUpload, ValidateMeshSubmeshOffsetNotDiv3) {
     std::vector<MeshResource::SubMesh> sm = {{1, 3, 0}};
     MeshResource mesh(std::move(verts), std::move(idx), std::move(sm));
     auto r = duct::gpu_upload::ValidateMeshForUpload(mesh);
-    EXPECT_TRUE(r.IsErr() && r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr() && r.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(GpuMeshUpload, ValidateMeshSubmeshCountNotDiv3) {
@@ -123,7 +123,7 @@ TEST(GpuMeshUpload, ValidateMeshSubmeshCountNotDiv3) {
     std::vector<MeshResource::SubMesh> sm = {{0, 2, 0}};
     MeshResource mesh(std::move(verts), std::vector<std::uint32_t>{0, 1, 2}, std::move(sm));
     auto r = duct::gpu_upload::ValidateMeshForUpload(mesh);
-    EXPECT_TRUE(r.IsErr() && r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr() && r.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(GpuMeshUpload, ValidateMeshEmptySubmeshesOk) {
@@ -202,7 +202,7 @@ TEST(GpuMeshUpload, UploadVertexUploadFailureRollback) {
     auto runtime = CreateRuntime(device);
     device.SetFailWriteOnCall(1);
     auto result = duct::gpu_upload::UploadMeshBuffers(runtime, MakeTriangleMesh());
-    EXPECT_TRUE(result.IsErr() && result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr() && result.GetError().Code() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(1, 1)).destroyed);
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(2, 1)).destroyed);
 }
@@ -212,7 +212,7 @@ TEST(GpuMeshUpload, UploadIndexUploadFailureRollback) {
     auto runtime = CreateRuntime(device);
     device.SetFailWriteOnCall(2);
     auto result = duct::gpu_upload::UploadMeshBuffers(runtime, MakeTriangleMesh());
-    EXPECT_TRUE(result.IsErr() && result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr() && result.GetError().Code() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(1, 1)).destroyed);
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(2, 1)).destroyed);
 }

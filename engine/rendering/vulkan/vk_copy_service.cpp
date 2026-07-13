@@ -123,14 +123,12 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
 
     auto srcResult = callbacks_.getBuffer(src);
     if (srcResult.IsErr()) {
-        return Result<void>::Err(srcResult.GetError(),
-                                 "CopyBuffer: " + std::string(srcResult.GetMessage()));
+        return duct::PropagateError(srcResult.GetError(), "CopyBuffer: ");
     }
     auto& srcBuffer = srcResult.Unwrap().get();
     auto srcInfoResult = callbacks_.getBufferInfo(src);
     if (srcInfoResult.IsErr()) {
-        return Result<void>::Err(srcInfoResult.GetError(),
-                                 "CopyBuffer: " + std::string(srcInfoResult.GetMessage()));
+        return duct::PropagateError(srcInfoResult.GetError(), "CopyBuffer: ");
     }
     const auto srcInfo = srcInfoResult.Unwrap();
     if (!HasAnyFlag(srcInfo.usage, BufferUsage::TransferSrc)) {
@@ -140,14 +138,12 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
 
     auto dstResult = callbacks_.getBuffer(dst);
     if (dstResult.IsErr()) {
-        return Result<void>::Err(dstResult.GetError(),
-                                 "CopyBuffer: " + std::string(dstResult.GetMessage()));
+        return duct::PropagateError(dstResult.GetError(), "CopyBuffer: ");
     }
     auto& dstBuffer = dstResult.Unwrap().get();
     auto dstInfoResult = callbacks_.getBufferInfo(dst);
     if (dstInfoResult.IsErr()) {
-        return Result<void>::Err(dstInfoResult.GetError(),
-                                 "CopyBuffer: " + std::string(dstInfoResult.GetMessage()));
+        return duct::PropagateError(dstInfoResult.GetError(), "CopyBuffer: ");
     }
     const auto dstInfo = dstInfoResult.Unwrap();
     if (!HasAnyFlag(dstInfo.usage, BufferUsage::TransferDst)) {
@@ -166,7 +162,7 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
 
     auto cmdResult = AllocateTransientCommandBuffer("CopyBuffer");
     if (cmdResult.IsErr()) {
-        return Result<void>::Err(cmdResult.GetError(), std::string(cmdResult.GetMessage()));
+        return Result<void>::Err(cmdResult.GetError());
     }
     VkCommandBuffer cmdBuf = cmdResult.Unwrap();
 
@@ -179,8 +175,7 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
         RecordVkFailure("vkBeginCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
         const auto label = VulkanCallLabel("vkBeginCommandBuffer", "CopyBuffer");
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage(label.c_str(), result));
+        return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     VkBufferCopy copyRegion{};
@@ -194,8 +189,7 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
         RecordVkFailure("vkEndCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
         const auto label = VulkanCallLabel("vkEndCommandBuffer", "CopyBuffer");
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage(label.c_str(), result));
+        return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     auto submitResult = SubmitAndWait(cmdBuf, "CopyBuffer");
@@ -217,14 +211,12 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     auto srcResult = callbacks_.getBuffer(src);
     if (srcResult.IsErr()) {
-        return Result<void>::Err(srcResult.GetError(),
-                                 "CopyBufferToTexture: " + std::string(srcResult.GetMessage()));
+        return duct::PropagateError(srcResult.GetError(), "CopyBufferToTexture: ");
     }
     auto& srcBuffer = srcResult.Unwrap().get();
     auto srcInfo = callbacks_.getBufferInfo(src);
     if (srcInfo.IsErr()) {
-        return Result<void>::Err(srcInfo.GetError(),
-                                 "CopyBufferToTexture: " + std::string(srcInfo.GetMessage()));
+        return duct::PropagateError(srcInfo.GetError(), "CopyBufferToTexture: ");
     }
     const auto srcBufferInfo = srcInfo.Unwrap();
     if (!HasAnyFlag(srcBufferInfo.usage, BufferUsage::TransferSrc)) {
@@ -234,14 +226,12 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     auto dstResult = callbacks_.getTexture(dst);
     if (dstResult.IsErr()) {
-        return Result<void>::Err(dstResult.GetError(),
-                                 "CopyBufferToTexture: " + std::string(dstResult.GetMessage()));
+        return duct::PropagateError(dstResult.GetError(), "CopyBufferToTexture: ");
     }
     auto& dstTexture = dstResult.Unwrap().get();
     auto dstInfoResult = callbacks_.getTextureInfo(dst);
     if (dstInfoResult.IsErr()) {
-        return Result<void>::Err(dstInfoResult.GetError(),
-                                 "CopyBufferToTexture: " + std::string(dstInfoResult.GetMessage()));
+        return duct::PropagateError(dstInfoResult.GetError(), "CopyBufferToTexture: ");
     }
     const auto dstInfo = dstInfoResult.Unwrap();
     if (!HasAnyFlag(dstInfo.usage, TextureUsage::TransferDst)) {
@@ -250,7 +240,7 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     }
     auto bppResult = TextureCopyBytesPerPixel(dstInfo.format);
     if (bppResult.IsErr()) {
-        return Result<void>::Err(bppResult.GetError(), std::string(bppResult.GetMessage()));
+        return Result<void>::Err(bppResult.GetError());
     }
     const std::uint32_t bytesPerPixel = bppResult.Unwrap();
 
@@ -291,15 +281,13 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     auto oldLayoutResult = callbacks_.getTextureLayout(dst);
     if (oldLayoutResult.IsErr()) {
-        return Result<void>::Err(oldLayoutResult.GetError(),
-                                 "CopyBufferToTexture: " +
-                                     std::string(oldLayoutResult.GetMessage()));
+        return duct::PropagateError(oldLayoutResult.GetError(), "CopyBufferToTexture: ");
     }
     const VkImageLayout oldLayout = oldLayoutResult.Unwrap();
 
     auto cmdResult = AllocateTransientCommandBuffer("CopyBufferToTexture");
     if (cmdResult.IsErr()) {
-        return Result<void>::Err(cmdResult.GetError(), std::string(cmdResult.GetMessage()));
+        return Result<void>::Err(cmdResult.GetError());
     }
     VkCommandBuffer cmdBuf = cmdResult.Unwrap();
 
@@ -312,8 +300,7 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
         RecordVkFailure("vkBeginCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
         const auto label = VulkanCallLabel("vkBeginCommandBuffer", "CopyBufferToTexture");
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage(label.c_str(), result));
+        return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     const VkPipelineStageFlags2 srcStage2 = PipelineStageForLayout2(oldLayout);
@@ -365,8 +352,7 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
         RecordVkFailure("vkEndCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
         const auto label = VulkanCallLabel("vkEndCommandBuffer", "CopyBufferToTexture");
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage(label.c_str(), result));
+        return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     auto submitResult = SubmitAndWait(cmdBuf, "CopyBufferToTexture");
@@ -393,14 +379,12 @@ auto VulkanCopyService::ReadBuffer(BufferHandle handle, std::uint64_t offset,
 
     auto bufferResult = callbacks_.getBuffer(handle);
     if (bufferResult.IsErr()) {
-        return Result<void>::Err(bufferResult.GetError(),
-                                 "ReadBuffer: " + std::string(bufferResult.GetMessage()));
+        return duct::PropagateError(bufferResult.GetError(), "ReadBuffer: ");
     }
     auto& buffer = bufferResult.Unwrap().get();
     auto bufferInfoResult = callbacks_.getBufferInfo(handle);
     if (bufferInfoResult.IsErr()) {
-        return Result<void>::Err(bufferInfoResult.GetError(),
-                                 "ReadBuffer: " + std::string(bufferInfoResult.GetMessage()));
+        return duct::PropagateError(bufferInfoResult.GetError(), "ReadBuffer: ");
     }
     const auto bufferInfo = bufferInfoResult.Unwrap();
 
@@ -419,15 +403,13 @@ auto VulkanCopyService::ReadBuffer(BufferHandle handle, std::uint64_t offset,
     const VkResult waitResult = vkDeviceWaitIdle(device_);
     if (waitResult != VK_SUCCESS) {
         RecordVkFailure("vkDeviceWaitIdle", waitResult);
-        return Result<void>::Err(VkResultToErrorCode(waitResult),
-                                 BuildVkErrorMessage("vkDeviceWaitIdle (ReadBuffer)", waitResult));
+        return Result<void>::Err(MakeVkError("vkDeviceWaitIdle (ReadBuffer)", waitResult));
     }
     callbacks_.markDeviceIdleAfterExternalWait();
 
     auto mapResult = buffer.Map();
     if (mapResult.IsErr()) {
-        return Result<void>::Err(mapResult.GetError(),
-                                 "ReadBuffer: " + std::string(mapResult.GetMessage()));
+        return duct::PropagateError(mapResult.GetError(), "ReadBuffer: ");
     }
 
     const auto* mappedPtr = static_cast<const std::byte*>(mapResult.Unwrap()) + offset;
@@ -463,14 +445,12 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
     auto srcResult = callbacks_.getTexture(src);
     if (srcResult.IsErr()) {
-        return Result<void>::Err(srcResult.GetError(),
-                                 "CopyTextureToBuffer: " + std::string(srcResult.GetMessage()));
+        return duct::PropagateError(srcResult.GetError(), "CopyTextureToBuffer: ");
     }
     auto& srcTexture = srcResult.Unwrap().get();
     auto srcInfoResult = callbacks_.getTextureInfo(src);
     if (srcInfoResult.IsErr()) {
-        return Result<void>::Err(srcInfoResult.GetError(),
-                                 "CopyTextureToBuffer: " + std::string(srcInfoResult.GetMessage()));
+        return duct::PropagateError(srcInfoResult.GetError(), "CopyTextureToBuffer: ");
     }
     const auto srcInfo = srcInfoResult.Unwrap();
     if (!HasAnyFlag(srcInfo.usage, TextureUsage::TransferSrc)) {
@@ -480,21 +460,18 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
     const auto bytesPerPixelResult = ReadbackBytesPerPixel(srcInfo.format);
     if (bytesPerPixelResult.IsErr()) {
-        return Result<void>::Err(bytesPerPixelResult.GetError(),
-                                 std::string(bytesPerPixelResult.GetMessage()));
+        return Result<void>::Err(bytesPerPixelResult.GetError());
     }
     const std::uint32_t bytesPerPixel = bytesPerPixelResult.Unwrap();
 
     auto dstResult = callbacks_.getBuffer(dst);
     if (dstResult.IsErr()) {
-        return Result<void>::Err(dstResult.GetError(),
-                                 "CopyTextureToBuffer: " + std::string(dstResult.GetMessage()));
+        return duct::PropagateError(dstResult.GetError(), "CopyTextureToBuffer: ");
     }
     auto& dstBuffer = dstResult.Unwrap().get();
     auto dstInfo = callbacks_.getBufferInfo(dst);
     if (dstInfo.IsErr()) {
-        return Result<void>::Err(dstInfo.GetError(),
-                                 "CopyTextureToBuffer: " + std::string(dstInfo.GetMessage()));
+        return duct::PropagateError(dstInfo.GetError(), "CopyTextureToBuffer: ");
     }
     const auto dstBufferInfo = dstInfo.Unwrap();
     if (!HasAnyFlag(dstBufferInfo.usage, BufferUsage::TransferDst)) {
@@ -536,9 +513,7 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
     auto oldLayoutResult = callbacks_.getTextureLayout(src);
     if (oldLayoutResult.IsErr()) {
-        return Result<void>::Err(oldLayoutResult.GetError(),
-                                 "CopyTextureToBuffer: " +
-                                     std::string(oldLayoutResult.GetMessage()));
+        return duct::PropagateError(oldLayoutResult.GetError(), "CopyTextureToBuffer: ");
     }
     const VkImageLayout oldLayout = oldLayoutResult.Unwrap();
     if (oldLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
@@ -549,7 +524,7 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
     auto cmdResult = AllocateTransientCommandBuffer("CopyTextureToBuffer");
     if (cmdResult.IsErr()) {
-        return Result<void>::Err(cmdResult.GetError(), std::string(cmdResult.GetMessage()));
+        return Result<void>::Err(cmdResult.GetError());
     }
     VkCommandBuffer cmdBuf = cmdResult.Unwrap();
 
@@ -562,8 +537,7 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         RecordVkFailure("vkBeginCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
         const auto label = VulkanCallLabel("vkBeginCommandBuffer", "CopyTextureToBuffer");
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage(label.c_str(), result));
+        return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
@@ -611,8 +585,7 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         RecordVkFailure("vkEndCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
         const auto label = VulkanCallLabel("vkEndCommandBuffer", "CopyTextureToBuffer");
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage(label.c_str(), result));
+        return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     auto submitResult = SubmitAndWait(cmdBuf, "CopyTextureToBuffer");
@@ -634,7 +607,7 @@ auto VulkanCopyService::ValidateCallbacks() const -> Result<void> {
 
 auto VulkanCopyService::ValidateReady(const char* operation) const -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
     }
     if (IsDeviceLost()) {
         return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage(operation));
@@ -661,8 +634,7 @@ auto VulkanCopyService::EnsureTransientResources() -> Result<void> {
     if (result != VK_SUCCESS) {
         transientCommandPool_ = VK_NULL_HANDLE;
         RecordVkFailure("vkCreateCommandPool", result);
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vkCreateCommandPool", result));
+        return Result<void>::Err(MakeVkError("vkCreateCommandPool", result));
     }
 
     VkFenceCreateInfo fenceInfo{};
@@ -671,8 +643,7 @@ auto VulkanCopyService::EnsureTransientResources() -> Result<void> {
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkCreateFence", result);
         DestroyTransientResources();
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vkCreateFence", result));
+        return Result<void>::Err(MakeVkError("vkCreateFence", result));
     }
 
     return Result<void>::Ok();
@@ -693,8 +664,7 @@ auto VulkanCopyService::AllocateTransientCommandBuffer(const char* operation)
     -> Result<VkCommandBuffer> {
     auto transientResult = EnsureTransientResources();
     if (transientResult.IsErr()) {
-        return Result<VkCommandBuffer>::Err(transientResult.GetError(),
-                                            std::string(transientResult.GetMessage()));
+        return Result<VkCommandBuffer>::Err(transientResult.GetError());
     }
 
     VkCommandBufferAllocateInfo allocInfo{};
@@ -708,8 +678,7 @@ auto VulkanCopyService::AllocateTransientCommandBuffer(const char* operation)
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkAllocateCommandBuffers", result);
         const auto label = VulkanCallLabel("vkAllocateCommandBuffers", operation);
-        return Result<VkCommandBuffer>::Err(VkResultToErrorCode(result),
-                                            BuildVkErrorMessage(label.c_str(), result));
+        return Result<VkCommandBuffer>::Err(MakeVkError(label.c_str(), result));
     }
     return Result<VkCommandBuffer>::Ok(cmdBuf);
 }
@@ -736,24 +705,21 @@ auto VulkanCopyService::SubmitAndWait(VkCommandBuffer commandBuffer, const char*
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkResetFences", result);
         const auto label = VulkanCallLabel("vkResetFences", operation);
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage(label.c_str(), result));
+        return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     result = vkQueueSubmit2(graphicsQueue_, 1, &submitInfo2, transientFence_);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkQueueSubmit2", result);
         const auto label = VulkanCallLabel("vkQueueSubmit2", operation);
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage(label.c_str(), result));
+        return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     result = vkWaitForFences(device_, 1, &transientFence_, VK_TRUE, UINT64_MAX);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkWaitForFences", result);
         const auto label = VulkanCallLabel("vkWaitForFences", operation);
-        return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage(label.c_str(), result));
+        return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
     return Result<void>::Ok();
 }

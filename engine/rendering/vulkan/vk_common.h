@@ -13,7 +13,6 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
-#include <optional>
 #include <string>
 
 namespace duct::rhi::vulkan {
@@ -29,7 +28,7 @@ namespace duct::rhi::vulkan {
     case VK_ERROR_OUT_OF_POOL_MEMORY:
         return ErrorCode::DescriptorPoolExhausted;
     default:
-        return ErrorCode::Unknown;
+        return ErrorCode::BackendFailure;
     }
 }
 
@@ -40,14 +39,14 @@ namespace duct::rhi::vulkan {
            " failed: VkResult=" + std::to_string(static_cast<int>(result));
 }
 
-// Check a VkResult and return an ErrorInfo on failure.
-// Callers construct their own Result<T>::Err from this.
-[[nodiscard]] inline auto CheckVkResult(VkResult result, const char* operation)
-    -> std::optional<ErrorInfo> {
-    if (result != VK_SUCCESS) {
-        return ErrorInfo{VkResultToErrorCode(result), BuildVkErrorMessage(operation, result)};
-    }
-    return std::nullopt;
+[[nodiscard]] inline auto
+MakeVkError(const char* operation, VkResult result,
+            std::source_location location = std::source_location::current()) -> Error {
+    return Error(VkResultToErrorCode(result), BuildVkErrorMessage(operation, result),
+                 ErrorSubsystem::Rendering,
+                 NativeErrorCode{.domain = NativeErrorDomain::Vulkan,
+                                 .value = static_cast<std::int64_t>(result)},
+                 location);
 }
 
 // ── Debug naming ─────────────────────────────────────────────────
@@ -264,8 +263,7 @@ ToVkColorBlendAttachment(const ColorBlendState& blend) noexcept {
         const VkResult _vkResult = (operation);                                                    \
         if (_vkResult != VK_SUCCESS) {                                                             \
             return ::duct::Result<void>::Err(                                                      \
-                ::duct::rhi::vulkan::VkResultToErrorCode(_vkResult),                               \
-                ::duct::rhi::vulkan::BuildVkErrorMessage(#operation, _vkResult));                  \
+                ::duct::rhi::vulkan::MakeVkError(#operation, _vkResult));                          \
         }                                                                                          \
     } while (false)
 
@@ -277,7 +275,6 @@ ToVkColorBlendAttachment(const ColorBlendState& blend) noexcept {
         const VkResult _vkResult = (operation);                                                    \
         if (_vkResult != VK_SUCCESS) {                                                             \
             return ::duct::Result<ReturnType>::Err(                                                \
-                ::duct::rhi::vulkan::VkResultToErrorCode(_vkResult),                               \
-                ::duct::rhi::vulkan::BuildVkErrorMessage(#operation, _vkResult));                  \
+                ::duct::rhi::vulkan::MakeVkError(#operation, _vkResult));                          \
         }                                                                                          \
     } while (false)

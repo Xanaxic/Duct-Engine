@@ -48,7 +48,7 @@ using namespace duct::render;
     desc.framesInFlight = FramesInFlightConfig{maxFrames, cpuLead};
     desc.ownerToken = OwnerThreadToken{42};
     auto lifecycle = RenderFrameLifecycle::Create(desc);
-    EXPECT_TRUE(lifecycle.IsOk()) << lifecycle.GetMessage();
+    EXPECT_TRUE(lifecycle.IsOk()) << lifecycle.GetError().Message();
     return std::move(lifecycle).Unwrap();
 }
 
@@ -66,7 +66,7 @@ class RecordingRetirementWaiter final : public IFrameRetirementWaiter {
     [[nodiscard]] auto WaitForFrameRetirement(RenderFrameSerial serial) -> Result<void> override {
         waitedSerials.push_back(serial.value);
         if (failSerial.has_value() && failSerial->value == serial.value) {
-            return Result<void>::Err(ErrorCode::Unknown,
+            return Result<void>::Err(ErrorCode::BackendFailure,
                                      "RecordingRetirementWaiter configured failure");
         }
         return Result<void>::Ok();
@@ -108,10 +108,10 @@ class FrontierRecordingSubscriber final : public IFrameRetirementSubscriber {
 
 void SubmitIdleFrame(RenderFrameLifecycle& lifecycle) {
     auto begin = lifecycle.BeginFrame(MakeBeginDesc());
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     auto token = begin.Unwrap();
     auto serial = token.GetFrameSerial();
-    ASSERT_TRUE(serial.IsOk()) << serial.GetMessage();
+    ASSERT_TRUE(serial.IsOk()) << serial.GetError().Message();
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
     ASSERT_TRUE(lifecycle.Submit(token).IsOk());
@@ -151,7 +151,7 @@ TEST(RenderCoreSetup, CapabilityNegotiationRecordsRequiredMissAndOptionalDowngra
     request.optional = {RenderCapability::Multiview};
 
     auto report = NegotiateCapabilities(request, {RenderCapability::SwapchainOutput});
-    ASSERT_TRUE(report.IsOk()) << report.GetMessage();
+    ASSERT_TRUE(report.IsOk()) << report.GetError().Message();
     EXPECT_TRUE(report.Unwrap().Supports(RenderCapability::SwapchainOutput));
     EXPECT_EQ(report.Unwrap().downgradedOptional.size(), 1U);
     EXPECT_EQ(report.Unwrap().diagnostics.entries.size(), 1U);
@@ -201,7 +201,7 @@ TEST(RenderCoreLifecycle, RejectsInvalidTransitionsAndDeviceLost) {
     EXPECT_TRUE(lifecycle.Present().IsErr());
 
     auto begin = lifecycle.BeginFrame(MakeBeginDesc());
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     FrameToken token = begin.Unwrap();
     EXPECT_TRUE(lifecycle.BeginGraphBuild(token).IsErr());
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
@@ -221,7 +221,7 @@ TEST(RenderCoreLifecycle, RejectsInvalidTransitionsAndDeviceLost) {
 TEST(RenderCoreLifecycle, FrameTokenExpiresAfterSubmitAbortAndRetire) {
     auto lifecycle = MakeLifecycle();
     auto begin = lifecycle.BeginFrame(MakeBeginDesc());
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     FrameToken token = begin.Unwrap();
     EXPECT_TRUE(token.GetFrameSlot().IsOk());
     EXPECT_TRUE(token.GetFrameSerial().IsOk());
@@ -234,7 +234,7 @@ TEST(RenderCoreLifecycle, FrameTokenExpiresAfterSubmitAbortAndRetire) {
     ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
 
     auto abortBegin = lifecycle.BeginFrame(MakeBeginDesc());
-    ASSERT_TRUE(abortBegin.IsOk()) << abortBegin.GetMessage();
+    ASSERT_TRUE(abortBegin.IsOk()) << abortBegin.GetError().Message();
     FrameToken abortToken = abortBegin.Unwrap();
     ASSERT_TRUE(lifecycle.Abort(abortToken, RenderFrameAbortReason::Shutdown).IsOk());
     EXPECT_TRUE(abortToken.GetFrameSerial().IsErr());
@@ -245,7 +245,7 @@ TEST(RenderCoreLifecycle, BackPressureAndOwnerThreadPolicyAreContracts) {
     EXPECT_TRUE(lifecycle.BeginFrame(MakeBeginDesc(OwnerThreadToken{7})).IsErr());
 
     auto begin = lifecycle.BeginFrame(MakeBeginDesc());
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     FrameToken token = begin.Unwrap();
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
@@ -268,11 +268,11 @@ TEST(RenderCoreLifecycle, WaitBackPressurePolicyRequiresAndUsesExplicitRetiremen
     RenderFrameLifecycleDesc desc = invalidDesc;
     desc.retirementWaiter = &waiter;
     auto lifecycleResult = RenderFrameLifecycle::Create(desc);
-    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     RenderFrameLifecycle lifecycle = std::move(lifecycleResult).Unwrap();
 
     auto begin = lifecycle.BeginFrame(MakeBeginDesc());
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     FrameToken token = begin.Unwrap();
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
@@ -280,7 +280,7 @@ TEST(RenderCoreLifecycle, WaitBackPressurePolicyRequiresAndUsesExplicitRetiremen
     ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
 
     auto secondBegin = lifecycle.BeginFrame(MakeBeginDesc());
-    ASSERT_TRUE(secondBegin.IsOk()) << secondBegin.GetMessage();
+    ASSERT_TRUE(secondBegin.IsOk()) << secondBegin.GetError().Message();
     ASSERT_EQ(waiter.waitedSerials.size(), 1U);
     EXPECT_EQ(waiter.waitedSerials[0], 1U);
     EXPECT_EQ(secondBegin.Unwrap().GetFrameSerial().Unwrap().value, 2U);
@@ -294,7 +294,7 @@ TEST(RenderCoreLifecycle, ExplicitDrainWaitsForEveryInFlightFrameInOrder) {
     desc.ownerToken = OwnerThreadToken{42};
     desc.retirementWaiter = &waiter;
     auto lifecycleResult = RenderFrameLifecycle::Create(desc);
-    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
     SubmitIdleFrame(lifecycle);
@@ -303,7 +303,7 @@ TEST(RenderCoreLifecycle, ExplicitDrainWaitsForEveryInFlightFrameInOrder) {
     ASSERT_EQ(lifecycle.LastRetiredSerial().value, 0U);
 
     auto drained = lifecycle.DrainInFlightFrames();
-    ASSERT_TRUE(drained.IsOk()) << drained.GetMessage();
+    ASSERT_TRUE(drained.IsOk()) << drained.GetError().Message();
     EXPECT_EQ(waiter.waitedSerials, (std::vector<std::uint64_t>{1U, 2U}));
     EXPECT_EQ(lifecycle.InFlightCount(), 0U);
     EXPECT_EQ(lifecycle.LastRetiredSerial().value, 2U);
@@ -312,11 +312,11 @@ TEST(RenderCoreLifecycle, ExplicitDrainWaitsForEveryInFlightFrameInOrder) {
 TEST(RenderCoreLifecycle, ExplicitDrainRejectsNonIdleState) {
     auto lifecycle = MakeLifecycle();
     auto begin = lifecycle.BeginFrame(MakeBeginDesc());
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
 
     auto drained = lifecycle.DrainInFlightFrames();
     EXPECT_TRUE(drained.IsErr());
-    EXPECT_EQ(drained.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(drained.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(RenderCoreLifecycle, DrainWaitFailureLeavesRemainingFramesAndFrontierUntouched) {
@@ -328,7 +328,7 @@ TEST(RenderCoreLifecycle, DrainWaitFailureLeavesRemainingFramesAndFrontierUntouc
     desc.ownerToken = OwnerThreadToken{42};
     desc.retirementWaiter = &waiter;
     auto lifecycleResult = RenderFrameLifecycle::Create(desc);
-    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetMessage();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
     SubmitIdleFrame(lifecycle);
@@ -348,7 +348,7 @@ TEST(RenderCoreLifecycle, OutOfOrderFenceRetirementDoesNotAdvanceFrontier) {
 
     auto outOfOrder = lifecycle.MarkGpuFenceRetired(RenderFrameSerial{2});
     EXPECT_TRUE(outOfOrder.IsErr());
-    EXPECT_EQ(outOfOrder.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(outOfOrder.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(lifecycle.InFlightCount(), 2U);
     EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
 
@@ -386,7 +386,7 @@ TEST(RenderCoreLifecycle, CancelUnsubmittedFrameReleasesExactSlotWithoutAdvancin
     ASSERT_EQ(lifecycle.InFlightCount(), 2U);
 
     auto canceled = lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{2});
-    ASSERT_TRUE(canceled.IsOk()) << canceled.GetMessage();
+    ASSERT_TRUE(canceled.IsOk()) << canceled.GetError().Message();
     EXPECT_EQ(lifecycle.InFlightCount(), 1U);
     EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
     EXPECT_EQ(subscriber.canceledSlots, (std::vector<std::uint32_t>{1U}));
@@ -459,7 +459,7 @@ TEST(RenderCoreFrameContext, ResolvesOnlyDeclaredScopedTextureViews) {
 
     auto view = context.ResolveTexture(7, FrameResourceAccess::Read);
 
-    ASSERT_TRUE(view.IsOk()) << view.GetMessage();
+    ASSERT_TRUE(view.IsOk()) << view.GetError().Message();
     EXPECT_EQ(view.Unwrap().texture, rhi::TextureHandle(42, 3));
     EXPECT_EQ(view.Unwrap().width, 1920U);
     EXPECT_EQ(view.Unwrap().height, 1080U);
@@ -482,7 +482,7 @@ TEST(RenderCoreFrameContext, ResolvesOnlyDeclaredScopedBufferViews) {
 
     auto view = context.ResolveBuffer(11, FrameResourceAccess::Read);
 
-    ASSERT_TRUE(view.IsOk()) << view.GetMessage();
+    ASSERT_TRUE(view.IsOk()) << view.GetError().Message();
     EXPECT_EQ(view.Unwrap().buffer, rhi::BufferHandle(31, 2));
     EXPECT_EQ(view.Unwrap().sizeBytes, 256U);
     EXPECT_EQ(view.Unwrap().usage, rhi::BufferUsage::Uniform);
@@ -573,7 +573,7 @@ TEST(RenderCoreFrameContext, RejectsInvalidBufferDeclarations) {
 
 TEST(RenderCoreSnapshot, EditorCompositeOrderAndSnapshotImmutabilityAreExplicit) {
     auto order = BuildFrameParticipantOrder(RenderFrameKind::SceneWithUiComposite);
-    ASSERT_TRUE(order.IsOk()) << order.GetMessage();
+    ASSERT_TRUE(order.IsOk()) << order.GetError().Message();
     ASSERT_EQ(order.Unwrap().size(), 3U);
     EXPECT_EQ(order.Unwrap()[0], RenderFrameParticipant::UiLayoutPhase);
     EXPECT_EQ(order.Unwrap()[1], RenderFrameParticipant::SceneViewportPhase);
@@ -583,7 +583,7 @@ TEST(RenderCoreSnapshot, EditorCompositeOrderAndSnapshotImmutabilityAreExplicit)
     outputSet.outputs[0].surfaceId = RenderSurfaceId{};
     auto snapshot = CreateRenderFrameSnapshot(RenderFrameKind::SceneWithUiComposite,
                                               RenderFrameSerial{77}, outputSet, 0.016, 0.5);
-    ASSERT_TRUE(snapshot.IsOk()) << snapshot.GetMessage();
+    ASSERT_TRUE(snapshot.IsOk()) << snapshot.GetError().Message();
 
     outputSet.outputs[0].extent.width = 64;
     EXPECT_EQ(snapshot.Unwrap().outputSet.outputs[0].extent.width, 1280U);

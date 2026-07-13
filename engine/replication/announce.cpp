@@ -48,22 +48,18 @@ auto EncodeAnnounce(std::span<const AnnounceEntry> entries)
 
     networking::PacketWriter writer;
     if (auto result = WriteHeader(writer, PacketKind::Announce); result.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                   std::string(result.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(result.GetError());
     }
     if (auto result = writer.WriteU32(static_cast<std::uint32_t>(entries.size()));
         result.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                   std::string(result.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(result.GetError());
     }
     for (const auto& entry : entries) {
         if (auto result = WriteNetworkEntityId(writer, entry.networkId); result.IsErr()) {
-            return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(result.GetError());
         }
         if (auto result = WriteSceneEntityId(writer, entry.sceneId); result.IsErr()) {
-            return Result<std::vector<std::byte>>::Err(result.GetError(),
-                                                       std::string(result.GetMessage()));
+            return Result<std::vector<std::byte>>::Err(result.GetError());
         }
     }
 
@@ -80,8 +76,7 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
     networking::PacketReader reader(bytes);
     auto kindResult = ReadHeader(reader);
     if (kindResult.IsErr()) {
-        return Result<std::vector<AnnounceEntry>>::Err(kindResult.GetError(),
-                                                       std::string(kindResult.GetMessage()));
+        return Result<std::vector<AnnounceEntry>>::Err(kindResult.GetError());
     }
     if (kindResult.Unwrap() != PacketKind::Announce) {
         return Result<std::vector<AnnounceEntry>>::Err(ErrorCode::InvalidData,
@@ -90,15 +85,14 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
 
     auto countResult = reader.ReadU32();
     if (countResult.IsErr()) {
-        return Result<std::vector<AnnounceEntry>>::Err(countResult.GetError(),
-                                                       std::string(countResult.GetMessage()));
+        return Result<std::vector<AnnounceEntry>>::Err(countResult.GetError());
     }
 
     auto count = countResult.Unwrap();
     auto countValidation = ValidateEntryCount(reader, count);
     if (countValidation.IsErr()) {
         return Result<std::vector<AnnounceEntry>>::Err(
-            countValidation.GetError(), std::string(countValidation.GetMessage()));
+            countValidation.GetError());
     }
 
     std::vector<AnnounceEntry> entries;
@@ -107,12 +101,12 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
         auto networkId = ReadNetworkEntityId(reader);
         if (networkId.IsErr()) {
             return Result<std::vector<AnnounceEntry>>::Err(
-                networkId.GetError(), std::string(networkId.GetMessage()));
+                networkId.GetError());
         }
         auto sceneId = ReadSceneEntityId(reader);
         if (sceneId.IsErr()) {
             return Result<std::vector<AnnounceEntry>>::Err(
-                sceneId.GetError(), std::string(sceneId.GetMessage()));
+                sceneId.GetError());
         }
         entries.push_back(AnnounceEntry{.networkId = networkId.Unwrap(),
                                         .sceneId = sceneId.Unwrap()});
@@ -130,8 +124,7 @@ auto ApplyAnnounce(std::span<const std::byte> bytes,
                    ReplicationIdMap& idMap) -> Result<void> {
     auto entriesResult = DecodeAnnounce(bytes);
     if (entriesResult.IsErr()) {
-        return Result<void>::Err(entriesResult.GetError(),
-                                 std::string(entriesResult.GetMessage()));
+        return Result<void>::Err(entriesResult.GetError());
     }
 
     std::vector<ResolvedAnnounceEntry> resolvedEntries;

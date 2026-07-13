@@ -78,7 +78,7 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
                                        "Output directory does not exist: " + parentPath.string());
     }
     if (ec) {
-        return duct::Result<void>::Err(duct::ErrorCode::Unknown,
+        return duct::Result<void>::Err(duct::ErrorCode::PlatformFailure,
                                        "Failed to inspect output directory: " + ec.message());
     }
 
@@ -90,7 +90,7 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
         if (savedErrno != 0) {
             openEc = std::error_code(savedErrno, std::generic_category());
         }
-        const auto code = savedErrno != 0 ? MapFileSystemError(openEc) : duct::ErrorCode::Unknown;
+        const auto code = savedErrno != 0 ? MapFileSystemError(openEc) : duct::ErrorCode::PlatformFailure;
         const auto detail = savedErrno != 0 ? openEc.message() : std::string("unknown error");
         return duct::Result<void>::Err(
             code, "Failed to open output file for writing: " + path.string() + " (" + detail + ")");
@@ -103,7 +103,7 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
         if (savedErrno != 0) {
             writeEc = std::error_code(savedErrno, std::generic_category());
         }
-        const auto code = savedErrno != 0 ? MapFileSystemError(writeEc) : duct::ErrorCode::Unknown;
+        const auto code = savedErrno != 0 ? MapFileSystemError(writeEc) : duct::ErrorCode::PlatformFailure;
         const auto detail = savedErrno != 0 ? writeEc.message() : std::string("unknown error");
         return duct::Result<void>::Err(code, "Failed to write output file: " + path.string() +
                                                  " (" + detail + ")");
@@ -150,28 +150,7 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
     if (cond == std::errc::file_exists) {
         return duct::ErrorCode::AlreadyExists;
     }
-    return duct::ErrorCode::Unknown;
-}
-
-auto ErrorCodeName(duct::ErrorCode code) -> const char* {
-    switch (code) {
-    case duct::ErrorCode::PermissionDenied:
-        return "PermissionDenied";
-    case duct::ErrorCode::DiskFull:
-        return "DiskFull";
-    case duct::ErrorCode::InvalidPath:
-        return "InvalidPath";
-    case duct::ErrorCode::AlreadyExists:
-        return "AlreadyExists";
-    case duct::ErrorCode::InvalidData:
-        return "InvalidData";
-    case duct::ErrorCode::FileNotFound:
-        return "FileNotFound";
-    case duct::ErrorCode::AssetCorrupted:
-        return "AssetCorrupted";
-    default:
-        return "Unknown";
-    }
+    return duct::ErrorCode::PlatformFailure;
 }
 
 [[nodiscard]] auto NormalizeWritePlanPath(const std::filesystem::path& path)
@@ -192,8 +171,8 @@ auto ErrorCodeName(duct::ErrorCode code) -> const char* {
     -> duct::Result<void> {
     auto normalizedPathResult = NormalizeWritePlanPath(path);
     if (normalizedPathResult.IsErr()) {
-        return duct::Result<void>::Err(normalizedPathResult.GetError(),
-                                       std::string(normalizedPathResult.GetMessage()));
+        return duct::Result<void>::Err(
+            normalizedPathResult.GetError());
     }
 
     auto normalizedPath = std::move(normalizedPathResult).Unwrap();
@@ -343,7 +322,7 @@ void RollbackFinalizedOutputs(const std::vector<FinalizeState>& states) {
             if (restoreResult.IsErr()) {
                 std::fprintf(stderr, "Warning: failed to restore backup %s: %s\n",
                              state.backupPath.string().c_str(),
-                             std::string(restoreResult.GetMessage()).c_str());
+                             std::string(restoreResult.GetError().Message()).c_str());
             }
         }
     }
@@ -519,8 +498,8 @@ auto main(int argc, char* argv[]) -> int {
     auto sourceBytesResult = ReadFileBytes(inputPath);
     if (sourceBytesResult.IsErr()) {
         std::fprintf(stderr, "Error hashing source [%s]: %s\n",
-                     ErrorCodeName(sourceBytesResult.GetError()),
-                     std::string(sourceBytesResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(sourceBytesResult.GetError().Code()).data(),
+                     std::string(sourceBytesResult.GetError().Message()).c_str());
         return 1;
     }
     const auto sourceBytes = std::move(sourceBytesResult).Unwrap();
@@ -531,8 +510,8 @@ auto main(int argc, char* argv[]) -> int {
     auto importResult = duct::asset_importer::ImportMesh(inputPath);
     if (importResult.IsErr()) {
         std::fprintf(stderr, "Error importing mesh [%s]: %s\n",
-                     ErrorCodeName(importResult.GetError()),
-                     std::string(importResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(importResult.GetError().Code()).data(),
+                     std::string(importResult.GetError().Message()).c_str());
         return 1;
     }
 
@@ -541,8 +520,8 @@ auto main(int argc, char* argv[]) -> int {
     auto assetDatabaseResult = duct::asset_database::LoadOrCreateAssetDatabase(assetDatabasePath);
     if (assetDatabaseResult.IsErr()) {
         std::fprintf(stderr, "Error loading asset database [%s]: %s\n",
-                     ErrorCodeName(assetDatabaseResult.GetError()),
-                     std::string(assetDatabaseResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(assetDatabaseResult.GetError().Code()).data(),
+                     std::string(assetDatabaseResult.GetError().Message()).c_str());
         return 1;
     }
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
@@ -553,8 +532,8 @@ auto main(int argc, char* argv[]) -> int {
         outputPath);
     if (meshAssetIdResult.IsErr()) {
         std::fprintf(stderr, "Error assigning mesh AssetId [%s]: %s\n",
-                     ErrorCodeName(meshAssetIdResult.GetError()),
-                     std::string(meshAssetIdResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(meshAssetIdResult.GetError().Code()).data(),
+                     std::string(meshAssetIdResult.GetError().Message()).c_str());
         return 1;
     }
     const duct::core::AssetId meshAssetId = meshAssetIdResult.Unwrap();
@@ -564,8 +543,8 @@ auto main(int argc, char* argv[]) -> int {
         importData, inputPath, outputPath, sourceContentHash, importerProfile, assetDatabase);
     if (sidecarResult.IsErr()) {
         std::fprintf(stderr, "Error building sidecar outputs [%s]: %s\n",
-                     ErrorCodeName(sidecarResult.GetError()),
-                     std::string(sidecarResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(sidecarResult.GetError().Code()).data(),
+                     std::string(sidecarResult.GetError().Message()).c_str());
         return 1;
     }
 
@@ -575,8 +554,8 @@ auto main(int argc, char* argv[]) -> int {
     auto meshWriteResult = duct::resource::WriteMeshToBytes(importData.mesh);
     if (meshWriteResult.IsErr()) {
         std::fprintf(stderr, "Error writing .ductmesh [%s]: %s\n",
-                     ErrorCodeName(meshWriteResult.GetError()),
-                     std::string(meshWriteResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(meshWriteResult.GetError().Code()).data(),
+                     std::string(meshWriteResult.GetError().Message()).c_str());
         return 1;
     }
     auto meshBytes = std::move(meshWriteResult).Unwrap();
@@ -585,17 +564,18 @@ auto main(int argc, char* argv[]) -> int {
         std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v2", outputPath);
     if (meshArtifactResult.IsErr()) {
         std::fprintf(stderr, "Error assigning mesh ArtifactId [%s]: %s\n",
-                     ErrorCodeName(meshArtifactResult.GetError()),
-                     std::string(meshArtifactResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(meshArtifactResult.GetError().Code()).data(),
+                     std::string(meshArtifactResult.GetError().Message()).c_str());
         return 1;
     }
     const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
 
     auto assetDatabaseJsonResult = duct::asset_database::WriteAssetDatabaseToJson(assetDatabase);
     if (assetDatabaseJsonResult.IsErr()) {
-        std::fprintf(stderr, "Error writing asset database [%s]: %s\n",
-                     ErrorCodeName(assetDatabaseJsonResult.GetError()),
-                     std::string(assetDatabaseJsonResult.GetMessage()).c_str());
+        std::fprintf(
+            stderr, "Error writing asset database [%s]: %s\n",
+            duct::ErrorCodeName(assetDatabaseJsonResult.GetError().Code()).data(),
+            std::string(assetDatabaseJsonResult.GetError().Message()).c_str());
         return 1;
     }
 
@@ -606,8 +586,8 @@ auto main(int argc, char* argv[]) -> int {
         meshAssetId, meshArtifactId, sidecarData.assetInfos, outputPath, manifestPath);
     if (manifestResult.IsErr()) {
         std::fprintf(stderr, "Error building manifest [%s]: %s\n",
-                     ErrorCodeName(manifestResult.GetError()),
-                     std::string(manifestResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(manifestResult.GetError().Code()).data(),
+                     std::string(manifestResult.GetError().Message()).c_str());
         return 1;
     }
     auto manifest = std::move(manifestResult).Unwrap();
@@ -615,8 +595,8 @@ auto main(int argc, char* argv[]) -> int {
     auto manifestJsonResult = duct::asset_manifest_io::WriteManifestToJson(manifest);
     if (manifestJsonResult.IsErr()) {
         std::fprintf(stderr, "Error writing manifest [%s]: %s\n",
-                     ErrorCodeName(manifestJsonResult.GetError()),
-                     std::string(manifestJsonResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(manifestJsonResult.GetError().Code()).data(),
+                     std::string(manifestJsonResult.GetError().Message()).c_str());
         return 1;
     }
 
@@ -674,8 +654,8 @@ auto main(int argc, char* argv[]) -> int {
     auto uniquePlansResult = ValidateUniqueWritePlans(allPlans);
     if (uniquePlansResult.IsErr()) {
         std::fprintf(stderr, "Error validating output paths [%s]: %s\n",
-                     ErrorCodeName(uniquePlansResult.GetError()),
-                     std::string(uniquePlansResult.GetMessage()).c_str());
+                     duct::ErrorCodeName(uniquePlansResult.GetError().Code()).data(),
+                     std::string(uniquePlansResult.GetError().Message()).c_str());
         return 1;
     }
 
@@ -739,8 +719,8 @@ auto main(int argc, char* argv[]) -> int {
         const auto& plan = allPlans[i];
         if (auto wfResult = WriteFile(plan.tempPath, plan.bytes); wfResult.IsErr()) {
             std::fprintf(stderr, "Error writing %s [%s]: %s\n", plan.tempPath.string().c_str(),
-                         ErrorCodeName(wfResult.GetError()),
-                         std::string(wfResult.GetMessage()).c_str());
+                         duct::ErrorCodeName(wfResult.GetError().Code()).data(),
+                         std::string(wfResult.GetError().Message()).c_str());
             // Clean up temp files that were written
             for (auto idx : writtenIndices) {
                 std::error_code rmEc;
@@ -766,8 +746,8 @@ auto main(int argc, char* argv[]) -> int {
         if (auto backupResult = PrepareOutputBackup(state, force || plan.allowOverwrite);
             backupResult.IsErr()) {
             std::fprintf(stderr, "Error preparing %s [%s]: %s\n", plan.finalPath.string().c_str(),
-                         ErrorCodeName(backupResult.GetError()),
-                         std::string(backupResult.GetMessage()).c_str());
+                         duct::ErrorCodeName(backupResult.GetError().Code()).data(),
+                         std::string(backupResult.GetError().Message()).c_str());
             RollbackFinalizedOutputs(finalizeStates);
             CleanupTempFiles(allPlans);
             return 1;
@@ -776,8 +756,8 @@ auto main(int argc, char* argv[]) -> int {
         if (auto finalizeResult = FinalizeOutputFile(plan.tempPath, plan.finalPath);
             finalizeResult.IsErr()) {
             std::fprintf(stderr, "Error finalizing %s [%s]: %s\n", plan.finalPath.string().c_str(),
-                         ErrorCodeName(finalizeResult.GetError()),
-                         std::string(finalizeResult.GetMessage()).c_str());
+                         duct::ErrorCodeName(finalizeResult.GetError().Code()).data(),
+                         std::string(finalizeResult.GetError().Message()).c_str());
             finalizeStates.push_back(std::move(state));
             RollbackFinalizedOutputs(finalizeStates);
             CleanupTempFiles(allPlans);

@@ -83,35 +83,35 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             if (key == "title") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 config.window.title = std::move(parsed).Unwrap();
             } else if (key == "width") {
                 auto parsed = parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 config.window.width = parsed.Unwrap();
             } else if (key == "height") {
                 auto parsed = parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 config.window.height = parsed.Unwrap();
             } else if (key == "resizable") {
                 auto parsed = parse::ParseBool(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 config.window.resizable = parsed.Unwrap();
             } else if (key == "high_dpi") {
                 auto parsed = parse::ParseBool(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 config.window.highDpi = parsed.Unwrap();
@@ -122,28 +122,28 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             if (key == "clear_color") {
                 auto parsed = parse::ParseFloat4(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 config.rendering.clearColor = parsed.Unwrap();
             } else if (key == "validation") {
                 auto parsed = parse::ParseBool(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 config.rendering.validation = parsed.Unwrap();
             } else if (key == "vsync") {
                 auto parsed = ParseVsync(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 config.rendering.vsync = std::move(parsed).Unwrap();
             } else if (key == "mode") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 std::string mode = parse::ToLowerAscii(std::move(parsed).Unwrap());
@@ -157,7 +157,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else if (key == "shader_dir") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 std::string dir = std::move(parsed).Unwrap();
@@ -173,7 +173,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             if (key == "tick_rate") {
                 auto parsed = parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 const int tickRate = parsed.Unwrap();
@@ -192,7 +192,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             if (key == "engine_resource_dir") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
-                    return Result<EngineConfig>::Err(parsed.GetError(),
+                    return Result<EngineConfig>::Err(parsed.GetError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value));
                 }
                 std::string dir = std::move(parsed).Unwrap();

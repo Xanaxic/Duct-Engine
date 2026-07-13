@@ -9,14 +9,14 @@ namespace {
 
 TEST(D3D12Adapter, ResolvesSelectedAdapterWithMatchingInfo) {
     auto adaptersResult = duct::rhi::d3d12::EnumerateAdapterInfos();
-    ASSERT_TRUE(adaptersResult.IsOk()) << adaptersResult.GetMessage();
+    ASSERT_TRUE(adaptersResult.IsOk()) << adaptersResult.GetError().Message();
 
     auto selectedResult = duct::rhi::SelectDefaultAdapter(adaptersResult.Unwrap());
-    ASSERT_TRUE(selectedResult.IsOk()) << selectedResult.GetMessage();
+    ASSERT_TRUE(selectedResult.IsOk()) << selectedResult.GetError().Message();
     const duct::rhi::AdapterInfo selected = selectedResult.Unwrap();
 
     auto resolvedResult = duct::rhi::d3d12::FindAdapterWithInfo(selected);
-    ASSERT_TRUE(resolvedResult.IsOk()) << resolvedResult.GetMessage();
+    ASSERT_TRUE(resolvedResult.IsOk()) << resolvedResult.GetError().Message();
     const duct::rhi::d3d12::ResolvedD3D12Adapter resolved = std::move(resolvedResult).Unwrap();
 
     ASSERT_NE(resolved.adapter.Get(), nullptr);
@@ -28,14 +28,14 @@ TEST(D3D12Adapter, ResolvesSelectedAdapterWithMatchingInfo) {
 
 TEST(D3D12Adapter, PresentationQueryUsesResolvedSelectedAdapterCapability) {
     auto adaptersResult = duct::rhi::d3d12::EnumerateAdapterInfos();
-    ASSERT_TRUE(adaptersResult.IsOk()) << adaptersResult.GetMessage();
+    ASSERT_TRUE(adaptersResult.IsOk()) << adaptersResult.GetError().Message();
 
     auto selectedResult = duct::rhi::SelectDefaultAdapter(adaptersResult.Unwrap());
-    ASSERT_TRUE(selectedResult.IsOk()) << selectedResult.GetMessage();
+    ASSERT_TRUE(selectedResult.IsOk()) << selectedResult.GetError().Message();
     const duct::rhi::AdapterInfo selected = selectedResult.Unwrap();
 
     auto presentResult = duct::rhi::d3d12::AdapterSupportsPresentation(selected);
-    ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
+    ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetError().Message();
     EXPECT_EQ(presentResult.Unwrap(), selected.supportsRequiredFeatures);
 }
 

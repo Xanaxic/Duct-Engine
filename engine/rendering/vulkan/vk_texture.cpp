@@ -36,8 +36,7 @@ namespace duct::rhi::vulkan {
 auto MakeVulkanImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo> {
     auto validateResult = rhi::Validate(desc);
     if (validateResult.IsErr()) {
-        return Result<VkImageCreateInfo>::Err(validateResult.GetError(),
-                                              std::string(validateResult.GetMessage()));
+        return Result<VkImageCreateInfo>::Err(validateResult.GetError());
     }
     if (desc.dimension != TextureDimension::Texture2D &&
         desc.dimension != TextureDimension::TextureCube) {
@@ -179,8 +178,7 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
     -> Result<VulkanTexture> {
     auto imageInfoResult = MakeVulkanImageCreateInfo(desc);
     if (imageInfoResult.IsErr()) {
-        return Result<VulkanTexture>::Err(imageInfoResult.GetError(),
-                                          std::string(imageInfoResult.GetMessage()));
+        return Result<VulkanTexture>::Err(imageInfoResult.GetError());
     }
     VkImageCreateInfo imageInfo = std::move(imageInfoResult).Unwrap();
     const VkFormat vkFormat = imageInfo.format;
@@ -199,8 +197,7 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
                });
     if (allocationResult.IsErr()) {
         vkDestroyImage(device, image, nullptr);
-        return Result<VulkanTexture>::Err(allocationResult.GetError(),
-                                          std::string(allocationResult.GetMessage()));
+        return Result<VulkanTexture>::Err(allocationResult.GetError());
     }
     auto allocation = std::move(allocationResult).Unwrap();
 
@@ -208,16 +205,14 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
     if (bindResult.IsErr()) {
         allocator.Release(allocation);
         vkDestroyImage(device, image, nullptr);
-        return Result<VulkanTexture>::Err(bindResult.GetError(),
-                                          std::string(bindResult.GetMessage()));
+        return Result<VulkanTexture>::Err(bindResult.GetError());
     }
 
     auto viewInfoResult = MakeVulkanImageViewCreateInfo(image, desc, vkFormat);
     if (viewInfoResult.IsErr()) {
         allocator.Release(allocation);
         vkDestroyImage(device, image, nullptr);
-        return Result<VulkanTexture>::Err(viewInfoResult.GetError(),
-                                          std::string(viewInfoResult.GetMessage()));
+        return Result<VulkanTexture>::Err(viewInfoResult.GetError());
     }
     VkImageViewCreateInfo viewInfo = std::move(viewInfoResult).Unwrap();
 
@@ -227,8 +222,7 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
         if (viewResult != VK_SUCCESS) {
             allocator.Release(allocation);
             vkDestroyImage(device, image, nullptr);
-            return Result<VulkanTexture>::Err(VkResultToErrorCode(viewResult),
-                                              BuildVkErrorMessage("vkCreateImageView", viewResult));
+            return Result<VulkanTexture>::Err(MakeVkError("vkCreateImageView", viewResult));
         }
     }
 
@@ -254,24 +248,21 @@ auto VulkanTexture::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
                                  const TextureDesc& desc) -> Result<VulkanTexture> {
     auto imageInfoResult = MakeVulkanImageCreateInfo(desc);
     if (imageInfoResult.IsErr()) {
-        return Result<VulkanTexture>::Err(imageInfoResult.GetError(),
-                                          std::string(imageInfoResult.GetMessage()));
+        return Result<VulkanTexture>::Err(imageInfoResult.GetError());
     }
     VkImageCreateInfo imageInfo = std::move(imageInfoResult).Unwrap();
     const VkFormat vkFormat = imageInfo.format;
 
     auto imageResult = allocator.CreateAliasingImage(backingAllocation, offset, imageInfo);
     if (imageResult.IsErr()) {
-        return Result<VulkanTexture>::Err(imageResult.GetError(),
-                                          std::string(imageResult.GetMessage()));
+        return Result<VulkanTexture>::Err(imageResult.GetError());
     }
     VkImage image = imageResult.Unwrap();
 
     auto viewInfoResult = MakeVulkanImageViewCreateInfo(image, desc, vkFormat);
     if (viewInfoResult.IsErr()) {
         vkDestroyImage(device, image, nullptr);
-        return Result<VulkanTexture>::Err(viewInfoResult.GetError(),
-                                          std::string(viewInfoResult.GetMessage()));
+        return Result<VulkanTexture>::Err(viewInfoResult.GetError());
     }
     VkImageViewCreateInfo viewInfo = std::move(viewInfoResult).Unwrap();
 
@@ -279,8 +270,7 @@ auto VulkanTexture::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
     const VkResult viewResult = vkCreateImageView(device, &viewInfo, nullptr, &imageView);
     if (viewResult != VK_SUCCESS) {
         vkDestroyImage(device, image, nullptr);
-        return Result<VulkanTexture>::Err(VkResultToErrorCode(viewResult),
-                                          BuildVkErrorMessage("vkCreateImageView", viewResult));
+        return Result<VulkanTexture>::Err(MakeVkError("vkCreateImageView", viewResult));
     }
 
     if (desc.debugName) {

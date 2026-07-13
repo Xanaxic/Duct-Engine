@@ -61,8 +61,7 @@ auto SceneDocument::Create(std::string projectRelativePath, std::filesystem::pat
     // Validate the path before building the id.
     if (auto valid = editor_framework::EditorDocumentId::ValidateRelativePath(projectRelativePath);
         valid.IsErr()) {
-        return Result<std::unique_ptr<SceneDocument>>::Err(
-            valid.GetError(), "SceneDocument::Create: " + std::string(valid.GetMessage()));
+        return duct::PropagateError(valid.GetError(), "SceneDocument::Create: ");
     }
 
     auto id = editor_framework::EditorDocumentId::FromRelativePath(
@@ -98,15 +97,13 @@ auto SceneDocument::Save() -> Result<void> {
 
     auto bytes = serializer_->Save(*world_);
     if (bytes.IsErr()) {
-        return Result<void>::Err(bytes.GetError(), "SceneDocument::Save serialize: " +
-                                                       std::string(bytes.GetMessage()));
+        return duct::PropagateError(bytes.GetError(), "SceneDocument::Save serialize: ");
     }
 
     const auto& data = bytes.Unwrap();
     if (auto wrote = io::WriteBinaryFileAtomic(absoluteSavePath_, data, "SceneDocument");
         wrote.IsErr()) {
-        return Result<void>::Err(wrote.GetError(),
-                                 "SceneDocument::Save write: " + std::string(wrote.GetMessage()));
+        return duct::PropagateError(wrote.GetError(), "SceneDocument::Save write: ");
     }
 
     requiresInitialSave_ = false;

@@ -31,7 +31,7 @@ protected:
         world_ = std::make_unique<duct::ecs::World>();
         sceneWorld_ = std::make_unique<duct::scene::SceneWorld>(*world_);
         auto reflResult = EditorReflectionContext::Create();
-        ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetMessage();
+        ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
         reflection_ = std::make_unique<EditorReflectionContext>(std::move(reflResult).Unwrap());
         serializer_ =
             std::make_unique<duct::scene::SceneSerializer>(reflection_->Types());
@@ -57,7 +57,7 @@ private:
 TEST_F(SceneDocumentTest, CreateWithValidPathSucceeds) {
     auto result = SceneDocument::Create("Scenes/Main.ductscene", {}, SceneWorld(), Serializer(),
                                         CommandStack());
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_NE(result.Unwrap(), nullptr);
 }
 
@@ -65,14 +65,14 @@ TEST_F(SceneDocumentTest, CreateWithAbsolutePathFails) {
     auto result = SceneDocument::Create("/absolute/path/Main.ductscene", {}, SceneWorld(),
                                         Serializer(), CommandStack());
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST_F(SceneDocumentTest, CreateWithDotDotPathFails) {
     auto result = SceneDocument::Create("../BadPath/Main.ductscene", {}, SceneWorld(), Serializer(),
                                         CommandStack());
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 // ---------------------------------------------------------------------------
@@ -134,7 +134,7 @@ TEST_F(SceneDocumentTest, SaveWithNoPathFails) {
                    .Unwrap();
     auto result = doc->Save();
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST_F(SceneDocumentTest, SaveWithPathSucceedsAndClearsDirty) {
@@ -149,7 +149,7 @@ TEST_F(SceneDocumentTest, SaveWithPathSucceedsAndClearsDirty) {
     EXPECT_TRUE(doc->IsDirty());
 
     auto result = doc->Save();
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(doc->IsDirty());
     EXPECT_TRUE(std::filesystem::exists(savePath));
 
@@ -169,7 +169,7 @@ TEST_F(SceneDocumentTest, CanRegisterInRegistry) {
 
     EditorDocumentRegistry reg;
     auto handle = reg.Register(std::move(doc));
-    ASSERT_TRUE(handle.IsOk()) << handle.GetMessage();
+    ASSERT_TRUE(handle.IsOk()) << handle.GetError().Message();
 
     reg.SetActiveDocument(handle.Unwrap());
     EXPECT_NE(reg.GetActiveDocument(), nullptr);
@@ -187,7 +187,7 @@ TEST_F(SceneDocumentTest, DuplicateRegistrationFails) {
     ASSERT_TRUE(reg.Register(std::move(doc1)).IsOk());
     auto second = reg.Register(std::move(doc2));
     EXPECT_TRUE(second.IsErr());
-    EXPECT_EQ(second.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(second.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 } // namespace

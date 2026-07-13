@@ -269,22 +269,18 @@ auto EnumeratePhysicalDevices(VkInstance instance) -> Result<std::vector<VkPhysi
     std::uint32_t deviceCount = 0;
     const VkResult enumResult = vkEnumeratePhysicalDevices(instance, &deviceCount, nullptr);
     if (enumResult != VK_SUCCESS) {
-        return Result<std::vector<VkPhysicalDevice>>::Err(
-            VkResultToErrorCode(enumResult),
-            BuildVkErrorMessage("vkEnumeratePhysicalDevices", enumResult));
+        return Result<std::vector<VkPhysicalDevice>>::Err(MakeVkError("vkEnumeratePhysicalDevices", enumResult));
     }
 
     if (deviceCount == 0) {
         return Result<std::vector<VkPhysicalDevice>>::Err(
-            ErrorCode::Unknown, "No Vulkan-capable physical devices found");
+            ErrorCode::BackendFailure, "No Vulkan-capable physical devices found");
     }
 
     std::vector<VkPhysicalDevice> devices(deviceCount);
     const VkResult fillResult = vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
     if (fillResult != VK_SUCCESS) {
-        return Result<std::vector<VkPhysicalDevice>>::Err(
-            VkResultToErrorCode(fillResult),
-            BuildVkErrorMessage("vkEnumeratePhysicalDevices", fillResult));
+        return Result<std::vector<VkPhysicalDevice>>::Err(MakeVkError("vkEnumeratePhysicalDevices", fillResult));
     }
     return Result<std::vector<VkPhysicalDevice>>::Ok(std::move(devices));
 }
@@ -355,8 +351,7 @@ auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
 auto EnumeratePhysicalDeviceAdapters(VkInstance instance) -> Result<std::vector<AdapterInfo>> {
     auto devicesResult = EnumeratePhysicalDevices(instance);
     if (devicesResult.IsErr()) {
-        return Result<std::vector<AdapterInfo>>::Err(devicesResult.GetError(),
-                                                     std::string(devicesResult.GetMessage()));
+        return Result<std::vector<AdapterInfo>>::Err(devicesResult.GetError());
     }
 
     const auto& devices = devicesResult.Unwrap();
@@ -377,7 +372,7 @@ auto PhysicalDeviceSupportsPresentation(VkInstance instance, VkSurfaceKHR surfac
 
     auto devicesResult = EnumeratePhysicalDevices(instance);
     if (devicesResult.IsErr()) {
-        return Result<bool>::Err(devicesResult.GetError(), std::string(devicesResult.GetMessage()));
+        return Result<bool>::Err(devicesResult.GetError());
     }
 
     const auto& devices = devicesResult.Unwrap();
@@ -405,8 +400,7 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const Adapt
 
     auto devicesResult = EnumeratePhysicalDevices(instance);
     if (devicesResult.IsErr()) {
-        return Result<PhysicalDeviceInfo>::Err(devicesResult.GetError(),
-                                               std::string(devicesResult.GetMessage()));
+        return Result<PhysicalDeviceInfo>::Err(devicesResult.GetError());
     }
 
     const auto& devices = devicesResult.Unwrap();
@@ -436,8 +430,7 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const Adapt
 auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<PhysicalDeviceInfo> {
     auto adaptersResult = EnumeratePhysicalDeviceAdapters(instance);
     if (adaptersResult.IsErr()) {
-        return Result<PhysicalDeviceInfo>::Err(adaptersResult.GetError(),
-                                               std::string(adaptersResult.GetMessage()));
+        return Result<PhysicalDeviceInfo>::Err(adaptersResult.GetError());
     }
 
     std::vector<AdapterInfo> presentCapableAdapters;
@@ -450,8 +443,7 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<P
 
         auto presentResult = PhysicalDeviceSupportsPresentation(instance, surface, adapter);
         if (presentResult.IsErr()) {
-            return Result<PhysicalDeviceInfo>::Err(presentResult.GetError(),
-                                                   std::string(presentResult.GetMessage()));
+            return Result<PhysicalDeviceInfo>::Err(presentResult.GetError());
         }
         if (presentResult.Unwrap()) {
             presentCapableAdapters.push_back(adapter);
@@ -461,7 +453,7 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<P
     auto selectedAdapter = SelectDefaultAdapter(presentCapableAdapters);
     if (selectedAdapter.IsErr()) {
         return Result<PhysicalDeviceInfo>::Err(
-            ErrorCode::Unknown,
+            ErrorCode::BackendFailure,
             "No suitable Vulkan physical device found (Vulkan 1.3 + swapchain required)");
     }
 

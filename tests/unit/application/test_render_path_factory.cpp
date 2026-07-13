@@ -59,7 +59,7 @@ TEST(RenderPathFactory, LegacyBuiltInDemoModesReturnErrInvalidData) {
     for (const std::string mode : {"clear", "triangle", "textured_quad"}) {
         auto result = CreateRenderPath(mode, ctx, "");
         ASSERT_TRUE(result.IsErr()) << mode << " must not be a production built-in mode";
-        EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+        EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     }
 }
 
@@ -67,7 +67,7 @@ TEST(RenderPathFactory, UnknownModeReturnsErrInvalidData) {
     auto ctx = NullContext();
     auto result = CreateRenderPath("does_not_exist", ctx, "");
     ASSERT_TRUE(result.IsErr()) << "unknown mode must return Err";
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData)
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData)
         << "unknown mode must return InvalidData, not a silent nullptr fallback";
 }
 
@@ -75,7 +75,7 @@ TEST(RenderPathFactory, UnknownModeErrorMessageContainsModeName) {
     auto ctx = NullContext();
     auto result = CreateRenderPath("my_custom_mode_xyz", ctx, "");
     ASSERT_TRUE(result.IsErr());
-    const std::string msg(result.GetMessage());
+    const std::string msg(result.GetError().Message());
     EXPECT_NE(msg.find("my_custom_mode_xyz"), std::string::npos)
         << "error message should include the rejected mode name; got: " << msg;
 }
@@ -89,7 +89,7 @@ TEST(RenderPathFactoryDispatch, EmptyFactoryFallsThrough_LegacyModeReturnsErr) {
     auto ctx = NullContext();
     auto result = ResolveRenderPath({}, "clear", ctx, "");
     ASSERT_TRUE(result.IsErr()) << "legacy mode must not resolve to a production render path";
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(RenderPathFactoryDispatch, EmptyFactoryFallsThrough_UnknownMode) {
@@ -98,7 +98,7 @@ TEST(RenderPathFactoryDispatch, EmptyFactoryFallsThrough_UnknownMode) {
     auto ctx = NullContext();
     auto result = ResolveRenderPath({}, "no_such_mode", ctx, "");
     ASSERT_TRUE(result.IsErr()) << "empty factory with unknown mode must return Err";
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(RenderPathFactoryDispatch, FactoryErrIsPropagated) {
@@ -110,8 +110,8 @@ TEST(RenderPathFactoryDispatch, FactoryErrIsPropagated) {
     auto ctx = NullContext();
     auto result = ResolveRenderPath(std::move(factory), "scene", ctx, "");
     ASSERT_TRUE(result.IsErr()) << "factory Err must propagate";
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("intentional failure"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("intentional failure"), std::string::npos);
 }
 
 TEST(RenderPathFactoryDispatch, FactoryOkNullptrBecomesInvalidData) {
@@ -124,7 +124,7 @@ TEST(RenderPathFactoryDispatch, FactoryOkNullptrBecomesInvalidData) {
     auto ctx = NullContext();
     auto result = ResolveRenderPath(std::move(factory), "scene", ctx, "");
     ASSERT_TRUE(result.IsErr()) << "factory Ok(nullptr) must become an Err";
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData)
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData)
         << "factory Ok(nullptr) must produce InvalidData, not silent clear fallback";
 }
 

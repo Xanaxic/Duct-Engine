@@ -56,8 +56,7 @@ namespace {
 
     auto bytes = context.serializer->Save(*context.sceneWorld);
     if (bytes.IsErr()) {
-        return Result<void>::Err(bytes.GetError(), "Scene document save serialize: " +
-                                                       std::string(bytes.GetMessage()));
+        return duct::PropagateError(bytes.GetError(), "Scene document save serialize: ");
     }
 
     const auto& data = bytes.Unwrap();
@@ -106,16 +105,14 @@ auto ClassifySceneDocumentPath(const std::filesystem::path& absolutePath,
 
     auto canonicalPath = WeaklyCanonical(absolutePath, "scene path");
     if (canonicalPath.IsErr()) {
-        return Result<EditorSceneDocumentSource>::Err(canonicalPath.GetError(),
-                                                      std::string(canonicalPath.GetMessage()));
+        return Result<EditorSceneDocumentSource>::Err(canonicalPath.GetError());
     }
     auto pathValue = std::move(canonicalPath).Unwrap();
 
     if (projectContentRoot.has_value() && !projectContentRoot->empty()) {
         auto canonicalRoot = WeaklyCanonical(*projectContentRoot, "project content root");
         if (canonicalRoot.IsErr()) {
-            return Result<EditorSceneDocumentSource>::Err(canonicalRoot.GetError(),
-                                                          std::string(canonicalRoot.GetMessage()));
+            return Result<EditorSceneDocumentSource>::Err(canonicalRoot.GetError());
         }
 
         std::error_code ec;
@@ -143,8 +140,7 @@ auto SaveSceneDocument(const EditorSceneDocumentSource& source,
 
     auto wrote = WriteSceneDocumentToPath(source.absolutePath, context);
     if (wrote.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(wrote.GetError(),
-                                                    std::string(wrote.GetMessage()));
+        return Result<SaveSceneDocumentResult>::Err(wrote.GetError());
     }
     return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{
         .status = SaveSceneDocumentStatus::Saved,
@@ -165,14 +161,12 @@ auto SaveSceneDocumentAs(const EditorSceneDocumentSource& source,
 
     auto wrote = WriteSceneDocumentToPath(*selectedPath, context);
     if (wrote.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(wrote.GetError(),
-                                                    std::string(wrote.GetMessage()));
+        return Result<SaveSceneDocumentResult>::Err(wrote.GetError());
     }
 
     auto classified = ClassifySceneDocumentPath(*selectedPath, context.projectContentRoot);
     if (classified.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(classified.GetError(),
-                                                    std::string(classified.GetMessage()));
+        return Result<SaveSceneDocumentResult>::Err(classified.GetError());
     }
 
     return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{

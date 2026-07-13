@@ -35,8 +35,7 @@ auto ComponentEditorRegistry::GetInstance(World& world, EntityHandle entity,
 
     auto resolved = it->second(world, entity);
     if (resolved.IsErr()) {
-        return Result<MutableComponentInstanceView>::Err(resolved.GetError(),
-                                                         std::string(resolved.GetMessage()));
+        return Result<MutableComponentInstanceView>::Err(resolved.GetError());
     }
 
     return Result<MutableComponentInstanceView>::Ok(

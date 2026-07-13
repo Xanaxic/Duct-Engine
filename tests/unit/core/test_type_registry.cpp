@@ -68,7 +68,7 @@ TEST(TypeRegistry, DuplicateTypeHash) {
     EXPECT_TRUE(reg.RegisterComponent(std::move(desc1)).IsOk());
     auto result = reg.RegisterComponent(std::move(desc2));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 // Test 4: Duplicate typeName returns Err with ErrorCode::AlreadyExists
@@ -79,7 +79,7 @@ TEST(TypeRegistry, DuplicateTypeName) {
     EXPECT_TRUE(reg.RegisterComponent(std::move(desc1)).IsOk());
     auto result = reg.RegisterComponent(std::move(desc2));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 // Test 5: Empty typeName returns Err
@@ -88,7 +88,7 @@ TEST(TypeRegistry, EmptyTypeName) {
     auto desc = MakeValidDesc(5001, "");
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // Test 6: size == 0 returns Err
@@ -97,7 +97,7 @@ TEST(TypeRegistry, ZeroSize) {
     auto desc = MakeValidDesc(6001, "ZeroSizeComponent", 0, 8);
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // Test 7: alignment == 0 returns Err
@@ -106,7 +106,7 @@ TEST(TypeRegistry, ZeroAlignment) {
     auto desc = MakeValidDesc(7001, "ZeroAlignComponent", 64, 0);
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(TypeRegistry, RejectsNonPowerOfTwoAlignment) {
@@ -114,7 +114,7 @@ TEST(TypeRegistry, RejectsNonPowerOfTwoAlignment) {
     auto desc = MakeValidDesc(7002, "NonPowerOfTwoAlignment", 64, 3);
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // Test 8: typeHash == 0 returns Err
@@ -123,7 +123,7 @@ TEST(TypeRegistry, ZeroTypeHash) {
     auto desc = MakeValidDesc(0, "ZeroHashComponent");
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // Test 9: Registration with valid PropertyInfo works
@@ -179,7 +179,7 @@ TEST(TypeRegistry, RejectsDuplicatePropertyName) {
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 TEST(TypeRegistry, RejectsEmptyPropertyName) {
@@ -193,7 +193,7 @@ TEST(TypeRegistry, RejectsEmptyPropertyName) {
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(TypeRegistry, RejectsZeroPropertyVersion) {
@@ -208,7 +208,7 @@ TEST(TypeRegistry, RejectsZeroPropertyVersion) {
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(TypeRegistry, RejectsZeroSchemaVersion) {
@@ -218,7 +218,7 @@ TEST(TypeRegistry, RejectsZeroSchemaVersion) {
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(TypeRegistry, RejectsSchemaVersionLowerThanPropertyVersion) {
@@ -234,7 +234,7 @@ TEST(TypeRegistry, RejectsSchemaVersionLowerThanPropertyVersion) {
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(TypeRegistry, RejectsSchemaVersionAboveU16Max) {
@@ -244,7 +244,7 @@ TEST(TypeRegistry, RejectsSchemaVersionAboveU16Max) {
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(TypeRegistry, RejectsPropertyStorageOutsideComponent) {
@@ -258,7 +258,7 @@ TEST(TypeRegistry, RejectsPropertyStorageOutsideComponent) {
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(TypeRegistry, RejectsPropertyStorageOffsetOverflow) {
@@ -272,7 +272,7 @@ TEST(TypeRegistry, RejectsPropertyStorageOffsetOverflow) {
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(TypeRegistry, RejectsOverlappingPropertyStorage) {
@@ -299,7 +299,7 @@ TEST(TypeRegistry, RejectsOverlappingPropertyStorage) {
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(TypeRegistry, AllowsOverlappingCallbackLogicalRanges) {
@@ -476,12 +476,12 @@ TEST(TypeRegistry, StoredTypeIdentityCrossCheck) {
 
     auto mismatch = reg.ValidateStoredTypeIdentity(hash, "tests::RenamedType");
     ASSERT_TRUE(mismatch.IsErr());
-    EXPECT_TRUE(mismatch.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(mismatch.GetError().Code() == duct::ErrorCode::InvalidData);
 
     auto missing = reg.ValidateStoredTypeIdentity(duct::core::StableTypeHash("tests::Missing"),
                                                   "tests::Missing");
     ASSERT_TRUE(missing.IsErr());
-    EXPECT_TRUE(missing.GetError() == duct::ErrorCode::ComponentTypeNotFound);
+    EXPECT_TRUE(missing.GetError().Code() == duct::ErrorCode::ComponentTypeNotFound);
 }
 
 TEST(TypeRegistry, RegisterEnumAndLookupValues) {
@@ -538,7 +538,7 @@ TEST(TypeRegistry, EnumRejectsDuplicateNameAndValue) {
 
     auto nameResult = reg.RegisterEnum(std::move(duplicateName));
     ASSERT_TRUE(nameResult.IsErr());
-    EXPECT_TRUE(nameResult.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(nameResult.GetError().Code() == duct::ErrorCode::AlreadyExists);
 
     EnumTypeDesc duplicateValue;
     duplicateValue.enumHash = duct::core::StableTypeHash("tests::DuplicateValue");
@@ -552,7 +552,7 @@ TEST(TypeRegistry, EnumRejectsDuplicateNameAndValue) {
 
     auto valueResult = reg.RegisterEnum(std::move(duplicateValue));
     ASSERT_TRUE(valueResult.IsErr());
-    EXPECT_TRUE(valueResult.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(valueResult.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 TEST(TypeRegistry, RegisterEnumSupportsUnsigned64HighBitRawValue) {
@@ -607,5 +607,5 @@ TEST(TypeRegistry, RegisterEnumRejectsRawValueOutsideUnderlyingWidth) {
 
     auto result = reg.RegisterEnum(std::move(desc));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }

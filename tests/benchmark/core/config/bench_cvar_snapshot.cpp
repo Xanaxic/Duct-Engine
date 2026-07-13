@@ -120,7 +120,7 @@ TEST(CoreConfigCVarSnapshotBenchmark, RecordsTiming) {
         std::vector<CVarPtr<int>> cvars;
         PopulateIntCVars("bench.snapshot.lookup", kCount, names, cvars);
         auto snapshotResult = duct::config::CVarRegistry::Instance().BuildSnapshot();
-        ASSERT_TRUE(snapshotResult.IsOk()) << snapshotResult.GetMessage();
+        ASSERT_TRUE(snapshotResult.IsOk()) << snapshotResult.GetError().Message();
         auto snapshot = std::move(snapshotResult).Unwrap();
         const std::string& lookupName = names.back();
 
@@ -151,7 +151,7 @@ TEST(CoreConfigCVarSnapshotBenchmark, RecordsTiming) {
         std::vector<CVarPtr<int>> cvars;
         PopulateIntCVars("bench.snapshot.typed", kCount, names, cvars);
         auto snapshotResult = duct::config::CVarRegistry::Instance().BuildSnapshot();
-        ASSERT_TRUE(snapshotResult.IsOk()) << snapshotResult.GetMessage();
+        ASSERT_TRUE(snapshotResult.IsOk()) << snapshotResult.GetError().Message();
         auto snapshot = std::move(snapshotResult).Unwrap();
         const std::string& lookupName = names.back();
 

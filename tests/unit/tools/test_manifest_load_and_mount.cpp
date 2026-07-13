@@ -151,7 +151,7 @@ TEST(ManifestLoadAndMount, FullPipelineExplicitVirtualRoot) {
 
     auto result = duct::asset_manifest_io::LoadAndMountManifest(
         vfs, registry, "/data/model.ductmanifest", &overrideDesc);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto mountInfo = std::move(result).Unwrap();
 
     ASSERT_TRUE(mountInfo.registeredCount == 3);
@@ -255,7 +255,7 @@ TEST(ManifestLoadAndMount, VfsFileNotFound) {
     auto result = duct::asset_manifest_io::LoadAndMountManifest(vfs, registry,
                                                                 "/data/nonexistent.ductmanifest");
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == duct::ErrorCode::FileNotFound);
+    ASSERT_TRUE(result.GetError().Code() == duct::ErrorCode::FileNotFound);
 }
 
 // LU5: Invalid JSON in VFS
@@ -278,7 +278,7 @@ TEST(ManifestLoadAndMount, InvalidJsonInVfs) {
     auto result =
         duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/data/bad.ductmanifest");
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    ASSERT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // LU6: Manifest with null rootMeshAssetId
@@ -337,7 +337,7 @@ TEST(ManifestLoadAndMount, InvalidManifestVersion) {
     auto result =
         duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/data/model.ductmanifest");
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    ASSERT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // LU8: Empty manifest file (0 bytes)
@@ -360,7 +360,7 @@ TEST(ManifestLoadAndMount, EmptyManifestFile) {
     auto result =
         duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/data/empty.ductmanifest");
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    ASSERT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // LU9: Override desc with invalid explicit virtualRoot
@@ -392,7 +392,7 @@ TEST(ManifestLoadAndMount, OverrideDescInvalidVirtualRoot) {
     auto result = duct::asset_manifest_io::LoadAndMountManifest(
         vfs, registry, "/data/model.ductmanifest", &overrideDesc);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+    ASSERT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
 }
 
 // LU10: Trailing slash on manifest path — rejected because normalized path lacks
@@ -419,7 +419,7 @@ TEST(ManifestLoadAndMount, TrailingSlashOnManifestPath) {
     // Path "/foo/" normalizes to "/foo" which lacks ".ductmanifest"
     auto result = duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/foo/");
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+    ASSERT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
 }
 
 // LU11: Nested multi-level manifest path "/data/a/b/c/model.ductmanifest"

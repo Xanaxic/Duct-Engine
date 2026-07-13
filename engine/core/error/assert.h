@@ -1,10 +1,17 @@
 #pragma once
 
+#include <source_location>
 #include <string_view>
 
 namespace duct {
 
-[[noreturn]] void Fatal(std::string_view moduleName, std::string_view message);
+class Error;
+
+[[noreturn]] void Fatal(std::string_view moduleName, std::string_view message,
+                        std::source_location location = std::source_location::current());
+
+[[noreturn]] void Fatal(std::string_view moduleName, const Error& error,
+                        std::source_location location = std::source_location::current());
 
 void AssertFailed(const char* condition, const char* message, const char* file, int line);
 

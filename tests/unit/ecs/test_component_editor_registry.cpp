@@ -60,7 +60,7 @@ TEST(ComponentEditorRegistry, UnregisteredTypeReturnsComponentTypeNotFound) {
 
     auto view = editor.GetInstance(world, entity, kHealthHash); // never registered
     ASSERT_TRUE(view.IsErr());
-    EXPECT_EQ(view.GetError(), ErrorCode::ComponentTypeNotFound);
+    EXPECT_EQ(view.GetError().Code(), ErrorCode::ComponentTypeNotFound);
 }
 
 TEST(ComponentEditorRegistry, ValidEntityWithoutComponentReturnsEmptyView) {
@@ -85,11 +85,11 @@ TEST(ComponentEditorRegistry, InvalidEntityPropagatesEntityNotFound) {
 
     auto view = editor.GetInstance(world, entity, kHealthHash);
     ASSERT_TRUE(view.IsErr());
-    EXPECT_EQ(view.GetError(), ErrorCode::EntityNotFound);
+    EXPECT_EQ(view.GetError().Code(), ErrorCode::EntityNotFound);
 
     auto nullView = editor.GetInstance(world, ecs::EntityHandle::Null(), kHealthHash);
     ASSERT_TRUE(nullView.IsErr());
-    EXPECT_EQ(nullView.GetError(), ErrorCode::EntityNotFound);
+    EXPECT_EQ(nullView.GetError().Code(), ErrorCode::EntityNotFound);
 }
 
 TEST(ComponentEditorRegistry, DuplicateRegistrationRejected) {
@@ -97,7 +97,7 @@ TEST(ComponentEditorRegistry, DuplicateRegistrationRejected) {
     ASSERT_TRUE(editor.RegisterComponent<Health>(kHealthHash).IsOk());
     auto again = editor.RegisterComponent<Health>(kHealthHash);
     ASSERT_TRUE(again.IsErr());
-    EXPECT_EQ(again.GetError(), ErrorCode::AlreadyExists);
+    EXPECT_EQ(again.GetError().Code(), ErrorCode::AlreadyExists);
 }
 
 TEST(ComponentEditorRegistry, ZeroHashAndEmptyAccessorRejected) {

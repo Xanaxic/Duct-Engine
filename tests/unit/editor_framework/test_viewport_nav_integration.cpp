@@ -48,7 +48,7 @@ struct NavHarness {
         // Real builtin actions + default chords — exactly what the workbench registers.
         EXPECT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
         auto navIdsResult = duct::editor_framework::ResolveViewportNavIds(actions);
-        EXPECT_TRUE(navIdsResult.IsOk()) << navIdsResult.GetMessage();
+        EXPECT_TRUE(navIdsResult.IsOk()) << navIdsResult.GetError().Message();
         navIds = navIdsResult.Unwrap();
     }
 
@@ -63,7 +63,7 @@ struct NavHarness {
             .imguiWantsTextInput = wantsText,
         };
         auto resolved = inputSystem.ResolveFrame(inputDesc);
-        ASSERT_TRUE(resolved.IsOk()) << resolved.GetMessage();
+        ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
         statesStorage_ = std::move(resolved).Unwrap();
 
         duct::editor_framework::ViewportNavFrameDesc navDesc{};

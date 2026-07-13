@@ -110,9 +110,8 @@ auto EditorDocumentRegistry::Register(std::unique_ptr<IEditorDocument> doc)
 
     const auto& id = doc->Id();
     if (auto valid = id.Validate(); valid.IsErr()) {
-        return Result<EditorDocumentInstanceId>::Err(
-            valid.GetError(), "EditorDocumentRegistry::Register: invalid document id: " +
-                                  std::string(valid.GetMessage()));
+        return duct::PropagateError(valid.GetError(),
+                                    "EditorDocumentRegistry::Register: invalid document id: ");
     }
 
     auto key = MakeKey(id);
@@ -145,10 +144,9 @@ auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id
             "EditorDocumentRegistry::RefreshDocumentIdentity: handle not found");
     }
     if (auto valid = previousId.Validate(); valid.IsErr()) {
-        return Result<void>::Err(
+        return duct::PropagateError(
             valid.GetError(),
-            "EditorDocumentRegistry::RefreshDocumentIdentity: invalid previous id: " +
-                std::string(valid.GetMessage()));
+            "EditorDocumentRegistry::RefreshDocumentIdentity: invalid previous id: ");
     }
 
     const std::size_t idx = handleIt->second;
@@ -162,9 +160,8 @@ auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id
 
     const auto& newId = impl_->entries[idx].document->Id();
     if (auto valid = newId.Validate(); valid.IsErr()) {
-        return Result<void>::Err(
-            valid.GetError(), "EditorDocumentRegistry::RefreshDocumentIdentity: invalid new id: " +
-                                  std::string(valid.GetMessage()));
+        return duct::PropagateError(
+            valid.GetError(), "EditorDocumentRegistry::RefreshDocumentIdentity: invalid new id: ");
     }
     auto newKey = MakeKey(newId);
     auto duplicate = impl_->indexByKey.find(newKey);
@@ -195,9 +192,8 @@ auto EditorDocumentRegistry::CanReplaceDocument(EditorDocumentInstanceId id,
 
     const auto& newId = doc.Id();
     if (auto valid = newId.Validate(); valid.IsErr()) {
-        return Result<void>::Err(
-            valid.GetError(), "EditorDocumentRegistry::CanReplaceDocument: invalid document id: " +
-                                  std::string(valid.GetMessage()));
+        return duct::PropagateError(
+            valid.GetError(), "EditorDocumentRegistry::CanReplaceDocument: invalid document id: ");
     }
 
     const std::size_t idx = handleIt->second;
@@ -219,9 +215,8 @@ auto EditorDocumentRegistry::ReplaceDocument(EditorDocumentInstanceId id,
     }
     auto canReplace = CanReplaceDocument(id, *doc);
     if (canReplace.IsErr()) {
-        return Result<void>::Err(canReplace.GetError(),
-                                 "EditorDocumentRegistry::ReplaceDocument: " +
-                                     std::string(canReplace.GetMessage()));
+        return duct::PropagateError(canReplace.GetError(),
+                                    "EditorDocumentRegistry::ReplaceDocument: ");
     }
 
     const auto handleIt = impl_->indexByHandle.find(id.value);

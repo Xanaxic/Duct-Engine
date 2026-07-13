@@ -1167,7 +1167,7 @@ JobSystem::~JobSystem() {
     auto shutdownResult = impl_->Shutdown();
     if (shutdownResult.IsErr()) {
         std::string message = "JobSystem destructor implicit Shutdown() failed: ";
-        message += shutdownResult.GetMessage();
+        message += shutdownResult.GetError().Message();
         Fatal("JobSystem", message);
     }
 }

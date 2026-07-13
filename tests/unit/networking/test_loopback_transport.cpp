@@ -94,7 +94,7 @@ TEST(LoopbackTransport, FullQueueSendReturnsErrNoSilentDrop) {
 
     auto overflow = transport.Send(ConnectionId{1}, ChannelId{0}, payload);
     ASSERT_TRUE(overflow.IsErr());
-    EXPECT_EQ(overflow.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(overflow.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(transport.QueuedCount(), kLoopbackQueueCapacity); // nothing dropped or added
 }
 

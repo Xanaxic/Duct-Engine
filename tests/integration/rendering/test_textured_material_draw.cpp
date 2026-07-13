@@ -187,11 +187,11 @@ void PrintError(std::string_view step, ErrorCode code, std::string_view message)
 }
 
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& r) {
-    PrintError(step, r.GetError(), r.GetMessage());
+    PrintError(step, r.GetError().Code(), r.GetError().Message());
 }
 
 [[maybe_unused]] void PrintResultError(std::string_view step, const duct::Result<void>& r) {
-    PrintError(step, r.GetError(), r.GetMessage());
+    PrintError(step, r.GetError().Code(), r.GetError().Message());
 }
 
 auto EnsureTransformDirtyQueue(duct::ecs::World& world) -> duct::scene::TransformDirtyQueue& {
@@ -306,7 +306,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
     auto matLayout = std::move(layoutResult).Unwrap();
     auto environmentLayoutResult =
         duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
+    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
     duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, matLayout,
@@ -315,7 +315,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
 
     auto result = renderer.OnUpdate();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.hardResourceErrorCount, 1u);
     EXPECT_EQ(metrics.generatedRenderItemCount, 0u);
@@ -447,7 +447,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
     auto matLayout = std::move(layoutResult).Unwrap();
     auto environmentLayoutResult =
         duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
+    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
     duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, matLayout,
@@ -587,7 +587,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device,
     auto matLayout = std::move(layoutResult).Unwrap();
     auto environmentLayoutResult =
         duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetMessage();
+    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
     auto environmentLayout = environmentLayoutResult.Unwrap();
 
     duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, matLayout,

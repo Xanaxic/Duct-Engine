@@ -9,9 +9,9 @@ namespace {
 template <typename ResultT>
 void ExpectD3D12Unavailable(const ResultT& result) {
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    const std::string_view message = result.GetMessage();
+    const std::string_view message = result.GetError().Message();
     EXPECT_NE(message.find("D3D12"), std::string_view::npos);
 #if defined(DUCT_RHI_D3D12_DISABLED)
     EXPECT_NE(message.find("disabled"), std::string_view::npos);
@@ -29,9 +29,9 @@ void ExpectD3D12Unavailable(const ResultT& result) {
 template <typename ResultT>
 void ExpectD3D12InvalidWindow(const ResultT& result) {
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    const std::string_view message = result.GetMessage();
+    const std::string_view message = result.GetError().Message();
     EXPECT_TRUE(message.find("Window") != std::string_view::npos ||
                 message.find("window") != std::string_view::npos ||
                 message.find("HWND") != std::string_view::npos);
@@ -41,13 +41,13 @@ auto GetD3D12AdapterForCreationTest() -> duct::rhi::AdapterInfo {
 #if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
     auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::D3D12);
     if (adaptersResult.IsErr()) {
-        ADD_FAILURE() << adaptersResult.GetMessage();
+        ADD_FAILURE() << adaptersResult.GetError().Message();
         return {};
     }
 
     auto selectedResult = duct::rhi::SelectDefaultAdapter(adaptersResult.Unwrap());
     if (selectedResult.IsErr()) {
-        ADD_FAILURE() << selectedResult.GetMessage();
+        ADD_FAILURE() << selectedResult.GetError().Message();
         return {};
     }
     return selectedResult.Unwrap();
@@ -63,7 +63,7 @@ TEST(RhiDispatch, D3D12EnumerationMatchesCurrentBuildGate) {
 #if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
     auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::D3D12);
     if (adaptersResult.IsErr()) {
-        FAIL() << adaptersResult.GetMessage();
+        FAIL() << adaptersResult.GetError().Message();
     }
     ASSERT_FALSE(adaptersResult.Unwrap().empty());
     for (const duct::rhi::AdapterInfo& adapter : adaptersResult.Unwrap()) {
@@ -86,7 +86,7 @@ TEST(RhiDispatch, D3D12PresentationQueryMatchesCurrentBuildGate) {
     const duct::rhi::AdapterInfo adapter = GetD3D12AdapterForCreationTest();
     auto presentResult = duct::rhi::AdapterSupportsPresentation(adapter, window);
     if (presentResult.IsErr()) {
-        FAIL() << presentResult.GetMessage();
+        FAIL() << presentResult.GetError().Message();
     }
     EXPECT_TRUE(presentResult.Unwrap());
 #else

@@ -269,8 +269,8 @@ TEST(EnumReflection, EnumRegistrationRejectsSameNameDifferentValues) {
     ASSERT_TRUE(refReg.RegisterEnum(std::move(first)).IsOk());
     auto result = refReg.RegisterEnum(std::move(second));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::AlreadyExists);
-    EXPECT_NE(std::string(result.GetMessage()).find("metadata mismatch"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::AlreadyExists);
+    EXPECT_NE(std::string(result.GetError().Message()).find("metadata mismatch"), std::string::npos);
 }
 
 TEST(EnumReflection, EnumWriterRejectsUnknownRawValue) {
@@ -286,8 +286,8 @@ TEST(EnumReflection, EnumWriterRejectsUnknownRawValue) {
     const auto result = writer.WriteObject(&instance, EnumPropComponent::StaticTypeHash());
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("enum raw value is not registered"),
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("enum raw value is not registered"),
               std::string::npos);
 }
 
@@ -304,7 +304,7 @@ TEST(EnumReflection, EnumReaderRejectsUnknownRawValueBeforeApplying) {
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, EnumPropComponent::StaticTypeHash()).IsOk());
     auto document = writer.EndDocument();
-    ASSERT_TRUE(document.IsOk()) << document.GetMessage();
+    ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
 
     auto data = document.Unwrap();
     const auto payloadOffset = FindFirstObjectPayloadOffset(data);
@@ -323,8 +323,8 @@ TEST(EnumReflection, EnumReaderRejectsUnknownRawValueBeforeApplying) {
     const auto result = reader.ReadObject(&restored, EnumPropComponent::StaticTypeHash());
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("enum raw value is not registered"),
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("enum raw value is not registered"),
               std::string::npos);
     EXPECT_EQ(restored.projection, TestProjection::Perspective);
     EXPECT_FLOAT_EQ(restored.fovY, 10.0F);
@@ -354,7 +354,7 @@ TEST(EnumReflection, SignedInt16EnumRoundTripsThroughBinaryCodec) {
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, Enum16Component::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
-    ASSERT_TRUE(data.IsOk()) << data.GetMessage();
+    ASSERT_TRUE(data.IsOk()) << data.GetError().Message();
 
     Enum16Component restored;
     restored.mode = SignedShortMode::Positive;
@@ -396,7 +396,7 @@ TEST(EnumReflection, UnsignedUint64HighBitEnumRoundTripsThroughMetadataAndBinary
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, Enum64Component::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
-    ASSERT_TRUE(data.IsOk()) << data.GetMessage();
+    ASSERT_TRUE(data.IsOk()) << data.GetError().Message();
 
     Enum64Component restored;
     restored.flags = HighBitFlags::Low;

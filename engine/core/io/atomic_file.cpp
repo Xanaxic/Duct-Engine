@@ -54,7 +54,7 @@ void RemoveTempFileBestEffort(const std::filesystem::path& tempPath) {
                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         const std::error_code ec(static_cast<int>(GetLastError()), std::system_category());
         RemoveTempFileBestEffort(tempPath);
-        return Result<void>::Err(ErrorCode::Unknown, std::string(context) + " replace: " +
+        return Result<void>::Err(ErrorCode::PlatformFailure, std::string(context) + " replace: " +
                                                          path.string() + ": " + ec.message());
     }
     return Result<void>::Ok();
@@ -63,7 +63,7 @@ void RemoveTempFileBestEffort(const std::filesystem::path& tempPath) {
     std::filesystem::rename(tempPath, path, ec);
     if (ec) {
         RemoveTempFileBestEffort(tempPath);
-        return Result<void>::Err(ErrorCode::Unknown, std::string(context) + " replace: " +
+        return Result<void>::Err(ErrorCode::PlatformFailure, std::string(context) + " replace: " +
                                                          path.string() + ": " + ec.message());
     }
     return Result<void>::Ok();
@@ -101,14 +101,14 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
     out.flush();
     if (!out.good()) {
         RemoveTempFileBestEffort(tempPath);
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string(context) + " write temp: " + tempPath.string());
     }
 
     out.close();
     if (!out.good()) {
         RemoveTempFileBestEffort(tempPath);
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string(context) + " close temp: " + tempPath.string());
     }
 

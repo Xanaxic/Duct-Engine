@@ -47,7 +47,7 @@ RetireTonemapResourcesAfterAlreadyCompletedWork(gpu_runtime::GpuRuntime* gpuRunt
     }
     auto token = IssueTonemapRetirementTokenForAlreadyCompletedWork(gpuRuntime, debugName);
     if (token.IsErr()) {
-        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+        return Result<void>::Err(token.GetError());
     }
     auto retired = postprocess::DestroyTonemapPassResources(*gpuRuntime, resources, token.Unwrap());
     if (retired.IsErr()) {
@@ -67,7 +67,7 @@ void RetireTextureOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::TextureHandl
     }
     auto retired = gpu_runtime::RetireAfterAlreadyCompletedWork(*gpuRuntime, handle, debugName);
     if (retired.IsErr()) {
-        Fatal("ForwardFrameTargetManager", retired.GetMessage());
+        Fatal("ForwardFrameTargetManager", retired.GetError().Message());
     }
 }
 
@@ -194,8 +194,7 @@ auto ForwardFrameTargetManager::EnsureSceneColor() -> Result<void> {
 
     auto textureResult = gpuRuntime_->CreateTexture(desc);
     if (textureResult.IsErr()) {
-        return Result<void>::Err(textureResult.GetError(),
-                                 "SceneColor: " + std::string(textureResult.GetMessage()));
+        return duct::PropagateError(textureResult.GetError(), "SceneColor: ");
     }
     sceneColor_ = textureResult.Unwrap();
     sceneColorWidth_ = offscreenWidth_;
@@ -230,8 +229,7 @@ auto ForwardFrameTargetManager::EnsureSceneDepth() -> Result<void> {
 
     auto textureResult = gpuRuntime_->CreateTexture(desc);
     if (textureResult.IsErr()) {
-        return Result<void>::Err(textureResult.GetError(),
-                                 "SceneDepth: " + std::string(textureResult.GetMessage()));
+        return duct::PropagateError(textureResult.GetError(), "SceneDepth: ");
     }
     sceneDepth_ = textureResult.Unwrap();
     sceneDepthWidth_ = offscreenWidth_;
@@ -266,8 +264,7 @@ auto ForwardFrameTargetManager::EnsureViewportColor() -> Result<void> {
 
     auto textureResult = gpuRuntime_->CreateTexture(desc);
     if (textureResult.IsErr()) {
-        return Result<void>::Err(textureResult.GetError(),
-                                 "ViewportColor: " + std::string(textureResult.GetMessage()));
+        return duct::PropagateError(textureResult.GetError(), "ViewportColor: ");
     }
     viewportColor_ = textureResult.Unwrap();
     viewportColorWidth_ = offscreenWidth_;
@@ -293,9 +290,7 @@ auto ForwardFrameTargetManager::RecreateTonemapResources() -> Result<void> {
     auto destroyResult = RetireTonemapResourcesAfterAlreadyCompletedWork(
         gpuRuntime_, tonemapResources_, "forward_tonemap_recreate");
     if (destroyResult.IsErr()) {
-        return Result<void>::Err(destroyResult.GetError(),
-                                 "Tonemap resource destroy: " +
-                                     std::string(destroyResult.GetMessage()));
+        return duct::PropagateError(destroyResult.GetError(), "Tonemap resource destroy: ");
     }
 
     postprocess::TonemapPassCreateDesc desc;
@@ -311,8 +306,7 @@ auto ForwardFrameTargetManager::RecreateTonemapResources() -> Result<void> {
 
     auto resources = postprocess::CreateTonemapPassResources(*gpuRuntime_, desc);
     if (resources.IsErr()) {
-        return Result<void>::Err(resources.GetError(),
-                                 "Tonemap resources: " + std::string(resources.GetMessage()));
+        return duct::PropagateError(resources.GetError(), "Tonemap resources: ");
     }
     tonemapResources_ = resources.Unwrap();
     return Result<void>::Ok();
@@ -322,8 +316,7 @@ auto ForwardFrameTargetManager::BindTonemapInput() -> Result<void> {
     auto bindResult =
         postprocess::BindTonemapPassInput(*gpuRuntime_, tonemapResources_, sceneColor_);
     if (bindResult.IsErr()) {
-        return Result<void>::Err(bindResult.GetError(),
-                                 "Tonemap input: " + std::string(bindResult.GetMessage()));
+        return duct::PropagateError(bindResult.GetError(), "Tonemap input: ");
     }
     return Result<void>::Ok();
 }
@@ -466,8 +459,7 @@ auto ForwardFrameTargetManager::AddTonemapPass(frame_graph::FrameGraph& frameGra
 
     auto tonemapResult = postprocess::AddTonemapPass(frameGraph, tonemapResources_, tonemapDesc);
     if (tonemapResult.IsErr()) {
-        return Result<postprocess::PostProcessImage>::Err(tonemapResult.GetError(),
-                                                          std::string(tonemapResult.GetMessage()));
+        return Result<postprocess::PostProcessImage>::Err(tonemapResult.GetError());
     }
 
     pendingSceneColorState_ = rhi::ResourceState::ShaderRead;
@@ -525,7 +517,7 @@ void ForwardFrameTargetManager::DestroyResourcesOrFatal() noexcept {
     auto retired = RetireTonemapResourcesAfterAlreadyCompletedWork(gpuRuntime_, tonemapResources_,
                                                                    "forward_tonemap_destroy");
     if (retired.IsErr()) {
-        Fatal("ForwardFrameTargetManager", retired.GetMessage());
+        Fatal("ForwardFrameTargetManager", retired.GetError().Message());
     }
     DestroySceneColor();
     DestroySceneDepth();

@@ -7,6 +7,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -31,9 +32,7 @@ std::vector<std::unique_ptr<LogSink>> gSinks;
 bool gInitialized = false;
 bool gImplicitConsoleOnly = false;
 LogHealth gHealth;
-bool gHasPendingFailure = false;
-ErrorCode gPendingFailureCode = ErrorCode::Unknown;
-std::string gPendingFailureMessage;
+std::optional<Error> gPendingFailure;
 ConsoleSink gEmergencyConsoleSink;
 
 std::string VFormatMessage(const char* format, va_list args) {
@@ -66,23 +65,19 @@ bool ShouldWrite(Level level, const Category& category) {
 
 void ResetSessionHealth() {
     gHealth = LogHealth{};
-    gHasPendingFailure = false;
-    gPendingFailureCode = ErrorCode::Unknown;
-    gPendingFailureMessage.clear();
+    gPendingFailure.reset();
 }
 
-void RecordError(ErrorCode code, std::string message) {
+void RecordError(Error error) {
     if (!gHealth.hasError) {
         gHealth.hasError = true;
-        gHealth.firstErrorCode = code;
-        gHealth.firstErrorMessage = message;
+        gHealth.firstErrorCode = error.Code();
+        gHealth.firstErrorMessage = std::string(error.Message());
     }
 
-    gHealth.lastErrorCode = code;
-    gHealth.lastErrorMessage = message;
-    gHasPendingFailure = true;
-    gPendingFailureCode = code;
-    gPendingFailureMessage = std::move(message);
+    gHealth.lastErrorCode = error.Code();
+    gHealth.lastErrorMessage = std::string(error.Message());
+    gPendingFailure = std::move(error);
 }
 
 void RecordFailure(const Result<void>& result, bool flushFailure) {
@@ -95,16 +90,17 @@ void RecordFailure(const Result<void>& result, bool flushFailure) {
     } else {
         ++gHealth.sinkWriteFailureCount;
     }
-    RecordError(result.GetError(), std::string{result.GetMessage()});
+    RecordError(result.GetError());
 }
 
 Result<void> TakePendingFailure() {
-    if (!gHasPendingFailure) {
+    if (!gPendingFailure.has_value()) {
         return Result<void>::Ok();
     }
 
-    gHasPendingFailure = false;
-    return Result<void>::Err(gPendingFailureCode, gPendingFailureMessage);
+    auto error = std::move(*gPendingFailure);
+    gPendingFailure.reset();
+    return Result<void>::Err(std::move(error));
 }
 
 void MarkImplicitConsoleOnly() {
@@ -225,7 +221,7 @@ Result<void> Init(const LogConfig& config) {
         auto fileSink = FileSink::Create(config.filePath, config.truncateFile);
         if (fileSink.IsErr()) {
             gSinks.clear();
-            RecordError(fileSink.GetError(), std::string{fileSink.GetMessage()});
+            RecordError(fileSink.GetError());
             SyncHealthState();
             return TakePendingFailure();
         }
@@ -273,7 +269,8 @@ void SetCategoryLevel(const char* categoryName, Level level) {
 Result<void> AddSink(std::unique_ptr<LogSink> sink) {
     std::scoped_lock lock(gLoggerMutex);
     if (sink == nullptr) {
-        RecordError(ErrorCode::InvalidData, "Cannot add a null log sink");
+        RecordError(
+            Error(ErrorCode::InvalidData, "Cannot add a null log sink", ErrorSubsystem::Core));
         SyncHealthState();
         return TakePendingFailure();
     }

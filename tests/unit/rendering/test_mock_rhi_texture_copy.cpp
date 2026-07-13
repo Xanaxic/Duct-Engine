@@ -19,11 +19,11 @@ TEST(MockCopyBufferToTexture, Rgba16fCopySizeUsesEightBpp) {
     srcDesc.usage = duct::rhi::BufferUsage::TransferSrc;
     srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     auto srcResult = device.CreateBuffer(srcDesc);
-    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetMessage();
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetError().Message();
     auto src = std::move(srcResult).Unwrap();
     std::vector<std::byte> pixels(128, std::byte{0x5A});
     auto writeResult = device.WriteBuffer(src, 0, std::span<const std::byte>(pixels));
-    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
 
     duct::rhi::TextureDesc dstDesc{};
     dstDesc.width = 4;
@@ -35,7 +35,7 @@ TEST(MockCopyBufferToTexture, Rgba16fCopySizeUsesEightBpp) {
     dstDesc.dimension = duct::rhi::TextureDimension::TextureCube;
     dstDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
     auto textureResult = device.CreateTexture(dstDesc);
-    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
     auto texture = std::move(textureResult).Unwrap();
 
     duct::rhi::BufferTextureCopyRegion region{};
@@ -44,7 +44,7 @@ TEST(MockCopyBufferToTexture, Rgba16fCopySizeUsesEightBpp) {
     region.height = 4;
     region.depth = 1;
     auto copyResult = device.CopyBufferToTexture(src, texture, region);
-    EXPECT_TRUE(copyResult.IsOk()) << copyResult.GetMessage();
+    EXPECT_TRUE(copyResult.IsOk()) << copyResult.GetError().Message();
     const auto& storage = device.GetTextureStorage(texture);
     ASSERT_GE(storage.size(), 512u);
     const auto layerOffset = 3u * 128u;
@@ -67,7 +67,7 @@ TEST(MockCopyBufferToTexture, BufferRowLengthSkipsSourcePadding) {
     srcDesc.usage = duct::rhi::BufferUsage::TransferSrc;
     srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     auto srcResult = device.CreateBuffer(srcDesc);
-    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetMessage();
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetError().Message();
     auto src = std::move(srcResult).Unwrap();
 
     std::vector<std::byte> paddedPixels(kSourceBytes, std::byte{0xEE});
@@ -82,7 +82,7 @@ TEST(MockCopyBufferToTexture, BufferRowLengthSkipsSourcePadding) {
                 paddedPixels.begin() + kSourceRowStride);
 
     auto writeResult = device.WriteBuffer(src, 0, std::span<const std::byte>(paddedPixels));
-    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
 
     duct::rhi::TextureDesc dstDesc{};
     dstDesc.width = kWidth;
@@ -94,7 +94,7 @@ TEST(MockCopyBufferToTexture, BufferRowLengthSkipsSourcePadding) {
     dstDesc.dimension = duct::rhi::TextureDimension::Texture2D;
     dstDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
     auto textureResult = device.CreateTexture(dstDesc);
-    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
     auto texture = std::move(textureResult).Unwrap();
 
     duct::rhi::BufferTextureCopyRegion region{};
@@ -104,7 +104,7 @@ TEST(MockCopyBufferToTexture, BufferRowLengthSkipsSourcePadding) {
     region.depth = 1;
 
     auto copyResult = device.CopyBufferToTexture(src, texture, region);
-    ASSERT_TRUE(copyResult.IsOk()) << copyResult.GetMessage();
+    ASSERT_TRUE(copyResult.IsOk()) << copyResult.GetError().Message();
 
     const auto& storage = device.GetTextureStorage(texture);
     ASSERT_GE(storage.size(), expected.size());
@@ -120,7 +120,7 @@ TEST(MockCopyBufferToTexture, BoundsCheckIncludesPaddedBufferRowLength) {
     srcDesc.usage = duct::rhi::BufferUsage::TransferSrc;
     srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     auto srcResult = device.CreateBuffer(srcDesc);
-    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetMessage();
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetError().Message();
     auto src = std::move(srcResult).Unwrap();
 
     duct::rhi::TextureDesc dstDesc{};
@@ -133,7 +133,7 @@ TEST(MockCopyBufferToTexture, BoundsCheckIncludesPaddedBufferRowLength) {
     dstDesc.dimension = duct::rhi::TextureDimension::Texture2D;
     dstDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
     auto textureResult = device.CreateTexture(dstDesc);
-    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
     auto texture = std::move(textureResult).Unwrap();
 
     duct::rhi::BufferTextureCopyRegion region{};
@@ -154,7 +154,7 @@ TEST(MockCopyBufferToTexture, RejectsMissingTransferSrcUsage) {
     srcDesc.usage = duct::rhi::BufferUsage::Uniform;
     srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     auto srcResult = device.CreateBuffer(srcDesc);
-    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetMessage();
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetError().Message();
     auto src = std::move(srcResult).Unwrap();
 
     duct::rhi::TextureDesc dstDesc{};
@@ -167,7 +167,7 @@ TEST(MockCopyBufferToTexture, RejectsMissingTransferSrcUsage) {
     dstDesc.dimension = duct::rhi::TextureDimension::Texture2D;
     dstDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
     auto textureResult = device.CreateTexture(dstDesc);
-    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
     auto texture = std::move(textureResult).Unwrap();
 
     duct::rhi::BufferTextureCopyRegion region{};
@@ -187,7 +187,7 @@ TEST(MockCopyBufferToTexture, RejectsMissingTransferDstUsage) {
     srcDesc.usage = duct::rhi::BufferUsage::TransferSrc;
     srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     auto srcResult = device.CreateBuffer(srcDesc);
-    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetMessage();
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetError().Message();
     auto src = std::move(srcResult).Unwrap();
 
     duct::rhi::TextureDesc dstDesc{};
@@ -200,7 +200,7 @@ TEST(MockCopyBufferToTexture, RejectsMissingTransferDstUsage) {
     dstDesc.dimension = duct::rhi::TextureDimension::Texture2D;
     dstDesc.usage = duct::rhi::TextureUsage::Sampled;
     auto textureResult = device.CreateTexture(dstDesc);
-    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
     auto texture = std::move(textureResult).Unwrap();
 
     duct::rhi::BufferTextureCopyRegion region{};
@@ -239,10 +239,10 @@ struct ReadbackFixture {
     uploadDesc.usage = duct::rhi::BufferUsage::TransferSrc;
     uploadDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     auto uploadResult = device.CreateBuffer(uploadDesc);
-    EXPECT_TRUE(uploadResult.IsOk()) << uploadResult.GetMessage();
+    EXPECT_TRUE(uploadResult.IsOk()) << uploadResult.GetError().Message();
     auto upload = std::move(uploadResult).Unwrap();
     auto writeResult = device.WriteBuffer(upload, 0, std::span<const std::byte>(fixture.source));
-    EXPECT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+    EXPECT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
 
     duct::rhi::TextureDesc texDesc{};
     texDesc.width = kWidth;
@@ -255,7 +255,7 @@ struct ReadbackFixture {
     texDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferSrc |
                     duct::rhi::TextureUsage::TransferDst;
     auto texResult = device.CreateTexture(texDesc);
-    EXPECT_TRUE(texResult.IsOk()) << texResult.GetMessage();
+    EXPECT_TRUE(texResult.IsOk()) << texResult.GetError().Message();
     fixture.texture = std::move(texResult).Unwrap();
 
     duct::rhi::BufferTextureCopyRegion uploadRegion{};
@@ -263,14 +263,14 @@ struct ReadbackFixture {
     uploadRegion.height = kHeight;
     uploadRegion.depth = 1;
     auto uploadCopy = device.CopyBufferToTexture(upload, fixture.texture, uploadRegion);
-    EXPECT_TRUE(uploadCopy.IsOk()) << uploadCopy.GetMessage();
+    EXPECT_TRUE(uploadCopy.IsOk()) << uploadCopy.GetError().Message();
 
     duct::rhi::BufferDesc readbackDesc{};
     readbackDesc.size = imageBytes;
     readbackDesc.usage = duct::rhi::BufferUsage::TransferDst;
     readbackDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
     auto readbackResult = device.CreateBuffer(readbackDesc);
-    EXPECT_TRUE(readbackResult.IsOk()) << readbackResult.GetMessage();
+    EXPECT_TRUE(readbackResult.IsOk()) << readbackResult.GetError().Message();
     fixture.readback = std::move(readbackResult).Unwrap();
 
     return fixture;
@@ -294,11 +294,11 @@ TEST(MockTextureReadback, CopyTextureToBufferThenReadBufferRoundTrips) {
 
     const auto region = TightlyPackedRegion(2, 2);
     auto copyResult = device.CopyTextureToBuffer(fixture.texture, fixture.readback, region);
-    ASSERT_TRUE(copyResult.IsOk()) << copyResult.GetMessage();
+    ASSERT_TRUE(copyResult.IsOk()) << copyResult.GetError().Message();
 
     std::vector<std::byte> out(fixture.imageBytes, std::byte{0});
     auto readResult = device.ReadBuffer(fixture.readback, 0, std::span<std::byte>(out));
-    ASSERT_TRUE(readResult.IsOk()) << readResult.GetMessage();
+    ASSERT_TRUE(readResult.IsOk()) << readResult.GetError().Message();
 
     EXPECT_EQ(out, fixture.source);
 }
@@ -319,12 +319,12 @@ TEST(MockTextureReadback, CopyTextureToBufferRejectsSubregionPastUploadedRows) {
     uploadDesc.usage = duct::rhi::BufferUsage::TransferSrc;
     uploadDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     auto uploadResult = device.CreateBuffer(uploadDesc);
-    ASSERT_TRUE(uploadResult.IsOk()) << uploadResult.GetMessage();
+    ASSERT_TRUE(uploadResult.IsOk()) << uploadResult.GetError().Message();
     auto upload = std::move(uploadResult).Unwrap();
 
     std::vector<std::byte> uploaded(kUploadBytes, std::byte{0x5A});
     auto writeResult = device.WriteBuffer(upload, 0, std::span<const std::byte>(uploaded));
-    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
 
     duct::rhi::TextureDesc texDesc{};
     texDesc.width = kTextureWidth;
@@ -337,7 +337,7 @@ TEST(MockTextureReadback, CopyTextureToBufferRejectsSubregionPastUploadedRows) {
     texDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferSrc |
                     duct::rhi::TextureUsage::TransferDst;
     auto textureResult = device.CreateTexture(texDesc);
-    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
     auto texture = std::move(textureResult).Unwrap();
 
     duct::rhi::BufferTextureCopyRegion uploadRegion{};
@@ -345,7 +345,7 @@ TEST(MockTextureReadback, CopyTextureToBufferRejectsSubregionPastUploadedRows) {
     uploadRegion.height = kUploadedHeight;
     uploadRegion.depth = 1;
     auto uploadCopy = device.CopyBufferToTexture(upload, texture, uploadRegion);
-    ASSERT_TRUE(uploadCopy.IsOk()) << uploadCopy.GetMessage();
+    ASSERT_TRUE(uploadCopy.IsOk()) << uploadCopy.GetError().Message();
     ASSERT_EQ(device.GetTextureStorage(texture).size(), 24u);
 
     duct::rhi::BufferDesc readbackDesc{};
@@ -353,7 +353,7 @@ TEST(MockTextureReadback, CopyTextureToBufferRejectsSubregionPastUploadedRows) {
     readbackDesc.usage = duct::rhi::BufferUsage::TransferDst;
     readbackDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
     auto readbackResult = device.CreateBuffer(readbackDesc);
-    ASSERT_TRUE(readbackResult.IsOk()) << readbackResult.GetMessage();
+    ASSERT_TRUE(readbackResult.IsOk()) << readbackResult.GetError().Message();
     auto readback = std::move(readbackResult).Unwrap();
 
     auto readbackRegion = TightlyPackedRegion(kUploadedWidth, kUploadedHeight);
@@ -376,7 +376,7 @@ TEST(MockTextureReadback, ReadBufferRejectsNonGpuToCpuBuffer) {
     desc.usage = duct::rhi::BufferUsage::TransferDst;
     desc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu; // wrong memory usage for readback
     auto bufferResult = device.CreateBuffer(desc);
-    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetMessage();
+    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetError().Message();
     auto buffer = std::move(bufferResult).Unwrap();
 
     std::vector<std::byte> out(16, std::byte{0});
@@ -391,7 +391,7 @@ TEST(MockTextureReadback, ReadBufferRejectsEmptySpan) {
     desc.usage = duct::rhi::BufferUsage::TransferDst;
     desc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
     auto bufferResult = device.CreateBuffer(desc);
-    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetMessage();
+    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetError().Message();
     auto buffer = std::move(bufferResult).Unwrap();
 
     auto result = device.ReadBuffer(buffer, 0, std::span<std::byte>());
@@ -405,7 +405,7 @@ TEST(MockTextureReadback, ReadBufferRejectsOutOfRange) {
     desc.usage = duct::rhi::BufferUsage::TransferDst;
     desc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
     auto bufferResult = device.CreateBuffer(desc);
-    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetMessage();
+    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetError().Message();
     auto buffer = std::move(bufferResult).Unwrap();
 
     std::vector<std::byte> out(16, std::byte{0});
@@ -426,7 +426,7 @@ TEST(MockTextureReadback, CopyTextureToBufferRejectsMissingTransferSrc) {
     texDesc.dimension = duct::rhi::TextureDimension::Texture2D;
     texDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
     auto texResult = device.CreateTexture(texDesc);
-    ASSERT_TRUE(texResult.IsOk()) << texResult.GetMessage();
+    ASSERT_TRUE(texResult.IsOk()) << texResult.GetError().Message();
     auto texture = std::move(texResult).Unwrap();
 
     duct::rhi::BufferDesc bufDesc{};
@@ -434,7 +434,7 @@ TEST(MockTextureReadback, CopyTextureToBufferRejectsMissingTransferSrc) {
     bufDesc.usage = duct::rhi::BufferUsage::TransferDst;
     bufDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
     auto bufResult = device.CreateBuffer(bufDesc);
-    ASSERT_TRUE(bufResult.IsOk()) << bufResult.GetMessage();
+    ASSERT_TRUE(bufResult.IsOk()) << bufResult.GetError().Message();
     auto buffer = std::move(bufResult).Unwrap();
 
     const auto region = TightlyPackedRegion(2, 2);
@@ -451,7 +451,7 @@ TEST(MockTextureReadback, CopyTextureToBufferRejectsMissingTransferDst) {
     bufDesc.usage = duct::rhi::BufferUsage::Uniform; // no TransferDst
     bufDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
     auto bufResult = device.CreateBuffer(bufDesc);
-    ASSERT_TRUE(bufResult.IsOk()) << bufResult.GetMessage();
+    ASSERT_TRUE(bufResult.IsOk()) << bufResult.GetError().Message();
     auto buffer = std::move(bufResult).Unwrap();
 
     const auto region = TightlyPackedRegion(2, 2);

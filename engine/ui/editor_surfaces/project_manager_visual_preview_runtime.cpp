@@ -20,19 +20,14 @@ auto ResolveProjectManagerVisualPreviewFonts(ui_theme::IUiFontResolver& resolver
     auto small = resolver.ResolveFont(
         ui_theme::UiFontSpec{.family = "Inter", .style = "Regular", .sizePx = 14.0F * dpiScale});
     if (heading.IsErr()) {
-        return Result<ProjectManagerVisualPreviewFonts>::Err(
-            heading.GetError(),
-            "ProjectManager visual preview heading font: " + std::string(heading.GetMessage()));
+        return duct::PropagateError(heading.GetError(),
+                                    "ProjectManager visual preview heading font: ");
     }
     if (ui.IsErr()) {
-        return Result<ProjectManagerVisualPreviewFonts>::Err(
-            ui.GetError(),
-            "ProjectManager visual preview UI font: " + std::string(ui.GetMessage()));
+        return duct::PropagateError(ui.GetError(), "ProjectManager visual preview UI font: ");
     }
     if (small.IsErr()) {
-        return Result<ProjectManagerVisualPreviewFonts>::Err(
-            small.GetError(),
-            "ProjectManager visual preview small font: " + std::string(small.GetMessage()));
+        return duct::PropagateError(small.GetError(), "ProjectManager visual preview small font: ");
     }
     return Result<ProjectManagerVisualPreviewFonts>::Ok(ProjectManagerVisualPreviewFonts{
         .heading = heading.Unwrap(), .ui = ui.Unwrap(), .small = small.Unwrap()});

@@ -55,7 +55,7 @@ TEST(EditorProjectIndex, MissingFileLoadsEmptyIndex) {
 
     auto result = LoadProjectIndex(temp.Path() / "missing.toml");
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(result.Unwrap().entries.empty());
 }
 
@@ -69,10 +69,10 @@ TEST(EditorProjectIndex, RoundTripSaveLoadPreservesFields) {
 
     const auto indexPath = temp.Path() / "index" / "projects.toml";
     auto save = SaveProjectIndexAtomic(index, indexPath);
-    ASSERT_TRUE(save.IsOk()) << save.GetMessage();
+    ASSERT_TRUE(save.IsOk()) << save.GetError().Message();
 
     auto loaded = LoadProjectIndex(indexPath);
-    ASSERT_TRUE(loaded.IsOk()) << loaded.GetMessage();
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     ASSERT_EQ(loaded.Unwrap().entries.size(), 1u);
 
     const auto& entry = loaded.Unwrap().entries.front();
@@ -115,7 +115,7 @@ TEST(EditorProjectIndex, RemoveOnlyRemovesIndexEntry) {
     ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
 
     auto remove = RemoveProjectIndexEntry(index, ProjectIdA());
-    ASSERT_TRUE(remove.IsOk()) << remove.GetMessage();
+    ASSERT_TRUE(remove.IsOk()) << remove.GetError().Message();
 
     EXPECT_TRUE(index.entries.empty());
     EXPECT_TRUE(std::filesystem::exists(projectPath));
@@ -132,7 +132,7 @@ TEST(EditorProjectIndex, RemoveMissingProjectIdReturnsFileNotFound) {
     auto remove = RemoveProjectIndexEntry(index, ProjectIdB());
 
     ASSERT_TRUE(remove.IsErr());
-    EXPECT_EQ(remove.GetError(), duct::ErrorCode::FileNotFound);
+    EXPECT_EQ(remove.GetError().Code(), duct::ErrorCode::FileNotFound);
     ASSERT_EQ(index.entries.size(), 1u);
     EXPECT_EQ(index.entries.front().projectId, ProjectIdA());
 }
@@ -145,7 +145,7 @@ TEST(EditorProjectIndex, CorruptFileReturnsErr) {
     auto result = LoadProjectIndex(indexPath);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileCorrupted);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted);
 }
 
 TEST(EditorProjectIndex, DuplicateProjectIdInPersistedIndexReturnsErr) {
@@ -182,7 +182,7 @@ diagnostic = ""
     auto result = LoadProjectIndex(indexPath);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileCorrupted);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted);
 }
 
 TEST(EditorProjectIndex, MarkMissingKeepsStableIdentityAndPathFields) {
@@ -194,7 +194,7 @@ TEST(EditorProjectIndex, MarkMissingKeepsStableIdentityAndPathFields) {
     ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
 
     auto mark = MarkProjectIndexEntryMissing(index, ProjectIdA(), "Project file was not found");
-    ASSERT_TRUE(mark.IsOk()) << mark.GetMessage();
+    ASSERT_TRUE(mark.IsOk()) << mark.GetError().Message();
 
     ASSERT_EQ(index.entries.size(), 1u);
     const auto& entry = index.entries.front();
@@ -215,7 +215,7 @@ TEST(EditorProjectIndex, SetEntryStateSupportsCorruptWithoutChangingIdentity) {
 
     auto mark = SetProjectIndexEntryState(
         index, ProjectIdA(), EditorProjectIndexEntryState::Corrupt, "Project manifest is corrupt");
-    ASSERT_TRUE(mark.IsOk()) << mark.GetMessage();
+    ASSERT_TRUE(mark.IsOk()) << mark.GetError().Message();
 
     ASSERT_EQ(index.entries.size(), 1u);
     const auto& entry = index.entries.front();

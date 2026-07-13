@@ -18,7 +18,7 @@ TEST(Log, MigratedCases) {
                     .IsOk());
     duct::log::SetLevel(duct::log::Level::Verbose);
     auto fileSink = duct::log::FileSink::Create(testLogPath, true);
-    ASSERT_TRUE(fileSink.IsOk()) << fileSink.GetMessage();
+    ASSERT_TRUE(fileSink.IsOk()) << fileSink.GetError().Message();
     ASSERT_TRUE(duct::log::AddSink(std::move(fileSink).Unwrap()).IsOk());
 
     const duct::log::Category coreCategory{"Core", duct::log::Level::Verbose};
@@ -54,7 +54,7 @@ TEST(Log, CapturesCallSiteLocation) {
                     .IsOk());
     duct::log::SetLevel(duct::log::Level::Verbose);
     auto fileSink = duct::log::FileSink::Create(testLogPath, true);
-    ASSERT_TRUE(fileSink.IsOk()) << fileSink.GetMessage();
+    ASSERT_TRUE(fileSink.IsOk()) << fileSink.GetError().Message();
     ASSERT_TRUE(duct::log::AddSink(std::move(fileSink).Unwrap()).IsOk());
 
     const duct::log::Category coreCategory{"Core", duct::log::Level::Verbose};

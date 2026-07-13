@@ -20,10 +20,6 @@
 namespace duct::serial {
 
 namespace {
-template <typename T> auto AsVoidErr(const duct::Result<T>& r) -> duct::Result<void> {
-    return duct::Result<void>::Err(r.GetError(), std::string(r.GetMessage()));
-}
-
 template <typename T>
 auto ApplyDecodedProperty(const duct::core::PropertyInfo& prop, void* object, const T& value)
     -> duct::Result<void> {
@@ -137,7 +133,7 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
 
     auto tcRes = ReadU32(typeCursor);
     if (tcRes.IsErr())
-        return AsVoidErr(tcRes);
+        return duct::Result<void>::Err(tcRes.GetError());
     auto typeCount = tcRes.Unwrap();
 
     const auto bytesAvailableForTypeTable = typeCursor.limit - typeCursor.offset;
@@ -150,11 +146,11 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
     for (std::uint32_t i = 0; i < typeCount; ++i) {
         auto hashRes = ReadU64(typeCursor);
         if (hashRes.IsErr())
-            return AsVoidErr(hashRes);
+            return duct::Result<void>::Err(hashRes.GetError());
 
         auto nameLenRes = ReadU16(typeCursor);
         if (nameLenRes.IsErr())
-            return AsVoidErr(nameLenRes);
+            return duct::Result<void>::Err(nameLenRes.GetError());
 
         auto nameLen = nameLenRes.Unwrap();
         if (nameLen > typeCursor.limit - typeCursor.offset) {
@@ -170,7 +166,7 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
     ReadCursor objectCountCursor{typeCursor.offset, data.size() - kChecksumSize};
     auto ocRes = ReadU32(objectCountCursor);
     if (ocRes.IsErr())
-        return AsVoidErr(ocRes);
+        return duct::Result<void>::Err(ocRes.GetError());
     impl_->objectCount = ocRes.Unwrap();
 
     impl_->dataSectionOffset = objectCountCursor.offset;
@@ -205,7 +201,7 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
 
     auto tiRes = ReadU16(objectCursor);
     if (tiRes.IsErr())
-        return AsVoidErr(tiRes);
+        return duct::Result<void>::Err(tiRes.GetError());
     auto typeIndex = tiRes.Unwrap();
 
     if (typeIndex >= impl_->typeTable.size()) {
@@ -240,7 +236,7 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
 
     auto ssvRes = ReadU16(objectCursor);
     if (ssvRes.IsErr())
-        return AsVoidErr(ssvRes);
+        return duct::Result<void>::Err(ssvRes.GetError());
     auto storedSchemaVersion = ssvRes.Unwrap();
 
     if (storedSchemaVersion > typeDesc.schemaVersion) {
@@ -250,7 +246,7 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
 
     auto dsRes = ReadU32(objectCursor);
     if (dsRes.IsErr())
-        return AsVoidErr(dsRes);
+        return duct::Result<void>::Err(dsRes.GetError());
     auto declaredDataSize = dsRes.Unwrap();
 
     auto payloadStart = objectCursor.offset;
@@ -390,7 +386,7 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
         for (int i = 0; i < count; ++i) {
             auto res = ReadU32(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
         }
         return duct::Result<void>::Ok();
     };
@@ -401,14 +397,14 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
     case duct::core::PropertyType::Uint8: {
         auto res = ReadByte(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         return duct::Result<void>::Ok();
     }
     case duct::core::PropertyType::Int16:
     case duct::core::PropertyType::Uint16: {
         auto res = ReadU16(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         return duct::Result<void>::Ok();
     }
     case duct::core::PropertyType::Int32:
@@ -421,13 +417,13 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
     case duct::core::PropertyType::EntityHandle: {
         auto res = ReadU64(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         return duct::Result<void>::Ok();
     }
     case duct::core::PropertyType::String: {
         auto lenRes = ReadU32(cursor);
         if (lenRes.IsErr())
-            return AsVoidErr(lenRes);
+            return duct::Result<void>::Err(lenRes.GetError());
         const auto len = lenRes.Unwrap();
         if (len > cursor.limit - cursor.offset) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -448,13 +444,13 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
         case 1: {
             auto res = ReadByte(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             return duct::Result<void>::Ok();
         }
         case 2: {
             auto res = ReadU16(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             return duct::Result<void>::Ok();
         }
         case 4:
@@ -462,7 +458,7 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
         case 8: {
             auto res = ReadU64(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             return duct::Result<void>::Ok();
         }
         default:
@@ -474,10 +470,10 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
     case duct::core::PropertyType::SceneEntityId: {
         auto hiRes = ReadU64(cursor);
         if (hiRes.IsErr())
-            return AsVoidErr(hiRes);
+            return duct::Result<void>::Err(hiRes.GetError());
         auto loRes = ReadU64(cursor);
         if (loRes.IsErr())
-            return AsVoidErr(loRes);
+            return duct::Result<void>::Err(loRes.GetError());
         return duct::Result<void>::Ok();
     }
     default:
@@ -492,70 +488,70 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
     case duct::core::PropertyType::Bool: {
         auto res = ReadByte(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const bool value = res.Unwrap() != std::byte{0};
         return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Int8: {
         auto res = ReadByte(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto value = static_cast<std::int8_t>(res.Unwrap());
         return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Int16: {
         auto res = ReadU16(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto value = static_cast<std::int16_t>(res.Unwrap());
         return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Int32: {
         auto res = ReadU32(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto value = static_cast<std::int32_t>(res.Unwrap());
         return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Int64: {
         auto res = ReadU64(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto value = static_cast<std::int64_t>(res.Unwrap());
         return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Uint8: {
         auto res = ReadByte(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto value = static_cast<std::uint8_t>(res.Unwrap());
         return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Uint16: {
         auto res = ReadU16(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto value = res.Unwrap();
         return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Uint32: {
         auto res = ReadU32(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto value = res.Unwrap();
         return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Uint64: {
         auto res = ReadU64(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto value = res.Unwrap();
         return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Float32: {
         auto res = ReadU32(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto bits = res.Unwrap();
         float value = 0.0F;
         std::memcpy(&value, &bits, sizeof(value));
@@ -564,7 +560,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
     case duct::core::PropertyType::Float64: {
         auto res = ReadU64(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         const auto bits = res.Unwrap();
         double value = 0.0;
         std::memcpy(&value, &bits, sizeof(value));
@@ -573,7 +569,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
     case duct::core::PropertyType::String: {
         auto lenRes = ReadU32(cursor);
         if (lenRes.IsErr())
-            return AsVoidErr(lenRes);
+            return duct::Result<void>::Err(lenRes.GetError());
         auto len = lenRes.Unwrap();
         if (len > cursor.limit - cursor.offset) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -588,7 +584,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         for (float& value : values) {
             auto res = ReadU32(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             const auto bits = res.Unwrap();
             std::memcpy(&value, &bits, sizeof(value));
         }
@@ -600,7 +596,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         for (float& value : values) {
             auto res = ReadU32(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             const auto bits = res.Unwrap();
             std::memcpy(&value, &bits, sizeof(value));
         }
@@ -612,7 +608,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         for (float& value : values) {
             auto res = ReadU32(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             const auto bits = res.Unwrap();
             std::memcpy(&value, &bits, sizeof(value));
         }
@@ -624,7 +620,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         for (float& value : values) {
             auto res = ReadU32(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             const auto bits = res.Unwrap();
             std::memcpy(&value, &bits, sizeof(value));
         }
@@ -634,7 +630,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
     case duct::core::PropertyType::EntityHandle: {
         auto res = ReadU64(cursor);
         if (res.IsErr())
-            return AsVoidErr(res);
+            return duct::Result<void>::Err(res.GetError());
         auto val = res.Unwrap();
         duct::ecs::EntityHandle value;
         value.index = static_cast<std::uint32_t>(val & 0xFFFFFFFF);
@@ -645,11 +641,11 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         duct::core::AssetId id;
         auto hiRes = ReadU64(cursor);
         if (hiRes.IsErr())
-            return AsVoidErr(hiRes);
+            return duct::Result<void>::Err(hiRes.GetError());
         id.hi = hiRes.Unwrap();
         auto loRes = ReadU64(cursor);
         if (loRes.IsErr())
-            return AsVoidErr(loRes);
+            return duct::Result<void>::Err(loRes.GetError());
         id.lo = loRes.Unwrap();
         return ApplyDecodedProperty(prop, buffer, id);
     }
@@ -657,11 +653,11 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         duct::core::SceneEntityId id;
         auto hiRes = ReadU64(cursor);
         if (hiRes.IsErr())
-            return AsVoidErr(hiRes);
+            return duct::Result<void>::Err(hiRes.GetError());
         id.hi = hiRes.Unwrap();
         auto loRes = ReadU64(cursor);
         if (loRes.IsErr())
-            return AsVoidErr(loRes);
+            return duct::Result<void>::Err(loRes.GetError());
         id.lo = loRes.Unwrap();
         return ApplyDecodedProperty(prop, buffer, id);
     }
@@ -675,7 +671,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         case 1: {
             auto res = ReadByte(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             const auto value = static_cast<std::uint8_t>(res.Unwrap());
             auto enumResult = detail::ValidateRegisteredEnumRawValue(impl_->registry, prop, value,
                                                                      "ReadPropertyValue");
@@ -686,7 +682,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         case 2: {
             auto res = ReadU16(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             const auto value = res.Unwrap();
             auto enumResult = detail::ValidateRegisteredEnumRawValue(impl_->registry, prop, value,
                                                                      "ReadPropertyValue");
@@ -697,7 +693,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         case 4: {
             auto res = ReadU32(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             const auto value = res.Unwrap();
             auto enumResult = detail::ValidateRegisteredEnumRawValue(impl_->registry, prop, value,
                                                                      "ReadPropertyValue");
@@ -708,7 +704,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         case 8: {
             auto res = ReadU64(cursor);
             if (res.IsErr())
-                return AsVoidErr(res);
+                return duct::Result<void>::Err(res.GetError());
             const auto value = res.Unwrap();
             auto enumResult = detail::ValidateRegisteredEnumRawValue(impl_->registry, prop, value,
                                                                      "ReadPropertyValue");

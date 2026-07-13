@@ -61,7 +61,7 @@ namespace {
                          .title = "No recent projects",
                          .detail = "Use New Project, Import, or Open to get started."});
         if (empty.IsErr())
-            return Result<void>::Err(empty.GetError(), std::string(empty.GetMessage()));
+            return Result<void>::Err(empty.GetError());
         return Result<void>::Ok();
     }
 
@@ -87,7 +87,7 @@ namespace {
                          .favoriteActionId = editor_widgets::DuctWidgetActionId{1},
                      });
         if (drawn.IsErr())
-            return Result<void>::Err(drawn.GetError(), std::string(drawn.GetMessage()));
+            return Result<void>::Err(drawn.GetError());
         auto actions = detail::AppendProjectRowActions(
             row,
             detail::ProjectManagerRowInput{
@@ -106,14 +106,14 @@ namespace {
         .itemHeight = context.Style().metrics.rowHeight * 1.35F,
     });
     if (begun.IsErr()) {
-        return Result<void>::Err(begun.GetError(), std::string(begun.GetMessage()));
+        return Result<void>::Err(begun.GetError());
     }
 
     while (true) {
         auto stepped = list.Step();
         if (stepped.IsErr()) {
             (void)list.End();
-            return Result<void>::Err(stepped.GetError(), std::string(stepped.GetMessage()));
+            return Result<void>::Err(stepped.GetError());
         }
         const dgui::DguiVirtualListStep step = stepped.Unwrap();
         if (!step.visible) {
@@ -131,7 +131,7 @@ namespace {
 
     auto ended = list.End();
     if (ended.IsErr()) {
-        return Result<void>::Err(ended.GetError(), std::string(ended.GetMessage()));
+        return Result<void>::Err(ended.GetError());
     }
     return Result<void>::Ok();
 }
@@ -151,7 +151,7 @@ namespace {
                                            : editor_widgets::DuctButtonStateFlags::None,
                      });
         if (button.IsErr())
-            return Result<void>::Err(button.GetError(), std::string(button.GetMessage()));
+            return Result<void>::Err(button.GetError());
         clicked = !disabled && button.Unwrap().clicked;
         return Result<void>::Ok();
     };
@@ -241,7 +241,7 @@ struct DialogTextFieldDesc {
                                        const DialogTextFieldDesc& desc) -> Result<void> {
     auto label = dgui::TextLabel(context, SafeText(desc.label));
     if (label.IsErr()) {
-        return Result<void>::Err(label.GetError(), std::string(label.GetMessage()));
+        return Result<void>::Err(label.GetError());
     }
     auto input = dgui::SearchBox(context, dgui::DguiSearchBoxDesc{
                                               .id = dgui::DguiId{.value = SafeText(desc.id)},
@@ -252,7 +252,7 @@ struct DialogTextFieldDesc {
                                               .width = desc.width,
                                           });
     if (input.IsErr()) {
-        return Result<void>::Err(input.GetError(), std::string(input.GetMessage()));
+        return Result<void>::Err(input.GetError());
     }
     return Result<void>::Ok();
 }
@@ -345,7 +345,7 @@ struct DialogContentDesc {
                                                               .variant = variant,
                                                           });
     if (button.IsErr()) {
-        return Result<bool>::Err(button.GetError(), std::string(button.GetMessage()));
+        return Result<bool>::Err(button.GetError());
     }
     return Result<bool>::Ok(button.Unwrap().clicked);
 }
@@ -360,13 +360,13 @@ struct DialogContentDesc {
     const float dialogWidth = std::min(width, 560.0F);
     auto content = DialogContentFor(dialog, dialogWidth);
     if (content.IsErr()) {
-        return Result<void>::Err(content.GetError(), std::string(content.GetMessage()));
+        return Result<void>::Err(content.GetError());
     }
     const DialogContentDesc desc = content.Unwrap();
 
     auto opened = dgui::OpenPopup(context, SafeText(desc.stableId));
     if (opened.IsErr()) {
-        return Result<void>::Err(opened.GetError(), std::string(opened.GetMessage()));
+        return Result<void>::Err(opened.GetError());
     }
     auto modalResult = dgui::DguiPopupScope::BeginModal(
         context, dgui::DguiPopupDesc{.stableId = SafeText(desc.stableId),
@@ -377,7 +377,7 @@ struct DialogContentDesc {
                                      .closeOnEscape = true,
                                      .activateDefaultActionOnEnter = true});
     if (modalResult.IsErr()) {
-        return Result<void>::Err(modalResult.GetError(), std::string(modalResult.GetMessage()));
+        return Result<void>::Err(modalResult.GetError());
     }
     auto modal = std::move(modalResult).Unwrap();
     if (!modal.IsVisible()) {
@@ -387,12 +387,12 @@ struct DialogContentDesc {
 
     auto heading = dgui::SeparatorText(context, SafeText(desc.title));
     if (heading.IsErr()) {
-        return Result<void>::Err(heading.GetError(), std::string(heading.GetMessage()));
+        return Result<void>::Err(heading.GetError());
     }
     if (desc.detail != nullptr && desc.detail[0] != '\0') {
         auto detail = dgui::TextWrapped(context, desc.detail);
         if (detail.IsErr()) {
-            return Result<void>::Err(detail.GetError(), std::string(detail.GetMessage()));
+            return Result<void>::Err(detail.GetError());
         }
     }
     if (dialog.errorMessage != nullptr && dialog.errorMessage[0] != '\0') {
@@ -404,7 +404,7 @@ struct DialogContentDesc {
                          .width = dialogWidth,
                      });
         if (error.IsErr()) {
-            return Result<void>::Err(error.GetError(), std::string(error.GetMessage()));
+            return Result<void>::Err(error.GetError());
         }
     }
     auto first = DrawDialogTextField(context, desc.firstField);
@@ -422,7 +422,7 @@ struct DialogContentDesc {
     auto browse = DrawDialogButton(context, "pm.dialog.browse", "Browse",
                                    editor_widgets::DuctButtonVariant::Secondary);
     if (browse.IsErr()) {
-        return Result<void>::Err(browse.GetError(), std::string(browse.GetMessage()));
+        return Result<void>::Err(browse.GetError());
     }
     browseClicked = browse.Unwrap();
 
@@ -430,19 +430,19 @@ struct DialogContentDesc {
     auto confirm = DrawDialogButton(context, "pm.dialog.confirm", SafeText(desc.primaryLabel),
                                     editor_widgets::DuctButtonVariant::Primary);
     if (confirm.IsErr()) {
-        return Result<void>::Err(confirm.GetError(), std::string(confirm.GetMessage()));
+        return Result<void>::Err(confirm.GetError());
     }
     confirmClicked = confirm.Unwrap() || interaction.enterPressed;
     auto focus = dgui::SetItemDefaultFocus(context);
     if (focus.IsErr()) {
-        return Result<void>::Err(focus.GetError(), std::string(focus.GetMessage()));
+        return Result<void>::Err(focus.GetError());
     }
 
     bool cancelClicked = false;
     auto cancel = DrawDialogButton(context, "pm.dialog.cancel", "Cancel",
                                    editor_widgets::DuctButtonVariant::Secondary);
     if (cancel.IsErr()) {
-        return Result<void>::Err(cancel.GetError(), std::string(cancel.GetMessage()));
+        return Result<void>::Err(cancel.GetError());
     }
     cancelClicked = cancel.Unwrap() || interaction.escapePressed;
 
@@ -455,7 +455,7 @@ struct DialogContentDesc {
                                result);
     auto ended = modal.End();
     if (ended.IsErr()) {
-        return Result<void>::Err(ended.GetError(), std::string(ended.GetMessage()));
+        return Result<void>::Err(ended.GetError());
     }
     return Result<void>::Ok();
 }
@@ -467,17 +467,14 @@ auto DrawProjectManagerSurface(const dgui::DguiContext& context,
     -> Result<ProjectManagerSurfaceResult> {
     auto validation = detail::ValidateProjectManagerSurfaceModel(model);
     if (validation.IsErr())
-        return Result<ProjectManagerSurfaceResult>::Err(validation.GetError(),
-                                                        std::string(validation.GetMessage()));
+        return Result<ProjectManagerSurfaceResult>::Err(validation.GetError());
     auto content = dgui::ContentRegionAvailable(context);
     if (content.IsErr())
-        return Result<ProjectManagerSurfaceResult>::Err(content.GetError(),
-                                                        std::string(content.GetMessage()));
+        return Result<ProjectManagerSurfaceResult>::Err(content.GetError());
     const float contentWidth = std::max(1.0F, content.Unwrap().x);
     auto responsive = ResolveProjectManagerResponsiveLayout(contentWidth);
     if (responsive.IsErr())
-        return Result<ProjectManagerSurfaceResult>::Err(responsive.GetError(),
-                                                        std::string(responsive.GetMessage()));
+        return Result<ProjectManagerSurfaceResult>::Err(responsive.GetError());
 
     ProjectManagerSurfaceResult result;
     auto header = editor_widgets::DuctPanelHeader(
@@ -489,8 +486,7 @@ auto DrawProjectManagerSurface(const dgui::DguiContext& context,
                                             .leadingIconRole = ui_theme::EditorIconRole::DuctLogo,
                                             .width = contentWidth});
     if (header.IsErr())
-        return Result<ProjectManagerSurfaceResult>::Err(header.GetError(),
-                                                        std::string(header.GetMessage()));
+        return Result<ProjectManagerSurfaceResult>::Err(header.GetError());
     for (std::size_t bannerIndex = 0; bannerIndex < model.banners.size(); ++bannerIndex) {
         const auto& banner = model.banners[bannerIndex];
         const std::string bannerId = "pm.banner." + std::to_string(bannerIndex);
@@ -500,8 +496,7 @@ auto DrawProjectManagerSurface(const dgui::DguiContext& context,
                                                             .message = SafeText(banner.message),
                                                             .width = contentWidth});
         if (drawn.IsErr())
-            return Result<ProjectManagerSurfaceResult>::Err(drawn.GetError(),
-                                                            std::string(drawn.GetMessage()));
+            return Result<ProjectManagerSurfaceResult>::Err(drawn.GetError());
     }
     auto search =
         dgui::SearchBox(context, dgui::DguiSearchBoxDesc{.id = dgui::DguiId{.value = "pm.search"},
@@ -511,24 +506,19 @@ auto DrawProjectManagerSurface(const dgui::DguiContext& context,
                                                          .placeholder = "Search projects",
                                                          .width = contentWidth});
     if (search.IsErr())
-        return Result<ProjectManagerSurfaceResult>::Err(search.GetError(),
-                                                        std::string(search.GetMessage()));
+        return Result<ProjectManagerSurfaceResult>::Err(search.GetError());
     detail::AppendSearchChangedAction(search.Unwrap().interaction.edited, model.searchBuffer,
                                       model.searchBufferSize, result);
     if (auto separator = dgui::Separator(context); separator.IsErr())
-        return Result<ProjectManagerSurfaceResult>::Err(separator.GetError(),
-                                                        std::string(separator.GetMessage()));
+        return Result<ProjectManagerSurfaceResult>::Err(separator.GetError());
     if (auto rows = DrawProjectList(context, model, result); rows.IsErr())
-        return Result<ProjectManagerSurfaceResult>::Err(rows.GetError(),
-                                                        std::string(rows.GetMessage()));
+        return Result<ProjectManagerSurfaceResult>::Err(rows.GetError());
     if (auto actions = DrawActionColumn(context, model, result); actions.IsErr())
-        return Result<ProjectManagerSurfaceResult>::Err(actions.GetError(),
-                                                        std::string(actions.GetMessage()));
+        return Result<ProjectManagerSurfaceResult>::Err(actions.GetError());
 
     if (auto dialog = DrawProjectManagerDialog(context, model.dialog, contentWidth, result);
         dialog.IsErr())
-        return Result<ProjectManagerSurfaceResult>::Err(dialog.GetError(),
-                                                        std::string(dialog.GetMessage()));
+        return Result<ProjectManagerSurfaceResult>::Err(dialog.GetError());
     return Result<ProjectManagerSurfaceResult>::Ok(std::move(result));
 }
 

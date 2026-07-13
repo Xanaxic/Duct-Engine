@@ -68,7 +68,7 @@ TEST(GenerationalPool, AcquireReturnsNonNullAndResolveReturnsOriginalObject) {
 
     auto handleResult = pool.Acquire(std::string("alpha"));
 
-    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
     const duct::core::GenerationalIndex handle = handleResult.Unwrap();
     EXPECT_FALSE(handle.IsNull());
     EXPECT_EQ(handle.index, 1U);
@@ -77,19 +77,19 @@ TEST(GenerationalPool, AcquireReturnsNonNullAndResolveReturnsOriginalObject) {
     EXPECT_EQ(pool.GetSlotCount(), 1U);
 
     auto valueResult = pool.Resolve(handle);
-    ASSERT_TRUE(valueResult.IsOk()) << valueResult.GetMessage();
+    ASSERT_TRUE(valueResult.IsOk()) << valueResult.GetError().Message();
     EXPECT_EQ(valueResult.Unwrap().get(), "alpha");
 }
 
 TEST(GenerationalPool, ConstResolveWorks) {
     duct::core::GenerationalPool<int> pool;
     auto handleResult = pool.Acquire(42);
-    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
 
     const duct::core::GenerationalPool<int>& constPool = pool;
     auto valueResult = constPool.Resolve(handleResult.Unwrap());
 
-    ASSERT_TRUE(valueResult.IsOk()) << valueResult.GetMessage();
+    ASSERT_TRUE(valueResult.IsOk()) << valueResult.GetError().Message();
     EXPECT_EQ(valueResult.Unwrap().get(), 42);
 }
 
@@ -98,40 +98,40 @@ TEST(GenerationalPool, ReleaseInvalidNullAndStaleReturnErrors) {
 
     auto nullRelease = pool.Release(duct::core::GenerationalIndex::Null());
     EXPECT_TRUE(nullRelease.IsErr());
-    EXPECT_EQ(nullRelease.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(nullRelease.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto zeroGenerationRelease = pool.Release(duct::core::GenerationalIndex{1, 0});
     EXPECT_TRUE(zeroGenerationRelease.IsErr());
-    EXPECT_EQ(zeroGenerationRelease.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(zeroGenerationRelease.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto outOfRangeRelease = pool.Release(duct::core::GenerationalIndex{9, 1});
     EXPECT_TRUE(outOfRangeRelease.IsErr());
-    EXPECT_EQ(outOfRangeRelease.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(outOfRangeRelease.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto handleResult = pool.Acquire(7);
-    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
     const duct::core::GenerationalIndex handle = handleResult.Unwrap();
 
     auto releaseResult = pool.Release(handle);
-    ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetMessage();
+    ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetError().Message();
 
     auto staleRelease = pool.Release(handle);
     EXPECT_TRUE(staleRelease.IsErr());
-    EXPECT_EQ(staleRelease.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(staleRelease.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(GenerationalPool, ReleasedSlotReuseIncrementsGenerationAndOldHandleIsStale) {
     duct::core::GenerationalPool<std::string> pool;
 
     auto oldHandleResult = pool.Acquire(std::string("old"));
-    ASSERT_TRUE(oldHandleResult.IsOk()) << oldHandleResult.GetMessage();
+    ASSERT_TRUE(oldHandleResult.IsOk()) << oldHandleResult.GetError().Message();
     const duct::core::GenerationalIndex oldHandle = oldHandleResult.Unwrap();
 
     auto releaseResult = pool.Release(oldHandle);
-    ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetMessage();
+    ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetError().Message();
 
     auto newHandleResult = pool.Acquire(std::string("new"));
-    ASSERT_TRUE(newHandleResult.IsOk()) << newHandleResult.GetMessage();
+    ASSERT_TRUE(newHandleResult.IsOk()) << newHandleResult.GetError().Message();
     const duct::core::GenerationalIndex newHandle = newHandleResult.Unwrap();
 
     EXPECT_EQ(newHandle.index, oldHandle.index);
@@ -139,10 +139,10 @@ TEST(GenerationalPool, ReleasedSlotReuseIncrementsGenerationAndOldHandleIsStale)
 
     auto oldResolve = pool.Resolve(oldHandle);
     EXPECT_TRUE(oldResolve.IsErr());
-    EXPECT_EQ(oldResolve.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(oldResolve.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto newResolve = pool.Resolve(newHandle);
-    ASSERT_TRUE(newResolve.IsOk()) << newResolve.GetMessage();
+    ASSERT_TRUE(newResolve.IsOk()) << newResolve.GetError().Message();
     EXPECT_EQ(newResolve.Unwrap().get(), "new");
 }
 
@@ -154,17 +154,17 @@ TEST(GenerationalPool, ContainsFollowsValidStaleAndNullHandles) {
     EXPECT_FALSE(pool.Contains(duct::core::GenerationalIndex{99, 1}));
 
     auto handleResult = pool.Acquire(3);
-    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
     const duct::core::GenerationalIndex handle = handleResult.Unwrap();
 
     EXPECT_TRUE(pool.Contains(handle));
 
     auto releaseResult = pool.Release(handle);
-    ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetMessage();
+    ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetError().Message();
     EXPECT_FALSE(pool.Contains(handle));
 
     auto reusedResult = pool.Acquire(4);
-    ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetMessage();
+    ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetError().Message();
     EXPECT_FALSE(pool.Contains(handle));
     EXPECT_TRUE(pool.Contains(reusedResult.Unwrap()));
 }
@@ -173,21 +173,21 @@ TEST(GenerationalPool, GenerationExhaustionDoesNotReleaseOrAlias) {
     duct::core::GenerationalPool<int> pool;
 
     auto handleResult = pool.Acquire(11);
-    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
 
     auto exhaustedHandleResult =
         duct::core::detail::GenerationalPoolTestAccess<int>::SetSlotGeneration(
             pool, handleResult.Unwrap(), std::numeric_limits<std::uint32_t>::max());
-    ASSERT_TRUE(exhaustedHandleResult.IsOk()) << exhaustedHandleResult.GetMessage();
+    ASSERT_TRUE(exhaustedHandleResult.IsOk()) << exhaustedHandleResult.GetError().Message();
     const duct::core::GenerationalIndex exhaustedHandle = exhaustedHandleResult.Unwrap();
 
     auto releaseResult = pool.Release(exhaustedHandle);
     EXPECT_TRUE(releaseResult.IsErr());
-    EXPECT_EQ(releaseResult.GetError(), duct::ErrorCode::PoolExhausted);
+    EXPECT_EQ(releaseResult.GetError().Code(), duct::ErrorCode::PoolExhausted);
 
     EXPECT_TRUE(pool.Contains(exhaustedHandle));
     auto resolveResult = pool.Resolve(exhaustedHandle);
-    ASSERT_TRUE(resolveResult.IsOk()) << resolveResult.GetMessage();
+    ASSERT_TRUE(resolveResult.IsOk()) << resolveResult.GetError().Message();
     EXPECT_EQ(resolveResult.Unwrap().get(), 11);
     EXPECT_EQ(pool.GetLiveCount(), 1U);
 }
@@ -196,10 +196,10 @@ TEST(GenerationalPool, MoveOnlyTWorks) {
     duct::core::GenerationalPool<std::unique_ptr<MoveOnlyValue>> pool;
 
     auto handleResult = pool.Acquire(std::make_unique<MoveOnlyValue>(17));
-    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
 
     auto valueResult = pool.Resolve(handleResult.Unwrap());
-    ASSERT_TRUE(valueResult.IsOk()) << valueResult.GetMessage();
+    ASSERT_TRUE(valueResult.IsOk()) << valueResult.GetError().Message();
     ASSERT_NE(valueResult.Unwrap().get(), nullptr);
     EXPECT_EQ(valueResult.Unwrap().get()->value, 17);
 }
@@ -216,7 +216,7 @@ TEST(GenerationalPool, AcquireThrowOnNewSlotKeepsPoolUnchanged) {
     EXPECT_EQ(pool.GetSlotCount(), 0U);
 
     auto handleResult = pool.Acquire(ThrowingMoveValue{7});
-    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
     EXPECT_EQ(handleResult.Unwrap().index, 1U);
     EXPECT_EQ(pool.GetLiveCount(), 1U);
     EXPECT_EQ(pool.GetSlotCount(), 1U);
@@ -226,11 +226,11 @@ TEST(GenerationalPool, AcquireThrowOnReleasedSlotRestoresFreeSlot) {
     duct::core::GenerationalPool<ThrowingMoveValue> pool;
 
     auto oldHandleResult = pool.Acquire(ThrowingMoveValue{1});
-    ASSERT_TRUE(oldHandleResult.IsOk()) << oldHandleResult.GetMessage();
+    ASSERT_TRUE(oldHandleResult.IsOk()) << oldHandleResult.GetError().Message();
     const duct::core::GenerationalIndex oldHandle = oldHandleResult.Unwrap();
 
     auto releaseResult = pool.Release(oldHandle);
-    ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetMessage();
+    ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetError().Message();
     EXPECT_EQ(pool.GetLiveCount(), 0U);
     EXPECT_EQ(pool.GetSlotCount(), 1U);
 
@@ -243,7 +243,7 @@ TEST(GenerationalPool, AcquireThrowOnReleasedSlotRestoresFreeSlot) {
     EXPECT_EQ(pool.GetSlotCount(), 1U);
 
     auto newHandleResult = pool.Acquire(ThrowingMoveValue{3});
-    ASSERT_TRUE(newHandleResult.IsOk()) << newHandleResult.GetMessage();
+    ASSERT_TRUE(newHandleResult.IsOk()) << newHandleResult.GetError().Message();
     const duct::core::GenerationalIndex newHandle = newHandleResult.Unwrap();
     EXPECT_EQ(newHandle.index, oldHandle.index);
     EXPECT_NE(newHandle.generation, oldHandle.generation);

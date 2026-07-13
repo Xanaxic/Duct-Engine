@@ -39,21 +39,21 @@ TEST(ForwardRenderPipeline, ExposesStablePipelineId) {
 TEST(ForwardRenderPipeline, DrawQueuePipelineStateMatchesTransparencyContract) {
     const auto opaque = duct::render_pipeline_forward::MakeForwardDrawQueuePipelineState(
         duct::scene_renderer::RenderQueue::Opaque, duct::rhi::Format::D32_SFloat);
-    ASSERT_TRUE(opaque.IsOk()) << opaque.GetMessage();
+    ASSERT_TRUE(opaque.IsOk()) << opaque.GetError().Message();
     EXPECT_TRUE(opaque.Unwrap().depthStencil.depthTestEnable);
     EXPECT_TRUE(opaque.Unwrap().depthStencil.depthWriteEnable);
     EXPECT_FALSE(opaque.Unwrap().colorBlend.blendEnable);
 
     const auto alphaTest = duct::render_pipeline_forward::MakeForwardDrawQueuePipelineState(
         duct::scene_renderer::RenderQueue::AlphaTest, duct::rhi::Format::D32_SFloat);
-    ASSERT_TRUE(alphaTest.IsOk()) << alphaTest.GetMessage();
+    ASSERT_TRUE(alphaTest.IsOk()) << alphaTest.GetError().Message();
     EXPECT_TRUE(alphaTest.Unwrap().depthStencil.depthTestEnable);
     EXPECT_TRUE(alphaTest.Unwrap().depthStencil.depthWriteEnable);
     EXPECT_FALSE(alphaTest.Unwrap().colorBlend.blendEnable);
 
     const auto transparent = duct::render_pipeline_forward::MakeForwardDrawQueuePipelineState(
         duct::scene_renderer::RenderQueue::Transparent, duct::rhi::Format::D32_SFloat);
-    ASSERT_TRUE(transparent.IsOk()) << transparent.GetMessage();
+    ASSERT_TRUE(transparent.IsOk()) << transparent.GetError().Message();
     EXPECT_TRUE(transparent.Unwrap().depthStencil.depthTestEnable);
     EXPECT_FALSE(transparent.Unwrap().depthStencil.depthWriteEnable);
     EXPECT_TRUE(transparent.Unwrap().colorBlend.blendEnable);
@@ -89,7 +89,7 @@ TEST(ForwardRenderPipeline, TransparentSortIsDepthAwareAndDeterministic) {
     const auto order = duct::render_pipeline_forward::SortForwardTransparentRenderItems(
         items, duct::math::float4x4::Identity());
 
-    ASSERT_TRUE(order.IsOk()) << order.GetMessage();
+    ASSERT_TRUE(order.IsOk()) << order.GetError().Message();
     ASSERT_EQ(order.Unwrap().size(), 3U);
     EXPECT_EQ(order.Unwrap()[0], 1U);
     EXPECT_EQ(order.Unwrap()[1], 2U);
@@ -106,7 +106,7 @@ TEST(ForwardRenderPipeline, RejectsCreateWithoutForwardAssemblyServices) {
     auto instance = pipeline.CreateInstance(context);
 
     EXPECT_TRUE(instance.IsErr());
-    EXPECT_EQ(instance.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(instance.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineContract) {
@@ -123,10 +123,10 @@ TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineC
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
     auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
-    ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetMessage());
+    ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
 
     duct::render_pipeline_forward::ForwardSceneRuntimeContext runtime{
@@ -156,7 +156,7 @@ TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineC
         .assemblyServices = &services,
     });
 
-    ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetMessage());
+    ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetError().Message());
     auto pipelineInstance = std::move(instance).Unwrap();
     EXPECT_NE(dynamic_cast<duct::render_pipeline_forward::ForwardRuntimeControls*>(
                   pipelineInstance.get()),

@@ -43,24 +43,23 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
     -> Result<DuctProjectRowResult> {
     auto name = detail::ValidateStableLabel(desc.displayName, "DuctProjectRow");
     if (name.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(name.GetError(), std::string(name.GetMessage()));
+        return Result<DuctProjectRowResult>::Err(name.GetError());
     }
     auto path = detail::ValidateStableLabel(desc.path, "DuctProjectRow");
     if (path.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(path.GetError(), std::string(path.GetMessage()));
+        return Result<DuctProjectRowResult>::Err(path.GetError());
     }
     auto state = ValidateProjectState(desc.state);
     if (state.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(state.GetError(), std::string(state.GetMessage()));
+        return Result<DuctProjectRowResult>::Err(state.GetError());
     }
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctProjectRow");
     if (size.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(size.GetError(), std::string(size.GetMessage()));
+        return Result<DuctProjectRowResult>::Err(size.GetError());
     }
     auto validContext = detail::ValidateContext(context, "DuctProjectRow");
     if (validContext.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(validContext.GetError(),
-                                                 std::string(validContext.GetMessage()));
+        return Result<DuctProjectRowResult>::Err(validContext.GetError());
     }
     if (!desc.id.IsValid()) {
         return Result<DuctProjectRowResult>::Err(ErrorCode::InvalidData,
@@ -69,8 +68,7 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
 
     auto rowScope = dgui::DguiIdScope::Begin(context, desc.id);
     if (rowScope.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(rowScope.GetError(),
-                                                 std::string(rowScope.GetMessage()));
+        return Result<DuctProjectRowResult>::Err(rowScope.GetError());
     }
     auto scope = std::move(rowScope).Unwrap();
 
@@ -89,15 +87,14 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
                                   .height = context.Style().metrics.rowHeight * 1.35F,
                               });
     if (row.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(row.GetError(), std::string(row.GetMessage()));
+        return Result<DuctProjectRowResult>::Err(row.GetError());
     }
 
     DuctWidgetActionId clickedAction{};
     if (IsValid(desc.favoriteActionId)) {
         auto sameLine = dgui::NextInlineItem(context);
         if (sameLine.IsErr()) {
-            return Result<DuctProjectRowResult>::Err(sameLine.GetError(),
-                                                     std::string(sameLine.GetMessage()));
+            return Result<DuctProjectRowResult>::Err(sameLine.GetError());
         }
         DuctWidgetActionDesc favoriteAction{
             .actionId = desc.favoriteActionId,
@@ -106,8 +103,7 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
         };
         auto favorite = detail::DrawActionButton(context, favoriteAction, "DuctProjectRow");
         if (favorite.IsErr()) {
-            return Result<DuctProjectRowResult>::Err(favorite.GetError(),
-                                                     std::string(favorite.GetMessage()));
+            return Result<DuctProjectRowResult>::Err(favorite.GetError());
         }
         if (favorite.Unwrap()) {
             clickedAction = desc.favoriteActionId;
@@ -116,7 +112,7 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
 
     auto closed = scope.End();
     if (closed.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(closed.GetError(), std::string(closed.GetMessage()));
+        return Result<DuctProjectRowResult>::Err(closed.GetError());
     }
 
     return Result<DuctProjectRowResult>::Ok(DuctProjectRowResult{

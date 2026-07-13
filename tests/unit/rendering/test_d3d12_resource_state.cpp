@@ -15,19 +15,19 @@ using duct::rhi::ResourceState;
 
 void ExpectBufferState(ResourceState state, D3D12_RESOURCE_STATES expected) {
     auto result = duct::rhi::d3d12::ToD3D12BufferState(state);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), expected);
 }
 
 void ExpectTextureState(ResourceState state, D3D12_RESOURCE_STATES expected) {
     auto result = duct::rhi::d3d12::ToD3D12TextureState(state);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), expected);
 }
 
 void ExpectAccelerationStructureState(ResourceState state, D3D12_RESOURCE_STATES expected) {
     auto result = duct::rhi::d3d12::ToD3D12AccelerationStructureState(state);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), expected);
 }
 
@@ -35,8 +35,8 @@ template <typename Mapper>
 void ExpectInvalid(Mapper mapper, ResourceState state, std::string_view expectedMessagePart) {
     auto result = mapper(state);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find(expectedMessagePart), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find(expectedMessagePart), std::string_view::npos);
 }
 
 } // namespace

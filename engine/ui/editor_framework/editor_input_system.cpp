@@ -75,7 +75,7 @@ auto EditorInputSystem::IsChordGateHeld(const InputChord& chord,
 auto EditorInputSystem::ResolveFrame(const EditorInputFrameDesc& desc)
     -> Result<std::vector<EditorActionState>> {
     std::vector<EditorActionState> states;
-    std::optional<Result<void>> resolveError;
+    std::optional<Error> resolveError;
 
     // Build sorted context list (high priority first) from the active contexts.
     std::vector<EditorInputContext> contexts(desc.activeContexts.begin(),
@@ -127,11 +127,10 @@ auto EditorInputSystem::ResolveFrame(const EditorInputFrameDesc& desc)
 
                 auto kindResult = actions_->GetKind(actionId);
                 if (kindResult.IsErr()) {
-                    resolveError = Result<void>::Err(
-                        kindResult.GetError(),
-                        "EditorInputSystem::ResolveFrame: binding references unknown action id " +
-                            std::to_string(actionId.value) + ": " +
-                            std::string(kindResult.GetMessage()));
+                    auto error = kindResult.GetError();
+                    resolveError = std::move(error).WithContext(
+                        "EditorInputSystem::ResolveFrame binding references unknown action id " +
+                        std::to_string(actionId.value));
                     return;
                 }
                 const EditorActionKind kind = kindResult.Unwrap();
@@ -203,8 +202,7 @@ auto EditorInputSystem::ResolveFrame(const EditorInputFrameDesc& desc)
                 }
             });
         if (resolveError.has_value()) {
-            return Result<std::vector<EditorActionState>>::Err(
-                resolveError->GetError(), std::string(resolveError->GetMessage()));
+            return Result<std::vector<EditorActionState>>::Err(std::move(*resolveError));
         }
     }
 

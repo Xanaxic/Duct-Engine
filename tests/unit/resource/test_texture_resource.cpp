@@ -64,5 +64,5 @@ TEST(TextureResource, TextureLoadFromBytesError) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(dummy);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }

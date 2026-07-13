@@ -186,8 +186,7 @@ auto ValidateEnvironmentResourceDesc(const EnvironmentResourceDesc& desc) -> Res
 auto CreateEnvironmentResource(EnvironmentResourceDesc desc) -> Result<EnvironmentResource> {
     auto validation = ValidateEnvironmentResourceDesc(desc);
     if (validation.IsErr()) {
-        return Result<EnvironmentResource>::Err(validation.GetError(),
-                                                std::string(validation.GetMessage()));
+        return Result<EnvironmentResource>::Err(validation.GetError());
     }
     return Result<EnvironmentResource>::Ok(EnvironmentResource(std::move(desc)));
 }
@@ -210,24 +209,20 @@ auto WriteEnvironmentToBytes(const EnvironmentResource& environment)
 
     auto validation = ValidateEnvironmentResourceDesc(desc);
     if (validation.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(validation.GetError(),
-                                                   std::string(validation.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(validation.GetError());
     }
 
     auto envBytes = ToU32Size(environment.GetEnvCubemapData().size(), "envCubemap");
     if (envBytes.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(envBytes.GetError(),
-                                                   std::string(envBytes.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(envBytes.GetError());
     }
     auto irradianceBytes = ToU32Size(environment.GetIrradianceData().size(), "irradiance");
     if (irradianceBytes.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(irradianceBytes.GetError(),
-                                                   std::string(irradianceBytes.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(irradianceBytes.GetError());
     }
     auto prefilterBytes = ToU32Size(environment.GetPrefilterData().size(), "prefilter");
     if (prefilterBytes.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(prefilterBytes.GetError(),
-                                                   std::string(prefilterBytes.GetMessage()));
+        return Result<std::vector<std::byte>>::Err(prefilterBytes.GetError());
     }
 
     std::vector<std::byte> out;
@@ -335,8 +330,7 @@ auto duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFr
 
     auto resource = CreateEnvironmentResource(std::move(desc));
     if (resource.IsErr()) {
-        return duct::Result<EnvironmentResource>::Err(resource.GetError(),
-                                                      std::string(resource.GetMessage()));
+        return duct::Result<EnvironmentResource>::Err(resource.GetError());
     }
     return resource;
 }

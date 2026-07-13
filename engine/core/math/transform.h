@@ -25,8 +25,7 @@ struct Transform {
     [[nodiscard]] static inline Result<Transform> TryFromMat4(const float4x4& m) {
         auto decomposeResult = m.TryDecompose();
         if (!decomposeResult.IsOk()) {
-            return Result<Transform>::Err(decomposeResult.GetError(),
-                                          std::string(decomposeResult.GetMessage()));
+            return Result<Transform>::Err(decomposeResult.GetError());
         }
         const auto& dec = decomposeResult.Unwrap();
         if (dec.hasShear || dec.hasReflection) {
@@ -57,8 +56,7 @@ struct Transform {
     [[nodiscard]] inline Result<Transform> TryInverse() const {
         auto inverseMatrix = ToMat4().TryInverse();
         if (inverseMatrix.IsErr()) {
-            return Result<Transform>::Err(inverseMatrix.GetError(),
-                                          std::string(inverseMatrix.GetMessage()));
+            return Result<Transform>::Err(inverseMatrix.GetError());
         }
         return TryFromMat4(inverseMatrix.Unwrap());
     }

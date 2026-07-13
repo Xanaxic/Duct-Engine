@@ -6,8 +6,8 @@
 #include "engine/tools/editor_project/project_template.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -81,7 +81,7 @@ auto ProjectManagerController::Initialize(ProjectManagerDesc desc) -> Result<voi
             lastError_ += "\n";
         }
         lastError_ += "Recent projects index failed to load: ";
-        lastError_ += loaded.GetMessage();
+        lastError_ += loaded.GetError().Message();
         return Result<void>::Ok();
     }
 
@@ -95,8 +95,7 @@ auto ProjectManagerController::IndexState() const noexcept -> ProjectManagerInde
     return state_;
 }
 
-auto ProjectManagerController::Index() const noexcept
-    -> const editor_project::EditorProjectIndex& {
+auto ProjectManagerController::Index() const noexcept -> const editor_project::EditorProjectIndex& {
     return index_;
 }
 
@@ -122,8 +121,8 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
     -> Result<ProjectManagerScanResult> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
-        lastError_ = "Scan project folder failed: " + std::string(writable.GetMessage());
-        return Result<ProjectManagerScanResult>::Err(writable.GetError(), lastError_);
+        lastError_ = "Scan project folder failed: " + std::string(writable.GetError().Message());
+        return Result<ProjectManagerScanResult>::Err(writable.GetError().Code(), lastError_);
     }
     if (rootFolder.empty()) {
         lastError_ = "Scan project folder failed: folder path is empty";
@@ -157,8 +156,8 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
         if (ec) {
             result.diagnostics.push_back(ProjectManagerScanDiagnostic{
                 .projectPath = root,
-                .error = ErrorCode::PermissionDenied,
-                .message = "Scan skipped a path: " + ec.message(),
+                .error = Error(ErrorCode::PermissionDenied, "Scan skipped a path: " + ec.message(),
+                               ErrorSubsystem::Editor),
             });
             ec.clear();
             continue;
@@ -177,7 +176,6 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
             result.diagnostics.push_back(ProjectManagerScanDiagnostic{
                 .projectPath = entry.path(),
                 .error = project.GetError(),
-                .message = std::string(project.GetMessage()),
             });
             continue;
         }
@@ -188,7 +186,6 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
             result.diagnostics.push_back(ProjectManagerScanDiagnostic{
                 .projectPath = entry.path(),
                 .error = upsert.GetError(),
-                .message = std::string(upsert.GetMessage()),
             });
             continue;
         }
@@ -200,7 +197,7 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
         if (saved.IsErr()) {
             result.indexWarning = "Project scan found valid projects, but recent projects index "
                                   "was not updated: " +
-                                  std::string(saved.GetMessage());
+                                  std::string(saved.GetError().Message());
             lastError_ = result.indexWarning;
             return Result<ProjectManagerScanResult>::Ok(std::move(result));
         }
@@ -216,13 +213,14 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
 }
 
 auto ProjectManagerController::LoadProjectForManager(const std::filesystem::path& projectPath,
-                                                      std::string_view operation)
+                                                     std::string_view operation)
     -> Result<ProjectManagerActionResult> {
     const auto projectPathText = projectPath.string();
     auto project = config::LoadProject(projectPathText.c_str());
     if (project.IsErr()) {
-        lastError_ = std::string(operation) + " failed: " + std::string(project.GetMessage());
-        return Result<ProjectManagerActionResult>::Err(project.GetError(), lastError_);
+        lastError_ =
+            std::string(operation) + " failed: " + std::string(project.GetError().Message());
+        return Result<ProjectManagerActionResult>::Err(project.GetError().Code(), lastError_);
     }
 
     auto value = std::move(project).Unwrap();
@@ -231,7 +229,7 @@ auto ProjectManagerController::LoadProjectForManager(const std::filesystem::path
     if (indexWrite.IsErr()) {
         result.indexWarning = std::string(operation) +
                               " succeeded, but recent projects index was not updated: " +
-                              std::string(indexWrite.GetMessage());
+                              std::string(indexWrite.GetError().Message());
         lastError_ = result.indexWarning;
         return Result<ProjectManagerActionResult>::Ok(std::move(result));
     }
@@ -241,7 +239,7 @@ auto ProjectManagerController::LoadProjectForManager(const std::filesystem::path
 }
 
 auto ProjectManagerController::CreateProject(std::string projectName,
-                                              const std::filesystem::path& targetParentDir)
+                                             const std::filesystem::path& targetParentDir)
     -> Result<ProjectManagerActionResult> {
     auto created =
         editor_project::CreateProjectFromTemplate(editor_project::CreateProjectTemplateDesc{
@@ -249,8 +247,8 @@ auto ProjectManagerController::CreateProject(std::string projectName,
             .targetParentDir = targetParentDir,
         });
     if (created.IsErr()) {
-        lastError_ = "Create project failed: " + std::string(created.GetMessage());
-        return Result<ProjectManagerActionResult>::Err(created.GetError(), lastError_);
+        lastError_ = "Create project failed: " + std::string(created.GetError().Message());
+        return Result<ProjectManagerActionResult>::Err(created.GetError().Code(), lastError_);
     }
 
     auto value = std::move(created).Unwrap();
@@ -258,7 +256,7 @@ auto ProjectManagerController::CreateProject(std::string projectName,
     ProjectManagerActionResult result{.project = std::move(value)};
     if (indexWrite.IsErr()) {
         result.indexWarning = "Project created, but recent projects index was not updated: " +
-                              std::string(indexWrite.GetMessage());
+                              std::string(indexWrite.GetError().Message());
         lastError_ = result.indexWarning;
         return Result<ProjectManagerActionResult>::Ok(std::move(result));
     }
@@ -268,7 +266,7 @@ auto ProjectManagerController::CreateProject(std::string projectName,
 }
 
 auto ProjectManagerController::RecordRecentOpenFailure(core::ProjectId projectId, ErrorCode error,
-                                                        std::string diagnostic) -> Result<void> {
+                                                       std::string diagnostic) -> Result<void> {
     if (projectId.IsNull()) {
         lastError_ = "ProjectManager recent failure requires ProjectId";
         return Result<void>::Err(ErrorCode::InvalidData, lastError_);
@@ -287,6 +285,11 @@ auto ProjectManagerController::RecordRecentOpenFailure(core::ProjectId projectId
     return Result<void>::Ok();
 }
 
+auto ProjectManagerController::RecordRecentOpenFailure(core::ProjectId projectId,
+                                                       const Error& error) -> Result<void> {
+    return RecordRecentOpenFailure(projectId, error.Code(), FormatError(error));
+}
+
 auto ProjectManagerController::RefreshProjectStatus(core::ProjectId projectId) -> Result<void> {
     const auto* entry = FindEntry(projectId);
     if (entry == nullptr) {
@@ -298,21 +301,21 @@ auto ProjectManagerController::RefreshProjectStatus(core::ProjectId projectId) -
     if (project.IsOk()) {
         auto saved = UpsertAndSave(project.Unwrap());
         if (saved.IsErr()) {
-            lastError_ = "Refresh project failed: " + std::string(saved.GetMessage());
-            return Result<void>::Err(saved.GetError(), lastError_);
+            lastError_ = "Refresh project failed: " + std::string(saved.GetError().Message());
+            return Result<void>::Err(saved.GetError().Code(), lastError_);
         }
         lastError_.clear();
         return Result<void>::Ok();
     }
 
-    return RecordRecentOpenFailure(projectId, project.GetError(), std::string(project.GetMessage()));
+    return RecordRecentOpenFailure(projectId, project.GetError());
 }
 
 auto ProjectManagerController::ToggleFavorite(core::ProjectId projectId) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
-        lastError_ = "Favorite update failed: " + std::string(writable.GetMessage());
-        return Result<void>::Err(writable.GetError(), lastError_);
+        lastError_ = "Favorite update failed: " + std::string(writable.GetError().Message());
+        return Result<void>::Err(writable.GetError().Code(), lastError_);
     }
     if (projectId.IsNull()) {
         lastError_ = "ProjectManager favorite requires ProjectId";
@@ -325,8 +328,8 @@ auto ProjectManagerController::ToggleFavorite(core::ProjectId projectId) -> Resu
             entry.favorite = !entry.favorite;
             auto saved = CommitIndex(std::move(draft));
             if (saved.IsErr()) {
-                lastError_ = "Favorite update failed: " + std::string(saved.GetMessage());
-                return Result<void>::Err(saved.GetError(), lastError_);
+                lastError_ = "Favorite update failed: " + std::string(saved.GetError().Message());
+                return Result<void>::Err(saved.GetError().Code(), lastError_);
             }
             lastError_.clear();
             return Result<void>::Ok();
@@ -339,20 +342,20 @@ auto ProjectManagerController::ToggleFavorite(core::ProjectId projectId) -> Resu
 auto ProjectManagerController::RemoveRecent(core::ProjectId projectId) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
-        lastError_ = "Remove recent project failed: " + std::string(writable.GetMessage());
-        return Result<void>::Err(writable.GetError(), lastError_);
+        lastError_ = "Remove recent project failed: " + std::string(writable.GetError().Message());
+        return Result<void>::Err(writable.GetError().Code(), lastError_);
     }
 
     auto draft = index_;
     auto removed = editor_project::RemoveProjectIndexEntry(draft, projectId);
     if (removed.IsErr()) {
-        lastError_ = "Remove recent project failed: " + std::string(removed.GetMessage());
-        return Result<void>::Err(removed.GetError(), lastError_);
+        lastError_ = "Remove recent project failed: " + std::string(removed.GetError().Message());
+        return Result<void>::Err(removed.GetError().Code(), lastError_);
     }
     auto saved = CommitIndex(std::move(draft));
     if (saved.IsErr()) {
-        lastError_ = "Remove recent project failed: " + std::string(saved.GetMessage());
-        return Result<void>::Err(saved.GetError(), lastError_);
+        lastError_ = "Remove recent project failed: " + std::string(saved.GetError().Message());
+        return Result<void>::Err(saved.GetError().Code(), lastError_);
     }
     lastError_.clear();
     return Result<void>::Ok();
@@ -368,8 +371,8 @@ auto ProjectManagerController::ResetRecentIndex() -> Result<void> {
     editor_project::EditorProjectIndex emptyIndex;
     auto saved = CommitIndex(std::move(emptyIndex));
     if (saved.IsErr()) {
-        lastError_ = "Recent projects reset failed: " + std::string(saved.GetMessage());
-        return Result<void>::Err(saved.GetError(), lastError_);
+        lastError_ = "Recent projects reset failed: " + std::string(saved.GetError().Message());
+        return Result<void>::Err(saved.GetError().Code(), lastError_);
     }
     lastError_.clear();
     return Result<void>::Ok();
@@ -404,7 +407,7 @@ auto ProjectManagerController::UpsertAndSave(const config::Project& project) -> 
 }
 
 auto ProjectManagerController::UpsertIntoDraft(editor_project::EditorProjectIndex& draft,
-                                                const config::Project& project) const
+                                               const config::Project& project) const
     -> Result<void> {
     auto entry = MakeIndexEntry(project);
     const auto existing =
@@ -423,22 +426,25 @@ auto ProjectManagerController::SetRecentStateAndSave(
     std::string diagnostic, bool keepDiagnosticVisible) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
-        lastError_ = "Recent project state update failed: " + std::string(writable.GetMessage());
-        return Result<void>::Err(writable.GetError(), lastError_);
+        lastError_ =
+            "Recent project state update failed: " + std::string(writable.GetError().Message());
+        return Result<void>::Err(writable.GetError().Code(), lastError_);
     }
 
     auto draft = index_;
     auto marked =
         editor_project::SetProjectIndexEntryState(draft, projectId, state, std::move(diagnostic));
     if (marked.IsErr()) {
-        lastError_ = "Recent project state update failed: " + std::string(marked.GetMessage());
-        return Result<void>::Err(marked.GetError(), lastError_);
+        lastError_ =
+            "Recent project state update failed: " + std::string(marked.GetError().Message());
+        return Result<void>::Err(marked.GetError().Code(), lastError_);
     }
 
     auto saved = CommitIndex(std::move(draft));
     if (saved.IsErr()) {
-        lastError_ = "Recent project state update failed: " + std::string(saved.GetMessage());
-        return Result<void>::Err(saved.GetError(), lastError_);
+        lastError_ =
+            "Recent project state update failed: " + std::string(saved.GetError().Message());
+        return Result<void>::Err(saved.GetError().Code(), lastError_);
     }
     if (!keepDiagnosticVisible) {
         lastError_.clear();

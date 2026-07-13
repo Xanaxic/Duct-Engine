@@ -654,15 +654,13 @@ auto RunGltfPreflight(const std::filesystem::path& path)
     if (ext == ".gltf") {
         auto result = ReadGltfFile(path);
         if (result.IsErr()) {
-            return duct::Result<GltfPreflightReport>::Err(result.GetError(),
-                                                          std::string(result.GetMessage()));
+            return duct::Result<GltfPreflightReport>::Err(result.GetError());
         }
         jsonContent = std::move(result).Unwrap();
     } else if (ext == ".glb") {
         auto result = ReadGlbJsonChunk(path);
         if (result.IsErr()) {
-            return duct::Result<GltfPreflightReport>::Err(result.GetError(),
-                                                          std::string(result.GetMessage()));
+            return duct::Result<GltfPreflightReport>::Err(result.GetError());
         }
         jsonContent = std::move(result).Unwrap();
     } else {

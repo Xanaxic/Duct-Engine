@@ -245,14 +245,12 @@ auto VulkanDescriptorPoolManager::Create(VkDevice device, VulkanDescriptorPoolBu
 
     auto budgetResult = ValidateDescriptorPoolBudget(budget);
     if (budgetResult.IsErr()) {
-        return Result<VulkanDescriptorPoolManager>::Err(budgetResult.GetError(),
-                                                        std::string(budgetResult.GetMessage()));
+        return Result<VulkanDescriptorPoolManager>::Err(budgetResult.GetError());
     }
 
     auto callbackResult = ValidateDescriptorPoolCallbacks(callbacks);
     if (callbackResult.IsErr()) {
-        return Result<VulkanDescriptorPoolManager>::Err(callbackResult.GetError(),
-                                                        std::string(callbackResult.GetMessage()));
+        return Result<VulkanDescriptorPoolManager>::Err(callbackResult.GetError());
     }
 
     return Result<VulkanDescriptorPoolManager>::Ok(
@@ -294,7 +292,8 @@ auto VulkanDescriptorPoolManager::CreatePool() -> Result<void> {
                                      FormatDescriptorPoolBudget(budget_, PoolCount()) + ")");
     }
     if (pool == VK_NULL_HANDLE) {
-        return Result<void>::Err(ErrorCode::Unknown, "vkCreateDescriptorPool returned null pool");
+        return Result<void>::Err(ErrorCode::BackendFailure,
+                                 "vkCreateDescriptorPool returned null pool");
     }
 
     pools_.push_back(PoolRecord{pool});
@@ -347,7 +346,7 @@ auto VulkanDescriptorPoolManager::Allocate(VkDescriptorSetLayout layout)
         auto createResult = CreatePool();
         if (createResult.IsErr()) {
             return Result<VulkanDescriptorSetAllocation>::Err(
-                createResult.GetError(), std::string(createResult.GetMessage()));
+                createResult.GetError());
         }
 
         const std::uint32_t newPoolIndex = PoolCount() - 1;

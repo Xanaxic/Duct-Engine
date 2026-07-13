@@ -13,7 +13,7 @@ TEST(NativeDialog, CancelledBackendResultIsOkNullopt) {
 
     auto result = duct::platform::detail::NormalizeNativeDialogBackendResult(backend);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(result.Unwrap().has_value());
 }
 
@@ -24,7 +24,7 @@ TEST(NativeDialog, SelectedBackendResultRequiresPath) {
     auto result = duct::platform::detail::NormalizeNativeDialogBackendResult(backend);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(NativeDialog, SelectedBackendResultReturnsPath) {
@@ -34,7 +34,7 @@ TEST(NativeDialog, SelectedBackendResultReturnsPath) {
 
     auto result = duct::platform::detail::NormalizeNativeDialogBackendResult(backend);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     ASSERT_TRUE(result.Unwrap().has_value());
     EXPECT_EQ(result.Unwrap()->generic_string(), "C:/Duct/Project.ductproj");
 }
@@ -47,8 +47,9 @@ TEST(NativeDialog, ErrorBackendResultReturnsExplicitError) {
     auto result = duct::platform::detail::NormalizeNativeDialogBackendResult(backend);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::Unknown);
-    EXPECT_NE(std::string(result.GetMessage()).find("dialog backend failed"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::PlatformFailure);
+    EXPECT_NE(std::string(result.GetError().Message()).find("dialog backend failed"),
+              std::string::npos);
 }
 
 TEST(NativeDialog, BackendOperationStaysPendingWithoutCallback) {
@@ -56,7 +57,7 @@ TEST(NativeDialog, BackendOperationStaysPendingWithoutCallback) {
 
     auto result = operation.Poll();
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap().status, duct::platform::NativeDialogOperationStatus::Pending);
 }
 
@@ -68,10 +69,10 @@ TEST(NativeDialog, BackendOperationCompletesSelectedPath) {
 
     auto completed =
         duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
-    ASSERT_TRUE(completed.IsOk()) << completed.GetMessage();
+    ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
     auto result = operation.Poll();
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap().status, duct::platform::NativeDialogOperationStatus::Completed);
     ASSERT_TRUE(result.Unwrap().path.has_value());
     EXPECT_EQ(result.Unwrap().path->generic_string(), "C:/Duct/Scene.ductscene");
@@ -84,10 +85,10 @@ TEST(NativeDialog, BackendOperationCompletesCancelAsOkNullopt) {
 
     auto completed =
         duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
-    ASSERT_TRUE(completed.IsOk()) << completed.GetMessage();
+    ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
     auto result = operation.Poll();
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap().status, duct::platform::NativeDialogOperationStatus::Completed);
     EXPECT_FALSE(result.Unwrap().path.has_value());
 }
@@ -100,12 +101,13 @@ TEST(NativeDialog, BackendOperationErrorPollReturnsExplicitError) {
 
     auto completed =
         duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
-    ASSERT_TRUE(completed.IsOk()) << completed.GetMessage();
+    ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
     auto result = operation.Poll();
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::Unknown);
-    EXPECT_NE(std::string(result.GetMessage()).find("backend callback failed"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::PlatformFailure);
+    EXPECT_NE(std::string(result.GetError().Message()).find("backend callback failed"),
+              std::string::npos);
 }
 
 TEST(NativeDialog, BackendOperationRejectsDoubleCompletion) {
@@ -118,9 +120,9 @@ TEST(NativeDialog, BackendOperationRejectsDoubleCompletion) {
     auto second =
         duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
 
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     ASSERT_TRUE(second.IsErr());
-    EXPECT_EQ(second.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(second.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(NativeDialog, OpenFileRequiresOwnerWindow) {
@@ -134,7 +136,7 @@ TEST(NativeDialog, OpenFileRequiresOwnerWindow) {
     auto result = duct::platform::OpenFileDialog(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(NativeDialog, BeginOpenFileRequiresOwnerWindow) {
@@ -148,7 +150,7 @@ TEST(NativeDialog, BeginOpenFileRequiresOwnerWindow) {
     auto result = duct::platform::BeginOpenFileDialog(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(NativeDialog, SaveFileRequiresOwnerWindow) {
@@ -163,7 +165,7 @@ TEST(NativeDialog, SaveFileRequiresOwnerWindow) {
     auto result = duct::platform::SaveFileDialog(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(NativeDialog, BeginSaveFileRequiresOwnerWindow) {
@@ -178,7 +180,7 @@ TEST(NativeDialog, BeginSaveFileRequiresOwnerWindow) {
     auto result = duct::platform::BeginSaveFileDialog(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(NativeDialog, SelectFolderRequiresOwnerWindow) {
@@ -188,7 +190,7 @@ TEST(NativeDialog, SelectFolderRequiresOwnerWindow) {
     auto result = duct::platform::SelectFolderDialog(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(NativeDialog, BeginSelectFolderRequiresOwnerWindow) {
@@ -198,5 +200,5 @@ TEST(NativeDialog, BeginSelectFolderRequiresOwnerWindow) {
     auto result = duct::platform::BeginSelectFolderDialog(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }

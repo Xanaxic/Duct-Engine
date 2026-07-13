@@ -28,12 +28,12 @@ TEST(EditorSceneDocument, SaveAsCancelKeepsUnsavedDirtySource) {
     auto doc = duct::editor::EditorSceneDocument::Create(
         duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
         harness.serializer, harness.commandStack, std::nullopt, 7, true);
-    ASSERT_TRUE(doc.IsOk()) << doc.GetMessage();
+    ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
     const auto originalId = doc.Unwrap()->Id();
 
     auto saved = doc.Unwrap()->SaveAs(std::nullopt);
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Cancelled);
     EXPECT_EQ(doc.Unwrap()->Id(), originalId);
     EXPECT_EQ(doc.Unwrap()->Source().kind, duct::editor::EditorSceneDocumentSourceKind::Unsaved);
@@ -48,12 +48,12 @@ TEST(EditorSceneDocument, SaveAsInsideProjectContentUpdatesSourceIdAndSavePoint)
     auto doc = duct::editor::EditorSceneDocument::Create(
         duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
         harness.serializer, harness.commandStack, contentRoot, 9, true);
-    ASSERT_TRUE(doc.IsOk()) << doc.GetMessage();
+    ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
     ASSERT_TRUE(doc.Unwrap()->IsDirty());
 
     auto saved = doc.Unwrap()->SaveAs(target);
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_EQ(doc.Unwrap()->Source().kind,
               duct::editor::EditorSceneDocumentSourceKind::ProjectSceneFile);
@@ -75,11 +75,11 @@ TEST(EditorSceneDocument, SaveAsOutsideProjectContentUpdatesExternalSourceId) {
     auto doc = duct::editor::EditorSceneDocument::Create(
         duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
         harness.serializer, harness.commandStack, contentRoot, 11, true);
-    ASSERT_TRUE(doc.IsOk()) << doc.GetMessage();
+    ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
 
     auto saved = doc.Unwrap()->SaveAs(target);
 
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_EQ(doc.Unwrap()->Source().kind,
               duct::editor::EditorSceneDocumentSourceKind::ExternalSceneFile);

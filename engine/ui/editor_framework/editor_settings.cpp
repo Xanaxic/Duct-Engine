@@ -60,8 +60,7 @@ constexpr std::string_view kChromeCustomEditor = "custom_editor_chrome";
 [[nodiscard]] auto ParseChromeMode(std::string_view value) -> Result<platform::WindowChromeMode> {
     auto parsed = config::parse::ParseQuotedString(value);
     if (parsed.IsErr()) {
-        return Result<platform::WindowChromeMode>::Err(parsed.GetError(),
-                                                       std::string(parsed.GetMessage()));
+        return Result<platform::WindowChromeMode>::Err(parsed.GetError());
     }
     const std::string mode = parsed.Unwrap();
     if (mode == kChromeNativeDecorated) {
@@ -167,8 +166,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             if (key == kKeyVersion) {
                 auto parsed = config::parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(parsed.GetError(),
-                                                       std::string(parsed.GetMessage()));
+                    return Result<EditorSettings>::Err(parsed.GetError());
                 }
                 s.version = parsed.Unwrap();
                 sawVersion = true;
@@ -197,8 +195,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             if (target != nullptr) {
                 auto parsed = config::parse::ParseFloat(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(parsed.GetError(),
-                                                       std::string(parsed.GetMessage()));
+                    return Result<EditorSettings>::Err(parsed.GetError());
                 }
                 *target = parsed.Unwrap();
             }
@@ -211,15 +208,13 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             if (key == kKeyChromeMode) {
                 auto parsed = ParseChromeMode(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(parsed.GetError(),
-                                                       std::string(parsed.GetMessage()));
+                    return Result<EditorSettings>::Err(parsed.GetError());
                 }
                 s.window.chromeMode = parsed.Unwrap();
             } else if (key == kKeyWindowX) {
                 auto parsed = ParseSignedInt(value, key);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(parsed.GetError(),
-                                                       std::string(parsed.GetMessage()));
+                    return Result<EditorSettings>::Err(parsed.GetError());
                 }
                 loadedPlacement.x = parsed.Unwrap();
                 sawWindowX = true;
@@ -227,8 +222,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             } else if (key == kKeyWindowY) {
                 auto parsed = ParseSignedInt(value, key);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(parsed.GetError(),
-                                                       std::string(parsed.GetMessage()));
+                    return Result<EditorSettings>::Err(parsed.GetError());
                 }
                 loadedPlacement.y = parsed.Unwrap();
                 sawWindowY = true;
@@ -236,8 +230,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             } else if (key == kKeyWindowWidth) {
                 auto parsed = config::parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(parsed.GetError(),
-                                                       std::string(parsed.GetMessage()));
+                    return Result<EditorSettings>::Err(parsed.GetError());
                 }
                 loadedPlacement.width = static_cast<std::uint32_t>(parsed.Unwrap());
                 sawWindowWidth = true;
@@ -245,8 +238,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             } else if (key == kKeyWindowHeight) {
                 auto parsed = config::parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(parsed.GetError(),
-                                                       std::string(parsed.GetMessage()));
+                    return Result<EditorSettings>::Err(parsed.GetError());
                 }
                 loadedPlacement.height = static_cast<std::uint32_t>(parsed.Unwrap());
                 sawWindowHeight = true;
@@ -254,8 +246,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             } else if (key == kKeyWindowMaximized) {
                 auto parsed = config::parse::ParseBool(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(parsed.GetError(),
-                                                       std::string(parsed.GetMessage()));
+                    return Result<EditorSettings>::Err(parsed.GetError());
                 }
                 loadedPlacement.maximized = parsed.Unwrap();
                 sawWindowMaximized = true;
@@ -325,8 +316,7 @@ auto SaveEditorSettingsAtomic(const EditorSettings& settings, const std::filesys
     const auto content = out.str();
     auto write = io::WriteTextFileAtomic(path, content, "SaveEditorSettingsAtomic");
     if (write.IsErr()) {
-        return Result<void>::Err(write.GetError(),
-                                 "editor_settings: " + std::string(write.GetMessage()));
+        return duct::PropagateError(write.GetError(), "editor_settings: ");
     }
 
     if (isNewFile) {

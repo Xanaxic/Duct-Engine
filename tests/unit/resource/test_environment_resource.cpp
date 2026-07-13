@@ -71,16 +71,16 @@ static_assert(!std::is_move_assignable_v<duct::resource::EnvironmentResource>);
 
 TEST(EnvironmentResource, DuctEnvRoundTripPreservesAllSegments) {
     auto createResult = duct::resource::CreateEnvironmentResource(MakeEnvironmentDesc());
-    ASSERT_TRUE(createResult.IsOk()) << createResult.GetMessage();
+    ASSERT_TRUE(createResult.IsOk()) << createResult.GetError().Message();
     auto original = std::move(createResult).Unwrap();
 
     auto bytesResult = duct::resource::WriteEnvironmentToBytes(original);
-    ASSERT_TRUE(bytesResult.IsOk()) << bytesResult.GetMessage();
+    ASSERT_TRUE(bytesResult.IsOk()) << bytesResult.GetError().Message();
     auto bytes = std::move(bytesResult).Unwrap();
 
     auto loadedResult =
         duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFromBytes(bytes);
-    ASSERT_TRUE(loadedResult.IsOk()) << loadedResult.GetMessage();
+    ASSERT_TRUE(loadedResult.IsOk()) << loadedResult.GetError().Message();
     auto loaded = std::move(loadedResult).Unwrap();
 
     EXPECT_TRUE(loaded.GetEnvCubemapSize() == original.GetEnvCubemapSize());
@@ -100,7 +100,7 @@ TEST(EnvironmentResource, MissingPrefilterMipDataReturnsExplicitError) {
 
     auto createResult = duct::resource::CreateEnvironmentResource(std::move(desc));
     ASSERT_TRUE(createResult.IsErr());
-    EXPECT_TRUE(createResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(createResult.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(EnvironmentResource, ZeroMipCountReturnsExplicitError) {
@@ -109,7 +109,7 @@ TEST(EnvironmentResource, ZeroMipCountReturnsExplicitError) {
 
     auto createResult = duct::resource::CreateEnvironmentResource(std::move(desc));
     ASSERT_TRUE(createResult.IsErr());
-    EXPECT_TRUE(createResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(createResult.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(EnvironmentResource, BuiltinPolyHavenEnvironmentLoads) {
@@ -119,7 +119,7 @@ TEST(EnvironmentResource, BuiltinPolyHavenEnvironmentLoads) {
 
     auto loadedResult =
         duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFromBytes(bytes);
-    ASSERT_TRUE(loadedResult.IsOk()) << loadedResult.GetMessage();
+    ASSERT_TRUE(loadedResult.IsOk()) << loadedResult.GetError().Message();
     const auto& loaded = loadedResult.Unwrap();
 
     EXPECT_TRUE(loaded.GetEnvCubemapSize() == 512U);

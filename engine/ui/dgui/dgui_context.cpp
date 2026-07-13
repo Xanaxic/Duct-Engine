@@ -76,8 +76,7 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     }
     auto iconAtlas = ui.icons->AtlasInfo();
     if (iconAtlas.IsErr()) {
-        return Result<DguiContext>::Err(iconAtlas.GetError(),
-                                        "DGUI icon atlas: " + std::string(iconAtlas.GetMessage()));
+        return duct::PropagateError(iconAtlas.GetError(), "DGUI icon atlas: ");
     }
     if (ui.texturePolicy == nullptr) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
@@ -85,9 +84,7 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     }
     auto iconPolicy = ui.texturePolicy->Role(ui_runtime::UiTextureRole::IconAtlas);
     if (iconPolicy.IsErr()) {
-        return Result<DguiContext>::Err(iconPolicy.GetError(),
-                                        "DGUI icon texture policy: " +
-                                            std::string(iconPolicy.GetMessage()));
+        return duct::PropagateError(iconPolicy.GetError(), "DGUI icon texture policy: ");
     }
     if (iconPolicy.Unwrap().required &&
         iconPolicy.Unwrap().availableSlots < iconPolicy.Unwrap().reservedSlots) {
@@ -96,7 +93,7 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     }
     auto style = ResolveDguiStyle(*ui.theme);
     if (style.IsErr()) {
-        return Result<DguiContext>::Err(style.GetError(), std::string(style.GetMessage()));
+        return Result<DguiContext>::Err(style.GetError());
     }
 
     DguiContext context;

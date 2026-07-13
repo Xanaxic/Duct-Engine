@@ -16,7 +16,7 @@ TEST(DguiLayout, Split3ComputesSnappedColumns) {
 
     auto split = duct::dgui::Split3(desc);
 
-    ASSERT_TRUE(split.IsOk()) << split.GetMessage();
+    ASSERT_TRUE(split.IsOk()) << split.GetError().Message();
     EXPECT_FLOAT_EQ(split.Unwrap().left.min.x, 0.0F);
     EXPECT_FLOAT_EQ(split.Unwrap().left.max.x, 80.0F);
     EXPECT_FLOAT_EQ(split.Unwrap().center.min.x, 90.0F);
@@ -63,7 +63,7 @@ TEST(DguiLayout, RowColumnsComputesProductRowRects) {
 
     auto columns = duct::dgui::RowColumns(desc);
 
-    ASSERT_TRUE(columns.IsOk()) << columns.GetMessage();
+    ASSERT_TRUE(columns.IsOk()) << columns.GetError().Message();
     EXPECT_FLOAT_EQ(columns.Unwrap().icon.min.x, 3.0F);
     EXPECT_FLOAT_EQ(columns.Unwrap().icon.max.x, 59.0F);
     EXPECT_FLOAT_EQ(columns.Unwrap().main.min.x, 71.0F);

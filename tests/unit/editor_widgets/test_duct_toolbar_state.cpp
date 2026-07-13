@@ -32,7 +32,7 @@ TEST(DuctToolbarState, ActivatesEnabledItem) {
                                                        .label = "Translate",
                                                    });
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(result.Unwrap().activated);
     EXPECT_EQ(result.Unwrap().activeItemId, kTranslateItem);
     EXPECT_EQ(state.activeItemId, kTranslateItem);
@@ -49,8 +49,8 @@ TEST(DuctToolbarState, RejectsDisabledItemActivation) {
                                                    });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("disabled"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("disabled"), std::string_view::npos);
     EXPECT_EQ(state.activeItemId, kRotateItem);
 }
 
@@ -62,8 +62,8 @@ TEST(DuctToolbarState, RequiresStableLabel) {
                                                    });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("label"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("label"), std::string_view::npos);
 }
 
 TEST(DuctToolbarState, RejectsMissingItemId) {
@@ -75,7 +75,7 @@ TEST(DuctToolbarState, RejectsMissingItemId) {
                                                    });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("item id"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("item id"), std::string_view::npos);
     EXPECT_EQ(state.activeItemId, kRotateItem);
 }

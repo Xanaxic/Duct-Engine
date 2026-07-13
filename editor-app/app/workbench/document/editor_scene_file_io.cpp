@@ -31,11 +31,11 @@ auto ReadBinaryFile(const std::filesystem::path& path) -> Result<std::vector<std
     const auto end = file.tellg();
     if (end < std::ifstream::pos_type{0}) {
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::Unknown, "ReadBinaryFile size failed: " + path.string());
+            ErrorCode::PlatformFailure, "ReadBinaryFile size failed: " + path.string());
     }
     if (end > std::ifstream::pos_type{std::numeric_limits<std::streamsize>::max()}) {
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::Unknown, "ReadBinaryFile file is too large: " + path.string());
+            ErrorCode::InvalidData, "ReadBinaryFile file is too large: " + path.string());
     }
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(end));
@@ -44,7 +44,7 @@ auto ReadBinaryFile(const std::filesystem::path& path) -> Result<std::vector<std
         file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     }
     if (!file) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::Unknown,
+        return Result<std::vector<std::byte>>::Err(ErrorCode::PlatformFailure,
                                                    "ReadBinaryFile read failed: " + path.string());
     }
 

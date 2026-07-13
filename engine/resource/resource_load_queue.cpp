@@ -23,14 +23,13 @@ auto ResourceLoadQueue::LoadTypedRequest(ResourceLoadQueue& queue, StoredRequest
     -> Result<void> {
     auto result = LoadResourceNow<T>(*queue.resources_, *queue.assets_, stored.request);
     if (result.IsErr()) {
-        return Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+        return Result<void>::Err(result.GetError());
     }
 
     stored.loadedTypeHash = ResourceTraits<T>::GetTypeHash();
     stored.state = ResourceLoadState::Ready;
     stored.progress01 = 1.0f;
     stored.error.reset();
-    stored.message.clear();
     return Result<void>::Ok();
 }
 
@@ -86,7 +85,6 @@ auto ResourceLoadQueue::GetProgress(ResourceLoadTicket ticket) const
     progress.assetId = stored->request.assetId;
     progress.progress01 = stored->progress01;
     progress.error = stored->error;
-    progress.message = stored->message;
     return Result<ResourceLoadProgress>::Ok(progress);
 }
 
@@ -121,8 +119,7 @@ auto ResourceLoadQueue::DrainReady() -> Result<void> {
         if (loadResult.IsErr()) {
             stored.state = ResourceLoadState::Failed;
             stored.progress01 = 0.0f;
-            stored.error = loadResult.GetError();
-            stored.message = std::string(loadResult.GetMessage());
+            stored.error = std::move(loadResult).TakeError();
         }
     }
 

@@ -45,7 +45,7 @@ auto RevealPathInFileManager(const std::filesystem::path& path) -> Result<void> 
     }
 
     if (reinterpret_cast<INT_PTR>(result) <= 32) {
-        return Result<void>::Err(ErrorCode::Unknown,
+        return Result<void>::Err(ErrorCode::PlatformFailure,
                                  "ShellExecuteW failed to reveal path: " + path.string());
     }
     return Result<void>::Ok();

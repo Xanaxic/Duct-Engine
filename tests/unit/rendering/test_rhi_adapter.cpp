@@ -88,7 +88,7 @@ TEST(RhiAdapter, SelectDefaultAdapterReturnsErrorWhenNoAdapterIsUsable) {
     auto selected = duct::rhi::SelectDefaultAdapter(adapters);
 
     EXPECT_TRUE(selected.IsErr());
-    EXPECT_EQ(selected.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(selected.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 } // namespace

@@ -72,7 +72,7 @@ constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
 [[nodiscard]] auto DrawEditorToolbar(EditorServices& services) -> Result<void> {
     auto activeItemId = ToolbarItemFromToolName(services.activeToolName);
     if (activeItemId.IsErr()) {
-        return Result<void>::Err(activeItemId.GetError(), std::string(activeItemId.GetMessage()));
+        return Result<void>::Err(activeItemId.GetError());
     }
     editor_widgets::DuctToolbarState toolbarState{.activeItemId = activeItemId.Unwrap()};
     constexpr std::array<editor_widgets::DuctToolbarItemDesc, 4> kToolbarItems{
@@ -85,8 +85,7 @@ constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
         services.dguiFrame->Context(), toolbarState,
         editor_widgets::DuctToolbarDesc{.items = kToolbarItems, .horizontal = true});
     if (toolbar.IsErr()) {
-        return Result<void>::Err(toolbar.GetError(),
-                                 "EditorShell toolbar: " + std::string(toolbar.GetMessage()));
+        return duct::PropagateError(toolbar.GetError(), "EditorShell toolbar: ");
     }
     if (!toolbar.Unwrap().activated)
         return Result<void>::Ok();
@@ -97,8 +96,7 @@ constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
     }
     auto command = services.commands->Find(commandName);
     if (command.IsErr()) {
-        return Result<void>::Err(command.GetError(), "EditorShell toolbar command: " +
-                                                         std::string(command.GetMessage()));
+        return duct::PropagateError(command.GetError(), "EditorShell toolbar command: ");
     }
     EditorCommandInvokeContext invokeCtx{.services = &services};
     return services.commands->Execute(command.Unwrap(), invokeCtx);
@@ -118,10 +116,10 @@ template <typename DrawFn>
     -> Result<void> {
     auto bar = editor_widgets::DuctShellBar(context, desc);
     if (bar.IsErr())
-        return Result<void>::Err(bar.GetError(), std::string(bar.GetMessage()));
+        return Result<void>::Err(bar.GetError());
     auto before = dgui::CursorScreenPosition(context);
     if (before.IsErr()) {
-        return Result<void>::Err(before.GetError(), std::string(before.GetMessage()));
+        return Result<void>::Err(before.GetError());
     }
     auto set = dgui::SetCursorScreenPosition(
         context, dgui::DguiVec2{.x = bar.Unwrap().contentX, .y = bar.Unwrap().contentY});
@@ -129,7 +127,7 @@ template <typename DrawFn>
         return set;
     auto groupResult = dgui::DguiGroupScope::Begin(context);
     if (groupResult.IsErr())
-        return Result<void>::Err(groupResult.GetError(), std::string(groupResult.GetMessage()));
+        return Result<void>::Err(groupResult.GetError());
     auto group = std::move(groupResult).Unwrap();
     auto drawResult = draw(bar.Unwrap());
     auto endGroup = group.End();
@@ -159,7 +157,7 @@ template <typename DrawFn>
                     .subtitle = "Workspace",
                     .width = std::min(220.0F, bar.contentWidth)});
             if (title.IsErr())
-                return Result<void>::Err(title.GetError(), std::string(title.GetMessage()));
+                return Result<void>::Err(title.GetError());
             return Result<void>::Ok();
         });
 }
@@ -176,33 +174,33 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
         return valid;
 
     auto windowResult = dgui::DguiWindowScope::Begin(
-        *services.dguiFrame, dgui::DguiWindowDesc{.stableId = "duct.editor.workspace",
-                                                  .title = "Workspace",
-                                                  .placement = dgui::DguiWindowPlacement::MainWorkArea,
-                                                  .topInset = services.chromeTopInset,
-                                                  .noSavedState = true,
-                                                  .noTitleBar = true,
-                                                  .noCollapse = true,
-                                                  .noResize = true,
-                                                  .noMove = true,
-                                                  .noBringToFront = true,
-                                                  .noScrollbar = true,
-                                                  .noScrollWithMouse = true,
-                                                  .menuBar = true});
+        *services.dguiFrame,
+        dgui::DguiWindowDesc{.stableId = "duct.editor.workspace",
+                             .title = "Workspace",
+                             .placement = dgui::DguiWindowPlacement::MainWorkArea,
+                             .topInset = services.chromeTopInset,
+                             .noSavedState = true,
+                             .noTitleBar = true,
+                             .noCollapse = true,
+                             .noResize = true,
+                             .noMove = true,
+                             .noBringToFront = true,
+                             .noScrollbar = true,
+                             .noScrollWithMouse = true,
+                             .menuBar = true});
     if (windowResult.IsErr()) {
-        return Result<void>::Err(windowResult.GetError(), std::string(windowResult.GetMessage()));
+        return Result<void>::Err(windowResult.GetError());
     }
     auto window = std::move(windowResult).Unwrap();
     if (window.IsVisible()) {
         auto content = dgui::ContentRegionAvailable(services.dguiFrame->Context());
         if (content.IsErr()) {
-            return Result<void>::Err(content.GetError(), std::string(content.GetMessage()));
+            return Result<void>::Err(content.GetError());
         }
         const float shellWidth = content.Unwrap().x;
         auto menuBarResult = dgui::DguiMenuBarScope::Begin(services.dguiFrame->Context());
         if (menuBarResult.IsErr()) {
-            return Result<void>::Err(menuBarResult.GetError(),
-                                     std::string(menuBarResult.GetMessage()));
+            return Result<void>::Err(menuBarResult.GetError());
         }
         auto menuBar = std::move(menuBarResult).Unwrap();
         if (menuBar.IsVisible()) {
@@ -225,16 +223,14 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
             result.IsErr())
             return result;
         auto statusMetrics = editor_widgets::DuctShellBarMetricsFor(
-            services.dguiFrame->Context(),
-            editor_widgets::DuctShellBarMetricsDesc{.kind = editor_widgets::DuctShellBarKind::Status});
+            services.dguiFrame->Context(), editor_widgets::DuctShellBarMetricsDesc{
+                                               .kind = editor_widgets::DuctShellBarKind::Status});
         if (statusMetrics.IsErr()) {
-            return Result<void>::Err(statusMetrics.GetError(),
-                                     std::string(statusMetrics.GetMessage()));
+            return Result<void>::Err(statusMetrics.GetError());
         }
         auto dockspaceSize = dgui::ContentRegionAvailable(services.dguiFrame->Context());
         if (dockspaceSize.IsErr()) {
-            return Result<void>::Err(dockspaceSize.GetError(),
-                                     std::string(dockspaceSize.GetMessage()));
+            return Result<void>::Err(dockspaceSize.GetError());
         }
         const dgui::DguiVec2 dockspaceExtent{
             .x = dockspaceSize.Unwrap().x,
@@ -248,7 +244,7 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
                                         .size = dockspaceExtent,
                                         .deferSubmissionForLayout = needsBuiltInDefault});
             if (dockspace.IsErr()) {
-                return Result<void>::Err(dockspace.GetError(), std::string(dockspace.GetMessage()));
+                return Result<void>::Err(dockspace.GetError());
             }
             if (needsBuiltInDefault) {
                 auto layout = services.layout->ApplyBuiltInDefaultLayout(
@@ -256,9 +252,7 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
                                                    .dockService = services.dockLayout,
                                                    .panels = services.panels});
                 if (layout.IsErr()) {
-                    return Result<void>::Err(layout.GetError(),
-                                             "EditorShell default layout: " +
-                                                 std::string(layout.GetMessage()));
+                    return duct::PropagateError(layout.GetError(), "EditorShell default layout: ");
                 }
             }
         }

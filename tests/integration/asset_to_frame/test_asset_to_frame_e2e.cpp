@@ -194,7 +194,7 @@ struct LoadedSet {
                 auto result =
                     duct::resource::LoadResourceNow<MeshResource>(resources, assets, node.request);
                 if (result.IsErr()) {
-                    ADD_FAILURE() << result.GetMessage();
+                    ADD_FAILURE() << result.GetError().Message();
                     return loaded;
                 }
                 loaded.mesh = std::move(result).Unwrap();
@@ -204,7 +204,7 @@ struct LoadedSet {
                 auto result = duct::resource::LoadResourceNow<TextureResource>(resources, assets,
                                                                                node.request);
                 if (result.IsErr()) {
-                    ADD_FAILURE() << result.GetMessage();
+                    ADD_FAILURE() << result.GetError().Message();
                     return loaded;
                 }
                 loaded.texture = std::move(result).Unwrap();
@@ -214,7 +214,7 @@ struct LoadedSet {
                 auto result = duct::resource::LoadResourceNow<MaterialResource>(resources, assets,
                                                                                 node.request);
                 if (result.IsErr()) {
-                    ADD_FAILURE() << result.GetMessage();
+                    ADD_FAILURE() << result.GetError().Message();
                     return loaded;
                 }
                 loaded.material = std::move(result).Unwrap();
@@ -325,12 +325,12 @@ void TestAssetToFrameCpuE2E() {
     device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
     auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetMessage();
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
     auto materialLayout = CreateMockMaterialBindGroupLayout(device);
     auto environmentLayout =
         duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayout.IsOk()) << environmentLayout.GetMessage();
+    ASSERT_TRUE(environmentLayout.IsOk()) << environmentLayout.GetError().Message();
     auto environmentLayoutHandle = environmentLayout.Unwrap();
     duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, materialLayout,
                                                              environmentLayoutHandle);

@@ -137,8 +137,7 @@ ValidateReflectionAgainstLayouts(std::span<const BindGroupLayoutDesc> layouts,
 
         auto expectedType = ExpectedBindingType(resource.kind);
         if (expectedType.IsErr()) {
-            return Result<void>::Err(expectedType.GetError(),
-                                     std::string(expectedType.GetMessage()));
+            return Result<void>::Err(expectedType.GetError());
         }
         if (entry->type != expectedType.Unwrap()) {
             return Result<void>::Err(
@@ -254,8 +253,7 @@ auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
     for (const BindGroupLayoutDesc& layout : desc.bindGroupLayouts) {
         auto validation = Validate(layout);
         if (validation.IsErr()) {
-            return Result<D3D12RootSignaturePlan>::Err(validation.GetError(),
-                                                       std::string(validation.GetMessage()));
+            return Result<D3D12RootSignaturePlan>::Err(validation.GetError());
         }
     }
 
@@ -266,15 +264,14 @@ auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
     auto pushConstantValidation = Validate(layoutValidationDesc);
     if (pushConstantValidation.IsErr()) {
         return Result<D3D12RootSignaturePlan>::Err(
-            pushConstantValidation.GetError(), std::string(pushConstantValidation.GetMessage()));
+            pushConstantValidation.GetError());
     }
 
     for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
         auto validation = ValidateReflectionAgainstLayouts(desc.bindGroupLayouts,
                                                            desc.pushConstantRanges, reflection);
         if (validation.IsErr()) {
-            return Result<D3D12RootSignaturePlan>::Err(validation.GetError(),
-                                                       std::string(validation.GetMessage()));
+            return Result<D3D12RootSignaturePlan>::Err(validation.GetError());
         }
     }
 
@@ -316,8 +313,7 @@ auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
     for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
         auto compatibility = ValidateD3D12RootSignatureCompatibility(plan, reflection);
         if (compatibility.IsErr()) {
-            return Result<D3D12RootSignaturePlan>::Err(compatibility.GetError(),
-                                                       std::string(compatibility.GetMessage()));
+            return Result<D3D12RootSignaturePlan>::Err(compatibility.GetError());
         }
     }
 
@@ -330,7 +326,7 @@ auto ValidateD3D12RootSignatureCompatibility(const D3D12RootSignaturePlan& plan,
     for (const D3D12ShaderResourceBinding& resource : reflection.resources) {
         auto tableKind = TableKindForResource(resource.kind);
         if (tableKind.IsErr()) {
-            return Result<void>::Err(tableKind.GetError(), std::string(tableKind.GetMessage()));
+            return Result<void>::Err(tableKind.GetError());
         }
 
         const D3D12RootDescriptorTable* table =
@@ -373,15 +369,13 @@ auto D3D12RootSignature::Create(ID3D12Device& device, const D3D12RootSignatureDe
     -> Result<D3D12RootSignature> {
     auto planResult = BuildD3D12RootSignaturePlan(desc);
     if (planResult.IsErr()) {
-        return Result<D3D12RootSignature>::Err(planResult.GetError(),
-                                               std::string(planResult.GetMessage()));
+        return Result<D3D12RootSignature>::Err(planResult.GetError());
     }
     D3D12RootSignaturePlan plan = std::move(planResult).Unwrap();
 
     auto blobResult = SerializeRootSignature(plan);
     if (blobResult.IsErr()) {
-        return Result<D3D12RootSignature>::Err(blobResult.GetError(),
-                                               std::string(blobResult.GetMessage()));
+        return Result<D3D12RootSignature>::Err(blobResult.GetError());
     }
     Microsoft::WRL::ComPtr<ID3DBlob> blob = std::move(blobResult).Unwrap();
 

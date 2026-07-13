@@ -157,7 +157,7 @@ TEST(LogFailureModel, ExplicitConsoleOnlyInitSucceedsWithInvalidFilePath) {
     };
 
     auto result = duct::log::Init(config);
-    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(duct::log::GetHealth().initialized);
     EXPECT_TRUE(duct::log::Shutdown().IsOk());
 }
@@ -241,7 +241,7 @@ TEST(LogFailureModel, AsyncSinkDrainsOnShutdown) {
     auto async = duct::log::AsyncLogSink::Create(
         std::move(countingSink),
         {.queueCapacity = 16, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
-    ASSERT_TRUE(async.IsOk()) << async.GetMessage();
+    ASSERT_TRUE(async.IsOk()) << async.GetError().Message();
     auto sink = std::move(async).Unwrap();
 
     for (int i = 0; i < 8; ++i) {
@@ -257,7 +257,7 @@ TEST(LogFailureModel, AsyncSinkDropNewestReportsLostCount) {
     auto async = duct::log::AsyncLogSink::Create(
         std::make_unique<BlockingSink>(state),
         {.queueCapacity = 1, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
-    ASSERT_TRUE(async.IsOk()) << async.GetMessage();
+    ASSERT_TRUE(async.IsOk()) << async.GetError().Message();
     auto sink = std::move(async).Unwrap();
 
     ASSERT_TRUE(sink->Write(MakeEntry("Async", "first")).IsOk());
@@ -284,7 +284,7 @@ TEST(LogFailureModel, AsyncEmergencyFlushDoesNotWriteConcurrentlyWithWorker) {
     auto async = duct::log::AsyncLogSink::Create(
         std::make_unique<ConcurrentDetectingBlockingSink>(state),
         {.queueCapacity = 4, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
-    ASSERT_TRUE(async.IsOk()) << async.GetMessage();
+    ASSERT_TRUE(async.IsOk()) << async.GetError().Message();
     auto sink = std::move(async).Unwrap();
 
     ASSERT_TRUE(sink->Write(MakeEntry("Async", "worker")).IsOk());
@@ -327,7 +327,7 @@ TEST(LogFailureModel, AsyncWorkerWriteFailureIsRecordedAsWriteFailure) {
     auto async = duct::log::AsyncLogSink::Create(
         std::make_unique<FailingWriteSink>(),
         {.queueCapacity = 4, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
-    ASSERT_TRUE(async.IsOk()) << async.GetMessage();
+    ASSERT_TRUE(async.IsOk()) << async.GetError().Message();
     ASSERT_TRUE(duct::log::AddSink(std::move(async).Unwrap()).IsOk());
 
     duct::log::Write(duct::log::Level::Info, duct::log::Category{"Async"}, "message");

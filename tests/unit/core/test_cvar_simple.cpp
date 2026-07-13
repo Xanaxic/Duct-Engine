@@ -88,7 +88,7 @@ TEST(CVar, MigratedCases) {
             description = "Mutated description";
 
             auto base = registry.Get("registry.local_name");
-            ASSERT_TRUE(base.IsOk()) << base.GetMessage();
+            ASSERT_TRUE(base.IsOk()) << base.GetError().Message();
             EXPECT_EQ(std::string(base.Unwrap().get().GetName()), "registry.local_name");
             EXPECT_EQ(std::string(base.Unwrap().get().GetDescription()), "Local description");
         }

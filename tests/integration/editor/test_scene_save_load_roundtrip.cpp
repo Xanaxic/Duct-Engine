@@ -29,13 +29,13 @@ TEST(SceneSaveLoadRoundtrip, EditedTransformPersistsAcrossSaveLoad) {
                     .IsOk());
 
     auto bytes = serializer.Save(scene1);
-    ASSERT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     ASSERT_FALSE(bytes.Unwrap().empty());
 
     duct::ecs::World world2;
     duct::scene::SceneWorld scene2{world2};
     auto loadResult = serializer.Load(scene2, bytes.Unwrap());
-    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
 
     ASSERT_EQ(scene2.GetSceneEntityCount(), 1u);
     auto sceneId = scene1.GetSceneId(entity);

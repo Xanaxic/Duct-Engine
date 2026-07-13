@@ -40,18 +40,16 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
     FontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(source.GetError(),
-                                                                  std::string(source.GetMessage()));
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(source.GetError());
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(tokens.GetError(),
-                                                                  std::string(tokens.GetMessage()));
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(tokens.GetError());
     }
     auto applied = theme.Apply(tokens.Unwrap());
     if (applied.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
-            applied.GetError(), std::string(applied.GetMessage()));
+            applied.GetError());
     }
 
     std::array<duct::ui_runtime::UiIconAtlasDesc,
@@ -68,7 +66,7 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
     auto iconResult = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
     if (iconResult.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
-            iconResult.GetError(), std::string(iconResult.GetMessage()));
+            iconResult.GetError());
     }
 
     const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
@@ -81,7 +79,7 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
     auto policyResult = texturePolicy.Initialize(policyDesc);
     if (policyResult.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
-            policyResult.GetError(), std::string(policyResult.GetMessage()));
+            policyResult.GetError());
     }
 
     return duct::Result<duct::ui_runtime::UiDrawContext>::Ok(duct::ui_runtime::UiDrawContext{
@@ -100,7 +98,7 @@ struct DguiDockFixture {
     DguiDockFixture() {
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         auto made = MakeDrawContext(theme, icons, texturePolicy);
-        EXPECT_TRUE(made.IsOk()) << made.GetMessage();
+        EXPECT_TRUE(made.IsOk()) << made.GetError().Message();
         if (made.IsOk()) {
             draw = made.Unwrap();
         }
@@ -132,14 +130,14 @@ class NullEditorPanel final : public duct::editor_framework::IEditorPanel {
             .displayTitle = "Viewport",
             .defaultDockSlot = duct::editor_framework::EditorDockSlot::Center,
             .openByDefault = true}));
-    EXPECT_TRUE(viewport.IsOk()) << viewport.GetMessage();
+    EXPECT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
     auto inspector =
         panels.Register(std::make_unique<NullEditorPanel>(duct::editor_framework::EditorPanelDesc{
             .stableName = "duct.inspector",
             .displayTitle = "Inspector",
             .defaultDockSlot = duct::editor_framework::EditorDockSlot::Right,
             .openByDefault = true}));
-    EXPECT_TRUE(inspector.IsOk()) << inspector.GetMessage();
+    EXPECT_TRUE(inspector.IsOk()) << inspector.GetError().Message();
     return panels;
 }
 
@@ -182,21 +180,21 @@ TEST(DguiDockLayoutService, BuiltInLayoutSaveResetLoadRoundTrip) {
 
     BeginNativeWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto dockspace = service.BeginDockspace(
         frame.Context(), duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.dockspace",
                                                        .size = {.x = 440.0F, .y = 280.0F},
                                                        .deferSubmissionForLayout = true});
-    ASSERT_TRUE(dockspace.IsOk()) << dockspace.GetMessage();
+    ASSERT_TRUE(dockspace.IsOk()) << dockspace.GetError().Message();
     EXPECT_TRUE(dockspace.Unwrap().IsValid());
 
     auto placements = DefaultPlacements();
     auto applied = service.ApplyBuiltInLayout(dockspace.Unwrap(), placements);
-    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     auto saved = service.SaveLayout();
-    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_NE(saved.Unwrap().nativePayload.find("[Docking][Data]"), std::string::npos);
 
     const std::array<duct::dgui::DguiDockPanelPlacement, 1> resetPlacements{
@@ -205,30 +203,30 @@ TEST(DguiDockLayoutService, BuiltInLayoutSaveResetLoadRoundTrip) {
                                            .open = true},
     };
     auto reset = service.ResetLayout(dockspace.Unwrap(), resetPlacements);
-    ASSERT_TRUE(reset.IsOk()) << reset.GetMessage();
+    ASSERT_TRUE(reset.IsOk()) << reset.GetError().Message();
 
     auto ended = frame.End();
-    ASSERT_TRUE(ended.IsOk()) << ended.GetMessage();
+    ASSERT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndNativeWindow();
 
     // The reset requested after a dockspace has been submitted is applied at
     // the next pre-submission boundary, where DockBuilder is legal again.
     BeginNativeWindow();
     auto nextFrameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
-    ASSERT_TRUE(nextFrameResult.IsOk()) << nextFrameResult.GetMessage();
+    ASSERT_TRUE(nextFrameResult.IsOk()) << nextFrameResult.GetError().Message();
     auto nextFrame = std::move(nextFrameResult).Unwrap();
     auto resetDockspace = service.BeginDockspace(
         nextFrame.Context(), duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.dockspace",
                                                            .size = {.x = 440.0F, .y = 280.0F}});
-    ASSERT_TRUE(resetDockspace.IsOk()) << resetDockspace.GetMessage();
+    ASSERT_TRUE(resetDockspace.IsOk()) << resetDockspace.GetError().Message();
     auto afterReset = service.SaveLayout();
-    ASSERT_TRUE(afterReset.IsOk()) << afterReset.GetMessage();
+    ASSERT_TRUE(afterReset.IsOk()) << afterReset.GetError().Message();
     auto nextEnded = nextFrame.End();
-    ASSERT_TRUE(nextEnded.IsOk()) << nextEnded.GetMessage();
+    ASSERT_TRUE(nextEnded.IsOk()) << nextEnded.GetError().Message();
     EndNativeWindow();
 
     auto loaded = service.LoadLayout(saved.Unwrap());
-    EXPECT_TRUE(loaded.IsOk()) << loaded.GetMessage();
+    EXPECT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
 }
 
 TEST(DguiDockLayoutService, HandleCannotCrossNativeContextGeneration) {
@@ -241,12 +239,12 @@ TEST(DguiDockLayoutService, HandleCannotCrossNativeContextGeneration) {
         duct::dgui::DguiRuntime runtime;
         BeginNativeWindow();
         auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto dockspace = service.BeginDockspace(
             frame.Context(), duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.stale",
                                                            .size = {.x = 440.0F, .y = 280.0F}});
-        ASSERT_TRUE(dockspace.IsOk()) << dockspace.GetMessage();
+        ASSERT_TRUE(dockspace.IsOk()) << dockspace.GetError().Message();
         oldHandle = dockspace.Unwrap();
         ASSERT_TRUE(frame.Abort().IsOk());
         EndNativeWindow();
@@ -257,7 +255,7 @@ TEST(DguiDockLayoutService, HandleCannotCrossNativeContextGeneration) {
     duct::dgui::DguiRuntime runtime;
     BeginNativeWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     const std::array<duct::dgui::DguiDockPanelPlacement, 1> panels{
@@ -267,7 +265,7 @@ TEST(DguiDockLayoutService, HandleCannotCrossNativeContextGeneration) {
     };
     auto stale = service.ApplyBuiltInLayout(oldHandle, panels);
     EXPECT_TRUE(stale.IsErr());
-    EXPECT_EQ(stale.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(stale.GetError().Code(), duct::ErrorCode::InvalidData);
 
     ASSERT_TRUE(frame.Abort().IsOk());
     EndNativeWindow();
@@ -285,7 +283,7 @@ TEST(EditorLayoutSnapshot, RestoresDockAndPanelStateAcrossDguiGeneration) {
         duct::dgui::DguiRuntime runtime;
         BeginNativeWindow();
         auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto dockspace =
             service.BeginDockspace(frame.Context(), duct::dgui::DguiDockspaceDesc{
@@ -293,17 +291,17 @@ TEST(EditorLayoutSnapshot, RestoresDockAndPanelStateAcrossDguiGeneration) {
                                                         .size = {.x = 440.0F, .y = 280.0F},
                                                         .deferSubmissionForLayout = true,
                                                     });
-        ASSERT_TRUE(dockspace.IsOk()) << dockspace.GetMessage();
+        ASSERT_TRUE(dockspace.IsOk()) << dockspace.GetError().Message();
         auto applied =
             layout.ApplyBuiltInDefaultLayout(duct::editor_framework::EditorBuiltInDefaultLayoutDesc{
                 .dockspace = dockspace.Unwrap(), .dockService = &service, .panels = &panels});
-        ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+        ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
         auto inspector = panels.Find("duct.inspector");
-        ASSERT_TRUE(inspector.IsOk()) << inspector.GetMessage();
+        ASSERT_TRUE(inspector.IsOk()) << inspector.GetError().Message();
         ASSERT_TRUE(panels.SetOpen(inspector.Unwrap(), false).IsOk());
         auto captured = layout.CaptureSnapshot(service, panels);
-        ASSERT_TRUE(captured.IsOk()) << captured.GetMessage();
+        ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
         snapshot = std::move(captured).Unwrap();
 
         ASSERT_TRUE(frame.End().IsOk());
@@ -317,22 +315,22 @@ TEST(EditorLayoutSnapshot, RestoresDockAndPanelStateAcrossDguiGeneration) {
         duct::dgui::test::ImGuiContextGuard secondGuard;
         DguiDockFixture fixture;
         auto inspector = panels.Find("duct.inspector");
-        ASSERT_TRUE(inspector.IsOk()) << inspector.GetMessage();
+        ASSERT_TRUE(inspector.IsOk()) << inspector.GetError().Message();
         ASSERT_TRUE(panels.SetOpen(inspector.Unwrap(), true).IsOk());
 
         auto restored = layout.RestoreSnapshot(snapshot, service, panels);
-        ASSERT_TRUE(restored.IsOk()) << restored.GetMessage();
+        ASSERT_TRUE(restored.IsOk()) << restored.GetError().Message();
         EXPECT_FALSE(panels.IsOpen(inspector.Unwrap()).Unwrap());
 
         duct::dgui::DguiRuntime runtime;
         BeginNativeWindow();
         auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto dockspace = service.BeginDockspace(
             frame.Context(), duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.snapshot",
                                                            .size = {.x = 440.0F, .y = 280.0F}});
-        ASSERT_TRUE(dockspace.IsOk()) << dockspace.GetMessage();
+        ASSERT_TRUE(dockspace.IsOk()) << dockspace.GetError().Message();
         ASSERT_TRUE(frame.End().IsOk());
         EndNativeWindow();
     }

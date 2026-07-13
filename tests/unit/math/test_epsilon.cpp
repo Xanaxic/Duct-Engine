@@ -195,17 +195,17 @@ TEST(Epsilon, CoversBehavior) {
 
     auto zeroNormalize = TryNormalize(float3{0, 0, 0});
     ASSERT_TRUE(zeroNormalize.IsErr());
-    EXPECT_TRUE(zeroNormalize.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(zeroNormalize.GetError().Code() == ErrorCode::InvalidData);
 
     auto nonFiniteNormalize =
         TryNormalize(double3{1.0, std::numeric_limits<double>::quiet_NaN(), 0.0});
     ASSERT_TRUE(nonFiniteNormalize.IsErr());
-    EXPECT_TRUE(nonFiniteNormalize.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(nonFiniteNormalize.GetError().Code() == ErrorCode::InvalidData);
 
     const double huge = std::numeric_limits<double>::max();
     EXPECT_TRUE(
         (NormalizeOr(double3{huge, huge, huge}, double3{0.0, 1.0, 0.0}) == double3{0.0, 1.0, 0.0}));
     auto overflowNormalize = TryNormalize(double3{huge, huge, huge});
     ASSERT_TRUE(overflowNormalize.IsErr());
-    EXPECT_TRUE(overflowNormalize.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(overflowNormalize.GetError().Code() == ErrorCode::InvalidData);
 }

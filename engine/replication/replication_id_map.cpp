@@ -15,7 +15,7 @@ auto ReplicationIdMap::Allocate(ecs::EntityHandle entity)
     auto insertResult = Insert(id, entity);
     if (insertResult.IsErr()) {
         return Result<networking::NetworkEntityId>::Err(
-            insertResult.GetError(), std::string(insertResult.GetMessage()));
+            insertResult.GetError());
     }
     nextId_ = networking::NetworkEntityId{nextId_.Value() + 1};
     return Result<networking::NetworkEntityId>::Ok(id);

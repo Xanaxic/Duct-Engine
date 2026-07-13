@@ -90,8 +90,7 @@ shader_dir = "shaders"
     scene::SceneSerializer serializer{typeRegistry};
     auto bytes = serializer.Save(world);
     if (bytes.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(
-            bytes.GetError(), "BuildDefaultSceneBlob: " + std::string(bytes.GetMessage()));
+        return duct::PropagateError(bytes.GetError(), "BuildDefaultSceneBlob: ");
     }
     return Result<std::vector<std::byte>>::Ok(std::move(bytes).Unwrap());
 }
@@ -121,9 +120,7 @@ void RemoveDirBestEffort(const std::filesystem::path& path) {
 
 auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<config::Project> {
     if (auto validName = ValidateProjectName(desc.projectName); validName.IsErr()) {
-        return Result<config::Project>::Err(validName.GetError(),
-                                            "CreateProjectFromTemplate: " +
-                                                std::string(validName.GetMessage()));
+        return duct::PropagateError(validName.GetError(), "CreateProjectFromTemplate: ");
     }
     if (desc.targetParentDir.empty()) {
         return Result<config::Project>::Err(
@@ -154,7 +151,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             RemoveDirBestEffort(projectDir);
         }
         return Result<config::Project>::Err(
-            ErrorCode::Unknown, "CreateProjectFromTemplate: GenerateProjectIdV4 returned Null");
+            ErrorCode::BackendFailure,
+            "CreateProjectFromTemplate: GenerateProjectIdV4 returned Null");
     }
 
     // 2. Construct config::Project with relative paths (manifest format).
@@ -208,9 +206,7 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return Result<config::Project>::Err(sceneBlob.GetError(),
-                                                "CreateProjectFromTemplate: " +
-                                                    std::string(sceneBlob.GetMessage()));
+            return duct::PropagateError(sceneBlob.GetError(), "CreateProjectFromTemplate: ");
         }
         auto sceneWrite =
             io::WriteBinaryFileAtomic(contentScenesDir / "Main.ductscene", sceneBlob.Unwrap(),
@@ -219,9 +215,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return Result<config::Project>::Err(sceneWrite.GetError(),
-                                                "CreateProjectFromTemplate: scene write: " +
-                                                    std::string(sceneWrite.GetMessage()));
+            return duct::PropagateError(sceneWrite.GetError(),
+                                        "CreateProjectFromTemplate: scene write: ");
         }
     }
 
@@ -234,9 +229,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return Result<config::Project>::Err(cfgWrite.GetError(),
-                                                "CreateProjectFromTemplate: engine.toml write: " +
-                                                    std::string(cfgWrite.GetMessage()));
+            return duct::PropagateError(cfgWrite.GetError(),
+                                        "CreateProjectFromTemplate: engine.toml write: ");
         }
     }
 
@@ -247,32 +241,27 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return Result<config::Project>::Err(manifestWrite.GetError(),
-                                                "CreateProjectFromTemplate: manifest write: " +
-                                                    std::string(manifestWrite.GetMessage()));
+            return duct::PropagateError(manifestWrite.GetError(),
+                                        "CreateProjectFromTemplate: manifest write: ");
         }
     }
 
     // 7. Return the constructed project with absolute resolved paths like LoadProject.
     auto contentRoot = CanonicalizeCreatedPath(project.contentRoot, "contentRoot");
     if (contentRoot.IsErr()) {
-        return Result<config::Project>::Err(contentRoot.GetError(),
-                                            std::string(contentRoot.GetMessage()));
+        return Result<config::Project>::Err(contentRoot.GetError());
     }
     auto engineConfigPath = CanonicalizeCreatedPath(project.engineConfigPath, "engineConfigPath");
     if (engineConfigPath.IsErr()) {
-        return Result<config::Project>::Err(engineConfigPath.GetError(),
-                                            std::string(engineConfigPath.GetMessage()));
+        return Result<config::Project>::Err(engineConfigPath.GetError());
     }
     auto projectRoot = CanonicalizeCreatedPath(project.projectRoot, "projectRoot");
     if (projectRoot.IsErr()) {
-        return Result<config::Project>::Err(projectRoot.GetError(),
-                                            std::string(projectRoot.GetMessage()));
+        return Result<config::Project>::Err(projectRoot.GetError());
     }
     auto projectPath = CanonicalizeCreatedPath(project.projectPath, "projectPath");
     if (projectPath.IsErr()) {
-        return Result<config::Project>::Err(projectPath.GetError(),
-                                            std::string(projectPath.GetMessage()));
+        return Result<config::Project>::Err(projectPath.GetError());
     }
 
     project.contentRoot = std::move(contentRoot).Unwrap();

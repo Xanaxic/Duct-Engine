@@ -5,14 +5,12 @@ namespace duct::gpu_runtime {
 auto GpuRuntime::CreateBuffer(const rhi::BufferDesc& desc) -> Result<rhi::BufferHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::CreateBuffer");
     if (stateValidation.IsErr()) {
-        return Result<rhi::BufferHandle>::Err(stateValidation.GetError(),
-                                              std::string(stateValidation.GetMessage()));
+        return Result<rhi::BufferHandle>::Err(stateValidation.GetError());
     }
 
     auto createResult = state_->device->CreateBuffer(desc);
     if (createResult.IsErr()) {
-        return Result<rhi::BufferHandle>::Err(createResult.GetError(),
-                                              std::string(createResult.GetMessage()));
+        return Result<rhi::BufferHandle>::Err(createResult.GetError());
     }
     auto handle = createResult.Unwrap();
     {
@@ -56,14 +54,12 @@ auto GpuRuntime::RetireBuffer(rhi::BufferHandle handle, rhi::GpuRetirementToken 
 auto GpuRuntime::CreateTexture(const rhi::TextureDesc& desc) -> Result<rhi::TextureHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::CreateTexture");
     if (stateValidation.IsErr()) {
-        return Result<rhi::TextureHandle>::Err(stateValidation.GetError(),
-                                               std::string(stateValidation.GetMessage()));
+        return Result<rhi::TextureHandle>::Err(stateValidation.GetError());
     }
 
     auto createResult = state_->device->CreateTexture(desc);
     if (createResult.IsErr()) {
-        return Result<rhi::TextureHandle>::Err(createResult.GetError(),
-                                               std::string(createResult.GetMessage()));
+        return Result<rhi::TextureHandle>::Err(createResult.GetError());
     }
     auto handle = createResult.Unwrap();
     {

@@ -110,7 +110,7 @@ TEST_F(RendererRenderTest, RepacksAndEmitsDrawStream) {
 
     RecordingCommandList cmd;
     auto result = renderer_.Render(cmd, drawData, /*frameSlot=*/0, /*renderFrameSerial=*/1);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     // Pipeline + viewport + both buffers bound once; at least one indexed draw.
     EXPECT_EQ(cmd.pipelines.size(), 1u);

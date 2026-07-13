@@ -128,7 +128,7 @@ struct PropertyInfo {
         T value{};
         auto result = CopyValue(object, &value);
         if (result.IsErr()) {
-            return Result<T>::Err(result.GetError(), std::string(result.GetMessage()));
+            return Result<T>::Err(result.GetError());
         }
         return Result<T>::Ok(std::move(value));
     }

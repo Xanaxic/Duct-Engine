@@ -67,7 +67,7 @@ TEST(ResourceRefResolve, ResolveRefNullRef) {
     auto ref = duct::resource::ResourceRef<duct::resource::RawData>::Null();
     auto result = duct::resource::ResolveRef(ref, assets, resources);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(ResourceRefResolve, ResolveRefMissingAssetId) {
@@ -80,7 +80,7 @@ TEST(ResourceRefResolve, ResolveRefMissingAssetId) {
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AssetNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AssetNotFound);
 }
 
 TEST(ResourceRefResolve, ResolveRefTypeMismatch) {
@@ -97,7 +97,7 @@ TEST(ResourceRefResolve, ResolveRefTypeMismatch) {
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
 TEST(ResourceRefResolve, ResolveRefRawDataFromVFS) {
@@ -323,7 +323,7 @@ TEST(ResourceRefResolve, ResolveRefMeshResourceLoadFails) {
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }

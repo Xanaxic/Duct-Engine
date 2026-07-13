@@ -31,13 +31,13 @@ TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) 
 
     auto invalid = registries.buffers.Lookup(BufferHandle{}, "GetBufferInfo");
     ASSERT_TRUE(invalid.IsErr());
-    EXPECT_EQ(invalid.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(invalid.GetMessage().find("GetBufferInfo"), std::string_view::npos);
-    EXPECT_NE(invalid.GetMessage().find("invalid Buffer handle"), std::string_view::npos);
+    EXPECT_EQ(invalid.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(invalid.GetError().Message().find("GetBufferInfo"), std::string_view::npos);
+    EXPECT_NE(invalid.GetError().Message().find("invalid Buffer handle"), std::string_view::npos);
 
     auto handle = registries.buffers.Allocate("vertex-buffer");
     auto live = registries.buffers.Lookup(handle, "GetBufferInfo");
-    ASSERT_TRUE(live.IsOk()) << live.GetMessage();
+    ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
     EXPECT_EQ(live.Unwrap().get().generation, handle.generation);
     EXPECT_EQ(live.Unwrap().get().state, D3D12RegistryRecordState::Live);
     live.Unwrap().get().info.size = 4096;
@@ -46,21 +46,21 @@ TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) 
     registries.buffers.Destroy(handle);
     auto destroyed = registries.buffers.Lookup(handle, "GetBufferInfo");
     ASSERT_TRUE(destroyed.IsErr());
-    EXPECT_EQ(destroyed.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(destroyed.GetMessage().find("stale or destroyed Buffer handle"),
+    EXPECT_EQ(destroyed.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(destroyed.GetError().Message().find("stale or destroyed Buffer handle"),
               std::string_view::npos);
 
     auto next = registries.buffers.Allocate("vertex-buffer-2");
     EXPECT_EQ(next.index, handle.index);
     EXPECT_NE(next.generation, handle.generation);
     auto nextRecord = registries.buffers.Lookup(next, "GetBufferInfo");
-    ASSERT_TRUE(nextRecord.IsOk()) << nextRecord.GetMessage();
+    ASSERT_TRUE(nextRecord.IsOk()) << nextRecord.GetError().Message();
     EXPECT_EQ(nextRecord.Unwrap().get().info.size, 0u);
     EXPECT_EQ(nextRecord.Unwrap().get().desc.debugName, nullptr);
 
     auto stale = registries.buffers.Lookup(handle, "GetBufferInfo");
     ASSERT_TRUE(stale.IsErr());
-    EXPECT_NE(stale.GetMessage().find("stale or destroyed Buffer handle"), std::string_view::npos);
+    EXPECT_NE(stale.GetError().Message().find("stale or destroyed Buffer handle"), std::string_view::npos);
 }
 
 TEST(D3D12ResourceRegistry, PipelineLayoutAndGraphicsPipelineHandlesDoNotAlias) {
@@ -75,16 +75,16 @@ TEST(D3D12ResourceRegistry, PipelineLayoutAndGraphicsPipelineHandlesDoNotAlias) 
     auto wrongLayout =
         registries.pipelineLayouts.Lookup(pipeline, "CreateGraphicsPipeline pipelineLayout");
     EXPECT_TRUE(wrongLayout.IsErr());
-    EXPECT_NE(wrongLayout.GetMessage().find("PipelineLayout"), std::string_view::npos);
+    EXPECT_NE(wrongLayout.GetError().Message().find("PipelineLayout"), std::string_view::npos);
 
     auto wrongPipeline = registries.graphicsPipelines.Lookup(layout, "SetPipeline");
     EXPECT_TRUE(wrongPipeline.IsErr());
-    EXPECT_NE(wrongPipeline.GetMessage().find("GraphicsPipeline"), std::string_view::npos);
+    EXPECT_NE(wrongPipeline.GetError().Message().find("GraphicsPipeline"), std::string_view::npos);
 
     auto realLayout = registries.pipelineLayouts.Lookup(layout, "CreateGraphicsPipeline");
     auto realPipeline = registries.graphicsPipelines.Lookup(pipeline, "SetPipeline");
-    ASSERT_TRUE(realLayout.IsOk()) << realLayout.GetMessage();
-    ASSERT_TRUE(realPipeline.IsOk()) << realPipeline.GetMessage();
+    ASSERT_TRUE(realLayout.IsOk()) << realLayout.GetError().Message();
+    ASSERT_TRUE(realPipeline.IsOk()) << realPipeline.GetError().Message();
     EXPECT_EQ(realLayout.Unwrap().get().generation, layout.generation);
     EXPECT_EQ(realPipeline.Unwrap().get().generation, pipeline.generation);
 }
@@ -95,22 +95,22 @@ TEST(D3D12ResourceRegistry, RetiredBindGroupLookupReturnsExplicitError) {
     const BindGroupHandle handle = registries.bindGroups.Allocate("frame-bind-group");
     const auto zeroRetire = registries.bindGroups.Retire(handle, duct::rhi::GpuProgressValue{0});
     ASSERT_TRUE(zeroRetire.IsErr());
-    EXPECT_EQ(zeroRetire.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(zeroRetire.GetMessage().find("non-zero"), std::string_view::npos);
+    EXPECT_EQ(zeroRetire.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(zeroRetire.GetError().Message().find("non-zero"), std::string_view::npos);
 
     const auto invalidRetire =
         registries.bindGroups.Retire(BindGroupHandle{}, duct::rhi::GpuProgressValue{17});
     ASSERT_TRUE(invalidRetire.IsErr());
-    EXPECT_EQ(invalidRetire.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(invalidRetire.GetError().Code(), ErrorCode::InvalidData);
 
     const auto retire = registries.bindGroups.Retire(handle, duct::rhi::GpuProgressValue{17});
-    ASSERT_TRUE(retire.IsOk()) << retire.GetMessage();
+    ASSERT_TRUE(retire.IsOk()) << retire.GetError().Message();
 
     auto retired = registries.bindGroups.Lookup(handle, "UpdateBindGroup");
     ASSERT_TRUE(retired.IsErr());
-    EXPECT_EQ(retired.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(retired.GetMessage().find("retired BindGroup handle"), std::string_view::npos);
-    EXPECT_NE(retired.GetMessage().find("progress=17"), std::string_view::npos);
+    EXPECT_EQ(retired.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(retired.GetError().Message().find("retired BindGroup handle"), std::string_view::npos);
+    EXPECT_NE(retired.GetError().Message().find("progress=17"), std::string_view::npos);
 }
 
 TEST(D3D12ResourceRegistry, AccelerationStructureRecordsAreTrackedSeparately) {
@@ -119,7 +119,7 @@ TEST(D3D12ResourceRegistry, AccelerationStructureRecordsAreTrackedSeparately) {
     const AccelerationStructureHandle handle =
         registries.accelerationStructures.Allocate("scene-tlas");
     auto record = registries.accelerationStructures.Lookup(handle, "GetAccelerationStructureInfo");
-    ASSERT_TRUE(record.IsOk()) << record.GetMessage();
+    ASSERT_TRUE(record.IsOk()) << record.GetError().Message();
     EXPECT_EQ(record.Unwrap().get().generation, handle.generation);
 
     registries.accelerationStructures.Destroy(handle);
@@ -170,32 +170,32 @@ TEST(D3D12FeatureProfile, RequiredCapabilityValidationProducesSetupTimeErrors) {
     tierRequirement.minResourceBindingTier = 3;
     auto tier = ValidateD3D12RequiredCapabilities(captured, tierRequirement, "Forward setup");
     ASSERT_TRUE(tier.IsErr());
-    EXPECT_EQ(tier.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(tier.GetMessage().find("Forward setup"), std::string_view::npos);
-    EXPECT_NE(tier.GetMessage().find("binding tier 1"), std::string_view::npos);
+    EXPECT_EQ(tier.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(tier.GetError().Message().find("Forward setup"), std::string_view::npos);
+    EXPECT_NE(tier.GetError().Message().find("binding tier 1"), std::string_view::npos);
 
     D3D12RequiredCapabilitySet rootSignatureRequirement{};
     rootSignatureRequirement.minRootSignatureVersionMinor = 1;
     auto root = ValidateD3D12RequiredCapabilities(captured, rootSignatureRequirement, "PSO setup");
     ASSERT_TRUE(root.IsErr());
-    EXPECT_NE(root.GetMessage().find("root signature version 1.0"), std::string_view::npos);
+    EXPECT_NE(root.GetError().Message().find("root signature version 1.0"), std::string_view::npos);
 
     D3D12RequiredCapabilitySet dxrRequirement{};
     dxrRequirement.requireDxr = true;
     auto dxr = ValidateD3D12RequiredCapabilities(captured, dxrRequirement, "RT setup");
     ASSERT_TRUE(dxr.IsErr());
-    EXPECT_NE(dxr.GetMessage().find("DXR support is required"), std::string_view::npos);
+    EXPECT_NE(dxr.GetError().Message().find("DXR support is required"), std::string_view::npos);
 
     D3D12RequiredCapabilitySet budgetRequirement{};
     budgetRequirement.requireMemoryBudget = true;
     auto budget = ValidateD3D12RequiredCapabilities(captured, budgetRequirement, "residency setup");
     ASSERT_TRUE(budget.IsErr());
-    EXPECT_NE(budget.GetMessage().find("DXGI budget query unavailable"), std::string_view::npos);
+    EXPECT_NE(budget.GetError().Message().find("DXGI budget query unavailable"), std::string_view::npos);
 
     D3D12RequiredCapabilitySet resourceDrawRequirement{};
     auto resourceDraw =
         ValidateD3D12RequiredCapabilities(captured, resourceDrawRequirement, "resource-draw setup");
-    EXPECT_TRUE(resourceDraw.IsOk()) << resourceDraw.GetMessage();
+    EXPECT_TRUE(resourceDraw.IsOk()) << resourceDraw.GetError().Message();
 }
 
 TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
@@ -210,17 +210,17 @@ TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
 
     auto missingRootSignature = ValidateD3D12DeviceCreateRequiredCapabilities(captured);
     ASSERT_TRUE(missingRootSignature.IsErr());
-    EXPECT_EQ(missingRootSignature.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(missingRootSignature.GetMessage().find("D3D12Device::Create"),
+    EXPECT_EQ(missingRootSignature.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(missingRootSignature.GetError().Message().find("D3D12Device::Create"),
               std::string_view::npos);
-    EXPECT_NE(missingRootSignature.GetMessage().find("root signature version 1.0"),
+    EXPECT_NE(missingRootSignature.GetError().Message().find("root signature version 1.0"),
               std::string_view::npos);
-    EXPECT_NE(missingRootSignature.GetMessage().find("required version 1.1"),
+    EXPECT_NE(missingRootSignature.GetError().Message().find("required version 1.1"),
               std::string_view::npos);
 
     captured.rootSignatureVersionMinor = 1;
     auto supported = ValidateD3D12DeviceCreateRequiredCapabilities(captured);
-    EXPECT_TRUE(supported.IsOk()) << supported.GetMessage();
+    EXPECT_TRUE(supported.IsOk()) << supported.GetError().Message();
 }
 
 TEST(D3D12ResourceRegistry, PlacedResourceBackingReferenceReleaseRejectsZeroLiveCount) {
@@ -228,20 +228,20 @@ TEST(D3D12ResourceRegistry, PlacedResourceBackingReferenceReleaseRejectsZeroLive
     backing.livePlacedResourceCount = 2;
 
     auto first = ReleaseD3D12PlacedResourceBackingReference(backing, "ReleaseBuffer backing");
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     EXPECT_EQ(backing.livePlacedResourceCount, 1u);
 
     auto second = ReleaseD3D12PlacedResourceBackingReference(backing, "ReleaseTexture backing");
-    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     EXPECT_EQ(backing.livePlacedResourceCount, 0u);
 
     auto underflow =
         ReleaseD3D12PlacedResourceBackingReference(backing, "ReleaseTexture backing");
     ASSERT_TRUE(underflow.IsErr());
-    EXPECT_EQ(underflow.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(underflow.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(backing.livePlacedResourceCount, 0u);
-    EXPECT_NE(underflow.GetMessage().find("ReleaseTexture backing"), std::string_view::npos);
-    EXPECT_NE(underflow.GetMessage().find("livePlacedResourceCount is already zero"),
+    EXPECT_NE(underflow.GetError().Message().find("ReleaseTexture backing"), std::string_view::npos);
+    EXPECT_NE(underflow.GetError().Message().find("livePlacedResourceCount is already zero"),
               std::string_view::npos);
 }
 

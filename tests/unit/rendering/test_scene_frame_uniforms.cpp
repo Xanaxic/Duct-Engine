@@ -30,7 +30,7 @@ TEST(SceneFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {
     lighting.intensity = 9.0F;
 
     auto uniformsResult = scene_renderer::BuildSceneFrameUniforms(view, lighting);
-    ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetMessage();
+    ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetError().Message();
     const auto uniforms = uniformsResult.Unwrap();
     EXPECT_TRUE(uniforms.viewProjection.m[0][0] == 2.0F);
     EXPECT_TRUE(uniforms.inverseViewProjection.m[0][0] == 0.5F);
@@ -59,7 +59,7 @@ TEST(SceneFrameUniforms, BuildFrameUniformsCopiesValidLighting) {
     lighting.ambientStrength = 0.05F;
 
     auto uniformsResult = scene_renderer::BuildSceneFrameUniforms(view, lighting);
-    ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetMessage();
+    ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetError().Message();
     const auto uniforms = uniformsResult.Unwrap();
     const duct::math::float4 expectedCamera{-1.0F, 4.0F, 8.0F, 1.0F};
     const duct::math::float4 expectedLightDirection{0.0F, -1.0F, 0.0F, 3.0F};
@@ -75,7 +75,7 @@ TEST(SceneFrameUniforms, BuildFrameUniformsMarksEnvironmentLighting) {
     scene_renderer::RenderLightingData lighting;
 
     auto uniformsResult = scene_renderer::BuildSceneFrameUniforms(view, lighting, true);
-    ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetMessage();
+    ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetError().Message();
     const auto uniforms = uniformsResult.Unwrap();
 
     EXPECT_TRUE(uniforms.environmentFlags[0] == 1U);
@@ -92,5 +92,5 @@ TEST(SceneFrameUniforms, BuildFrameUniformsReturnsErrorForSingularViewProjection
     auto result = scene_renderer::BuildSceneFrameUniforms(view, lighting);
 
     EXPECT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }

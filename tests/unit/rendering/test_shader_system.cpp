@@ -31,7 +31,7 @@ using namespace duct::shader;
 
 TEST(ShaderLibrary, RejectsAmbiguousVariantLookupWithoutStage) {
     auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
-    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
     ShaderVariantKey key;
     key.shader = ShaderId{"scene_renderer.forward"};
@@ -40,12 +40,12 @@ TEST(ShaderLibrary, RejectsAmbiguousVariantLookupWithoutStage) {
 
     auto package = library.Unwrap().FindVariant(key, rhi::Backend::Vulkan);
     ASSERT_TRUE(package.IsErr());
-    EXPECT_NE(std::string(package.GetMessage()).find("multiple stages"), std::string::npos);
+    EXPECT_NE(std::string(package.GetError().Message()).find("multiple stages"), std::string::npos);
 }
 
 TEST(ShaderLibrary, LooksUpSpecificStageWithoutPathContract) {
     auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
-    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
     ShaderVariantKey key;
     key.shader = ShaderId{"scene_renderer.forward"};
@@ -54,7 +54,7 @@ TEST(ShaderLibrary, LooksUpSpecificStageWithoutPathContract) {
 
     auto vertexPackage =
         library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::Vulkan);
-    ASSERT_TRUE(vertexPackage.IsOk()) << vertexPackage.GetMessage();
+    ASSERT_TRUE(vertexPackage.IsOk()) << vertexPackage.GetError().Message();
     EXPECT_EQ(vertexPackage.Unwrap().stage, ShaderStage::Vertex);
     EXPECT_EQ(vertexPackage.Unwrap().packageVersion.major, 1U);
     EXPECT_EQ(vertexPackage.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Spirv);
@@ -64,7 +64,7 @@ TEST(ShaderLibrary, LooksUpSpecificStageWithoutPathContract) {
 
     auto fragmentPackage =
         library.Unwrap().FindVariantStage(key, ShaderStage::Fragment, rhi::Backend::Vulkan);
-    ASSERT_TRUE(fragmentPackage.IsOk()) << fragmentPackage.GetMessage();
+    ASSERT_TRUE(fragmentPackage.IsOk()) << fragmentPackage.GetError().Message();
     EXPECT_EQ(fragmentPackage.Unwrap().stage, ShaderStage::Fragment);
     EXPECT_NE(vertexPackage.Unwrap().bytecode.contentHash,
               fragmentPackage.Unwrap().bytecode.contentHash);
@@ -98,7 +98,7 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
     }
 
     auto library = ShaderLibrary::LoadFromPackageRoot(packageRoot);
-    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
     ShaderVariantKey key;
     key.shader = ShaderId{"d3d12.forward"};
@@ -107,7 +107,7 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
 
     auto d3d12Package =
         library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::D3D12);
-    ASSERT_TRUE(d3d12Package.IsOk()) << d3d12Package.GetMessage();
+    ASSERT_TRUE(d3d12Package.IsOk()) << d3d12Package.GetError().Message();
     EXPECT_EQ(d3d12Package.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Dxil);
     EXPECT_EQ(d3d12Package.Unwrap().compilerVersion, "dxc-test-dxil-v1");
     EXPECT_FALSE(d3d12Package.Unwrap().reflection.resources.empty());
@@ -115,7 +115,7 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
 
     auto vulkanPackage =
         library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::Vulkan);
-    ASSERT_TRUE(vulkanPackage.IsOk()) << vulkanPackage.GetMessage();
+    ASSERT_TRUE(vulkanPackage.IsOk()) << vulkanPackage.GetError().Message();
     EXPECT_EQ(vulkanPackage.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Spirv);
     EXPECT_EQ(vulkanPackage.Unwrap().compilerVersion, "glslang-test-spirv-v1");
 
@@ -124,7 +124,7 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
 
 TEST(ShaderLibrary, MissingPackageAndVariantAreDiagnosticErrors) {
     auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
-    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
     ShaderVariantKey missingPackage;
     missingPackage.shader = ShaderId{"missing.package"};
@@ -132,7 +132,7 @@ TEST(ShaderLibrary, MissingPackageAndVariantAreDiagnosticErrors) {
     missingPackage.entryPoint = ShaderEntryPointId{"main"};
     auto missingPackageResult = library.Unwrap().FindVariant(missingPackage, rhi::Backend::Vulkan);
     EXPECT_TRUE(missingPackageResult.IsErr());
-    EXPECT_NE(std::string(missingPackageResult.GetMessage()).find("missing shader package"),
+    EXPECT_NE(std::string(missingPackageResult.GetError().Message()).find("missing shader package"),
               std::string::npos);
 
     ShaderVariantKey missingVariant;
@@ -141,7 +141,7 @@ TEST(ShaderLibrary, MissingPackageAndVariantAreDiagnosticErrors) {
     missingVariant.entryPoint = ShaderEntryPointId{"main"};
     auto missingVariantResult = library.Unwrap().FindVariant(missingVariant, rhi::Backend::Vulkan);
     EXPECT_TRUE(missingVariantResult.IsErr());
-    EXPECT_NE(std::string(missingVariantResult.GetMessage()).find("missing shader variant"),
+    EXPECT_NE(std::string(missingVariantResult.GetError().Message()).find("missing shader variant"),
               std::string::npos);
 }
 
@@ -157,11 +157,11 @@ TEST(ShaderLibrary, BackendBytecodeFormatMismatchFailsWithoutFallback) {
 
     auto vulkanResult = ValidatePackageForBackend(dxilPackage, rhi::Backend::Vulkan);
     EXPECT_TRUE(vulkanResult.IsErr());
-    EXPECT_NE(std::string(vulkanResult.GetMessage()).find("unsupported bytecode"),
+    EXPECT_NE(std::string(vulkanResult.GetError().Message()).find("unsupported bytecode"),
               std::string::npos);
 
     auto d3d12Result = ValidatePackageForBackend(dxilPackage, rhi::Backend::D3D12);
-    EXPECT_TRUE(d3d12Result.IsOk()) << d3d12Result.GetMessage();
+    EXPECT_TRUE(d3d12Result.IsOk()) << d3d12Result.GetError().Message();
 
     ShaderPackage spirvPackage = dxilPackage;
     spirvPackage.bytecode.format = rhi::ShaderBytecodeFormat::Spirv;
@@ -170,16 +170,16 @@ TEST(ShaderLibrary, BackendBytecodeFormatMismatchFailsWithoutFallback) {
 
     auto d3d12SpirvResult = ValidatePackageForBackend(spirvPackage, rhi::Backend::D3D12);
     EXPECT_TRUE(d3d12SpirvResult.IsErr());
-    EXPECT_NE(std::string(d3d12SpirvResult.GetMessage()).find("unsupported bytecode"),
+    EXPECT_NE(std::string(d3d12SpirvResult.GetError().Message()).find("unsupported bytecode"),
               std::string::npos);
 
     auto vulkanSpirvResult = ValidatePackageForBackend(spirvPackage, rhi::Backend::Vulkan);
-    EXPECT_TRUE(vulkanSpirvResult.IsOk()) << vulkanSpirvResult.GetMessage();
+    EXPECT_TRUE(vulkanSpirvResult.IsOk()) << vulkanSpirvResult.GetError().Message();
 
     auto unsupportedBackendResult =
         ValidatePackageForBackend(dxilPackage, static_cast<rhi::Backend>(0xFF));
     EXPECT_TRUE(unsupportedBackendResult.IsErr());
-    EXPECT_NE(std::string(unsupportedBackendResult.GetMessage()).find("unsupported RHI backend"),
+    EXPECT_NE(std::string(unsupportedBackendResult.GetError().Message()).find("unsupported RHI backend"),
               std::string::npos);
 }
 
@@ -243,14 +243,14 @@ TEST(ShaderReflection, ValidatesNamedBindlessLayoutRolesAndNumbering) {
 
     auto globalNumbering =
         ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole::GlobalFrame);
-    ASSERT_TRUE(globalNumbering.IsOk()) << globalNumbering.GetMessage();
+    ASSERT_TRUE(globalNumbering.IsOk()) << globalNumbering.GetError().Message();
     EXPECT_EQ(globalNumbering.Unwrap().vulkanSet, 0u);
     EXPECT_EQ(globalNumbering.Unwrap().d3d12RegisterSpace, 0u);
     EXPECT_TRUE(globalNumbering.Unwrap().conventionallyBound);
 
     auto bindlessNumbering =
         ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole::BindlessSampledTextures);
-    ASSERT_TRUE(bindlessNumbering.IsOk()) << bindlessNumbering.GetMessage();
+    ASSERT_TRUE(bindlessNumbering.IsOk()) << bindlessNumbering.GetError().Message();
     EXPECT_EQ(bindlessNumbering.Unwrap().vulkanSet, 4u);
     EXPECT_EQ(bindlessNumbering.Unwrap().d3d12RegisterSpace, 4u);
     EXPECT_TRUE(bindlessNumbering.Unwrap().bindlessTable);
@@ -305,11 +305,11 @@ TEST(RayTracingShaderSchema, ValidatesStageAndUnsupportedBackendDiagnostics) {
     auto setup = ValidateRayTracingPipelineSetup(desc, rhi::Backend::Vulkan,
                                                  ShaderFeatureSet{.rayTracing = false});
     EXPECT_TRUE(setup.IsErr());
-    EXPECT_NE(std::string(setup.GetMessage()).find("ray tracing unsupported"), std::string::npos);
+    EXPECT_NE(std::string(setup.GetError().Message()).find("ray tracing unsupported"), std::string::npos);
 
     auto supported = ValidateRayTracingPipelineSetup(desc, rhi::Backend::D3D12,
                                                      ShaderFeatureSet{.rayTracing = true});
-    EXPECT_TRUE(supported.IsOk()) << supported.GetMessage();
+    EXPECT_TRUE(supported.IsOk()) << supported.GetError().Message();
 }
 
 } // namespace

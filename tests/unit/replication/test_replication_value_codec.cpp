@@ -35,7 +35,7 @@ TEST(ReplicationValueCodec, Float3RoundTripsAsExplicitLittleEndianFloats) {
 
     PacketReader reader(writer.Bytes());
     auto decoded = DecodeReplicatedValue(reader, PropertyType::Float3, sizeof(float3));
-    ASSERT_TRUE(decoded.IsOk()) << decoded.GetMessage();
+    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
     float3 restored{};
     auto decodedStorage = decoded.Unwrap();
     std::memcpy(&restored, decodedStorage.data(), sizeof(restored));
@@ -55,7 +55,7 @@ TEST(ReplicationValueCodec, QuatRoundTripsAsFourFloats) {
 
     PacketReader reader(writer.Bytes());
     auto decoded = DecodeReplicatedValue(reader, PropertyType::Quat, sizeof(Quat));
-    ASSERT_TRUE(decoded.IsOk()) << decoded.GetMessage();
+    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
     Quat restored{};
     auto decodedStorage = decoded.Unwrap();
     std::memcpy(&restored, decodedStorage.data(), sizeof(restored));

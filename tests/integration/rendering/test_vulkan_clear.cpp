@@ -258,8 +258,8 @@ bool HasVulkanCapableGPU() {
 
 // Helper: print a Result error to both the log system and stdout.
 void PrintResultError(std::string_view step, const duct::Result<void>& result) {
-    auto code = result.GetError();
-    auto msg = result.GetMessage();
+    auto code = result.GetError().Code();
+    auto msg = result.GetError().Message();
     DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s", step.data(),
                    static_cast<unsigned>(code), static_cast<int>(msg.size()), msg.data());
     std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(), static_cast<unsigned>(code),
@@ -268,8 +268,8 @@ void PrintResultError(std::string_view step, const duct::Result<void>& result) {
 
 // Overload for Result<T> — same idea, different type.
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
-    auto code = result.GetError();
-    auto msg = result.GetMessage();
+    auto code = result.GetError().Code();
+    auto msg = result.GetError().Message();
     DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s", step.data(),
                    static_cast<unsigned>(code), static_cast<int>(msg.size()), msg.data());
     std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(), static_cast<unsigned>(code),

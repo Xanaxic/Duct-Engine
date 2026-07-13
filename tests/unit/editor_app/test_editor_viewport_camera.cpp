@@ -15,11 +15,11 @@ TEST(EditorViewportCamera, RejectsZeroViewportSize) {
 
     auto widthResult = duct::editor::BuildEditorSceneCameraView(camera, 0, 720);
     ASSERT_TRUE(widthResult.IsErr());
-    EXPECT_EQ(widthResult.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(widthResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto heightResult = duct::editor::BuildEditorSceneCameraView(camera, 1280, 0);
     ASSERT_TRUE(heightResult.IsErr());
-    EXPECT_EQ(heightResult.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(heightResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorViewportCamera, BuildsActiveViewFromObservedViewportSize) {
@@ -27,7 +27,7 @@ TEST(EditorViewportCamera, BuildsActiveViewFromObservedViewportSize) {
     camera.position = duct::math::float3{1.0F, 2.0F, -6.0F};
 
     auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     const auto view = result.Unwrap();
     EXPECT_TRUE(view.hasActiveCamera);
@@ -42,8 +42,8 @@ TEST(EditorViewportCamera, PropagatesInvalidProjectionAsErr) {
 
     auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("Perspective"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("Perspective"), std::string::npos);
 }
 
 TEST(EditorViewportCamera, RejectsNonFiniteCameraState) {
@@ -52,7 +52,7 @@ TEST(EditorViewportCamera, RejectsNonFiniteCameraState) {
 
     auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {

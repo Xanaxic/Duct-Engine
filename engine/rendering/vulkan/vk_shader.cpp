@@ -83,8 +83,7 @@ auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
     // 1. Validate SPIR-V
     auto validateResult = ValidateSpirv(spirvBytes);
     if (validateResult.IsErr()) {
-        return Result<VulkanShaderModule>::Err(validateResult.GetError(),
-                                               std::string(validateResult.GetMessage()));
+        return Result<VulkanShaderModule>::Err(validateResult.GetError());
     }
 
     // 2. Create VkShaderModule
@@ -96,8 +95,7 @@ auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
     VkShaderModule module = VK_NULL_HANDLE;
     const VkResult result = vkCreateShaderModule(device, &createInfo, nullptr, &module);
     if (result != VK_SUCCESS) {
-        return Result<VulkanShaderModule>::Err(VkResultToErrorCode(result),
-                                               BuildVkErrorMessage("vkCreateShaderModule", result));
+        return Result<VulkanShaderModule>::Err(MakeVkError("vkCreateShaderModule", result));
     }
 
     // 3. Debug naming (best-effort)

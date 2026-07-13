@@ -47,7 +47,7 @@ struct SystemFixture {
         EXPECT_TRUE(Transform::RegisterReflection(reflection).IsOk());
         EXPECT_TRUE(componentSet.RegisterReplicatedComponent<Transform>().IsOk());
         auto result = duct::replication::BuildReplicationSchema(typeRegistry, componentSet);
-        EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+        EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
         schema = result.Unwrap();
     }
 };
@@ -112,7 +112,7 @@ TEST(ReplicationSystem, CaptureReadsTickFromSimulationStep) {
     World world;
     SceneWorld sceneWorld(world);
     auto entity = sceneWorld.CreateEntityWithId(SceneEntityId{1, 2});
-    ASSERT_TRUE(entity.IsOk()) << entity.GetMessage();
+    ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     ReplicationIdMap ids;
     ASSERT_TRUE(ids.Insert(NetworkEntityId{1}, entity.Unwrap()).IsOk());
     auto& step = world.SetSingleton<duct::time::SimulationStep>();
@@ -122,12 +122,12 @@ TEST(ReplicationSystem, CaptureReadsTickFromSimulationStep) {
     LoopbackTransport transport;
     ReplicationCaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
     capture.OnUpdate();
-    ASSERT_TRUE(capture.LastError().IsOk()) << capture.LastError().GetMessage();
+    ASSERT_TRUE(capture.LastError().IsOk()) << capture.LastError().GetError().Message();
     auto packet = transport.Poll();
-    ASSERT_TRUE(packet.IsOk()) << packet.GetMessage();
+    ASSERT_TRUE(packet.IsOk()) << packet.GetError().Message();
     ASSERT_TRUE(packet.Unwrap().has_value());
     auto snapshot = duct::replication::DecodeSnapshot(packet.Unwrap()->bytes);
-    ASSERT_TRUE(snapshot.IsOk()) << snapshot.GetMessage();
+    ASSERT_TRUE(snapshot.IsOk()) << snapshot.GetError().Message();
     EXPECT_EQ(snapshot.Unwrap().tick, NetworkTick{88});
 }
 
@@ -156,9 +156,9 @@ TEST(ReplicationSystem, CaptureSystemRejectsNonTransformSchemaBeforeEcsAccess) {
 
     capture.OnUpdate();
     ASSERT_TRUE(capture.LastError().IsErr());
-    EXPECT_EQ(capture.LastError().GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(capture.LastError().GetError().Code(), duct::ErrorCode::InvalidData);
     auto packet = transport.Poll();
-    ASSERT_TRUE(packet.IsOk()) << packet.GetMessage();
+    ASSERT_TRUE(packet.IsOk()) << packet.GetError().Message();
     EXPECT_FALSE(packet.Unwrap().has_value());
 }
 
@@ -173,7 +173,7 @@ TEST(ReplicationSystem, ApplySystemRejectsNonTransformSchemaBeforePollingTranspo
 
     apply.OnUpdate();
     ASSERT_TRUE(apply.LastError().IsErr());
-    EXPECT_EQ(apply.LastError().GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(apply.LastError().GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ReplicationSystem, CaptureSystemRejectsEmptySchemaBeforeEcsAccess) {
@@ -189,9 +189,9 @@ TEST(ReplicationSystem, CaptureSystemRejectsEmptySchemaBeforeEcsAccess) {
 
     capture.OnUpdate();
     ASSERT_TRUE(capture.LastError().IsErr());
-    EXPECT_EQ(capture.LastError().GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(capture.LastError().GetError().Code(), duct::ErrorCode::InvalidData);
     auto packet = transport.Poll();
-    ASSERT_TRUE(packet.IsOk()) << packet.GetMessage();
+    ASSERT_TRUE(packet.IsOk()) << packet.GetError().Message();
     EXPECT_FALSE(packet.Unwrap().has_value());
 }
 
@@ -206,5 +206,5 @@ TEST(ReplicationSystem, ApplySystemRejectsEmptySchemaBeforePollingTransport) {
 
     apply.OnUpdate();
     ASSERT_TRUE(apply.LastError().IsErr());
-    EXPECT_EQ(apply.LastError().GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(apply.LastError().GetError().Code(), duct::ErrorCode::InvalidData);
 }

@@ -1,141 +1,201 @@
 #pragma once
 
 #include "assert.h"
-#include "error_code.h"
+#include "error.h"
 
-#include <optional>
+#include <source_location>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <variant>
 
 namespace duct {
 
-struct ErrorInfo {
-    ErrorCode code = ErrorCode::Unknown;
-    std::string message;
+template <typename Value> class Result;
+
+namespace detail {
+
+class ErrorPropagation {
+  public:
+    explicit ErrorPropagation(Error error) : error_(std::move(error)) {}
+
+    template <typename Value> operator Result<Value>() &&;
+
+  private:
+    Error error_;
 };
 
-template <typename Value> class [[nodiscard]] Result {
-  public:
-    static Result Ok(Value value) { return Result(std::in_place, std::move(value)); }
+} // namespace detail
 
-    static Result Err(ErrorCode code, std::string message) {
-        return Result(ErrorInfo{code, std::move(message)});
+[[nodiscard]] inline auto
+PropagateError(Error error, std::source_location location = std::source_location::current())
+    -> detail::ErrorPropagation {
+    return detail::ErrorPropagation(std::move(error).WithContext({}, location));
+}
+
+[[nodiscard]] inline auto
+PropagateError(Error error, std::string context,
+               std::source_location location = std::source_location::current())
+    -> detail::ErrorPropagation {
+    return detail::ErrorPropagation(std::move(error).WithContext(std::move(context), location));
+}
+
+template <typename Value> class [[nodiscard]] Result {
+    static_assert(!std::is_same_v<std::remove_cv_t<Value>, Error>,
+                  "Result<Error> is ambiguous; return Error through Result<T>::Err");
+
+  public:
+    using ValueType = Value;
+
+    static auto Ok(Value value) -> Result {
+        return Result(std::in_place_index<0>, std::move(value));
     }
 
-    [[nodiscard]] bool IsOk() const noexcept { return value_.has_value(); }
-    [[nodiscard]] bool IsErr() const noexcept { return !IsOk(); }
+    static auto Err(Error error) -> Result {
+        return Result(std::in_place_index<1>, std::move(error));
+    }
+
+    static auto Err(ErrorCode code, std::string message,
+                    ErrorSubsystem subsystem = ErrorSubsystem::Unspecified,
+                    std::source_location origin = std::source_location::current()) -> Result {
+        return Err(Error(code, std::move(message), subsystem, std::nullopt, origin));
+    }
+
+    [[nodiscard]] auto IsOk() const noexcept -> bool {
+        EnsureValid();
+        return std::holds_alternative<Value>(storage_);
+    }
+    [[nodiscard]] auto IsErr() const noexcept -> bool {
+        EnsureValid();
+        return std::holds_alternative<Error>(storage_);
+    }
     explicit operator bool() const noexcept { return IsOk(); }
 
-    [[nodiscard]] Value& Unwrap() & {
+    [[nodiscard]] auto
+    Unwrap(std::source_location location = std::source_location::current()) & -> Value& {
         if (IsErr()) {
-            Fatal("Result", error_.message);
+            Fatal("Result", std::get<Error>(storage_), location);
         }
-        return *value_;
+        return std::get<Value>(storage_);
     }
 
-    [[nodiscard]] const Value& Unwrap() const& {
+    [[nodiscard]] auto
+    Unwrap(std::source_location location = std::source_location::current()) const& -> const Value& {
         if (IsErr()) {
-            Fatal("Result", error_.message);
+            Fatal("Result", std::get<Error>(storage_), location);
         }
-        return *value_;
+        return std::get<Value>(storage_);
     }
 
-    [[nodiscard]] Value&& Unwrap() && {
+    [[nodiscard]] auto
+    Unwrap(std::source_location location = std::source_location::current()) && -> Value&& {
         if (IsErr()) {
-            Fatal("Result", error_.message);
+            Fatal("Result", std::get<Error>(storage_), location);
         }
-        return std::move(*value_);
+        return std::move(std::get<Value>(storage_));
     }
 
-    [[nodiscard]] Value UnwrapOr(Value defaultValue) const& {
+    [[nodiscard]] auto
+    GetError(std::source_location location = std::source_location::current()) const
+        -> const Error& {
         if (IsOk()) {
-            return *value_;
+            Fatal("Result", "Error access called on Ok result", location);
         }
-        return defaultValue;
+        return std::get<Error>(storage_);
     }
 
-    [[nodiscard]] Value UnwrapOr(Value defaultValue) && {
+    [[nodiscard]] auto
+    TakeError(std::source_location location = std::source_location::current()) && -> Error {
         if (IsOk()) {
-            return std::move(*value_);
+            Fatal("Result", "TakeError called on Ok result", location);
         }
-        return defaultValue;
-    }
-
-    template <typename FallbackFn> [[nodiscard]] Value UnwrapOrElse(FallbackFn&& fallback) const& {
-        if (IsOk()) {
-            return *value_;
-        }
-        return std::forward<FallbackFn>(fallback)();
-    }
-
-    template <typename FallbackFn> [[nodiscard]] Value UnwrapOrElse(FallbackFn&& fallback) && {
-        if (IsOk()) {
-            return std::move(*value_);
-        }
-        return std::forward<FallbackFn>(fallback)();
-    }
-
-    [[nodiscard]] ErrorCode GetError() const {
-        if (IsOk()) {
-            Fatal("Result", "GetError called on Ok result");
-        }
-        return error_.code;
-    }
-
-    [[nodiscard]] std::string_view GetMessage() const {
-        if (IsOk()) {
-            Fatal("Result", "GetMessage called on Ok result");
-        }
-        return error_.message;
+        return std::move(std::get<Error>(storage_));
     }
 
   private:
-    explicit Result(std::in_place_t, Value value) : value_(std::move(value)) {}
-    explicit Result(ErrorInfo error) : error_(std::move(error)) {}
+    template <std::size_t Index, typename Alternative>
+    explicit Result(std::in_place_index_t<Index> index, Alternative&& alternative)
+        : storage_(index, std::forward<Alternative>(alternative)) {}
 
-    std::optional<Value> value_;
-    ErrorInfo error_;
+    void EnsureValid() const noexcept {
+        if (storage_.valueless_by_exception()) {
+            Fatal("Result", "Result storage is valueless by exception");
+        }
+    }
+
+    std::variant<Value, Error> storage_;
 };
 
 template <> class [[nodiscard]] Result<void> {
   public:
-    static Result Ok() { return Result(); }
+    using ValueType = void;
 
-    static Result Err(ErrorCode code, std::string message) {
-        return Result(ErrorInfo{code, std::move(message)});
+    static auto Ok() -> Result { return Result(std::in_place_index<0>); }
+
+    static auto Err(Error error) -> Result {
+        return Result(std::in_place_index<1>, std::move(error));
     }
 
-    [[nodiscard]] bool IsOk() const noexcept { return !hasError_; }
-    [[nodiscard]] bool IsErr() const noexcept { return !IsOk(); }
+    static auto Err(ErrorCode code, std::string message,
+                    ErrorSubsystem subsystem = ErrorSubsystem::Unspecified,
+                    std::source_location origin = std::source_location::current()) -> Result {
+        return Err(Error(code, std::move(message), subsystem, std::nullopt, origin));
+    }
+
+    [[nodiscard]] auto IsOk() const noexcept -> bool {
+        EnsureValid();
+        return std::holds_alternative<std::monostate>(storage_);
+    }
+    [[nodiscard]] auto IsErr() const noexcept -> bool {
+        EnsureValid();
+        return std::holds_alternative<Error>(storage_);
+    }
     explicit operator bool() const noexcept { return IsOk(); }
 
-    void Unwrap() const {
+    void Unwrap(std::source_location location = std::source_location::current()) const {
         if (IsErr()) {
-            Fatal("Result", error_.message);
+            Fatal("Result", std::get<Error>(storage_), location);
         }
     }
 
-    [[nodiscard]] ErrorCode GetError() const {
-        if (!hasError_) {
-            Fatal("Result", "GetError called on Ok result");
+    [[nodiscard]] auto
+    GetError(std::source_location location = std::source_location::current()) const
+        -> const Error& {
+        if (IsOk()) {
+            Fatal("Result", "Error access called on Ok result", location);
         }
-        return error_.code;
+        return std::get<Error>(storage_);
     }
 
-    [[nodiscard]] std::string_view GetMessage() const {
-        if (!hasError_) {
-            Fatal("Result", "GetMessage called on Ok result");
+    [[nodiscard]] auto
+    TakeError(std::source_location location = std::source_location::current()) && -> Error {
+        if (IsOk()) {
+            Fatal("Result", "TakeError called on Ok result", location);
         }
-        return error_.message;
+        return std::move(std::get<Error>(storage_));
     }
 
   private:
-    Result() = default;
-    explicit Result(ErrorInfo error) : hasError_(true), error_(std::move(error)) {}
+    explicit Result(std::in_place_index_t<0>) : storage_(std::in_place_index<0>) {}
+    explicit Result(std::in_place_index_t<1>, Error error)
+        : storage_(std::in_place_index<1>, std::move(error)) {}
 
-    bool hasError_ = false;
-    ErrorInfo error_;
+    void EnsureValid() const noexcept {
+        if (storage_.valueless_by_exception()) {
+            Fatal("Result", "Result storage is valueless by exception");
+        }
+    }
+
+    std::variant<std::monostate, Error> storage_;
 };
+
+namespace detail {
+
+template <typename Value> ErrorPropagation::operator Result<Value>() && {
+    return Result<Value>::Err(std::move(error_));
+}
+
+} // namespace detail
 
 } // namespace duct

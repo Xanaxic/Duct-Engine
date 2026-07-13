@@ -214,22 +214,22 @@ BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange> pushConsta
 TEST(D3D12DescriptorStorage, BoundedHeapsRejectExhaustionAndReuseAfterFence) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto storageResult =
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{2, 1});
-    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetError().Message();
     D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
 
     auto firstResult = storage.Allocate(D3D12DescriptorHeapKind::View);
-    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetMessage();
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetError().Message();
     const D3D12DescriptorAllocation first = firstResult.Unwrap();
     EXPECT_TRUE(storage.IsLive(first));
 
     auto secondResult = storage.Allocate(D3D12DescriptorHeapKind::View);
-    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetMessage();
+    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetError().Message();
     const D3D12DescriptorAllocation second = secondResult.Unwrap();
     EXPECT_TRUE(storage.IsLive(second));
     EXPECT_EQ(storage.LiveCount(D3D12DescriptorHeapKind::View), 2u);
@@ -237,21 +237,21 @@ TEST(D3D12DescriptorStorage, BoundedHeapsRejectExhaustionAndReuseAfterFence) {
 
     auto exhausted = storage.Allocate(D3D12DescriptorHeapKind::View);
     ASSERT_TRUE(exhausted.IsErr());
-    EXPECT_EQ(exhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
+    EXPECT_EQ(exhausted.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
 
     auto retire = storage.Retire(first, 10);
-    ASSERT_TRUE(retire.IsOk()) << retire.GetMessage();
+    ASSERT_TRUE(retire.IsOk()) << retire.GetError().Message();
     EXPECT_FALSE(storage.IsLive(first));
     EXPECT_EQ(storage.LiveCount(D3D12DescriptorHeapKind::View), 1u);
 
     storage.ReleaseCompleted(9);
     exhausted = storage.Allocate(D3D12DescriptorHeapKind::View);
     ASSERT_TRUE(exhausted.IsErr());
-    EXPECT_EQ(exhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
+    EXPECT_EQ(exhausted.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
 
     storage.ReleaseCompleted(10);
     auto reusedResult = storage.Allocate(D3D12DescriptorHeapKind::View);
-    ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetMessage();
+    ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetError().Message();
     const D3D12DescriptorAllocation reused = reusedResult.Unwrap();
     EXPECT_EQ(reused.index, first.index);
     EXPECT_NE(reused.generation, first.generation);
@@ -260,60 +260,60 @@ TEST(D3D12DescriptorStorage, BoundedHeapsRejectExhaustionAndReuseAfterFence) {
 
     auto staleRetire = storage.Retire(first, 11);
     ASSERT_TRUE(staleRetire.IsErr());
-    EXPECT_EQ(staleRetire.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(staleRetire.GetError().Code(), ErrorCode::InvalidData);
 
     auto sampler = storage.Allocate(D3D12DescriptorHeapKind::Sampler);
-    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
     auto samplerExhausted = storage.Allocate(D3D12DescriptorHeapKind::Sampler);
     ASSERT_TRUE(samplerExhausted.IsErr());
-    EXPECT_EQ(samplerExhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
+    EXPECT_EQ(samplerExhausted.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
 }
 
 TEST(D3D12DescriptorStorage, RejectsZeroDescriptorBudgets) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto zeroView =
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{0, 1});
     ASSERT_TRUE(zeroView.IsErr());
-    EXPECT_EQ(zeroView.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(zeroView.GetMessage().find("viewDescriptors must be > 0"), std::string_view::npos);
+    EXPECT_EQ(zeroView.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(zeroView.GetError().Message().find("viewDescriptors must be > 0"), std::string_view::npos);
 
     auto zeroSampler =
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 0});
     ASSERT_TRUE(zeroSampler.IsErr());
-    EXPECT_EQ(zeroSampler.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(zeroSampler.GetMessage().find("samplerDescriptors must be > 0"),
+    EXPECT_EQ(zeroSampler.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(zeroSampler.GetError().Message().find("samplerDescriptors must be > 0"),
               std::string_view::npos);
 }
 
 TEST(D3D12DescriptorStorage, ReleaseUnreferencedReusesLiveAllocationAndRejectsInvalidState) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto storageResult =
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 1});
-    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetError().Message();
     D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
 
     auto allocationResult = storage.Allocate(D3D12DescriptorHeapKind::View);
-    ASSERT_TRUE(allocationResult.IsOk()) << allocationResult.GetMessage();
+    ASSERT_TRUE(allocationResult.IsOk()) << allocationResult.GetError().Message();
     const D3D12DescriptorAllocation allocation = allocationResult.Unwrap();
     EXPECT_TRUE(storage.IsLive(allocation));
 
     auto release = storage.ReleaseUnreferenced(allocation);
-    ASSERT_TRUE(release.IsOk()) << release.GetMessage();
+    ASSERT_TRUE(release.IsOk()) << release.GetError().Message();
     EXPECT_FALSE(storage.IsLive(allocation));
     EXPECT_EQ(storage.LiveCount(D3D12DescriptorHeapKind::View), 0u);
 
     auto reusedResult = storage.Allocate(D3D12DescriptorHeapKind::View);
-    ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetMessage();
+    ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetError().Message();
     const D3D12DescriptorAllocation reused = reusedResult.Unwrap();
     EXPECT_EQ(reused.index, allocation.index);
     EXPECT_NE(reused.generation, allocation.generation);
@@ -322,35 +322,35 @@ TEST(D3D12DescriptorStorage, ReleaseUnreferencedReusesLiveAllocationAndRejectsIn
 
     auto staleRelease = storage.ReleaseUnreferenced(allocation);
     ASSERT_TRUE(staleRelease.IsErr());
-    EXPECT_EQ(staleRelease.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(staleRelease.GetMessage().find("stale generation"), std::string_view::npos);
+    EXPECT_EQ(staleRelease.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(staleRelease.GetError().Message().find("stale generation"), std::string_view::npos);
 
     auto retire = storage.Retire(reused, 14);
-    ASSERT_TRUE(retire.IsOk()) << retire.GetMessage();
+    ASSERT_TRUE(retire.IsOk()) << retire.GetError().Message();
     auto retiredRelease = storage.ReleaseUnreferenced(reused);
     ASSERT_TRUE(retiredRelease.IsErr());
-    EXPECT_EQ(retiredRelease.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(retiredRelease.GetMessage().find("Retire(non-zero fenceValue)"),
+    EXPECT_EQ(retiredRelease.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(retiredRelease.GetError().Message().find("Retire(non-zero fenceValue)"),
               std::string_view::npos);
 }
 
 TEST(D3D12DescriptorStorage, UnknownHeapKindFailsExplicitly) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto storageResult =
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 1});
-    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetError().Message();
     D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
 
     constexpr D3D12DescriptorHeapKind kInvalidKind = static_cast<D3D12DescriptorHeapKind>(255);
     auto allocation = storage.Allocate(kInvalidKind);
     ASSERT_TRUE(allocation.IsErr());
-    EXPECT_EQ(allocation.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(allocation.GetMessage().find("unknown descriptor heap kind"), std::string_view::npos);
+    EXPECT_EQ(allocation.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(allocation.GetError().Message().find("unknown descriptor heap kind"), std::string_view::npos);
 
     D3D12DescriptorAllocation invalidAllocation{};
     invalidAllocation.kind = kInvalidKind;
@@ -358,56 +358,56 @@ TEST(D3D12DescriptorStorage, UnknownHeapKindFailsExplicitly) {
 
     auto release = storage.ReleaseUnreferenced(invalidAllocation);
     ASSERT_TRUE(release.IsErr());
-    EXPECT_EQ(release.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(release.GetMessage().find("unknown descriptor heap kind"), std::string_view::npos);
+    EXPECT_EQ(release.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(release.GetError().Message().find("unknown descriptor heap kind"), std::string_view::npos);
 
     auto retire = storage.Retire(invalidAllocation, 3);
     ASSERT_TRUE(retire.IsErr());
-    EXPECT_EQ(retire.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(retire.GetMessage().find("unknown descriptor heap kind"), std::string_view::npos);
+    EXPECT_EQ(retire.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(retire.GetError().Message().find("unknown descriptor heap kind"), std::string_view::npos);
 }
 
 TEST(D3D12DescriptorStorage, RejectsFenceValueZeroOnRetire) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto storageResult =
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 1});
-    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetError().Message();
     D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
 
     auto allocationResult = storage.Allocate(D3D12DescriptorHeapKind::View);
-    ASSERT_TRUE(allocationResult.IsOk()) << allocationResult.GetMessage();
+    ASSERT_TRUE(allocationResult.IsOk()) << allocationResult.GetError().Message();
     const D3D12DescriptorAllocation allocation = allocationResult.Unwrap();
 
     auto retire = storage.Retire(allocation, 0);
     ASSERT_TRUE(retire.IsErr());
-    EXPECT_EQ(retire.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(retire.GetMessage().find("fence value"), std::string_view::npos);
+    EXPECT_EQ(retire.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(retire.GetError().Message().find("fence value"), std::string_view::npos);
     EXPECT_TRUE(storage.IsLive(allocation));
 }
 
 TEST(D3D12DescriptorStorage, ExhaustionReportsHeapCapacityAndHighWater) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto storageResult =
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 1});
-    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetError().Message();
     D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
 
     ASSERT_TRUE(storage.Allocate(D3D12DescriptorHeapKind::View).IsOk());
     auto exhausted = storage.Allocate(D3D12DescriptorHeapKind::View);
 
     ASSERT_TRUE(exhausted.IsErr());
-    EXPECT_EQ(exhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
-    const std::string message{exhausted.GetMessage()};
+    EXPECT_EQ(exhausted.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
+    const std::string message{exhausted.GetError().Message()};
     EXPECT_NE(message.find("type=CBV/SRV/UAV"), std::string::npos);
     EXPECT_NE(message.find("capacity=1"), std::string::npos);
     EXPECT_NE(message.find("highWater=1"), std::string::npos);
@@ -416,13 +416,13 @@ TEST(D3D12DescriptorStorage, ExhaustionReportsHeapCapacityAndHighWater) {
 TEST(D3D12DescriptorStorage, DescriptorDiagnosticsReportCapacityLiveHighWaterAndFree) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto storageResult =
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{2, 1});
-    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetError().Message();
     D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
 
     auto initial = storage.CaptureDescriptorHeapDiagnostics();
@@ -435,11 +435,11 @@ TEST(D3D12DescriptorStorage, DescriptorDiagnosticsReportCapacityLiveHighWaterAnd
     EXPECT_EQ(initial.samplerDescriptors.freeCount, 1u);
 
     auto firstView = storage.Allocate(D3D12DescriptorHeapKind::View);
-    ASSERT_TRUE(firstView.IsOk()) << firstView.GetMessage();
+    ASSERT_TRUE(firstView.IsOk()) << firstView.GetError().Message();
     auto secondView = storage.Allocate(D3D12DescriptorHeapKind::View);
-    ASSERT_TRUE(secondView.IsOk()) << secondView.GetMessage();
+    ASSERT_TRUE(secondView.IsOk()) << secondView.GetError().Message();
     auto sampler = storage.Allocate(D3D12DescriptorHeapKind::Sampler);
-    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
 
     auto full = storage.CaptureDescriptorHeapDiagnostics();
     EXPECT_EQ(full.viewDescriptors.liveCount, 2u);
@@ -450,7 +450,7 @@ TEST(D3D12DescriptorStorage, DescriptorDiagnosticsReportCapacityLiveHighWaterAnd
     EXPECT_EQ(full.samplerDescriptors.freeCount, 0u);
 
     auto retire = storage.Retire(firstView.Unwrap(), 3);
-    ASSERT_TRUE(retire.IsOk()) << retire.GetMessage();
+    ASSERT_TRUE(retire.IsOk()) << retire.GetError().Message();
     auto retired = storage.CaptureDescriptorHeapDiagnostics();
     EXPECT_EQ(retired.viewDescriptors.liveCount, 1u);
     EXPECT_EQ(retired.viewDescriptors.highWaterMark, 2u);
@@ -468,26 +468,26 @@ TEST(D3D12DescriptorStorage, BindlessMaterialSceneTablesRequireResourceBindingTi
         ValidateD3D12BindlessTier(D3D12_RESOURCE_BINDING_TIER_2, "BindlessSampledTextures");
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("Resource Binding Tier 3"), std::string_view::npos);
-    EXPECT_NE(result.GetMessage().find("BindlessSampledTextures"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("Resource Binding Tier 3"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("BindlessSampledTextures"), std::string_view::npos);
 }
 
 TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
-        GTEST_SKIP() << vertexShaderResult.GetMessage();
+    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+        GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
+    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();
     const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
 
     auto pixelShaderResult =
         LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
-    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
-        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetError().Message())) {
+        GTEST_SKIP() << pixelShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetError().Message();
     const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
 
     const auto entries = MakeFixtureLayoutEntries();
@@ -500,7 +500,7 @@ TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
 
     auto planResult = BuildD3D12RootSignaturePlan(
         BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const D3D12RootSignaturePlan plan = std::move(planResult).Unwrap();
 
     EXPECT_EQ(plan.tables.size(), 3u);
@@ -530,7 +530,7 @@ TEST(D3D12RootSignature, PlansEmptyRootSignature) {
     desc.debugName = "d3d12 empty root signature";
 
     auto planResult = BuildD3D12RootSignaturePlan(desc);
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const D3D12RootSignaturePlan plan = std::move(planResult).Unwrap();
 
     EXPECT_TRUE(plan.tables.empty());
@@ -543,7 +543,7 @@ TEST(D3D12RootSignature, PlansEmptyRootSignature) {
 TEST(D3D12RootSignature, CreatesEmptyNativeRootSignatureOnWarp) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
@@ -551,7 +551,7 @@ TEST(D3D12RootSignature, CreatesEmptyNativeRootSignatureOnWarp) {
     desc.debugName = "d3d12 empty native root signature";
     auto rootSignatureResult = D3D12RootSignature::Create(*device.Get(), desc);
 
-    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetError().Message();
     const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
     EXPECT_TRUE(rootSignature.IsValid());
     EXPECT_TRUE(rootSignature.Plan().tables.empty());
@@ -566,7 +566,7 @@ TEST(D3D12RootSignature, PlansPushConstantsAsRootConstants) {
 
     auto planResult = BuildD3D12RootSignaturePlan(
         BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange>(ranges)));
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const D3D12RootSignaturePlan plan = std::move(planResult).Unwrap();
 
     ASSERT_EQ(plan.rootConstants.size(), 2u);
@@ -594,7 +594,7 @@ TEST(D3D12RootSignature, PlansPushConstantsAsRootConstants) {
 TEST(D3D12RootSignature, CreatesPushConstantNativeRootSignatureOnWarp) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
@@ -605,7 +605,7 @@ TEST(D3D12RootSignature, CreatesPushConstantNativeRootSignatureOnWarp) {
         *device.Get(),
         BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange>(ranges)));
 
-    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetError().Message();
     const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
     EXPECT_TRUE(rootSignature.IsValid());
     ASSERT_EQ(rootSignature.Plan().rootConstants.size(), 1u);
@@ -640,7 +640,7 @@ TEST(D3D12RootSignature, PushConstantReflectionUsesSpaceAfterBindGroups) {
     desc.debugName = "d3d12 push constant reflection root signature";
 
     auto planResult = BuildD3D12RootSignaturePlan(desc);
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const D3D12RootSignaturePlan plan = std::move(planResult).Unwrap();
     ASSERT_EQ(plan.rootConstants.size(), 1u);
     EXPECT_EQ(plan.rootConstants[0].registerSpace, 1u);
@@ -669,8 +669,8 @@ TEST(D3D12RootSignature, RejectsPushConstantReflectionStageMismatch) {
 
     auto planResult = BuildD3D12RootSignaturePlan(desc);
     ASSERT_TRUE(planResult.IsErr());
-    EXPECT_EQ(planResult.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(planResult.GetMessage().find("push constant stage"), std::string_view::npos);
+    EXPECT_EQ(planResult.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(planResult.GetError().Message().find("push constant stage"), std::string_view::npos);
 }
 
 TEST(D3D12RootSignature, RejectsNonConstantBufferInPushConstantSpace) {
@@ -696,8 +696,8 @@ TEST(D3D12RootSignature, RejectsNonConstantBufferInPushConstantSpace) {
 
     auto planResult = BuildD3D12RootSignaturePlan(desc);
     ASSERT_TRUE(planResult.IsErr());
-    EXPECT_EQ(planResult.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(planResult.GetMessage().find("register space without a bind group"),
+    EXPECT_EQ(planResult.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(planResult.GetError().Message().find("register space without a bind group"),
               std::string_view::npos);
 }
 
@@ -710,17 +710,17 @@ TEST(D3D12RootSignature, RejectsPushConstantsExceedingRootDwordBudget) {
         BuildPushConstantRootSignatureDesc(std::span<const PushConstantRange>(ranges)));
 
     ASSERT_TRUE(planResult.IsErr());
-    EXPECT_EQ(planResult.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(planResult.GetMessage().find("64 DWORD budget"), std::string_view::npos);
+    EXPECT_EQ(planResult.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(planResult.GetError().Message().find("64 DWORD budget"), std::string_view::npos);
 }
 
 TEST(D3D12RootSignature, RejectsShaderRegisterMismatchBeforeDriverCall) {
     auto pixelShaderResult =
         LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
-    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
-        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetError().Message())) {
+        GTEST_SKIP() << pixelShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetError().Message();
     const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
 
     const std::array<BindGroupLayoutEntry, 2> entries{
@@ -734,8 +734,8 @@ TEST(D3D12RootSignature, RejectsShaderRegisterMismatchBeforeDriverCall) {
     auto planResult = BuildD3D12RootSignaturePlan(
         BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
     ASSERT_TRUE(planResult.IsErr());
-    EXPECT_EQ(planResult.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(planResult.GetMessage().find("no matching RHI binding"), std::string_view::npos);
+    EXPECT_EQ(planResult.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(planResult.GetError().Message().find("no matching RHI binding"), std::string_view::npos);
 }
 
 TEST(D3D12RootSignature, RejectsPartialShaderStageVisibilityBeforeDriverCall) {
@@ -751,39 +751,39 @@ TEST(D3D12RootSignature, RejectsPartialShaderStageVisibilityBeforeDriverCall) {
     auto planResult = BuildD3D12RootSignaturePlan(
         BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
     ASSERT_TRUE(planResult.IsErr());
-    EXPECT_EQ(planResult.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(planResult.GetMessage().find("stage"), std::string_view::npos);
+    EXPECT_EQ(planResult.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(planResult.GetError().Message().find("stage"), std::string_view::npos);
 
     auto uncheckedPlan = BuildD3D12RootSignaturePlan(BuildFixtureRootSignatureDesc(layout));
-    ASSERT_TRUE(uncheckedPlan.IsOk()) << uncheckedPlan.GetMessage();
+    ASSERT_TRUE(uncheckedPlan.IsOk()) << uncheckedPlan.GetError().Message();
     auto compatibility =
         ValidateD3D12RootSignatureCompatibility(uncheckedPlan.Unwrap(), reflection);
     ASSERT_TRUE(compatibility.IsErr());
-    EXPECT_EQ(compatibility.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(compatibility.GetMessage().find("visibility"), std::string_view::npos);
+    EXPECT_EQ(compatibility.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(compatibility.GetError().Message().find("visibility"), std::string_view::npos);
 }
 
 TEST(D3D12GraphicsPipeline, CreatesRootSignatureAndGraphicsPsoOnWarp) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
-        GTEST_SKIP() << vertexShaderResult.GetMessage();
+    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+        GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
+    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();
     const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
 
     auto pixelShaderResult =
         LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
-    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
-        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetError().Message())) {
+        GTEST_SKIP() << pixelShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetError().Message();
     const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
 
     const auto entries = MakeFixtureLayoutEntries();
@@ -797,7 +797,7 @@ TEST(D3D12GraphicsPipeline, CreatesRootSignatureAndGraphicsPsoOnWarp) {
     auto rootSignatureResult = D3D12RootSignature::Create(
         *device.Get(),
         BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
-    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetError().Message();
     const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
     EXPECT_TRUE(rootSignature.IsValid());
 
@@ -818,7 +818,7 @@ TEST(D3D12GraphicsPipeline, CreatesRootSignatureAndGraphicsPsoOnWarp) {
     pipelineDesc.debugName = "d3d12 fixture pipeline";
 
     auto pipelineResult = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
-    ASSERT_TRUE(pipelineResult.IsOk()) << pipelineResult.GetMessage();
+    ASSERT_TRUE(pipelineResult.IsOk()) << pipelineResult.GetError().Message();
     const D3D12GraphicsPipeline pipeline = std::move(pipelineResult).Unwrap();
     EXPECT_TRUE(pipeline.IsValid());
 }
@@ -826,24 +826,24 @@ TEST(D3D12GraphicsPipeline, CreatesRootSignatureAndGraphicsPsoOnWarp) {
 TEST(D3D12GraphicsPipeline, RejectsMissingShaderInputBeforePsoCreate) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
-        GTEST_SKIP() << vertexShaderResult.GetMessage();
+    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+        GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
+    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();
     const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
 
     auto pixelShaderResult =
         LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
-    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
-        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetError().Message())) {
+        GTEST_SKIP() << pixelShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetError().Message();
     const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
 
     const auto entries = MakeFixtureLayoutEntries();
@@ -857,7 +857,7 @@ TEST(D3D12GraphicsPipeline, RejectsMissingShaderInputBeforePsoCreate) {
     auto rootSignatureResult = D3D12RootSignature::Create(
         *device.Get(),
         BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
-    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetError().Message();
     const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
 
     const std::array<VertexAttributeDesc, 1> attributes{
@@ -876,31 +876,31 @@ TEST(D3D12GraphicsPipeline, RejectsMissingShaderInputBeforePsoCreate) {
 
     auto pipelineResult = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
     ASSERT_TRUE(pipelineResult.IsErr());
-    EXPECT_EQ(pipelineResult.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(pipelineResult.GetMessage().find("shader input"), std::string_view::npos);
+    EXPECT_EQ(pipelineResult.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(pipelineResult.GetError().Message().find("shader input"), std::string_view::npos);
 }
 
 TEST(D3D12GraphicsPipeline, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
-        GTEST_SKIP() << vertexShaderResult.GetMessage();
+    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+        GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
+    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();
     const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
 
     auto pixelShaderResult =
         LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
-    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
-        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetError().Message())) {
+        GTEST_SKIP() << pixelShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetError().Message();
     const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
 
     const std::array<BindGroupLayoutEntry, 1> entries{
@@ -910,7 +910,7 @@ TEST(D3D12GraphicsPipeline, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
                                      "d3d12 incomplete layout"};
     auto rootSignatureResult =
         D3D12RootSignature::Create(*device.Get(), BuildFixtureRootSignatureDesc(layout));
-    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetError().Message();
     const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
 
     D3D12GraphicsPipelineDesc pipelineDesc;
@@ -921,32 +921,32 @@ TEST(D3D12GraphicsPipeline, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
 
     auto pipelineResult = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
     ASSERT_TRUE(pipelineResult.IsErr());
-    EXPECT_EQ(pipelineResult.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(pipelineResult.GetMessage().find("does not cover shader reflection"),
+    EXPECT_EQ(pipelineResult.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(pipelineResult.GetError().Message().find("does not cover shader reflection"),
               std::string_view::npos);
 }
 
 TEST(D3D12GraphicsPipeline, RejectsInvalidPipelineStateEnumsBeforePsoCreate) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {
-        GTEST_SKIP() << deviceResult.GetMessage();
+        GTEST_SKIP() << deviceResult.GetError().Message();
     }
     ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
 
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
-        GTEST_SKIP() << vertexShaderResult.GetMessage();
+    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+        GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
+    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();
     const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
 
     auto pixelShaderResult =
         LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment, "PSMain");
-    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
-        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetError().Message())) {
+        GTEST_SKIP() << pixelShaderResult.GetError().Message();
     }
-    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetError().Message();
     const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
 
     const auto entries = MakeFixtureLayoutEntries();
@@ -959,7 +959,7 @@ TEST(D3D12GraphicsPipeline, RejectsInvalidPipelineStateEnumsBeforePsoCreate) {
     auto rootSignatureResult = D3D12RootSignature::Create(
         *device.Get(),
         BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
-    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetError().Message();
     const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
 
     D3D12GraphicsPipelineDesc pipelineDesc;
@@ -971,20 +971,20 @@ TEST(D3D12GraphicsPipeline, RejectsInvalidPipelineStateEnumsBeforePsoCreate) {
     pipelineDesc.colorBlend.srcColorBlendFactor = static_cast<BlendFactor>(255);
     auto invalidBlendFactor = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
     ASSERT_TRUE(invalidBlendFactor.IsErr());
-    EXPECT_EQ(invalidBlendFactor.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(invalidBlendFactor.GetMessage().find("blend factor"), std::string_view::npos);
+    EXPECT_EQ(invalidBlendFactor.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(invalidBlendFactor.GetError().Message().find("blend factor"), std::string_view::npos);
 
     pipelineDesc.colorBlend = {};
     pipelineDesc.colorBlend.colorBlendOp = static_cast<BlendOp>(255);
     auto invalidBlendOp = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
     ASSERT_TRUE(invalidBlendOp.IsErr());
-    EXPECT_EQ(invalidBlendOp.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(invalidBlendOp.GetMessage().find("blend operation"), std::string_view::npos);
+    EXPECT_EQ(invalidBlendOp.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(invalidBlendOp.GetError().Message().find("blend operation"), std::string_view::npos);
 
     pipelineDesc.colorBlend = {};
     pipelineDesc.depthStencil.depthCompareOp = static_cast<CompareOp>(255);
     auto invalidCompareOp = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
     ASSERT_TRUE(invalidCompareOp.IsErr());
-    EXPECT_EQ(invalidCompareOp.GetError(), ErrorCode::InvalidData);
-    EXPECT_NE(invalidCompareOp.GetMessage().find("depth compare"), std::string_view::npos);
+    EXPECT_EQ(invalidCompareOp.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(invalidCompareOp.GetError().Message().find("depth compare"), std::string_view::npos);
 }

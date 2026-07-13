@@ -251,25 +251,25 @@ TEST(SceneWorld, TransformDirtyApiRejectsInvalidAndIncompleteEntities) {
     auto invalid = ecs::EntityHandle::Null();
     auto markInvalid = sceneWorld.MarkTransformDirty(invalid);
     ASSERT_TRUE(markInvalid.IsErr());
-    ASSERT_EQ(markInvalid.GetError(), ErrorCode::EntityNotFound);
+    ASSERT_EQ(markInvalid.GetError().Code(), ErrorCode::EntityNotFound);
 
     auto setInvalid = sceneWorld.SetTransform(invalid, scene::Transform{});
     ASSERT_TRUE(setInvalid.IsErr());
-    ASSERT_EQ(setInvalid.GetError(), ErrorCode::EntityNotFound);
+    ASSERT_EQ(setInvalid.GetError().Code(), ErrorCode::EntityNotFound);
 
     auto raw = world.CreateEntity();
     auto markRaw = sceneWorld.MarkTransformDirty(raw);
     ASSERT_TRUE(markRaw.IsErr());
-    ASSERT_EQ(markRaw.GetError(), ErrorCode::ComponentRequired);
+    ASSERT_EQ(markRaw.GetError().Code(), ErrorCode::ComponentRequired);
 
     auto setMissingTransform = sceneWorld.SetTransform(raw, scene::Transform{});
     ASSERT_TRUE(setMissingTransform.IsErr());
-    ASSERT_EQ(setMissingTransform.GetError(), ErrorCode::ComponentRequired);
+    ASSERT_EQ(setMissingTransform.GetError().Code(), ErrorCode::ComponentRequired);
 
     (void)world.AddComponent<scene::Transform>(raw);
     auto setMissingDirty = sceneWorld.SetTransform(raw, scene::Transform{});
     ASSERT_TRUE(setMissingDirty.IsErr());
-    ASSERT_EQ(setMissingDirty.GetError(), ErrorCode::ComponentRequired);
+    ASSERT_EQ(setMissingDirty.GetError().Code(), ErrorCode::ComponentRequired);
 }
 
 TEST(SceneWorld, SetParentRejectsMissingTransformDirtyWithoutMutation) {
@@ -282,7 +282,7 @@ TEST(SceneWorld, SetParentRejectsMissingTransformDirtyWithoutMutation) {
 
     auto result = sceneWorld.SetParent(child, parent);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_EQ(result.GetError(), ErrorCode::ComponentRequired);
+    ASSERT_EQ(result.GetError().Code(), ErrorCode::ComponentRequired);
     ASSERT_FALSE(world.HasComponent<scene::Parent>(child));
     ASSERT_TRUE(sceneWorld.GetChildren(parent).empty());
 }
@@ -399,7 +399,7 @@ TEST(SceneWorld, TagDuplicateRejected) {
     ASSERT_TRUE(sceneWorld.SetTag(e1, "UniqueTag").IsOk());
     auto result = sceneWorld.SetTag(e2, "UniqueTag");
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::AlreadyExists);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::AlreadyExists);
 }
 
 TEST(SceneWorld, StaleTagIndexAfterDirectRemove) {
@@ -465,7 +465,7 @@ TEST(SceneWorld, RebuildIndicesDetectsDuplicates) {
     // RebuildIndices should detect the duplicate
     auto result = sceneWorld.RebuildIndices();
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == ErrorCode::AlreadyExists);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::AlreadyExists);
 }
 
 TEST(SceneWorld, InvalidHandleReturnsError) {

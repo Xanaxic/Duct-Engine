@@ -376,12 +376,11 @@ auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) 
 
     auto logicalResult = window.GetLogicalSize();
     if (logicalResult.IsErr()) {
-        return Result<void>::Err(logicalResult.GetError(), std::string(logicalResult.GetMessage()));
+        return Result<void>::Err(logicalResult.GetError());
     }
     auto framebufferResult = window.GetFramebufferSize();
     if (framebufferResult.IsErr()) {
-        return Result<void>::Err(framebufferResult.GetError(),
-                                 std::string(framebufferResult.GetMessage()));
+        return Result<void>::Err(framebufferResult.GetError());
     }
 
     const auto [logicalW, logicalH] = logicalResult.Unwrap();
@@ -410,7 +409,7 @@ auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) 
     // is a later batch's concern.  Do not assume DPI scale feeds fonts or style.
     auto scaleResult = window.GetDisplayScale();
     if (scaleResult.IsErr()) {
-        return Result<void>::Err(scaleResult.GetError(), std::string(scaleResult.GetMessage()));
+        return Result<void>::Err(scaleResult.GetError());
     }
 
     return Result<void>::Ok();
@@ -480,8 +479,7 @@ auto detail::BuildCursorRequest(int imguiMouseCursor, bool mouseDrawCursor,
 
     auto shapeResult = MapMouseCursor(cursor);
     if (shapeResult.IsErr()) {
-        return Result<OptionalPlatformCursorRequest>::Err(shapeResult.GetError(),
-                                                          std::string(shapeResult.GetMessage()));
+        return Result<OptionalPlatformCursorRequest>::Err(shapeResult.GetError());
     }
 
     request.visible = true;
@@ -499,7 +497,7 @@ auto ImGuiPlatformInput::UpdateMouseCursor(platform::Window& window) -> Result<v
     auto requestResult = detail::BuildCursorRequest(ImGui::GetMouseCursor(), io.MouseDrawCursor,
                                                     noMouseCursorChange);
     if (requestResult.IsErr()) {
-        return Result<void>::Err(requestResult.GetError(), std::string(requestResult.GetMessage()));
+        return Result<void>::Err(requestResult.GetError());
     }
 
     const detail::OptionalPlatformCursorRequest request = requestResult.Unwrap();

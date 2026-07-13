@@ -91,13 +91,13 @@ TEST(VulkanGpuAllocator, SelectsFirstCompatibleMemoryType) {
 
     auto deviceLocal =
         SelectVulkanMemoryType(properties, 0b001, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    ASSERT_TRUE(deviceLocal.IsOk()) << deviceLocal.GetMessage();
+    ASSERT_TRUE(deviceLocal.IsOk()) << deviceLocal.GetError().Message();
     EXPECT_EQ(deviceLocal.Unwrap(), 0U);
 
     auto upload = SelectVulkanMemoryType(properties, 0b110,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    ASSERT_TRUE(upload.IsOk()) << upload.GetMessage();
+    ASSERT_TRUE(upload.IsOk()) << upload.GetError().Message();
     EXPECT_EQ(upload.Unwrap(), 1U);
 }
 
@@ -107,7 +107,7 @@ TEST(VulkanGpuAllocator, SelectMemoryTypeRejectsMissingProperties) {
     auto result = SelectVulkanMemoryType(properties, 0b001, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::OutOfGPUMemory);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::OutOfGPUMemory);
 }
 
 TEST(VulkanGpuAllocator, MappingCoherencyReflectsNativeMemoryProperties) {

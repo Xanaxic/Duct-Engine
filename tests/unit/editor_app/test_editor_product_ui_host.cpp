@@ -18,7 +18,7 @@ TEST(EditorProductUiHost, BeginFrameBeforeInitializeIsRejected) {
     auto frame = host.BeginFrame(window, 1.0F / 60.0F);
 
     ASSERT_TRUE(frame.IsErr());
-    EXPECT_EQ(frame.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(frame.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_FALSE(host.HasFinalizedFrame());
 }
 
@@ -49,7 +49,7 @@ TEST(EditorProductUiHost, CleanColdHostCanShutdownAndDestructWithoutGpuServices)
 
     auto shutdown = host.ShutdownAfterDrain(missingServices);
 
-    ASSERT_TRUE(shutdown.IsOk()) << shutdown.GetMessage();
+    ASSERT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Destroyed);
     EXPECT_FALSE(host.HasLiveGeneration());
 }

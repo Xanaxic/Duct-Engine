@@ -85,18 +85,18 @@ struct ResolvedFontBinding {
     }
     const ui_theme::UiThemeRuntimeTokens* theme = ctx.Ui()->theme->Current();
     if (theme == nullptr) {
-        return Result<ResolvedFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + ": theme store is empty");
+        return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
+                                                std::string(owner) + ": theme store is empty");
     }
     if (!IsFontRoleValid(role)) {
-        return Result<ResolvedFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + ": font role out of range");
+        return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
+                                                std::string(owner) + ": font role out of range");
     }
 
     const ui_theme::UiFontBinding binding = theme->fonts[static_cast<std::size_t>(role)];
     if (!binding.handle.IsValid()) {
-        return Result<ResolvedFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + ": font handle is invalid");
+        return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
+                                                std::string(owner) + ": font handle is invalid");
     }
     if (!IsFinite(binding.sizePx) || binding.sizePx <= 0.0F) {
         return Result<ResolvedFontBinding>::Err(
@@ -104,8 +104,7 @@ struct ResolvedFontBinding {
     }
     auto nativeFont = detail::ResolveNativeFont(binding.handle, owner);
     if (nativeFont.IsErr()) {
-        return Result<ResolvedFontBinding>::Err(nativeFont.GetError(),
-                                                std::string(nativeFont.GetMessage()));
+        return Result<ResolvedFontBinding>::Err(nativeFont.GetError());
     }
     return Result<ResolvedFontBinding>::Ok(ResolvedFontBinding{
         .binding = binding,
@@ -184,9 +183,7 @@ struct ResolvedFontBinding {
 
 class ScopedFontBinding {
   public:
-    ScopedFontBinding(ImFont* nativeFont, float sizePx) {
-        ImGui::PushFont(nativeFont, sizePx);
-    }
+    ScopedFontBinding(ImFont* nativeFont, float sizePx) { ImGui::PushFont(nativeFont, sizePx); }
     ~ScopedFontBinding() { ImGui::PopFont(); }
 
     ScopedFontBinding(const ScopedFontBinding&) = delete;
@@ -230,9 +227,8 @@ auto DrawSurface(const DguiContext& ctx, const DguiSurfaceDesc& desc) -> Result<
     return Result<void>::Ok();
 }
 
-auto DrawThemeSurface(const DguiContext& ctx, const DguiRect& rect,
-                      ui_theme::UiColorRole fillRole, ui_theme::UiColorRole strokeRole,
-                      float radius) -> Result<void> {
+auto DrawThemeSurface(const DguiContext& ctx, const DguiRect& rect, ui_theme::UiColorRole fillRole,
+                      ui_theme::UiColorRole strokeRole, float radius) -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
         return validContext;
@@ -247,21 +243,19 @@ auto DrawThemeSurface(const DguiContext& ctx, const DguiRect& rect,
     }
     auto fill = ui_theme::TryColor(*ctx.Ui()->theme, fillRole);
     if (fill.IsErr()) {
-        return Result<void>::Err(fill.GetError(), "DrawThemeSurface fill: " +
-                                                     std::string(fill.GetMessage()));
+        return duct::PropagateError(fill.GetError(), "DrawThemeSurface fill: ");
     }
     auto stroke = ui_theme::TryColor(*ctx.Ui()->theme, strokeRole);
     if (stroke.IsErr()) {
-        return Result<void>::Err(stroke.GetError(), "DrawThemeSurface stroke: " +
-                                                       std::string(stroke.GetMessage()));
+        return duct::PropagateError(stroke.GetError(), "DrawThemeSurface stroke: ");
     }
     const DguiRect snapped = SnapRectToPixelGrid(rect);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    drawList->AddRectFilled(ToImVec2(snapped.min), ToImVec2(snapped.max),
-                            ToImColor(fill.Unwrap()), radius);
+    drawList->AddRectFilled(ToImVec2(snapped.min), ToImVec2(snapped.max), ToImColor(fill.Unwrap()),
+                            radius);
     if (ctx.Style().metrics.border > 0.0F) {
-        drawList->AddRect(ToImVec2(snapped.min), ToImVec2(snapped.max),
-                          ToImColor(stroke.Unwrap()), radius, 0, ctx.Style().metrics.border);
+        drawList->AddRect(ToImVec2(snapped.min), ToImVec2(snapped.max), ToImColor(stroke.Unwrap()),
+                          radius, 0, ctx.Style().metrics.border);
     }
     return Result<void>::Ok();
 }
@@ -327,15 +321,14 @@ auto MeasureText(const DguiContext& ctx, const char* text, ui_theme::UiFontRole 
     -> Result<DguiVec2> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
-        return Result<DguiVec2>::Err(validContext.GetError(),
-                                     std::string(validContext.GetMessage()));
+        return Result<DguiVec2>::Err(validContext.GetError());
     }
     if (text == nullptr) {
         return Result<DguiVec2>::Err(ErrorCode::InvalidData, "MeasureText: text is null");
     }
     auto binding = ResolveFontBinding(ctx, fontRole, "MeasureText");
     if (binding.IsErr()) {
-        return Result<DguiVec2>::Err(binding.GetError(), std::string(binding.GetMessage()));
+        return Result<DguiVec2>::Err(binding.GetError());
     }
 
     const auto resolved = binding.Unwrap();
@@ -365,7 +358,7 @@ auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole 
     }
     auto binding = ResolveFontBinding(ctx, fontRole, "DrawTextClipped");
     if (binding.IsErr()) {
-        return Result<void>::Err(binding.GetError(), std::string(binding.GetMessage()));
+        return Result<void>::Err(binding.GetError());
     }
 
     const auto resolved = binding.Unwrap();
@@ -382,8 +375,8 @@ auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole 
 }
 
 auto DrawThemeTextClipped(const DguiContext& ctx, const DguiRect& rect,
-                          ui_theme::UiColorRole colorRole, const char* text,
-                          DguiTextAlign align, ui_theme::UiFontRole fontRole) -> Result<void> {
+                          ui_theme::UiColorRole colorRole, const char* text, DguiTextAlign align,
+                          ui_theme::UiFontRole fontRole) -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
         return validContext;
@@ -398,12 +391,11 @@ auto DrawThemeTextClipped(const DguiContext& ctx, const DguiRect& rect,
     }
     auto color = ui_theme::TryColor(*ctx.Ui()->theme, colorRole);
     if (color.IsErr()) {
-        return Result<void>::Err(color.GetError(), "DrawThemeTextClipped color: " +
-                                                       std::string(color.GetMessage()));
+        return duct::PropagateError(color.GetError(), "DrawThemeTextClipped color: ");
     }
     auto binding = ResolveFontBinding(ctx, fontRole, "DrawThemeTextClipped");
     if (binding.IsErr()) {
-        return Result<void>::Err(binding.GetError(), std::string(binding.GetMessage()));
+        return Result<void>::Err(binding.GetError());
     }
     const DguiRect snapped = SnapRectToPixelGrid(rect);
     const auto resolved = binding.Unwrap();
@@ -437,19 +429,16 @@ auto DrawIcon(const DguiContext& ctx, ui_theme::EditorIconRole role, const DguiR
 
     auto icon = ctx.Ui()->icons->Icon(role);
     if (icon.IsErr()) {
-        return Result<void>::Err(icon.GetError(), "DrawIcon: icon role unavailable: " +
-                                                      std::string(icon.GetMessage()));
+        return duct::PropagateError(icon.GetError(), "DrawIcon: icon role unavailable: ");
     }
 
     const DguiRect snapped = SnapRectToPixelGrid(rect);
     const ui_runtime::UiIconDesc iconDesc = icon.Unwrap();
     ImGui::GetWindowDrawList()->AddImage(
         static_cast<ImTextureID>(iconDesc.texture.Pack()), ToImVec2(snapped.min),
-        ToImVec2(snapped.max),
-        ImVec2{iconDesc.uv.u0, iconDesc.uv.v0}, ImVec2{iconDesc.uv.u1, iconDesc.uv.v1},
-        ToImColor(TextColor(ctx.Style(), tint)));
+        ToImVec2(snapped.max), ImVec2{iconDesc.uv.u0, iconDesc.uv.v0},
+        ImVec2{iconDesc.uv.u1, iconDesc.uv.v1}, ToImColor(TextColor(ctx.Style(), tint)));
     return Result<void>::Ok();
 }
-
 
 } // namespace duct::dgui

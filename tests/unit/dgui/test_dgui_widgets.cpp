@@ -73,11 +73,11 @@ class ImGuiContextGuard {
     StubFontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError(), "ApplyThemeStore: source failed");
+        return duct::Result<void>::Err(source.GetError().Code(), "ApplyThemeStore: source failed");
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError(), "ApplyThemeStore: token resolve failed");
+        return duct::Result<void>::Err(tokens.GetError().Code(), "ApplyThemeStore: token resolve failed");
     }
     return store.Apply(tokens.Unwrap());
 }
@@ -96,7 +96,7 @@ class ImGuiContextGuard {
         };
     }
     auto applied = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
-    EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
+    EXPECT_TRUE(applied.IsOk()) << applied.GetError().Message();
     return icons;
 }
 
@@ -112,7 +112,7 @@ class ImGuiContextGuard {
     desc.availability = availability;
     desc.availabilityCount = 1;
     auto initialized = policy.Initialize(desc);
-    EXPECT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    EXPECT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     return policy;
 }
 
@@ -124,7 +124,7 @@ struct WidgetFixture {
 
     WidgetFixture() : icons(MakeIconRegistry()), texturePolicy(MakeTexturePolicy()) {
         auto applied = ApplyThemeStore(theme);
-        EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
+        EXPECT_TRUE(applied.IsOk()) << applied.GetError().Message();
         ui = duct::ui_runtime::UiDrawContext{
             .theme = &theme,
             .icons = &icons,
@@ -168,13 +168,11 @@ struct DuplicateButtonResults {
                      .height = 30.0F,
                  });
     if (first.IsErr()) {
-        return duct::Result<DuplicateButtonResults>::Err(first.GetError(),
-                                                         std::string(first.GetMessage()));
+        return duct::Result<DuplicateButtonResults>::Err(first.GetError());
     }
     auto firstRect = duct::dgui::LastItemRect(context);
     if (firstRect.IsErr()) {
-        return duct::Result<DuplicateButtonResults>::Err(firstRect.GetError(),
-                                                         std::string(firstRect.GetMessage()));
+        return duct::Result<DuplicateButtonResults>::Err(firstRect.GetError());
     }
 
     ImGui::SetCursorScreenPos(ImVec2{24.0F, 80.0F});
@@ -186,13 +184,11 @@ struct DuplicateButtonResults {
                      .height = 30.0F,
                  });
     if (second.IsErr()) {
-        return duct::Result<DuplicateButtonResults>::Err(second.GetError(),
-                                                         std::string(second.GetMessage()));
+        return duct::Result<DuplicateButtonResults>::Err(second.GetError());
     }
     auto secondRect = duct::dgui::LastItemRect(context);
     if (secondRect.IsErr()) {
-        return duct::Result<DuplicateButtonResults>::Err(secondRect.GetError(),
-                                                         std::string(secondRect.GetMessage()));
+        return duct::Result<DuplicateButtonResults>::Err(secondRect.GetError());
     }
 
     return duct::Result<DuplicateButtonResults>::Ok(DuplicateButtonResults{
@@ -225,16 +221,16 @@ TEST(DguiWidgets, DuplicateVisibleLabelsReactThroughTheirOwnIds) {
     {
         BeginWindow();
         auto frameResult = BeginFrame(runtime, fixture);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto drawn = DrawDuplicateLabelButtons(frame.Context());
         auto ended = frame.End();
 
-        ASSERT_TRUE(drawn.IsOk()) << drawn.GetMessage();
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         EXPECT_FALSE(drawn.Unwrap().first.interaction.pressed);
         EXPECT_FALSE(drawn.Unwrap().second.interaction.pressed);
         secondRect = drawn.Unwrap().secondRect;
-        EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+        EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
         EndWindow();
     }
 
@@ -245,15 +241,15 @@ TEST(DguiWidgets, DuplicateVisibleLabelsReactThroughTheirOwnIds) {
     {
         BeginWindow();
         auto frameResult = BeginFrame(runtime, fixture);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto drawn = DrawDuplicateLabelButtons(frame.Context());
         auto ended = frame.End();
 
-        ASSERT_TRUE(drawn.IsOk()) << drawn.GetMessage();
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         EXPECT_FALSE(drawn.Unwrap().first.interaction.pressed);
         EXPECT_FALSE(drawn.Unwrap().second.interaction.pressed);
-        EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+        EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
         EndWindow();
     }
 
@@ -262,15 +258,15 @@ TEST(DguiWidgets, DuplicateVisibleLabelsReactThroughTheirOwnIds) {
     {
         BeginWindow();
         auto frameResult = BeginFrame(runtime, fixture);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto drawn = DrawDuplicateLabelButtons(frame.Context());
         auto ended = frame.End();
 
-        ASSERT_TRUE(drawn.IsOk()) << drawn.GetMessage();
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         EXPECT_FALSE(drawn.Unwrap().first.interaction.pressed);
         EXPECT_TRUE(drawn.Unwrap().second.interaction.pressed);
-        EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+        EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
         EndWindow();
     }
 }
@@ -288,7 +284,7 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
         if (frameResult.IsErr()) {
             EndWindow();
             return duct::Result<duct::dgui::DguiButtonResult>::Err(
-                frameResult.GetError(), std::string(frameResult.GetMessage()));
+                frameResult.GetError());
         }
         auto frame = std::move(frameResult).Unwrap();
         auto drawn = DrawDoubleClickButton(frame.Context());
@@ -298,8 +294,7 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
             return drawn;
         }
         if (ended.IsErr()) {
-            return duct::Result<duct::dgui::DguiButtonResult>::Err(ended.GetError(),
-                                                                   std::string(ended.GetMessage()));
+            return duct::Result<duct::dgui::DguiButtonResult>::Err(ended.GetError());
         }
         return drawn;
     };
@@ -308,7 +303,7 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
     ASSERT_TRUE(drawFrame(false).IsOk());
     auto secondPress = drawFrame(true);
 
-    ASSERT_TRUE(secondPress.IsOk()) << secondPress.GetMessage();
+    ASSERT_TRUE(secondPress.IsOk()) << secondPress.GetError().Message();
     EXPECT_TRUE(secondPress.Unwrap().interaction.doublePressed);
 }
 
@@ -317,7 +312,7 @@ TEST(DguiWidgets, InvalidButtonVariantReturnsErrBeforeDrawing) {
     WidgetFixture fixture;
     duct::dgui::DguiRuntime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto result = duct::dgui::Button(frame.Context(),
@@ -328,10 +323,10 @@ TEST(DguiWidgets, InvalidButtonVariantReturnsErrBeforeDrawing) {
                                      });
     auto aborted = frame.Abort();
 
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("variant"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("variant"), std::string_view::npos);
 }
 
 TEST(DguiWidgets, InvalidStatusBadgeKindReturnsErr) {
@@ -339,7 +334,7 @@ TEST(DguiWidgets, InvalidStatusBadgeKindReturnsErr) {
     WidgetFixture fixture;
     duct::dgui::DguiRuntime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto result = duct::dgui::StatusBadge(frame.Context(),
@@ -349,10 +344,10 @@ TEST(DguiWidgets, InvalidStatusBadgeKindReturnsErr) {
                                           });
     auto aborted = frame.Abort();
 
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("status"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("status"), std::string_view::npos);
 }
 
 TEST(DguiWidgets, IconButtonRequiresActiveDguiContext) {
@@ -365,8 +360,8 @@ TEST(DguiWidgets, IconButtonRequiresActiveDguiContext) {
                                });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("DguiContext"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("DguiContext"), std::string_view::npos);
 }
 
 TEST(DguiWidgets, InvalidIconRoleIsValidatedBeforeImGuiContext) {
@@ -374,7 +369,7 @@ TEST(DguiWidgets, InvalidIconRoleIsValidatedBeforeImGuiContext) {
     WidgetFixture fixture;
     duct::dgui::DguiRuntime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto result = duct::dgui::IconButton(
@@ -385,11 +380,11 @@ TEST(DguiWidgets, InvalidIconRoleIsValidatedBeforeImGuiContext) {
                          });
     auto aborted = frame.Abort();
 
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("icon role"), std::string_view::npos);
-    EXPECT_EQ(result.GetMessage().find("live ImGui context"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("icon role"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Message().find("live ImGui context"), std::string::npos);
 }
 
 TEST(DguiWidgets, MissingImGuiWindowReturnsErrAfterValidation) {
@@ -397,7 +392,7 @@ TEST(DguiWidgets, MissingImGuiWindowReturnsErrAfterValidation) {
     WidgetFixture fixture;
     duct::dgui::DguiRuntime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto result = duct::dgui::Button(
@@ -405,10 +400,10 @@ TEST(DguiWidgets, MissingImGuiWindowReturnsErrAfterValidation) {
                              .id = duct::dgui::DguiId{.value = "test.no_window"}, .label = "Run"});
     auto aborted = frame.Abort();
 
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("active ImGui window"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("active ImGui window"), std::string_view::npos);
 }
 
 TEST(DguiWidgets, DisabledButtonCannotClick) {
@@ -417,7 +412,7 @@ TEST(DguiWidgets, DisabledButtonCannotClick) {
     duct::dgui::DguiRuntime runtime;
     BeginWindow();
     auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto result =
@@ -428,9 +423,9 @@ TEST(DguiWidgets, DisabledButtonCannotClick) {
                                             });
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndWindow();
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(result.Unwrap().interaction.pressed);
     EXPECT_EQ(result.Unwrap().interactionState, duct::dgui::DguiButtonInteractionState::Disabled);
 }
@@ -440,7 +435,7 @@ TEST(DguiWidgets, FoundationShellsValidateInputs) {
     WidgetFixture fixture;
     duct::dgui::DguiRuntime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     EXPECT_TRUE(duct::dgui::DenseRow(frame.Context(), duct::dgui::DguiDenseRowDesc{}).IsErr());
@@ -462,7 +457,7 @@ TEST(DguiWidgets, FoundationShellsValidateInputs) {
                                       })
                     .IsErr());
     auto aborted = frame.Abort();
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
 }
 
 TEST(DguiWidgets, ValidFoundationShellsDrawInImGuiFrame) {
@@ -471,7 +466,7 @@ TEST(DguiWidgets, ValidFoundationShellsDrawInImGuiFrame) {
     duct::dgui::DguiRuntime runtime;
     BeginWindow();
     auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     std::array<char, 16> query{};
 
@@ -503,12 +498,12 @@ TEST(DguiWidgets, ValidFoundationShellsDrawInImGuiFrame) {
                                                });
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndWindow();
-    EXPECT_TRUE(row.IsOk()) << row.GetMessage();
-    EXPECT_TRUE(card.IsOk()) << card.GetMessage();
-    EXPECT_TRUE(sidebar.IsOk()) << sidebar.GetMessage();
-    EXPECT_TRUE(search.IsOk()) << search.GetMessage();
+    EXPECT_TRUE(row.IsOk()) << row.GetError().Message();
+    EXPECT_TRUE(card.IsOk()) << card.GetError().Message();
+    EXPECT_TRUE(sidebar.IsOk()) << sidebar.GetError().Message();
+    EXPECT_TRUE(search.IsOk()) << search.GetError().Message();
 }
 
 TEST(DguiWidgets, DenseRowClipsLongLabelAndDetailInNarrowWidth) {
@@ -517,7 +512,7 @@ TEST(DguiWidgets, DenseRowClipsLongLabelAndDetailInNarrowWidth) {
     duct::dgui::DguiRuntime runtime;
     BeginWindow();
     auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto row = duct::dgui::DenseRow(
@@ -531,9 +526,9 @@ TEST(DguiWidgets, DenseRowClipsLongLabelAndDetailInNarrowWidth) {
         });
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndWindow();
-    EXPECT_TRUE(row.IsOk()) << row.GetMessage();
+    EXPECT_TRUE(row.IsOk()) << row.GetError().Message();
 }
 
 TEST(DguiVirtualList, RejectsInvalidBeginDesc) {
@@ -545,7 +540,7 @@ TEST(DguiVirtualList, RejectsInvalidBeginDesc) {
     });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(DguiVirtualList, BasicStepContract) {
@@ -557,17 +552,17 @@ TEST(DguiVirtualList, BasicStepContract) {
         .itemCount = 12,
         .itemHeight = 18.0F,
     });
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
 
     auto first = list.Step();
-    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     EXPECT_GE(first.Unwrap().range.start, 0);
     EXPECT_LE(first.Unwrap().range.end, 12);
     EXPECT_GE(first.Unwrap().range.end, first.Unwrap().range.start);
 
     auto ended = list.End();
     EndWindow();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
 }
 
 TEST(DguiVirtualList, LargeListReportsOnlyTheVisibleRanges) {
@@ -579,12 +574,12 @@ TEST(DguiVirtualList, LargeListReportsOnlyTheVisibleRanges) {
         .itemCount = 500,
         .itemHeight = 24.0F,
     });
-    ASSERT_TRUE(begin.IsOk()) << begin.GetMessage();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
 
     int visibleItemCount = 0;
     while (true) {
         auto step = list.Step();
-        ASSERT_TRUE(step.IsOk()) << step.GetMessage();
+        ASSERT_TRUE(step.IsOk()) << step.GetError().Message();
         if (!step.Unwrap().visible) {
             break;
         }
@@ -593,7 +588,7 @@ TEST(DguiVirtualList, LargeListReportsOnlyTheVisibleRanges) {
 
     auto ended = list.End();
     EndWindow();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EXPECT_GT(visibleItemCount, 0);
     EXPECT_LT(visibleItemCount, 500);
 }
@@ -608,6 +603,6 @@ TEST(DguiVirtualList, MovedFromListReturnsErr) {
     });
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("moved-from"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("moved-from"), std::string_view::npos);
 }

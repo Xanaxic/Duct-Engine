@@ -132,8 +132,7 @@ auto GpuRuntime::AllocateBindGroup(const RuntimeBindGroupDesc& desc)
     -> Result<rhi::BindGroupHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::AllocateBindGroup");
     if (stateValidation.IsErr()) {
-        return Result<rhi::BindGroupHandle>::Err(stateValidation.GetError(),
-                                                 std::string(stateValidation.GetMessage()));
+        return Result<rhi::BindGroupHandle>::Err(stateValidation.GetError());
     }
     if (!desc.layout.IsValid()) {
         return Result<rhi::BindGroupHandle>::Err(ErrorCode::InvalidData,
@@ -150,8 +149,7 @@ auto GpuRuntime::AllocateBindGroup(const RuntimeBindGroupDesc& desc)
                          .debugName = desc.debugName,
                      });
         if (descriptorResult.IsErr()) {
-            return Result<rhi::BindGroupHandle>::Err(descriptorResult.GetError(),
-                                                     std::string(descriptorResult.GetMessage()));
+            return Result<rhi::BindGroupHandle>::Err(descriptorResult.GetError());
         }
         descriptor = descriptorResult.Unwrap();
     }
@@ -160,8 +158,7 @@ auto GpuRuntime::AllocateBindGroup(const RuntimeBindGroupDesc& desc)
     if (bindGroupResult.IsErr()) {
         std::lock_guard lock(state_->mutex);
         FreeDescriptorRecordLocked(*state_, descriptor);
-        return Result<rhi::BindGroupHandle>::Err(bindGroupResult.GetError(),
-                                                 std::string(bindGroupResult.GetMessage()));
+        return Result<rhi::BindGroupHandle>::Err(bindGroupResult.GetError());
     }
 
     auto handle = bindGroupResult.Unwrap();
@@ -233,7 +230,7 @@ auto GpuRuntime::UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes) ->
     for (const auto& token : tokens) {
         auto result = CommitBindGroupWrite(token);
         if (result.IsErr() && commitResult.IsOk()) {
-            commitResult = Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+            commitResult = Result<void>::Err(result.GetError());
         }
     }
     if (updateResult.IsErr()) {
@@ -246,8 +243,7 @@ auto GpuRuntime::BeginBindGroupWrite(rhi::BindGroupHandle handle)
     -> Result<BindGroupWriteToken> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::BeginBindGroupWrite");
     if (stateValidation.IsErr()) {
-        return Result<BindGroupWriteToken>::Err(stateValidation.GetError(),
-                                                std::string(stateValidation.GetMessage()));
+        return Result<BindGroupWriteToken>::Err(stateValidation.GetError());
     }
     if (!handle.IsValid()) {
         return Result<BindGroupWriteToken>::Err(ErrorCode::InvalidData,

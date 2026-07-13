@@ -15,15 +15,14 @@ namespace duct::platform {
 auto CreateVulkanSurface(VkInstance instance, const Window& window) -> Result<VkSurfaceKHR> {
     auto nativeHandle = window.GetNativeHandle();
     if (nativeHandle.IsErr()) {
-        return Result<VkSurfaceKHR>::Err(nativeHandle.GetError(),
-                                         std::string(nativeHandle.GetMessage()));
+        return Result<VkSurfaceKHR>::Err(nativeHandle.GetError());
     }
     auto* sdlWindow = static_cast<SDL_Window*>(nativeHandle.Unwrap());
 
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     if (!SDL_Vulkan_CreateSurface(sdlWindow, instance, nullptr, &surface)) {
         return Result<VkSurfaceKHR>::Err(
-            ErrorCode::Unknown, std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
+            ErrorCode::PlatformFailure, std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
     }
 
     return Result<VkSurfaceKHR>::Ok(surface);

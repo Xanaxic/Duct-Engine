@@ -22,8 +22,7 @@ auto CaptureSnapshot(const ecs::World& world,
             auto instanceResult = componentSet.GetReadOnlyInstance(
                 world, mapped.entity, componentSchema.typeHash);
             if (instanceResult.IsErr()) {
-                return Result<SnapshotPayload>::Err(instanceResult.GetError(),
-                                                    std::string(instanceResult.GetMessage()));
+                return Result<SnapshotPayload>::Err(instanceResult.GetError());
             }
 
             auto instance = instanceResult.Unwrap();
@@ -42,15 +41,14 @@ auto CaptureSnapshot(const ecs::World& world,
                 auto copyResult = propertySchema.property->CopyValue(instance.instance,
                                                                      storage.data());
                 if (copyResult.IsErr()) {
-                    return Result<SnapshotPayload>::Err(copyResult.GetError(),
-                                                        std::string(copyResult.GetMessage()));
+                    return Result<SnapshotPayload>::Err(copyResult.GetError());
                 }
                 auto encodeResult = EncodeReplicatedValue(payloadWriter,
                                                           propertySchema.type,
                                                           storage);
                 if (encodeResult.IsErr()) {
                     return Result<SnapshotPayload>::Err(
-                        encodeResult.GetError(), std::string(encodeResult.GetMessage()));
+                        encodeResult.GetError());
                 }
             }
 

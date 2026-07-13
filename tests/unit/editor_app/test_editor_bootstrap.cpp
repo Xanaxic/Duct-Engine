@@ -17,7 +17,7 @@ auto CreateValidProject(duct::tests::TempDir& temp) -> std::filesystem::path {
         .targetParentDir = temp.Path(),
     };
     auto result = duct::editor_project::CreateProjectFromTemplate(desc);
-    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     return result.Unwrap().projectPath;
 }
 } // namespace
@@ -27,7 +27,7 @@ TEST(EditorBootstrap, NoProjectOpensProjectManager) {
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.project.has_value());
@@ -44,7 +44,7 @@ TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::Workspace);
     ASSERT_TRUE(plan.project.has_value());
@@ -61,7 +61,7 @@ TEST(EditorBootstrap, InvalidProjectOpensManagerWithVisibleError) {
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.project.has_value());

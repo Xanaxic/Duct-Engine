@@ -17,8 +17,7 @@ namespace {
     -> Result<std::filesystem::path> {
     auto resolved = vfs.Resolve(virtualPath);
     if (resolved.IsErr()) {
-        return Result<std::filesystem::path>::Err(
-            resolved.GetError(), "Duct Graphite font asset: " + std::string(resolved.GetMessage()));
+        return duct::PropagateError(resolved.GetError(), "Duct Graphite font asset: ");
     }
     return Result<std::filesystem::path>::Ok(resolved.Unwrap());
 }
@@ -34,23 +33,19 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
 
     auto interRegular = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Regular.ttf");
     if (interRegular.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(interRegular.GetError(),
-                                                            std::string(interRegular.GetMessage()));
+        return Result<std::vector<UiFontAssetDesc>>::Err(interRegular.GetError());
     }
     auto interMedium = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Medium.ttf");
     if (interMedium.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(interMedium.GetError(),
-                                                            std::string(interMedium.GetMessage()));
+        return Result<std::vector<UiFontAssetDesc>>::Err(interMedium.GetError());
     }
     auto interSemiBold = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-SemiBold.ttf");
     if (interSemiBold.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(
-            interSemiBold.GetError(), std::string(interSemiBold.GetMessage()));
+        return Result<std::vector<UiFontAssetDesc>>::Err(interSemiBold.GetError());
     }
     auto jetBrainsMono = ResolveFontAsset(vfs, "/engine/ui/fonts/JetBrainsMono-Regular.ttf");
     if (jetBrainsMono.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(
-            jetBrainsMono.GetError(), std::string(jetBrainsMono.GetMessage()));
+        return Result<std::vector<UiFontAssetDesc>>::Err(jetBrainsMono.GetError());
     }
 
     std::vector<UiFontAssetDesc> fonts;

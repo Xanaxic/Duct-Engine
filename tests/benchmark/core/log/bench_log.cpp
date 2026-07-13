@@ -141,7 +141,7 @@ TEST(CoreLogBenchmark, RecordsTiming) {
         auto asyncResult = duct::log::AsyncLogSink::Create(
             std::move(countingSink),
             {.queueCapacity = 4096, .fullPolicy = duct::log::AsyncQueueFullPolicy::Block});
-        ASSERT_TRUE(asyncResult.IsOk()) << asyncResult.GetMessage();
+        ASSERT_TRUE(asyncResult.IsOk()) << asyncResult.GetError().Message();
         auto asyncSink = std::move(asyncResult).Unwrap();
 
         const auto summary = duct::bench::Measure<kBatches>(kAsyncIterations, [&](int iterations) {

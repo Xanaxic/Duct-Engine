@@ -36,7 +36,7 @@ auto ParseLaunchArgs(int argc, char** argv, duct::editor::EditorBootstrapDesc& o
             }
             auto scenario = duct::editor::ParseProjectManagerVisualPreviewScenario(argv[++i]);
             if (scenario.IsErr()) {
-                std::cerr << scenario.GetMessage() << '\n';
+                std::cerr << scenario.GetError().Message() << '\n';
                 return false;
             }
             outArgs.pmVisualPreview = true;
@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
 
     auto result = duct::editor::RunEditorBootstrap(launchArgs);
     if (result.IsErr()) {
-        std::cerr << "Editor exited with error: " << result.GetMessage() << '\n';
+        std::cerr << "Editor exited with error: " << result.GetError().Message() << '\n';
         return 1;
     }
     return 0;

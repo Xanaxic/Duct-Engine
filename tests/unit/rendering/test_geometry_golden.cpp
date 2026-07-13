@@ -32,7 +32,7 @@ namespace {
 TEST(GeometryGolden, DuctMeshV2StaticTriangleLayoutIsStable) {
     const auto mesh = MakeTriangleMesh();
     auto bytesResult = duct::resource::WriteMeshToBytes(mesh);
-    ASSERT_TRUE(bytesResult.IsOk()) << bytesResult.GetMessage();
+    ASSERT_TRUE(bytesResult.IsOk()) << bytesResult.GetError().Message();
     const auto& bytes = bytesResult.Unwrap();
 
     constexpr std::size_t kHeaderSize = 64;

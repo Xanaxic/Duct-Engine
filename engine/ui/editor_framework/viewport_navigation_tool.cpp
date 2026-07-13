@@ -150,8 +150,7 @@ auto ResolveViewportNavIds(const EditorActionRegistry& registry) -> Result<Viewp
     const auto tryFind = [&](const char* name) -> Result<EditorActionId> {
         auto res = registry.Find(name);
         if (res.IsErr()) {
-            return Result<EditorActionId>::Err(res.GetError(), "ResolveViewportNavIds: " +
-                                                                   std::string(res.GetMessage()));
+            return duct::PropagateError(res.GetError(), "ResolveViewportNavIds: ");
         }
         return Result<EditorActionId>::Ok(res.Unwrap());
     };
@@ -159,14 +158,14 @@ auto ResolveViewportNavIds(const EditorActionRegistry& registry) -> Result<Viewp
     auto assign = [&](EditorActionId& slot, const char* name) -> Result<void> {
         auto found = tryFind(name);
         if (found.IsErr()) {
-            return Result<void>::Err(found.GetError(), std::string(found.GetMessage()));
+            return Result<void>::Err(found.GetError());
         }
         slot = found.Unwrap();
         return Result<void>::Ok();
     };
 
     const auto liftError = [](const Result<void>& result) -> Result<ViewportNavIds> {
-        return Result<ViewportNavIds>::Err(result.GetError(), std::string(result.GetMessage()));
+        return Result<ViewportNavIds>::Err(result.GetError());
     };
 
     if (auto r = assign(ids.navigate, "duct.action.viewport.navigate"); r.IsErr()) {

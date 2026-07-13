@@ -158,7 +158,7 @@ TEST(FrameGraph, BeginPassRejectsEmptyName) {
         graph.GetBuilder().BeginPass("", duct::frame_graph::PassType::Graphics, OkCallback());
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(FrameGraph, BeginPassRejectsNullCallback) {
@@ -168,7 +168,7 @@ TEST(FrameGraph, BeginPassRejectsNullCallback) {
         graph.GetBuilder().BeginPass("no_callback", duct::frame_graph::PassType::Graphics, {});
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(FrameGraph, CreateResourceDeclarationsRejectInvalidDescriptors) {
@@ -202,7 +202,7 @@ TEST(FrameGraph, CompileEmptyGraphCreatesEmptyPlan) {
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
 
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     EXPECT_TRUE(plan.Unwrap().get().passes.empty());
     EXPECT_TRUE(plan.Unwrap().get().resources.empty());
 }
@@ -213,7 +213,7 @@ TEST(FrameGraph, GetCompilePlanBeforeCompileFails) {
     auto plan = graph.GetCompilePlan();
 
     ASSERT_TRUE(plan.IsErr());
-    EXPECT_EQ(plan.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(plan.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(FrameGraph, CompileSingleBuilderPassCreatesPlan) {
@@ -225,7 +225,7 @@ TEST(FrameGraph, CompileSingleBuilderPassCreatesPlan) {
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
 
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     ASSERT_EQ(plan.Unwrap().get().passes.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().passes[0].name, "single");
     EXPECT_EQ(plan.Unwrap().get().passes[0].type, duct::frame_graph::PassType::Graphics);
@@ -243,7 +243,7 @@ TEST(FrameGraph, CompileDuplicateNameFails) {
     auto result = graph.Compile();
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(FrameGraph, ExecuteWithoutCompileFails) {
@@ -257,7 +257,7 @@ TEST(FrameGraph, ExecuteWithoutCompileFails) {
     auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(FrameGraph, ExecuteCompiledEmptyGraph) {
@@ -349,9 +349,9 @@ TEST(FrameGraph, ExecuteStopsAtFirstFailureAndReportsPassName) {
     auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::DeviceLost);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::DeviceLost);
     EXPECT_TRUE(!secondExecuted);
-    EXPECT_NE(std::string(result.GetMessage()).find("fail_pass"), std::string::npos);
+    EXPECT_NE(duct::FormatError(result.GetError()).find("fail_pass"), std::string::npos);
 }
 
 TEST(FrameGraph, MutationAfterCompileInvalidatesPlanAndExecute) {
@@ -409,9 +409,9 @@ TEST(FrameGraph, BackbufferHandleRequiresExplicitImport) {
                                duct::frame_graph::FrameQueueIntent::Graphics);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(std::string(result.GetMessage()).find("test"), std::string::npos);
-    EXPECT_NE(std::string(result.GetMessage()).find("Read"), std::string::npos);
-    EXPECT_NE(std::string(result.GetMessage()).find("0"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("test"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("Read"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("0"), std::string::npos);
 }
 
 TEST(FrameGraph, ImportedBackbufferCanBeReferencedByPlan) {
@@ -428,7 +428,7 @@ TEST(FrameGraph, ImportedBackbufferCanBeReferencedByPlan) {
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
 
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].handle, backbuffer);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
@@ -454,7 +454,7 @@ TEST(FrameGraph, ImportedTextureCanBeReferencedByPlan) {
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
 
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].handle, imported);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
@@ -562,7 +562,7 @@ TEST(FrameGraph, ImportedTextureRequiresConcreteInitialState) {
     auto result = graph.Compile();
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(std::string(result.GetMessage()).find("initial state"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("initial state"), std::string::npos);
 }
 
 TEST(FrameGraph, TransientBufferCanBeDeclaredAndReferencedByPlan) {
@@ -581,7 +581,7 @@ TEST(FrameGraph, TransientBufferCanBeDeclaredAndReferencedByPlan) {
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
 
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
               duct::frame_graph::FrameGraphResourceKind::TransientBuffer);
@@ -610,7 +610,7 @@ TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
     auto missingOwnershipResult = missingOwnershipGraph.Compile();
 
     ASSERT_TRUE(missingOwnershipResult.IsErr());
-    EXPECT_NE(std::string(missingOwnershipResult.GetMessage()).find("ownership"),
+    EXPECT_NE(std::string(missingOwnershipResult.GetError().Message()).find("ownership"),
               std::string::npos);
 
     duct::frame_graph::FrameGraph zeroSizeGraph;
@@ -631,7 +631,8 @@ TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
     auto zeroSizeResult = zeroSizeGraph.Compile();
 
     ASSERT_TRUE(zeroSizeResult.IsErr());
-    EXPECT_NE(std::string(zeroSizeResult.GetMessage()).find("zero size"), std::string::npos);
+    EXPECT_NE(std::string(zeroSizeResult.GetError().Message()).find("zero size"),
+              std::string::npos);
 
     duct::frame_graph::FrameGraph invalidHandleGraph;
     const auto invalidHandle = invalidHandleGraph.GetBuilder().ImportBuffer(
@@ -649,8 +650,9 @@ TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
     auto invalidHandleResult = invalidHandleGraph.Compile();
 
     ASSERT_TRUE(invalidHandleResult.IsErr());
-    EXPECT_NE(std::string(invalidHandleResult.GetMessage()).find("invalid RHI buffer handle"),
-              std::string::npos);
+    EXPECT_NE(
+        std::string(invalidHandleResult.GetError().Message()).find("invalid RHI buffer handle"),
+        std::string::npos);
 
     duct::frame_graph::FrameGraph missingInitialStateGraph;
     auto missingInitialStateDesc = MakeImportedBufferDesc();
@@ -670,7 +672,7 @@ TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
     auto missingInitialStateResult = missingInitialStateGraph.Compile();
 
     ASSERT_TRUE(missingInitialStateResult.IsErr());
-    EXPECT_NE(std::string(missingInitialStateResult.GetMessage()).find("initial state"),
+    EXPECT_NE(std::string(missingInitialStateResult.GetError().Message()).find("initial state"),
               std::string::npos);
 }
 
@@ -686,24 +688,23 @@ TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
             .lastProducedFrameSerial = 1,
         });
     bool executed = false;
-    ASSERT_TRUE(
-        builder
-            .BeginPass("read_constants", duct::frame_graph::PassType::Graphics,
-                       [&](ExecuteContext& ctx) {
-                           executed = true;
-                           auto read = ctx.ResolveBuffer(
-                               resource, duct::frame_graph::FrameAccessIntent::Read);
-                           if (read.IsErr()) {
-                               return duct::Result<void>::Err(read.GetError(),
-                                                              std::string(read.GetMessage()));
-                           }
-                           EXPECT_EQ(read.Unwrap(), bufferHandle);
-                           EXPECT_TRUE(ctx.ResolveBuffer(
+    ASSERT_TRUE(builder
+                    .BeginPass("read_constants", duct::frame_graph::PassType::Graphics,
+                               [&](ExecuteContext& ctx) {
+                                   executed = true;
+                                   auto read = ctx.ResolveBuffer(
+                                       resource, duct::frame_graph::FrameAccessIntent::Read);
+                                   if (read.IsErr()) {
+                                       return duct::Result<void>::Err(read.GetError());
+                                   }
+                                   EXPECT_EQ(read.Unwrap(), bufferHandle);
+                                   EXPECT_TRUE(
+                                       ctx.ResolveBuffer(
                                               resource, duct::frame_graph::FrameAccessIntent::Write)
                                            .IsErr());
-                           return duct::Result<void>::Ok();
-                       })
-            .IsOk());
+                                   return duct::Result<void>::Ok();
+                               })
+                    .IsOk());
     ASSERT_TRUE(builder
                     .Read(resource, duct::rhi::ResourceState::UniformBuffer,
                           duct::frame_graph::FrameAccessStage::VertexShader,
@@ -742,7 +743,7 @@ TEST(FrameGraph, ExecuteAppliesImportedBufferWriteReadBarriersThroughBatchedReso
 
     ASSERT_TRUE(graph.Compile().IsOk());
     const auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
     ASSERT_FALSE(plan.barriers.empty());
     EXPECT_EQ(plan.barriers[0].resource, buffer);
@@ -780,7 +781,7 @@ TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
 
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     ASSERT_EQ(plan.Unwrap().get().passes.size(), 1U);
     const auto& uses = plan.Unwrap().get().passes[0].uses;
     ASSERT_EQ(uses.size(), 1U);
@@ -816,7 +817,7 @@ TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
 
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     ASSERT_EQ(plan.Unwrap().get().passes.size(), 2U);
     const auto& transparentUses = plan.Unwrap().get().passes[1].uses;
     ASSERT_EQ(transparentUses.size(), 1U);
@@ -875,7 +876,7 @@ TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
 
-    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].handle, texture);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
@@ -894,7 +895,7 @@ TEST(FrameGraph, InvalidTextureDescFailsDeclaration) {
     auto result = graph.GetBuilder().CreateTexture(invalid);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(FrameGraph, ReadRejectsInvalidState) {
@@ -908,7 +909,7 @@ TEST(FrameGraph, ReadRejectsInvalidState) {
                                duct::frame_graph::FrameQueueIntent::Graphics);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(FrameGraph, SamePassConflictingResourceAccessFailsFast) {
@@ -927,9 +928,9 @@ TEST(FrameGraph, SamePassConflictingResourceAccessFailsFast) {
                                 duct::frame_graph::FrameQueueIntent::Graphics);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("test"), std::string::npos);
-    EXPECT_NE(std::string(result.GetMessage()).find("Write"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("test"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("Write"), std::string::npos);
 }
 
 TEST(FrameGraph, ResourceHandleConstantIsInvalidSentinel) {
@@ -947,8 +948,8 @@ TEST(FrameGraph, ReadRequiresExplicitStageAndQueueIntent) {
                                duct::frame_graph::FrameQueueIntent::Graphics);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("stage"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("stage"), std::string::npos);
 }
 
 TEST(FrameGraph, ImportedSwapchainWithoutOwnershipOrExtentFailsCompile) {
@@ -967,8 +968,8 @@ TEST(FrameGraph, ImportedSwapchainWithoutOwnershipOrExtentFailsCompile) {
     auto result = graph.Compile();
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("ownership"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("ownership"), std::string::npos);
 
     duct::frame_graph::FrameGraph wrongInitialStateGraph;
     auto wrongInitialState = MakeSwapchainDesc();
@@ -986,7 +987,8 @@ TEST(FrameGraph, ImportedSwapchainWithoutOwnershipOrExtentFailsCompile) {
     auto wrongInitialStateResult = wrongInitialStateGraph.Compile();
 
     ASSERT_TRUE(wrongInitialStateResult.IsErr());
-    EXPECT_NE(std::string(wrongInitialStateResult.GetMessage()).find("Present"), std::string::npos);
+    EXPECT_NE(std::string(wrongInitialStateResult.GetError().Message()).find("Present"),
+              std::string::npos);
 
     duct::frame_graph::FrameGraph wrongLifetimeGraph;
     auto wrongLifetime = MakeSwapchainDesc();
@@ -1004,7 +1006,7 @@ TEST(FrameGraph, ImportedSwapchainWithoutOwnershipOrExtentFailsCompile) {
     auto wrongLifetimeResult = wrongLifetimeGraph.Compile();
 
     ASSERT_TRUE(wrongLifetimeResult.IsErr());
-    EXPECT_NE(std::string(wrongLifetimeResult.GetMessage()).find("current-frame"),
+    EXPECT_NE(std::string(wrongLifetimeResult.GetError().Message()).find("current-frame"),
               std::string::npos);
 
     duct::frame_graph::FrameGraph zeroExtentGraph;
@@ -1023,7 +1025,7 @@ TEST(FrameGraph, ImportedSwapchainWithoutOwnershipOrExtentFailsCompile) {
     auto zeroResult = zeroExtentGraph.Compile();
 
     ASSERT_TRUE(zeroResult.IsErr());
-    EXPECT_NE(std::string(zeroResult.GetMessage()).find("zero width"), std::string::npos);
+    EXPECT_NE(std::string(zeroResult.GetError().Message()).find("zero width"), std::string::npos);
 }
 
 TEST(FrameGraph, ViewportOneFrameLatencyPolicyOnlyValidForViewportOutput) {
@@ -1064,7 +1066,7 @@ TEST(FrameGraph, ViewportOneFrameLatencyPolicyOnlyValidForViewportOutput) {
     auto result = invalidGraph.Compile();
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(std::string(result.GetMessage()).find("viewport"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("viewport"), std::string::npos);
 }
 
 TEST(FrameGraph, StaleViewportOutputExtentFailsCompileWhenRepresented) {
@@ -1089,7 +1091,7 @@ TEST(FrameGraph, StaleViewportOutputExtentFailsCompileWhenRepresented) {
     auto result = graph.Compile();
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(std::string(result.GetMessage()).find("stale"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("stale"), std::string::npos);
 }
 
 TEST(FrameGraph, CompilePlanSynthesizesResourceLifetimeBarriersAndFinalState) {
@@ -1115,7 +1117,7 @@ TEST(FrameGraph, CompilePlanSynthesizesResourceLifetimeBarriersAndFinalState) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     const auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     ASSERT_EQ(plan.execution.passes.size(), 2U);
@@ -1235,8 +1237,9 @@ TEST(FrameGraph, TransientBufferBarrierFailsExplicitlyWhenPhysicalBackingIsAbsen
     auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("physical buffer handle"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("physical buffer handle"),
+              std::string::npos);
     EXPECT_NE(graph.GetLastDebugDump().text.find("physical buffer handle"), std::string::npos);
     EXPECT_NE(graph.GetLastDebugDump().text.find("write_buffer"), std::string::npos);
 }
@@ -1298,8 +1301,8 @@ TEST(FrameGraph, ExecuteRejectsLiveTransientTextureBarrierWithoutPhysicalResourc
     auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("physical texture"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("physical texture"), std::string::npos);
     EXPECT_FALSE(executed);
 }
 
@@ -1323,7 +1326,7 @@ TEST(FrameGraph, CompileProducesConservativeNoReuseAliasPolicy) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     const auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     EXPECT_EQ(plan.aliasPlan.policy, duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
@@ -1355,7 +1358,8 @@ TEST(FrameGraph, TransientReadBeforeWriteFailsWithDebugDump) {
     const auto result = graph.Compile();
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(std::string(result.GetMessage()).find("read before write"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("read before write"),
+              std::string::npos);
     EXPECT_NE(graph.GetLastDebugDump().text.find("sample"), std::string::npos);
     EXPECT_NE(graph.GetLastDebugDump().text.find("read before write"), std::string::npos);
 }
@@ -1385,7 +1389,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     const auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
     ASSERT_EQ(plan.resources.size(), 1U);
     EXPECT_EQ(plan.resources[0].kind, duct::frame_graph::FrameGraphResourceKind::HistoryTexture);
@@ -1409,7 +1413,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
     auto uninitializedResult = uninitializedGraph.Compile();
 
     ASSERT_TRUE(uninitializedResult.IsErr());
-    EXPECT_NE(std::string(uninitializedResult.GetMessage()).find("initialized history"),
+    EXPECT_NE(std::string(uninitializedResult.GetError().Message()).find("initialized history"),
               std::string::npos);
 
     duct::frame_graph::FrameGraph staleGraph;
@@ -1434,7 +1438,8 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
     auto staleResult = staleGraph.Compile();
 
     ASSERT_TRUE(staleResult.IsErr());
-    EXPECT_NE(std::string(staleResult.GetMessage()).find("stale history"), std::string::npos);
+    EXPECT_NE(std::string(staleResult.GetError().Message()).find("stale history"),
+              std::string::npos);
 }
 
 TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExecutable) {
@@ -1474,7 +1479,7 @@ TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExec
 
     ASSERT_TRUE(graph.Compile().IsOk());
     const auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
     ASSERT_EQ(plan.culling.size(), 3U);
     EXPECT_EQ(plan.culling[0].reason, duct::frame_graph::FrameGraphPassCullReason::UnusedOutputs);
@@ -1515,7 +1520,7 @@ TEST(FrameGraph, QueueHazardProducesSyncPlan) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     const auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     ASSERT_EQ(plan.queuePlan.syncPoints.size(), 1U);
@@ -1528,8 +1533,8 @@ TEST(FrameGraph, QueueHazardProducesSyncPlan) {
     auto execute = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(execute.IsErr());
-    EXPECT_EQ(execute.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(execute.GetMessage()).find("queue sync"), std::string::npos);
+    EXPECT_EQ(execute.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(execute.GetError().Message()).find("queue sync"), std::string::npos);
 }
 
 TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValidated) {
@@ -1554,7 +1559,7 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
 
     ASSERT_TRUE(graph.Compile().IsOk());
     const auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
     ASSERT_EQ(plan.accelerationStructureBarriers.size(), 1U);
     EXPECT_EQ(plan.accelerationStructureBarriers[0].resource, accel);
@@ -1582,7 +1587,8 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
     auto invalidScratch =
         invalidBuilder.CreateScratchBuffer({.sizeBytes = 0, .debugName = "bad_scratch"});
     ASSERT_TRUE(invalidScratch.IsErr());
-    EXPECT_NE(std::string(invalidScratch.GetMessage()).find("ScratchBuffer"), std::string::npos);
+    EXPECT_NE(std::string(invalidScratch.GetError().Message()).find("ScratchBuffer"),
+              std::string::npos);
 
     duct::frame_graph::FrameGraph wrongKindGraph;
     auto& wrongKindBuilder = wrongKindGraph.GetBuilder();
@@ -1600,8 +1606,9 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
     auto wrongKindResult = wrongKindGraph.Compile();
 
     ASSERT_TRUE(wrongKindResult.IsErr());
-    EXPECT_NE(std::string(wrongKindResult.GetMessage()).find("acceleration-structure resource"),
-              std::string::npos);
+    EXPECT_NE(
+        std::string(wrongKindResult.GetError().Message()).find("acceleration-structure resource"),
+        std::string::npos);
 }
 
 TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingIsAbsent) {
@@ -1625,9 +1632,10 @@ TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingI
     auto result = graph.Execute(device, cmdList, {});
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("physical acceleration-structure handle"),
-              std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(
+        std::string(result.GetError().Message()).find("physical acceleration-structure handle"),
+        std::string::npos);
 }
 
 // ── Physicalization planner tests ──────────────────────────────────────────
@@ -1654,14 +1662,14 @@ TEST(FrameGraphPhysicalization, NonOverlappingTexturesShareAliasGroup) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     EXPECT_EQ(physPlan.policy, duct::frame_graph::FrameGraphAliasPolicy::PhysicalAliasingEnabled);
     ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
@@ -1703,14 +1711,14 @@ TEST(FrameGraphPhysicalization, OverlappingTexturesDoNotShareAliasGroup) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     // Overlapping lifetimes → each resource gets its own sole-occupant group.
     EXPECT_GE(physPlan.aliasGroups.size(), 2U);
@@ -1744,7 +1752,7 @@ TEST(FrameGraphPhysicalization, RhiMergeRejectionSplitsAliasGroup) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
@@ -1760,7 +1768,7 @@ TEST(FrameGraphPhysicalization, RhiMergeRejectionSplitsAliasGroup) {
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     // RHI merge rejected → two sole-occupant groups instead of one shared group.
     EXPECT_GE(physPlan.aliasGroups.size(), 2U);
@@ -1782,7 +1790,7 @@ TEST(FrameGraphPhysicalization, BudgetExceededFailsWithDiagnostic) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
@@ -1791,7 +1799,7 @@ TEST(FrameGraphPhysicalization, BudgetExceededFailsWithDiagnostic) {
     budget.transientBudgetBytes = 1; // impossibly small
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(std::string(result.GetMessage()).find("budget exceeded"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("budget exceeded"), std::string::npos);
 }
 
 TEST(FrameGraphPhysicalization, AliasingDisabledProducesSoleOccupantGroups) {
@@ -1816,14 +1824,14 @@ TEST(FrameGraphPhysicalization, AliasingDisabledProducesSoleOccupantGroups) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = false;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     EXPECT_EQ(physPlan.policy, duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
     for (const auto& group : physPlan.aliasGroups) {
@@ -1862,7 +1870,7 @@ TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     // Verify pass 0 was culled.
@@ -1879,7 +1887,7 @@ TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     // culledTex should have no lifetime interval (no live use) and thus not appear in the plan.
     const auto& physPlan = result.Unwrap();
     for (const auto& alloc : physPlan.allocations) {
@@ -1913,14 +1921,14 @@ TEST(FrameGraphPhysicalization, ClearLoadOpAllowsAliasing) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
     EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
@@ -1954,14 +1962,14 @@ TEST(FrameGraphPhysicalization, LoadLoadOpRejectsAliasing) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     // second has LoadOp::Load → Uninitialized init policy → cannot alias.
     // Each resource gets its own sole-occupant group.
@@ -2000,14 +2008,14 @@ TEST(FrameGraphPhysicalization, LoadFirstThenClearSecondDoesNotAlias) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
 
     EXPECT_GE(physPlan.aliasGroups.size(), 2U);
@@ -2048,14 +2056,14 @@ TEST(FrameGraphPhysicalization, GenericWriteDoesNotProveFullOverwrite) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     // second's first use is a generic Write → Uninitialized → cannot alias.
     // first's first use is Clear → can alias, but second cannot join.
@@ -2088,14 +2096,14 @@ TEST(FrameGraphPhysicalization, DontCareLoadOpAllowsAliasing) {
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
     duct::frame_graph::FrameGraphTransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
     EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);

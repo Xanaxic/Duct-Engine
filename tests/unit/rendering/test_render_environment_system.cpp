@@ -11,7 +11,7 @@ using namespace duct;
 static auto GetEnvironmentData(ecs::World& world) -> scene_renderer::RenderEnvironmentData {
     auto result = world.GetSingleton<scene_renderer::RenderEnvironmentData>();
     if (result.IsErr()) {
-        ADD_FAILURE() << result.GetMessage();
+        ADD_FAILURE() << result.GetError().Message();
         return {};
     }
     return result.Unwrap().get();

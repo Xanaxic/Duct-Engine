@@ -149,7 +149,7 @@ auto DguiRuntime::BeginFrame(ui_runtime::UiHostFrameToken hostToken,
     visibleModalStableId_.clear();
     auto context = detail::BuildDguiContext(*this, hostToken, ui);
     if (context.IsErr()) {
-        return Result<DguiFrame>::Err(context.GetError(), std::string(context.GetMessage()));
+        return Result<DguiFrame>::Err(context.GetError());
     }
 
     DguiFrame frame;
@@ -358,8 +358,7 @@ auto DguiFrame::End() -> Result<ui_runtime::UiSemanticFrameToken> {
     }
     auto completed = runtime_->CompleteFrame(hostToken_.Serial());
     if (completed.IsErr()) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(completed.GetError(),
-                                                             std::string(completed.GetMessage()));
+        return Result<ui_runtime::UiSemanticFrameToken>::Err(completed.GetError());
     }
 
     const std::uint64_t serial = hostToken_.Serial();
@@ -482,7 +481,7 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
     }
     auto valid = ValidateWindowDesc(desc);
     if (valid.IsErr()) {
-        return Result<DguiWindowScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+        return Result<DguiWindowScope>::Err(valid.GetError());
     }
 
     std::string label = std::string(desc.title) + "###" + desc.stableId;

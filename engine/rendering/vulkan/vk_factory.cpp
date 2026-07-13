@@ -36,8 +36,7 @@ auto CreateVulkanDevice(const RHIConfig& config, const AdapterInfo& adapter,
                         const platform::Window& window) -> Result<std::unique_ptr<RHIDevice>> {
     auto deviceResult = vulkan::VulkanDevice::Create(config, adapter, window);
     if (deviceResult.IsErr()) {
-        return Result<std::unique_ptr<RHIDevice>>::Err(deviceResult.GetError(),
-                                                       std::string(deviceResult.GetMessage()));
+        return Result<std::unique_ptr<RHIDevice>>::Err(deviceResult.GetError());
     }
 
     std::unique_ptr<vulkan::VulkanDevice> vulkanDevice = std::move(deviceResult).Unwrap();
@@ -47,8 +46,7 @@ auto CreateVulkanDevice(const RHIConfig& config, const AdapterInfo& adapter,
 auto EnumerateVulkanAdapters() -> Result<std::vector<AdapterInfo>> {
     auto instanceResult = CreateAdapterEnumerationInstance();
     if (instanceResult.IsErr()) {
-        return Result<std::vector<AdapterInfo>>::Err(instanceResult.GetError(),
-                                                     std::string(instanceResult.GetMessage()));
+        return Result<std::vector<AdapterInfo>>::Err(instanceResult.GetError());
     }
 
     auto instance = std::move(instanceResult).Unwrap();
@@ -59,15 +57,13 @@ auto VulkanAdapterSupportsPresentation(const AdapterInfo& adapter, const platfor
     -> Result<bool> {
     auto instanceResult = CreatePresentationQueryInstance(window);
     if (instanceResult.IsErr()) {
-        return Result<bool>::Err(instanceResult.GetError(),
-                                 std::string(instanceResult.GetMessage()));
+        return Result<bool>::Err(instanceResult.GetError());
     }
 
     auto instance = std::move(instanceResult).Unwrap();
     auto surfaceResult = platform::CreateVulkanSurface(instance.Get(), window);
     if (surfaceResult.IsErr()) {
-        return Result<bool>::Err(surfaceResult.GetError(),
-                                 std::string(surfaceResult.GetMessage()));
+        return Result<bool>::Err(surfaceResult.GetError());
     }
 
     const VkSurfaceKHR surface = surfaceResult.Unwrap();

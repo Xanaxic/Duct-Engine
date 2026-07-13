@@ -77,11 +77,11 @@ auto DguiIdScope::Begin(const DguiContext& context, DguiId id) -> Result<DguiIdS
     }
     auto valid = ValidateContext(context);
     if (valid.IsErr()) {
-        return Result<DguiIdScope>::Err(valid.GetError(), std::string(valid.GetMessage()));
+        return Result<DguiIdScope>::Err(valid.GetError());
     }
     auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Id, true);
     if (scopeId.IsErr()) {
-        return Result<DguiIdScope>::Err(scopeId.GetError(), std::string(scopeId.GetMessage()));
+        return Result<DguiIdScope>::Err(scopeId.GetError());
     }
 
     ImGui::PushID(id.value.data(), id.value.data() + id.value.size());

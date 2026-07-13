@@ -48,14 +48,14 @@ namespace {
 
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
     std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
-                step.data(), static_cast<unsigned>(result.GetError()),
-                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+                step.data(), static_cast<unsigned>(result.GetError().Code()),
+                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
 }
 
 void PrintResultError(std::string_view step, const duct::Result<void>& result) {
     std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
-                step.data(), static_cast<unsigned>(result.GetError()),
-                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+                step.data(), static_cast<unsigned>(result.GetError().Code()),
+                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
 }
 
 struct UploadedTexture {
@@ -134,8 +134,7 @@ auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
 
     auto textureResult = device.CreateTexture(textureDesc);
     if (textureResult.IsErr()) {
-        return duct::Result<UploadedTexture>::Err(textureResult.GetError(),
-                                                  std::string(textureResult.GetMessage()));
+        return duct::Result<UploadedTexture>::Err(textureResult.GetError());
     }
     const duct::rhi::TextureHandle texture = textureResult.Unwrap();
 
@@ -148,14 +147,12 @@ auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
     auto uploadResult = gpuRuntime.UploadTexture2D(upload);
     if (uploadResult.IsErr()) {
         device.DestroyTexture(texture);
-        return duct::Result<UploadedTexture>::Err(uploadResult.GetError(),
-                                                  std::string(uploadResult.GetMessage()));
+        return duct::Result<UploadedTexture>::Err(uploadResult.GetError());
     }
     auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
         device.DestroyTexture(texture);
-        return duct::Result<UploadedTexture>::Err(consumeResult.GetError(),
-                                                  std::string(consumeResult.GetMessage()));
+        return duct::Result<UploadedTexture>::Err(consumeResult.GetError());
     }
 
     duct::rhi::SamplerDesc samplerDesc{};
@@ -170,8 +167,7 @@ auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
     auto samplerResult = device.CreateSampler(samplerDesc);
     if (samplerResult.IsErr()) {
         device.DestroyTexture(texture);
-        return duct::Result<UploadedTexture>::Err(samplerResult.GetError(),
-                                                  std::string(samplerResult.GetMessage()));
+        return duct::Result<UploadedTexture>::Err(samplerResult.GetError());
     }
 
     return duct::Result<UploadedTexture>::Ok(UploadedTexture{texture, samplerResult.Unwrap()});
@@ -189,11 +185,11 @@ auto MakeHostEngineContext(duct::tests::rendering::GpuWindowTestContext& gpu, du
 
 void DrawEmptyHostWindow(duct::editor::EditorUiFrameSession& session) {
     auto frame = session.ActiveDguiFrame();
-    ASSERT_TRUE(frame.IsOk()) << frame.GetMessage();
+    ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
     auto window = duct::dgui::DguiWindowScope::Begin(
         frame.Unwrap().get(),
         duct::dgui::DguiWindowDesc{.stableId = "host.gpu.test", .title = "Host GPU Test"});
-    ASSERT_TRUE(window.IsOk()) << window.GetMessage();
+    ASSERT_TRUE(window.IsOk()) << window.GetError().Message();
     ASSERT_TRUE(std::move(window).Unwrap().End().IsOk());
 }
 
@@ -205,7 +201,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
 
     LogScope logScope;
     auto logInit = duct::log::Init();
-    ASSERT_TRUE(logInit.IsOk()) << logInit.GetMessage();
+    ASSERT_TRUE(logInit.IsOk()) << logInit.GetError().Message();
     logScope.active = true;
     duct::log::SetLevel(duct::log::Level::Info);
 
@@ -227,7 +223,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     auto& gpuRuntime = *setup.context.gpuRuntime;
 
     auto swapchainResult = device.GetSwapchain();
-    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetMessage();
+    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetError().Message();
     const auto& swapchain = swapchainResult.Unwrap().get();
     const duct::rhi::Format swapchainFormat = swapchain.GetFormat();
     const std::uint32_t frameWidth = swapchain.GetWidth();
@@ -258,7 +254,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     backendDesc.colorFormat = swapchainFormat;
     backendDesc.framesInFlight = framesInFlight;
     auto backendInit = backend.Initialize(backendDesc);
-    ASSERT_TRUE(backendInit.IsOk()) << backendInit.GetMessage();
+    ASSERT_TRUE(backendInit.IsOk()) << backendInit.GetError().Message();
 
     constexpr std::array<std::byte, 16> kTextureA{
         std::byte{255}, std::byte{0},   std::byte{0},   std::byte{255},
@@ -276,21 +272,21 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     auto textureAResult =
         CreateUploadedTexture(device, gpuRuntime, "ImguiGpuSmokeTextureA", kTextureA);
     if (textureAResult.IsErr()) {
-        FAIL() << textureAResult.GetMessage();
+        FAIL() << textureAResult.GetError().Message();
     }
     textureA.uploaded = textureAResult.Unwrap();
 
     auto textureBResult =
         CreateUploadedTexture(device, gpuRuntime, "ImguiGpuSmokeTextureB", kTextureB);
     if (textureBResult.IsErr()) {
-        FAIL() << textureBResult.GetMessage();
+        FAIL() << textureBResult.GetError().Message();
     }
     textureB.uploaded = textureBResult.Unwrap();
 
     auto uiTextureResult =
         backend.RegisterTexture(textureA.uploaded.texture, textureA.uploaded.sampler);
     if (uiTextureResult.IsErr()) {
-        FAIL() << uiTextureResult.GetMessage();
+        FAIL() << uiTextureResult.GetError().Message();
     }
     const duct::ui_runtime::UiTextureHandle uiTexture = uiTextureResult.Unwrap();
 
@@ -432,23 +428,23 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
                                                    .framesInFlight = contextDesc.maxFramesInFlight,
                                                    .ownerName = "ProductUiHostGpuTest",
                                                });
-    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     ASSERT_TRUE(host.HasLiveGeneration());
     EXPECT_EQ(host.Generation(), 1U);
 
     auto abortedSession = host.BeginFrame(window, 1.0F / 60.0F);
-    ASSERT_TRUE(abortedSession.IsOk()) << abortedSession.GetMessage();
+    ASSERT_TRUE(abortedSession.IsOk()) << abortedSession.GetError().Message();
     DrawEmptyHostWindow(abortedSession.Unwrap());
     ASSERT_TRUE(host.AbortFrame(std::move(abortedSession).Unwrap()).IsOk());
 
     auto discardedSession = host.BeginFrame(window, 1.0F / 60.0F);
-    ASSERT_TRUE(discardedSession.IsOk()) << discardedSession.GetMessage();
+    ASSERT_TRUE(discardedSession.IsOk()) << discardedSession.GetError().Message();
     DrawEmptyHostWindow(discardedSession.Unwrap());
     ASSERT_TRUE(host.FinalizeFrame(std::move(discardedSession).Unwrap()).IsOk());
     ASSERT_TRUE(host.DiscardFinalizedFrame().IsOk());
 
     auto dpiScale = window.GetDisplayScale();
-    ASSERT_TRUE(dpiScale.IsOk()) << dpiScale.GetMessage();
+    ASSERT_TRUE(dpiScale.IsOk()) << dpiScale.GetError().Message();
     ASSERT_TRUE(host.RequestDpiRebuild(dpiScale.Unwrap()).IsOk());
     auto missingDevice = engine;
     missingDevice.rhiDevice = nullptr;
@@ -460,19 +456,19 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     EXPECT_EQ(host.Generation(), 2U);
 
     auto renderedSession = host.BeginFrame(window, 1.0F / 60.0F);
-    ASSERT_TRUE(renderedSession.IsOk()) << renderedSession.GetMessage();
+    ASSERT_TRUE(renderedSession.IsOk()) << renderedSession.GetError().Message();
     DrawEmptyHostWindow(renderedSession.Unwrap());
     ASSERT_TRUE(host.FinalizeFrame(std::move(renderedSession).Unwrap()).IsOk());
 
     ASSERT_TRUE(device.BeginFrame().IsOk());
     ActiveFrameGuard activeFrame{device};
     auto frameContext = device.GetFrameResourceContext();
-    ASSERT_TRUE(frameContext.IsOk()) << frameContext.GetMessage();
+    ASSERT_TRUE(frameContext.IsOk()) << frameContext.GetError().Message();
     auto commandList = device.BeginCommandList();
-    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     ASSERT_TRUE(commandList.Unwrap()->Begin().IsOk());
     auto swapchain = device.GetSwapchain();
-    ASSERT_TRUE(swapchain.IsOk()) << swapchain.GetMessage();
+    ASSERT_TRUE(swapchain.IsOk()) << swapchain.GetError().Message();
     duct::rhi::RenderingInfo renderingInfo{};
     renderingInfo.colorAttachment.format = swapchain.Unwrap().get().GetFormat();
     renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
@@ -524,13 +520,13 @@ TEST(EditorProductUiHostGpuIntegration, RenderFailureKeepsGenerationUntilExplici
                     .IsOk());
 
     auto session = host.BeginFrame(window, 1.0F / 60.0F);
-    ASSERT_TRUE(session.IsOk()) << session.GetMessage();
+    ASSERT_TRUE(session.IsOk()) << session.GetError().Message();
     DrawEmptyHostWindow(session.Unwrap());
     ASSERT_TRUE(host.FinalizeFrame(std::move(session).Unwrap()).IsOk());
     ASSERT_TRUE(device.BeginFrame().IsOk());
     ActiveFrameGuard activeFrame{device};
     auto commandList = device.BeginCommandList();
-    ASSERT_TRUE(commandList.IsOk()) << commandList.GetMessage();
+    ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     ASSERT_TRUE(commandList.Unwrap()->Begin().IsOk());
 
     auto failed =

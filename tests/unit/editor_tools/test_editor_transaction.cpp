@@ -42,14 +42,14 @@ class TransactionFixture : public ::testing::Test {
         sceneWorld_ = std::make_unique<scene::SceneWorld>(*world_);
 
         auto reflResult = EditorReflectionContext::Create();
-        ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetMessage();
+        ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
         reflection_ = std::make_unique<EditorReflectionContext>(std::move(reflResult).Unwrap());
         serializer_ = std::make_unique<scene::SceneSerializer>(reflection_->Types());
 
         // Create a SceneDocument (owns the command stack via a borrowed ref).
         auto docResult = SceneDocument::Create("Scenes/Test.ductscene", {}, *sceneWorld_,
                                                *serializer_, commandStack_);
-        ASSERT_TRUE(docResult.IsOk()) << docResult.GetMessage();
+        ASSERT_TRUE(docResult.IsOk()) << docResult.GetError().Message();
         document_ = std::move(docResult).Unwrap();
 
         // Create a test entity.
@@ -118,7 +118,7 @@ TEST_F(TransactionFixture, CommitPushesCommandAndUndoRestoresBefore) {
 
     EditorTransaction tx;
     auto beginResult = tx.Begin(Document(), {"Transform Entity"});
-    ASSERT_TRUE(beginResult.IsOk()) << beginResult.GetMessage();
+    ASSERT_TRUE(beginResult.IsOk()) << beginResult.GetError().Message();
     EXPECT_TRUE(tx.IsActive());
 
     // Simulate multiple drag-frame previews.
@@ -140,7 +140,7 @@ TEST_F(TransactionFixture, CommitPushesCommandAndUndoRestoresBefore) {
     // Commit: revert preview (back to before) then push SetTransformCommand (Apply → after).
     auto cmd = std::make_unique<SetTransformCommand>(SceneId(), before, after);
     auto commitResult = tx.Commit(std::move(cmd));
-    ASSERT_TRUE(commitResult.IsOk()) << commitResult.GetMessage();
+    ASSERT_TRUE(commitResult.IsOk()) << commitResult.GetError().Message();
     EXPECT_FALSE(tx.IsActive());
 
     // After commit, transform should be 'after'.
@@ -148,7 +148,7 @@ TEST_F(TransactionFixture, CommitPushesCommandAndUndoRestoresBefore) {
 
     // Undo should restore 'before'.
     auto undoResult = CommandStack().Undo(Document().CommandContext());
-    ASSERT_TRUE(undoResult.IsOk()) << undoResult.GetMessage();
+    ASSERT_TRUE(undoResult.IsOk()) << undoResult.GetError().Message();
     EXPECT_FLOAT_EQ(CurrentTransform().position.x, 0.0F);
 }
 
@@ -167,7 +167,7 @@ TEST_F(TransactionFixture, CancelRestoresBeforeAndNoPush) {
     EXPECT_FLOAT_EQ(CurrentTransform().position.x, 42.0F);
 
     auto cancelResult = tx.Cancel();
-    ASSERT_TRUE(cancelResult.IsOk()) << cancelResult.GetMessage();
+    ASSERT_TRUE(cancelResult.IsOk()) << cancelResult.GetError().Message();
     EXPECT_FALSE(tx.IsActive());
 
     // Preview reverted — back to before.
@@ -185,7 +185,7 @@ TEST_F(TransactionFixture, BeginWhileActiveReturnsErr) {
 
     auto result = tx.Begin(Document(), {"T2"});
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 
     // Still in original transaction — cancel cleanly.
     (void)tx.Cancel();
@@ -209,7 +209,7 @@ TEST_F(TransactionFixture, DocumentCloseRequiresCancel) {
 
     // Simulate document close: Cancel() before destroying.
     auto cancelResult = tx.Cancel();
-    ASSERT_TRUE(cancelResult.IsOk()) << cancelResult.GetMessage();
+    ASSERT_TRUE(cancelResult.IsOk()) << cancelResult.GetError().Message();
     EXPECT_FALSE(tx.IsActive());
     EXPECT_FLOAT_EQ(CurrentTransform().position.x, 0.0F);
 }
@@ -223,7 +223,7 @@ TEST_F(TransactionFixture, PreviewWithoutBeginReturnsErr) {
     auto result =
         tx.Preview(std::make_unique<DirectTransformMutation>(SceneWorld(), Entity(), dummy, dummy));
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
 
 // Cancel without Begin → Err.
@@ -231,7 +231,7 @@ TEST_F(TransactionFixture, CancelWithoutBeginReturnsErr) {
     EditorTransaction tx;
     auto result = tx.Cancel();
     EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
 
 } // namespace

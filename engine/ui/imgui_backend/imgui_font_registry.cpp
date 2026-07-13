@@ -114,7 +114,7 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
             for (const auto allocated : handles) {
                 ReleaseSlot(allocated);
             }
-            return Result<void>::Err(handle.GetError(), std::string(handle.GetMessage()));
+            return Result<void>::Err(handle.GetError());
         }
         handles.push_back(handle.Unwrap());
     }

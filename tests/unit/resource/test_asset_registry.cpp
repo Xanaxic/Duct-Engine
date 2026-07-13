@@ -17,7 +17,7 @@ TEST(AssetRegistry, RegisterDuplicate) {
     EXPECT_TRUE(registry.RegisterAsset(duct::core::AssetId{1, 2}, "/a.png", 0x10).IsOk());
     auto result = registry.RegisterAsset(duct::core::AssetId{1, 2}, "/a.png", 0x10);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 TEST(AssetRegistry, RegisterDuplicatePathDifferentAssetId) {
@@ -25,28 +25,28 @@ TEST(AssetRegistry, RegisterDuplicatePathDifferentAssetId) {
     EXPECT_TRUE(registry.RegisterAsset(duct::core::AssetId{1, 2}, "/a.png", 0x10).IsOk());
     auto result = registry.RegisterAsset(duct::core::AssetId{3, 4}, "/a.png", 0x10);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 TEST(AssetRegistry, RegisterNullAssetId) {
     duct::resource::AssetRegistry registry;
     auto result = registry.RegisterAsset(duct::core::AssetId::Null(), "/path", 0x10);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(AssetRegistry, RegisterEmptyPath) {
     duct::resource::AssetRegistry registry;
     auto result = registry.RegisterAsset(duct::core::AssetId{1, 2}, "", 0x10);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
 }
 
 TEST(AssetRegistry, RegisterZeroTypeHash) {
     duct::resource::AssetRegistry registry;
     auto result = registry.RegisterAsset(duct::core::AssetId{1, 2}, "/path", 0);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(AssetRegistry, GetPath) {
@@ -63,14 +63,14 @@ TEST(AssetRegistry, GetPathMissing) {
     duct::resource::AssetRegistry registry;
     auto result = registry.GetPath(duct::core::AssetId{99, 99});
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AssetNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AssetNotFound);
 }
 
 TEST(AssetRegistry, GetPathNullAssetId) {
     duct::resource::AssetRegistry registry;
     auto result = registry.GetPath(duct::core::AssetId::Null());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(AssetRegistry, GetAssetIdForPath) {
@@ -87,14 +87,14 @@ TEST(AssetRegistry, GetAssetIdForPathMissing) {
     duct::resource::AssetRegistry registry;
     auto result = registry.GetAssetIdForPath("/missing.png");
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AssetNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AssetNotFound);
 }
 
 TEST(AssetRegistry, GetAssetIdForPathEmptyPath) {
     duct::resource::AssetRegistry registry;
     auto result = registry.GetAssetIdForPath("");
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidPath);
 }
 
 TEST(AssetRegistry, Unregister) {
@@ -106,14 +106,14 @@ TEST(AssetRegistry, Unregister) {
     EXPECT_TRUE(result.IsOk());
     EXPECT_TRUE(registry.GetEntryCount() == 0);
     EXPECT_TRUE(!registry.IsRegistered(duct::core::AssetId{1, 2}));
-    EXPECT_TRUE(registry.GetAssetIdForPath("/path").GetError() == duct::ErrorCode::AssetNotFound);
+    EXPECT_TRUE(registry.GetAssetIdForPath("/path").GetError().Code() == duct::ErrorCode::AssetNotFound);
 }
 
 TEST(AssetRegistry, UnregisterMissing) {
     duct::resource::AssetRegistry registry;
     auto result = registry.Unregister(duct::core::AssetId{99, 99});
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AssetNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AssetNotFound);
 }
 
 TEST(AssetRegistry, GetRegisteredTypeHash) {
@@ -129,19 +129,19 @@ TEST(AssetRegistry, GetRegisteredTypeHashNullAssetId) {
     duct::resource::AssetRegistry registry;
     auto result = registry.GetRegisteredTypeHash(duct::core::AssetId::Null());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(AssetRegistry, GetRegisteredTypeHashMissing) {
     duct::resource::AssetRegistry registry;
     auto result = registry.GetRegisteredTypeHash(duct::core::AssetId{99, 99});
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AssetNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AssetNotFound);
 }
 
 TEST(AssetRegistry, UnregisterNullAssetId) {
     duct::resource::AssetRegistry registry;
     auto result = registry.Unregister(duct::core::AssetId::Null());
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }

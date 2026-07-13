@@ -102,7 +102,7 @@ TEST(MaterialResource, MaterialResourceLoadFromBytesError) {
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(dummy);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 TEST(MaterialResource, ValidateMaterialRejectsInvalidFactors) {

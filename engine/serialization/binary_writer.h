@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <vector>
 
 namespace duct::serial {
@@ -47,8 +46,6 @@ class BinaryWriter {
                                    SerializationSchemaKind schemaKind) -> duct::Result<void>;
 
     [[nodiscard]] auto EndDocument() -> duct::Result<std::vector<std::byte>>;
-
-    [[nodiscard]] auto GetLastError() const -> std::optional<duct::ErrorInfo>;
 
   private:
     void WriteU32(std::uint32_t value);

@@ -15,7 +15,7 @@ namespace {
                                ui_theme::UiColorRole role) -> Result<void> {
     auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
-        return Result<void>::Err(color.GetError(), std::string(color.GetMessage()));
+        return Result<void>::Err(color.GetError());
     }
     target = dgui::PackColor(color.Unwrap());
     return Result<void>::Ok();
@@ -104,7 +104,7 @@ auto ResolveProjectManagerVisualPreviewColors(const ui_theme::UiThemeRuntimeStor
     for (const auto& result : colorResults) {
         if (result.IsErr()) {
             return Result<ProjectManagerVisualPreviewColors>::Err(
-                result.GetError(), std::string(result.GetMessage()));
+                result.GetError());
         }
     }
 

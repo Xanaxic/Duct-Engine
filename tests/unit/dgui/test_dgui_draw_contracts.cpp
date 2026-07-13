@@ -85,18 +85,16 @@ class ImGuiContextGuard {
     FontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(source.GetError(),
-                                                                  std::string(source.GetMessage()));
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(source.GetError());
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(tokens.GetError(),
-                                                                  std::string(tokens.GetMessage()));
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(tokens.GetError());
     }
     auto themeResult = theme.Apply(tokens.Unwrap());
     if (themeResult.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
-            themeResult.GetError(), std::string(themeResult.GetMessage()));
+            themeResult.GetError());
     }
 
     std::array<duct::ui_runtime::UiIconAtlasDesc,
@@ -113,7 +111,7 @@ class ImGuiContextGuard {
     auto iconResult = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
     if (iconResult.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
-            iconResult.GetError(), std::string(iconResult.GetMessage()));
+            iconResult.GetError());
     }
 
     const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
@@ -126,7 +124,7 @@ class ImGuiContextGuard {
     auto policyResult = texturePolicy.Initialize(policyDesc);
     if (policyResult.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
-            policyResult.GetError(), std::string(policyResult.GetMessage()));
+            policyResult.GetError());
     }
 
     return duct::Result<duct::ui_runtime::UiDrawContext>::Ok(duct::ui_runtime::UiDrawContext{
@@ -157,7 +155,7 @@ void EndTestWindow() {
     if (frameResult.IsErr()) {
         EndTestWindow();
         return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-            frameResult.GetError(), std::string(frameResult.GetMessage()));
+            frameResult.GetError());
     }
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
@@ -166,10 +164,10 @@ void EndTestWindow() {
         EndTestWindow();
         if (aborted.IsErr()) {
             return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-                aborted.GetError(), std::string(aborted.GetMessage()));
+                aborted.GetError());
         }
         return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-            canvasResult.GetError(), std::string(canvasResult.GetMessage()));
+            canvasResult.GetError());
     }
     auto image = canvasResult.Unwrap().ViewportImage(duct::dgui::DguiViewportImageDesc{
         .id = duct::dgui::DguiId{.value = "duct.test.viewport.image"},
@@ -184,7 +182,7 @@ void EndTestWindow() {
     }
     if (ended.IsErr()) {
         return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-            ended.GetError(), std::string(ended.GetMessage()));
+            ended.GetError());
     }
     return image;
 }
@@ -196,7 +194,7 @@ TEST(DguiDrawContracts, InvalidContextReturnsErr) {
                                          duct::dgui::DguiStrokeRole::Subtle, 0.0F, 1.0F);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(DguiDrawContracts, InvalidRoleReturnsErr) {
@@ -206,21 +204,21 @@ TEST(DguiDrawContracts, InvalidRoleReturnsErr) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto result = duct::dgui::DrawBorder(frame.Context(), TestRect(),
                                          static_cast<duct::dgui::DguiStrokeRole>(255), 0.0F, 1.0F);
     auto aborted = frame.Abort();
     EndTestWindow();
 
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("role"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("role"), std::string_view::npos);
 }
 
 TEST(DguiDrawContracts, DguiFrameRejectsMissingIconRegistry) {
@@ -230,14 +228,14 @@ TEST(DguiDrawContracts, DguiFrameRejectsMissingIconRegistry) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
     draw.Unwrap().icons = nullptr;
 
     auto result = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("icon registry"), std::string_view::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("icon registry"), std::string_view::npos);
 }
 
 TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
@@ -247,11 +245,11 @@ TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     EXPECT_TRUE(
         duct::dgui::DrawSurface(frame.Context(),
@@ -271,7 +269,7 @@ TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
                                      TestRect(), duct::dgui::DguiTextRole::Primary)
                     .IsOk());
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -281,14 +279,14 @@ TEST(DguiDockLayout, DockspaceRequiresStableIdentityAndPositiveSize) {
         duct::dgui::DguiFrame{}.Context(),
         duct::dgui::DguiDockspaceDesc{.stableId = "", .size = {.x = 100.0F, .y = 100.0F}});
     ASSERT_TRUE(emptyId.IsErr());
-    EXPECT_EQ(emptyId.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(emptyId.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto invalidSize =
         service.BeginDockspace(duct::dgui::DguiFrame{}.Context(),
                                duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.dockspace",
                                                              .size = {.x = 0.0F, .y = 100.0F}});
     ASSERT_TRUE(invalidSize.IsErr());
-    EXPECT_EQ(invalidSize.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(invalidSize.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(DguiDockLayout, DockspaceReturnsOpaqueHandleInsideActiveWindow) {
@@ -299,11 +297,11 @@ TEST(DguiDockLayout, DockspaceReturnsOpaqueHandleInsideActiveWindow) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     duct::dgui::DguiDockLayoutService service;
     auto result = service.BeginDockspace(
@@ -312,8 +310,8 @@ TEST(DguiDockLayout, DockspaceReturnsOpaqueHandleInsideActiveWindow) {
     auto aborted = frame.Abort();
     EndTestWindow();
 
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(result.Unwrap().IsValid());
 }
 
@@ -324,22 +322,22 @@ TEST(DguiDrawContracts, MeasureTextUsesRequestedFontRoleSize) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto heading =
         duct::dgui::MeasureText(frame.Context(), "Project", duct::ui_theme::UiFontRole::Heading);
     auto small =
         duct::dgui::MeasureText(frame.Context(), "Project", duct::ui_theme::UiFontRole::Small);
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 
-    ASSERT_TRUE(heading.IsOk()) << heading.GetMessage();
-    ASSERT_TRUE(small.IsOk()) << small.GetMessage();
+    ASSERT_TRUE(heading.IsOk()) << heading.GetError().Message();
+    ASSERT_TRUE(small.IsOk()) << small.GetError().Message();
     EXPECT_GT(heading.Unwrap().y, small.Unwrap().y);
 }
 
@@ -350,14 +348,14 @@ TEST(DguiDrawContracts, StaleLogicalFontHandleReturnsExplicitError) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto stale = canvasResult.Unwrap().MeasureText(
         duct::ui_theme::UiFontBinding{
             .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 2},
@@ -365,12 +363,12 @@ TEST(DguiDrawContracts, StaleLogicalFontHandleReturnsExplicitError) {
         },
         "stale");
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 
     ASSERT_TRUE(stale.IsErr());
-    EXPECT_EQ(stale.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(stale.GetMessage().find("stale"), std::string_view::npos);
+    EXPECT_EQ(stale.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(stale.GetError().Message().find("stale"), std::string_view::npos);
 }
 
 TEST(DguiDrawContracts, CanvasBindsActiveFrameSerial) {
@@ -380,19 +378,19 @@ TEST(DguiDrawContracts, CanvasBindsActiveFrameSerial) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto canvas = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvas.IsOk()) << canvas.GetMessage();
+    ASSERT_TRUE(canvas.IsOk()) << canvas.GetError().Message();
     EXPECT_EQ(canvas.Unwrap().HostFrameSerial(), frame.Context().HostFrameSerial());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -402,7 +400,7 @@ TEST(DguiDrawContracts, CanvasRejectsInactiveFrame) {
     auto canvas = duct::dgui::DguiCanvas::Create(frame);
 
     ASSERT_TRUE(canvas.IsErr());
-    EXPECT_NE(canvas.GetMessage().find("active DguiFrame"), std::string_view::npos);
+    EXPECT_NE(canvas.GetError().Message().find("active DguiFrame"), std::string_view::npos);
 }
 
 TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
@@ -419,14 +417,14 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
     EXPECT_TRUE(canvas
@@ -444,7 +442,7 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                     .IsErr());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -455,14 +453,14 @@ TEST(DguiDrawContracts, CanvasHitTargetRejectsMissingStableId) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
     auto hit = canvas.HitTarget(duct::dgui::DguiHitTargetDesc{
@@ -472,7 +470,7 @@ TEST(DguiDrawContracts, CanvasHitTargetRejectsMissingStableId) {
     EXPECT_TRUE(hit.IsErr());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -483,10 +481,10 @@ TEST(DguiDrawContracts, ViewportImageReportsTypedHoverActiveAndFocus) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     auto idle = DrawViewportImageFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(idle.IsOk()) << idle.GetMessage();
+    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
     EXPECT_FLOAT_EQ(idle.Unwrap().rect.min.x, 16.0F);
     EXPECT_FLOAT_EQ(idle.Unwrap().rect.min.y, 20.0F);
     EXPECT_FLOAT_EQ(idle.Unwrap().rect.max.x, 112.0F);
@@ -498,7 +496,7 @@ TEST(DguiDrawContracts, ViewportImageReportsTypedHoverActiveAndFocus) {
     ImGui::GetIO().AddMousePosEvent(64.0F, 48.0F);
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
     auto pressed = DrawViewportImageFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(pressed.IsOk()) << pressed.GetMessage();
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
     EXPECT_TRUE(pressed.Unwrap().hovered);
     EXPECT_TRUE(pressed.Unwrap().active);
     EXPECT_TRUE(pressed.Unwrap().focused);
@@ -506,7 +504,7 @@ TEST(DguiDrawContracts, ViewportImageReportsTypedHoverActiveAndFocus) {
     ImGui::GetIO().AddMousePosEvent(64.0F, 48.0F);
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
     auto released = DrawViewportImageFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(released.IsOk()) << released.GetMessage();
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
     EXPECT_TRUE(released.Unwrap().hovered);
     EXPECT_FALSE(released.Unwrap().active);
     EXPECT_TRUE(released.Unwrap().focused);
@@ -519,13 +517,13 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementReservesCustomChromeInset) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     ImGui::NewFrame();
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ASSERT_NE(viewport, nullptr);
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto windowResult = duct::dgui::DguiWindowScope::Begin(
         frame,
@@ -542,7 +540,7 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementReservesCustomChromeInset) {
                                    .noScrollbar = true,
                                    .noScrollWithMouse = true,
                                    .menuBar = true});
-    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetMessage();
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
     auto window = std::move(windowResult).Unwrap();
     ASSERT_TRUE(window.IsVisible());
     ImGuiWindow* nativeWindow = ImGui::GetCurrentWindowRead();
@@ -570,11 +568,11 @@ TEST(DguiDrawContracts, ControlScopesRejectMissingStableId) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto popup = duct::dgui::DguiPopupScope::Begin(frame.Context(), duct::dgui::DguiPopupDesc{});
     auto modal =
@@ -591,7 +589,7 @@ TEST(DguiDrawContracts, ControlScopesRejectMissingStableId) {
     EXPECT_TRUE(query.IsErr());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -602,12 +600,12 @@ TEST(DguiDrawContracts, ModalPopupRepeatOpenIsIdempotentAndPreservesDraft) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
     char draft[] = "unchanged draft";
 
     BeginTestWindow();
     auto firstFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(firstFrameResult.IsOk()) << firstFrameResult.GetMessage();
+    ASSERT_TRUE(firstFrameResult.IsOk()) << firstFrameResult.GetError().Message();
     auto firstFrame = std::move(firstFrameResult).Unwrap();
     ASSERT_TRUE(duct::dgui::OpenPopup(firstFrame.Context(), "duct.test.modal.repeat").IsOk());
     ASSERT_TRUE(duct::dgui::OpenPopup(firstFrame.Context(), "duct.test.modal.repeat").IsOk());
@@ -615,7 +613,7 @@ TEST(DguiDrawContracts, ModalPopupRepeatOpenIsIdempotentAndPreservesDraft) {
         firstFrame.Context(), duct::dgui::DguiPopupDesc{.stableId = "duct.test.modal.repeat",
                                                         .title = "Repeat Modal",
                                                         .initialSize = {.x = 240.0F, .y = 120.0F}});
-    ASSERT_TRUE(firstModalResult.IsOk()) << firstModalResult.GetMessage();
+    ASSERT_TRUE(firstModalResult.IsOk()) << firstModalResult.GetError().Message();
     auto firstModal = std::move(firstModalResult).Unwrap();
     ASSERT_TRUE(firstModal.IsVisible());
     EXPECT_TRUE(ImGui::IsWindowAppearing());
@@ -626,14 +624,14 @@ TEST(DguiDrawContracts, ModalPopupRepeatOpenIsIdempotentAndPreservesDraft) {
                                   .buffer = draft,
                                   .bufferSize = sizeof(draft),
                               });
-    EXPECT_TRUE(input.IsOk()) << input.GetMessage();
+    EXPECT_TRUE(input.IsOk()) << input.GetError().Message();
     EXPECT_TRUE(firstModal.End().IsOk());
     EXPECT_TRUE(firstFrame.End().IsOk());
     EndTestWindow();
 
     BeginTestWindow();
     auto secondFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(secondFrameResult.IsOk()) << secondFrameResult.GetMessage();
+    ASSERT_TRUE(secondFrameResult.IsOk()) << secondFrameResult.GetError().Message();
     auto secondFrame = std::move(secondFrameResult).Unwrap();
     ASSERT_TRUE(duct::dgui::OpenPopup(secondFrame.Context(), "duct.test.modal.repeat").IsOk());
     auto secondModalResult = duct::dgui::DguiPopupScope::BeginModal(
@@ -641,7 +639,7 @@ TEST(DguiDrawContracts, ModalPopupRepeatOpenIsIdempotentAndPreservesDraft) {
         duct::dgui::DguiPopupDesc{.stableId = "duct.test.modal.repeat",
                                   .title = "Repeat Modal",
                                   .initialSize = {.x = 240.0F, .y = 120.0F}});
-    ASSERT_TRUE(secondModalResult.IsOk()) << secondModalResult.GetMessage();
+    ASSERT_TRUE(secondModalResult.IsOk()) << secondModalResult.GetError().Message();
     auto secondModal = std::move(secondModalResult).Unwrap();
     ASSERT_TRUE(secondModal.IsVisible());
     EXPECT_FALSE(ImGui::IsWindowAppearing());
@@ -659,17 +657,17 @@ TEST(DguiDrawContracts, ModalPopupRejectsDifferentModalInTheSameFrame) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.modal.first").IsOk());
     auto firstModalResult = duct::dgui::DguiPopupScope::BeginModal(
         frame.Context(),
         duct::dgui::DguiPopupDesc{.stableId = "duct.test.modal.first", .title = "First Modal"});
-    ASSERT_TRUE(firstModalResult.IsOk()) << firstModalResult.GetMessage();
+    ASSERT_TRUE(firstModalResult.IsOk()) << firstModalResult.GetError().Message();
     auto firstModal = std::move(firstModalResult).Unwrap();
     ASSERT_TRUE(firstModal.IsVisible());
     // A regular popup is a valid child of the active modal.  Only another
@@ -677,7 +675,7 @@ TEST(DguiDrawContracts, ModalPopupRejectsDifferentModalInTheSameFrame) {
     ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.modal.menu").IsOk());
     auto nestedPopup = duct::dgui::DguiPopupScope::Begin(
         frame.Context(), duct::dgui::DguiPopupDesc{.stableId = "duct.test.modal.menu"});
-    ASSERT_TRUE(nestedPopup.IsOk()) << nestedPopup.GetMessage();
+    ASSERT_TRUE(nestedPopup.IsOk()) << nestedPopup.GetError().Message();
     auto menu = std::move(nestedPopup).Unwrap();
     ASSERT_TRUE(menu.IsVisible());
     EXPECT_TRUE(menu.End().IsOk());
@@ -686,7 +684,7 @@ TEST(DguiDrawContracts, ModalPopupRejectsDifferentModalInTheSameFrame) {
         frame.Context(),
         duct::dgui::DguiPopupDesc{.stableId = "duct.test.modal.second", .title = "Second Modal"});
     ASSERT_TRUE(secondModal.IsErr());
-    EXPECT_EQ(secondModal.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(secondModal.GetError().Code(), duct::ErrorCode::InvalidData);
 
     EXPECT_TRUE(duct::dgui::CloseCurrentPopup(frame.Context()).IsOk());
     EXPECT_TRUE(firstModal.End().IsOk());
@@ -701,19 +699,19 @@ TEST(DguiDrawContracts, ModalPopupReportsEscapeAndEnterInteractions) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
     BeginTestWindow();
     auto enterFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(enterFrameResult.IsOk()) << enterFrameResult.GetMessage();
+    ASSERT_TRUE(enterFrameResult.IsOk()) << enterFrameResult.GetError().Message();
     auto enterFrame = std::move(enterFrameResult).Unwrap();
     ASSERT_TRUE(duct::dgui::OpenPopup(enterFrame.Context(), "duct.test.modal.enter").IsOk());
     auto enterModalResult = duct::dgui::DguiPopupScope::BeginModal(
         enterFrame.Context(), duct::dgui::DguiPopupDesc{.stableId = "duct.test.modal.enter",
                                                         .title = "Enter Modal",
                                                         .activateDefaultActionOnEnter = true});
-    ASSERT_TRUE(enterModalResult.IsOk()) << enterModalResult.GetMessage();
+    ASSERT_TRUE(enterModalResult.IsOk()) << enterModalResult.GetError().Message();
     auto enterModal = std::move(enterModalResult).Unwrap();
     ASSERT_TRUE(enterModal.IsVisible());
     EXPECT_TRUE(enterModal.Interaction().enterPressed);
@@ -726,14 +724,14 @@ TEST(DguiDrawContracts, ModalPopupReportsEscapeAndEnterInteractions) {
     ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
     BeginTestWindow();
     auto escapeFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(escapeFrameResult.IsOk()) << escapeFrameResult.GetMessage();
+    ASSERT_TRUE(escapeFrameResult.IsOk()) << escapeFrameResult.GetError().Message();
     auto escapeFrame = std::move(escapeFrameResult).Unwrap();
     ASSERT_TRUE(duct::dgui::OpenPopup(escapeFrame.Context(), "duct.test.modal.escape").IsOk());
     auto escapeModalResult = duct::dgui::DguiPopupScope::BeginModal(
         escapeFrame.Context(), duct::dgui::DguiPopupDesc{.stableId = "duct.test.modal.escape",
                                                          .title = "Escape Modal",
                                                          .closeOnEscape = true});
-    ASSERT_TRUE(escapeModalResult.IsOk()) << escapeModalResult.GetMessage();
+    ASSERT_TRUE(escapeModalResult.IsOk()) << escapeModalResult.GetError().Message();
     auto escapeModal = std::move(escapeModalResult).Unwrap();
     ASSERT_TRUE(escapeModal.IsVisible());
     EXPECT_FALSE(escapeModal.Interaction().enterPressed);
@@ -750,11 +748,11 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto missingBuffer =
         duct::dgui::TextInput(frame.Context(), duct::dgui::DguiTextInputDesc{
@@ -784,11 +782,11 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
     EXPECT_TRUE(missingId.IsErr());
     EXPECT_TRUE(missingLabel.IsErr());
     EXPECT_TRUE(invalidFont.IsErr());
-    ASSERT_TRUE(selectedOption.IsOk()) << selectedOption.GetMessage();
+    ASSERT_TRUE(selectedOption.IsOk()) << selectedOption.GetError().Message();
     EXPECT_TRUE(selectedOption.Unwrap().selected);
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -799,11 +797,11 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenSemanticScope) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto styleResult = duct::dgui::DguiStyleScope::Begin(
@@ -811,7 +809,7 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenSemanticScope) {
                              .preset = duct::dgui::DguiStylePreset::TransparentInput,
                              .padding = duct::dgui::DguiVec2{2.0F, 2.0F},
                          });
-    ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetMessage();
+    ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetError().Message();
     auto style = std::move(styleResult).Unwrap();
 
     auto blocked = frame.End();
@@ -819,7 +817,7 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenSemanticScope) {
     EXPECT_TRUE(style.End().IsOk());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -830,11 +828,11 @@ TEST(DguiDrawContracts, FrameAbortUnwindsSemanticScopes) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     {
@@ -843,18 +841,18 @@ TEST(DguiDrawContracts, FrameAbortUnwindsSemanticScopes) {
                                  .preset = duct::dgui::DguiStylePreset::ChildList,
                                  .padding = duct::dgui::DguiVec2{2.0F, 2.0F},
                              });
-        ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetMessage();
+        ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetError().Message();
         auto style = std::move(styleResult).Unwrap();
         auto childResult = duct::dgui::DguiChildScope::Begin(
             frame.Context(), duct::dgui::DguiChildDesc{
                                  .stableId = "duct.test.abort.child",
                                  .size = duct::dgui::DguiVec2{48.0F, 48.0F},
                              });
-        ASSERT_TRUE(childResult.IsOk()) << childResult.GetMessage();
+        ASSERT_TRUE(childResult.IsOk()) << childResult.GetError().Message();
         auto child = std::move(childResult).Unwrap();
 
         auto aborted = frame.Abort();
-        EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+        EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     }
 
     EndTestWindow();
@@ -867,15 +865,15 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenGroupAndTreeScopes) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto groupResult = duct::dgui::DguiGroupScope::Begin(frame.Context());
-    ASSERT_TRUE(groupResult.IsOk()) << groupResult.GetMessage();
+    ASSERT_TRUE(groupResult.IsOk()) << groupResult.GetError().Message();
     auto group = std::move(groupResult).Unwrap();
     auto treeResult = duct::dgui::DguiTreeNodeScope::Begin(
         frame.Context(), duct::dgui::DguiTreeNodeDesc{
@@ -883,7 +881,7 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenGroupAndTreeScopes) {
                              .label = "Entity",
                              .defaultOpen = true,
                          });
-    ASSERT_TRUE(treeResult.IsOk()) << treeResult.GetMessage();
+    ASSERT_TRUE(treeResult.IsOk()) << treeResult.GetError().Message();
     auto tree = std::move(treeResult).Unwrap();
     ASSERT_TRUE(tree.IsOpen());
 
@@ -893,7 +891,7 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenGroupAndTreeScopes) {
     EXPECT_TRUE(group.End().IsOk());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -904,16 +902,16 @@ TEST(DguiDrawContracts, FrameAbortUnwindsGroupAndTreeScopes) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     {
         auto groupResult = duct::dgui::DguiGroupScope::Begin(frame.Context());
-        ASSERT_TRUE(groupResult.IsOk()) << groupResult.GetMessage();
+        ASSERT_TRUE(groupResult.IsOk()) << groupResult.GetError().Message();
         auto group = std::move(groupResult).Unwrap();
         auto treeResult = duct::dgui::DguiTreeNodeScope::Begin(
             frame.Context(), duct::dgui::DguiTreeNodeDesc{
@@ -921,12 +919,12 @@ TEST(DguiDrawContracts, FrameAbortUnwindsGroupAndTreeScopes) {
                                  .label = "Entity",
                                  .defaultOpen = true,
                              });
-        ASSERT_TRUE(treeResult.IsOk()) << treeResult.GetMessage();
+        ASSERT_TRUE(treeResult.IsOk()) << treeResult.GetError().Message();
         auto tree = std::move(treeResult).Unwrap();
         ASSERT_TRUE(tree.IsOpen());
 
         auto aborted = frame.Abort();
-        EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+        EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     }
 
     EndTestWindow();
@@ -939,14 +937,14 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenDisabledScope) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto disabledResult = duct::dgui::DguiDisabledScope::Begin(frame.Context());
-    ASSERT_TRUE(disabledResult.IsOk()) << disabledResult.GetMessage();
+    ASSERT_TRUE(disabledResult.IsOk()) << disabledResult.GetError().Message();
     auto disabled = std::move(disabledResult).Unwrap();
 
     auto blocked = frame.End();
@@ -954,7 +952,7 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenDisabledScope) {
     EXPECT_TRUE(disabled.End().IsOk());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -965,20 +963,20 @@ TEST(DguiDrawContracts, FrameAbortUnwindsDisabledScope) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     {
         auto disabledResult = duct::dgui::DguiDisabledScope::Begin(frame.Context());
-        ASSERT_TRUE(disabledResult.IsOk()) << disabledResult.GetMessage();
+        ASSERT_TRUE(disabledResult.IsOk()) << disabledResult.GetError().Message();
         auto disabled = std::move(disabledResult).Unwrap();
 
         auto aborted = frame.Abort();
-        EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+        EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     }
 
     EndTestWindow();
@@ -991,14 +989,14 @@ TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
     auto invalid = canvas.BeginClipScope(duct::dgui::DguiCanvasClipScopeDesc{
@@ -1011,14 +1009,14 @@ TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     });
 
     EXPECT_TRUE(invalid.IsErr());
-    ASSERT_TRUE(valid.IsOk()) << valid.GetMessage();
+    ASSERT_TRUE(valid.IsOk()) << valid.GetError().Message();
     auto scope = std::move(valid).Unwrap();
     EXPECT_TRUE(scope.IsActive());
     EXPECT_TRUE(scope.End().IsOk());
     EXPECT_FALSE(scope.IsActive());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -1029,20 +1027,20 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenCanvasClipScope) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
     auto clipResult = canvas.BeginClipScope(duct::dgui::DguiCanvasClipScopeDesc{
         .min = {.x = 1.0F, .y = 1.0F},
         .max = {.x = 20.0F, .y = 20.0F},
     });
-    ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetMessage();
+    ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetError().Message();
     auto clip = std::move(clipResult).Unwrap();
 
     auto blocked = frame.End();
@@ -1050,7 +1048,7 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenCanvasClipScope) {
     EXPECT_TRUE(clip.End().IsOk());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -1061,14 +1059,14 @@ TEST(DguiDrawContracts, FrameAbortUnwindsCanvasClipScope) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetMessage();
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
     {
@@ -1076,11 +1074,11 @@ TEST(DguiDrawContracts, FrameAbortUnwindsCanvasClipScope) {
             .min = {.x = 1.0F, .y = 1.0F},
             .max = {.x = 20.0F, .y = 20.0F},
         });
-        ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetMessage();
+        ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetError().Message();
         auto clip = std::move(clipResult).Unwrap();
 
         auto aborted = frame.Abort();
-        EXPECT_TRUE(aborted.IsOk()) << aborted.GetMessage();
+        EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     }
 
     EndTestWindow();
@@ -1109,11 +1107,11 @@ TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -1137,12 +1135,12 @@ TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
         duct::dgui::SetNextWindowSize(frame.Context(), duct::dgui::DguiVec2{40.0F, 0.0F}).IsOk());
     EXPECT_TRUE(duct::dgui::Spacing(frame.Context()).IsOk());
     auto key = duct::dgui::KeyPressed(frame.Context(), duct::dgui::DguiKey::Escape);
-    ASSERT_TRUE(key.IsOk()) << key.GetMessage();
+    ASSERT_TRUE(key.IsOk()) << key.GetError().Message();
     EXPECT_FALSE(key.Unwrap().pressed);
     EXPECT_TRUE(duct::dgui::Dummy(frame.Context(), duct::dgui::DguiVec2{1.0F, 1.0F}).IsOk());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -1156,18 +1154,18 @@ TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     ImGui::NewFrame();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto windowResult = duct::dgui::DguiWindowScope::Begin(
         frame, duct::dgui::DguiWindowDesc{.stableId = "duct.test.menu.window",
                                           .title = "Menu Window",
                                           .noSavedState = true,
                                           .menuBar = true});
-    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetMessage();
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
     auto window = std::move(windowResult).Unwrap();
     ASSERT_TRUE(window.IsActive());
 
@@ -1175,11 +1173,11 @@ TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
     EXPECT_TRUE(missingMenu.IsErr());
 
     auto menuBarResult = duct::dgui::DguiMenuBarScope::Begin(frame.Context());
-    ASSERT_TRUE(menuBarResult.IsOk()) << menuBarResult.GetMessage();
+    ASSERT_TRUE(menuBarResult.IsOk()) << menuBarResult.GetError().Message();
     auto menuBar = std::move(menuBarResult).Unwrap();
     if (menuBar.IsVisible()) {
         auto menuResult = duct::dgui::DguiMenuScope::Begin(frame.Context(), "File");
-        ASSERT_TRUE(menuResult.IsOk()) << menuResult.GetMessage();
+        ASSERT_TRUE(menuResult.IsOk()) << menuResult.GetError().Message();
         auto menu = std::move(menuResult).Unwrap();
         if (menu.IsVisible()) {
             auto missingItem =
@@ -1188,7 +1186,7 @@ TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
             auto item = duct::dgui::MenuItem(
                 frame.Context(),
                 duct::dgui::DguiMenuItemDesc{.label = "Save", .shortcut = "Ctrl+S"});
-            ASSERT_TRUE(item.IsOk()) << item.GetMessage();
+            ASSERT_TRUE(item.IsOk()) << item.GetError().Message();
             EXPECT_FALSE(item.Unwrap().activated);
             EXPECT_TRUE(menu.End().IsOk());
         }
@@ -1197,7 +1195,7 @@ TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
 
     EXPECT_TRUE(window.End().IsOk());
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     ImGui::Render();
 }
 
@@ -1208,11 +1206,11 @@ TEST(DguiDrawContracts, TreeNodeScopeRequiresStableIdentityAndUsesRaii) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto missingId = duct::dgui::DguiTreeNodeScope::Begin(
@@ -1230,14 +1228,14 @@ TEST(DguiDrawContracts, TreeNodeScopeRequiresStableIdentityAndUsesRaii) {
 
     EXPECT_TRUE(missingId.IsErr());
     EXPECT_TRUE(missingLabel.IsErr());
-    ASSERT_TRUE(valid.IsOk()) << valid.GetMessage();
+    ASSERT_TRUE(valid.IsOk()) << valid.GetError().Message();
     auto scope = std::move(valid).Unwrap();
     EXPECT_TRUE(scope.IsOpen());
     EXPECT_FALSE(scope.WasClicked());
     EXPECT_TRUE(scope.End().IsOk());
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }
 
@@ -1248,11 +1246,11 @@ TEST(DguiDrawContracts, PropertyEditControlsRequireStableIdentity) {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
     BeginTestWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetMessage();
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto missingBool = duct::dgui::BoolEdit(
@@ -1275,10 +1273,10 @@ TEST(DguiDrawContracts, PropertyEditControlsRequireStableIdentity) {
                                            .label = "Speed",
                                            .value = 1.0F,
                                        });
-    ASSERT_TRUE(valid.IsOk()) << valid.GetMessage();
+    ASSERT_TRUE(valid.IsOk()) << valid.GetError().Message();
     EXPECT_FALSE(valid.Unwrap().interaction.edited);
 
     auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetMessage();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
 }

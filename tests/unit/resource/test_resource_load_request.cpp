@@ -118,7 +118,7 @@ TEST(ResourceLoadRequest, NullAssetIdRejected) {
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(duct::core::AssetId::Null()));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // LR3: typeHash mismatch (request vs T)
@@ -134,7 +134,7 @@ TEST(ResourceLoadRequest, TypeHashMismatchRequestVsT) {
 
     auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets, req);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
 // LR4: AssetId not in AssetRegistry
@@ -147,7 +147,7 @@ TEST(ResourceLoadRequest, AssetIdNotInRegistry) {
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AssetNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AssetNotFound);
 }
 
 // LR5: Registered typeHash mismatch vs T
@@ -171,7 +171,7 @@ TEST(ResourceLoadRequest, RegisteredTypeHashMismatch) {
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 
     RemoveTempDir(tempDir);
 }
@@ -193,7 +193,7 @@ TEST(ResourceLoadRequest, FileNotFoundAtVfsPath) {
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
 }
@@ -287,7 +287,7 @@ TEST(ResourceLoadRequest, ZeroTypeHashRejected) {
 
     auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets, req);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
 // LR10: For<T> factory sets correct typeHash

@@ -355,7 +355,7 @@ TEST(ReflectionMacros, BaseMergeRejectsDuplicatePropertyName) {
 
     auto result = ShadowDerivedComponent::RegisterReflection(registry);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
 // Test 9: DUCT_VERSION sets property version
@@ -428,5 +428,5 @@ TEST(ReflectionMacros, StableMacroRejectsHashCollisionWithDifferentName) {
 
     auto result = StableMacroComponent::RegisterReflection(registry);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+    ASSERT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }

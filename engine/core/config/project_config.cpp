@@ -89,7 +89,7 @@ struct ProjectFields {
     -> Result<std::filesystem::path> {
     auto text = parse::ParseQuotedString(value);
     if (text.IsErr()) {
-        return Result<std::filesystem::path>::Err(text.GetError(), std::string(text.GetMessage()));
+        return Result<std::filesystem::path>::Err(text.GetError());
     }
     return ValidateRelativePathText(std::move(text).Unwrap(), key);
 }
@@ -212,7 +212,7 @@ struct ProjectFields {
         }
         auto parsed = parse::ParsePositiveInt(value);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError(),
+            return Result<void>::Err(parsed.GetError().Code(),
                                      parse::MakeParseError(lineNumber, key, value));
         }
         fields.version = parsed.Unwrap();
@@ -225,12 +225,12 @@ struct ProjectFields {
         }
         auto text = parse::ParseQuotedString(value);
         if (text.IsErr()) {
-            return Result<void>::Err(text.GetError(),
+            return Result<void>::Err(text.GetError().Code(),
                                      parse::MakeParseError(lineNumber, key, value));
         }
         auto id = core::ParseProjectId(text.Unwrap());
         if (id.IsErr()) {
-            return Result<void>::Err(id.GetError(), parse::MakeParseError(lineNumber, key, value));
+            return Result<void>::Err(id.GetError().Code(), parse::MakeParseError(lineNumber, key, value));
         }
         if (id.Unwrap().IsNull()) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -246,7 +246,7 @@ struct ProjectFields {
         }
         auto parsed = parse::ParseQuotedString(value);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError(),
+            return Result<void>::Err(parsed.GetError().Code(),
                                      parse::MakeParseError(lineNumber, key, value));
         }
         auto name = std::move(parsed).Unwrap();
@@ -263,7 +263,7 @@ struct ProjectFields {
         }
         auto parsed = ParseRelativePath(value, key);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError(),
+            return Result<void>::Err(parsed.GetError().Code(),
                                      parse::MakeParseError(lineNumber, key, value));
         }
         fields.contentRoot = std::move(parsed).Unwrap();
@@ -276,7 +276,7 @@ struct ProjectFields {
         }
         auto parsed = ParseRelativePath(value, key);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError(),
+            return Result<void>::Err(parsed.GetError().Code(),
                                      parse::MakeParseError(lineNumber, key, value));
         }
         fields.defaultScene = std::move(parsed).Unwrap();
@@ -289,7 +289,7 @@ struct ProjectFields {
         }
         auto parsed = ParseRelativePath(value, key);
         if (parsed.IsErr()) {
-            return Result<void>::Err(parsed.GetError(),
+            return Result<void>::Err(parsed.GetError().Code(),
                                      parse::MakeParseError(lineNumber, key, value));
         }
         fields.engineConfig = std::move(parsed).Unwrap();
@@ -405,7 +405,7 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
 
         auto assign = AssignField(fields, key, value, lineNumber);
         if (assign.IsErr()) {
-            return Result<Project>::Err(assign.GetError(), std::string(assign.GetMessage()));
+            return Result<Project>::Err(assign.GetError());
         }
     }
 
@@ -415,7 +415,7 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
     }
     auto required = RequireProjectFields(fields);
     if (required.IsErr()) {
-        return Result<Project>::Err(required.GetError(), std::string(required.GetMessage()));
+        return Result<Project>::Err(required.GetError());
     }
 
     auto projectRoot = std::filesystem::weakly_canonical(projectPath.parent_path(), ec);
@@ -427,13 +427,12 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
     auto contentRoot =
         ResolveExistingDirectoryUnderRoot(projectRoot, *fields.contentRoot, "content_root");
     if (contentRoot.IsErr()) {
-        return Result<Project>::Err(contentRoot.GetError(), std::string(contentRoot.GetMessage()));
+        return Result<Project>::Err(contentRoot.GetError());
     }
     auto engineConfig =
         ResolveExistingFileUnderRoot(projectRoot, fields.engineConfig, "engine_config");
     if (engineConfig.IsErr()) {
-        return Result<Project>::Err(engineConfig.GetError(),
-                                    std::string(engineConfig.GetMessage()));
+        return Result<Project>::Err(engineConfig.GetError());
     }
 
     Project project;
@@ -451,8 +450,7 @@ auto ResolveProjectContentPath(const Project& project, std::string_view relative
     -> Result<std::filesystem::path> {
     auto parsed = ValidateRelativePathText(relativePath, "project content path");
     if (parsed.IsErr()) {
-        return Result<std::filesystem::path>::Err(parsed.GetError(),
-                                                  std::string(parsed.GetMessage()));
+        return Result<std::filesystem::path>::Err(parsed.GetError());
     }
     return ResolveWritablePathUnderRoot(project.contentRoot, std::move(parsed).Unwrap());
 }

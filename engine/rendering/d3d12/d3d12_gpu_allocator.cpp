@@ -190,7 +190,7 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
 [[nodiscard]] auto ValidateD3D12TextureDesc(const TextureDesc& desc) -> Result<void> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<void>::Err(validation.GetError(), std::string(validation.GetMessage()));
+        return Result<void>::Err(validation.GetError());
     }
     if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -317,8 +317,7 @@ auto MakeD3D12BackingAllocationCreateInfo(const RhiBackingBlockDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<D3D12GpuAllocationCreateInfo>::Err(validation.GetError(),
-                                                         std::string(validation.GetMessage()));
+        return Result<D3D12GpuAllocationCreateInfo>::Err(validation.GetError());
     }
 
     return Result<D3D12GpuAllocationCreateInfo>::Ok(D3D12GpuAllocationCreateInfo{
@@ -336,8 +335,7 @@ auto MakeD3D12BufferAllocationCreateInfo(const BufferDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<D3D12GpuAllocationCreateInfo>::Err(validation.GetError(),
-                                                         std::string(validation.GetMessage()));
+        return Result<D3D12GpuAllocationCreateInfo>::Err(validation.GetError());
     }
 
     return Result<D3D12GpuAllocationCreateInfo>::Ok(D3D12GpuAllocationCreateInfo{
@@ -356,8 +354,7 @@ auto MakeD3D12TextureAllocationCreateInfo(const TextureDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo> {
     auto validation = ValidateD3D12TextureDesc(desc);
     if (validation.IsErr()) {
-        return Result<D3D12GpuAllocationCreateInfo>::Err(validation.GetError(),
-                                                         std::string(validation.GetMessage()));
+        return Result<D3D12GpuAllocationCreateInfo>::Err(validation.GetError());
     }
 
     return Result<D3D12GpuAllocationCreateInfo>::Ok(D3D12GpuAllocationCreateInfo{
@@ -374,8 +371,7 @@ auto MakeD3D12TextureAllocationCreateInfo(const TextureDesc& desc)
 auto MakeD3D12BufferResourceDesc(const BufferDesc& desc) -> Result<D3D12_RESOURCE_DESC> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<D3D12_RESOURCE_DESC>::Err(validation.GetError(),
-                                                std::string(validation.GetMessage()));
+        return Result<D3D12_RESOURCE_DESC>::Err(validation.GetError());
     }
 
     D3D12_RESOURCE_DESC resourceDesc{};
@@ -396,8 +392,7 @@ auto MakeD3D12BufferResourceDesc(const BufferDesc& desc) -> Result<D3D12_RESOURC
 auto MakeD3D12TextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOURCE_DESC> {
     auto validation = ValidateD3D12TextureDesc(desc);
     if (validation.IsErr()) {
-        return Result<D3D12_RESOURCE_DESC>::Err(validation.GetError(),
-                                                std::string(validation.GetMessage()));
+        return Result<D3D12_RESOURCE_DESC>::Err(validation.GetError());
     }
 
     const DXGI_FORMAT format = ToD3D12Format(desc.format);
@@ -423,7 +418,7 @@ auto D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind resourceKind,
     -> Result<std::uint32_t> {
     auto family = D3D12PlacedResourceFamily(resourceKind, resourceDesc);
     if (family.IsErr()) {
-        return Result<std::uint32_t>::Err(family.GetError(), std::string(family.GetMessage()));
+        return Result<std::uint32_t>::Err(family.GetError());
     }
 
     const auto allocationDomain = DomainForGpuMemoryDomain(domain);
@@ -574,7 +569,7 @@ D3D12GpuAllocator::~D3D12GpuAllocator() {
     if (reset.IsErr()) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
                        "D3D12GpuAllocator reset failed during destruction: %.*s",
-                       static_cast<int>(reset.GetMessage().size()), reset.GetMessage().data());
+                       static_cast<int>(reset.GetError().Message().size()), reset.GetError().Message().data());
         DUCT_ASSERT(false, "D3D12GpuAllocator reset failed during destruction");
     }
 }
@@ -606,8 +601,8 @@ auto D3D12GpuAllocator::operator=(D3D12GpuAllocator&& other) noexcept -> D3D12Gp
             if (reset.IsErr()) {
                 DUCT_LOG_ERROR(log::Category{"D3D12"},
                                "D3D12GpuAllocator reset failed before move assignment: %.*s",
-                               static_cast<int>(reset.GetMessage().size()),
-                               reset.GetMessage().data());
+                               static_cast<int>(reset.GetError().Message().size()),
+                               reset.GetError().Message().data());
                 DUCT_ASSERT(false, "D3D12GpuAllocator reset failed before move assignment");
                 return *this;
             }
@@ -707,8 +702,7 @@ auto D3D12GpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<D3D12GpuAllocation> {
     auto createInfoResult = MakeD3D12BackingAllocationCreateInfo(desc);
     if (createInfoResult.IsErr()) {
-        return Result<D3D12GpuAllocation>::Err(createInfoResult.GetError(),
-                                               std::string(createInfoResult.GetMessage()));
+        return Result<D3D12GpuAllocation>::Err(createInfoResult.GetError());
     }
     if (allocator_ == nullptr) {
         return Result<D3D12GpuAllocation>::Err(

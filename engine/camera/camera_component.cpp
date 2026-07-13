@@ -43,7 +43,7 @@ auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
     //    AlreadyExists as success so a second startup call is harmless.
     auto accessorResult =
         inspectorRegistry.RegisterComponent<CameraComponent>(CameraComponent::StaticTypeHash());
-    if (accessorResult.IsErr() && accessorResult.GetError() != duct::ErrorCode::AlreadyExists) {
+    if (accessorResult.IsErr() && accessorResult.GetError().Code() != duct::ErrorCode::AlreadyExists) {
         return accessorResult;
     }
 
@@ -51,7 +51,7 @@ auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
     auto editorAccessorResult =
         editorRegistry.RegisterComponent<CameraComponent>(CameraComponent::StaticTypeHash());
     if (editorAccessorResult.IsErr() &&
-        editorAccessorResult.GetError() != duct::ErrorCode::AlreadyExists) {
+        editorAccessorResult.GetError().Code() != duct::ErrorCode::AlreadyExists) {
         return editorAccessorResult;
     }
 

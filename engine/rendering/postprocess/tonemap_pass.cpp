@@ -58,8 +58,7 @@ namespace {
     auto desc = MakeTonemapShaderDesc(shader, expectedStage, label);
     auto validation = rhi::Validate(desc);
     if (validation.IsErr()) {
-        return Result<rhi::ShaderModuleDesc>::Err(validation.GetError(),
-                                                  std::string(validation.GetMessage()));
+        return Result<rhi::ShaderModuleDesc>::Err(validation.GetError());
     }
     return Result<rhi::ShaderModuleDesc>::Ok(desc);
 }
@@ -183,14 +182,12 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     auto vertexShaderDesc = ValidateTonemapShader(desc.vertexShader, rhi::ShaderStage::Vertex,
                                                   device.GetBackend(), "tonemap vertex shader");
     if (vertexShaderDesc.IsErr()) {
-        return Result<TonemapPassResources>::Err(vertexShaderDesc.GetError(),
-                                                 std::string(vertexShaderDesc.GetMessage()));
+        return Result<TonemapPassResources>::Err(vertexShaderDesc.GetError());
     }
     auto fragmentShaderDesc = ValidateTonemapShader(desc.fragmentShader, rhi::ShaderStage::Fragment,
                                                     device.GetBackend(), "tonemap fragment shader");
     if (fragmentShaderDesc.IsErr()) {
-        return Result<TonemapPassResources>::Err(fragmentShaderDesc.GetError(),
-                                                 std::string(fragmentShaderDesc.GetMessage()));
+        return Result<TonemapPassResources>::Err(fragmentShaderDesc.GetError());
     }
 
     TonemapPassResources resources;
@@ -198,32 +195,29 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
 
     auto vertexShader = device.CreateShaderModule(vertexShaderDesc.Unwrap());
     if (vertexShader.IsErr()) {
-        return Result<TonemapPassResources>::Err(vertexShader.GetError(),
-                                                 std::string(vertexShader.GetMessage()));
+        return Result<TonemapPassResources>::Err(vertexShader.GetError());
     }
     resources.vertexShader = vertexShader.Unwrap();
 
-    auto fail = [&runtime, &device,
-                 &resources](ErrorCode error, std::string message) -> Result<TonemapPassResources> {
+    auto fail = [&runtime, &device, &resources](Error error) -> Result<TonemapPassResources> {
         auto token = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
             rhi::GpuQueueClass::Graphics, "tonemap_resource_create_failure");
         if (token.IsErr()) {
-            return Result<TonemapPassResources>::Err(
-                token.GetError(),
-                message + "; cleanup retirement token failed: " + std::string(token.GetMessage()));
+            error = std::move(error).WithRelated(std::move(token).TakeError().WithContext(
+                "Tonemap cleanup retirement token creation failed"));
+            return Result<TonemapPassResources>::Err(std::move(error));
         }
         auto cleanup = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
         if (cleanup.IsErr()) {
-            return Result<TonemapPassResources>::Err(
-                cleanup.GetError(),
-                message + "; cleanup failed: " + std::string(cleanup.GetMessage()));
+            error = std::move(error).WithRelated(
+                std::move(cleanup).TakeError().WithContext("Tonemap resource cleanup failed"));
         }
-        return Result<TonemapPassResources>::Err(error, std::move(message));
+        return Result<TonemapPassResources>::Err(std::move(error));
     };
 
     auto fragmentShader = device.CreateShaderModule(fragmentShaderDesc.Unwrap());
     if (fragmentShader.IsErr()) {
-        return fail(fragmentShader.GetError(), std::string(fragmentShader.GetMessage()));
+        return fail(std::move(fragmentShader).TakeError());
     }
     resources.fragmentShader = fragmentShader.Unwrap();
 
@@ -237,7 +231,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     bindGroupLayoutDesc.debugName = "tonemap_bind_group_layout";
     auto bindGroupLayout = device.CreateBindGroupLayout(bindGroupLayoutDesc);
     if (bindGroupLayout.IsErr()) {
-        return fail(bindGroupLayout.GetError(), std::string(bindGroupLayout.GetMessage()));
+        return fail(std::move(bindGroupLayout).TakeError());
     }
     resources.bindGroupLayout = bindGroupLayout.Unwrap();
 
@@ -248,7 +242,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
         .debugName = "tonemap_bind_group",
     });
     if (bindGroup.IsErr()) {
-        return fail(bindGroup.GetError(), std::string(bindGroup.GetMessage()));
+        return fail(std::move(bindGroup).TakeError());
     }
     resources.bindGroup = bindGroup.Unwrap();
 
@@ -261,7 +255,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     samplerDesc.debugName = "tonemap_scene_color_sampler";
     auto sampler = runtime.AcquireSampler(samplerDesc);
     if (sampler.IsErr()) {
-        return fail(sampler.GetError(), std::string(sampler.GetMessage()));
+        return fail(std::move(sampler).TakeError());
     }
     resources.sceneColorSampler = sampler.Unwrap();
 
@@ -278,7 +272,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     pipelineLayoutDesc.debugName = "tonemap_pipeline_layout";
     auto pipelineLayout = device.CreatePipelineLayout(pipelineLayoutDesc);
     if (pipelineLayout.IsErr()) {
-        return fail(pipelineLayout.GetError(), std::string(pipelineLayout.GetMessage()));
+        return fail(std::move(pipelineLayout).TakeError());
     }
     resources.pipelineLayout = pipelineLayout.Unwrap();
 
@@ -291,7 +285,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     pipelineDesc.debugName = "tonemap_pipeline";
     auto pipeline = device.CreateGraphicsPipeline(pipelineDesc);
     if (pipeline.IsErr()) {
-        return fail(pipeline.GetError(), std::string(pipeline.GetMessage()));
+        return fail(std::move(pipeline).TakeError());
     }
     resources.pipeline = pipeline.Unwrap();
 
@@ -395,8 +389,7 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                     const TonemapPassDesc& desc) -> Result<PostProcessImage> {
     auto validation = ValidateTonemapInput(desc);
     if (validation.IsErr()) {
-        return Result<PostProcessImage>::Err(validation.GetError(),
-                                             std::string(validation.GetMessage()));
+        return Result<PostProcessImage>::Err(validation.GetError());
     }
     if (!resources.pipeline.IsValid() || !resources.pipelineLayout.IsValid() ||
         !resources.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
@@ -416,13 +409,11 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
     auto& builder = graph.GetBuilder();
     auto hdrResourceResult = ResolveInputResource(builder, desc.hdrInput);
     if (hdrResourceResult.IsErr()) {
-        return Result<PostProcessImage>::Err(hdrResourceResult.GetError(),
-                                             std::string(hdrResourceResult.GetMessage()));
+        return Result<PostProcessImage>::Err(hdrResourceResult.GetError());
     }
     auto ldrResourceResult = ResolveOutputResource(builder, desc.ldrOutput);
     if (ldrResourceResult.IsErr()) {
-        return Result<PostProcessImage>::Err(ldrResourceResult.GetError(),
-                                             std::string(ldrResourceResult.GetMessage()));
+        return Result<PostProcessImage>::Err(ldrResourceResult.GetError());
     }
     const auto hdrResource = hdrResourceResult.Unwrap();
     const auto ldrResource = ldrResourceResult.Unwrap();
@@ -438,9 +429,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
          ldrResource](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto hdrTexture = ctx.ResolveTexture(hdrResource, frame_graph::FrameAccessIntent::Read);
             if (hdrTexture.IsErr()) {
-                return Result<void>::Err(hdrTexture.GetError(),
-                                         "Tonemap pass HDR input resolve failed: " +
-                                             std::string(hdrTexture.GetMessage()));
+                return duct::PropagateError(hdrTexture.GetError(),
+                                            "Tonemap pass HDR input resolve failed: ");
             }
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.format = desc.ldrOutput.format;
@@ -451,9 +441,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                 auto ldrTexture =
                     ctx.ResolveTexture(ldrResource, frame_graph::FrameAccessIntent::Write);
                 if (ldrTexture.IsErr()) {
-                    return Result<void>::Err(ldrTexture.GetError(),
-                                             "Tonemap pass LDR output resolve failed: " +
-                                                 std::string(ldrTexture.GetMessage()));
+                    return duct::PropagateError(ldrTexture.GetError(),
+                                                "Tonemap pass LDR output resolve failed: ");
                 }
                 renderingInfo.colorAttachment.target.kind =
                     rhi::RenderingAttachmentTargetKind::Texture;
@@ -464,9 +453,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             }
             auto finalState = ctx.ResolveAttachmentFinalState(ldrResource);
             if (finalState.IsErr()) {
-                return Result<void>::Err(finalState.GetError(),
-                                         "Tonemap pass final state resolve failed: " +
-                                             std::string(finalState.GetMessage()));
+                return duct::PropagateError(finalState.GetError(),
+                                            "Tonemap pass final state resolve failed: ");
             }
             renderingInfo.colorAttachment.finalState = finalState.Unwrap();
             renderingInfo.renderWidth = desc.ldrOutput.width;
@@ -526,22 +514,19 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             return ctx.commandList.EndRendering();
         });
     if (passResult.IsErr()) {
-        return Result<PostProcessImage>::Err(passResult.GetError(),
-                                             std::string(passResult.GetMessage()));
+        return Result<PostProcessImage>::Err(passResult.GetError());
     }
 
     auto readResult = builder.Read(hdrResource, rhi::ResourceState::ShaderRead,
                                    frame_graph::FrameAccessStage::FragmentShader,
                                    frame_graph::FrameQueueIntent::Graphics);
     if (readResult.IsErr()) {
-        return Result<PostProcessImage>::Err(readResult.GetError(),
-                                             std::string(readResult.GetMessage()));
+        return Result<PostProcessImage>::Err(readResult.GetError());
     }
     auto attachmentResult =
         builder.SetColorAttachment(ldrResource, rhi::LoadOp::DontCare, rhi::StoreOp::Store);
     if (attachmentResult.IsErr()) {
-        return Result<PostProcessImage>::Err(attachmentResult.GetError(),
-                                             std::string(attachmentResult.GetMessage()));
+        return Result<PostProcessImage>::Err(attachmentResult.GetError());
     }
 
     auto output = desc.ldrOutput;

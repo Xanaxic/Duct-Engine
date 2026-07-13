@@ -94,7 +94,7 @@ TEST(World, GetMissingComponent) {
     auto e = w.CreateEntity();
     auto res = w.GetComponent<Position>(e);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::ComponentRequired);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::ComponentRequired);
 }
 
 // Test 8: AddComponent returns error for duplicate
@@ -104,7 +104,7 @@ TEST(World, AddDuplicateComponent) {
     ASSERT_TRUE(w.AddComponent<Position>(e).IsOk());
     auto res = w.AddComponent<Position>(e);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::AlreadyExists);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::AlreadyExists);
 }
 
 // Test 9: Operations on Null entity return errors
@@ -114,19 +114,19 @@ TEST(World, NullEntityOperations) {
 
     auto destroyRes = w.DestroyEntity(nullH);
     ASSERT_TRUE(destroyRes.IsErr());
-    ASSERT_TRUE(destroyRes.GetError() == ErrorCode::EntityNotFound);
+    ASSERT_TRUE(destroyRes.GetError().Code() == ErrorCode::EntityNotFound);
 
     auto addRes = w.AddComponent<Position>(nullH, 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(addRes.IsErr());
-    ASSERT_TRUE(addRes.GetError() == ErrorCode::EntityNotFound);
+    ASSERT_TRUE(addRes.GetError().Code() == ErrorCode::EntityNotFound);
 
     auto getRes = w.GetComponent<Position>(nullH);
     ASSERT_TRUE(getRes.IsErr());
-    ASSERT_TRUE(getRes.GetError() == ErrorCode::EntityNotFound);
+    ASSERT_TRUE(getRes.GetError().Code() == ErrorCode::EntityNotFound);
 
     auto removeRes = w.RemoveComponent<Position>(nullH);
     ASSERT_TRUE(removeRes.IsErr());
-    ASSERT_TRUE(removeRes.GetError() == ErrorCode::EntityNotFound);
+    ASSERT_TRUE(removeRes.GetError().Code() == ErrorCode::EntityNotFound);
 
     ASSERT_TRUE(!w.IsEntityValid(nullH));
     ASSERT_TRUE(!w.HasComponent<Position>(nullH));
@@ -140,15 +140,15 @@ TEST(World, DestroyedEntityOperations) {
 
     auto addRes = w.AddComponent<Position>(e, 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(addRes.IsErr());
-    ASSERT_TRUE(addRes.GetError() == ErrorCode::EntityNotFound);
+    ASSERT_TRUE(addRes.GetError().Code() == ErrorCode::EntityNotFound);
 
     auto getRes = w.GetComponent<Position>(e);
     ASSERT_TRUE(getRes.IsErr());
-    ASSERT_TRUE(getRes.GetError() == ErrorCode::EntityNotFound);
+    ASSERT_TRUE(getRes.GetError().Code() == ErrorCode::EntityNotFound);
 
     auto destroyRes = w.DestroyEntity(e);
     ASSERT_TRUE(destroyRes.IsErr());
-    ASSERT_TRUE(destroyRes.GetError() == ErrorCode::EntityNotFound);
+    ASSERT_TRUE(destroyRes.GetError().Code() == ErrorCode::EntityNotFound);
 
     ASSERT_TRUE(!w.IsEntityValid(e));
 }
@@ -159,7 +159,7 @@ TEST(World, RemoveMissingComponent) {
     auto e = w.CreateEntity();
     auto res = w.RemoveComponent<Position>(e);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::ComponentRequired);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::ComponentRequired);
 }
 
 // Test 12: Index 0 entity with generation > 0 is treated as invalid
@@ -170,7 +170,7 @@ TEST(World, IndexZeroWithGeneration) {
 
     auto res = w.DestroyEntity(h);
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::EntityNotFound);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::EntityNotFound);
 }
 
 // Test 13: Out-of-range handle bits do not alias a live EnTT entity
@@ -191,7 +191,7 @@ TEST(World, OutOfRangeHandleDoesNotAliasLiveEntity) {
         ASSERT_TRUE(!w.IsEntityValid(invalidIndex));
         auto res = w.GetComponent<Position>(invalidIndex);
         ASSERT_TRUE(res.IsErr());
-        ASSERT_TRUE(res.GetError() == ErrorCode::EntityNotFound);
+        ASSERT_TRUE(res.GetError().Code() == ErrorCode::EntityNotFound);
     }
 
     constexpr auto kMaxGeneration = static_cast<std::uint64_t>(Traits::version_mask);
@@ -204,7 +204,7 @@ TEST(World, OutOfRangeHandleDoesNotAliasLiveEntity) {
         ASSERT_TRUE(!w.IsEntityValid(invalidGeneration));
         auto res = w.GetComponent<Position>(invalidGeneration);
         ASSERT_TRUE(res.IsErr());
-        ASSERT_TRUE(res.GetError() == ErrorCode::EntityNotFound);
+        ASSERT_TRUE(res.GetError().Code() == ErrorCode::EntityNotFound);
     }
 }
 
@@ -284,7 +284,7 @@ TEST(World, GetMissingSingleton) {
     World w;
     auto res = w.GetSingleton<Health>();
     ASSERT_TRUE(res.IsErr());
-    ASSERT_TRUE(res.GetError() == ErrorCode::ComponentRequired);
+    ASSERT_TRUE(res.GetError().Code() == ErrorCode::ComponentRequired);
 }
 
 // Test 15: ForEachEntityWith iterates entities with components

@@ -11,25 +11,23 @@ namespace duct::editor_framework {
 namespace {
 
 [[nodiscard]] auto RegAction(EditorActionRegistry& r, std::string_view name,
-                              std::string_view display, EditorActionKind kind) -> Result<void> {
+                             std::string_view display, EditorActionKind kind) -> Result<void> {
     auto res = r.Register(EditorActionDesc{name, display, kind});
     if (res.IsErr()) {
-        return Result<void>::Err(res.GetError(),
-                                 "RegisterBuiltinActions: " + std::string(res.GetMessage()));
+        return duct::PropagateError(res.GetError(), "RegisterBuiltinActions: ");
     }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto BindChord(EditorBindingRegistry& b, std::string_view name,
-                              EditorInputContext ctx, InputChord chord) -> Result<void> {
+                             EditorInputContext ctx, InputChord chord) -> Result<void> {
     EditorActionBindingDesc desc;
     desc.actionName = name;
     desc.context = ctx;
     desc.chord = chord;
     auto res = b.Bind(desc);
     if (res.IsErr()) {
-        return Result<void>::Err(res.GetError(),
-                                 "RegisterBuiltinBindings: " + std::string(res.GetMessage()));
+        return duct::PropagateError(res.GetError(), "RegisterBuiltinBindings: ");
     }
     return Result<void>::Ok();
 }
@@ -37,7 +35,7 @@ namespace {
 } // namespace
 
 auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
-                                        EditorBindingRegistry& bindings) -> Result<void> {
+                                       EditorBindingRegistry& bindings) -> Result<void> {
     using K = EditorActionKind;
     using KC = platform::KeyCode;
     using MB = platform::MouseButton;
@@ -46,40 +44,42 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
 
     // Register action names before binding chords so invalid bindings fail explicitly.
 
-#define REG(name, display, kind)                              \
-    do {                                                      \
-        auto _res = RegAction(actions, name, display, kind);  \
-        if (_res.IsErr()) return _res;                        \
+#define REG(name, display, kind)                                                                   \
+    do {                                                                                           \
+        auto _res = RegAction(actions, name, display, kind);                                       \
+        if (_res.IsErr())                                                                          \
+            return _res;                                                                           \
     } while (false)
 
     REG("duct.action.save", "Save", K::Trigger);
     REG("duct.action.undo", "Undo", K::Trigger);
     REG("duct.action.redo", "Redo", K::Trigger);
 
-    REG("duct.action.viewport.navigate",        "Viewport Navigate", K::Continuous);
-    REG("duct.action.viewport.move_forward",    "Move Forward",      K::Continuous);
-    REG("duct.action.viewport.move_backward",   "Move Backward",     K::Continuous);
-    REG("duct.action.viewport.move_left",       "Move Left",         K::Continuous);
-    REG("duct.action.viewport.move_right",      "Move Right",        K::Continuous);
-    REG("duct.action.viewport.move_up",         "Move Up",           K::Continuous);
-    REG("duct.action.viewport.move_down",       "Move Down",         K::Continuous);
-    REG("duct.action.viewport.speed_boost",     "Speed Boost",       K::Continuous);
-    REG("duct.action.viewport.adjust_speed",    "Adjust Speed",      K::Axis);
-    REG("duct.action.viewport.focus_selection", "Focus Selection",   K::Trigger);
+    REG("duct.action.viewport.navigate", "Viewport Navigate", K::Continuous);
+    REG("duct.action.viewport.move_forward", "Move Forward", K::Continuous);
+    REG("duct.action.viewport.move_backward", "Move Backward", K::Continuous);
+    REG("duct.action.viewport.move_left", "Move Left", K::Continuous);
+    REG("duct.action.viewport.move_right", "Move Right", K::Continuous);
+    REG("duct.action.viewport.move_up", "Move Up", K::Continuous);
+    REG("duct.action.viewport.move_down", "Move Down", K::Continuous);
+    REG("duct.action.viewport.speed_boost", "Speed Boost", K::Continuous);
+    REG("duct.action.viewport.adjust_speed", "Adjust Speed", K::Axis);
+    REG("duct.action.viewport.focus_selection", "Focus Selection", K::Trigger);
 
-    REG("duct.action.tool.select",    "Select Tool",    K::Trigger);
+    REG("duct.action.tool.select", "Select Tool", K::Trigger);
     REG("duct.action.tool.translate", "Translate Tool", K::Trigger);
-    REG("duct.action.tool.rotate",    "Rotate Tool",    K::Trigger);
-    REG("duct.action.tool.scale",     "Scale Tool",     K::Trigger);
+    REG("duct.action.tool.rotate", "Rotate Tool", K::Trigger);
+    REG("duct.action.tool.scale", "Scale Tool", K::Trigger);
 
 #undef REG
 
     // Bind default input chords after the action registry is complete.
 
-#define BIND(name, ctx, chord)                                     \
-    do {                                                           \
-        auto _res = BindChord(bindings, name, ctx, chord);         \
-        if (_res.IsErr()) return _res;                             \
+#define BIND(name, ctx, chord)                                                                     \
+    do {                                                                                           \
+        auto _res = BindChord(bindings, name, ctx, chord);                                         \
+        if (_res.IsErr())                                                                          \
+            return _res;                                                                           \
     } while (false)
 
     // Global bindings (each chord built inline as a local var).
@@ -123,12 +123,12 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
         return c;
     };
 
-    BIND("duct.action.viewport.move_forward",  CTX::Viewport, rmbKey(KC::W));
+    BIND("duct.action.viewport.move_forward", CTX::Viewport, rmbKey(KC::W));
     BIND("duct.action.viewport.move_backward", CTX::Viewport, rmbKey(KC::S));
-    BIND("duct.action.viewport.move_left",     CTX::Viewport, rmbKey(KC::A));
-    BIND("duct.action.viewport.move_right",    CTX::Viewport, rmbKey(KC::D));
-    BIND("duct.action.viewport.move_down",     CTX::Viewport, rmbKey(KC::Q));
-    BIND("duct.action.viewport.move_up",       CTX::Viewport, rmbKey(KC::E));
+    BIND("duct.action.viewport.move_left", CTX::Viewport, rmbKey(KC::A));
+    BIND("duct.action.viewport.move_right", CTX::Viewport, rmbKey(KC::D));
+    BIND("duct.action.viewport.move_down", CTX::Viewport, rmbKey(KC::Q));
+    BIND("duct.action.viewport.move_up", CTX::Viewport, rmbKey(KC::E));
 
     // speed_boost: spec §5.2 — Continuous, trigger=LShift, gate=RMB.
     {

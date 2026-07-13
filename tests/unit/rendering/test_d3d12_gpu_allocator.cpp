@@ -76,7 +76,7 @@ TEST(D3D12GpuAllocator, BackingBlockMetadataPreservesRf10AllocationContract) {
     };
 
     auto infoResult = MakeD3D12BackingAllocationCreateInfo(desc);
-    ASSERT_TRUE(infoResult.IsOk()) << std::string(infoResult.GetMessage());
+    ASSERT_TRUE(infoResult.IsOk()) << std::string(infoResult.GetError().Message());
 
     const auto info = infoResult.Unwrap();
     EXPECT_EQ(info.size, 4096u);
@@ -138,24 +138,24 @@ TEST(D3D12GpuAllocator, PlacedCompatibilityMaskSeparatesDomainAndResourceFamily)
     };
 
     auto bufferDesc = MakeD3D12BufferResourceDesc(buffer);
-    ASSERT_TRUE(bufferDesc.IsOk()) << bufferDesc.GetMessage();
+    ASSERT_TRUE(bufferDesc.IsOk()) << bufferDesc.GetError().Message();
     auto sampledDesc = MakeD3D12TextureResourceDesc(sampledTexture);
-    ASSERT_TRUE(sampledDesc.IsOk()) << sampledDesc.GetMessage();
+    ASSERT_TRUE(sampledDesc.IsOk()) << sampledDesc.GetError().Message();
     auto renderTargetDesc = MakeD3D12TextureResourceDesc(renderTargetTexture);
-    ASSERT_TRUE(renderTargetDesc.IsOk()) << renderTargetDesc.GetMessage();
+    ASSERT_TRUE(renderTargetDesc.IsOk()) << renderTargetDesc.GetError().Message();
 
     auto deviceLocalBuffer = D3D12PlacedResourceCompatibilityMask(
         RhiPlacedResourceKind::Buffer, GpuMemoryDomain::DeviceLocal, bufferDesc.Unwrap());
-    ASSERT_TRUE(deviceLocalBuffer.IsOk()) << deviceLocalBuffer.GetMessage();
+    ASSERT_TRUE(deviceLocalBuffer.IsOk()) << deviceLocalBuffer.GetError().Message();
     auto uploadBuffer = D3D12PlacedResourceCompatibilityMask(
         RhiPlacedResourceKind::Buffer, GpuMemoryDomain::Upload, bufferDesc.Unwrap());
-    ASSERT_TRUE(uploadBuffer.IsOk()) << uploadBuffer.GetMessage();
+    ASSERT_TRUE(uploadBuffer.IsOk()) << uploadBuffer.GetError().Message();
     auto sampledTextureMask = D3D12PlacedResourceCompatibilityMask(
         RhiPlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, sampledDesc.Unwrap());
-    ASSERT_TRUE(sampledTextureMask.IsOk()) << sampledTextureMask.GetMessage();
+    ASSERT_TRUE(sampledTextureMask.IsOk()) << sampledTextureMask.GetError().Message();
     auto renderTargetTextureMask = D3D12PlacedResourceCompatibilityMask(
         RhiPlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, renderTargetDesc.Unwrap());
-    ASSERT_TRUE(renderTargetTextureMask.IsOk()) << renderTargetTextureMask.GetMessage();
+    ASSERT_TRUE(renderTargetTextureMask.IsOk()) << renderTargetTextureMask.GetError().Message();
 
     EXPECT_NE(deviceLocalBuffer.Unwrap(), uploadBuffer.Unwrap());
     EXPECT_NE(deviceLocalBuffer.Unwrap(), sampledTextureMask.Unwrap());
@@ -185,8 +185,8 @@ TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
     auto result = allocator.AllocateBackingBlock(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("D3D12MA"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("D3D12MA"), std::string::npos);
 }
 
 TEST(D3D12GpuAllocator, ResidencyRiskPlacementEmitsPressureDiagnostic) {
@@ -217,8 +217,8 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPublicResourceCreation) {
     auto result = device.CreateBuffer(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("requires an initialized device"),
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("requires an initialized device"),
               std::string::npos);
 }
 
@@ -232,8 +232,8 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPlacedRequirementQueries) {
     };
     auto bufferResult = device.GetPlacedBufferRequirements(buffer, GpuMemoryDomain::DeviceLocal);
     ASSERT_TRUE(bufferResult.IsErr());
-    EXPECT_EQ(bufferResult.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(bufferResult.GetMessage()).find("requires an initialized device"),
+    EXPECT_EQ(bufferResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(bufferResult.GetError().Message()).find("requires an initialized device"),
               std::string::npos);
 
     const TextureDesc texture{
@@ -250,8 +250,8 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPlacedRequirementQueries) {
     };
     auto textureResult = device.GetPlacedTextureRequirements(texture, GpuMemoryDomain::DeviceLocal);
     ASSERT_TRUE(textureResult.IsErr());
-    EXPECT_EQ(textureResult.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(textureResult.GetMessage()).find("requires an initialized device"),
+    EXPECT_EQ(textureResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(textureResult.GetError().Message()).find("requires an initialized device"),
               std::string::npos);
 }
 
@@ -271,7 +271,7 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsCreateBindGroupLayout) {
     auto result = device.CreateBindGroupLayout(desc);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetMessage()).find("requires an initialized device"),
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("requires an initialized device"),
               std::string::npos);
 }

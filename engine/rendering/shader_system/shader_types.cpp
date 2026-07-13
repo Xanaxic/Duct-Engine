@@ -368,7 +368,7 @@ auto ValidatePipelineLayoutRoles(const PipelineLayoutDescriptor& layout)
         auto roleResult = ResolvePipelineLayoutGroupRole(group.group);
         if (roleResult.IsErr()) {
             report.compatible = false;
-            report.diagnostics.push_back(std::string(roleResult.GetMessage()));
+            report.diagnostics.push_back(std::string(roleResult.GetError().Message()));
             continue;
         }
 
@@ -392,7 +392,7 @@ auto ValidatePipelineLayoutRoles(const PipelineLayoutDescriptor& layout)
         auto numbering = ResolveShaderVisibleLayoutNumbering(role);
         if (numbering.IsErr()) {
             report.compatible = false;
-            report.diagnostics.push_back(std::string(numbering.GetMessage()));
+            report.diagnostics.push_back(std::string(numbering.GetError().Message()));
             continue;
         }
         if (group.resources.empty()) {

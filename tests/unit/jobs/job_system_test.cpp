@@ -41,7 +41,7 @@ TEST(JobSystem, DoubleInitializeReturnsAlreadyInitialized) {
 
     auto secondInit = system.Initialize(JobSystemDesc{});
     ASSERT_TRUE(secondInit.IsErr());
-    EXPECT_TRUE(secondInit.GetError() == ErrorCode::JobSystemAlreadyInitialized);
+    EXPECT_TRUE(secondInit.GetError().Code() == ErrorCode::JobSystemAlreadyInitialized);
 
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
@@ -51,7 +51,7 @@ TEST(JobSystem, SubmitBeforeInitializeReturnsNotInitialized) {
 
     auto result = system.Submit(JobDesc{.body = [](JobContext&) {}});
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError() == ErrorCode::JobSystemNotInitialized);
+    EXPECT_TRUE(result.GetError().Code() == ErrorCode::JobSystemNotInitialized);
 }
 
 TEST(JobSystem, DestructorFromNonOwnerTerminatesWhenSchedulerIsInitialized) {
@@ -181,7 +181,7 @@ TEST(JobSystem, MainThreadOnlyWaitFromNonOwnerDoesNotRunPinnedWork) {
     std::thread waiter([&] {
         auto waitResult = system.Wait(counter);
         if (waitResult.IsErr()) {
-            waitError.store(waitResult.GetError(), std::memory_order_release);
+            waitError.store(waitResult.GetError().Code(), std::memory_order_release);
         }
         waitReturned.store(true, std::memory_order_release);
     });
@@ -207,7 +207,7 @@ TEST(JobSystem, PumpMainThreadJobsFromNonOwnerReturnsJobWaitFailed) {
     std::thread pumpThread([&] {
         auto pumpResult = system.PumpMainThreadJobs();
         if (pumpResult.IsErr()) {
-            pumpError.store(pumpResult.GetError(), std::memory_order_release);
+            pumpError.store(pumpResult.GetError().Code(), std::memory_order_release);
         }
     });
     pumpThread.join();
@@ -241,7 +241,7 @@ TEST(JobSystem, MainThreadOnlySubmittedFromWorkerRunsWhenOwnerPumps) {
             counter = std::move(submitResult).Unwrap();
             submitOk.store(true, std::memory_order_release);
         } else {
-            submitError.store(submitResult.GetError(), std::memory_order_release);
+            submitError.store(submitResult.GetError().Code(), std::memory_order_release);
         }
     });
     submitThread.join();
@@ -338,11 +338,11 @@ TEST(JobSystem, PinnedBodyExceptionIsReportedByPumpAndWait) {
 
     auto pumpResult = system.PumpMainThreadJobs();
     ASSERT_TRUE(pumpResult.IsErr());
-    EXPECT_TRUE(pumpResult.GetError() == ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(pumpResult.GetError().Code() == ErrorCode::JobExecutionFailed);
 
     auto waitResult = system.Wait(counter);
     ASSERT_TRUE(waitResult.IsErr());
-    EXPECT_TRUE(waitResult.GetError() == ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(waitResult.GetError().Code() == ErrorCode::JobExecutionFailed);
 
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
@@ -433,7 +433,7 @@ TEST(JobSystem, SingleThreadScratchIsRestoredAfterException) {
         .debugName = "scratch-throwing-job",
     });
     ASSERT_TRUE(failingSubmit.IsErr());
-    EXPECT_TRUE(failingSubmit.GetError() == ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(failingSubmit.GetError().Code() == ErrorCode::JobExecutionFailed);
 
     auto followupSubmit = system.Submit(JobDesc{
         .body =
@@ -464,7 +464,7 @@ TEST(JobSystem, SingleThreadMainThreadOnlySubmitFromNonOwnerIsRejected) {
             .mainThreadOnly = true,
         });
         if (submitResult.IsErr()) {
-            submitError.store(submitResult.GetError(), std::memory_order_release);
+            submitError.store(submitResult.GetError().Code(), std::memory_order_release);
         }
     });
     submitThread.join();
@@ -483,7 +483,7 @@ TEST(JobSystem, SingleThreadBodyExceptionReturnsExecutionFailureAndKeepsShutdown
     });
 
     ASSERT_TRUE(submitResult.IsErr());
-    EXPECT_TRUE(submitResult.GetError() == ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(submitResult.GetError().Code() == ErrorCode::JobExecutionFailed);
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 
@@ -500,6 +500,6 @@ TEST(JobSystem, WorkerBodyExceptionIsReportedByWait) {
     auto counter = std::move(submitResult).Unwrap();
     auto waitResult = system.Wait(counter);
     ASSERT_TRUE(waitResult.IsErr());
-    EXPECT_TRUE(waitResult.GetError() == ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(waitResult.GetError().Code() == ErrorCode::JobExecutionFailed);
     EXPECT_TRUE(system.Shutdown().IsOk());
 }

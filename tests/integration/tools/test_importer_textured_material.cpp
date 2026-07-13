@@ -90,7 +90,7 @@ void RemoveTempDir(const std::filesystem::path& dir) {
 auto RequireSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uint32_t slot,
                               std::string_view kind) -> std::filesystem::path {
     auto result = duct::asset_importer::MakeSidecarOutputPath(meshOutputPath, slot, kind);
-    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     if (result.IsErr()) {
         return {};
     }
@@ -820,7 +820,7 @@ static void TestI9_UriResolutionSafety() {
         auto result =
             duct::asset_importer::ResolveTextureUriToFile(dummyFile, "data:image/png;base64,abc");
         EXPECT_TRUE(result.IsErr());
-        EXPECT_TRUE(std::string(result.GetMessage()).find("data: URIs") != std::string::npos);
+        EXPECT_TRUE(std::string(result.GetError().Message()).find("data: URIs") != std::string::npos);
     }
 
     // Reject embedded texture references (e.g. "*0").
@@ -898,7 +898,7 @@ static void TestI11_UnsupportedTextureUriFailsExplicitly() {
             importResult, inputPath, meshPath, sourceHash,
             duct::asset_importer::kDefaultImporterProfile, assetDatabase);
         ASSERT_TRUE(sidecarResult.IsErr());
-        EXPECT_TRUE(sidecarResult.GetError() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(sidecarResult.GetError().Code() == duct::ErrorCode::InvalidData);
     }
 
     RemoveTempDir(tempDir);
@@ -952,7 +952,7 @@ static void TestI12_EmbeddedTexturePayloadsProduceRoleSidecars() {
     auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
         importResult, inputPath, meshPath, sourceHash,
         duct::asset_importer::kDefaultImporterProfile, assetDatabase);
-    ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetMessage();
+    ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetError().Message();
     auto sidecars = std::move(sidecarResult).Unwrap();
     EXPECT_TRUE(sidecars.plans.size() == 3);
     EXPECT_TRUE(sidecars.assetInfos.size() == 3);
@@ -1050,15 +1050,15 @@ static void TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes() {
     };
 
     auto firstResult = buildWithBytes(ReadBinaryFile(firstBmpPath));
-    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetMessage();
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetError().Message();
     auto firstSidecars = std::move(firstResult).Unwrap();
 
     auto secondResult = buildWithBytes(ReadBinaryFile(firstBmpPath));
-    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetMessage();
+    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetError().Message();
     auto secondSidecars = std::move(secondResult).Unwrap();
 
     auto changedResult = buildWithBytes(ReadBinaryFile(secondBmpPath));
-    ASSERT_TRUE(changedResult.IsOk()) << changedResult.GetMessage();
+    ASSERT_TRUE(changedResult.IsOk()) << changedResult.GetError().Message();
     auto changedSidecars = std::move(changedResult).Unwrap();
 
     auto findAlbedoInfo = [](const duct::asset_importer::SidecarOutputResult& sidecars) {
@@ -1119,11 +1119,11 @@ static void TestI14_EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
     };
 
     auto firstResult = buildWithShape(2, 1);
-    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetMessage();
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetError().Message();
     auto firstSidecars = std::move(firstResult).Unwrap();
 
     auto changedShapeResult = buildWithShape(1, 2);
-    ASSERT_TRUE(changedShapeResult.IsOk()) << changedShapeResult.GetMessage();
+    ASSERT_TRUE(changedShapeResult.IsOk()) << changedShapeResult.GetError().Message();
     auto changedShapeSidecars = std::move(changedShapeResult).Unwrap();
 
     auto findAlbedoInfo = [](const duct::asset_importer::SidecarOutputResult& sidecars) {
@@ -1149,7 +1149,7 @@ static void TestI15_UnknownSidecarKindIsExplicitError() {
     const auto outputPathResult =
         duct::asset_importer::MakeSidecarOutputPath("model.ductmesh", 0, "unknown_texture");
     ASSERT_TRUE(outputPathResult.IsErr());
-    EXPECT_TRUE(outputPathResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(outputPathResult.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
 // I10: Missing external texture is a hard import failure, not a null-albedo fallback.

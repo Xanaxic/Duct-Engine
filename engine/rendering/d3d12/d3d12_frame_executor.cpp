@@ -57,8 +57,7 @@ auto D3D12FrameExecutor::Init(const D3D12FrameExecutorInitInfo& info) -> Result<
     auto frameSlotCount = ResolveD3D12FrameSlotCount(info.framesInFlight);
     if (frameSlotCount.IsErr()) {
         Shutdown();
-        return Result<void>::Err(frameSlotCount.GetError(),
-                                 std::string(frameSlotCount.GetMessage()));
+        return Result<void>::Err(frameSlotCount.GetError());
     }
     framesInFlight_ = frameSlotCount.Unwrap();
     frameFences_.Reset(framesInFlight_);
@@ -194,8 +193,8 @@ void D3D12FrameExecutor::AbortFrame() noexcept {
     auto recreate = RecreateClosedCommandList(*commandAllocators_[currentFrameSlot_].Get());
     if (recreate.IsErr()) {
         DUCT_LOG_ERROR(log::Category{"D3D12"}, "D3D12 command list discard recovery failed: %.*s",
-                       static_cast<int>(recreate.GetMessage().size()),
-                       recreate.GetMessage().data());
+                       static_cast<int>(recreate.GetError().Message().size()),
+                       recreate.GetError().Message().data());
     }
 }
 
@@ -212,8 +211,7 @@ auto D3D12FrameExecutor::ResetCurrentCommandListForRecording()
     -> Result<ID3D12GraphicsCommandList*> {
     auto init = RequireInitialized("D3D12 ResetCurrentCommandListForRecording");
     if (init.IsErr()) {
-        return Result<ID3D12GraphicsCommandList*>::Err(init.GetError(),
-                                                       std::string(init.GetMessage()));
+        return Result<ID3D12GraphicsCommandList*>::Err(init.GetError());
     }
     if (!frameInProgress_) {
         return Result<ID3D12GraphicsCommandList*>::Err(
@@ -282,7 +280,7 @@ auto D3D12FrameExecutor::ExecuteCurrentCommandList() -> Result<void> {
 auto D3D12FrameExecutor::SignalFence(const char* operation) -> Result<std::uint64_t> {
     auto init = RequireInitialized(operation != nullptr ? operation : "D3D12 SignalFence");
     if (init.IsErr()) {
-        return Result<std::uint64_t>::Err(init.GetError(), std::string(init.GetMessage()));
+        return Result<std::uint64_t>::Err(init.GetError());
     }
 
     const std::uint64_t value = ++fenceValue_;
@@ -317,8 +315,11 @@ auto D3D12FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* oper
 
     const DWORD waitResult = WaitForSingleObject(fenceEvent_, INFINITE);
     if (waitResult != WAIT_OBJECT_0) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "WaitForSingleObject failed while waiting for D3D12 fence");
+        const auto nativeError = static_cast<std::int64_t>(GetLastError());
+        return Result<void>::Err(Error(
+            ErrorCode::PlatformFailure, "WaitForSingleObject failed while waiting for D3D12 fence",
+            ErrorSubsystem::Rendering,
+            NativeErrorCode{.domain = NativeErrorDomain::Win32, .value = nativeError}));
     }
     return Result<void>::Ok();
 }
@@ -351,7 +352,7 @@ auto D3D12FrameExecutor::WaitForGpu() -> Result<void> {
 
     auto signalResult = SignalFence("ID3D12CommandQueue::Signal");
     if (signalResult.IsErr()) {
-        return Result<void>::Err(signalResult.GetError(), std::string(signalResult.GetMessage()));
+        return Result<void>::Err(signalResult.GetError());
     }
 
     auto waitResult = WaitForFenceValue(signalResult.Unwrap(), "ID3D12Fence::SetEventOnCompletion");
@@ -481,7 +482,7 @@ auto D3D12FrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchro
     auto init =
         RequireInitialized("D3D12 IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork");
     if (init.IsErr()) {
-        return Result<GpuRetirementToken>::Err(init.GetError(), std::string(init.GetMessage()));
+        return Result<GpuRetirementToken>::Err(init.GetError());
     }
     if (frameInProgress_) {
         return Result<GpuRetirementToken>::Err(
@@ -493,15 +494,13 @@ auto D3D12FrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchro
     auto signalResult =
         SignalFence(debugName != nullptr ? debugName : "ID3D12CommandQueue::Signal");
     if (signalResult.IsErr()) {
-        return Result<GpuRetirementToken>::Err(signalResult.GetError(),
-                                               std::string(signalResult.GetMessage()));
+        return Result<GpuRetirementToken>::Err(signalResult.GetError());
     }
     const auto progress = GpuProgressValue{signalResult.Unwrap()};
     auto waitResult = WaitForFenceValue(
         progress.value, debugName != nullptr ? debugName : "ID3D12Fence::SetEventOnCompletion");
     if (waitResult.IsErr()) {
-        return Result<GpuRetirementToken>::Err(waitResult.GetError(),
-                                               std::string(waitResult.GetMessage()));
+        return Result<GpuRetirementToken>::Err(waitResult.GetError());
     }
     lastSubmittedGpuProgress_ = progress;
     completedGpuProgress_ = progress;
@@ -516,8 +515,7 @@ auto D3D12FrameExecutor::BeginInternalCopyCommandList(const char* operation)
     -> Result<D3D12InternalCopyCommandList> {
     auto init = RequireInitialized("D3D12 BeginInternalCopyCommandList");
     if (init.IsErr()) {
-        return Result<D3D12InternalCopyCommandList>::Err(init.GetError(),
-                                                         std::string(init.GetMessage()));
+        return Result<D3D12InternalCopyCommandList>::Err(init.GetError());
     }
 
     D3D12InternalCopyCommandList command{};
@@ -568,7 +566,7 @@ auto D3D12FrameExecutor::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList&
     auto signalResult = SignalFence("ID3D12CommandQueue::Signal(copy)");
     if (signalResult.IsErr()) {
         return RecordSubmittedFrameFenceSignalFailure(*deviceLostTracker_,
-                                                      signalResult.GetMessage());
+                                                      signalResult.GetError().Message());
     }
     const std::uint64_t submittedFence = signalResult.Unwrap();
     lastSubmittedGpuProgress_ = GpuProgressValue{submittedFence};

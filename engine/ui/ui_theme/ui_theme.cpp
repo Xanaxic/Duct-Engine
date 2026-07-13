@@ -233,18 +233,18 @@ auto MakeThemeSource(UiThemeId id) -> Result<UiThemeSourceTokens> {
         return Result<UiThemeSourceTokens>::Ok(MakePreviewGraphiteSource());
     }
     return Result<UiThemeSourceTokens>::Err(ErrorCode::InvalidData,
-                                             "MakeThemeSource: unknown UiThemeId");
+                                            "MakeThemeSource: unknown UiThemeId");
 }
 
 auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts, float dpiScale)
     -> Result<UiThemeRuntimeTokens> {
     if (!std::isfinite(dpiScale) || dpiScale <= 0.0F || dpiScale > 8.0F) {
-        return Result<UiThemeRuntimeTokens>::Err(
-            ErrorCode::InvalidData, "ResolveThemeTokens: dpiScale must be in (0,8]");
+        return Result<UiThemeRuntimeTokens>::Err(ErrorCode::InvalidData,
+                                                 "ResolveThemeTokens: dpiScale must be in (0,8]");
     }
     auto valid = ValidateSource(source);
     if (valid.IsErr()) {
-        return Result<UiThemeRuntimeTokens>::Err(valid.GetError(), std::string(valid.GetMessage()));
+        return Result<UiThemeRuntimeTokens>::Err(valid.GetError());
     }
 
     UiThemeRuntimeTokens runtime{};
@@ -263,9 +263,8 @@ auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& font
         request.sizePx *= dpiScale;
         auto resolved = fonts.ResolveFont(request);
         if (resolved.IsErr()) {
-            return Result<UiThemeRuntimeTokens>::Err(
-                resolved.GetError(), "ResolveThemeTokens: font role " + std::to_string(i) + ": " +
-                                         std::string(resolved.GetMessage()));
+            return duct::PropagateError(resolved.GetError(), "ResolveThemeTokens: font role " +
+                                                                 std::to_string(i) + ": ");
         }
         const UiFontBinding binding = resolved.Unwrap();
         if (!binding.handle.IsValid() || !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F) {

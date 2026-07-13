@@ -92,7 +92,7 @@ void WriteU32LE(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t
             std::vector<std::byte>(static_cast<std::size_t>(vertexCount) * 8U, std::byte{0x01}),
             std::vector<std::byte>(static_cast<std::size_t>(vertexCount) * 8U, std::byte{0x40}),
         });
-    EXPECT_TRUE(mesh.IsOk()) << mesh.GetMessage();
+    EXPECT_TRUE(mesh.IsOk()) << mesh.GetError().Message();
     return std::move(mesh).Unwrap();
 }
 
@@ -101,12 +101,12 @@ void WriteU32LE(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t
 TEST(GeometryAsset, ForwardTraditionalAcceptsCurrentStaticPbrSchema) {
     auto mesh = MakeTriangleMesh();
     auto result = duct::render_assets::geometry::ValidateGeometryBackendCompatibility(mesh);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 }
 
 TEST(GeometryAsset, ForwardTraditionalRejectsMeshletExecutionExplicitly) {
     auto bytesResult = duct::resource::WriteMeshToBytes(MakeTriangleMesh());
-    ASSERT_TRUE(bytesResult.IsOk()) << bytesResult.GetMessage();
+    ASSERT_TRUE(bytesResult.IsOk()) << bytesResult.GetError().Message();
     auto bytes = std::move(bytesResult).Unwrap();
 
     constexpr std::size_t kOptionalBlockOffset = 64U + 16U + (4U * 16U) + 16U + 40U + 16U;
@@ -120,11 +120,11 @@ TEST(GeometryAsset, ForwardTraditionalRejectsMeshletExecutionExplicitly) {
 
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
-    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     auto mesh = std::move(loadResult).Unwrap();
     auto result = duct::render_assets::geometry::ValidateGeometryBackendCompatibility(mesh);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetMessage().find("meshlet") != std::string_view::npos);
+    EXPECT_TRUE(result.GetError().Message().find("meshlet") != std::string_view::npos);
 }
 
 TEST(GeometryAsset, BackendSupportAcceptsSkinnedCompatibilityWhenDeclared) {
@@ -139,7 +139,7 @@ TEST(GeometryAsset, BackendSupportAcceptsSkinnedCompatibilityWhenDeclared) {
     auto result =
         duct::render_assets::geometry::ValidateGeometryBackendCompatibility(mesh, support);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 }
 
 TEST(GeometryAsset, BackendSupportRequiresStaticPbrBaseStream) {
@@ -155,5 +155,5 @@ TEST(GeometryAsset, BackendSupportRequiresStaticPbrBaseStream) {
         duct::render_assets::geometry::ValidateGeometryBackendCompatibility(mesh, support);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetMessage().find("StaticPBR") != std::string_view::npos);
+    EXPECT_TRUE(result.GetError().Message().find("StaticPBR") != std::string_view::npos);
 }

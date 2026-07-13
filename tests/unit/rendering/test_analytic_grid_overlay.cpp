@@ -51,18 +51,18 @@ void AddScenePass(FrameGraph& graph, ResourceHandle color, ResourceHandle depth)
         [](duct::frame_graph::ExecuteContext&) -> duct::Result<void> {
             return duct::Result<void>::Ok();
         });
-    ASSERT_TRUE(pass.IsOk()) << pass.GetMessage();
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
     auto colorAttachment =
         builder.SetColorAttachment(color, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
-    ASSERT_TRUE(colorAttachment.IsOk()) << colorAttachment.GetMessage();
+    ASSERT_TRUE(colorAttachment.IsOk()) << colorAttachment.GetError().Message();
     auto depthAttachment =
         builder.SetDepthAttachment(depth, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
-    ASSERT_TRUE(depthAttachment.IsOk()) << depthAttachment.GetMessage();
+    ASSERT_TRUE(depthAttachment.IsOk()) << depthAttachment.GetError().Message();
 }
 
 [[nodiscard]] auto LoadShaderLibrary() -> duct::shader::ShaderLibrary {
     auto library = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
-    EXPECT_TRUE(library.IsOk()) << std::string(library.GetMessage());
+    EXPECT_TRUE(library.IsOk()) << std::string(library.GetError().Message());
     return std::move(library).Unwrap();
 }
 
@@ -93,14 +93,14 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
             .device = &device,
             .shaderLibrary = &shaderLibrary,
         });
-    ASSERT_TRUE(pass.IsOk()) << pass.GetMessage();
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
     FrameGraph graph;
     auto& builder = graph.GetBuilder();
     auto color = builder.CreateTexture(MakeSceneColorDesc());
-    ASSERT_TRUE(color.IsOk()) << color.GetMessage();
+    ASSERT_TRUE(color.IsOk()) << color.GetError().Message();
     auto depth = builder.CreateTexture(MakeSceneDepthDesc());
-    ASSERT_TRUE(depth.IsOk()) << depth.GetMessage();
+    ASSERT_TRUE(depth.IsOk()) << depth.GetError().Message();
     AddScenePass(graph, color.Unwrap(), depth.Unwrap());
 
     duct::render::RenderOverlayFrameContext context{
@@ -115,11 +115,11 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     };
 
     auto build = pass.Unwrap()->Build(context);
-    ASSERT_TRUE(build.IsOk()) << build.GetMessage();
+    ASSERT_TRUE(build.IsOk()) << build.GetError().Message();
     auto compile = graph.Compile();
-    ASSERT_TRUE(compile.IsOk()) << compile.GetMessage();
+    ASSERT_TRUE(compile.IsOk()) << compile.GetError().Message();
     auto planResult = graph.GetCompilePlan();
-    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
     ASSERT_EQ(plan.passes.size(), 2U);
     const auto& overlay = plan.passes[1];
@@ -151,14 +151,14 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
             .device = &device,
             .shaderLibrary = &shaderLibrary,
         });
-    ASSERT_TRUE(pass.IsOk()) << pass.GetMessage();
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
     FrameGraph graph;
     auto& builder = graph.GetBuilder();
     auto color = builder.CreateTexture(MakeSceneColorDesc());
-    ASSERT_TRUE(color.IsOk()) << color.GetMessage();
+    ASSERT_TRUE(color.IsOk()) << color.GetError().Message();
     auto depth = builder.CreateTexture(MakeSceneDepthDesc());
-    ASSERT_TRUE(depth.IsOk()) << depth.GetMessage();
+    ASSERT_TRUE(depth.IsOk()) << depth.GetError().Message();
     AddScenePass(graph, color.Unwrap(), depth.Unwrap());
 
     duct::render::RenderOverlayFrameContext context{
@@ -174,7 +174,7 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
 
     auto build = pass.Unwrap()->Build(context);
     EXPECT_TRUE(build.IsErr());
-    EXPECT_NE(std::string(build.GetMessage()).find("scene color resource format"),
+    EXPECT_NE(std::string(build.GetError().Message()).find("scene color resource format"),
               std::string::npos);
     pass.Unwrap()->Shutdown();
 }

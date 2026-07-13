@@ -236,7 +236,7 @@ TEST(Ecb, EcbOutOfRangeStreamReturnsError) {
     ECB ecb(w, 1);
     auto result = ecb.CreateEntity(99);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_TRUE(ecb.IsEmpty());
     ASSERT_TRUE(ecb.Playback().IsOk());
     EXPECT_EQ(w.GetEntityCount(), 0u);
@@ -254,7 +254,7 @@ TEST(Ecb, EcbAddComponentOutOfRangeStreamDoesNotMovePayload) {
     auto result = ecb.AddComponent(e, std::move(payload), 99);
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_FALSE(moved);
     EXPECT_TRUE(ecb.IsEmpty());
 }
@@ -275,9 +275,10 @@ TEST(Ecb, EcbPlaybackAggregatesMultipleFailures) {
 
     auto result = ecb.Playback();
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::EntityNotFound);
-    // Message mentions both failures (count "2").
-    EXPECT_NE(std::string(result.GetMessage()).find("2 ECB command"), std::string::npos);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);
+    EXPECT_NE(duct::FormatError(result.GetError()).find("2 ECB command"), std::string::npos);
+    ASSERT_EQ(result.GetError().RelatedErrors().size(), 1u);
+    EXPECT_EQ(result.GetError().RelatedErrors().front().Code(), duct::ErrorCode::EntityNotFound);
     // The valid create still applied.
     EXPECT_EQ(w.GetEntityCount(), 1u);
 }

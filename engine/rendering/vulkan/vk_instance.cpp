@@ -134,8 +134,7 @@ auto VulkanInstance::Create(const char* appName, bool enableValidation, bool ena
     VkInstance instance = VK_NULL_HANDLE;
     const VkResult result = vkCreateInstance(&createInfo, nullptr, &instance);
     if (result != VK_SUCCESS) {
-        return Result<VulkanInstance>::Err(VkResultToErrorCode(result),
-                                           BuildVkErrorMessage("vkCreateInstance", result));
+        return Result<VulkanInstance>::Err(MakeVkError("vkCreateInstance", result));
     }
 
     // ── Create debug messenger ───────────────────────────────────
@@ -152,8 +151,8 @@ auto VulkanInstance::Create(const char* appName, bool enableValidation, bool ena
             impl->debugMessenger_ = std::move(debugMessenger).Unwrap();
         } else {
             DUCT_LOG_WARN(log::Category{"Vulkan"}, "Debug messenger disabled: %.*s",
-                          static_cast<int>(debugMessenger.GetMessage().size()),
-                          debugMessenger.GetMessage().data());
+                          static_cast<int>(debugMessenger.GetError().Message().size()),
+                          debugMessenger.GetError().Message().data());
         }
     }
 

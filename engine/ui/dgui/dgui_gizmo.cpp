@@ -125,7 +125,7 @@ auto DrawGizmo(const DguiContext& ctx, const DguiGizmoDesc& desc) -> Result<Dgui
     }
     auto validRect = ValidateRect(desc.viewportRect, "DGUI gizmo");
     if (validRect.IsErr()) {
-        return Result<DguiGizmoResult>::Err(validRect.GetError(), std::string(validRect.GetMessage()));
+        return Result<DguiGizmoResult>::Err(validRect.GetError());
     }
     if (!IsFinite(desc.snapValue.x) || !IsFinite(desc.snapValue.y) ||
         !IsFinite(desc.snapValue.z)) {
@@ -135,16 +135,15 @@ auto DrawGizmo(const DguiContext& ctx, const DguiGizmoDesc& desc) -> Result<Dgui
 
     auto operation = ToOperation(desc.operation);
     if (operation.IsErr()) {
-        return Result<DguiGizmoResult>::Err(operation.GetError(), std::string(operation.GetMessage()));
+        return Result<DguiGizmoResult>::Err(operation.GetError());
     }
     auto mode = ToMode(desc.mode);
     if (mode.IsErr()) {
-        return Result<DguiGizmoResult>::Err(mode.GetError(), std::string(mode.GetMessage()));
+        return Result<DguiGizmoResult>::Err(mode.GetError());
     }
     auto validContext = ValidateContext(ctx, "DGUI gizmo");
     if (validContext.IsErr()) {
-        return Result<DguiGizmoResult>::Err(validContext.GetError(),
-                                            std::string(validContext.GetMessage()));
+        return Result<DguiGizmoResult>::Err(validContext.GetError());
     }
 
     ApplyThemeGizmoColors(ctx.Style());

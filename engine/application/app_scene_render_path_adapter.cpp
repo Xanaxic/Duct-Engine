@@ -41,9 +41,8 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
 
     auto swapchainResult = context.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return Result<render::RenderOutputSetDesc>::Err(
-            swapchainResult.GetError(), "Scene product setup swapchain query failed: " +
-                                            std::string(swapchainResult.GetMessage()));
+        return duct::PropagateError(swapchainResult.GetError(),
+                                    "Scene product setup swapchain query failed: ");
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
 
@@ -99,8 +98,7 @@ struct AppSceneRenderPathAdapter::Impl {
 auto BuildSceneProductRenderSetupDesc(EngineContext& context) -> Result<render::RenderSetupDesc> {
     auto outputSetResult = BuildSceneProductOutputSet(context);
     if (outputSetResult.IsErr()) {
-        return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError(),
-                                                    std::string(outputSetResult.GetMessage()));
+        return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError());
     }
 
     render::RenderSetupDesc desc;
@@ -129,8 +127,7 @@ auto ValidateSceneProductRenderSetup(EngineContext& context)
     -> Result<render::RenderSetupValidationReport> {
     auto setupDescResult = BuildSceneProductRenderSetupDesc(context);
     if (setupDescResult.IsErr()) {
-        return Result<render::RenderSetupValidationReport>::Err(
-            setupDescResult.GetError(), std::string(setupDescResult.GetMessage()));
+        return Result<render::RenderSetupValidationReport>::Err(setupDescResult.GetError());
     }
     return render::ValidateRenderSetupDesc(setupDescResult.Unwrap(),
                                            AvailableSceneProductCapabilities());
@@ -143,24 +140,21 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
     -> Result<std::unique_ptr<AppSceneRenderPathAdapter>> {
     auto setupDescResult = BuildSceneProductRenderSetupDesc(context);
     if (setupDescResult.IsErr()) {
-        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            setupDescResult.GetError(), std::string(setupDescResult.GetMessage()));
+        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(setupDescResult.GetError());
     }
 
     auto setupDesc = std::move(setupDescResult).Unwrap();
     auto setupValidation =
         render::ValidateRenderSetupDesc(setupDesc, AvailableSceneProductCapabilities());
     if (setupValidation.IsErr()) {
-        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            setupValidation.GetError(), "Scene product RenderSetup validation failed: " +
-                                            std::string(setupValidation.GetMessage()));
+        return duct::PropagateError(setupValidation.GetError(),
+                                    "Scene product RenderSetup validation failed: ");
     }
 
     auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
-        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            shaderLibrary.GetError(),
-            "Scene product shader library load failed: " + std::string(shaderLibrary.GetMessage()));
+        return duct::PropagateError(shaderLibrary.GetError(),
+                                    "Scene product shader library load failed: ");
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
 
@@ -168,10 +162,8 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
     render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
     auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
     if (providerRegistration.IsErr()) {
-        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            providerRegistration.GetError(),
-            "Scene product forward provider registration failed: " +
-                std::string(providerRegistration.GetMessage()));
+        return duct::PropagateError(providerRegistration.GetError(),
+                                    "Scene product forward provider registration failed: ");
     }
 
     auto runtimeContext = ToRenderRuntimeContext(context);
@@ -184,9 +176,8 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
             .pipelineRegistry = &pipelineRegistry,
         });
     if (sceneResult.IsErr()) {
-        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            sceneResult.GetError(), "Scene product forward runtime creation failed: " +
-                                        std::string(sceneResult.GetMessage()));
+        return duct::PropagateError(sceneResult.GetError(),
+                                    "Scene product forward runtime creation failed: ");
     }
 
     auto adapter = std::make_unique<AppSceneRenderPathAdapter>();
@@ -199,9 +190,8 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
         .retirementWaiter = &adapter->impl_->retirementWaiter,
     });
     if (lifecycleResult.IsErr()) {
-        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            lifecycleResult.GetError(), "Scene product RenderFrameLifecycle creation failed: " +
-                                            std::string(lifecycleResult.GetMessage()));
+        return duct::PropagateError(lifecycleResult.GetError(),
+                                    "Scene product RenderFrameLifecycle creation failed: ");
     }
     adapter->impl_->setupDesc = std::move(setupDesc);
     adapter->impl_->setupReport = std::move(setupValidation).Unwrap();
@@ -211,9 +201,8 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
     auto bindLifecycle =
         adapter->impl_->renderRuntime->BindFrameLifecycle(*adapter->impl_->lifecycle);
     if (bindLifecycle.IsErr()) {
-        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
-            bindLifecycle.GetError(), "Scene product render runtime lifecycle binding failed: " +
-                                          std::string(bindLifecycle.GetMessage()));
+        return duct::PropagateError(bindLifecycle.GetError(),
+                                    "Scene product render runtime lifecycle binding failed: ");
     }
 
     DUCT_LOG_INFO(kLogCategory, "Scene product adapter created through RenderSetup");
@@ -264,7 +253,7 @@ void AppSceneRenderPathAdapter::Shutdown(EngineContext& engine) {
             auto abortResult = AbortRenderFrame(render::RenderFrameAbortReason::Shutdown);
             if (abortResult.IsErr()) {
                 DUCT_LOG_WARN(kLogCategory, "Scene product shutdown abort failed: %s",
-                              std::string(abortResult.GetMessage()).c_str());
+                              std::string(abortResult.GetError().Message()).c_str());
             }
         }
         (void)engine;
@@ -289,16 +278,14 @@ auto AppSceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Resul
 
     auto outputSetResult = BuildSceneProductOutputSet(engine);
     if (outputSetResult.IsErr()) {
-        return Result<void>::Err(outputSetResult.GetError(),
-                                 std::string(outputSetResult.GetMessage()));
+        return Result<void>::Err(outputSetResult.GetError());
     }
     impl_->setupDesc.outputSet = std::move(outputSetResult).Unwrap();
     auto validation =
         render::ValidateRenderSetupDesc(impl_->setupDesc, AvailableSceneProductCapabilities());
     if (validation.IsErr()) {
-        return Result<void>::Err(validation.GetError(),
-                                 "Scene product per-frame setup validation failed: " +
-                                     std::string(validation.GetMessage()));
+        return duct::PropagateError(validation.GetError(),
+                                    "Scene product per-frame setup validation failed: ");
     }
     impl_->setupReport = std::move(validation).Unwrap();
 
@@ -308,28 +295,26 @@ auto AppSceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Resul
         .outputSet = impl_->setupDesc.outputSet,
     });
     if (tokenResult.IsErr()) {
-        return Result<void>::Err(tokenResult.GetError(), std::string(tokenResult.GetMessage()));
+        return Result<void>::Err(tokenResult.GetError());
     }
     impl_->activeToken = std::move(tokenResult).Unwrap();
     auto serialResult = impl_->activeToken->GetFrameSerial();
     if (serialResult.IsErr()) {
-        return Result<void>::Err(serialResult.GetError(), std::string(serialResult.GetMessage()));
+        return Result<void>::Err(serialResult.GetError());
     }
     impl_->activeSerial = serialResult.Unwrap();
     auto snapshotResult = render::CreateRenderFrameSnapshot(
         render::RenderFrameKind::Scene, impl_->activeSerial, impl_->setupDesc.outputSet, 0.0, 0.0);
     if (snapshotResult.IsErr()) {
-        return Result<void>::Err(snapshotResult.GetError(),
-                                 "Scene product frame snapshot creation failed: " +
-                                     std::string(snapshotResult.GetMessage()));
+        return duct::PropagateError(snapshotResult.GetError(),
+                                    "Scene product frame snapshot creation failed: ");
     }
     impl_->activeSnapshot = std::move(snapshotResult).Unwrap();
     auto pipelineBegin =
         impl_->renderRuntime->BeginFrame(*impl_->activeSnapshot, *impl_->activeToken);
     if (pipelineBegin.IsErr()) {
-        return Result<void>::Err(pipelineBegin.GetError(),
-                                 "Forward runtime BeginFrame failed: " +
-                                     std::string(pipelineBegin.GetMessage()));
+        return duct::PropagateError(pipelineBegin.GetError(),
+                                    "Forward runtime BeginFrame failed: ");
     }
     return Result<void>::Ok();
 }

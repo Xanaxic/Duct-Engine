@@ -60,7 +60,7 @@ void PrintError(std::string_view step, ErrorCode code, std::string_view message)
 }
 
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
-    PrintError(step, result.GetError(), result.GetMessage());
+    PrintError(step, result.GetError().Code(), result.GetError().Message());
 }
 
 // Construct a minimal indexed-triangle mesh.

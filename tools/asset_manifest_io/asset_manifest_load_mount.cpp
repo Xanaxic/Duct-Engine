@@ -70,13 +70,13 @@ auto LoadAndMountManifest(duct::io::VFS& vfs, duct::resource::AssetRegistry& reg
     auto readResult = vfs.ReadBinary(normalizedPath);
     if (readResult.IsErr()) {
         return duct::Result<duct::resource::ManifestMountResult>::Err(
-            readResult.GetError(), std::string(readResult.GetMessage()));
+            readResult.GetError());
     }
 
     auto parseResult = ParseManifestFromJson(std::move(readResult).Unwrap());
     if (parseResult.IsErr()) {
         return duct::Result<duct::resource::ManifestMountResult>::Err(
-            parseResult.GetError(), std::string(parseResult.GetMessage()));
+            parseResult.GetError());
     }
     auto manifest = std::move(parseResult).Unwrap();
 
