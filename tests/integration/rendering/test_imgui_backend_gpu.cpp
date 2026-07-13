@@ -22,6 +22,7 @@
 #include "engine/ui/imgui_backend/imgui_backend.h"
 
 #include "tests/shared/rendering/gpu_test_helpers.h"
+#include "tests/shared/rendering/swapchain_clear_frame.h"
 
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -49,13 +50,15 @@ namespace {
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
     std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
                 step.data(), static_cast<unsigned>(result.GetError().Code()),
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 void PrintResultError(std::string_view step, const duct::Result<void>& result) {
     std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
                 step.data(), static_cast<unsigned>(result.GetError().Code()),
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct UploadedTexture {
@@ -390,7 +393,8 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
         FAIL() << "Command list end failed.";
     }
     activeFrame.Disarm();
-    auto submit = device.SubmitAndPresent(*cmdList);
+    auto submit =
+        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device.SubmitAndPresent(*cmdList));
     if (submit.IsErr()) {
         PrintResultError("SubmitAndPresent", submit);
         FAIL() << "SubmitAndPresent failed.";
@@ -481,7 +485,9 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     ASSERT_TRUE(commandList.Unwrap()->EndRendering().IsOk());
     ASSERT_TRUE(commandList.Unwrap()->End().IsOk());
     activeFrame.Disarm();
-    ASSERT_TRUE(device.SubmitAndPresent(*commandList.Unwrap()).IsOk());
+    ASSERT_TRUE(duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+                    device.SubmitAndPresent(*commandList.Unwrap()))
+                    .IsOk());
     device.WaitIdle();
     host.OnFrameSlotRetired(duct::render::RenderFrameSlot{frameContext.Unwrap().frameSlot},
                             duct::render::RenderFrameSerial{1});

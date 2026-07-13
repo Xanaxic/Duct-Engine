@@ -56,8 +56,10 @@ class D3D12DeviceLostTracker {
     D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
     const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void>;
 
+[[nodiscard]] auto MakeSubmittedFrameUntrackableError(D3D12DeviceLostTracker& tracker,
+                                                      std::string message, Error&& cause) -> Error;
+
 [[nodiscard]] auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,
-                                                          std::string_view signalFailureMessage)
-    -> Result<void>;
+                                                          Error&& signalFailure) -> Error;
 
 } // namespace duct::rhi::d3d12

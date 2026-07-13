@@ -206,16 +206,22 @@ TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailurePoisonsDevice) {
         [&notification](const DeviceLostInfo& info) { notification = info.message; });
     ASSERT_TRUE(observer.IsOk()) << observer.GetError().Message();
 
-    auto result = RecordSubmittedFrameFenceSignalFailure(
-        tracker, "ID3D12CommandQueue::Signal(frame) failed (HRESULT=0x80004005)");
+    auto error = RecordSubmittedFrameFenceSignalFailure(
+        tracker, duct::Error(ErrorCode::BackendFailure,
+                             "ID3D12CommandQueue::Signal(frame) failed (HRESULT=0x80004005)",
+                             duct::ErrorSubsystem::Rendering,
+                             duct::NativeErrorCode{.domain = duct::NativeErrorDomain::HResult,
+                                                   .value = E_FAIL}));
 
-    EXPECT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), ErrorCode::DeviceLost);
-    EXPECT_NE(result.GetError().Message().find("frame lifetime cannot be tracked safely"),
+    EXPECT_EQ(error.Code(), ErrorCode::DeviceLost);
+    EXPECT_NE(error.Message().find("frame lifetime cannot be tracked safely"),
               std::string_view::npos);
+    ASSERT_EQ(error.RelatedErrors().size(), 1U);
+    ASSERT_TRUE(error.RelatedErrors()[0].NativeCode().has_value());
+    EXPECT_EQ(error.RelatedErrors()[0].NativeCode()->domain, duct::NativeErrorDomain::HResult);
+    EXPECT_EQ(error.RelatedErrors()[0].NativeCode()->value, E_FAIL);
     EXPECT_TRUE(tracker.IsDeviceLost());
     EXPECT_NE(tracker.LostInfo().message.find("ExecuteCommandLists"), std::string_view::npos);
-    EXPECT_NE(tracker.LostInfo().message.find("0x80004005"), std::string_view::npos);
     EXPECT_EQ(notification, tracker.LostInfo().message);
 }
 

@@ -4700,57 +4700,66 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
     return Result<void>::Ok();
 }
 
-auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
+auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<RhiSubmitAndPresentOutcome> {
     if (!impl_ || !impl_->device_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::NotInitialized,
-                                 "D3D12 SubmitAndPresent requires an initialized device",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(
+            ErrorCode::NotInitialized, "D3D12 SubmitAndPresent requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("SubmitAndPresent"),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(ErrorCode::DeviceLost,
+                                                       impl_->DeviceLostMessage("SubmitAndPresent"),
+                                                       duct::ErrorSubsystem::Rendering);
     }
     if (!impl_->IsFrameInProgress()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 SubmitAndPresent requires an active frame",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(
+            ErrorCode::InvalidData, "D3D12 SubmitAndPresent requires an active frame",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->currentCommandList_ == nullptr || &cmdList != impl_->currentCommandList_.get()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SubmitAndPresent: command list not from this device/frame",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(
+            ErrorCode::InvalidData, "SubmitAndPresent: command list not from this device/frame",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto* d3d12CommandList = impl_->currentCommandList_.get();
     if (!d3d12CommandList->IsExecutable()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SubmitAndPresent: command list is not executable",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(
+            ErrorCode::InvalidData, "SubmitAndPresent: command list is not executable",
+            duct::ErrorSubsystem::Rendering);
     }
     if (d3d12CommandList->FrameSerial() != impl_->FrameSerial()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SubmitAndPresent: command list frame serial is stale",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(
+            ErrorCode::InvalidData, "SubmitAndPresent: command list frame serial is stale",
+            duct::ErrorSubsystem::Rendering);
     }
+
+    auto finishUntrackable = [this](std::string message,
+                                    Error&& cause) -> Result<RhiSubmitAndPresentOutcome> {
+        impl_->EndFrameAfterFailure();
+        return Result<RhiSubmitAndPresentOutcome>::Ok(
+            RhiUntrackableSubmission(MakeSubmittedFrameUntrackableError(
+                impl_->deviceLostTracker_, std::move(message), std::move(cause))));
+    };
 
     auto closeResult = impl_->frameExecutor_.CloseCurrentCommandList();
     if (closeResult.IsErr()) {
         impl_->EndFrameAfterFailure();
-        return closeResult;
+        return Result<RhiSubmitAndPresentOutcome>::Err(std::move(closeResult).TakeError());
     }
 
     auto executeResult = impl_->frameExecutor_.ExecuteCurrentCommandList();
     if (executeResult.IsErr()) {
         impl_->EndFrameAfterFailure();
-        return executeResult;
+        return Result<RhiSubmitAndPresentOutcome>::Err(std::move(executeResult).TakeError());
     }
 
     auto signalResult = impl_->SignalFence("ID3D12CommandQueue::Signal(frame)");
     if (signalResult.IsErr()) {
         impl_->EndFrameAfterFailure();
-        return RecordSubmittedFrameFenceSignalFailure(impl_->deviceLostTracker_,
-                                                      signalResult.GetError().Message());
+        return Result<RhiSubmitAndPresentOutcome>::Ok(
+            RhiUntrackableSubmission(RecordSubmittedFrameFenceSignalFailure(
+                impl_->deviceLostTracker_, std::move(signalResult).TakeError())));
     }
     const std::uint64_t submittedFence = signalResult.Unwrap();
     const GpuProgressValue submittedProgress{submittedFence};
@@ -4759,26 +4768,21 @@ auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     for (BufferHandle buffer : d3d12CommandList->UsedBuffers()) {
         auto recordResult = impl_->registries_.buffers.Lookup(buffer, "SubmitAndPresent buffer");
         if (recordResult.IsErr()) {
-            impl_->EndFrameAfterFailure();
-            impl_->deviceLostTracker_.RecordDeviceLost(
-                "D3D12 submitted command list buffer lifetime tracking failed: " +
-                std::string(recordResult.GetError().Message()));
-            return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"),
-                                     duct::ErrorSubsystem::Rendering);
+            return finishUntrackable("D3D12 submitted command list buffer lifetime tracking failed",
+                                     std::move(recordResult)
+                                         .TakeError()
+                                         .WithContext("tracking submitted D3D12 buffer lifetime"));
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
     for (TextureHandle texture : d3d12CommandList->UsedTextures()) {
         auto recordResult = impl_->registries_.textures.Lookup(texture, "SubmitAndPresent texture");
         if (recordResult.IsErr()) {
-            impl_->EndFrameAfterFailure();
-            impl_->deviceLostTracker_.RecordDeviceLost(
-                "D3D12 submitted command list texture lifetime tracking failed: " +
-                std::string(recordResult.GetError().Message()));
-            return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"),
-                                     duct::ErrorSubsystem::Rendering);
+            return finishUntrackable(
+                "D3D12 submitted command list texture lifetime tracking failed",
+                std::move(recordResult)
+                    .TakeError()
+                    .WithContext("tracking submitted D3D12 texture lifetime"));
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
@@ -4786,13 +4790,11 @@ auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
         auto recordResult = impl_->registries_.pipelineLayouts.Lookup(
             pipelineLayout, "SubmitAndPresent pipeline layout");
         if (recordResult.IsErr()) {
-            impl_->EndFrameAfterFailure();
-            impl_->deviceLostTracker_.RecordDeviceLost(
-                "D3D12 submitted command list pipeline layout lifetime tracking failed: " +
-                std::string(recordResult.GetError().Message()));
-            return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"),
-                                     duct::ErrorSubsystem::Rendering);
+            return finishUntrackable(
+                "D3D12 submitted command list pipeline layout lifetime tracking failed",
+                std::move(recordResult)
+                    .TakeError()
+                    .WithContext("tracking submitted D3D12 pipeline layout lifetime"));
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
@@ -4800,58 +4802,58 @@ auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
         auto recordResult =
             impl_->registries_.graphicsPipelines.Lookup(pipeline, "SubmitAndPresent pipeline");
         if (recordResult.IsErr()) {
-            impl_->EndFrameAfterFailure();
-            impl_->deviceLostTracker_.RecordDeviceLost(
-                "D3D12 submitted command list graphics pipeline lifetime tracking failed: " +
-                std::string(recordResult.GetError().Message()));
-            return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"),
-                                     duct::ErrorSubsystem::Rendering);
+            return finishUntrackable(
+                "D3D12 submitted command list graphics pipeline lifetime tracking failed",
+                std::move(recordResult)
+                    .TakeError()
+                    .WithContext("tracking submitted D3D12 graphics pipeline lifetime"));
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
     for (BindGroupHandle bindGroup : d3d12CommandList->UsedBindGroups()) {
         auto recordResult = impl_->registries_.bindGroups.Lookup(bindGroup, "SubmitAndPresent");
         if (recordResult.IsErr()) {
-            impl_->EndFrameAfterFailure();
-            impl_->deviceLostTracker_.RecordDeviceLost(
-                "D3D12 submitted command list bind group lifetime tracking failed: " +
-                std::string(recordResult.GetError().Message()));
-            return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"),
-                                     duct::ErrorSubsystem::Rendering);
+            return finishUntrackable(
+                "D3D12 submitted command list bind group lifetime tracking failed",
+                std::move(recordResult)
+                    .TakeError()
+                    .WithContext("tracking submitted D3D12 bind group lifetime"));
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
 
     auto markResult = impl_->frameExecutor_.MarkCurrentFrameSubmitted(submittedFence);
     if (markResult.IsErr()) {
+        auto error = std::move(markResult)
+                         .TakeError()
+                         .WithContext("tracking the submitted D3D12 frame slot");
         auto waitResult = impl_->WaitForFenceValue(
             submittedFence, "ID3D12Fence::SetEventOnCompletion(untracked submitted frame)");
-        impl_->EndFrameAfterFailure();
         if (waitResult.IsErr()) {
-            return waitResult;
+            error = std::move(error).WithRelated(
+                std::move(waitResult)
+                    .TakeError()
+                    .WithContext("waiting for the untracked submitted D3D12 frame"));
+        } else {
+            impl_->frameExecutor_.MarkCompletedProgress(submittedProgress);
+            impl_->ReleaseCompletedRetirements();
         }
-        impl_->frameExecutor_.MarkCompletedProgress(submittedProgress);
-        impl_->ReleaseCompletedRetirements();
-        return markResult;
+        return finishUntrackable("D3D12 submitted frame slot tracking failed", std::move(error));
     }
     d3d12CommandList->MarkSubmitted();
 
     const UINT syncInterval = impl_->presentMode_ == PresentMode::Immediate ? 0u : 1u;
     HRESULT result = impl_->swapchain_->Present(syncInterval, 0);
     if (FAILED(result)) {
-        const bool deviceRemoved = impl_->deviceLostTracker_.RecordIfDeviceRemoved(
-            "IDXGISwapChain::Present", result, impl_->device_.Get());
+        Error presentError = MakeD3D12Error(impl_->deviceLostTracker_, "IDXGISwapChain::Present",
+                                            result, impl_->device_.Get());
         impl_->CompleteSubmittedFrame(false);
-        return Result<void>::Err(
-            Error(deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::BackendFailure,
-                  D3D12HResultMessage("IDXGISwapChain::Present", result), ErrorSubsystem::Rendering,
-                  NativeErrorCode{.domain = NativeErrorDomain::HResult, .value = result}));
+        return Result<RhiSubmitAndPresentOutcome>::Ok(
+            RhiPresentFailedSubmission(submittedProgress, std::move(presentError)));
     }
 
     impl_->CompleteSubmittedFrame(true);
-    return Result<void>::Ok();
+    return Result<RhiSubmitAndPresentOutcome>::Ok(RhiPresentedSubmission(submittedProgress));
 }
 
 } // namespace duct::rhi::d3d12

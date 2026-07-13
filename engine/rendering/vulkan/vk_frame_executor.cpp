@@ -593,20 +593,22 @@ auto VulkanFrameExecutor::BeginCommandList() -> Result<RHICommandList*> {
     return Result<RHICommandList*>::Ok(currentCommandList_.get());
 }
 
-auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
+auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList)
+    -> Result<RhiSubmitAndPresentOutcome> {
     if (!IsInitialized()) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("SubmitAndPresent"),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(ErrorCode::DeviceLost,
+                                                       DeviceLostMessage("SubmitAndPresent"),
+                                                       duct::ErrorSubsystem::Rendering);
     }
 
     if (!currentCommandList_ || &cmdList != currentCommandList_.get()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SubmitAndPresent: command list not from this device/frame",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(
+            ErrorCode::InvalidData, "SubmitAndPresent: command list not from this device/frame",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto* vkCmdList = currentCommandList_.get();
@@ -650,7 +652,7 @@ auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList) -> Result<vo
                                         BuildVkErrorMessage("vkQueueSubmit2", submitResult) +
                                             "; frame fence recovery failed");
         }
-        return Result<void>::Err(MakeVkError("vkQueueSubmit2", submitResult));
+        return Result<RhiSubmitAndPresentOutcome>::Err(MakeVkError("vkQueueSubmit2", submitResult));
     }
     gpuIdle_ = false;
     swapchain_->SetCurrentImageLayout(vkCmdList->GetCurrentSwapchainImageLayout());
@@ -670,18 +672,24 @@ auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList) -> Result<vo
 
     auto presentResult = swapchain_->Present(presentQueue_, renderFinishedSem);
     if (presentResult.IsErr()) {
-        if (presentResult.GetError().Code() == ErrorCode::DeviceLost) {
+        const ErrorCode presentErrorCode = presentResult.GetError().Code();
+        if (presentErrorCode == ErrorCode::DeviceLost) {
             RecordDeviceLost("VulkanDevice::SubmitAndPresent: present reported device lost");
         }
         if (swapchain_->NeedsRecreation()) {
             RequestSwapchainRecreationFromCurrentExtent();
         }
         FinishSubmittedFrame();
-        return presentResult;
+        if (presentErrorCode == ErrorCode::SwapchainOutOfDate) {
+            return Result<RhiSubmitAndPresentOutcome>::Ok(
+                RhiSwapchainOutOfDateSubmission(submittedProgress));
+        }
+        return Result<RhiSubmitAndPresentOutcome>::Ok(
+            RhiPresentFailedSubmission(submittedProgress, std::move(presentResult).TakeError()));
     }
 
     FinishSubmittedFrame();
-    return Result<void>::Ok();
+    return Result<RhiSubmitAndPresentOutcome>::Ok(RhiPresentedSubmission(submittedProgress));
 }
 
 auto VulkanFrameExecutor::ValidateCallbacks() const -> Result<void> {

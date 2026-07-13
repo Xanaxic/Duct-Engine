@@ -133,8 +133,8 @@ TEST(RhiFrameResource, InvalidAfterAbortFrame) {
 }
 
 // After SubmitAndPresent(), the context must be invalidated.
-// Note: MockDevice::SubmitAndPresent always returns Err (no GPU/swapchain), but
-// that is expected — what matters is that the frame-in-progress flag is cleared.
+// The explicit submission outcome is not relevant here; what matters is that the
+// frame-in-progress flag is cleared.
 TEST(RhiFrameResource, InvalidAfterSubmitAndPresent) {
     MockDevice device;
     const auto beginResult = device.BeginFrame();
@@ -145,6 +145,46 @@ TEST(RhiFrameResource, InvalidAfterSubmitAndPresent) {
 
     const auto ctxResult = device.GetFrameResourceContext();
     EXPECT_TRUE(ctxResult.IsErr());
+}
+
+TEST(RhiSubmitAndPresentOutcome, TrackedAlternativesRequireAndExposeValidProgress) {
+    constexpr duct::rhi::GpuProgressValue progress{7};
+
+    const duct::rhi::RhiPresentedSubmission presented(progress);
+    const duct::rhi::RhiSwapchainOutOfDateSubmission outOfDate(progress);
+    const duct::rhi::RhiPresentFailedSubmission presentFailed(
+        progress, duct::Error(duct::ErrorCode::BackendFailure, "test present failure",
+                              duct::ErrorSubsystem::Rendering));
+
+    EXPECT_EQ(presented.Progress(), progress);
+    EXPECT_EQ(outOfDate.Progress(), progress);
+    EXPECT_EQ(presentFailed.Progress(), progress);
+    EXPECT_TRUE(presented.Progress().IsValid());
+    EXPECT_TRUE(outOfDate.Progress().IsValid());
+    EXPECT_TRUE(presentFailed.Progress().IsValid());
+}
+
+TEST(RhiSubmitAndPresentOutcome, InvalidTrackedProgressIsFatal) {
+    EXPECT_DEATH_IF_SUPPORTED((void)duct::rhi::RhiPresentedSubmission({}),
+                              "requires valid GPU progress");
+    EXPECT_DEATH_IF_SUPPORTED((void)duct::rhi::RhiSwapchainOutOfDateSubmission({}),
+                              "requires valid GPU progress");
+    EXPECT_DEATH_IF_SUPPORTED(
+        (void)duct::rhi::RhiPresentFailedSubmission(
+            {}, duct::Error(duct::ErrorCode::BackendFailure, "test present failure",
+                            duct::ErrorSubsystem::Rendering)),
+        "requires valid GPU progress");
+}
+
+TEST(RhiSubmitAndPresentOutcome, UntrackableSubmissionRequiresTerminalDeviceLostError) {
+    duct::rhi::RhiUntrackableSubmission untrackable(duct::Error(
+        duct::ErrorCode::DeviceLost, "test terminal submission", duct::ErrorSubsystem::Rendering));
+    EXPECT_EQ(untrackable.GetError().Code(), duct::ErrorCode::DeviceLost);
+
+    EXPECT_DEATH_IF_SUPPORTED(
+        (void)duct::rhi::RhiUntrackableSubmission(duct::Error(
+            duct::ErrorCode::BackendFailure, "not terminal", duct::ErrorSubsystem::Rendering)),
+        "requires a terminal DeviceLost error");
 }
 
 } // namespace

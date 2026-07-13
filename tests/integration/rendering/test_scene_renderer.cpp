@@ -36,6 +36,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
+#include "tests/shared/rendering/swapchain_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -863,7 +864,8 @@ auto RunSceneRendererIntegration() -> int {
             return 1;
         }
 
-        auto submitResult = device->SubmitAndPresent(*commandList);
+        auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+            device->SubmitAndPresent(*commandList));
         if (submitResult.IsErr()) {
             PrintResultError("RHIDevice::SubmitAndPresent", submitResult);
             scenePath.reset();

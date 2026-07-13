@@ -20,6 +20,7 @@
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "tests/shared/rendering/swapchain_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -624,7 +625,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
         }
 
         // Submit and present (RHI API).
-        auto submitResult = device->SubmitAndPresent(*cmdList);
+        auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+            device->SubmitAndPresent(*cmdList));
         if (submitResult.IsErr()) {
             PrintResultError("SubmitAndPresent", submitResult);
             (void)duct::log::Shutdown();

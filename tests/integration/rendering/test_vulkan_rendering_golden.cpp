@@ -17,8 +17,8 @@
 // Determinism / oracle: the clear channels are exact k/255 multiples, so the UNORM quantization
 // (round(clampedFloat * 255)) lands on an integer with no half-LSB rounding boundary — the readback
 // bytes are exact across GPU vendors, so this uses exact byte comparison rather than a threshold.
-// No magic numbers: the region stride/size is computed as width * bytesPerPixel (D6 tightly-packed),
-// and the expected bytes are named constexpr constants.
+// No magic numbers: the region stride/size is computed as width * bytesPerPixel (D6
+// tightly-packed), and the expected bytes are named constexpr constants.
 //
 // Environment absence (no present-capable adapter / device / window) skips cleanly. A render or
 // readback path that exists but produces wrong bytes is an engine failure, not a skip.
@@ -31,6 +31,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "tests/shared/rendering/swapchain_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -46,7 +47,8 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct LogScope {
@@ -74,8 +76,7 @@ constexpr std::uint32_t kRegionOffsetY = (kTextureHeight - kRegionHeight) / 2;
 
 // D6: tightly-packed row layout — stride is width * bytesPerPixel with no row padding, computed
 // explicitly (no magic numbers).
-constexpr std::size_t kReadbackRowStride =
-    static_cast<std::size_t>(kRegionWidth) * kBytesPerPixel;
+constexpr std::size_t kReadbackRowStride = static_cast<std::size_t>(kRegionWidth) * kBytesPerPixel;
 constexpr std::size_t kReadbackBytes = kReadbackRowStride * kRegionHeight;
 
 // Deterministic clear color. Each channel is an exact k/255 multiple so the float→UNORM
@@ -235,10 +236,10 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
             renderingInfo.renderHeight = kTextureHeight;
 
             // Clear-only pass: BeginRendering performs the LoadOp::Clear across the whole
-            // attachment, then EndRendering. No pipeline/draw is required for a deterministic clear.
-            // Per the rendering-scope cleanup invariant, once BeginRendering succeeds every error
-            // path must EndRendering before propagating — there is no intermediate step here, so the
-            // single EndRendering on the success path is the only scope close needed.
+            // attachment, then EndRendering. No pipeline/draw is required for a deterministic
+            // clear. Per the rendering-scope cleanup invariant, once BeginRendering succeeds every
+            // error path must EndRendering before propagating — there is no intermediate step here,
+            // so the single EndRendering on the success path is the only scope close needed.
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
             if (renderBegin.IsErr()) {
                 return renderBegin;
@@ -254,8 +255,7 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     ASSERT_TRUE(executeResult.IsOk()) << executeResult.GetError().Message();
 
     duct::rhi::RenderingInfo presentInfo;
-    presentInfo.colorAttachment.target.kind =
-        duct::rhi::RenderingAttachmentTargetKind::Swapchain;
+    presentInfo.colorAttachment.target.kind = duct::rhi::RenderingAttachmentTargetKind::Swapchain;
     presentInfo.colorAttachment.format = swapchain.GetFormat();
     presentInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
     presentInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
@@ -272,7 +272,8 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     auto recEnd = cmdList->End();
     ASSERT_TRUE(recEnd.IsOk()) << recEnd.GetError().Message();
 
-    auto submitResult = device->SubmitAndPresent(*cmdList);
+    auto submitResult =
+        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device->SubmitAndPresent(*cmdList));
     ASSERT_TRUE(submitResult.IsOk()) << submitResult.GetError().Message();
 
     // Ensure the render submit has fully completed before the synchronous readback copy.
@@ -297,13 +298,12 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     ASSERT_TRUE(copyToBufferResult.IsOk()) << copyToBufferResult.GetError().Message();
 
     std::vector<std::byte> readbackPixels(kReadbackBytes, std::byte{0});
-    auto readResult =
-        device->ReadBuffer(readbackBuffer, 0, std::span<std::byte>(readbackPixels));
+    auto readResult = device->ReadBuffer(readbackBuffer, 0, std::span<std::byte>(readbackPixels));
     ASSERT_TRUE(readResult.IsOk()) << readResult.GetError().Message();
 
     // Build the expected tightly-packed region: every pixel is the clear color.
     std::array<std::uint8_t, kBytesPerPixel> expectedPixel{kExpectedR, kExpectedG, kExpectedB,
-                                                            kExpectedA};
+                                                           kExpectedA};
     std::vector<std::byte> expectedPixels(kReadbackBytes, std::byte{0});
     for (std::size_t i = 0; i < expectedPixels.size(); ++i) {
         expectedPixels[i] = std::byte{expectedPixel[i % kBytesPerPixel]};

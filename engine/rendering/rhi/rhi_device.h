@@ -17,6 +17,8 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <utility>
+#include <variant>
 
 namespace duct::platform {
 class Window;
@@ -24,7 +26,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kRhiApiVersion = 1;
+inline constexpr std::uint32_t kRhiApiVersion = 2;
 
 class RHISwapchain;
 
@@ -118,6 +120,72 @@ struct GpuRetirementToken {
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return progress.IsValid(); }
 };
+
+class RhiPresentedSubmission {
+  public:
+    explicit RhiPresentedSubmission(GpuProgressValue progress) : progress_(progress) {
+        if (!progress_.IsValid()) {
+            Fatal("RHI", "Presented submission requires valid GPU progress");
+        }
+    }
+
+    [[nodiscard]] auto Progress() const noexcept -> GpuProgressValue { return progress_; }
+
+  private:
+    GpuProgressValue progress_{};
+};
+
+class RhiSwapchainOutOfDateSubmission {
+  public:
+    explicit RhiSwapchainOutOfDateSubmission(GpuProgressValue progress) : progress_(progress) {
+        if (!progress_.IsValid()) {
+            Fatal("RHI", "Out-of-date submission requires valid GPU progress");
+        }
+    }
+
+    [[nodiscard]] auto Progress() const noexcept -> GpuProgressValue { return progress_; }
+
+  private:
+    GpuProgressValue progress_{};
+};
+
+class RhiPresentFailedSubmission {
+  public:
+    RhiPresentFailedSubmission(GpuProgressValue progress, Error&& error)
+        : progress_(progress), error_(std::move(error)) {
+        if (!progress_.IsValid()) {
+            Fatal("RHI", "Tracked present failure requires valid GPU progress");
+        }
+    }
+
+    [[nodiscard]] auto Progress() const noexcept -> GpuProgressValue { return progress_; }
+    [[nodiscard]] auto GetError() const noexcept -> const Error& { return error_; }
+    [[nodiscard]] auto TakeError() && -> Error { return std::move(error_); }
+
+  private:
+    GpuProgressValue progress_{};
+    Error error_;
+};
+
+class RhiUntrackableSubmission {
+  public:
+    explicit RhiUntrackableSubmission(Error&& terminalError)
+        : terminalError_(std::move(terminalError)) {
+        if (terminalError_.Code() != ErrorCode::DeviceLost) {
+            Fatal("RHI", "Untrackable submission requires a terminal DeviceLost error");
+        }
+    }
+
+    [[nodiscard]] auto GetError() const noexcept -> const Error& { return terminalError_; }
+    [[nodiscard]] auto TakeError() && -> Error { return std::move(terminalError_); }
+
+  private:
+    Error terminalError_;
+};
+
+using RhiSubmitAndPresentOutcome =
+    std::variant<RhiPresentedSubmission, RhiSwapchainOutOfDateSubmission,
+                 RhiPresentFailedSubmission, RhiUntrackableSubmission>;
 
 // RHIDevice is owned by the render thread unless a backend explicitly documents stronger
 // guarantees. Frame lifecycle, command-list creation, resource creation/destruction, and transition
@@ -317,9 +385,12 @@ class RHIDevice {
     [[nodiscard]] virtual auto UpdateBindGroup(std::span<const BindGroupWrite> writes)
         -> Result<void> = 0;
 
-    // Submit a recorded command list and present.
-    // After this call, the frame is advanced and the command list is invalidated.
-    [[nodiscard]] virtual auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void> = 0;
+    // Submit a recorded command list and present. Err means GPU submission definitely did not
+    // occur. Ok always carries an explicit submitted disposition; callers must never infer
+    // submission from progress queries. After this call, the frame is advanced and the command
+    // list is invalidated.
+    [[nodiscard]] virtual auto SubmitAndPresent(RHICommandList& cmdList)
+        -> Result<RhiSubmitAndPresentOutcome> = 0;
 };
 
 // Canonical present-capable factory. Adapter enumeration is window-independent;

@@ -695,10 +695,10 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
 
 // ── SubmitAndPresent ────────────────────────────────────────────
 
-auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
+auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<RhiSubmitAndPresentOutcome> {
     if (!impl_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<RhiSubmitAndPresentOutcome>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     return impl_->frameExecutor_.SubmitAndPresent(cmdList);
 }

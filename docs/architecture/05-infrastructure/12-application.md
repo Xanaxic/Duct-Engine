@@ -524,18 +524,19 @@ is available as an Application-owned service, but only opt-in renderer culling c
   - FrameGraph compile also rejects undeclared access, missing imported ownership/extent, invalid
     output policy, and stale represented output serial/extent instead of falling back to raw RHI state.
   - Command list begin/end failure aborts the frame.
-  - Product submission prepares the render lifecycle before `SubmitAndPresent()`, then compares
-    queue progress before and after the RHI call. A failure without progress aborts and cancels the
-    prepared frame after closing render-runtime state with `submitted=false`; any result with new
-    progress first confirms GPU submission, then closes render-runtime state with `submitted=true`
-    before transient tracking, present, or device-lost handling. Preparation alone never commits
-    submitted render-runtime resource state. Prepared-frame cleanup attempts UI/runtime closure and
-    lifecycle retirement in execution order. Cancellation occurs only after every subordinate
-    cleanup stage and retirement succeed; otherwise the first error remains the root, later cleanup
-    errors are related, and lifecycle ownership enters terminal/device-lost safety without releasing
-    the slot for reuse. Success without progress is a Rendering
-    `BackendFailure` and enters terminal/device-lost safety without retiring, canceling, or reusing
-    the slot.
+  - Product submission prepares the render lifecycle before `SubmitAndPresent()`. The RHI result is
+    the single source of truth for submission: outer `Err` means the command list definitely did not
+    reach the GPU; every `Ok(RhiSubmitAndPresentOutcome)` means it did. Tracked outcomes carry valid
+    GPU progress and distinguish Presented, swapchain-out-of-date, and Present failure. Out-of-date
+    confirms/tracks and retires the submitted frame without reporting Present success, then lets the
+    next frame rebuild the swapchain. An untrackable submission carries no fabricated progress,
+    confirms the submitted fact, and enters terminal device-lost ownership without canceling,
+    issuing a retirement token, or releasing resources as never-submitted. Preparation alone never
+    commits submitted render-runtime resource state. Prepared-frame cleanup attempts UI/runtime
+    closure and lifecycle retirement in execution order. Cancellation occurs only after every
+    subordinate cleanup stage and retirement succeed; otherwise the first error remains the root,
+    later cleanup errors are related, and lifecycle ownership enters terminal/device-lost safety
+    without releasing the slot for reuse.
 
 `System::OnUpdate()` remains nullary, so systems with fallible side effects surface deferred
 errors through `System::LastError()`. `SimulationDomain::Step()` aggregates the first scheduler

@@ -7,8 +7,26 @@
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <string>
+#include <utility>
+#include <variant>
 
 namespace duct::tests::rendering {
+
+[[nodiscard]] inline auto
+ConsumeSubmitAndPresentOutcome(duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>&& submitted)
+    -> duct::Result<void> {
+    if (submitted.IsErr()) {
+        return duct::Result<void>::Err(std::move(submitted).TakeError());
+    }
+    auto outcome = std::move(submitted).Unwrap();
+    if (auto* presentFailed = std::get_if<duct::rhi::RhiPresentFailedSubmission>(&outcome)) {
+        return duct::Result<void>::Err(std::move(*presentFailed).TakeError());
+    }
+    if (auto* untrackable = std::get_if<duct::rhi::RhiUntrackableSubmission>(&outcome)) {
+        return duct::Result<void>::Err(std::move(*untrackable).TakeError());
+    }
+    return duct::Result<void>::Ok();
+}
 
 [[nodiscard]] inline auto SubmitActiveSwapchainClearFrame(duct::rhi::RHIDevice& device,
                                                           const duct::rhi::ClearColor& color)
@@ -60,7 +78,7 @@ namespace duct::tests::rendering {
         return abortWith(endCommandList);
     }
 
-    return device.SubmitAndPresent(*commandList);
+    return ConsumeSubmitAndPresentOutcome(device.SubmitAndPresent(*commandList));
 }
 
 [[nodiscard]] inline auto SubmitSwapchainClearFrame(duct::rhi::RHIDevice& device,

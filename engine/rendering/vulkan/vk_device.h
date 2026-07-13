@@ -129,7 +129,7 @@ class VulkanDevice final : public RHIDevice {
     auto UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> override;
 
     // ── Submit / Present ─────────────────────────────────────────
-    auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void> override;
+    auto SubmitAndPresent(RHICommandList& cmdList) -> Result<RhiSubmitAndPresentOutcome> override;
 
     // ── Vulkan-specific accessors (internal use) ─────────────────
     [[nodiscard]] VkDevice GetVkDevice() const noexcept;

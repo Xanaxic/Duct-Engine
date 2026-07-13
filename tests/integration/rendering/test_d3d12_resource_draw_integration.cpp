@@ -5,6 +5,7 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "tests/shared/rendering/swapchain_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -29,7 +30,8 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct LiveD3D12Device {
@@ -358,7 +360,8 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
 
     auto endRenderingWithoutBegin = cmd->EndRendering();
     ASSERT_TRUE(endRenderingWithoutBegin.IsErr());
-    EXPECT_NE(endRenderingWithoutBegin.GetError().Message().find("rendering"), std::string_view::npos);
+    EXPECT_NE(endRenderingWithoutBegin.GetError().Message().find("rendering"),
+              std::string_view::npos);
 
     auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
     ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetError().Message();
@@ -476,7 +479,8 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListClearSubmitSucceeds) {
     ASSERT_TRUE(cmd->EndRendering().IsOk());
     ASSERT_TRUE(cmd->End().IsOk());
 
-    auto submit = device.SubmitAndPresent(*cmd);
+    auto submit =
+        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device.SubmitAndPresent(*cmd));
     ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
     device.WaitIdle();
 }
@@ -682,14 +686,16 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
         cmd->SetBindGroup(0, alternatePipelineLayout.Unwrap(), bindGroup.Unwrap());
     ASSERT_TRUE(mismatchedBind.IsErr());
     EXPECT_EQ(mismatchedBind.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(mismatchedBind.GetError().Message().find("bound graphics pipeline"), std::string_view::npos);
+    EXPECT_NE(mismatchedBind.GetError().Message().find("bound graphics pipeline"),
+              std::string_view::npos);
     ASSERT_TRUE(cmd->SetVertexBuffer(vertexBuffer.Unwrap()).IsOk());
     ASSERT_TRUE(cmd->SetBindGroup(0, pipelineLayout.Unwrap(), bindGroup.Unwrap()).IsOk());
     ASSERT_TRUE(cmd->Draw(3).IsOk());
     ASSERT_TRUE(cmd->EndRendering().IsOk());
     ASSERT_TRUE(cmd->End().IsOk());
 
-    auto submit = device.SubmitAndPresent(*cmd);
+    auto submit =
+        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device.SubmitAndPresent(*cmd));
     ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
 
     device.DestroyGraphicsPipeline(graphicsPipeline.Unwrap());
@@ -1008,7 +1014,8 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupLayoutCreationRejectsInvalidLa
     });
     ASSERT_TRUE(invalidType.IsErr());
     EXPECT_EQ(invalidType.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(invalidType.GetError().Message().find("unsupported binding type"), std::string_view::npos);
+    EXPECT_NE(invalidType.GetError().Message().find("unsupported binding type"),
+              std::string_view::npos);
 }
 
 TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExplicitly) {
@@ -1065,7 +1072,8 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExpl
         device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&typeMismatch, 1));
     ASSERT_TRUE(mismatch.IsErr());
     EXPECT_EQ(mismatch.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(mismatch.GetError().Message().find("write type does not match"), std::string_view::npos);
+    EXPECT_NE(mismatch.GetError().Message().find("write type does not match"),
+              std::string_view::npos);
 
     duct::rhi::BindGroupWrite unaligned = missingBinding;
     unaligned.binding = 0;
@@ -1074,7 +1082,8 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExpl
         device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&unaligned, 1));
     ASSERT_TRUE(unalignedResult.IsErr());
     EXPECT_EQ(unalignedResult.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(unalignedResult.GetError().Message().find("256-byte aligned"), std::string_view::npos);
+    EXPECT_NE(unalignedResult.GetError().Message().find("256-byte aligned"),
+              std::string_view::npos);
 
     duct::rhi::BindGroupWrite missingUsage = missingBinding;
     missingUsage.binding = 0;
@@ -1509,8 +1518,9 @@ TEST(D3D12ResourceDrawIntegration,
 
     ASSERT_TRUE(graphicsPipeline.IsErr());
     EXPECT_EQ(graphicsPipeline.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(graphicsPipeline.GetError().Message().find("stale or destroyed PipelineLayout handle"),
-              std::string_view::npos);
+    EXPECT_NE(
+        graphicsPipeline.GetError().Message().find("stale or destroyed PipelineLayout handle"),
+        std::string_view::npos);
     EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
 

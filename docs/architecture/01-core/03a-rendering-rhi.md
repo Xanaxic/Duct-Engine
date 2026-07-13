@@ -295,6 +295,11 @@ standards:
       frame token 标记为 GPU retired，不能在 submit/present 后立即伪造退休。当前 Vulkan 与
       D3D12 实现只接受由成功 `BeginFrame()` 产生的 present-capable frame-ring context；无
       swapchain/headless frame completion 不是当前 public contract。
+    - `SubmitAndPresent()` 返回强类型 `RhiSubmitAndPresentOutcome`：外层 `Err` 仅表示确定未提交；
+      `Ok` 必然表示 GPU 已接收工作，并进一步区分 Presented、swapchain out-of-date、tracked
+      Present failure 与 terminal untrackable submission。前三者携带有效 `GpuProgressValue`；
+      untrackable 不伪造 progress，且必须携带完整 `DeviceLost` Error。上层禁止再通过调用前后
+      progress 差值推断提交事实，也禁止把已提交失败路径按 never-submitted cancel/释放。
       SDL/Win32 HWND 提取保持 backend-private，public RHI / platform header 不暴露 SDL 或 HWND。
     - D3D12 debug mapping 已定义在 backend-private helper：`RHIConfig::enableValidation` 开启
       `ID3D12Debug` debug layer、DXGI debug `InfoQueue` 和 device `ID3D12InfoQueue`
@@ -616,7 +621,7 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 ```cpp
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kRhiApiVersion = 1;
+inline constexpr std::uint32_t kRhiApiVersion = 2;
 
 enum class RenderingTransitionPolicy : std::uint8_t {
     Automatic,

@@ -773,7 +773,8 @@ auto RunTexturedQuadIntegration() -> int {
         }
 
         // Submit and present (RHI API).
-        auto submitResult = device->SubmitAndPresent(*cmdList);
+        auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+            device->SubmitAndPresent(*cmdList));
         if (submitResult.IsErr()) {
             PrintResultError("SubmitAndPresent", submitResult);
             (void)duct::log::Shutdown();
@@ -1213,7 +1214,8 @@ auto RunGpuRetirementIntegration() -> int {
             return recEnd;
         }
 
-        return device->SubmitAndPresent(*cmdList);
+        return duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+            device->SubmitAndPresent(*cmdList));
     };
 
     auto clearFrame = [&](const duct::rhi::ClearColor& color) -> duct::Result<void> {

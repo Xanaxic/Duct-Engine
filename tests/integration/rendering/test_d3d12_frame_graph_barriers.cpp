@@ -4,6 +4,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "tests/shared/rendering/swapchain_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -22,7 +23,8 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct LiveD3D12Device {
@@ -211,7 +213,8 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
     EXPECT_TRUE(texturePassExecuted);
     EXPECT_TRUE(bufferPassExecuted);
     ASSERT_TRUE(cmd->End().IsOk());
-    auto submit = device.SubmitAndPresent(*cmd);
+    auto submit =
+        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device.SubmitAndPresent(*cmd));
     ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
     device.WaitIdle();
 
@@ -256,9 +259,11 @@ TEST(D3D12FrameGraphBarriers, AccelerationStructureBarrierFailsBeforeCommonFallb
     auto execute = graph.Execute(device, *cmd, {});
     ASSERT_TRUE(execute.IsErr());
     EXPECT_EQ(execute.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string_view(execute.GetError().Message()).find("physical acceleration-structure handle"),
+    EXPECT_NE(std::string_view(execute.GetError().Message())
+                  .find("physical acceleration-structure handle"),
               std::string_view::npos);
-    EXPECT_EQ(std::string_view(execute.GetError().Message()).find("Common"), std::string_view::npos);
+    EXPECT_EQ(std::string_view(execute.GetError().Message()).find("Common"),
+              std::string_view::npos);
     EXPECT_NE(graph.GetLastDebugDump().text.find("physical acceleration-structure handle"),
               std::string::npos);
 

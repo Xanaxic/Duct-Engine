@@ -117,18 +117,20 @@ auto HandleD3D12CommandListCloseFailure(
     return Result<void>::Err(std::move(closeError));
 }
 
-auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,
-                                            std::string_view signalFailureMessage) -> Result<void> {
-    std::string message = "D3D12 submitted frame fence signal failed after ExecuteCommandLists; "
-                          "frame lifetime cannot be tracked safely";
-    if (!signalFailureMessage.empty()) {
-        message += ": ";
-        message.append(signalFailureMessage.data(), signalFailureMessage.size());
-    }
-
+auto MakeSubmittedFrameUntrackableError(D3D12DeviceLostTracker& tracker, std::string message,
+                                        Error&& cause) -> Error {
     tracker.RecordDeviceLost(message);
-    return Result<void>::Err(ErrorCode::DeviceLost, std::move(message),
-                             duct::ErrorSubsystem::Rendering);
+    return Error(ErrorCode::DeviceLost, std::move(message), duct::ErrorSubsystem::Rendering)
+        .WithRelated(std::move(cause));
+}
+
+auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker, Error&& signalFailure)
+    -> Error {
+    return MakeSubmittedFrameUntrackableError(
+        tracker,
+        "D3D12 submitted frame fence signal failed after ExecuteCommandLists; frame lifetime "
+        "cannot be tracked safely",
+        std::move(signalFailure).WithContext("signaling the submitted D3D12 frame fence"));
 }
 
 } // namespace duct::rhi::d3d12

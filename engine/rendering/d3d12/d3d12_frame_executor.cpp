@@ -565,8 +565,8 @@ auto D3D12FrameExecutor::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList&
 
     auto signalResult = SignalFence("ID3D12CommandQueue::Signal(copy)");
     if (signalResult.IsErr()) {
-        return RecordSubmittedFrameFenceSignalFailure(*deviceLostTracker_,
-                                                      signalResult.GetError().Message());
+        return Result<void>::Err(RecordSubmittedFrameFenceSignalFailure(
+            *deviceLostTracker_, std::move(signalResult).TakeError()));
     }
     const std::uint64_t submittedFence = signalResult.Unwrap();
     lastSubmittedGpuProgress_ = GpuProgressValue{submittedFence};

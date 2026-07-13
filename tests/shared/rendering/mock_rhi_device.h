@@ -28,10 +28,11 @@
 namespace duct::tests::rendering {
 
 enum class MockSubmitAndPresentBehavior : std::uint8_t {
-    FailureWithProgress,
-    FailureWithoutProgress,
-    SuccessWithProgress,
-    SuccessWithoutProgress,
+    NotSubmittedFailure,
+    Presented,
+    SwapchainOutOfDate,
+    PresentFailed,
+    Untrackable,
 };
 
 struct MockBuffer {
@@ -1493,18 +1494,35 @@ class MockDevice final : public duct::rhi::RHIDevice {
             });
     }
 
-    [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&) -> duct::Result<void> override {
+    [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&)
+        -> duct::Result<duct::rhi::RhiSubmitAndPresentOutcome> override {
         frameInProgress_ = false;
-        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::FailureWithProgress ||
-            submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::SuccessWithProgress) {
-            lastSubmittedGpuProgress_ = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
+        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::NotSubmittedFailure) {
+            return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Err(
+                duct::ErrorCode::BackendFailure, "mock submit failed before GPU submission",
+                duct::ErrorSubsystem::Rendering);
         }
-        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::FailureWithProgress ||
-            submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::FailureWithoutProgress) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock",
-                                           duct::ErrorSubsystem::Rendering);
+        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::Untrackable) {
+            return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Ok(
+                duct::rhi::RhiUntrackableSubmission(
+                    duct::Error(duct::ErrorCode::DeviceLost, "mock submission became untrackable",
+                                duct::ErrorSubsystem::Rendering)));
         }
-        return duct::Result<void>::Ok();
+
+        lastSubmittedGpuProgress_ = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
+        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::SwapchainOutOfDate) {
+            return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Ok(
+                duct::rhi::RhiSwapchainOutOfDateSubmission(lastSubmittedGpuProgress_));
+        }
+        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::PresentFailed) {
+            return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Ok(
+                duct::rhi::RhiPresentFailedSubmission(
+                    lastSubmittedGpuProgress_,
+                    duct::Error(duct::ErrorCode::BackendFailure, "mock present failed",
+                                duct::ErrorSubsystem::Rendering)));
+        }
+        return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Ok(
+            duct::rhi::RhiPresentedSubmission(lastSubmittedGpuProgress_));
     }
 
     [[nodiscard]] auto GetMockBuffer(duct::rhi::BufferHandle handle) -> MockBuffer& {
@@ -1761,7 +1779,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextCreatePlacedBuffer_ = false;
     bool failNextCreatePlacedTexture_ = false;
     MockSubmitAndPresentBehavior submitAndPresentBehavior_ =
-        MockSubmitAndPresentBehavior::FailureWithProgress;
+        MockSubmitAndPresentBehavior::Presented;
 
     std::size_t failAllocateBackingBlockOnCall_ = 0;
     std::size_t failCreatePlacedBufferOnCall_ = 0;

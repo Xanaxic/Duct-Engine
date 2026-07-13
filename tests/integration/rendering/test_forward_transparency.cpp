@@ -49,6 +49,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #ifndef DUCT_SHADER_DIR
@@ -566,11 +567,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                           "RenderFrameLifecycle::PrepareSubmission: " +
                               std::string(lifecyclePrepare.GetError().Message()));
     }
-    const auto progressBeforeSubmit = device.GetLastSubmittedGpuProgress();
     auto submit = device.SubmitAndPresent(*commandList);
-    const auto progressAfterSubmit = device.GetLastSubmittedGpuProgress();
-    const bool gpuProgressAdvanced =
-        progressAfterSubmit.IsValid() && progressAfterSubmit > progressBeforeSubmit;
     const auto enterTerminalSafety =
         [&frame](duct::Error error, std::string message) -> duct::Result<ViewportReadback> {
         auto terminal = frame.lifecycle->NotifyDeviceLost(std::move(message));
@@ -581,17 +578,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         return duct::Result<ViewportReadback>::Err(std::move(error));
     };
 
-    if (!gpuProgressAdvanced) {
-        if (submit.IsOk()) {
-            auto error = duct::Error(
-                ErrorCode::BackendFailure,
-                "RHIDevice::SubmitAndPresent succeeded without advancing submitted GPU progress",
-                duct::ErrorSubsystem::Rendering);
-            return enterTerminalSafety(
-                std::move(error),
-                "RHI SubmitAndPresent succeeded without advancing submitted GPU progress");
-        }
-
+    if (submit.IsErr()) {
         auto error = std::move(submit).TakeError().WithContext(
             "RHIDevice::SubmitAndPresent failed before GPU submission");
         auto runtimeAbort = runtime.EndFrame(frame.serial, false);
@@ -624,17 +611,14 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         }
         return duct::Result<ViewportReadback>::Err(std::move(error));
     }
+    auto submitOutcome = std::move(submit).Unwrap();
 
     auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
     if (confirm.IsErr()) {
         auto error = std::move(confirm).TakeError().WithContext(
             "RenderFrameLifecycle::ConfirmGpuSubmission failed");
-        if (submit.IsErr()) {
-            error = std::move(error).WithRelated(std::move(submit).TakeError().WithContext(
-                "RHIDevice::SubmitAndPresent also failed after GPU progress"));
-        }
         return enterTerminalSafety(std::move(error),
-                                   "GPU progress advanced but lifecycle confirmation failed");
+                                   "GPU submission occurred but lifecycle confirmation failed");
     }
 
     auto runtimeEnd = runtime.EndFrame(frame.serial, true);
@@ -643,30 +627,44 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                          .TakeError()
                          .WithContext("RenderRuntimeInstance::EndFrame(true) failed after GPU "
                                       "submission confirmation");
-        if (submit.IsErr()) {
-            error = std::move(error).WithRelated(std::move(submit).TakeError().WithContext(
-                "RHIDevice::SubmitAndPresent also failed after GPU progress"));
-        }
         return enterTerminalSafety(std::move(error),
                                    "Runtime state commit failed after GPU submission confirmation");
     }
     runtimeFrameBegun = false;
 
-    if (submit.IsErr()) {
-        auto error = std::move(submit).TakeError().WithContext(
-            "RHIDevice::SubmitAndPresent failed after GPU submission");
-        return enterTerminalSafety(std::move(error),
-                                   "RHI SubmitAndPresent failed after GPU submission");
+    if (auto* untrackable = std::get_if<duct::rhi::RhiUntrackableSubmission>(&submitOutcome)) {
+        auto error =
+            std::move(*untrackable)
+                .TakeError()
+                .WithContext("RHIDevice::SubmitAndPresent produced an untrackable GPU submission");
+        return enterTerminalSafety(std::move(error), "RHI submission cannot be tracked safely");
     }
-    auto present = frame.lifecycle->Present();
-    if (present.IsErr()) {
-        return duct::PropagateError(std::move(present).TakeError(),
-                                    "RenderFrameLifecycle::Present");
+
+    const bool wasPresented =
+        std::holds_alternative<duct::rhi::RhiPresentedSubmission>(submitOutcome);
+    if (wasPresented) {
+        auto present = frame.lifecycle->Present();
+        if (present.IsErr()) {
+            return duct::PropagateError(std::move(present).TakeError(),
+                                        "RenderFrameLifecycle::Present");
+        }
     }
     auto retire = frame.lifecycle->RetireFrame(frame.serial);
     if (retire.IsErr()) {
         return duct::PropagateError(std::move(retire).TakeError(),
                                     "RenderFrameLifecycle::RetireFrame");
+    }
+
+    if (auto* presentFailed = std::get_if<duct::rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
+        auto error =
+            std::move(*presentFailed)
+                .TakeError()
+                .WithContext(
+                    "RHIDevice::SubmitAndPresent failed during Present after GPU submission");
+        if (error.Code() == ErrorCode::DeviceLost) {
+            return enterTerminalSafety(std::move(error), "RHI Present reported device lost");
+        }
+        return duct::Result<ViewportReadback>::Err(std::move(error));
     }
 
     device.WaitIdle();

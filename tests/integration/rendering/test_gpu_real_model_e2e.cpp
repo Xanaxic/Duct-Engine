@@ -69,6 +69,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
+#include "tests/shared/rendering/swapchain_clear_frame.h"
 #include "tests/shared/scene/transform_dirty_test_helpers.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
@@ -106,6 +107,8 @@
 #include <thread>
 
 #include <utility>
+
+#include <variant>
 
 #include <vector>
 
@@ -434,13 +437,18 @@ struct ForwardGoldenRuntimeFrame {
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto
-SubmitForwardGoldenRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
-                                ForwardGoldenRuntimeFrame& frame) -> duct::Result<void> {
+[[nodiscard]] auto PrepareForwardGoldenRuntimeFrame(ForwardGoldenRuntimeFrame& frame)
+    -> duct::Result<void> {
     auto prepare = frame.lifecycle->PrepareSubmission(frame.token);
     if (prepare.IsErr()) {
         return duct::Result<void>::Err(std::move(prepare).TakeError());
     }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto
+ConfirmForwardGoldenRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
+                                 ForwardGoldenRuntimeFrame& frame) -> duct::Result<void> {
     auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
     if (confirm.IsErr()) {
         return duct::Result<void>::Err(std::move(confirm).TakeError());
@@ -1969,11 +1977,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return abortWith("CommandList::End", recordEnd);
     }
 
-    auto submitResult = device.SubmitAndPresent(*commandList);
-    if (submitResult.IsErr()) {
-        return PrefixError("SubmitAndPresent", std::move(submitResult));
-    }
-    return duct::Result<void>::Ok();
+    return PrefixError("SubmitAndPresent", duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+                                               device.SubmitAndPresent(*commandList)));
 }
 
 auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
@@ -2354,31 +2359,72 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
                                         "Forward golden RHICommandList::End failed");
         }
 
-        auto submitLifecycle = SubmitForwardGoldenRuntimeFrame(*runtime, runtimeFrame);
-        if (submitLifecycle.IsErr()) {
+        auto prepareLifecycle = PrepareForwardGoldenRuntimeFrame(runtimeFrame);
+        if (prepareLifecycle.IsErr()) {
             abortRhiAndRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return submitLifecycle;
+            return prepareLifecycle;
         }
-        runtimeFrameBegun = false;
 
         auto submitRhi = device.SubmitAndPresent(*commandList);
         if (submitRhi.IsErr()) {
+            abortRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(submitRhi).TakeError(),
                                         "Forward golden RHIDevice::SubmitAndPresent failed");
         }
+        auto submitOutcome = std::move(submitRhi).Unwrap();
 
-        auto presented = PresentAndRetireForwardGoldenFrame(runtimeFrame);
-        if (presented.IsErr()) {
+        auto confirmLifecycle = ConfirmForwardGoldenRuntimeFrame(*runtime, runtimeFrame);
+        if (confirmLifecycle.IsErr()) {
+            (void)runtimeFrame.lifecycle->NotifyDeviceLost(
+                "Forward golden lifecycle confirmation failed after GPU submission");
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
-            return presented;
+            return confirmLifecycle;
+        }
+        runtimeFrameBegun = false;
+
+        if (auto* untrackable = std::get_if<duct::rhi::RhiUntrackableSubmission>(&submitOutcome)) {
+            auto error = std::move(*untrackable).TakeError();
+            (void)runtimeFrame.lifecycle->NotifyDeviceLost(
+                "Forward golden RHI submission became untrackable");
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(std::move(error));
+        }
+
+        if (std::holds_alternative<duct::rhi::RhiPresentedSubmission>(submitOutcome)) {
+            auto presented = PresentAndRetireForwardGoldenFrame(runtimeFrame);
+            if (presented.IsErr()) {
+                runtime->Shutdown();
+                auto shutdown = jobSystem.Shutdown();
+                (void)shutdown;
+                return presented;
+            }
+        } else {
+            auto retired = runtimeFrame.lifecycle->RetireFrame(runtimeFrame.serial);
+            if (retired.IsErr()) {
+                runtime->Shutdown();
+                auto shutdown = jobSystem.Shutdown();
+                (void)shutdown;
+                return duct::Result<void>::Err(std::move(retired).TakeError());
+            }
+        }
+
+        if (auto* presentFailed =
+                std::get_if<duct::rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
+            auto error = std::move(*presentFailed).TakeError();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(std::move(error));
         }
         submittedFrames.push_back(std::move(runtimeFrame));
     }

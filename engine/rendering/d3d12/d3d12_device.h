@@ -111,7 +111,8 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto UpdateBindGroup(std::span<const BindGroupWrite> writes)
         -> Result<void> override;
 
-    [[nodiscard]] auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void> override;
+    [[nodiscard]] auto SubmitAndPresent(RHICommandList& cmdList)
+        -> Result<RhiSubmitAndPresentOutcome> override;
 
   private:
     struct Impl;

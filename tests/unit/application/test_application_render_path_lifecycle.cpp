@@ -226,7 +226,10 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
         return confirmed;
     }
 
-    auto PresentRenderFrame() -> Result<void> override { return lifecycle_->Present(); }
+    auto PresentRenderFrame() -> Result<void> override {
+        ++presentAttempts_;
+        return lifecycle_->Present();
+    }
 
     auto RetireRenderFrame() -> Result<void> override {
         if (!activeFrameResource_.has_value()) {
@@ -285,6 +288,10 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
         return runtimeEndAttempts_;
     }
 
+    [[nodiscard]] auto PresentAttempts() const noexcept -> std::uint32_t {
+        return presentAttempts_;
+    }
+
   private:
     PreparedCleanupFailureConfig cleanupFailures_;
     TestRetirementWaiter retirementWaiter_;
@@ -295,6 +302,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
     std::vector<bool> runtimeFrameEnds_;
     std::uint32_t uiDiscardAttempts_ = 0;
     std::uint32_t runtimeEndAttempts_ = 0;
+    std::uint32_t presentAttempts_ = 0;
 };
 
 } // namespace
@@ -349,10 +357,10 @@ TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingCancelsWithoutGpuR
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
 }
 
-TEST(ApplicationRenderPathLifecycle, ProductDriverFailureBeforeProgressCancelsPreparedFrame) {
+TEST(ApplicationRenderPathLifecycle, ProductDriverNotSubmittedFailureCancelsPreparedFrame) {
     MockDevice device;
     device.SetSubmitAndPresentBehavior(
-        duct::tests::rendering::MockSubmitAndPresentBehavior::FailureWithoutProgress);
+        duct::tests::rendering::MockSubmitAndPresentBehavior::NotSubmittedFailure);
     TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
@@ -393,10 +401,10 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_TRUE(path.BeginRenderFrame(context).IsErr());
 }
 
-TEST(ApplicationRenderPathLifecycle, ProductDriverFailureAfterProgressConfirmsBeforeDeviceLost) {
+TEST(ApplicationRenderPathLifecycle, ProductDriverUntrackableSubmissionConfirmsBeforeDeviceLost) {
     MockDevice device;
     device.SetSubmitAndPresentBehavior(
-        duct::tests::rendering::MockSubmitAndPresentBehavior::FailureWithProgress);
+        duct::tests::rendering::MockSubmitAndPresentBehavior::Untrackable);
     TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
@@ -410,10 +418,30 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverFailureAfterProgressConfirmsBe
     EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
 }
 
-TEST(ApplicationRenderPathLifecycle, ProductDriverSuccessWithoutProgressEntersTerminalSafety) {
+TEST(ApplicationRenderPathLifecycle, ProductDriverSwapchainOutOfDateRetiresAndContinues) {
     MockDevice device;
     device.SetSubmitAndPresentBehavior(
-        duct::tests::rendering::MockSubmitAndPresentBehavior::SuccessWithoutProgress);
+        duct::tests::rendering::MockSubmitAndPresentBehavior::SwapchainOutOfDate);
+    TestSceneRuntimeLifecyclePath path;
+    EngineContext context{};
+
+    auto rendered =
+        duct::app::product_render_runtime::detail::RunProductRenderFrame(device, path, context);
+
+    ASSERT_TRUE(rendered.IsOk());
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.InFlightCount(), 1U);
+    EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{true}));
+    EXPECT_EQ(path.PresentAttempts(), 0U);
+    EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+    EXPECT_TRUE(path.BeginRenderFrame(context).IsOk());
+    EXPECT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+}
+
+TEST(ApplicationRenderPathLifecycle, ProductDriverTrackedPresentFailureRetiresThenReturnsError) {
+    MockDevice device;
+    device.SetSubmitAndPresentBehavior(
+        duct::tests::rendering::MockSubmitAndPresentBehavior::PresentFailed);
     TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
@@ -422,12 +450,11 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverSuccessWithoutProgressEntersTe
 
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(rendered.GetError().Code(), ErrorCode::BackendFailure);
-    EXPECT_EQ(rendered.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::DeviceLost);
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
     EXPECT_EQ(path.InFlightCount(), 1U);
-    EXPECT_TRUE(path.RuntimeFrameEnds().empty());
-    EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsErr());
-    EXPECT_TRUE(path.BeginRenderFrame(context).IsErr());
+    EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{true}));
+    EXPECT_EQ(path.PresentAttempts(), 0U);
+    EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, FrameSlotComesFromBoundRhiFrameContext) {

@@ -76,7 +76,8 @@ class VulkanFrameExecutor {
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) noexcept;
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext>;
     [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*>;
-    [[nodiscard]] auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void>;
+    [[nodiscard]] auto SubmitAndPresent(RHICommandList& cmdList)
+        -> Result<RhiSubmitAndPresentOutcome>;
 
   private:
     enum class FrameTrackingResizeMode : std::uint8_t {

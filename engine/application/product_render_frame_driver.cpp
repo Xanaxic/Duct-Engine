@@ -42,20 +42,18 @@ void AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
         rhi::GpuQueueClass::Graphics, debugName);
 }
 
-[[nodiscard]] auto BuildSubmittedFrameToken(rhi::RHIDevice& device,
-                                            RenderFrameResourceContext frameResource,
-                                            rhi::GpuProgressValue progressBeforeSubmit)
+[[nodiscard]] auto BuildSubmittedFrameToken(RenderFrameResourceContext frameResource,
+                                            rhi::GpuProgressValue submittedProgress)
     -> Result<rhi::GpuRetirementToken> {
-    auto progress = device.GetLastSubmittedGpuProgress();
-    if (!progress.IsValid() || progress <= progressBeforeSubmit) {
+    if (!submittedProgress.IsValid()) {
         return Result<rhi::GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
-            "RHI did not report new submitted GPU progress for the physicalized frame",
+            "RHI submitted outcome did not carry valid GPU progress for the physicalized frame",
             duct::ErrorSubsystem::Application);
     }
     return Result<rhi::GpuRetirementToken>::Ok(rhi::GpuRetirementToken{
         .queue = rhi::GpuQueueClass::Graphics,
-        .progress = progress,
+        .progress = submittedProgress,
         .frameSerial = frameResource.frameSerial,
     });
 }
@@ -322,53 +320,8 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
         }
     }
 
-    const auto progressBeforeSubmit = rhiDevice.GetLastSubmittedGpuProgress();
     auto submitResult = rhiDevice.SubmitAndPresent(*cmdList);
-    const auto progressAfterSubmit = rhiDevice.GetLastSubmittedGpuProgress();
-    const bool gpuProgressAdvanced =
-        progressAfterSubmit.IsValid() && progressAfterSubmit > progressBeforeSubmit;
-
-    if (gpuProgressAdvanced && lifecyclePath != nullptr) {
-        auto confirm = lifecyclePath->ConfirmRenderFrameGpuSubmission();
-        if (confirm.IsErr()) {
-            auto error = std::move(confirm).TakeError().WithContext(
-                "Render lifecycle GPU submission confirmation failed");
-            if (submitResult.IsErr()) {
-                error = std::move(error).WithRelated(
-                    std::move(submitResult)
-                        .TakeError()
-                        .WithContext("RHI SubmitAndPresent also failed after GPU progress"));
-            }
-            auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
-                lifecyclePath, "GPU progress advanced but lifecycle confirmation failed");
-            if (notifyDeviceLost.IsErr()) {
-                error = std::move(error).WithRelated(
-                    std::move(notifyDeviceLost)
-                        .TakeError()
-                        .WithContext("Lifecycle device-lost notification failed"));
-            }
-            return Result<void>::Err(std::move(error));
-        }
-    }
-
-    if (!gpuProgressAdvanced) {
-        if (submitResult.IsOk()) {
-            auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
-                lifecyclePath,
-                "RHI SubmitAndPresent succeeded without advancing submitted GPU progress");
-            auto error = Error(ErrorCode::BackendFailure,
-                               "RHI SubmitAndPresent succeeded without advancing submitted GPU "
-                               "progress",
-                               ErrorSubsystem::Rendering);
-            if (notifyDeviceLost.IsErr()) {
-                error = std::move(error).WithRelated(
-                    std::move(notifyDeviceLost)
-                        .TakeError()
-                        .WithContext("Lifecycle device-lost notification failed"));
-            }
-            return Result<void>::Err(std::move(error));
-        }
-
+    if (submitResult.IsErr()) {
         auto physicalizedAbort = AbortPhysicalizedNeverSubmitted(
             physicalizationPath, rhiDevice, renderFrameResource, physicalizedThisFrame,
             PhysicalizedFrameAbortReason::RhiSubmitFailedBeforeSubmission,
@@ -393,10 +346,66 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
         return Result<void>::Err(std::move(error));
     }
 
+    auto submitOutcome = std::move(submitResult).Unwrap();
+    if (auto* untrackable = std::get_if<rhi::RhiUntrackableSubmission>(&submitOutcome)) {
+        auto error = std::move(*untrackable)
+                         .TakeError()
+                         .WithContext("RHI submission became untrackable after GPU execution");
+        if (lifecyclePath != nullptr) {
+            auto confirm = lifecyclePath->ConfirmRenderFrameGpuSubmission();
+            if (confirm.IsErr()) {
+                error = std::move(error).WithRelated(std::move(confirm).TakeError().WithContext(
+                    "Render lifecycle GPU submission confirmation failed"));
+            }
+            auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
+                lifecyclePath, "GPU submission cannot be tracked safely");
+            if (notifyDeviceLost.IsErr()) {
+                error = std::move(error).WithRelated(
+                    std::move(notifyDeviceLost)
+                        .TakeError()
+                        .WithContext("Lifecycle device-lost notification failed"));
+            }
+        }
+        return Result<void>::Err(std::move(error));
+    }
+
+    rhi::GpuProgressValue submittedProgress{};
+    if (auto* presented = std::get_if<rhi::RhiPresentedSubmission>(&submitOutcome)) {
+        submittedProgress = presented->Progress();
+    } else if (auto* outOfDate =
+                   std::get_if<rhi::RhiSwapchainOutOfDateSubmission>(&submitOutcome)) {
+        submittedProgress = outOfDate->Progress();
+    } else if (auto* presentFailed = std::get_if<rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
+        submittedProgress = presentFailed->Progress();
+    }
+
+    if (lifecyclePath != nullptr) {
+        auto confirm = lifecyclePath->ConfirmRenderFrameGpuSubmission();
+        if (confirm.IsErr()) {
+            auto error = std::move(confirm).TakeError().WithContext(
+                "Render lifecycle GPU submission confirmation failed");
+            if (auto* presentFailed =
+                    std::get_if<rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
+                error = std::move(error).WithRelated(
+                    std::move(*presentFailed)
+                        .TakeError()
+                        .WithContext("RHI present also failed after GPU submission"));
+            }
+            auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
+                lifecyclePath, "RHI reported submission but lifecycle confirmation failed");
+            if (notifyDeviceLost.IsErr()) {
+                error = std::move(error).WithRelated(
+                    std::move(notifyDeviceLost)
+                        .TakeError()
+                        .WithContext("Lifecycle device-lost notification failed"));
+            }
+            return Result<void>::Err(std::move(error));
+        }
+    }
+
     std::optional<Error> physicalizedSubmitError;
     if (physicalizedThisFrame && renderFrameResource.has_value()) {
-        auto retirementToken =
-            BuildSubmittedFrameToken(rhiDevice, *renderFrameResource, progressBeforeSubmit);
+        auto retirementToken = BuildSubmittedFrameToken(*renderFrameResource, submittedProgress);
         if (retirementToken.IsErr()) {
             physicalizedSubmitError =
                 std::move(retirementToken)
@@ -432,23 +441,8 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
         return Result<void>::Err(std::move(*physicalizedSubmitError));
     }
 
-    if (submitResult.IsErr()) {
-        auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
-            lifecyclePath, "RHI SubmitAndPresent failed after GPU submission: " +
-                               std::string(submitResult.GetError().Message()));
-        auto error = std::move(submitResult)
-                         .TakeError()
-                         .WithContext("RHI SubmitAndPresent failed after GPU submission");
-        if (notifyDeviceLost.IsErr()) {
-            error = std::move(error).WithRelated(
-                std::move(notifyDeviceLost)
-                    .TakeError()
-                    .WithContext("Lifecycle device-lost notification failed"));
-        }
-        return Result<void>::Err(std::move(error));
-    }
-
-    if (lifecyclePath != nullptr) {
+    const bool wasPresented = std::holds_alternative<rhi::RhiPresentedSubmission>(submitOutcome);
+    if (lifecyclePath != nullptr && wasPresented) {
         auto presentResult = lifecyclePath->PresentRenderFrame();
         if (presentResult.IsErr()) {
             auto error =
@@ -462,12 +456,42 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
             }
             return Result<void>::Err(std::move(error));
         }
+    }
+
+    std::optional<Error> presentFailure;
+    if (auto* failed = std::get_if<rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
+        presentFailure =
+            std::move(*failed).TakeError().WithContext("RHI present failed after GPU submission");
+    }
+
+    if (lifecyclePath != nullptr) {
         auto retireResult = lifecyclePath->RetireRenderFrame();
         if (retireResult.IsErr()) {
-            return Result<void>::Err(std::move(retireResult)
-                                         .TakeError()
-                                         .WithContext("Render lifecycle RetireFrame failed"));
+            auto retireError = std::move(retireResult)
+                                   .TakeError()
+                                   .WithContext("Render lifecycle RetireFrame failed");
+            if (presentFailure.has_value()) {
+                auto error = std::move(*presentFailure);
+                error = std::move(error).WithRelated(std::move(retireError));
+                return Result<void>::Err(std::move(error));
+            }
+            return Result<void>::Err(std::move(retireError));
         }
+    }
+
+    if (presentFailure.has_value()) {
+        auto error = std::move(*presentFailure);
+        if (error.Code() == ErrorCode::DeviceLost && lifecyclePath != nullptr) {
+            auto notifyDeviceLost = NotifySubmittedLifecycleDeviceLost(
+                lifecyclePath, "RHI present reported device loss after GPU submission");
+            if (notifyDeviceLost.IsErr()) {
+                error = std::move(error).WithRelated(
+                    std::move(notifyDeviceLost)
+                        .TakeError()
+                        .WithContext("Lifecycle device-lost notification failed"));
+            }
+        }
+        return Result<void>::Err(std::move(error));
     }
 
     return Result<void>::Ok();
