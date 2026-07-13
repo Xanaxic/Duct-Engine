@@ -99,7 +99,7 @@ public:
 
 ```cpp
 auto Ok(T value) -> Result<T>;
-auto Err(Error error) -> Result<T>;
+auto Err(Error&& error) -> Result<T>;
 auto Err(ErrorCode code, std::string message,
          ErrorSubsystem subsystem) -> Result<T>;
 
@@ -109,6 +109,13 @@ auto Unwrap() & / const& / && -> ...;
 auto GetError() const -> const Error&;
 auto TakeError() && -> Error;
 ```
+
+`Err(Error)` 与 `PropagateError(Error)` 只接受 rvalue；普通传播必须消费失败
+`Result`，不得通过 `GetError()` 隐式复制。`Error` 本身仍可复制，供
+`LogHealth` 快照、持久失败记录等确有独立所有权的场景显式复制。
+
+`TakeError()` 仅能对 rvalue `Result` 调用。提取错误后的 `Result` 只允许销毁或重新赋值；
+不得再次调用 `IsOk()`、`IsErr()`、`GetError()`、`Unwrap()` 或再次提取。
 
 不存在以下 API：
 
@@ -153,22 +160,25 @@ auto Load() -> Result<Resource> {
 ```cpp
 auto decoded = Decode(bytes);
 if (decoded.IsErr()) {
-    return duct::PropagateError(decoded.GetError(),
-                                "MaterialResource decode failed for " + path);
+    return duct::PropagateError(std::move(decoded).TakeError(),
+                                "decoding material resource " + path);
 }
 ```
 
-若结果不再使用，可通过 `std::move(decoded).TakeError().WithContext(...)` 避免复制。禁止重新构造 `Err(old.Code(), "prefix: " + old.Message())`。
+无附加语义时使用 `Result<T>::Err(std::move(child).TakeError())`；需要跨 `Result`
+类型或增加语义时使用 `PropagateError(std::move(child).TakeError(), "operation phrase")`。
+context 必须是无尾随冒号、无旧错误消息复制的操作短语，例如 `loading project`、
+`creating RHI device`。禁止重新构造 `Err(old.Code(), "prefix: " + old.Message())`。
 
 ## 6. 多失败与清理
 
 主操作失败后，回滚也可能失败。不得覆盖主因，也不得把两个错误压成一条动态字符串：
 
 ```cpp
-auto error = std::move(submit).TakeError().WithContext("frame submission failed");
+auto error = std::move(submit).TakeError().WithContext("submitting frame");
 if (cleanup.IsErr()) {
     error = std::move(error).WithRelated(
-        std::move(cleanup).TakeError().WithContext("submission rollback failed"));
+        std::move(cleanup).TakeError().WithContext("rolling back submission"));
 }
 return Result<void>::Err(std::move(error));
 ```
@@ -196,11 +206,19 @@ worker 最终成功。
 
 错误模型变更至少验证：
 
-1. `duct_test_result`：variant 状态、move-only value、结构化字段、context、related error、传播宏。
-2. 全仓编译：确保没有旧 code/message 转发签名残留。
-3. 全量非 benchmark 测试。
-4. MSVC 与 clang-cl 编译；涉及平台公共头或模板时执行 Linux GCC/Clang 验证。
-5. `duct_bench_core_error_result`：记录成功构造、失败构造和 context 传播成本；benchmark 不进入默认测试流。
+1. `duct_test_result`：variant 状态、move-only value、误用 death tests、完整数值矩阵、
+   source location、深层 context/related 和重新赋值。
+2. `duct_test_result_macros_compile`：带花括号的 `if/else`、声明式/赋值式 lhs、
+   单次求值和连续宏展开编译契约。
+3. 全仓编译：确保没有旧 code/message 转发签名残留。
+4. 全量非 benchmark 测试。
+5. MSVC 与 clang-cl 编译；涉及平台公共头或模板时执行 Linux GCC/Clang 验证。
+6. `duct_bench_core_error_result`：记录复制/移动传播、深 context、related tree 和
+   `FormatError()` 成本；benchmark 不进入默认测试流，也不擅自新增性能阈值。
+
+`python tools/check_error_policy.py --root .` 是生产代码门禁：禁止
+`Err/PropagateError(GetError())`、冒号结尾 context、显式 `Unknown/Unspecified`，以及未加
+花括号控制流中的 `DUCT_TRY_ASSIGN`。检查器忽略注释和字符串并支持多行调用。
 
 建议静态审计：
 

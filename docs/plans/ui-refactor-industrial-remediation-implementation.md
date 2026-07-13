@@ -2,7 +2,7 @@
 
 **Status:** Active / Blocking Remediation
 **Review baseline:** `493d598e..51329d2a`
-**Plan path:** `docs/plans/UI-Refactor-Industrial-Remediation--Implementation.md`
+**Plan path:** `docs/plans/ui-refactor-industrial-remediation-implementation.md`
 **Blocks:** UI0 completion and PM2 production migration
 
 **Goal:** 修复 UI0 重构中已经进入真实产品路径的生命周期、资源、交互、布局与架构闭合问题，使 DGUI、Workbench 与 Project Manager 具备可长期维护、可验证、可继续产品化迁移的工业级基础。
