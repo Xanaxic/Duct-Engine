@@ -126,12 +126,12 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
             .outputSet = MakeOutputSet(),
         });
         if (token.IsErr()) {
-            return Result<void>::Err(token.GetError());
+            return Result<void>::Err(std::move(token).TakeError());
         }
         activeToken_ = std::move(token).Unwrap();
         auto serial = activeToken_->GetFrameSerial();
         if (serial.IsErr()) {
-            return Result<void>::Err(serial.GetError());
+            return Result<void>::Err(std::move(serial).TakeError());
         }
         activeSerial_ = serial.Unwrap();
         return Result<void>::Ok();
@@ -152,7 +152,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
         }
         auto slot = activeToken_->GetFrameSlot();
         if (slot.IsErr()) {
-            return Result<void>::Err(slot.GetError());
+            return Result<void>::Err(std::move(slot).TakeError());
         }
         if (context.frameSlot != slot.Unwrap().value) {
             return Result<void>::Err(ErrorCode::InvalidData, "RHI slot mismatch",

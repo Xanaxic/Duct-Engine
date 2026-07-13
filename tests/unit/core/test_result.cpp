@@ -3,9 +3,13 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstdint>
 #include <memory>
+#include <source_location>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -38,6 +42,15 @@ auto PropagateWithNamedContext() -> duct::Result<int> {
     auto source = MakeValue(true);
     return duct::PropagateError(std::move(source).TakeError(), "loading test value");
 }
+
+template <typename ErrorType>
+concept ResultErrAcceptsLvalueError = requires(ErrorType& error) { duct::Result<int>::Err(error); };
+
+template <typename ErrorType>
+concept PropagateAcceptsLvalueError = requires(ErrorType& error) { duct::PropagateError(error); };
+
+static_assert(!ResultErrAcceptsLvalueError<duct::Error>);
+static_assert(!PropagateAcceptsLvalueError<duct::Error>);
 
 } // namespace
 
@@ -148,11 +161,135 @@ TEST(Result, PropagationHelperAddsNamedContextAcrossResultTypes) {
     EXPECT_EQ(result.GetError().Contexts()[0].message, "loading test value");
 }
 
-TEST(ErrorCode, ExistingNumericValuesRemainStable) {
-    EXPECT_EQ(static_cast<std::uint32_t>(duct::ErrorCode::Unknown), 0U);
-    EXPECT_EQ(static_cast<std::uint32_t>(duct::ErrorCode::JobExecutionFailed), 34U);
-    EXPECT_EQ(static_cast<std::uint32_t>(duct::ErrorCode::NotInitialized), 35U);
-    EXPECT_EQ(static_cast<std::uint32_t>(duct::ErrorCode::SwapchainOutOfDate), 39U);
+TEST(Result, UnwrapOnErrorAborts) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_DEATH(
+        {
+            auto result = duct::Result<int>::Err(duct::ErrorCode::InvalidState, "failed",
+                                                 duct::ErrorSubsystem::Core);
+            (void)result.Unwrap();
+        },
+        "Fatal \\[Result\\]");
+}
+
+TEST(Result, GetErrorOnOkAborts) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_DEATH(
+        {
+            auto result = duct::Result<int>::Ok(42);
+            (void)result.GetError();
+        },
+        "Fatal \\[Result\\]");
+}
+
+TEST(Result, ErrorOriginUsesTheCallingSourceLine) {
+    const std::uint_least32_t expectedLine = __LINE__ + 1;
+    auto result = duct::Result<int>::Err(duct::ErrorCode::InvalidData, "bad input",
+                                         duct::ErrorSubsystem::Core);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Origin().line(), expectedLine);
+    EXPECT_NE(std::string_view(result.GetError().Origin().file_name()).find("test_result.cpp"),
+              std::string_view::npos);
+}
+
+TEST(Result, FormatsDeepContextsAndRelatedErrorsInStableOrder) {
+    duct::Error nested(duct::ErrorCode::PlatformFailure, "nested cleanup",
+                       duct::ErrorSubsystem::Platform);
+    duct::Error firstRelated(duct::ErrorCode::InvalidState, "first cleanup",
+                             duct::ErrorSubsystem::Rendering);
+    firstRelated = std::move(firstRelated).WithRelated(std::move(nested));
+    duct::Error secondRelated(duct::ErrorCode::BackendFailure, "second cleanup",
+                              duct::ErrorSubsystem::Rendering);
+    duct::Error root(duct::ErrorCode::DeviceLost, "submission failed",
+                     duct::ErrorSubsystem::Rendering);
+    root = std::move(root)
+               .WithContext("submitting frame")
+               .WithContext("rendering product frame")
+               .WithRelated(std::move(firstRelated))
+               .WithRelated(std::move(secondRelated));
+
+    const std::string formatted = duct::FormatError(root);
+    const auto outerContext = formatted.find("rendering product frame");
+    const auto innerContext = formatted.find("submitting frame");
+    const auto firstCleanup = formatted.find("first cleanup");
+    const auto nestedCleanup = formatted.find("nested cleanup");
+    const auto secondCleanup = formatted.find("second cleanup");
+    ASSERT_NE(outerContext, std::string::npos);
+    ASSERT_NE(innerContext, std::string::npos);
+    ASSERT_NE(firstCleanup, std::string::npos);
+    ASSERT_NE(nestedCleanup, std::string::npos);
+    ASSERT_NE(secondCleanup, std::string::npos);
+    EXPECT_LT(outerContext, innerContext);
+    EXPECT_LT(firstCleanup, nestedCleanup);
+    EXPECT_LT(nestedCleanup, secondCleanup);
+}
+
+TEST(Result, TakenErrorPreservesOwnershipAndSourceCanBeReassigned) {
+    duct::Error root(duct::ErrorCode::BackendFailure, "submit failed",
+                     duct::ErrorSubsystem::Rendering);
+    root = std::move(root)
+               .WithContext("submitting frame")
+               .WithRelated(duct::Error(duct::ErrorCode::InvalidState, "cleanup failed",
+                                        duct::ErrorSubsystem::Rendering));
+    auto result = duct::Result<int>::Err(std::move(root));
+
+    auto taken = std::move(result).TakeError();
+    EXPECT_EQ(taken.Contexts().size(), 1U);
+    EXPECT_EQ(taken.RelatedErrors().size(), 1U);
+
+    result = duct::Result<int>::Ok(7);
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_EQ(result.Unwrap(), 7);
+}
+
+TEST(ErrorCode, AllNumericValuesRemainStable) {
+    using E = duct::ErrorCode;
+    constexpr std::array expected{
+        std::pair{E::Unknown, 0U},
+        std::pair{E::FileNotFound, 1U},
+        std::pair{E::FileCorrupted, 2U},
+        std::pair{E::PermissionDenied, 3U},
+        std::pair{E::DiskFull, 4U},
+        std::pair{E::InvalidData, 5U},
+        std::pair{E::DeviceLost, 6U},
+        std::pair{E::OutOfGPUMemory, 7U},
+        std::pair{E::ShaderCompilationFailed, 8U},
+        std::pair{E::PipelineCreationFailed, 9U},
+        std::pair{E::SwapchainCreationFailed, 10U},
+        std::pair{E::OutOfMemory, 11U},
+        std::pair{E::PoolExhausted, 12U},
+        std::pair{E::DescriptorPoolExhausted, 13U},
+        std::pair{E::FrameAllocatorExhausted, 14U},
+        std::pair{E::InvalidPath, 15U},
+        std::pair{E::AlreadyExists, 16U},
+        std::pair{E::ComponentTypeNotFound, 17U},
+        std::pair{E::SchemaVersionMismatch, 18U},
+        std::pair{E::EntityNotFound, 19U},
+        std::pair{E::EntityVersionMismatch, 20U},
+        std::pair{E::ComponentRequired, 21U},
+        std::pair{E::ComponentTypeMismatch, 22U},
+        std::pair{E::AssetNotFound, 23U},
+        std::pair{E::AssetCorrupted, 24U},
+        std::pair{E::AssetVersionMismatch, 25U},
+        std::pair{E::ResourceNotFound, 26U},
+        std::pair{E::ResourceTypeMismatch, 27U},
+        std::pair{E::ResourceNotLoaded, 28U},
+        std::pair{E::JobSystemNotInitialized, 29U},
+        std::pair{E::JobSystemAlreadyInitialized, 30U},
+        std::pair{E::JobSystemShuttingDown, 31U},
+        std::pair{E::JobSubmitFailed, 32U},
+        std::pair{E::JobWaitFailed, 33U},
+        std::pair{E::JobExecutionFailed, 34U},
+        std::pair{E::NotInitialized, 35U},
+        std::pair{E::InvalidState, 36U},
+        std::pair{E::PlatformFailure, 37U},
+        std::pair{E::BackendFailure, 38U},
+        std::pair{E::SwapchainOutOfDate, 39U},
+    };
+    for (const auto& [code, value] : expected) {
+        EXPECT_EQ(static_cast<std::uint32_t>(code), value);
+    }
 }
 
 TEST(ErrorSubsystem, NumericValuesRemainStable) {
@@ -175,4 +312,11 @@ TEST(ErrorSubsystem, NumericValuesRemainStable) {
 
 TEST(ErrorSubsystem, ApplicationHasStableName) {
     EXPECT_EQ(duct::ErrorSubsystemName(duct::ErrorSubsystem::Application), "Application");
+}
+
+TEST(NativeErrorDomain, NumericValuesRemainStable) {
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::NativeErrorDomain::Errno), 0U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::NativeErrorDomain::Win32), 1U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::NativeErrorDomain::HResult), 2U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::NativeErrorDomain::Vulkan), 3U);
 }

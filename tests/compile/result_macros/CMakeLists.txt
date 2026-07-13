@@ -1,0 +1,5 @@
+add_executable(duct_test_result_macros_compile result_macros_compile.cpp)
+target_link_libraries(duct_test_result_macros_compile PRIVATE duct_core)
+duct_configure_test_runtime_dlls(duct_test_result_macros_compile)
+duct_add_runtime_test(duct_test_result_macros_compile duct_test_result_macros_compile)
+set_tests_properties(duct_test_result_macros_compile PROPERTIES LABELS "unit;core;build-contract")

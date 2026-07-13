@@ -93,3 +93,120 @@ def test_allows_narrow_core_enum_and_name_switch_sites(tmp_path: Path) -> None:
     )
 
     assert check_error_policy.check_root(tmp_path) == []
+
+
+def test_rejects_direct_error_copy_propagation(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/resource/loader.cpp",
+        "auto child = Load();\n"
+        "if (child.IsErr()) {\n"
+        "    return Result<Resource>::Err(child.GetError());\n"
+        "}\n",
+    )
+
+    violations = check_error_policy.check_root(tmp_path)
+
+    assert len(violations) == 1
+    assert violations[0].line == 3
+    assert "TakeError" in violations[0].message
+
+
+def test_rejects_multiline_propagate_error_copy(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "editor-app/session.cpp",
+        "return duct::PropagateError(\n"
+        "    session.GetError(),\n"
+        "    \"opening editor session\");\n",
+    )
+
+    violations = check_error_policy.check_root(tmp_path)
+
+    assert len(violations) == 1
+    assert violations[0].line == 2
+    assert "TakeError" in violations[0].message
+
+
+def test_accepts_move_propagation(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/resource/loader.cpp",
+        "return Result<Resource>::Err(std::move(child).TakeError());\n"
+        "return duct::PropagateError(std::move(other).TakeError(), \"loading resource\");\n",
+    )
+
+    assert check_error_policy.check_root(tmp_path) == []
+
+
+def test_rejects_legacy_colon_context(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/application/startup.cpp",
+        "return duct::PropagateError(std::move(result).TakeError(), \"Starting engine: \" );\n"
+        "auto error = std::move(root).WithContext(\"rolling back: \");\n",
+    )
+
+    violations = check_error_policy.check_root(tmp_path)
+
+    assert len(violations) == 2
+    assert all("context" in violation.message for violation in violations)
+
+
+def test_rejects_unbraced_try_assign_control_flow(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/resource/loader.cpp",
+        "if (shouldLoad)\n"
+        "    DUCT_TRY_ASSIGN(auto value, Load());\n"
+        "else\n"
+        "    return Result<Resource>::Ok({});\n",
+    )
+
+    violations = check_error_policy.check_root(tmp_path)
+
+    assert len(violations) == 1
+    assert violations[0].line == 2
+    assert "braced" in violations[0].message
+
+
+def test_accepts_braced_try_assign_control_flow(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/resource/loader.cpp",
+        "if (shouldLoad) {\n"
+        "    DUCT_TRY_ASSIGN(auto value, Load());\n"
+        "}\n",
+    )
+
+    assert check_error_policy.check_root(tmp_path) == []
+
+
+def test_ignores_policy_like_text_in_comments_and_literals(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/resource/loader.cpp",
+        "// return Result<Resource>::Err(child.GetError());\n"
+        'const char* example = "DUCT_TRY_ASSIGN(auto value, Load())";\n'
+        "/* PropagateError(child.GetError(), \"loading: \" ); */\n",
+    )
+
+    assert check_error_policy.check_root(tmp_path) == []
+
+
+def test_context_rule_only_checks_the_context_argument(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/resource/loader.cpp",
+        'return duct::PropagateError(MakeError("native: "), "loading resource");\n',
+    )
+
+    assert check_error_policy.check_root(tmp_path) == []
