@@ -5,6 +5,7 @@
 #include "engine/application/render_path.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
@@ -23,7 +24,9 @@ using duct::ErrorCode;
 using duct::Result;
 using duct::app::EngineContext;
 using duct::app::IRenderFrameLifecyclePath;
+using duct::app::IRenderFramePhysicalizationPath;
 using duct::app::IRenderPath;
+using duct::app::PhysicalizedFrameAbortReason;
 using duct::app::RenderFrameResourceContext;
 using duct::render::FrameBackPressurePolicy;
 using duct::render::FramesInFlightConfig;
@@ -86,14 +89,21 @@ class TestRetirementWaiter final : public duct::render::IFrameRetirementWaiter {
     std::uint32_t waitCount_ = 0;
 };
 
-struct PreparedCleanupFailureConfig {
+struct TestRenderPathFailureConfig {
     bool failUiDiscard = false;
     bool failRuntimeEnd = false;
+    bool failTick = false;
+    bool failPrepareSubmission = false;
+    bool failEarlyLifecycleAbort = false;
+    bool physicalizeFrame = false;
+    bool failPhysicalizedAbort = false;
 };
 
-class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFrameLifecyclePath {
+class TestSceneRuntimeLifecyclePath final : public IRenderPath,
+                                            public IRenderFrameLifecyclePath,
+                                            public IRenderFramePhysicalizationPath {
   public:
-    explicit TestSceneRuntimeLifecyclePath(PreparedCleanupFailureConfig cleanupFailures = {})
+    explicit TestSceneRuntimeLifecyclePath(TestRenderPathFailureConfig cleanupFailures = {})
         : cleanupFailures_(cleanupFailures) {
         auto created = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
             .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
@@ -109,7 +119,13 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
         return "test.lifecycle";
     }
 
-    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
+    auto Tick(EngineContext&) -> Result<void> override {
+        if (cleanupFailures_.failTick) {
+            return Result<void>::Err(ErrorCode::BackendFailure, "test tick failed",
+                                     duct::ErrorSubsystem::Application);
+        }
+        return Result<void>::Ok();
+    }
 
     auto BuildFrameGraph(duct::app::RenderPathFrameContext&) -> Result<void> override {
         return Result<void>::Ok();
@@ -182,7 +198,14 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
         if (retired.IsErr()) {
             return retired;
         }
-        return canceled;
+        if (canceled.IsErr()) {
+            return canceled;
+        }
+        if (cleanupFailures_.failEarlyLifecycleAbort) {
+            return Result<void>::Err(ErrorCode::BackendFailure, "test early lifecycle abort failed",
+                                     duct::ErrorSubsystem::Application);
+        }
+        return Result<void>::Ok();
     }
 
     auto AbortPreparedRenderFrameWithoutGpuWork(RenderFrameAbortReason reason)
@@ -215,7 +238,38 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
     }
 
     auto PrepareRenderFrameSubmission() -> Result<void> override {
+        if (cleanupFailures_.failPrepareSubmission) {
+            return Result<void>::Err(ErrorCode::BackendFailure,
+                                     "test submission preparation failed",
+                                     duct::ErrorSubsystem::Application);
+        }
         return lifecycle_->PrepareSubmission(*activeToken_);
+    }
+
+    auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph&, RenderFrameResourceContext,
+                               duct::rhi::GpuRetirementToken)
+        -> Result<duct::frame_graph::FrameGraphPhysicalization> override {
+        duct::frame_graph::FrameGraphPhysicalization physicalization;
+        if (cleanupFailures_.physicalizeFrame) {
+            physicalization.textureHandles.emplace(1U, duct::rhi::TextureHandle{1U, 1U});
+        }
+        return Result<duct::frame_graph::FrameGraphPhysicalization>::Ok(std::move(physicalization));
+    }
+
+    auto SubmitPhysicalizedFrame(RenderFrameResourceContext, duct::rhi::GpuRetirementToken)
+        -> Result<void> override {
+        return Result<void>::Ok();
+    }
+
+    auto AbortPhysicalizedFrame(RenderFrameResourceContext, duct::rhi::GpuRetirementToken,
+                                PhysicalizedFrameAbortReason) -> Result<void> override {
+        ++physicalizedAbortAttempts_;
+        if (cleanupFailures_.failPhysicalizedAbort) {
+            return Result<void>::Err(ErrorCode::BackendFailure,
+                                     "test physicalized frame abort failed",
+                                     duct::ErrorSubsystem::Application);
+        }
+        return Result<void>::Ok();
     }
 
     auto ConfirmRenderFrameGpuSubmission() -> Result<void> override {
@@ -292,8 +346,12 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
         return presentAttempts_;
     }
 
+    [[nodiscard]] auto PhysicalizedAbortAttempts() const noexcept -> std::uint32_t {
+        return physicalizedAbortAttempts_;
+    }
+
   private:
-    PreparedCleanupFailureConfig cleanupFailures_;
+    TestRenderPathFailureConfig cleanupFailures_;
     TestRetirementWaiter retirementWaiter_;
     std::optional<RenderFrameLifecycle> lifecycle_;
     std::optional<FrameToken> activeToken_;
@@ -303,6 +361,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
     std::uint32_t uiDiscardAttempts_ = 0;
     std::uint32_t runtimeEndAttempts_ = 0;
     std::uint32_t presentAttempts_ = 0;
+    std::uint32_t physicalizedAbortAttempts_ = 0;
 };
 
 } // namespace
@@ -357,6 +416,68 @@ TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingCancelsWithoutGpuR
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
 }
 
+TEST(ApplicationRenderPathLifecycle, EarlyFailurePreservesRootWhenCleanupSucceeds) {
+    MockDevice device;
+    TestSceneRuntimeLifecyclePath path(TestRenderPathFailureConfig{
+        .failTick = true,
+    });
+    EngineContext context{};
+
+    auto rendered =
+        duct::app::product_render_runtime::detail::RunProductRenderFrame(device, path, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Message(), "test tick failed");
+    EXPECT_TRUE(rendered.GetError().RelatedErrors().empty());
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle, EarlyFailurePreservesSingleLifecycleCleanupFailure) {
+    MockDevice device;
+    TestSceneRuntimeLifecyclePath path(TestRenderPathFailureConfig{
+        .failTick = true,
+        .failEarlyLifecycleAbort = true,
+    });
+    EngineContext context{};
+
+    auto rendered =
+        duct::app::product_render_runtime::detail::RunProductRenderFrame(device, path, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Message(), "test tick failed");
+    ASSERT_EQ(rendered.GetError().RelatedErrors().size(), 1U);
+    EXPECT_EQ(rendered.GetError().RelatedErrors()[0].Message(),
+              "test early lifecycle abort failed");
+    ASSERT_EQ(rendered.GetError().RelatedErrors()[0].Contexts().size(), 1U);
+    EXPECT_EQ(rendered.GetError().RelatedErrors()[0].Contexts()[0].message,
+              "Render lifecycle abort during early render cleanup failed");
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     EarlyFailurePreservesPhysicalizedAndLifecycleCleanupFailureOrder) {
+    MockDevice device;
+    TestSceneRuntimeLifecyclePath path(TestRenderPathFailureConfig{
+        .failPrepareSubmission = true,
+        .failEarlyLifecycleAbort = true,
+        .physicalizeFrame = true,
+        .failPhysicalizedAbort = true,
+    });
+    EngineContext context{};
+
+    auto rendered =
+        duct::app::product_render_runtime::detail::RunProductRenderFrame(device, path, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Message(), "test submission preparation failed");
+    ASSERT_EQ(rendered.GetError().RelatedErrors().size(), 2U);
+    EXPECT_EQ(rendered.GetError().RelatedErrors()[0].Message(),
+              "test physicalized frame abort failed");
+    EXPECT_EQ(rendered.GetError().RelatedErrors()[1].Message(),
+              "test early lifecycle abort failed");
+    EXPECT_EQ(path.PhysicalizedAbortAttempts(), 1U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+}
+
 TEST(ApplicationRenderPathLifecycle, ProductDriverNotSubmittedFailureCancelsPreparedFrame) {
     MockDevice device;
     device.SetSubmitAndPresentBehavior(
@@ -377,7 +498,7 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverNotSubmittedFailureCancelsPrep
 
 TEST(ApplicationRenderPathLifecycle,
      PreparedCleanupFailuresEnterTerminalSafetyAndPreserveErrorChain) {
-    TestSceneRuntimeLifecyclePath path(PreparedCleanupFailureConfig{
+    TestSceneRuntimeLifecyclePath path(TestRenderPathFailureConfig{
         .failUiDiscard = true,
         .failRuntimeEnd = true,
     });

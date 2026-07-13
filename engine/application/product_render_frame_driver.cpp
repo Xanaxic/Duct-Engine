@@ -4,7 +4,6 @@
 #include "engine/application/product_render_frame_driver_detail.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
@@ -16,18 +15,12 @@ namespace duct::app::product_render_runtime {
 
 namespace {
 
-static constexpr log::Category kLogCategory{"ProductRenderFrameDriver"};
-
-void AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
-                    render::RenderFrameAbortReason reason) {
+[[nodiscard]] auto AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
+                                  render::RenderFrameAbortReason reason) -> Result<void> {
     if (lifecyclePath == nullptr) {
-        return;
+        return Result<void>::Ok();
     }
-    auto abortResult = lifecyclePath->AbortRenderFrame(reason);
-    if (abortResult.IsErr()) {
-        DUCT_LOG_WARN(kLogCategory, "Render lifecycle abort failed: %s",
-                      std::string(abortResult.GetError().Message()).c_str());
-    }
+    return lifecyclePath->AbortRenderFrame(reason);
 }
 
 [[nodiscard]] auto HasPhysicalizedTransientResources(
@@ -73,6 +66,36 @@ void AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
     return physicalizationPath->AbortPhysicalizedFrame(*frameResource, token.Unwrap(), reason);
 }
 
+[[nodiscard]] auto CompleteEarlyRenderFrameAbort(Error root,
+                                                 IRenderFrameLifecyclePath* lifecyclePath,
+                                                 render::RenderFrameAbortReason lifecycleReason,
+                                                 Result<void> physicalizedAbort,
+                                                 std::string_view physicalizedAbortContext)
+    -> Result<void> {
+    if (physicalizedAbort.IsErr()) {
+        root = std::move(root).WithRelated(std::move(physicalizedAbort)
+                                               .TakeError()
+                                               .WithContext(std::string(physicalizedAbortContext)));
+    }
+
+    auto lifecycleAbort = AbortLifecycle(lifecyclePath, lifecycleReason);
+    if (lifecycleAbort.IsErr()) {
+        root = std::move(root).WithRelated(
+            std::move(lifecycleAbort)
+                .TakeError()
+                .WithContext("Render lifecycle abort during early render cleanup failed"));
+    }
+    return Result<void>::Err(std::move(root));
+}
+
+[[nodiscard]] auto CompleteEarlyRenderFrameAbort(Error root,
+                                                 IRenderFrameLifecyclePath* lifecyclePath,
+                                                 render::RenderFrameAbortReason lifecycleReason)
+    -> Result<void> {
+    return CompleteEarlyRenderFrameAbort(std::move(root), lifecyclePath, lifecycleReason,
+                                         Result<void>::Ok(), {});
+}
+
 [[nodiscard]] auto AbortPreparedLifecycleWithoutGpuWork(IRenderFrameLifecyclePath* lifecyclePath,
                                                         render::RenderFrameAbortReason reason)
     -> Result<void> {
@@ -109,42 +132,44 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
 
     auto tickResult = renderPath.Tick(context);
     if (tickResult.IsErr()) {
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-        return Result<void>::Err(
+        auto error =
             std::move(tickResult)
                 .TakeError()
-                .WithContext("Render path '" + std::string(renderPath.Name()) + "' tick failed"));
+                .WithContext("Render path '" + std::string(renderPath.Name()) + "' tick failed");
+        return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                             render::RenderFrameAbortReason::ValidationFailed);
     }
 
     if (physicalizationPath != nullptr) {
         auto rollbackToken = IssueAlreadyCompletedToken(rhiDevice, "physicalized_frame_rollback");
         if (rollbackToken.IsErr()) {
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-            return Result<void>::Err(
-                std::move(rollbackToken)
-                    .TakeError()
-                    .WithContext(
-                        "Physicalized frame rollback token creation failed before RHI BeginFrame"));
+            auto error = std::move(rollbackToken)
+                             .TakeError()
+                             .WithContext("Physicalized frame rollback token creation failed "
+                                          "before RHI BeginFrame");
+            return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                                 render::RenderFrameAbortReason::ValidationFailed);
         }
         physicalizeRollbackToken = rollbackToken.Unwrap();
     }
 
     auto beginResult = rhiDevice.BeginFrame();
     if (beginResult.IsErr()) {
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::DeviceLost);
-        return Result<void>::Err(
-            std::move(beginResult).TakeError().WithContext("RHI BeginFrame failed"));
+        auto error = std::move(beginResult).TakeError().WithContext("RHI BeginFrame failed");
+        return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                             render::RenderFrameAbortReason::DeviceLost);
     }
 
     auto rhiFrameContext = rhiDevice.GetFrameResourceContext();
     if (rhiFrameContext.IsErr()) {
+        const auto abortReason = rhiFrameContext.GetError().Code() == ErrorCode::DeviceLost
+                                     ? render::RenderFrameAbortReason::DeviceLost
+                                     : render::RenderFrameAbortReason::ValidationFailed;
         rhiDevice.AbortFrame();
-        AbortLifecycle(lifecyclePath, rhiFrameContext.GetError().Code() == ErrorCode::DeviceLost
-                                          ? render::RenderFrameAbortReason::DeviceLost
-                                          : render::RenderFrameAbortReason::ValidationFailed);
-        return Result<void>::Err(std::move(rhiFrameContext)
-                                     .TakeError()
-                                     .WithContext("RHI frame resource context query failed"));
+        auto error = std::move(rhiFrameContext)
+                         .TakeError()
+                         .WithContext("RHI frame resource context query failed");
+        return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath, abortReason);
     }
     const auto rhiFrame = rhiFrameContext.Unwrap();
     renderFrameResource = RenderFrameResourceContext{
@@ -157,38 +182,40 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
         auto bindFrameResource = lifecyclePath->BindFrameResourceContext(*renderFrameResource);
         if (bindFrameResource.IsErr()) {
             rhiDevice.AbortFrame();
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-            return Result<void>::Err(
-                std::move(bindFrameResource)
-                    .TakeError()
-                    .WithContext("Render lifecycle frame resource binding failed"));
+            auto error = std::move(bindFrameResource)
+                             .TakeError()
+                             .WithContext("Render lifecycle frame resource binding failed");
+            return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                                 render::RenderFrameAbortReason::ValidationFailed);
         }
 
         auto acquireResult = lifecyclePath->AcquireFrameOutputs(context);
         if (acquireResult.IsErr()) {
             rhiDevice.AbortFrame();
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-            return Result<void>::Err(std::move(acquireResult)
-                                         .TakeError()
-                                         .WithContext("Render lifecycle AcquireOutputs failed"));
+            auto error = std::move(acquireResult)
+                             .TakeError()
+                             .WithContext("Render lifecycle AcquireOutputs failed");
+            return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                                 render::RenderFrameAbortReason::ValidationFailed);
         }
     }
 
     auto cmdListResult = rhiDevice.BeginCommandList();
     if (cmdListResult.IsErr()) {
         rhiDevice.AbortFrame();
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-        return Result<void>::Err(
-            std::move(cmdListResult).TakeError().WithContext("RHI BeginCommandList failed"));
+        auto error =
+            std::move(cmdListResult).TakeError().WithContext("RHI BeginCommandList failed");
+        return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                             render::RenderFrameAbortReason::ValidationFailed);
     }
     auto* cmdList = cmdListResult.Unwrap();
 
     auto recBegin = cmdList->Begin();
     if (recBegin.IsErr()) {
         rhiDevice.AbortFrame();
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-        return Result<void>::Err(
-            std::move(recBegin).TakeError().WithContext("CommandList::Begin failed"));
+        auto error = std::move(recBegin).TakeError().WithContext("CommandList::Begin failed");
+        return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                             render::RenderFrameAbortReason::ValidationFailed);
     }
 
     frame_graph::FrameGraph graph;
@@ -196,10 +223,11 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
         auto graphBegin = lifecyclePath->BeginFrameGraphBuild(context);
         if (graphBegin.IsErr()) {
             rhiDevice.AbortFrame();
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-            return Result<void>::Err(std::move(graphBegin)
-                                         .TakeError()
-                                         .WithContext("Render lifecycle BeginGraphBuild failed"));
+            auto error = std::move(graphBegin)
+                             .TakeError()
+                             .WithContext("Render lifecycle BeginGraphBuild failed");
+            return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                                 render::RenderFrameAbortReason::ValidationFailed);
         }
     }
     RenderPathFrameContext frameContext{
@@ -210,19 +238,20 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
     auto graphBuildResult = renderPath.BuildFrameGraph(frameContext);
     if (graphBuildResult.IsErr()) {
         rhiDevice.AbortFrame();
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-        return Result<void>::Err(std::move(graphBuildResult)
-                                     .TakeError()
-                                     .WithContext("Render path '" + std::string(renderPath.Name()) +
-                                                  "' graph build failed"));
+        auto error = std::move(graphBuildResult)
+                         .TakeError()
+                         .WithContext("Render path '" + std::string(renderPath.Name()) +
+                                      "' graph build failed");
+        return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                             render::RenderFrameAbortReason::ValidationFailed);
     }
 
     auto compileResult = graph.Compile();
     if (compileResult.IsErr()) {
         rhiDevice.AbortFrame();
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-        return Result<void>::Err(
-            std::move(compileResult).TakeError().WithContext("FrameGraph::Compile failed"));
+        auto error = std::move(compileResult).TakeError().WithContext("FrameGraph::Compile failed");
+        return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                             render::RenderFrameAbortReason::ValidationFailed);
     }
 
     frame_graph::FrameGraphPhysicalization physicalization;
@@ -230,20 +259,22 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
     if (physicalizationPath != nullptr && renderFrameResource.has_value()) {
         if (!physicalizeRollbackToken.has_value()) {
             rhiDevice.AbortFrame();
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Physicalized frame rollback token was not created before RHI BeginFrame",
-                duct::ErrorSubsystem::Application);
+            auto error =
+                Error{ErrorCode::InvalidData,
+                      "Physicalized frame rollback token was not created before RHI BeginFrame",
+                      duct::ErrorSubsystem::Application};
+            return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                                 render::RenderFrameAbortReason::ValidationFailed);
         }
         auto physicalizeResult = physicalizationPath->PhysicalizeFrameGraph(
             graph, *renderFrameResource, *physicalizeRollbackToken);
         if (physicalizeResult.IsErr()) {
             rhiDevice.AbortFrame();
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-            return Result<void>::Err(std::move(physicalizeResult)
-                                         .TakeError()
-                                         .WithContext("FrameGraph physicalization failed"));
+            auto error = std::move(physicalizeResult)
+                             .TakeError()
+                             .WithContext("FrameGraph physicalization failed");
+            return CompleteEarlyRenderFrameAbort(std::move(error), lifecyclePath,
+                                                 render::RenderFrameAbortReason::ValidationFailed);
         }
         physicalization = std::move(physicalizeResult).Unwrap();
         physicalizedThisFrame = HasPhysicalizedTransientResources(physicalization);
@@ -255,19 +286,10 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
         auto physicalizedAbort = AbortPhysicalizedNeverSubmitted(
             physicalizationPath, rhiDevice, renderFrameResource, physicalizedThisFrame,
             PhysicalizedFrameAbortReason::ExecuteFailed, "physicalized_execute_failed");
-        if (physicalizedAbort.IsErr()) {
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-            auto error =
-                std::move(executeResult).TakeError().WithContext("FrameGraph::Execute failed");
-            error = std::move(error).WithRelated(
-                std::move(physicalizedAbort)
-                    .TakeError()
-                    .WithContext("Physicalized frame abort after execute failure failed"));
-            return Result<void>::Err(std::move(error));
-        }
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-        return Result<void>::Err(
-            std::move(executeResult).TakeError().WithContext("FrameGraph::Execute failed"));
+        auto error = std::move(executeResult).TakeError().WithContext("FrameGraph::Execute failed");
+        return CompleteEarlyRenderFrameAbort(
+            std::move(error), lifecyclePath, render::RenderFrameAbortReason::ValidationFailed,
+            std::move(physicalizedAbort), "Physicalized frame abort after execute failure failed");
     }
 
     auto recEnd = cmdList->End();
@@ -277,19 +299,11 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
             physicalizationPath, rhiDevice, renderFrameResource, physicalizedThisFrame,
             PhysicalizedFrameAbortReason::CommandRecordingFailed,
             "physicalized_command_end_failed");
-        if (physicalizedAbort.IsErr()) {
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-            auto error = std::move(recEnd).TakeError().WithContext("CommandList::End failed");
-            error = std::move(error).WithRelated(
-                std::move(physicalizedAbort)
-                    .TakeError()
-                    .WithContext(
-                        "Physicalized frame abort after command recording failure failed"));
-            return Result<void>::Err(std::move(error));
-        }
-        AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-        return Result<void>::Err(
-            std::move(recEnd).TakeError().WithContext("CommandList::End failed"));
+        auto error = std::move(recEnd).TakeError().WithContext("CommandList::End failed");
+        return CompleteEarlyRenderFrameAbort(
+            std::move(error), lifecyclePath, render::RenderFrameAbortReason::ValidationFailed,
+            std::move(physicalizedAbort),
+            "Physicalized frame abort after command recording failure failed");
     }
 
     if (lifecyclePath != nullptr) {
@@ -300,23 +314,13 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
                 physicalizationPath, rhiDevice, renderFrameResource, physicalizedThisFrame,
                 PhysicalizedFrameAbortReason::LifecycleSubmitFailed,
                 "physicalized_lifecycle_submit_failed");
-            if (physicalizedAbort.IsErr()) {
-                AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-                auto error = std::move(lifecyclePrepare)
-                                 .TakeError()
-                                 .WithContext("Render lifecycle submission preparation failed");
-                error = std::move(error).WithRelated(
-                    std::move(physicalizedAbort)
-                        .TakeError()
-                        .WithContext(
-                            "Physicalized frame abort after lifecycle prepare failure failed"));
-                return Result<void>::Err(std::move(error));
-            }
-            AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
-            return Result<void>::Err(
-                std::move(lifecyclePrepare)
-                    .TakeError()
-                    .WithContext("Render lifecycle submission preparation failed"));
+            auto error = std::move(lifecyclePrepare)
+                             .TakeError()
+                             .WithContext("Render lifecycle submission preparation failed");
+            return CompleteEarlyRenderFrameAbort(
+                std::move(error), lifecyclePath, render::RenderFrameAbortReason::ValidationFailed,
+                std::move(physicalizedAbort),
+                "Physicalized frame abort after lifecycle prepare failure failed");
         }
     }
 
